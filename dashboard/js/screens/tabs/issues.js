@@ -416,11 +416,14 @@
       placeConfirm(ctx, state.confirm || null);
     }
 
-    /** The button that clears an outcome which still needs a step: unsaved settings are saved on Overview. */
+    /**
+     * The button that clears an outcome which still needs a step: unsaved settings are saved on Setup > Languages
+     * (W9: Overview, which had the save bar, is gone). That page is on another screen, so it opens by the command.
+     */
     function noteAction(n) {
       if (n.code !== "unsaved") { return null; }
-      return kit.button({ label: t("issues.unavailable.overview"), icon: "go-to-file", kind: "action", busyOnClick: false,
-        onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } });
+      return kit.button({ label: t("issues.note.open_languages"), icon: "go-to-file", kind: "action", busyOnClick: false,
+        onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } });
     }
 
     /** The whole-tab states: first check, not available, failed. */
@@ -434,7 +437,8 @@
         const action = u.action || null;
         return kit.unavailable({ title: u.title, why: u.why, action: action ? { label: action.label, onClick: function () {
           // A tab of this screen opens by a switch; anything else is an allowed VS Code command.
-          if (action.tab) { ctx.send({ type: "switchTab", tab: action.tab }); } else { ctx.command(action.command); }
+          // W9: a command may carry its one argument (openScreen's tab).
+          if (action.tab) { ctx.send({ type: "switchTab", tab: action.tab }); } else { ctx.command(action.command, action.arg); }
         } } : null });
       }
       if (status === "failed") {

@@ -276,9 +276,10 @@ describe("automatic commit after review", () => {
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
   });
 
-  // Writes from Problems and Overview are followed too, and only the written languages' files are taken.
-  it("commits what a Problems or Overview write changed, and no file the tool did not write", async () => {
-    for (const tab of ["problems", "overview"] as const) {
+  // Writes from Problems are followed too (W9: Overview's writes run from Problems now), and only the written
+  // languages' files are taken.
+  it("commits what a Problems write changed, and no file the tool did not write", async () => {
+    for (const tab of ["problems"] as const) {
       const dir = await tempRepo();
       write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
       // A hand edit in a language the run did not write stays for the person.

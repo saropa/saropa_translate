@@ -312,7 +312,7 @@ function screen(state: unknown) {
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   const send = (m: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(m)));
   send({ type: "init", section: "audit", active: "reports", dev: false, features: {}, strings,
-    tabs: [{ id: "overview", label: "Overview", count: null }, { id: "reports", label: "Reports", count: null }],
+    tabs: [{ id: "issues", label: "Issues", count: null }, { id: "reports", label: "Reports", count: null }],
     frame: { project: { name: "my_app", folder: PROJECT }, checkedAt: AT, rechecking: null, run: null, tabs: [] } });
   send({ type: "tab", tab: "reports", state, version: 1 });
   win.advance(0);
@@ -329,6 +329,34 @@ function screen(state: unknown) {
 
 const STATES = ["not-checked", "rechecking", "running", "ready", "blocked", "failed", "unavailable", "empty",
   "refused"];
+
+// W9: Check Every Project moved here from Overview's developer part (UX redesign section 8).
+describe("reports: Check Every Project (developer card)", () => {
+  it("runs the scan only in a developer build and keeps its outcome line in its own memory part", async () => {
+    const r = rig();
+    await r.op("checkAll");
+    assert.equal(r.runs.length, 0, "not a developer build: nothing runs");
+    assert.equal(r.view().checkAll.dev, false);
+    (r.ctx as unknown as { dev: boolean }).dev = true;
+    await r.op("checkAll");
+    assert.deepEqual(r.runs.at(-1)!.args, ["scan"]);
+    assert.equal(r.view().checkAll.result?.line, "Every project was checked.");
+    // The line's close icon (target "dev") clears it; this tab's own notes are left alone.
+    await r.op("dismiss", { target: "dev" });
+    assert.equal(r.view().checkAll.result, null);
+    assert.equal(r.ctx.memory.exportNote, undefined);
+  });
+
+  it("draws the card only in a developer build; its button sends checkAll and its line shows the outcome", () => {
+    const base = rig().view();
+    const user = screen({ ...base, confirm: null });
+    assert.equal(user.button("Check Every Project"), undefined);
+    const dev = screen({ ...base, confirm: null, checkAll: { dev: true, result: { level: "attention", line: "Nothing was checked." } } });
+    dev.button("Check Every Project")!.click();
+    assert.deepEqual(dev.posted.at(-1), { type: "op", tab: "reports", op: "checkAll", args: null });
+    assert.ok(dev.root.textContent.includes("Nothing was checked."));
+  });
+});
 
 describe("reports: screen", () => {
   it("draws every screenshot state with at most one primary button and no missing string", () => {

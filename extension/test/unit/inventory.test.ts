@@ -329,7 +329,8 @@ describe("settings inventory (plan step 10)", () => {
   /** Places drawn by Setup > Settings itself (checked in settings.tab.test.ts). */
   const SETTINGS_PLACES = ["settings", "settings_developer"];
   /** The tab each other catalog place is drawn on (hub/settings/catalog.py PLACES). */
-  const PLACE_TAB: Record<string, InventoryTab> = { engines: "engines", audit_overview: "overview",
+  // W9: the catalog place "audit_overview" (the project's language choices) is drawn on Setup > Languages now.
+  const PLACE_TAB: Record<string, InventoryTab> = { engines: "engines", audit_overview: "languages",
     audit_problems: "problems", run_translate: "translate" };
   /** The tab of a catalog row of another place, or undefined for a row of Setup > Settings. */
   const tabOf = (id: string): InventoryTab | undefined => {
@@ -361,7 +362,7 @@ describe("settings inventory (plan step 10)", () => {
     B52: { kind: "row", source: ENGINES_ROWS },
     B58: { kind: "row", source: ENGINES_ROWS },
     F1: { kind: "action", fns: ["keys.set", "keys.delete"] },
-    // Audit > Overview (plan 4.5).
+    // Once Audit > Overview (plan 4.5); Setup > Languages since W9.
     C1: { kind: "same", as: "D2" },
     D1: { kind: "display", fn: "projconf.show" },
     D2: { kind: "action", fns: ["projconf.change"], ops: ["add-locale", "remove-locale"] },
@@ -389,7 +390,8 @@ describe("settings inventory (plan step 10)", () => {
   /** Catalog rows with no control and no read-only display anywhere; pinned at none (plan step 10). */
   const MISSING_SETTINGS: string[] = [];
   /** The controller source of each tab whose row actions run projconf ops. */
-  const TAB_SOURCE: Partial<Record<InventoryTab, string>> = { overview: "screens/tabs/overview.ts",
+  // W9: Setup > Languages runs the language list's projconf ops through the shared controller in overview.ts.
+  const TAB_SOURCE: Partial<Record<InventoryTab, string>> = { languages: "screens/tabs/overview.ts",
     problems: "screens/tabs/problems.ts" };
   const src = (file: string): string => repoFile("extension", "src", ...file.split("/"));
   const tabs = Object.values(loadRegistry().TABS as object) as Tab[];

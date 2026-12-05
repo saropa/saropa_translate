@@ -16,7 +16,8 @@
  */
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
-export const INVENTORY_TABS = ["engines", "languages", "settings", "projects", "overview", "problems", "issues", "reports",
+// W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
+export const INVENTORY_TABS = ["engines", "languages", "settings", "projects", "problems", "issues", "reports",
   "translate", "review", "finish", "benchmark"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
@@ -78,19 +79,22 @@ const without = (id: string, tab: InventoryTab | null, reach: "missing" | "none"
 const NLLB_RULE = "no new NLLB runs (owner rule)";
 
 export const INVENTORY: readonly InventoryEntry[] = [
-  // ---- Audit > Overview: the project check and progress ----
-  auto("health", "overview"),
-  auto("audit", "overview", { by: "health" }),
-  auto("status", "overview", { by: "projects.list" }),
-  auto("status.progress", "overview"),
-  auto("doctor", "overview"),
-  auto("scan", "overview", { by: "scan.all" }),
-  control("scan.all", "overview", { dev: true }),
-  auto("coverage_report.show", "overview", { by: "health" }),
-  auto("catalog_check.check", "overview", { by: "health" }),
-  without("projects.add", "overview", "none", "runs by itself on the first check; writes the tool's data folder only"),
-  // Opens the live report from the section's overflow menu.
-  control("daemon.open", "overview"),
+  // ---- The project check and progress (W9: Overview merged into the Translate home) ----
+  // The home's language table and Progress over time.
+  auto("health", "translate"),
+  auto("audit", "translate", { by: "health" }),
+  auto("status", "translate", { by: "projects.list" }),
+  auto("status.progress", "translate"),
+  // The project settings notes are drawn on Setup > Languages, beside the list and the files they are about.
+  auto("doctor", "languages"),
+  // Check Every Project is Reports' developer card.
+  auto("scan", "reports", { by: "scan.all" }),
+  control("scan.all", "reports", { dev: true }),
+  auto("coverage_report.show", "translate", { by: "health" }),
+  auto("catalog_check.check", "translate", { by: "health" }),
+  without("projects.add", "translate", "none", "runs by itself on the first check; writes the tool's data folder only"),
+  // Opens the live report from the Check section's overflow menu (Reports' section).
+  control("daemon.open", "reports"),
 
   // ---- Audit > Problems ----
   auto("findings.list", "problems", { by: "health" }),
@@ -98,8 +102,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("keyscan.remove", "problems"),
   auto("verify_locales", "problems", { by: "health" }),
   auto("check_locale_garbage", "problems", { by: "health" }),
-  auto("bad_translations.check", "problems", { also: ["overview"] }),
-  control("bad_translations.purge", "problems", { also: ["overview"] }),
+  auto("bad_translations.check", "problems"),
+  control("bad_translations.purge", "problems"),
   control("semantic_check", "problems", { dev: true }),
   control("catalog_check.init_baseline", "problems"),
   // Runs after a fix, so the known list drops what was fixed.
@@ -112,8 +116,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // The short-label warnings: one, or the whole group, and the undo.
   control("findings.accept", "problems"),
   control("findings.unaccept", "problems"),
-  auto("repair.preview", "problems", { also: ["overview"] }),
-  control("repair.apply", "problems", { also: ["overview"] }),
+  // W9: the Repairs needed card (from Overview) previews the safe fixes of every broken language on Problems.
+  auto("repair.preview", "problems"),
+  control("repair.apply", "problems"),
   // Doubled Flutter plural forms: the preview runs with the repairs check, the card's button applies it.
   auto("plural_forms.preview", "problems", { by: "checks/kinds/repairs.ts" }),
   control("plural_forms.apply", "problems"),
@@ -144,7 +149,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("findings.qa_close", "issues", { dev: true }),
 
   // ---- Audit > Reports ----
-  control("report", "reports", { also: ["overview"] }),
+  // W9: a language row of the Translate home exports that one language (Overview's row action).
+  control("report", "reports", { also: ["translate"] }),
   control("report.all", "reports", { dev: true }),
   // The optional pages and the page language of Export Report (flags pinned one row each).
   control("report.levels", "reports"),
@@ -179,7 +185,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Audit > Problems sends one held text once more (Translate Again: --resource and --key for exactly that text).
   // Compare Models' "Try on This Project's Texts" (UI plan 4.8, owner ruling: preview only) runs --preview on the first
   // --limit texts with the chosen --model, then --accept-preview writes them with a backup for the shared Undo.
-  control("run.real", "translate", { also: ["overview", "problems", "benchmark"], note: "a real run: only the user's click gives the go-ahead",
+  control("run.real", "translate", { also: ["problems", "benchmark"], note: "a real run: only the user's click gives the go-ahead",
     flags: [{ flag: "--key", by: "screens/tabs/translate.ts" },
       { flag: "--preview", by: "screens/tabs/benchmarkTrial.ts" },
       { flag: "--accept-preview", by: "screens/tabs/benchmarkTrial.ts" },
@@ -275,18 +281,18 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("models.quality_import", "benchmark"),
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----
-  auto("projconf.show", "overview"),
+  // W9: the language list and files are drawn on Setup > Languages.
+  auto("projconf.show", "languages"),
   // Review adds glossary entries with it too (settings UI plan 4.5: Add to Glossary on a reviewed text);
   // Setup > Languages sets the tone per language with it (settings UI plan 4.5, D8; moved off Translate by item 8),
   // and adds and removes languages and saves the list with them (UI plan 4.3a).
-  control("projconf.change", "overview", { also: ["problems", "review", "languages"] }),
-  control("projconf.save", "overview", { also: ["languages"] }),
-  // The Overview note card for literal package.json text: preview the %key% fix, then write it.
-  control("projconf.manifest_text", "overview"),
-  // The project's registry entry. E3 (its languages) is granular and stays inside the project: Overview and
-  // Setup > Languages. E1 is edited on Setup > Projects only (UI plan 4.3b, owner ruling); Languages shows it
+  control("projconf.change", "languages", { also: ["problems", "review"] }),
+  control("projconf.save", "languages"),
+  // The note card for literal package.json text (Setup > Languages since W9): preview the %key% fix, then write it.
+  control("projconf.manifest_text", "languages"),
+  // The project's registry entry. E3 (its languages) is granular and stays inside the project: Setup > Languages. E1 is edited on Setup > Projects only (UI plan 4.3b, owner ruling); Languages shows it
   // read-only, and so does Translate (item 35: a read-only line with Change in Projects).
-  control("projects.set_locales", "overview", { also: ["languages"] }),
+  control("projects.set_locales", "languages"),
   control("projects.set_active", "projects"),
   // The owner's priority order of projects, only on Setup > Projects (UI plan 4.3b).
   control("projects.move", "projects"),
@@ -294,9 +300,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Setup > Settings, developer only ----
   control("projects.list", "settings", { dev: true }),
   // Setup > Languages holds the switch both ways (UI plan 4.3a), for the open project only; Settings allows
-  // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Overview, Translate, Problems, Review and Reports show an Allow Changes button where a write is
+  // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Translate, Problems, Review and Reports show an Allow Changes button where a write is
   // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.
-  control("projects.approve", "languages", { also: ["settings", "overview", "translate", "problems", "review", "reports", "finish"] }),
+  control("projects.approve", "languages", { also: ["settings", "translate", "problems", "review", "reports", "finish"] }),
   control("projects.revoke", "languages"),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),

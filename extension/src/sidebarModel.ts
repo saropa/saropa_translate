@@ -16,7 +16,7 @@
  */
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
 import { SidebarRun } from "./running";
-import { GEAR_OPTIONS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
+import { GEAR_OPTIONS, RETIRED_TABS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
 import { TabGate } from "./screens/tab";
 import { Translate } from "./types";
@@ -55,7 +55,7 @@ export function sections(t: Translate): Section[] {
       { tab: "finish", icon: "git-commit", label: t("Finish") },
     ] },
     { id: "audit", view: "saropaTranslate.audit", title: t("Check"), entries: [
-      { tab: "overview", icon: "dashboard", label: t("Overview") },
+      // W9: no Overview row; its language table is the Translate home's (owner decision D3).
       { tab: "problems", icon: "warning", label: t("Problems") },
       // The tool's own record of the project's issues; its number is the open broken issues.
       { tab: "issues", icon: "issues", label: t("Issues") },
@@ -146,7 +146,6 @@ export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
   settings: "pc",
   // The project list comes from the settings check (`projects list --json`).
   projects: "settings",
-  overview: "project",
   problems: "repairs",
   issues: "issues",
   reports: "reports",
@@ -301,14 +300,15 @@ function engines(result: CheckResult | null, t: Translate): Judged | null {
   }
 }
 
-/** The three entries that read the project check: Overview, Problems and Translate. */
+/** The two entries that read the project check: Problems and Translate. */
 function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t: Translate): Judged | null {
   const result = input.check("project");
   const data = goodData<ProjectCheck>(result)?.data;
   const totals = projectTotals(result);
   const n = input.number;
-  // Overview says when the check itself is the thing that is wrong.
-  if (tab === "overview") {
+  // The Translate row says when the check itself is the thing that is wrong. W9: Overview said it before; the
+  // home now shows the project check's failure card and the no-files card with their fixes.
+  if (tab === "translate") {
     if ((result && !result.ok) || data?.state === "failed") {
       return { level: "problem", reason: t("The check did not finish.") };
     }
@@ -326,15 +326,12 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
     // texts the next run may not cover, so here they only give the green of a fully translated project.
     return totals.missing === 0 ? { level: "ok", reason: t("Every text is translated.") } : null;
   }
-  // Overview and Problems: wrong translations are red, doubtful or not yet translated ones yellow.
+  // Problems: wrong translations are red, doubtful ones yellow.
   if (totals.broken > 0) {
     return { level: "problem", reason: t("Texts translated wrongly: {count}", { count: n(totals.broken) }) };
   }
   if (totals.warnings > 0) {
     return { level: "attention", reason: t("Texts that may be wrong: {count}", { count: n(totals.warnings) }) };
-  }
-  if (tab === "overview" && totals.missing > 0) {
-    return { level: "attention", reason: t("Texts not translated yet: {count}", { count: n(totals.missing) }) };
   }
   return problems === 0 ? { level: "ok", reason: t("No texts are translated wrongly.") } : null;
 }
@@ -418,7 +415,7 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     let judged: Judged | null = null;
     if (tab === "engines") {
       judged = engines(input.check("engines"), t);
-    } else if (input.folder && (tab === "overview" || tab === "problems" || tab === "translate")) {
+    } else if (input.folder && (tab === "problems" || tab === "translate")) {
       judged = fromProject(tab, input, problems, t);
     } else if (tab === "review" && count !== null) {
       // No reason line beside a number: the unit line below already says how many texts wait.
@@ -429,8 +426,9 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     if (own?.level) {
       judged = { level: own.level, reason: judged?.reason || "" };
     }
-    // A missing prerequisite marks the entries where the user starts.
-    if (blocked && (tab === "overview" || tab === "engines")) {
+    // A missing prerequisite marks the entries where the user starts. W9: the home (Translate) shows the
+    // not-available card with its fix, as Overview did.
+    if (blocked && (tab === "translate" || tab === "engines")) {
       judged = { level: "attention", reason: blocked };
     }
     // A row spins for a run started from its own tab, or while its one check kind runs.
@@ -554,8 +552,10 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
 const OLD_PAGE_TABS: Readonly<Record<string, TabId>> = {
   // The tool's own build is a developer section of Settings. ("projects" is a real tab again: Setup > Projects.)
   tool: "settings",
-  // The project's languages and file setup are on Overview (there is no Project tab).
-  project: "overview",
+  // The project's languages and file setup are on Setup > Languages (there is no Project tab).
+  project: "languages",
+  // W9: Overview merged into the Translate home, so its old links open the home (protocol.RETIRED_TABS).
+  ...RETIRED_TABS,
 };
 
 /** The tab for a page id given to openPage (a tab id, or an old page id); null for anything else. */

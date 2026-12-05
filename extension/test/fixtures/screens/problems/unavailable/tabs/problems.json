@@ -37,12 +37,20 @@
   "outdated": null,
   "exported": null,
   "importRefused": [],
+  "repairs": {
+    "cards": [],
+    "confirmFor": null,
+    "busy": false,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null
+  },
   "unavailable": {
     "title": "No translation files found",
     "why": "Problems appear here once the folder has translation files.",
     "action": {
-      "label": "Open Overview",
-      "command": "saropaTranslate.openScreen"
+      "label": "Open Languages",
+      "command": "saropaTranslate.openScreen",
+      "arg": "languages"
     }
   }
 }

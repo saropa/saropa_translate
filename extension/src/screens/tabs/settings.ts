@@ -995,8 +995,9 @@ function projectLevel(ctx: TabContext, data: SettingsData, open: OpenProject): u
 /** Why the open project's choices cannot be changed, or null when they can. */
 function projectRefusal(ctx: TabContext, open: OpenProject): string | null {
   if (!open.entry) {
-    // The tool has not checked this folder yet, so it has no settings to change.
-    return ctx.t("{name} is not in the tool's project list yet. Open Overview to check it first.", { name: open.name });
+    // The tool has not checked this folder yet, so it has no settings to change. W9: the Translate home runs the
+    // project check that records it (Overview did before).
+    return ctx.t("{name} is not in the tool's project list yet. Open Translate to check it first.", { name: open.name });
   }
   // The tool refuses a change to a project that does not allow changes; the row says so before the click.
   // The fix is the Allow Changes button at the top of the same "This project" section.

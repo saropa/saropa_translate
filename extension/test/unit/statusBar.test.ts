@@ -95,7 +95,7 @@ describe("the one status bar item (plan 4A.7)", () => {
     const broken = barItem(quiet({ broken: 1620, checked: "2:03 PM" }), t)!;
     assert.equal(broken.text, "$(error)");
     assert.equal(broken.background, "statusBarItem.errorBackground");
-    assert.equal(broken.click, "overview");
+    assert.equal(broken.click, "home");
     assert.ok(broken.tooltip.startsWith("Saropa: 1,620 translated wrongly\nProblem\n"));
     assert.ok(broken.tooltip.endsWith("Checked 2:03 PM"));
   });
@@ -110,7 +110,7 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.equal(paused.click, "paused");
     assert.ok(paused.tooltip.startsWith("Saropa: translation paused, 40 of 100 texts done\n"));
     const running = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, run: { label: "Translating", done: 41, total: 100 } }), t)!;
-    // W1: a run under way opens its own tab, not Overview.
+    // W1: a run under way opens its own tab, not the home (W9: the Translate home took Overview's place).
     assert.equal(running.click, "run");
     const noTool = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, toolFound: false }), t)!;
     assert.equal(noTool.click, "locateTool");
@@ -123,8 +123,8 @@ describe("the one status bar item (plan 4A.7)", () => {
     const paused = { tab: "translate", done: 40, total: 100 };
     const error = statusModel(doc({ state: "error", last_error: "engine_down" }), null, t, REASONS);
     const cases: [Partial<BarInput>, string][] = [
-      [{ daemon: error }, "statusMenu"], [{ blocked: "Python is not installed." }, "overview"],
-      [{ failed: true }, "overview"], [{ broken: 3 }, "overview"], [{ warnings: 2 }, "overview"],
+      [{ daemon: error }, "statusMenu"], [{ blocked: "Python is not installed." }, "home"],
+      [{ failed: true }, "home"], [{ broken: 3 }, "home"], [{ warnings: 2 }, "home"],
     ];
     for (const [over, click] of cases) {
       const item = barItem(quiet({ paused, ...over }), t)!;
@@ -356,7 +356,7 @@ describe("status bar helper waits", () => {
   });
 
   it("a self-clearing wait ranks below project warnings and a paused run; a stuck one stays above", () => {
-    assert.equal(waiting("self", { broken: 3 }).click, "overview");
+    assert.equal(waiting("self", { broken: 3 }).click, "home");
     assert.equal(waiting("self", { blocked: "Python is needed." }).level, "attention");
     assert.equal(waiting("self", { checking: true }).level, "checking");
     assert.equal(waiting("self", { paused: { tab: "translate", done: 1, total: 2 } }).click, "paused");
@@ -474,7 +474,7 @@ describe("status bar trend", () => {
   // Style guide 7.11: every warning the bar can show says what to do about it.
   it("every warning tooltip says what the click does", () => {
     assert.match(barItem(quiet({ toolFound: false }), t)!.tooltip, /Click to set the translation tool location\./);
-    assert.match(barItem(quiet({ blocked: "Python is needed." }), t)!.tooltip, /Python is needed\.\nClick to open Overview\./);
+    assert.match(barItem(quiet({ blocked: "Python is needed." }), t)!.tooltip, /Python is needed\.\nClick to open Translate\./);
     const failed = barItem(quiet({ daemon: statusModel(doc({ state: "error" }), null, t, REASONS) }), t)!;
     assert.match(failed.tooltip, RESTART);
     const unknown = statusModel(doc({ state: "later" as DaemonBlock["state"] }), null, t, REASONS);

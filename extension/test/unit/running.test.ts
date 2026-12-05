@@ -24,7 +24,7 @@ describe("the window's checks and runs", () => {
     // A check may save results in the tool's data folder, so it never claims to change nothing.
     assert.match(rows[0].detail!, /A check writes no translation files\./);
     assert.doesNotMatch(rows[0].detail!, /changes nothing/);
-    assert.deepEqual(rows[0].open, { tab: "overview" });
+    assert.deepEqual(rows[0].open, { tab: "translate" }, "W9: the project check is shown by the Translate home");
     // The id stays the same while the label's time spent changes every second.
     assert.equal(rows[0].id, "check:project");
     assert.equal(rows[0].model, undefined);

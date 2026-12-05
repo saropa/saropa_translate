@@ -101,8 +101,8 @@ describe("project choices: wiring", () => {
     assert.ok(overview.checks.includes("settings"));
     assert.ok(languages.checks.includes("settings") && languages.checks.includes("projconf"));
     // The run choices moved from Translate to Setup > Languages (item 8); E1 is on Setup > Projects (item 35).
-    for (const [tab, fns] of [[overview, ["projconf.change", "projects.set_locales"]],
-      [languages, ["projconf.change", "settings.set"]]] as const) {
+    // W9: Overview is no tab; its project choices are declared by Setup > Languages, which draws them.
+    for (const [tab, fns] of [[languages, ["projconf.change", "settings.set", "projects.set_locales"]]] as const) {
       for (const fn of fns) {
         assert.ok(tab.controls.some((c) => c.fn === fn), `${tab.id} declares ${fn}`);
         const row = INVENTORY.find((e) => e.id === fn)!;

@@ -83,7 +83,7 @@ describe("translation run pause and resume", () => {
     void s.start({ tab: "translate", label: "Translating Urdu", script: "translate", args: RUN_ARGS, log: "always" });
     assert.ok(pauseFileOf(spawn.last.args));
     assert.equal(s.state("run")?.pausable, true);
-    void s.start({ tab: "overview", label: "Preview", script: "translate", args: [...RUN_ARGS, "--dry-run"], log: "always" });
+    void s.start({ tab: "problems", label: "Preview", script: "translate", args: [...RUN_ARGS, "--dry-run"], log: "always" });
     assert.equal(pauseFileOf(spawn.last.args), undefined);
   });
 
@@ -795,8 +795,8 @@ describe("the languages the live runs write", () => {
     const { s, spawn } = service();
     assert.deepEqual(s.writing(), { all: false, locales: [] });
     const outcome = s.start({ tab: "translate", label: "L", script: "translate", args: RUN_ARGS, log: "always" });
-    // Another screen's write that names its languages itself (safe fixes from Overview).
-    const fixes = s.start({ tab: "overview", label: "F", script: "translate", args: ["repair", PROJECT, "--apply"],
+    // Another screen's write that names its languages itself (safe fixes from Problems' repairs card).
+    const fixes = s.start({ tab: "problems", label: "F", script: "translate", args: ["repair", PROJECT, "--apply"],
       writesProject: true, writesLocales: ["de"], log: "always" });
     const fixChild = spawn.last.child;
     assert.deepEqual(s.writing(), { all: false, locales: ["de", "ur"] });
@@ -876,7 +876,7 @@ describe("live output of a run (an after-translation step, UI plan 9.6)", () => 
 
   it("a run without liveOutput never carries output lines", async () => {
     const { s, spawn, clock, states } = service();
-    void s.start({ tab: "overview", label: "Preview", script: "translate", args: ["health", PROJECT], log: "always" });
+    void s.start({ tab: "problems", label: "Preview", script: "translate", args: ["health", PROJECT], log: "always" });
     clock.now += 1000;
     spawn.last.child.err("a note\n");
     spawn.last.child.close(0);

@@ -1,8 +1,11 @@
 /*
- * Audit > Overview's screen (dashboard/js/screens/tabs/overview.js) in the fake DOM, fed with the state
- * the real controller builds from the contract fixtures: the headline and its one primary button, the
- * language rows with flag, status and menu, sorting, the suggestion cards, the inline confirm next to
- * what asked, the cards that replace the result, and the chart of progress over time.
+ * Overview's parts (dashboard/js/screens/tabs/overview.js) in the fake DOM, fed with the state the real controller
+ * builds from the contract fixtures. W9: Overview is no tab any more; its parts are drawn by the Translate home (the
+ * language table), Problems (the Repairs needed card) and Setup > Languages (the settings notes, the save bar). A
+ * test tab (PARTS_TAB) draws them here the way those screens do: the language rows with flag, status and menu,
+ * sorting, the change note, the chart of progress over time, the suggestion cards, the notes and the save bar, with
+ * the inline confirm next to what asked. The headline, its primary button and the cards that replaced the whole
+ * result left with Overview's tab (the home's own steps and cards have their own tests).
  */
 import * as assert from "node:assert/strict";
 import * as fs from "fs";
@@ -51,7 +54,7 @@ function state(over: Partial<Record<CheckKind, CheckResult>> = {}, memory: Recor
     ...over,
   };
   const ctx = {
-    t, tab: "overview", project: { name: "my_app", folder: FOLDER }, dev: false, translation: true,
+    t, tab: "translate", project: { name: "my_app", folder: FOLDER }, dev: false, translation: true,
     option: (k: string) => !!GEAR_OPTIONS[k], check: (k: CheckKind) => checks[k] || null, ref: (f: string) => "ref:" + f, memory,
   } as unknown as TabContext;
   return { ...overviewState(ctx), ...extra };
@@ -63,7 +66,63 @@ function screenScripts(): string[] {
   return Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1]));
 }
 
-/** A loaded Audit screen on the Overview tab. */
+/** The tab that stands in for the screens drawing Overview's parts (a real tab id; its own script is replaced). */
+const TAB = "issues";
+
+/**
+ * The stand-in tab: the language table (as the home draws it), the suggestion cards (as Problems draws them), the
+ * notes and the save bar (as Setup > Languages draws them). The open question of a row is placed into that row's
+ * run slot, as the home's placer does.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function partsTab(win: any) {
+  let holder: FakeElement | null = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let table: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cards: Record<string, any> = {};
+  let cardBox: FakeElement, notesBox: FakeElement, saveBox: FakeElement;
+  return {
+    mount: (node: FakeElement) => {
+      const el = win.SaropaKit.el;
+      holder = el("div", { class: "kit-tab ov" });
+      cardBox = el("div", { class: "ov-cards" });
+      notesBox = el("div", { class: "ov-notes-holder" });
+      saveBox = el("div", { class: "ov-save-slot" });
+      node.appendChild(holder!);
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    update: (s: any, ctx: any) => {
+      const P = win.SaropaOverviewParts;
+      if (!table) {
+        table = P.languageTable(ctx);
+        holder!.appendChild(saveBox);
+        holder!.appendChild(table.node);
+        holder!.appendChild(cardBox);
+        holder!.appendChild(notesBox);
+      }
+      table.update(s, s.confirm ? { ...s.confirm, anchor: s.confirmFor } : null);
+      saveBox.replaceChildren(P.saveBar(s, ctx));
+      const seen: Record<string, boolean> = {};
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (s.cards || []).forEach((c: any) => {
+        seen[c.id] = true;
+        const part = cards[c.id] || (cards[c.id] = P.makeCard(c.id, ctx));
+        part.update(c, s);
+        cardBox.appendChild(part.node);
+      });
+      Object.keys(cards).forEach((id) => { if (!seen[id]) { cards[id].node.remove(); delete cards[id]; } });
+      P.notesPart(s, notesBox, ctx);
+      // A row's question goes into that row's run slot (the home's kit.confirmPlacer does this by the anchor).
+      if (s.confirm && String(s.confirmFor || "").startsWith("lang:")) {
+        const slot = holder!.findAll((n) => n.classList.contains("run-slot") && n.dataset.anchor === s.confirmFor)[0];
+        if (slot) { slot.appendChild(ctx.confirmBar({ id: s.confirm.id, text: s.confirm.text, label: s.confirm.action })); }
+      }
+    },
+  };
+}
+
+/** A loaded screen on the stand-in tab that draws Overview's parts. */
 function load(dev = false) {
   const win = new FakeWindow();
   win.useFakeTimers();
@@ -80,19 +139,20 @@ function load(dev = false) {
     setState: (s: unknown) => { saved = s; },
   });
   runScripts(win, screenScripts());
+  (win.SaropaScreen as { register(id: string, impl: object): void }).register(TAB, partsTab(win));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const kit = win.SaropaKit as Record<string, any>;
   kit.setNow(() => NOW);
   win.advance(0);
   const send = (msg: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-  send({ type: "init", section: "audit", active: "overview", dev, features: { translation: true, options: {} }, strings: strings(),
-    tabs: [{ id: "overview", label: "Overview", count: null }, { id: "problems", label: "Problems", count: 9 }, { id: "reports", label: "Reports", count: null }],
+  send({ type: "init", section: "audit", active: TAB, dev, features: { translation: true, options: {} }, strings: strings(),
+    tabs: [{ id: TAB, label: "Issues", count: null }, { id: "problems", label: "Problems", count: 9 }, { id: "reports", label: "Reports", count: null }],
     frame: { project: { name: "my_app", folder: FOLDER }, checkedAt: null, rechecking: { label: "Reading German", done: 1, total: 8 }, run: null, tabs: [] } });
   let version = 0;
-  const panel = screen.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === "overview")[0];
+  const panel = screen.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === TAB)[0];
   return {
     win, posted, panel, setSaved: (s: unknown) => { saved = s; },
-    tab: (s: unknown) => send({ type: "tab", tab: "overview", version: ++version, state: s }),
+    tab: (s: unknown) => send({ type: "tab", tab: TAB, version: ++version, state: s }),
   };
 }
 
@@ -113,31 +173,16 @@ const visible = (el: FakeElement) => {
 const ops = (posted: Record<string, unknown>[]) => posted.filter((m) => m.type === "op");
 
 describe("overview screen", () => {
-  it("shows a skeleton in the page's shape with what is being read before the first result", () => {
-    const l = load();
-    // One skeleton only (the kit's generic one is replaced), shaped as the headline, rows and chart.
-    assert.equal(byClass(l.panel, "kit-skeleton").length, 1);
-    assert.ok(one(l.panel, "kit-skeleton").classList.contains("ov-skel"));
-    assert.equal(byClass(l.panel, "ov-skel-row").length, 6);
-    // The chart is a closed part below the rows (UI plan 4.6), so the skeleton has no plot.
-    assert.equal(byClass(l.panel, "ov-skel-plot").length, 0);
-    assert.equal(one(l.panel, "kit-first-text").textContent, "Checking for the first time: Reading German (1 of 8)");
-    l.tab(state({ project: undefined as unknown as CheckResult }));
-    assert.ok(byClass(l.panel, "kit-skeleton").length > 0, "still no result: still the skeleton");
-  });
-
-  // Changes not allowed: Allow Changes is the one primary action and no write is offered. On a read-only
-  // project there is nothing to allow, so the headline link to Problems keeps its place.
-  // Plan 5.1 (item 4): the approval line left the headline; Allow Changes sits only in the cards it blocks.
-  it("offers Allow Changes only in the held cards while the project may not be written, never in the headline", () => {
+  // Changes not allowed: no write is offered; Allow Changes sits only in the cards it blocks (plan 5.1, item 4).
+  // W9: the Repairs needed card is drawn on Problems; Overview's headline left with its tab.
+  it("offers Allow Changes only in the held cards while the project may not be written", () => {
     for (const exportFolder of [path.join(FOLDER, "reports"), path.resolve("tool_reports")]) {
       const readOnly = !exportFolder.startsWith(FOLDER);
       const l = load();
       l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) }));
       const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
-      // The headline's button only opens a tab, so the approval never takes its primary place.
-      assert.deepEqual(primaries.map((b) => b.textContent.trim()), ["Fix 9 Wrong Translations in Problems"]);
-      assert.equal(one(l.panel, "ov-head").findAll((el) => el.classList.contains("kit-approval")).length, 0);
+      // The approval never takes a primary place: the held card's button is secondary.
+      assert.deepEqual(primaries.map((b) => b.textContent.trim()), []);
       // Only Repairs writes from Overview; Few texts left hands over to Translate (UI plan 4.6).
       byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") === "repairs").forEach((c) => {
         const buttons = c.findAll((el) => el.tagName === "button");
@@ -173,36 +218,11 @@ describe("overview screen", () => {
     }
   });
 
-  // UI guide 7.11: warnings only used to leave the yellow headline with the commit check, which clears nothing.
-  it("offers the warnings themselves on a yellow headline with only warnings", () => {
-    const l = load();
-    l.tab({ ...state(), level: "attention", primary: { kind: "show_warnings", count: 4 } });
-    const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
-    assert.equal(primaries[0].textContent.trim(), "Check 4 Doubtful Texts in Problems");
-  });
-
-  it("draws the headline with its status, counts, change note and exactly one primary button", () => {
+  // W9: the change since the last check sits above the language rows (it was the headline's).
+  it("draws the change since the last check above the rows", () => {
     const l = load();
     l.tab(state());
-    const head = one(l.panel, "ov-head");
-    // Plan 5.7: broken texts make the title the critical fact, with what it costs; the count is not repeated below.
-    assert.equal(one(head, "ov-head-title").textContent, "9 broken texts in 3 languages");
-    assert.equal(one(head, "ov-head-cost").textContent, "The app shows them wrongly or cannot build them.");
-    assert.ok(head.classList.contains("level-problem"));
-    assert.equal(one(head, "ov-head-counts").textContent, "May be wrong: 4 · Not translated yet: 48");
-    // The language count is a text link to Setup > Languages (UI plan 4.3a).
-    const scope = one(head, "ov-head-scope");
-    assert.match(scope.textContent, /8 languages.*1,380 texts each/);
-    const link = scope.findAll((el) => el.tagName === "button")[0];
-    assert.ok(link.classList.contains("btn-link"));
-    link.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "openLanguages", args: null });
-    assert.match(one(head, "ov-change-item").textContent, /^German since .+: 2 new problems, 4 missing texts filled$/);
-    const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
-    assert.equal(primaries.length, 1);
-    assert.equal(primaries[0].textContent.trim(), "Fix 9 Wrong Translations in Problems");
-    primaries[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "primary", args: null });
+    assert.match(one(l.panel, "ov-change-item").textContent, /^German since .+: 2 new problems, 4 missing texts filled$/);
   });
 
   // Owner report: "Broken: 394 · Warnings: 1,470 · Missing: 5,869" said nothing about what or why.
@@ -220,7 +240,7 @@ describe("overview screen", () => {
     const reason = lines[0].findAll((el) => el.tagName === "button")[0];
     assert.equal(reason.textContent.trim(), "Placeholder changed: 394");
     reason.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems",
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems",
       args: { locale: "de", severity: "broken", kind: "placeholder_changed" } });
     assert.ok(lines[1].textContent.includes("2 texts are not translated yet"));
   });
@@ -243,24 +263,26 @@ describe("overview screen", () => {
     assert.equal(button.getAttribute("aria-label"), "More actions for German");
     button.click();
     const items = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
-    // Remove Language moved to Setup > Languages; Change Languages links there (UI plan 4.3a).
-    assert.deepEqual(items, ["Translate Missing Texts", "Write Safe Fixes", "Retranslate Wrong Translations", "Remove All Bad Translations",
-      "Review Waiting Texts", "Open Problems", "Export Report", "Change Languages"]);
+    // Remove Language moved to Setup > Languages; Change Languages links there (UI plan 4.3a). W9: Translate Missing
+    // became the row's Translate Only, and the repair and cleanup items moved to Problems.
+    assert.deepEqual(items, ["Review Waiting Texts", "Open Problems", "Export Report", "Change Languages"]);
     l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem")[1].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "menu", args: { locale: "de", item: "repair" } });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "menu", args: { locale: "de", item: "show_problems" } });
     one(de, "kit-menu-button").click();
     l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").at(-1)!.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "openLanguages", args: null });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "openLanguages", args: null });
     // A clean language offers only what applies to it.
     const it_ = rows[3];
     one(it_, "kit-menu-button").click();
     const itItems = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
-    assert.deepEqual(itItems, ["Translate Missing Texts", "Open Problems", "Export Report", "Change Languages"]);
+    assert.deepEqual(itItems, ["Open Problems", "Export Report", "Change Languages"]);
   });
 
   // Owner report: "Broken texts" said nothing. The row names what is wrong by cause, opens those texts
   // and carries the fix; during a run it says the counts are from the last check and offers no write.
-  it("names a row's wrong texts by cause, opens them and offers the repair, but not during a run", () => {
+  // W9 (UX redesign 7.2): the closed row's fix is Fix {n} in Problems, which opens them; it writes nothing, so a run
+  // does not hold it. The home's state carries `only` (its Translate Only buttons), which the tests pass as the home does.
+  it("names a row's wrong texts by cause, opens them and offers Fix in Problems, also during a run", () => {
     const l = load();
     const base = state();
     const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 3, warnings: 2, missing: 4, running: false,
@@ -268,7 +290,7 @@ describe("overview screen", () => {
       reasons: [{ severity: "broken" as const, kind: "placeholder_changed" as const, count: 2 },
         { severity: "broken" as const, kind: "garbage" as const, count: 2 },
         { severity: "warning" as const, kind: "english_left" as const, count: 2 }] };
-    l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german] });
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, only: {}, languages: [german] });
     const row = () => byClass(l.panel, "ov-row")[0];
     const labels = () => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
     // UI plan 5.3: the row starts closed, its one fix on the closed row; the toggle opens the lines.
@@ -288,25 +310,44 @@ describe("overview screen", () => {
     assert.ok(cause.classList.contains("btn-link"));
     const click = (label: string) => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0].click();
     click("Damaged text: 2");
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "broken", kind: "garbage" } });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "broken", kind: "garbage" } });
     // Translate hands over to Translate with this language (UI plan 4.6).
     click("Translate 4 Texts");
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "translateLanguage", args: { locale: "de" } });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "translateLanguage", args: { locale: "de" } });
     const fix = () => one(row(), "ov-row-fix").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
-    assert.deepEqual(fix(), ["Repair 3 Texts"]);
+    assert.deepEqual(fix(), ["Fix 3 in Problems"]);
     one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "repairLanguage", args: { locale: "de" } });
-    l.tab({ ...base, approval: "ok_or_unknown", busy: true, languages: [{ ...german, busy: true, running: true }] });
-    assert.deepEqual(fix(), [], "no write during a run");
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "broken" } });
+    l.tab({ ...base, approval: "ok_or_unknown", busy: true, only: {}, languages: [{ ...german, busy: true, running: true }] });
+    assert.deepEqual(fix(), ["Fix 3 in Problems"], "opening Problems writes nothing, so a run does not hold it");
     assert.match(one(row(), "ov-row-counts").textContent, /counts are from the last check/);
-    // An outdated window: Repair stays on the row, off, with the reason; the header's Reload Window clears it.
+    // An outdated window: nothing on the home's row writes, so no Repair sentence is said there.
     const outdated = { text: "This window runs Saropa Translate 0.4.1; 0.4.2 is installed." };
-    l.tab({ ...base, approval: "ok_or_unknown", busy: false, outdated, languages: [german] });
-    const repair = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
-    assert.equal(repair.textContent.trim(), "Repair 3 Texts");
-    assert.equal(repair.disabled, true);
-    assert.equal(repair.getAttribute("title"), outdated.text);
-    assert.match(one(row(), "ov-row-counts").textContent, /Repair returns after Reload Window/);
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, outdated, only: {}, languages: [german] });
+    assert.equal(one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].disabled, false);
+    assert.doesNotMatch(one(row(), "ov-row-counts").textContent, /Repair returns after Reload Window/);
+  });
+
+  // W9 (UX redesign 7.2): Translate Only {language} on a row with texts to translate, by its one-click token.
+  it("offers Translate Only on the closed row with the run plan's count, sent by its token or as the op that asks", () => {
+    const l = load();
+    const base = state();
+    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 0, missing: 4, running: false,
+      level: "attention" as const, menu: ["export"] as OverviewState["languages"][number]["menu"], off: {}, reasons: [] };
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german], only: { de: { token: "tok:only:de" } },
+      plan: { de: { texts: 6, missing: 4, changed: 2, broken: 0, model: null, modelLabel: "" } } });
+    const row = () => byClass(l.panel, "ov-row")[0];
+    assert.equal(one(row(), "ov-row-plan").textContent, "6 to translate");
+    const only = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
+    assert.equal(only.textContent.trim(), "Translate Only German");
+    only.click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
+    // No token (the gear option asks first): the op opens the question; an out-of-date click's line sits under the row.
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german], only: { de: { note: "That click was out of date." } }, plan: {} });
+    one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "translateOnly", args: { locale: "de" } });
+    assert.match(row().textContent, /That click was out of date\./);
+    assert.ok(!visible(one(row(), "ov-row-plan")), "no plan count without texts in the plan");
   });
 
   // Review fix: the "not translated yet" line had no way to its texts; Show Texts opens them on Problems.
@@ -318,7 +359,7 @@ describe("overview screen", () => {
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german] });
     const line = byClass(l.panel, "ov-row-line").find((li) => li.getAttribute("data-line") === "missing")!;
     line.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Show Texts")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "missing" } });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "missing" } });
   });
 
   // Review fix: with translation runs off, untranslated texts have no write; the line says translation is off,
@@ -353,28 +394,11 @@ describe("overview screen", () => {
       assert.deepEqual(buttons.map((b) => b.textContent.trim()), ["Change Languages"], approval);
       assert.doesNotMatch(counts.textContent, /edit the translation file by hand/, approval);
       buttons[0].click();
-      assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "openLanguages", args: null }, approval);
+      assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "openLanguages", args: null }, approval);
     }
   });
 
   // The finish card sits in a closed part and covers only nearly complete languages, so it never replaces the primary.
-  it("keeps the headline translate button beside the finish card, gray while a question is open", () => {
-    const l = load();
-    const base = state();
-    l.tab({ ...base, primary: { kind: "translate_missing", count: 12 } });
-    const finish = byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "finish")!;
-    assert.ok(finish.textContent.includes("Few texts left"));
-    assert.ok(!finish.textContent.includes("Almost"));
-    assert.ok(finish.findAll((el) => el.tagName === "button").some((b) => /^Open Translate: [\d,]+ Texts?$/.test(b.textContent.trim())));
-    const head = () => one(l.panel, "ov-head-action").findAll((el) => el.tagName === "button")[0];
-    assert.equal(head().textContent.trim(), "Translate 12 Missing Texts");
-    assert.ok(head().classList.contains("btn-primary"));
-    // An open question's own button is the one blue button.
-    l.tab({ ...base, primary: { kind: "translate_missing", count: 12 }, confirmFor: "card:cleanup",
-      confirm: { id: "c1", text: "Remove them?", action: "Remove 2 Bad Translations" } });
-    assert.ok(!head().classList.contains("btn-primary"));
-  });
-
   // UI guide 7.11: a read-only project has nothing to press, so its rows are neutral and say what to do while closed.
   it("shows a read-only project's rows neutral with the edit-by-hand sentence on the closed row", () => {
     const l = load();
@@ -389,7 +413,8 @@ describe("overview screen", () => {
     assert.equal(de.textContent.split("edit the translation file by hand").length - 1, 1, "said once per row");
     assert.ok(one(de, "kit-status").classList.contains("level-neutral"));
     assert.equal(one(de, "kit-status-word").textContent, "Needs repair");
-    assert.ok(one(l.panel, "ov-head").classList.contains("level-neutral"));
+    // A read-only row has no Fix in Problems: nothing there could be written either.
+    assert.equal(one(de, "ov-row-fix").findAll((el) => el.tagName === "button").length, 0);
   });
 
   it("gives a row with only doubtful texts its fix on the closed row, once", () => {
@@ -403,15 +428,7 @@ describe("overview screen", () => {
     const all = row.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Show 2 Doubtful Texts");
     assert.equal(all.length, 1);
     one(row, "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "warning" } });
-  });
-
-  it("offers Check Again on the failure card, which sends the header's refresh", () => {
-    const l = load();
-    l.tab(state({ project: { kind: "project", at: "x", ok: false, data: null, lastGood: null,
-      error: { line: "A translation file cannot be read." } } }));
-    one(l.panel, "kit-failure").findAll((el) => el.tagName === "button" && el.textContent.trim() === "Check Again")[0].click();
-    assert.deepEqual(l.posted.at(-1), { type: "refresh" });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "warning" } });
   });
 
   it("has Save to Project on the no-files screen, and Use This File on both English file sets", () => {
@@ -436,16 +453,16 @@ describe("overview screen", () => {
     const german = byClass(l.panel, "ov-row").find((r) => r.getAttribute("data-locale") === "de")!;
     const chip = l.panel.findAll((el) => el.classList.contains("kit-chip") && el.textContent.includes("Completeness"))[0];
     chip.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "sort", args: { by: "complete" } });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "sort", args: { by: "complete" } });
     l.tab(state({}, { sort: "complete" }));
     const rows = byClass(l.panel, "ov-row");
     assert.equal(rows[0].getAttribute("data-locale"), "de", "least complete first");
     assert.equal(rows[0], german, "the same node moved, not a new one");
     // A new panel with the remembered sort tells the extension once.
     const again = load();
-    again.setSaved({ overview: { sort: "complete" } });
+    again.setSaved({ [TAB]: { sort: "complete" } });
     again.tab(state());
-    assert.deepEqual(ops(again.posted).at(-1), { type: "op", tab: "overview", op: "sort", args: { by: "complete" } });
+    assert.deepEqual(ops(again.posted).at(-1), { type: "op", tab: TAB, op: "sort", args: { by: "complete" } });
   });
 
   it("shows the suggestion cards with their languages and counts, and a click sends the card", () => {
@@ -457,7 +474,7 @@ describe("overview screen", () => {
     assert.deepEqual(byClass(repairs, "ov-card-lang").map((li) => li.textContent), ["German: 7", "French: 1", "Japanese: 1"]);
     const button = repairs.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Repair 9 Texts")[0];
     button.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "card", args: { id: "repairs" } });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "card", args: { id: "repairs" } });
   });
 
   it("puts the confirm bar next to what asked, and a running card says so", () => {
@@ -469,7 +486,7 @@ describe("overview screen", () => {
     const repairs = byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "repairs")!;
     assert.ok(visible(one(repairs, "ov-card-running")));
     bar.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Translate 48 Texts")[0].click();
-    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "overview", confirmId: "c9" });
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "c9" });
   });
 
   it("shows a result line with Open Log beside its language, and closes it alone", () => {
@@ -481,7 +498,7 @@ describe("overview screen", () => {
     line.findAll((el) => el.tagName === "button" && el.textContent.includes("Open Log"))[0].click();
     assert.deepEqual(l.posted.at(-1), { type: "openRef", ref: "ref-1" });
     one(line, "is-icon").click();
-    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "dismiss", args: { target: "lang:de" } });
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: TAB, op: "dismiss", args: { target: "lang:de" } });
   });
 
   // UI plan 4.3a: adding a language, the file choice and the project choices moved to Setup > Languages.
@@ -515,7 +532,7 @@ describe("overview screen", () => {
     assert.equal(addButtons(l.panel).length, 1, "the notes card's own file only");
     // The click names the notes card as the place of its outcome.
     addButtons(l.panel)[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addResource", args: { file: files[0], target: "notes" } });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "addResource", args: { file: files[0], target: "notes" } });
     // Once the file's note is gone, the outcome still shows under the notes.
     l.tab(state({}, {}, { notesResult: { level: "ok", line: "package.nls.json was added." } }));
     assert.ok(one(one(l.panel, "ov-notes"), "ov-result").textContent.includes("package.nls.json was added."));
@@ -536,13 +553,13 @@ describe("overview screen", () => {
     assert.equal(all.length, 1);
     assert.equal(all[0].textContent.trim(), "Add All 2 to Settings");
     all[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addAllResources", args: null });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "addAllResources", args: null });
     // The question opens in the same card (inline, no dialog) and its button confirms.
     l.tab({ ...two, confirmFor: "notes", confirm: { id: "c5", text: "Add 2 extension text files to the settings?", action: "Add All 2 to Settings" } });
     const bar = one(one(l.panel, "ov-note-group"), "kit-confirm");
     assert.ok(bar.textContent.includes("Add 2 extension text files"));
     bar.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Add All 2 to Settings")[0].click();
-    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "overview", confirmId: "c5" });
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "c5" });
     // The outcome shows in the card, not elsewhere.
     l.tab({ ...two, notesResult: { level: "ok", line: "2 files were added to the settings." } });
     assert.ok(one(one(l.panel, "ov-note-group"), "ov-result").textContent.includes("2 files were added to the settings."));
@@ -577,7 +594,7 @@ describe("overview screen", () => {
     const fix = buttonsNamed(card, "Fix Literal Text");
     assert.equal(fix.length, 1);
     fix[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "previewManifestText", args: null });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "previewManifestText", args: null });
     // After it: the lines of both files, the count, the write button and Cancel, all in the same card (no dialog).
     l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan, result: null } }));
     card = one(l.panel, "ov-note-group");
@@ -589,9 +606,9 @@ describe("overview screen", () => {
     const write = buttonsNamed(card, "Write Texts to Project");
     assert.equal(write.length, 1);
     write[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "writeManifestText", args: null });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "writeManifestText", args: null });
     buttonsNamed(card, "Cancel")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "cancelManifestText", args: null });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "cancelManifestText", args: null });
     // The outcome opens in the same card.
     l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan: null, result: { level: "ok", line: "2 texts now point at package.nls.json." } } }));
     assert.ok(one(one(l.panel, "ov-note-group"), "ov-result").textContent.includes("2 texts now point at package.nls.json."));
@@ -606,7 +623,7 @@ describe("overview screen", () => {
     const again = buttonsNamed(card, "Preview Again");
     assert.equal(again.length, 1);
     again[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "previewManifestText", args: null });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "previewManifestText", args: null });
     assert.ok(card.textContent.includes("changed since the preview"));
   });
 
@@ -696,7 +713,7 @@ describe("overview screen", () => {
     const bar = one(l.panel, "ov-save");
     assert.ok(bar.textContent.includes("1 change to the project's languages is not saved yet."));
     bar.findAll((el) => el.tagName === "button")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "save", args: null });
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "save", args: null });
     // The choice between two English file sets is on Setup > Languages now.
     assert.equal(byClass(l.panel, "ov-source").length, 0);
   });
@@ -732,70 +749,6 @@ describe("overview screen", () => {
     // The same history again does not redraw (the line draws in once per change).
     l.tab(state());
     assert.equal(one(holder, "progress-chart"), chart);
-  });
-
-  it("shows the prerequisite, no-files, only-English and failed cards", () => {
-    const l = load();
-    l.tab(state({ prereq: passed("prereq", { ...PRE, state: "no_python" as const }) }));
-    assert.ok(l.panel.textContent.includes("Python is needed"));
-    const link = l.panel.findAll((el) => el.tagName === "a")[0];
-    assert.equal(link.getAttribute("href"), "https://www.python.org/downloads/");
-    l.tab(state({ project: passed("project", fixture<ProjectCheck>("project-check.no-files.json")) }));
-    assert.ok(l.panel.textContent.includes("No translation files found"));
-    l.panel.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Choose Translation File")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "pickSource", args: null });
-    l.tab(state({ project: passed("project", fixture<ProjectCheck>("project-check.only-english.json")) }));
-    assert.ok(l.panel.textContent.includes("1,380 texts in English, no other language yet."));
-    assert.equal(l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el)).length, 1);
-    const good = passed("project", fixture<ProjectCheck>("project-check.ok.json"));
-    l.tab(state({ project: { kind: "project", at: "x", ok: false, data: null, lastGood: { at: good.at, data: good.data },
-      error: { line: "A translation file cannot be read.", log: "R\\x.log" } } }));
-    assert.equal(one(l.panel, "kit-failure").getAttribute("role"), "alert");
-    assert.ok(l.panel.textContent.includes("Last good check: 2 min ago"));
-    assert.equal(byClass(l.panel, "ov-row").length, 8, "the last good result stays below");
-  });
-
-  it("shows the settings notes with the no-files, only-English and first-failure cards, colored by the worst", () => {
-    const l = load();
-    const red = { rule_id: "settings.check_failed", severity: "high", detail: "A settings check stopped.", evidence: "x.rule" };
-    const low = { rule_id: "resx.default_empty_value", severity: "low", detail: "Empty default values.", evidence: "Site/Pages.resx" };
-    // No translation files (a .resx project): the notes sit under the card, open, yellow, with the next step.
-    l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.no-files.json"), settings_notes: [low] }) }));
-    let notes = one(l.panel, "ov-notes");
-    assert.ok(notes.classList.contains("level-attention"));
-    assert.ok(notes.textContent.includes("Empty default values."));
-    assert.ok(notes.textContent.includes("Each card says what to change and where"));
-    // Only English with a red note: the part is red.
-    l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [low, red] }) }));
-    notes = one(l.panel, "ov-notes");
-    assert.ok(notes.classList.contains("level-problem"));
-    // A first failure (no good result before it): the failure card and the failed run's notes together.
-    l.tab(state({ project: { kind: "project", at: "x", ok: false, data: null, lastGood: null,
-      error: { line: "A translation file cannot be read." },
-      partial: { ...fixture<ProjectCheck>("project-check.failed.json"), settings_notes: [low] } } }));
-    assert.equal(one(l.panel, "kit-failure").getAttribute("role"), "alert");
-    assert.ok(one(l.panel, "ov-notes").textContent.includes("Empty default values."));
-    // No notes at all: green, and it says so.
-    l.tab(state({ project: passed("project", fixture<ProjectCheck>("project-check.no-files.json")) }));
-    notes = one(l.panel, "ov-notes");
-    assert.ok(notes.classList.contains("level-ok"));
-    assert.ok(notes.textContent.includes("No notes on the project's settings."));
-  });
-
-  it("offers Check Every Project only to developers", () => {
-    const user = load();
-    user.tab(state());
-    assert.ok(!user.panel.textContent.includes("Check Every Project"));
-    const dev = load(true);
-    dev.tab(state({}, {}, { dev: true }));
-    dev.panel.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Check Every Project")[0].click();
-    assert.deepEqual(ops(dev.posted).at(-1), { type: "op", tab: "overview", op: "checkAll", args: null });
-    // The result and its fix are drawn in the Developer section, beside the button.
-    dev.tab(state({}, {}, { dev: true, devResult: { level: "attention", line: "Nothing was checked.",
-      action: { label: "Open Projects", tab: "projects" } } }));
-    const section = one(dev.panel, "ov-dev");
-    assert.ok(section.textContent.includes("Nothing was checked."));
-    assert.ok(section.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Open Projects").length === 1);
   });
 });
 
@@ -842,7 +795,7 @@ function choices(l: ReturnType<typeof load>, st: OverviewState): void {
   l.tab(st);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const parts = l.win.SaropaOverviewParts as Record<string, any>;
-  const ctx = { op: (op: string, args: unknown) => { l.posted.push(JSON.parse(JSON.stringify({ type: "op", tab: "overview", op, args: args ?? null }))); },
+  const ctx = { op: (op: string, args: unknown) => { l.posted.push(JSON.parse(JSON.stringify({ type: "op", tab: TAB, op, args: args ?? null }))); },
     openRef: () => undefined, confirm: () => undefined };
   let holder = byClass(l.panel, "test-choices")[0];
   if (!holder) {

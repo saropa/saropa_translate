@@ -33,7 +33,9 @@ function show(name: string, extra: Record<string, unknown> = {}) {
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   win.advance(0);
   const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
-  const strings = { ...json(path.join(DASHBOARD, "strings", "kit.en.json")), ...json(path.join(DASHBOARD, "strings", "translate.en.json")) };
+  // W9: the language table is drawn by Overview's builder, with its words (the host merges every catalog).
+  const strings = { ...json(path.join(DASHBOARD, "strings", "kit.en.json")), ...json(path.join(DASHBOARD, "strings", "translate.en.json")),
+    ...json(path.join(DASHBOARD, "strings", "overview.en.json")), ...json(path.join(DASHBOARD, "strings", "problems.en.json")) };
   const frame = { ...json(path.join(STATES, name, "frame.json")), tabs: [] };
   send({ type: "init", section: "run", active: "translate", frame, dev: false, features: {}, strings,
     tabs: [{ id: "translate", label: "Translate", count: null }, { id: "review", label: "Review", count: null }] });
@@ -132,7 +134,8 @@ describe("translate screen states", () => {
   it("states the model's tag and size, and what each language needs", () => {
     const l = show("ready");
     assert.match(l.panel.textContent, /Qwen 3 8B · qwen3:8b · 5\.2 GB/);
-    assert.match(l.panel.textContent, /51 not translated yet · 4 English changed/);
+    // W9: each language row of the table says what the next run translates there.
+    assert.match(l.panel.textContent, /55 to translate/);
   });
 
   it("Translate only asks; Preview and Fix Broken Texts are ops; rows have no ticks; Review switches the tab", () => {
@@ -141,12 +144,13 @@ describe("translate screen states", () => {
     assert.equal(l.panel.querySelectorAll("input.translate-tick").length, 0);
     button(l.panel, "Translate 114 Texts").click();
     button(l.panel, "Preview Texts").click();
-    // A row with broken texts carries its own fix, blue and not the tab's primary.
-    const fix = button(l.panel, "Fix 2 Broken Texts");
-    assert.ok(!fix.classList.contains("btn-primary") && !fix.classList.contains("btn-secondary"));
+    // W9 (UX redesign 7.2): a row with broken texts carries Fix {n} in Problems, not the tab's primary.
+    const fix = button(l.panel, "Fix 2 in Problems");
+    assert.ok(!fix.classList.contains("btn-primary"));
     fix.click();
     const ops = l.posted.filter((m) => m.type === "op").map((m) => m.op);
-    assert.deepEqual(ops, ["translate", "preview", "fixBroken"]);
+    assert.deepEqual(ops, ["translate", "preview", "showProblems"]);
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1)!.args, { locale: "ja", severity: "broken" });
     assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
     const held = show("finished_held");
     button(held.panel, "Review 12 Held Back").click();
@@ -339,10 +343,24 @@ describe("translate screen states", () => {
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "openRef", ref: "ref-run" });
   });
 
+  // W9 (UX redesign 7.2): Translate Only {language} on a table row starts that language alone under the one-click rule.
+  it("Translate Only sends the row's one-click token, or the op that asks first when the row has none", () => {
+    const l = show("ready");
+    button(l.panel, "Translate Only German").click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "tok:only:de" });
+    // A row with broken texts has Fix in Problems on the closed row, so its Translate Only sits in its opened lines.
+    assert.equal(button(l.panel, "Fix 2 in Problems").textContent, "Fix 2 in Problems");
+    button(l.panel, "Translate Only Portuguese (Brazil)").click();
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "translateOnly", args: { locale: "pt-BR" } });
+    // No row offers the repair or cleanup items: they moved to Problems.
+    assert.ok(!/Write Safe Fixes|Retranslate Wrong|Remove Bad/.test(l.panel.textContent));
+  });
+
   it("waiting language rows are plain: no Waiting badge, no frame; only the running one is badged", () => {
     const l = show("ready");
     assert.doesNotMatch(l.panel.textContent, /Waiting/);
-    const rows = l.panel.querySelectorAll("li.translate-row");
+    // W9: the rows are the home's language table (Overview's rows).
+    const rows = l.panel.querySelectorAll("li.ov-row");
     assert.ok(rows.length > 0);
     assert.ok(rows.every((row) => !row.classList.contains("kit-framed")));
     const run = show("running");
@@ -575,7 +593,7 @@ describe("translate screen: every warning has its fix", () => {
 });
 
 describe("translate screen: language handed over from Problems", () => {
-  it("shows the one-line note, opens the list and scrolls the row into view once; sends no op", () => {
+  it("shows the one-line note and scrolls the table's row into view once; sends no op", () => {
     const scrolled: string[] = [];
     // The fake DOM has no scrollIntoView; record the calls to prove the row is brought into view.
     (FakeElement.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: FakeElement) {

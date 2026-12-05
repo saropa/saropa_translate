@@ -274,59 +274,18 @@
   }
 
   /**
-   * Make one language row once; fillRow keeps it current. Fix (UI plan 4.4b): the row had a tick, a second
-   * place to choose the languages beside Setup > Languages; the languages are chosen there only. A row with
-   * broken texts carries its own fix button (fix), so its count is never a warning without a fix.
+   * W9: the model line of each language's row, named only when the languages use different models (one model for
+   * every language is named once, in the engine card). Added to the home table's run plan for the rows to show.
    */
-  function makeRow(locale) {
-    const name = el("span", { class: "translate-name" });
-    const counts = el("span", { class: "translate-counts" });
-    const model = el("span", { class: "kit-muted translate-row-model" });
-    const badge = kit.status({});
-    // A holder, so fillRow can redraw the flag once the language's name is known.
-    const flag = el("span", {});
-    // Holds "Fix {n} Broken Texts" while the language has broken texts; empty otherwise.
-    const fix = el("span", { class: "translate-row-fix" });
-    const node = el("li", { class: "translate-row", dataset: { locale: locale } }, [
-      el("span", { class: "translate-label" }, [flag, name]), counts, model, fix, badge.node]);
-    return { node: node, flag: flag, name: name, counts: counts, model: model, fix: fix, badge: badge, locale: locale };
-  }
-
-  /** Fill one row from its data and the run under way. */
-  function fillRow(row, data) {
-    row.name.textContent = data.name;
-    // The flag follows the shown name (a "pt" may be named Brazilian), known only here; redrawn on change.
-    if (row.flagName !== data.name) {
-      row.flagName = data.name;
-      row.flag.replaceChildren(kit.flag(row.locale, { name: data.name }));
-    }
-    // A language left out of a one-language run (focus hand-over) says so in place of a tick.
-    row.node.classList.toggle("is-out", data.total > 0 && !data.ticked);
-    const parts = [t("translate.lang.missing", { count: kit.number(data.missing) })];
-    // Zero counts of the two rarer kinds are left out to keep the row short.
-    if (data.changed) { parts.push(t("translate.lang.changed", { count: kit.number(data.changed) })); }
-    if (data.broken) { parts.push(t("translate.lang.broken", { count: kit.number(data.broken) })); }
-    row.counts.textContent = parts.join(" · ");
-    const found = state.engine.models.find(function (m) { return m.tag === data.model; });
-    // One model for every language is named once, in the engine card; rows name it only when they differ.
-    row.model.textContent = data.model && state.engine.models.length > 1
-      ? t("translate.lang.model", { model: found ? found.name : data.model }) : "";
-    // Broken texts have their fix on the row (UI plan 4.4b): Problems opens filtered to this language. Only
-    // redrawn when the count changes, so a frame update does not rebuild the button under the pointer.
-    if (row.brokenShown !== data.broken) {
-      row.brokenShown = data.broken;
-      row.fix.replaceChildren();
-      if (data.broken) {
-        row.fix.appendChild(kit.button({ label: kit.tp("translate.lang.fix_broken", data.broken), kind: "action",
-          busyOnClick: false, onClick: function () { ctx.op("fixBroken", { locale: data.locale }); } }));
-      }
-    }
-    // Waiting is not a warning: the Translate button is the action that clears it.
-    // So a waiting or translated row is plain text; the one signal is the badge on the language that is
-    // being translated now, with no frame (one signal per status).
-    const now = busy() && state.running && state.running.indexOf(data.locale) >= 0 && currentLocale() === data.locale;
-    row.badge.node.hidden = !now;
-    if (now) { row.badge.update({ level: "checking", word: t("translate.lang.running") }); }
+  function withModels(table) {
+    const plan = {};
+    Object.keys(table.plan || {}).forEach(function (locale) {
+      const p = table.plan[locale];
+      const found = state.engine.models.find(function (m) { return m.tag === p.model; });
+      const modelLabel = p.model && state.engine.models.length > 1 ? t("translate.lang.model", { model: found ? found.name : p.model }) : "";
+      plan[locale] = Object.assign({}, p, { modelLabel: modelLabel });
+    });
+    return Object.assign({}, table, { plan: plan });
   }
 
   /**
@@ -349,37 +308,41 @@
     if (!focus || focus.seq <= view.focusSeq) { return; }
     // Applied once per request: a redraw (a frame, a check) must not pull the page back to the row.
     view.focusSeq = focus.seq;
-    // A collapsed list would hide the chosen language, so it is opened first.
-    view.languagesFold.reveal();
-    const row = view.rows[focus.locale];
-    if (row && typeof row.node.scrollIntoView === "function") {
-      row.node.scrollIntoView({ block: "center", behavior: kit.reducedMotion() ? "auto" : "smooth" });
+    // W9: the language table is a fixed section (no fold to open); its row of that language is scrolled to.
+    const row = view.table ? view.table.rowOf(focus.locale) : null;
+    if (row && typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ block: "center", behavior: kit.reducedMotion() ? "auto" : "smooth" });
     }
   }
 
-  /** The language list, keyed by language. */
+  /**
+   * W9 (UX redesign 7.2): the language table, Overview's list moved under the Translate button (its rows, sort,
+   * per-language actions, the change since the last check and Progress over time), drawn by Overview's builder
+   * (root.SaropaOverviewParts.languageTable) from state.table. A failed project check shows its card above the last
+   * good rows, with Check Again; nothing is drawn while the check has nothing to list (the steps and cards say why).
+   */
   function drawLanguages() {
-    const seen = {};
-    state.languages.forEach(function (data) {
-      seen[data.locale] = true;
-      const row = view.rows[data.locale] || (view.rows[data.locale] = makeRow(data.locale));
-      fillRow(row, data);
-      // Appending in order moves only what is out of place.
-      view.list.appendChild(row.node);
-    });
-    Object.keys(view.rows).forEach(function (locale) {
-      if (!seen[locale]) {
-        view.rows[locale].node.remove();
-        delete view.rows[locale];
+    const table = state.table;
+    const parts = root.SaropaOverviewParts;
+    view.tableFailure.replaceChildren();
+    if (table && table.state === "failed") {
+      const error = table.error || {};
+      view.tableFailure.appendChild(kit.failure(Object.assign(
+        kit.causeProps(error, ctx, { line: error.line || t("overview.failed.line"), fix: t("overview.failed.fix") }), { log: error.log,
+        onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
+        retry: { label: t("overview.failed.retry"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
+    }
+    const shown = Boolean(table && parts && table.languages && table.languages.length);
+    if (shown) {
+      if (!view.table) {
+        view.table = parts.languageTable(ctx);
+        view.languages.appendChild(view.table.node);
       }
-    });
-    view.languages.hidden = state.languages.length === 0;
+      view.table.update(withModels(table), state.confirm || null);
+    }
+    if (view.table) { view.table.node.hidden = !shown; }
     drawFocus();
     drawSummary();
-    // No level on the header either: waiting languages have no fix of their own to offer.
-    view.languagesFold.update({ count: state.languages.length });
-    // While a run goes the rows show where it is.
-    view.languagesFold.defaultOpen(busy());
   }
 
   /**
@@ -1485,22 +1448,20 @@
     /** Build the boxes once. */
     mount: function (node, context) {
       ctx = context;
-      view = { rows: {}, approvalButton: null, review: null, finish: null, allButton: null, first: null,
+      view = { approvalButton: null, review: null, finish: null, allButton: null, first: null,
         regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [] };
       ["whole", "failure", "headline", "steps", "summary", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
-      view.list = el("ul", { class: "translate-list" });
       // The note sits under the summary lines, outside the fold: it changes what the Translate button runs,
       // so it must stay in view even when the counts per language are folded away.
       view.focusNote = el("p", { class: "kit-muted translate-focus-note", hidden: true });
       view.focusSeq = 0;
-      // The texts per language, closed: the languages line above names them, and the fold opens during a run
-      // and on a hand-over from another tab.
-      view.languagesFold = kit.fold({ id: "translate.languages", title: t("translate.lang.title"), titleClass: "translate-title",
-        class: "translate-languages", children: el("div", {}, [view.list]) });
-      view.languages = view.languagesFold.node;
+      // W9: the language table's holder (built on the first state with rows) and the failure card of its check.
+      view.tableFailure = el("div", { class: "translate-table-failure" });
+      view.languages = el("div", { class: "translate-languages" }, [view.tableFailure]);
+      view.table = null;
       // W8 (UX redesign D1): with a one-click token the click starts the run (sent as a confirm, only from a person's
       // click: tokenClick); without one (the gear option "Ask before every file change", a paused run, an older host)
       // the op opens the inline question as before.
@@ -1552,11 +1513,7 @@
       // Fix: the first check's step text never moved, since this returned before updating it.
       if ((!state || state.status === "not_checked") && view.first) { view.first.update(ctx.frame() && ctx.frame().rechecking); }
       if (!state || state.status === "not_checked" || state.status === "unavailable") { return; }
-      state.languages.forEach(function (data) {
-        if (view.rows[data.locale]) { fillRow(view.rows[data.locale], data); }
-      });
-      // W7: the run panel shows the per-language progress, so the language list no longer opens during a run.
-      view.languagesFold.defaultOpen(false);
+      // W9: the language table follows the states (a run on a row is in its state), not each frame.
       drawActions();
       // The per-language rows and Open Last Log follow the run's progress.
       drawPanelLive();
@@ -1575,6 +1532,8 @@
     },
     /** The tab is going away. */
     destroy: function () {
+      // The table's menus and chart let go of their listeners (W9).
+      if (view && view.table) { view.table.destroy(); }
       if (view && view.holder) { view.holder.remove(); }
       view = null;
       state = null;

@@ -2231,7 +2231,8 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.equal(r.runs.length, 0);
   });
 
-  it("a folder the tool has not checked yet says so neutrally and offers Open Overview", () => {
+  // W9: the project is checked on the Translate home (Overview's place).
+  it("a folder the tool has not checked yet says so neutrally and offers Open Translate", () => {
     const r = rig({ project: { name: "new_app", folder: "D:\\src\\new_app" } });
     const p = r.state().settings.project;
     assert.equal(p.approval.known, false);
@@ -2239,10 +2240,10 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     const l = screen(r.state());
     const section = sectionNode(l, "project");
     assert.ok(section.textContent.includes("new_app has not been checked yet."));
-    const open = section.findAll((e) => e.tagName === "button" && e.textContent === "Open Overview")[0];
+    const open = section.findAll((e) => e.tagName === "button" && e.textContent === "Open Translate")[0];
     open.dispatch("click");
     const sent = l.posted.filter((m) => m.type === "command").at(-1);
-    assert.deepEqual([sent.command, sent.args], ["saropaTranslate.openScreen", "overview"]);
+    assert.deepEqual([sent.command, sent.args], ["saropaTranslate.openScreen", "translate"]);
   });
 
   it("the project's languages are not listed here: they are on Setup > Languages (item 6b)", () => {

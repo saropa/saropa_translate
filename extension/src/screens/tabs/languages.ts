@@ -127,6 +127,14 @@ export interface LanguagesState {
   defaultsNote: { level: "ok" | "problem"; line: string } | null;
   /** "After translation finishes" (UI plan 4.3a section 8, 9.6): the project's own steps after a run. */
   afterRun: AfterRunView;
+  /**
+   * W9: Overview's settings notes (with Add to Settings, Add All and Fix Literal Text), the tool's own folder line and
+   * those cards' results, drawn on this page beside the list and the files they are about.
+   */
+  notes: OverviewState["notes"];
+  hubRepo: OverviewState["hubRepo"];
+  notesResult: OverviewState["notesResult"];
+  manifestText: OverviewState["manifestText"];
 }
 
 /** Every control this tab offers, by inventory id (owner rule R34). */
@@ -144,6 +152,10 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
   // UI plan 9.6: the project's own steps after a translation run (allow, run automatically, Run Now, add, remove).
   { fn: "after_run", label: "After translation finishes", gate: "write" },
+  // W9: Overview's parts drawn on this page: the list itself, the settings notes and their literal-text fix.
+  { fn: "projconf.show", label: "Project languages", gate: "auto" },
+  { fn: "doctor", label: "Project settings notes", gate: "auto" },
+  { fn: "projconf.manifest_text", label: "Fix Literal Text", gate: "write" },
 ];
 
 /** Where the last no-row result is drawn: by the language list, or in the translation files part. */
@@ -218,6 +230,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     defaultsNote: (ctx.memory.defaultsNote as LanguagesState["defaultsNote"] | undefined) || null,
     // A step added to the tool's copy of a project with its own settings file waits for Save to Project.
     afterRun: afterRunView(ctx, !!o.config?.save?.fields.some((f) => f === "after_run" || f.startsWith("after_run"))),
+    // W9: Overview's notes, built with this tab's context, so their results are this tab's.
+    notes: o.notes, hubRepo: o.hubRepo, notesResult: o.notesResult, manifestText: o.manifestText,
   };
 }
 
@@ -260,9 +274,18 @@ export const controller: TabController = {
       case "addLanguage":
       case "keepDefaults":
         return "list";
+      case "addResource":
+        // W9: the notes card's own Add to Settings reports in that card; the file list's in the files part.
+        return (a as { target?: unknown }).target === "notes" ? "notes" : "files";
+      case "addAllResources":
+        // W9: the notes card holds the button, so its question, run bar and result open there.
+        return "notes";
+      case "previewManifestText":
+      case "writeManifestText":
+        // W9: the literal-text note card holds both buttons, the diff and the result.
+        return "manifestText";
       case "pickSource":
       case "useSource":
-      case "addResource":
       case "manifestFolder":
       case "manifestTemplate":
       case "manifestReset":
@@ -313,9 +336,22 @@ export const controller: TabController = {
         // A language file on disk that the list leaves out: Overview's "Add to Project Languages".
         await overview.handle("menu", { locale, item: "add_to_list" }, ctx);
         return;
+      case "addAllResources":
+      case "previewManifestText":
+      case "writeManifestText":
+      case "cancelManifestText":
+        // W9: the settings notes' buttons, moved here from Overview; its controller runs them with this tab's context.
+        await overview.handle(op, args, ctx);
+        return;
+      case "addResource":
+        // W9: the notes card's Add to Settings reports in the notes card ("notes"), so the files part keeps its line.
+        if ((args as { target?: unknown } | null)?.target !== "notes") {
+          ctx.memory.resultAt = "files";
+        }
+        await overview.handle(op, args, ctx);
+        return;
       case "pickSource":
       case "useSource":
-      case "addResource":
         // The file choice shares Overview's "general" result; it is drawn in the translation files part.
         ctx.memory.resultAt = "files";
         await overview.handle(op, args, ctx);

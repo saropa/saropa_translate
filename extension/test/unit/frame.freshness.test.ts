@@ -19,7 +19,7 @@ import { DASHBOARD } from "./helpers";
 const NOW = new Date(2026, 11, 1, 14, 5, 0).getTime();
 const MIN = 60 * 1000;
 const CHECKED = new Date(NOW - 2 * MIN).toISOString();
-const TABS = [{ id: "overview", label: "Overview", count: null }];
+const TABS = [{ id: "issues", label: "Issues", count: null }];
 
 /** The kit's English catalog, as the extension sends it with init. */
 const kitStrings = (): Record<string, string> => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "kit.en.json"), "utf8"));
@@ -38,7 +38,7 @@ function load(frame: object | null) {
   win.advance(0);
   const send = (msg: object) => win.emit("message", JSON.parse(JSON.stringify(msg)));
   const init = (strings: Record<string, string>, f: object | null) =>
-    send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: f, dev: false, features: {}, strings });
+    send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: f, dev: false, features: {}, strings });
   init(kitStrings(), frame);
   const fresh = () => holder.findAll((e) => e.classList.contains("screen-fresh"))[0];
   // Scoped to the freshness node: other parts of the screen may draw spinners of their own.
@@ -142,7 +142,7 @@ describe("out-of-date window line (frame.js paintOutdated)", () => {
   // (also when the sentence is unchanged) and comes back on the others.
   it("hides on the Problems tab, which shows the sentence itself, and comes back on other tabs", () => {
     const l = load(idle());
-    l.send({ type: "init", section: "audit", tabs: [...TABS, { id: "problems", label: "Problems", count: null }], active: "overview",
+    l.send({ type: "init", section: "audit", tabs: [...TABS, { id: "problems", label: "Problems", count: null }], active: "issues",
       frame: { ...idle(), outdated: old }, dev: false, features: {}, strings: kitStrings() });
     const box = () => l.fresh().parentNode!.parentNode!.parentNode!.findAll((e) => e.classList.contains("screen-outdated"))[0];
     assert.equal(box().hidden, false);
@@ -151,7 +151,7 @@ describe("out-of-date window line (frame.js paintOutdated)", () => {
     // The same frame again (unchanged shape) keeps it hidden on Problems.
     l.send({ type: "frame", frame: { ...idle(), outdated: old } });
     assert.equal(box().hidden, true);
-    l.send({ type: "activate", tab: "overview" });
+    l.send({ type: "activate", tab: "issues" });
     assert.equal(box().hidden, false);
   });
 });

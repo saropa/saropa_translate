@@ -72,7 +72,7 @@ function load(options: { reduceMotion?: boolean; frames?: boolean } = {}): Loade
   return { win, posted, screen, kit, send: (msg) => win.emit("message", JSON.parse(JSON.stringify(msg))) };
 }
 
-const TABS = [{ id: "overview", label: "Overview", count: null }, { id: "problems", label: "Problems", count: 162 },
+const TABS = [{ id: "issues", label: "Issues", count: null }, { id: "problems", label: "Problems", count: 162 },
   { id: "reports", label: "Reports", count: 0 }];
 const FRAME = { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedAt: new Date(NOW - 2 * MIN).toISOString(),
   rechecking: null, run: null, tabs: [{ id: "problems", count: 162 }] };
@@ -80,11 +80,11 @@ const FRAME = { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedA
 /** A loaded screen after init for the Check section (id "audit"). */
 function audit(options: { reduceMotion?: boolean; frames?: boolean; frame?: object; stub?: boolean } = {}): Loaded {
   const l = load(options);
-  // The stub-state tests need a stub tab; Overview is a real tab since W2-2, so a stub stands in for it.
+  // The stub-state tests need a stub tab; Issues (a real tab) is replaced by a stub (W9: Overview is no tab any more).
   if (options.stub) {
-    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", l.kit.stubTab("rings"));
+    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("issues", l.kit.stubTab("rings"));
   }
-  l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: options.frame || FRAME,
+  l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: options.frame || FRAME,
     dev: false, features: {}, strings: kitStrings() });
   return l;
 }
@@ -125,7 +125,7 @@ describe("screen boot and contract C-B", () => {
 
   it("ignores init for an unknown section", () => {
     const l = load();
-    l.send({ type: "init", section: "elsewhere", tabs: TABS, active: "overview", frame: FRAME });
+    l.send({ type: "init", section: "elsewhere", tabs: TABS, active: "issues", frame: FRAME });
     assert.ok(l.win.warnings.some((w) => w.includes("unknown section")));
   });
 });
@@ -182,7 +182,7 @@ describe("tabs", () => {
   it("draws VS Code tabs with a badge only for counts above zero", () => {
     const l = audit();
     const tabs = l.screen.findAll((el) => el.getAttribute("role") === "tab");
-    assert.deepEqual(tabs.map((t) => t.getAttribute("data-tab")), ["overview", "problems", "reports"]);
+    assert.deepEqual(tabs.map((t) => t.getAttribute("data-tab")), ["issues", "problems", "reports"]);
     const badge = (i: number) => one(tabs[i], "screen-tab-badge");
     assert.equal(badge(1).textContent, "162");
     assert.ok(visible(badge(1)));
@@ -225,7 +225,7 @@ describe("tabs", () => {
 });
 
 describe("run bar", () => {
-  const RUN = { id: "r1", tab: "overview", label: "Checking the project", phase: "running", step: "Checking German",
+  const RUN = { id: "r1", tab: "issues", label: "Checking the project", phase: "running", step: "Checking German",
     item: "German: appTitleCount", done: 3, total: 8, percent: 38, startedAt: new Date(NOW - 41 * 1000).toISOString() };
 
   it("is hidden without a run", () => {
@@ -533,13 +533,13 @@ describe("run bar", () => {
 });
 
 describe("run bar inside the owning card", () => {
-  const RUN = { id: "r9", tab: "overview", label: "Trying a model", phase: "failed", summary: "Trial stopped", log: "reports/run.log",
+  const RUN = { id: "r9", tab: "issues", label: "Trying a model", phase: "failed", summary: "Trial stopped", log: "reports/run.log",
     anchor: "card", startedAt: new Date(NOW - 41 * 1000).toISOString(), endedAt: new Date(NOW).toISOString() };
 
   /** A tab whose update replaces its card (and so its slot), as a redraw does. */
   function slotTab(l: Loaded): void {
     let panelNode: FakeElement | null = null;
-    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", {
+    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("issues", {
       mount(node: FakeElement) { panelNode = node; },
       update() {
         const kit = l.kit as unknown as { el(tag: string, attrs?: object, kids?: unknown): FakeElement };
@@ -552,16 +552,16 @@ describe("run bar inside the owning card", () => {
   it("a failure renders in the card's slot, not at the top, and follows a redraw of the card", () => {
     const l = load();
     slotTab(l);
-    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: { ...FRAME, run: RUN },
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: { ...FRAME, run: RUN },
       dev: false, features: {}, strings: kitStrings() });
-    l.send({ type: "tab", tab: "overview", state: { n: 1 }, version: 1 });
+    l.send({ type: "tab", tab: "issues", state: { n: 1 }, version: 1 });
     const bar = one(l.screen, "run-bar");
     const slot = one(l.screen, "run-slot");
     assert.equal(bar.parentNode, slot, "the bar is inside the card's slot");
     assert.ok(!bar.hidden);
     assert.ok(buttonsNamed(bar, "Open Log").length > 0, "Open Log stays with the failure");
     // The card is drawn again: the slot is a new node, and the bar moves into it.
-    l.send({ type: "tab", tab: "overview", state: { n: 2 }, version: 2 });
+    l.send({ type: "tab", tab: "issues", state: { n: 2 }, version: 2 });
     assert.equal(bar.parentNode, one(l.screen, "run-slot"));
   });
 
@@ -577,7 +577,7 @@ describe("tab states (stub tabs)", () => {
 
   it("not checked yet: skeleton rows in the tab's shape and what is being read", () => {
     const l = audit({ stub: true, frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading German", done: 1, total: 8 } } });
-    const p = panel(l, "overview");
+    const p = panel(l, "issues");
     assert.ok(one(p, "kit-skeleton").classList.contains("kit-skeleton-rings"));
     assert.equal(one(p, "kit-first-text").textContent, "Checking for the first time: Reading German (1 of 8)");
     l.send({ type: "frame", frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading French", done: 2, total: 8 } } });
@@ -586,15 +586,15 @@ describe("tab states (stub tabs)", () => {
 
   it("success and attention: headline with icon, one primary button, op sent with the tab", () => {
     const l = audit({ stub: true });
-    l.send({ type: "tab", tab: "overview", version: 1, state: { status: "attention", headline: "162 broken texts",
+    l.send({ type: "tab", tab: "issues", version: 1, state: { status: "attention", headline: "162 broken texts",
       detail: "In 8 languages", checkedAt: new Date(NOW - 2 * MIN).toISOString(), primary: { label: "Fix 162 Broken Texts", op: "fixBroken", args: { all: true } } } });
-    const p = panel(l, "overview");
+    const p = panel(l, "issues");
     assert.ok(one(p, "kit-headline").classList.contains("tone-warn"));
     assert.ok(one(p, "codicon-warning"));
     const primaries = p.findAll((el) => el.classList.contains("btn-primary"));
     assert.equal(primaries.length, 1);
     primaries[0].click();
-    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "fixBroken", args: { all: true } });
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "issues", op: "fixBroken", args: { all: true } });
     assert.equal(primaries[0].getAttribute("aria-busy"), "true", "the click shows at once");
     primaries[0].click();
     assert.equal(l.posted.filter((m) => m.type === "op").length, 1, "a busy button does not send twice");
@@ -602,19 +602,19 @@ describe("tab states (stub tabs)", () => {
 
   it("success with nothing to do says so; an older version is ignored", () => {
     const l = audit({ stub: true });
-    l.send({ type: "tab", tab: "overview", version: 5, state: { status: "success", headline: "All 8 languages are complete and clean" } });
-    const p = panel(l, "overview");
+    l.send({ type: "tab", tab: "issues", version: 5, state: { status: "success", headline: "All 8 languages are complete and clean" } });
+    const p = panel(l, "issues");
     assert.ok(p.textContent.includes("Nothing to do."));
-    l.send({ type: "tab", tab: "overview", version: 4, state: { status: "attention", headline: "old" } });
+    l.send({ type: "tab", tab: "issues", version: 4, state: { status: "attention", headline: "old" } });
     assert.ok(p.textContent.includes("All 8 languages are complete and clean"));
   });
 
   it("failed: one plain line, the log path, Open Log by token, and the last good check below", () => {
     const l = audit({ stub: true });
-    l.send({ type: "tab", tab: "overview", version: 1, state: { status: "failed",
+    l.send({ type: "tab", tab: "issues", version: 1, state: { status: "failed",
       error: { line: "The check could not read app_de.arb.", fix: "Save the file as UTF-8, then check again.", log: "reports\\x.log", logRef: "ref-7" },
       lastGood: { at: new Date(NOW - 120 * MIN).toISOString(), headline: "162 broken texts" } } });
-    const p = panel(l, "overview");
+    const p = panel(l, "issues");
     assert.equal(one(p, "kit-failure").getAttribute("role"), "alert");
     assert.ok(p.textContent.includes("Save the file as UTF-8"));
     assert.equal(one(p, "kit-last-good-label").textContent, "Last good check: 2 hours ago");
@@ -624,12 +624,12 @@ describe("tab states (stub tabs)", () => {
 
   it("not available: a card with why and one button to fix it", () => {
     const l = audit({ stub: true });
-    l.send({ type: "tab", tab: "overview", version: 1, state: { status: "unavailable", unavailable: {
+    l.send({ type: "tab", tab: "issues", version: 1, state: { status: "unavailable", unavailable: {
       title: "Python is not installed", why: "The checks need Python 3.11 or newer.", action: { label: "Get Python", op: "getPython" } } } });
-    const p = panel(l, "overview");
+    const p = panel(l, "issues");
     assert.ok(one(p, "kit-unavailable"));
     buttonsNamed(p, "Get Python")[0].click();
-    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "getPython", args: null });
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "issues", op: "getPython", args: null });
   });
 
   it("a hidden tab gets its state when it is first shown", () => {
@@ -648,7 +648,7 @@ describe("tab API: register, ctx, services, confirmations", () => {
   function custom(l: Loaded, draw?: (node: FakeElement, state: unknown, ctx: Kit) => void) {
     const seen: { ctx: Kit | null; states: unknown[]; frames: unknown[] } = { ctx: null, states: [], frames: [] };
     let host: FakeElement | null = null;
-    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", {
+    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("issues", {
       mount: (node: FakeElement, ctx: Kit) => { host = node; seen.ctx = ctx; },
       update: (state: unknown, ctx: Kit) => { seen.states.push(state); if (draw && host) { draw(host, state, ctx); } },
       frame: (f: unknown) => { seen.frames.push(f); },
@@ -660,11 +660,11 @@ describe("tab API: register, ctx, services, confirmations", () => {
   it("mounts a registered tab once and gives it the frame and its run", () => {
     const l = load();
     const seen = custom(l);
-    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME, dev: true, features: { translation: false } });
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: FRAME, dev: true, features: { translation: false } });
     assert.ok(seen.ctx);
     assert.equal(seen.ctx?.dev, true);
     assert.deepEqual(seen.ctx?.features, { translation: false });
-    l.send({ type: "frame", frame: { ...FRAME, run: { id: "r1", tab: "overview", label: "x", phase: "running", startedAt: new Date(NOW).toISOString() } } });
+    l.send({ type: "frame", frame: { ...FRAME, run: { id: "r1", tab: "issues", label: "x", phase: "running", startedAt: new Date(NOW).toISOString() } } });
     assert.equal(seen.frames.length, 1);
     assert.equal(seen.ctx?.run().id, "r1");
   });
@@ -672,7 +672,7 @@ describe("tab API: register, ctx, services, confirmations", () => {
   it("service() settles on serviceReply, both ways", async () => {
     const l = load();
     const seen = custom(l);
-    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME });
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: FRAME });
     const asked = seen.ctx?.service("render", { op: "forms", locale: "de" }) as Promise<unknown>;
     const msg = l.posted.at(-1) as { type: string; id: string; name: string };
     assert.equal(msg.type, "service");
@@ -689,18 +689,18 @@ describe("tab API: register, ctx, services, confirmations", () => {
     custom(l, (node, _state, ctx) => {
       node.replaceChildren(ctx.confirmBar({ id: "c1", text: "Write 12 fixes to 3 files", label: "Write 12 Fixes", backup: "reports\\backup_20261201" }));
     });
-    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME });
-    l.send({ type: "tab", tab: "overview", version: 1, state: {} });
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: FRAME });
+    l.send({ type: "tab", tab: "issues", version: 1, state: {} });
     const bar = one(l.screen, "kit-confirm");
     assert.ok(bar.textContent.includes("A backup is kept: reports\\backup_20261201"));
     const write = buttonsNamed(bar, "Write 12 Fixes")[0];
     assert.equal(l.win.document.activeElement, write, "focus lands on the choice");
     write.click();
-    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "overview", confirmId: "c1" });
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "issues", confirmId: "c1" });
     assert.ok(buttonsNamed(bar, "Cancel")[0].disabled);
-    l.send({ type: "tab", tab: "overview", version: 2, state: {} });
+    l.send({ type: "tab", tab: "issues", version: 2, state: {} });
     one(l.screen, "kit-confirm").fire("keydown", { key: "Escape" });
-    assert.deepEqual(l.posted.at(-1), { type: "cancelConfirm", tab: "overview", confirmId: "c1" });
+    assert.deepEqual(l.posted.at(-1), { type: "cancelConfirm", tab: "issues", confirmId: "c1" });
   });
 
   it("warns when a tab shows two primary buttons", () => {
@@ -708,8 +708,8 @@ describe("tab API: register, ctx, services, confirmations", () => {
     custom(l, (node, _state, ctx) => {
       node.replaceChildren(ctx.kit.primary("Fix All", () => undefined), ctx.kit.primary("Translate 12 Texts", () => undefined));
     });
-    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME });
-    l.send({ type: "tab", tab: "overview", version: 1, state: {} });
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: FRAME });
+    l.send({ type: "tab", tab: "issues", version: 1, state: {} });
     assert.ok(l.win.warnings.some((w) => w.includes("2 primary buttons")));
   });
 

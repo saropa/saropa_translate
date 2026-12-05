@@ -1435,3 +1435,20 @@ describe("Problems walk fixes", () => {
     }
   });
 });
+
+// W9 (UX redesign section 8): Overview's Repairs needed card is drawn on Problems and run by Overview's controller.
+describe("problems: the Repairs needed card", () => {
+  it("lists the languages with broken texts and runs the safe-fix preview with a memory part of its own", async () => {
+    const r = rig();
+    const state = controller.state(r.ctx) as { repairs: { cards: { id: string; total: number }[] } };
+    const card = state.repairs.cards.find((c) => c.id === "repairs");
+    assert.ok(card && card.total > 0, "the card names the broken texts");
+    assert.equal(controller.anchor!("card", { id: "repairs" }, r.ctx), "card:repairs", "its run bar opens in the card");
+    await controller.handle("card", { id: "repairs" }, r.ctx);
+    assert.equal(r.runs[0].args[0], "repair");
+    assert.ok(r.runs[0].args.includes("--preview"), "a preview first: nothing is written by this run");
+    // The card's memory is kept apart from this tab's (both use `busy`).
+    assert.equal(typeof (r.ctx.memory as Record<string, unknown>).repairCard, "object");
+    assert.ok(Array.isArray((r.ctx.memory as Record<string, unknown>).busy));
+  });
+});

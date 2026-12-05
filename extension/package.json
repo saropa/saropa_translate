@@ -730,7 +730,7 @@
       {
         "name": "saropa_showPage",
         "displayName": "%tool.showPage.name%",
-        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, languages (the project's languages and setup), benchmark (Compare Models), settings, projects (the list of projects: background runs on or off and their priority), translate, review, finish, overview, problems, issues or reports. Read only: it changes nothing.",
+        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, languages (the project's languages and setup), benchmark (Compare Models), settings, projects (the list of projects: background runs on or off and their priority), translate (the home: the Translate button, the run and the language table), review, finish, problems, issues or reports. Read only: it changes nothing.",
         "userDescription": "%tool.showPage.description%",
         "toolReferenceName": "saropaShowPage",
         "canBeReferencedInPrompt": true,
@@ -751,7 +751,6 @@
                 "translate",
                 "review",
                 "finish",
-                "overview",
                 "problems",
                 "issues",
                 "reports"

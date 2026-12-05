@@ -33,5 +33,12 @@
   "plurals": null,
   "outdated": null,
   "exported": null,
-  "importRefused": []
+  "importRefused": [],
+  "repairs": {
+    "cards": [],
+    "confirmFor": null,
+    "busy": false,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null
+  }
 }

@@ -595,7 +595,8 @@
           title: t("review.unavailable.title"),
           why: t(noFolder ? "review.unavailable.no_folder" : "review.unavailable.prereq"),
           action: { label: t(noFolder ? "review.unavailable.open_folder" : "review.unavailable.open_overview"),
-            onClick: function () { ctx.command(noFolder ? "vscode.openFolder" : "saropaTranslate.openScreen"); } }
+            // W9: the missing prerequisite's card and fix are on the Translate home (Overview's place).
+            onClick: function () { if (noFolder) { ctx.command("vscode.openFolder"); } else { ctx.command("saropaTranslate.openScreen", "translate"); } } }
         }));
         return;
       }
@@ -1330,7 +1331,8 @@
         note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
           // The change waits in the tool's copy until saved: the button that saves is in the line.
           kit.button({ label: t("review.note.save"), kind: "action", busyOnClick: false,
-            onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
+            // W9: the Save to Project bar is on Setup > Languages (Overview's place is gone), on another screen.
+            onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })]), "ok")
           : null,
         // This row's run bar, question and notice appear here, under the button that was clicked.
         kit.runSlot("row:" + row.id)]);

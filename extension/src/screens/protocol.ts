@@ -14,9 +14,31 @@
  */
 import { StatusLevel } from "./status";
 
-/** Every tab, in sidebar order (job order: set up, translate, then check; UI plan 4.1). */
-export const TAB_IDS = ["engines", "languages", "benchmark", "settings", "projects", "translate", "review", "finish", "overview", "problems", "issues", "reports"] as const;
+/**
+ * Every tab, in sidebar order (job order: set up, translate, then check; UI plan 4.1). UX redesign W9 (owner decision
+ * D3): Overview is no longer a tab. Its language table and Progress over time are the Translate home's, its repair
+ * card is on Problems, its project notes are on Setup > Languages, and Check Every Project is on Reports.
+ */
+export const TAB_IDS = ["engines", "languages", "benchmark", "settings", "projects", "translate", "review", "finish", "problems", "issues", "reports"] as const;
 export type TabId = typeof TAB_IDS[number];
+
+/**
+ * Tab ids that no longer exist, and the tab that took over what each showed (W9). Links, saved commands and sibling
+ * extensions may still name them; they open the tab named here instead of failing.
+ */
+export const RETIRED_TABS: Readonly<Record<string, TabId>> = { overview: "translate" };
+
+/**
+ * The tab a link names: a known tab id as it is, a retired one as the tab that took it over (W9: "overview" opens the
+ * Translate home), anything else null. Messages and command arguments are untrusted, so only strings are read.
+ */
+export function tabOfLink(value: unknown): TabId | null {
+  if (isTabId(value)) {
+    return value;
+  }
+  // hasOwnProperty: a value such as "constructor" must not read the prototype.
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(RETIRED_TABS, value) ? RETIRED_TABS[value] : null;
+}
 
 /**
  * The three screens, in job order: Setup, Translate ("run"), Check ("audit"). Checking used to come before
@@ -38,7 +60,8 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   setup: ["engines", "languages", "benchmark", "settings", "projects"],
   // Finish (UI plan 9.1) closes the job: see, compare and commit the translation files a run changed.
   run: ["translate", "review", "finish"],
-  audit: ["overview", "problems", "issues", "reports"],
+  // W9: Overview left this screen; its language table is the Translate home's.
+  audit: ["problems", "issues", "reports"],
 };
 
 /** The screen a tab belongs to. */

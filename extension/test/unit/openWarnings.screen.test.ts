@@ -42,13 +42,13 @@ function screen(draw: (kit: Kit) => FakeElement[]) {
   win.advance(0);
   let panel: FakeElement | null = null;
   const register = (win.SaropaScreen as { register(id: string, impl: object): void }).register;
-  register("overview", { mount: (node: FakeElement) => { panel = node; }, update: () => { panel!.replaceChildren(...draw(kit)); } });
+  register("issues", { mount: (node: FakeElement) => { panel = node; }, update: () => { panel!.replaceChildren(...draw(kit)); } });
   register("problems", { mount: () => undefined, update: () => undefined });
   const send = (msg: object) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-  send({ type: "init", section: "audit", active: "overview", dev: false, features: {}, strings: STRINGS,
-    tabs: [{ id: "overview", label: "Overview" }, { id: "problems", label: "Problems" }],
+  send({ type: "init", section: "audit", active: "issues", dev: false, features: {}, strings: STRINGS,
+    tabs: [{ id: "issues", label: "Issues" }, { id: "problems", label: "Problems" }],
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
-  const redraw = (version: number) => send({ type: "tab", tab: "overview", state: {}, version });
+  const redraw = (version: number) => send({ type: "tab", tab: "issues", state: {}, version });
   const button = () => holder.findAll((el) => el.classList.contains("screen-open-warnings"))[0];
   return { win, holder, sent, send, redraw, button };
 }
@@ -113,7 +113,7 @@ describe("header button: Expand All opens every closed section", () => {
     assert.equal(s.button().hidden, false);
     s.send({ type: "activate", tab: "problems" });
     assert.equal(s.button().hidden, true);
-    s.send({ type: "activate", tab: "overview" });
+    s.send({ type: "activate", tab: "issues" });
     assert.equal(s.button().hidden, false);
   });
 });

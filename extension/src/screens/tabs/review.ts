@@ -635,7 +635,8 @@ function writeNameOf(ctx: TabContext): string | null {
   const name = rowsNow(ctx).data?.approval.name;
   // The folder is not registered yet, so there is no name to write to; the guard is never bypassed.
   if (!name) {
-    notify(ctx, { tone: "attention", text: ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.") });
+    // W9: the Translate home runs the project check that registers the folder (Overview did before).
+    notify(ctx, { tone: "attention", text: ctx.t("This folder is not known to the tool yet. Open Translate once, then try again.") });
     return null;
   }
   return name;
@@ -1161,7 +1162,8 @@ function askRestore(ctx: TabContext, args: unknown): void {
     return;
   }
   if (!name) {
-    notify(ctx, { tone: "attention", text: t("This folder is not known to the tool yet. Open Overview once, then try again.") });
+    // W9: the Translate home runs the project check that registers the folder (Overview did before).
+    notify(ctx, { tone: "attention", text: t("This folder is not known to the tool yet. Open Translate once, then try again.") });
     return;
   }
   const { count, calls, locales } = restoreCalls(name, preview, picked(args).ids, includeProtected);

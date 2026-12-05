@@ -193,18 +193,21 @@ function placeOf(ctx: TabContext, mem: Memory, file: string, line?: number): { r
 /** The unavailable card for a missing folder, prerequisite or translation files; null when all are there. */
 function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: ProjectCheck | null): IssuesState["unavailable"] | null {
   const t = ctx.t;
-  const overview = { label: t("Open Overview"), tab: "overview" };
+  // W9: Overview is gone. The Translate home shows a missing prerequisite with its fix; Setup > Languages chooses the
+  // English file. Both are on other screens, so they open through the openScreen command.
+  const home = { label: t("Open Translate"), command: "saropaTranslate.openScreen", arg: "translate" };
+  const languages = { label: t("Open Languages"), command: "saropaTranslate.openScreen", arg: "languages" };
   if (!ctx.project || prereq?.state === "no_folder") {
     return { title: t("No folder is open"), why: t("Open your app's folder to see its issues."),
       action: { label: t("Open Folder"), command: "vscode.openFolder" } };
   }
-  // Python and the tool files are set up from Overview, which shows the full card with its fix.
+  // Python and the tool files are set up from the Translate home, which shows the full card with its fix.
   if (prereq && prereq.state !== "ok") {
-    return { title: t("Not ready to check yet"), why: t("Something the check needs is missing. Overview shows what and how to fix it."), action: overview };
+    return { title: t("Not ready to check yet"), why: t("Something the check needs is missing. Translate shows what and how to fix it."), action: home };
   }
   // Issues come from the check of the translation files; without files there is nothing to record.
   if (check?.state === "no_files") {
-    return { title: t("No translation files found"), why: t("Issues appear here once the folder has translation files."), action: overview };
+    return { title: t("No translation files found"), why: t("Issues appear here once the folder has translation files."), action: languages };
   }
   return null;
 }
@@ -263,7 +266,8 @@ export function issuesState(ctx: TabContext): IssuesState {
     if (projectResult && !projectResult.ok) {
       return { ...filled, status: "failed",
         error: { line: ctx.t("The project check did not finish, so the issue list was not read."),
-          fix: ctx.t("Overview shows why the check stopped. The list reads itself once the check passes."), log: null, logRef: null,
+          // W9: the project check's failure card (with its fix) is on the Translate home, Overview's place before.
+          fix: ctx.t("Translate shows why the check stopped. The list reads itself once the check passes."), log: null, logRef: null,
           cause: causeCard(ctx, projectResult.error?.cause) } };
     }
     return filled;

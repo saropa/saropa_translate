@@ -46,7 +46,7 @@ function screen(dev = false) {
   win.advance(0);
   const send = (msg: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(msg)));
   send({ type: "init", section: "audit", active: "problems", dev, features: { translation: true, options: {} }, strings: strings(),
-    tabs: [{ id: "overview", label: "Overview", count: null }, { id: "problems", label: "Problems", count: 9 }, { id: "reports", label: "Reports", count: null }],
+    tabs: [{ id: "issues", label: "Issues", count: null }, { id: "problems", label: "Problems", count: 9 }, { id: "reports", label: "Reports", count: null }],
     frame: { project: { name: "my_app", folder: "D:\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
   let version = 0;
   const panel = () => root.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === "problems")[0];
@@ -1287,7 +1287,7 @@ describe("Problems screen: walk fixes", () => {
     assert.ok(!b.textContent.includes("It's Fine keeps"));
   });
 
-  it("item 8: an open confirmation grays the block's button; Save on Overview is gray beside the block", () => {
+  it("item 8: an open confirmation grays the block's button; Save on Languages is gray beside the block", () => {
     const s = screen();
     s.show(model(), { id: "c1", text: "Remove the German text? A backup is kept.", action: "Remove Translation" });
     assert.deepEqual(primaries(s.panel()), ["Remove Translation"]);
@@ -1295,7 +1295,7 @@ describe("Problems screen: walk fixes", () => {
     const m = model();
     m.notes = { "p-49665fd5d8e4caa7": "Allowed for this text." };
     s.show(m);
-    const save = buttons(row(s.panel(), "p-49665fd5d8e4caa7"), "Save on Overview")[0];
+    const save = buttons(row(s.panel(), "p-49665fd5d8e4caa7"), "Save on Languages")[0];
     assert.ok(save.classList.contains("btn-secondary"));
   });
 

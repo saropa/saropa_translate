@@ -279,7 +279,8 @@ export class SuiteHost {
       return;
     }
     if (this.useProject(link.folder)) {
-      this.deps.openScreen("overview");
+      // W9: a project opens on the Translate home, which holds Overview's language table now.
+      this.deps.openScreen("translate");
     }
   }
 

@@ -36,6 +36,8 @@ import { stepped, stoppedIn } from "../steps";
 import { ApprovalSwitch, approvalName, approvalOpLine, approvalSwitch, changeApproval } from "../approval";
 import { UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { RunOutcome } from "../runService";
+// W9: Check Every Project, moved here from Overview, is run by Overview's controller with a memory part of its own.
+import { checkAllView, controller as overview, partCtx } from "./overview";
 
 /** The formats `translate.py report --format` takes, in the order the pick list shows them. */
 export const FORMATS = ["html", "csv", "md", "json"] as const;
@@ -126,6 +128,8 @@ export interface ReportsView {
   approvalSwitch: ApprovalSwitch | null;
   /** What the last Allow Changes click did, shown beside the button that was clicked. */
   approvalNote: Note | null;
+  /** W9: the developer card's Check Every Project (moved from Overview): drawn only in a developer build, with its outcome line. */
+  checkAll: ReturnType<typeof checkAllView>;
 }
 
 /** Everything a click can reach; the inventory test reads these ids. */
@@ -144,6 +148,9 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "coverage_report.readme", label: "Update README Progress Table", gate: "write" },
   // Check Before Every Commit (catalog_check.staged, guard.*) is on Translate > Finish (finish.ts).
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+  // W9: moved from Overview. Check Every Project (developer builds) and the section menu's Open Report in Browser.
+  { fn: "scan.all", label: "Check Every Project", gate: "dev" },
+  { fn: "daemon.open", label: "Open report in browser", gate: "read" },
 ];
 
 /** What opens a file in the default browser, per system. No shell, so a path is never interpreted. */
@@ -298,6 +305,7 @@ export function reportsView(ctx: TabContext): ReportsView {
     gate: gateView(ctx, data),
     files: filesView(ctx, data),
     readme: { ...readmeView(ctx, data), undo: undoLine(ctx, README_CARD) },
+    checkAll: checkAllView(partCtx(ctx, CHECK_ALL_PART)),
     approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
     approvalNote: (ctx.memory.approvalNote as Note) || null,
   };
@@ -541,6 +549,9 @@ async function browse(ctx: TabContext, id: unknown, open: (file: string) => Prom
   ctx.refresh();
 }
 
+/** W9: the memory part Check Every Project keeps its run and result line in (Overview's fields, apart from this tab's). */
+const CHECK_ALL_PART = "checkAll";
+
 /** Blocker kinds that are work still to do, not damaged text. */
 const SOFT_KINDS = ["missing", "unused"];
 
@@ -594,6 +605,9 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
           return "export";
         case "readme":
           return "readme";
+        case "checkAll":
+          // W9: the developer card holds the button, so its run bar and result open there.
+          return "dev";
         default:
           return null;
       }
@@ -601,7 +615,10 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
     handle: async (op, args, ctx) => {
       const a = (args || {}) as { format?: unknown; id?: unknown; part?: unknown; on?: unknown; language?: unknown; option?: unknown };
       const format = formatOf(a.format) || formatOf(ctx.memory.format) || "html";
-      if (op === "fix") {
+      if (op === "checkAll" || (op === "dismiss" && (args as { target?: unknown } | null)?.target === "dev")) {
+        // W9: Check Every Project and the close icon of its line, run by Overview's controller in its own memory part.
+        await overview.handle(op, args, partCtx(ctx, CHECK_ALL_PART));
+      } else if (op === "fix") {
         fix(ctx);
       } else if (op === "recheck") {
         // Offered only after a failed check, whose last good answer is out of date.

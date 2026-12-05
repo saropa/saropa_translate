@@ -573,8 +573,9 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
       // The files step reads the project, so its re-check is the project check.
       clear = stepCheck(RECHECK_FILES, n.id);
     } else {
-      // No files, or only the source language: the Overview tab points at the files.
-      clear = { op: "command", label: "engines.action.open_overview", command: "saropaTranslate.openScreen", commandArg: "overview" };
+      // No files, or only the source language: Setup > Languages chooses the English file and adds languages. W9:
+      // this opened Overview, which is gone; its file choice and language list live on that page.
+      clear = { op: "command", label: "engines.action.open_languages", command: "saropaTranslate.openScreen", commandArg: "languages" };
     }
   }
   return clear ? { ...n, clear } : n;

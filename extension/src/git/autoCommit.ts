@@ -57,11 +57,12 @@ export function readPending(value: unknown): Pending | null {
 
 /**
  * The screens whose runs can leave translation files to commit: a translation run, a Review redo, and the
- * writes of Problems (fixes, edits, removals, imports, Translate Again) and Overview (safe fixes,
- * retranslation, their Undo). Fix: Problems and Overview were left out, so their writes were never committed.
+ * writes of Problems (fixes, edits, removals, imports, Translate Again, and the repairs card's safe fixes and
+ * retranslation with their Undo). Fix: Problems and Overview were left out, so their writes were never committed.
+ * W9: Overview is no longer a tab; its writes now run from Problems (repairs card) and Translate (row actions).
  * Setup is left out: its after-translation steps run the project's own commands, not the tool's writes.
  */
-export const WRITING_TABS = new Set(["translate", "review", "problems", "overview"]);
+export const WRITING_TABS = new Set(["translate", "review", "problems"]);
 
 /** The languages a run wrote in this project folder; null when it wrote none there. */
 export function wroteIn(run: RunState, folder: string): string[] | "all" | null {

@@ -447,10 +447,11 @@ export interface BarItem {
   /** The status menu's heading when this item's first tooltip line would not do (helper items). */
   heading?: string;
   /**
-   * What a click does: open Overview, the paused run's screen (Resume), the daemon's job menu, the tool folder
-   * picker, the failed check, What Is Running (while a check is at work), or the tab of the run under way ("run").
+   * What a click does: open the Translate home ("home"; W9: it holds Overview's language table, so it took over
+   * Overview's clicks), the paused run's screen (Resume), the daemon's job menu, the tool folder picker, the failed
+   * check, What Is Running (while a check is at work), or the tab of the run under way ("run").
    */
-  click: "overview" | "paused" | "statusMenu" | "locateTool" | "failure" | "running" | "run";
+  click: "home" | "paused" | "statusMenu" | "locateTool" | "failure" | "running" | "run";
 }
 
 /** The one status bar item, or null when there is nothing running and nothing to attend to. */
@@ -458,7 +459,7 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
   // The icon and color come from the shared status map; the tooltip says the word (style guide 5.4).
   // The bar shows only the icon: words on a colored status bar had poor contrast. The label moves to
   // the tooltip's first line so no information is lost.
-  const item = (level: StatusLevel, label: string, detail: string, click: BarItem["click"] = "overview"): BarItem => {
+  const item = (level: StatusLevel, label: string, detail: string, click: BarItem["click"] = "home"): BarItem => {
     return {
       level, click, color: barColor(level), background: barBackground(level),
       text: `$(${STATUS_ICONS[level].icon})`,
@@ -608,19 +609,19 @@ function projectItem(input: BarInput, t: Translate,
   item: (level: StatusLevel, label: string, detail: string) => BarItem): BarItem | null {
   if (input.blocked) {
     // Fix (style guide 7.11): the reason alone ("Python is needed.") did not say where to fix it.
-    return item("attention", t("Saropa: setup needed"), `${input.blocked}\n${t("Click to open Overview.")}`);
+    return item("attention", t("Saropa: setup needed"), `${input.blocked}\n${t("Click to open Translate.")}`);
   }
   if (input.failed) {
     // The fix is named when the tool named the cause (7.11); the click opens the failure card.
-    return item("problem", t("Saropa: check failed"), [input.failedHelp, t("Click to open Overview.")].filter(Boolean).join("\n"));
+    return item("problem", t("Saropa: check failed"), [input.failedHelp, t("Click to open Translate.")].filter(Boolean).join("\n"));
   }
   if (input.broken > 0 && input.warnings === 0) {
-    return item("problem", t("Saropa: {count} translated wrongly", { count: input.number(input.broken) }), t("Click to open Overview."));
+    return item("problem", t("Saropa: {count} translated wrongly", { count: input.number(input.broken) }), t("Click to open Translate."));
   }
   // With warnings counted, the number is "problems"; only broken text turns it red.
   if (input.broken + input.warnings > 0) {
     return item(input.broken > 0 ? "problem" : "attention",
-      t("Saropa: {count} problems", { count: input.number(input.broken + input.warnings) }), t("Click to open Overview."));
+      t("Saropa: {count} problems", { count: input.number(input.broken + input.warnings) }), t("Click to open Translate."));
   }
   return null;
 }

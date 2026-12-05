@@ -190,7 +190,7 @@
   "problems.maybe.count.one": "1 text",
   "problems.maybe.count.other": "{count} texts",
   "problems.unused.english_only": "Only the English file holds it. Open it there to delete it.",
-  "problems.note.save": "Save on Overview",
+  "problems.note.save": "Save on Languages",
   "problems.button.fix": "Fix",
   "problems.button.fix_tip": "Fix by fixed rules. It does not translate again. A backup is kept.",
   "problems.button.read": "Read Suggestion",
