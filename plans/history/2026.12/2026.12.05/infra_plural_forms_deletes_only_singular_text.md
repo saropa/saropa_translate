@@ -316,3 +316,30 @@ Tests (one file per process, isolated cache), all passing:
 - `scripts/build.py check` passed.
 
 No model or translation run was made.
+
+## Third Review Round
+
+Five review items on `c9cc65b9..435d83f4`, each checked against the code; all were confirmed and fixed. The round was started by a subagent (item 1 edits, uncompiled) and finished in the parent session.
+
+Items:
+
+- Item 1, confirmed: `heldRefusalNotice` showed "no longer held back" whenever the row was missing, also while the project check had failed or had no rows, and a dismissed refusal came back on the next read. Fix (`extension/src/screens/tabs/problems.ts`): the refusal stores its resource, key, locale and the held list's `at`; the notice shows only when a successful held list with a different time lacks the text. A new `clearNotice` clears both the notice and the carried refusal everywhere the notice was cleared, and `clearError` drops a refusal whose row id matches.
+- Item 2, confirmed: `write.set.held_shown_changed` named Accept as Is, which the card does not offer for a changed text. It now names Write by Hand or Edit. The carried notice reads "{reason} Since then the answer is no longer held back, so its card left this list and the text in the file stays as it is." so the appended sentence no longer contradicts the reason. Bundle regenerated.
+- Item 3, confirmed: `held_with_current` judged `kept` only for `plural_singular_kept`. `parking.kept_text_refusal` (split out of `accept_held_refusal`: the pin, else the provenance history) now judges every hold; other holds still carry no `acceptable` or reason. `run-dry.v1` says so.
+- Item 4, confirmed: `set._held_answer` and `runner._newest_parks` took the newest park in file order. `parking.newest_parks` (public; `strict=True` for `set`, so a damaged store is reported) sorts with `_common.ordered`; the runner, the dry run's held rows and `set` all use it.
+- Item 5, confirmed: `HELD_BLOCKED_KEYS` sat between the `ROW_BUTTONS` comment and `ROW_BUTTONS` in `dashboard/js/screens/tabs/problems.js`. Moved above that comment.
+- Coverage: `parking.ACCEPT_REFUSAL_CODES` lists every refusal code; `test_held_reasons` checks the tuple against every `ACCEPT_*` returned in `parking.py`, and that each code has an `engine.run.held_why.*` line, a `set` refusal line and a `problems.row.held_blocked.*` sentence, each naming a fix, and that no blocked sentence sends a person to Accept as Is.
+
+Self-review (same bug classes):
+
+- `ParkingLot.open_parks` also took the newest park in file order; it now uses `_common.ordered`.
+- `write.set.held_answer_changed` told the person to use Accept as Is, which a newer answer may not offer; it now says to use the fix its card offers.
+- A misplaced doc comment (`memoryOf`) and a stray test comment left by the stopped subagent were removed.
+
+Tests (one file per process, isolated cache), all passing:
+
+- Hub: `test_accept_held_pins` (27), `test_held_reasons` (10), `test_singular_one_source` (49), `test_engine_run` (29), `test_run_preview` (13), `test_write_set_cli` (15), `test_plural_number_hardening` (46), `test_runaway_refusal` (10), `test_l10n_hardcoded` (11), `test_l10n_config` (8).
+- Extension (`npx tsc -p .` clean): `problems.held` (34), `problems.screen` (76), `problems.controller` (87), `translate.controller` (98). `node tools/l10n.js --check`: up to date.
+- `scripts/build.py check` passed.
+
+No model or translation run was made.

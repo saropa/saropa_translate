@@ -95,6 +95,9 @@ A translation of a large project can be started and watched again: the Translate
 - Problems: a refused **Accept as Is** whose text is no longer held keeps its reason on screen instead of losing it with the row.
 - Problems: **Accept as Is** also names the text the card showed (`set --current-hash`), so a text saved in the file after the list was read is not overwritten.
 - `translate.py run`: the held line's command keeps `--settings-dir` in a dry run and a preview, names the text in the file by `--current-hash`, and is left out (with the reason and what to do instead) when the save would be refused.
+- Problems: the line kept after a refused **Accept as Is** shows only once a newer held list no longer has the text (not while a check failed or before it finished), and once closed it does not come back.
+- Problems: a held text whose file still holds the text the hold kept is labeled **Kept text** for every kind of hold, not only the one-item plural hold.
+- `translate.py set --accept-held`: the refusals for a newer held answer or a text changed since the card showed it name the fix the card has (Write by Hand or Edit, or the card's own fix) instead of an **Accept as Is** that is not offered.
 
 ### Updated
 
@@ -116,6 +119,7 @@ A translation of a large project can be started and watched again: the Translate
 - Writing a translation reads the old text's English from history only when a plural form's own words are lost, not for every text written.
 - Accept as Is: one check (`parking.accept_held_refusal`) decides for `set --accept-held` and the dry run's held rows (`run-dry.v1` `held[].acceptable`, `acceptable_reason`, `kept`, `answer_hash`, `current_hash`); the extension sends the tool's hashes back unchanged and no longer hashes answers itself; an old park's stand-in record is the newest by time (`_common.ordered`), a record at the park's instant counts as after it, and one inside a 2-second clock margin before it is refused as unknown; tests run the printed command through real PowerShell and Git Bash.
 - Hub strings: `write.set.held_accepted` in `l10n/locales/en/write.json` has the space after its colon, like every other entry.
+- Held answers: the newest park of a text is read by time, then file order (`parking.newest_parks`, public, shared by the run, the dry run's held rows and `set`; `ParkingLot.open_parks` too), and every refusal code in `parking.ACCEPT_REFUSAL_CODES` is tested to have a hub line and a dashboard sentence that name a fix.
 
 ---
 
