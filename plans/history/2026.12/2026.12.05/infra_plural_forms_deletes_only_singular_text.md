@@ -140,6 +140,16 @@ The owner approved a code fix after the report was filed.
 - `=1` literal text without `=0` in `fr` and `pt`: no code change; the existing check flags it. A test now covers `pt` and `fr`.
 - Wording: `docs/contracts/plural-forms.v1.md`, `plural_forms.preview.left` (`en/plural_forms.json`), `problems.plurals.left` (`dashboard/strings/problems.en.json`), `CHANGELOG.md`.
 
+- Found on verification: `mcp.check.icu.selector_overlap.fix` (`en/mcp.json`, returned by the MCP check explanation) still told the reader to remove `=N` and keep the wider keyword with the number in it. It now says to make the keyword's words right first.
+
+---
+
+## Resolution (verified 2026-12-05)
+
+- The Reproducer shapes, with placeholder `other` bodies filled in, run through `extra_ranges`: the plural-worded `one` cases (including Portuguese `restoreSnapshotWrong` and `=1` written after `one`) are left unchanged and listed for a hand edit; the correctly worded French `wakeSnoozed` shape is still fixed.
+- jupiter-tablet `app_fr.arb` and `app_pt.arb`, read only: `restoreSnapshotTriesLeft`, `restoreSnapshotWrong`, `wakeSnooze` and `wakeSnoozed` hold singular wording in `one`.
+- The changed `plural_forms.preview.left` and `problems.plurals.left` sentences have no entry in the French catalogs, so no stale translation of them exists.
+
 ---
 
 ## Tests Added
