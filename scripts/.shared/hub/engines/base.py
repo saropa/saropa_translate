@@ -39,6 +39,8 @@ REASON_RUNAWAY = "runaway"            # output over 4x the source length (plan 6
 REASON_FORMAT = "format"              # the answers could not be read (bad JSON, empty)
 REASON_UNSPLITTABLE = "no_sentence_split"
 REASON_STALLED = "stalled"            # a streamed answer sent no token for stall_seconds (plan 6.7)
+# Transient reason of a 5xx answer that is not a per-text refusal; the ladder sends the call again (W2).
+REASON_SERVER_ERROR = "server_error"
 # Plan 6.7: output over this many times the source length is a runaway answer.
 RUNAWAY_FACTOR = 4
 

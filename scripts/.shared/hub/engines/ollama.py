@@ -44,7 +44,11 @@ blocks them):
 
 A connection failure or timeout is ``Transient`` for the ladder (not an
 attempt, plan 3.9); an HTTP 4xx (unknown model, bad option) is an error
-that stops the run.
+that stops the run. A 5xx whose words are Ollama's runaway refusal
+("token repeat limit reached", ``RUNAWAY_REFUSAL_MARKERS``) is one text's
+runaway answer, returned as a reply with ``done_reason`` ``runaway`` so the
+ladder parks that text and the run goes on (W2); any other 5xx is
+``Transient("server_error")``, which the ladder sends again before it stops.
 """
 from __future__ import annotations
 
@@ -56,7 +60,7 @@ import urllib.request
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
-from .base import RUNAWAY_DONE, ModelCall, ModelReply, Stalled, Transient
+from .base import REASON_SERVER_ERROR, RUNAWAY_DONE, ModelCall, ModelReply, Stalled, Transient
 from .gate import GoAhead
 from .loaded_sizes import LoadedSizes, full_size
 
@@ -74,6 +78,10 @@ GIB = 1024 ** 3
 VRAM_HEADROOM = GIB // 2
 # Plan 6.7: a streamed answer with no token for this long has stalled.
 DEFAULT_STALL_SECONDS = 30.0
+# W2: Ollama's words when it aborts one answer that keeps repeating itself (seen in the owner's run log as
+# "prediction aborted, token repeat limit reached"). Matched in lower case. Only this message is known to be a
+# per-text refusal; any other 500 stays a server error.
+RUNAWAY_REFUSAL_MARKERS = ("token repeat limit reached",)
 
 # transport(method, url, body bytes or None, timeout) -> (HTTP status, response bytes)
 Transport = Callable[[str, str, "bytes | None", float], "tuple[int, bytes]"]
@@ -240,6 +248,16 @@ def http_stream(url: str, body: bytes, first_timeout: float, idle_timeout: float
             yield line
     finally:
         conn.close()
+
+
+def is_runaway_refusal(message: str) -> bool:
+    """True when an Ollama error message is its refusal of one runaway answer (W2), not a server fault.
+
+    The message arrives either as the HTTP body of a 500 or as the ``error`` line of a stream; both carry
+    Ollama's own words, so a case-blind substring match covers both shapes.
+    """
+    lowered = (message or "").lower()
+    return any(marker in lowered for marker in RUNAWAY_REFUSAL_MARKERS)
 
 
 def fully_resident(loaded: list[dict], model: str) -> bool:
@@ -645,11 +663,21 @@ class OllamaBackend:
         except OllamaUnavailable as exc:
             raise Transient("timeout" if exc.timeout else "server_down") from exc
         except OllamaError as exc:
-            # A server error mid-run (often memory) is transient; a 4xx is a real error.
+            # Fix (W2): Ollama answers a runaway text with a 500 ("prediction aborted, token repeat limit
+            # reached"). Read as a server fault it stopped the whole run (a Redo of 7,219 texts ended at
+            # 1,076). It is that one text's answer running away, so it comes back as a runaway reply: the
+            # ladder parks the text as a runaway (REASON_RUNAWAY) and the run goes on. last_error is left
+            # alone, so a later stop is not named after this text.
+            if exc.status >= 500 and is_runaway_refusal(str(exc)):
+                return ModelReply("", RUNAWAY_DONE, {})
+            # Any other server error mid-run (often memory) is transient; a 4xx is a real error.
             if exc.status >= 500:
                 self.last_error = str(exc)
-                raise Transient("server_error") from exc
+                raise Transient(REASON_SERVER_ERROR) from exc
             raise
+        # An answer came: the server's words for an earlier 5xx that the ladder sent again and got past no
+        # longer describe the server, so a later stop (timeout, server down) is not named after them.
+        self.last_error = ""
         message = resp.get("message") or {}
         timings = {
             "prompt_tokens": int(resp.get("prompt_eval_count") or 0),
