@@ -99,6 +99,18 @@
     return node;
   }
 
+  /**
+   * One side of a held card's comparison: marked() with the ranges the row model found (text nodes only, so no text is
+   * read as markup). The direction follows the text (dir auto), so a right-to-left answer whose ICU braces come first
+   * still reads in its own order; pr-held-diff drops the mark's side padding, which would break cursive joining.
+   */
+  function heldMarked(text, ranges) {
+    const node = marked(text, ranges);
+    node.setAttribute("dir", "auto");
+    node.classList.add("pr-held-diff");
+    return node;
+  }
+
   /** The tab implementation registered with the host. */
   function create() {
     let ctx = null;
@@ -1915,8 +1927,12 @@
         // Fix (item 14): a text written in code has no translation by nature (it is not in a translation file yet),
         // so its card said "Not translated yet" wrongly; that line is left out for it.
         if (row.kind !== IN_CODE) {
+          // A held row whose card compares its two texts marks where the file's text differs from the held answer
+          // (heldMarks, from the row model), so the reader sees what Accept as Is would change without reading both.
           const value = row.value === null ? el("span", { class: "pr-text kit-muted", text: t("problems.row.not_translated") })
-            : row.repair ? marked(row.value, row.repair.highlight.before) : el("span", { class: "pr-text", text: row.value });
+            : row.repair ? marked(row.value, row.repair.highlight.before)
+            : row.heldMarks ? heldMarked(row.value, row.heldMarks.before)
+            : el("span", { class: "pr-text", text: row.value });
           // The translation is marked with its language, so a screen reader reads it in that language.
           if (row.value !== null) { value.setAttribute("lang", row.locale); }
           // Fix (review): a held row said "Not translated yet" over the text its file holds. That text is now on the
@@ -1931,8 +1947,10 @@
           // A row whose Accept as Is the tool would refuse (heldBlocked) shows the answer too, so the two texts the
           // sentence below asks to compare are both on the card.
           if ((rowOffers(row, "acceptHeld") || row.heldBlocked) && row.draft) {
-            lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }),
-              el("span", { class: "pr-text", lang: row.locale, text: row.draft })]));
+            // The answer's side of the comparison: its own changed words marked, the rest plain.
+            const answer = row.heldMarks ? heldMarked(row.draft, row.heldMarks.after) : el("span", { class: "pr-text", text: row.draft });
+            answer.setAttribute("lang", row.locale);
+            lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }), answer]));
           }
           // Fix (second harden pass, item 2): Accept as Is was offered where the tool would always refuse. Without the
           // button the card says why, naming the fix on this same card (Write by Hand or Edit; style guide 7.11).
