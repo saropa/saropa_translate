@@ -15,6 +15,7 @@ sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 
 import importlib.util  # noqa: E402
+import re  # noqa: E402
 import struct  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
@@ -44,8 +45,16 @@ class ChoiceTests(unittest.TestCase):
 
     def test_tabs_come_from_the_extension_source(self):
         """The real protocol.ts gives a tab list that holds the audit tabs."""
-        ids = cmd_screens.tab_ids(cmd_screens.PROTOCOL.read_text(encoding="utf-8"))
-        self.assertTrue({"overview", "problems", "reports"} <= set(ids))
+        source = cmd_screens.PROTOCOL.read_text(encoding="utf-8")
+        ids = cmd_screens.tab_ids(source)
+        self.assertTrue({"problems", "issues", "reports"} <= set(ids))
+        # Overview stopped being a tab (UX redesign W9; its links open Translate), so it must not be captured.
+        self.assertNotIn("overview", ids)
+        # Every tab a screen shows must be parsed: an id the parser skips would silently get no screenshot.
+        # The same file's SECTION_TABS is the second list to compare against.
+        sections = source.split("export const SECTION_TABS", 1)[1].split("= {", 1)[1].split("};", 1)[0]
+        shown = [tab for group in re.findall(r"\[([^\]]*)\]", sections) for tab in re.findall(r'"([^"]+)"', group)]
+        self.assertEqual(sorted(ids), sorted(shown))
         with self.assertRaises(cmd_screens.ScreensError):
             cmd_screens.tab_ids("nothing here")
 
