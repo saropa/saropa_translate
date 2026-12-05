@@ -70,7 +70,7 @@ from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
-from hub.translate.parking import HOLD_SINGULAR_KEPT
+from hub.translate.parking import HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.translate import loading, preview, runner
@@ -247,6 +247,31 @@ def summary_document(document: dict, all_held: bool = False) -> dict:
             "by_locale": dict(sorted(by_locale.items())), "held": shown, "held_total": len(held)}
 
 
+# Hold code (parking.HOLD_CODES) -> the held line that names its reason and its fix. One table for every hold code,
+# so a new code without its own sentence is caught by a test (test_held_reasons) instead of reading as another hold.
+HELD_LINE_KEYS: dict[str, str] = {
+    HOLD_NUMBER_OUTSIDE: "engine.run.held_line",
+    HOLD_SINGULAR_KEPT: "engine.run.held_line_singular",
+}
+# The held line for a code without its own sentence: neutral, and still says what to do.
+HELD_LINE_OTHER = "engine.run.held_line_other"
+# Hold code -> the end-of-run notice (causes.py code, worded with its fix in the extension's causes.ts).
+HELD_CAUSES: dict[str, str] = {
+    HOLD_NUMBER_OUTSIDE: runner.HELD_SHARED,
+    HOLD_SINGULAR_KEPT: runner.HELD_SINGULAR,
+}
+
+
+def held_line_key(why: str | None) -> str:
+    """The l10n key of the held line for hold code *why*.
+
+    Fix (review): every code but the singular one read as the fixed-number
+    hold, so a new code would have been told with another hold's reason and
+    fix. An unknown code now gets the neutral line.
+    """
+    return HELD_LINE_KEYS.get(why or "", HELD_LINE_OTHER)
+
+
 def _print_estimate(plan: runner.RunPlan) -> None:
     """The estimate lines: totals, then one line per locale."""
     est = plan.estimate()
@@ -258,10 +283,8 @@ def _print_estimate(plan: runner.RunPlan) -> None:
         _say(t("engine.run.skipped", reason=reason, count=count))
     # Each held text by name with what to do (runner.held_reason): a count alone would not say which.
     for row in plan.held:
-        # Each hold code has its own sentence (review fix: a text held for dropping a plural form's own words
-        # read as a fixed-number hold); both say what to do.
-        key = "engine.run.held_line_singular" if row.get("why") == HOLD_SINGULAR_KEPT else "engine.run.held_line"
-        _say(t(key, resource=row["resource"], string=row["key"], locale=row["locale"], model=row["model"]))
+        _say(t(held_line_key(row.get("why")), resource=row["resource"], string=row["key"], locale=row["locale"],
+               model=row["model"]))
     created = plan.would_create()
     # Said before any go-ahead, so a run that adds files to the project never does it unannounced.
     if created:
@@ -498,11 +521,16 @@ def _report_held(plan: runner.RunPlan) -> None:
     notice as the reason it failed. A failed or paused run never reports it.
     """
     # One notice per hold code, each worded with its own fix (causes.ts); nothing held: nothing to say.
-    singular = sum(1 for row in plan.held if row.get("why") == HOLD_SINGULAR_KEPT)
-    if len(plan.held) - singular:
-        causes.report(runner.HELD_SHARED, count=len(plan.held) - singular)
-    if singular:
-        causes.report(runner.HELD_SINGULAR, count=singular)
+    counts: dict[str, int] = {}
+    for row in plan.held:
+        # A code outside the table cannot be held (runner.held_reason honors HOLD_CODES only, and a test requires
+        # each of them in HELD_CAUSES); it is counted with the fixed-number notice, as every held text was before.
+        cause = HELD_CAUSES.get(row.get("why") or "", runner.HELD_SHARED)
+        counts[cause] = counts.get(cause, 0) + 1
+    # Table order, so the notices keep the order they had (fixed number first, then the singular one).
+    for cause in dict.fromkeys(HELD_CAUSES.values()):
+        if counts.get(cause):
+            causes.report(cause, count=counts[cause])
 
 
 def record_run(root: Path, project: ProjectRef) -> None:

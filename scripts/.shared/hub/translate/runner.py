@@ -729,14 +729,31 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
         # refused again (same request, same answer). It is parked with its hold code instead: the run skips it
         # until the English, model or prompt changes, and Problems lists it with Edit and the answer to start from.
         if SINGULAR_LOST in exc.reasons:
-            parking.park(sid, item.request.english, eb.REASON_FINDINGS, (), attempts=result.attempts,
-                         model=item.request.model,
-                         prompt_version=result.meta.get("prompt_version", PROMPT_VERSION), run_id=run_id,
-                         model_digest=result.meta.get("model_digest"), answer=value, hold=HOLD_SINGULAR_KEPT)
-            return PARKED, t("engine.run.singular_kept")
+            return PARKED, park_singular_kept(parking, sid, item.request.english, value, attempts=result.attempts,
+                                              model=item.request.model,
+                                              prompt_version=result.meta.get("prompt_version", PROMPT_VERSION),
+                                              run_id=run_id, model_digest=result.meta.get("model_digest"))
         # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
         return REFUSED, ", ".join(exc.reasons) or str(exc)
     return (WRITTEN if done.changed else UNCHANGED), None
+
+
+def park_singular_kept(parking: ParkingLot, sid: StringId, english: str, value: str, *, attempts: int,
+                       model: str | None, prompt_version: str, run_id: str, model_digest: str | None) -> str:
+    """Park an engine *value* the write path refused for ``SINGULAR_LOST``; returns the plain sentence to show.
+
+    One place for every writer that meets this refusal (``_settle`` for a run,
+    ``jobs.HubJobs.commit`` for a daemon job), so both park it the same way:
+    hold code ``HOLD_SINGULAR_KEPT`` (held from later runs until the English,
+    model or prompt changes) and the refused answer kept as the start of
+    Write by Hand. The park carries no finding (``hub.validate`` has no check
+    for it: the old text, not the value, is the evidence), so every reader
+    words it from the hold code.
+    """
+    parking.park(sid, english, eb.REASON_FINDINGS, (), attempts=attempts, model=model,
+                 prompt_version=prompt_version, run_id=run_id, model_digest=model_digest, answer=value,
+                 hold=HOLD_SINGULAR_KEPT)
+    return t("engine.run.singular_kept")
 
 
 def preview_row(item: WorkItem, result: eb.TranslateResult, value: str | None, status: str,

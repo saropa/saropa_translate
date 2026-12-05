@@ -1629,14 +1629,25 @@
       return ROW_BUTTONS.filter(function (a) { return rowOffers(row, a); })[0];
     }
 
+    /**
+     * Hold code (hub parking.HOLD_CODES) -> the string key of its sentence; "<key>_unnamed" is the same sentence when
+     * the model is not known. One entry per code: a hub test (test_held_reasons.py) reads this table and fails when a
+     * hold code has no entry or its strings are missing from problems.en.json.
+     */
+    const HELD_WHY_KEYS = {
+      plural_number_outside: "problems.held.why",
+      plural_singular_kept: "problems.held.why_singular",
+    };
+    /** The sentence for a hold code without its own entry: neutral, and it still says what to do. */
+    const HELD_WHY_OTHER = "problems.held.why_other";
+
     /** Why a held text is held, in the screen's own words (its detail is the tool's stable code, not a sentence). */
     function heldWhy(row) {
-      // A text held because its answer used the "other" words for one item (hub parking.HOLD_SINGULAR_KEPT) has
-      // its own sentence; every other code reads as the fixed-number hold, as before.
-      if (row.detail === "plural_singular_kept") {
-        return row.model ? t("problems.held.why_singular", { model: row.model }) : t("problems.held.why_singular_unnamed");
-      }
-      return row.model ? t("problems.held.why", { model: row.model }) : t("problems.held.why_unnamed");
+      // Fix (review): every code but the singular one read as the fixed-number hold, so a new hold code was shown
+      // with another hold's reason. Each code now has its own sentence, and an unknown one the neutral sentence.
+      const key = Object.prototype.hasOwnProperty.call(HELD_WHY_KEYS, row.detail) ? HELD_WHY_KEYS[row.detail] : HELD_WHY_OTHER;
+      // A known model is named in the sentence; without one the "_unnamed" wording says "The model".
+      return row.model ? t(key, { model: row.model }) : t(key + "_unnamed");
     }
 
     /**

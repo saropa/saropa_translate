@@ -212,6 +212,25 @@ class CoverageTests(_Project):
         self.assertEqual((doc["locales"][0]["pct"], doc["locales"][1]["pct"]), ("0.0", "80.0"))
         self.assertEqual(doc["overall_pct"], "40.0")
 
+    def test_counts_use_the_given_data_folder(self) -> None:
+        """Review: the audit behind the table was called without the data folder, so a read-only project's
+        acceptances were read from the default folder. --settings-dir now reaches it, for the table and the README."""
+        from hub import audit  # noqa: PLC0415 - on sys.path once project_mode loaded
+
+        seen: list = []
+        real = audit.audit_project
+
+        def spy(root, config, **kw):
+            """Record the data folder the table is counted with, then count as before."""
+            seen.append(kw.get("hub"))
+            return real(root, config, **kw)
+
+        self.write("README.md", "# App\n")
+        with mock.patch.object(audit, "audit_project", spy):
+            self.assertEqual(self.check(cr, "--json")[0], 0)
+            self.assertEqual(self.readme("--preview")[0], 0)
+        self.assertEqual(seen, [self.hub, self.hub])
+
     def test_no_readme_is_refused(self) -> None:
         code, doc = self.readme("--preview")
         self.assertEqual(code, 1)

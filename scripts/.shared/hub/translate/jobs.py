@@ -47,7 +47,7 @@ from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead
 from hub.memory._common import StringId
 from hub.settings import registry
-from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
+from hub.write.commit import SINGULAR_LOST, ProjectRef, RefusedWrite, commit_value, end_run
 
 from hub.variants import script_edit
 
@@ -258,7 +258,9 @@ class JobRunner:
                 continue
             # Provenance names the model that answered (a step-down model when one was used).
             model = state.sent.get((locale, key), work).request.model
-            provenance = runner.engine_provenance(model, _digest(state.backend, model), _prompt_version())
+            # Read once: provenance and, for a refused answer, its park both name this build of the model.
+            digest = _digest(state.backend, model)
+            provenance = runner.engine_provenance(model, digest, _prompt_version())
             try:
                 # WS27 Design 3a: the same vocabulary post-edit as a ``run`` (zh-TW, zh-HK of an active zh).
                 value, extra = runner.post_edited(state.project, work, value)
@@ -269,6 +271,17 @@ class JobRunner:
             try:
                 commit_value(state.project, work.ref, key, locale, value, provenance, run_id=run_id, **extra)
             except RefusedWrite as exc:
+                # Fix (review): an answer refused for dropping a plural form's own words was journaled with the raw
+                # code "singular_wording_lost" and sent again by every later job (same request, same answer). It is
+                # parked with its hold code as a run parks it (runner.park_singular_kept), and the refusal reads as
+                # the plain sentence that says what to do.
+                if SINGULAR_LOST in exc.reasons:
+                    # The ladder's attempt count is not kept past translate(); 1 records the one answer refused here.
+                    refused[key] = runner.park_singular_kept(
+                        ParkingLot.for_project(state.project.root), StringId(work.ref.path, key, locale),
+                        work.request.english, value, attempts=1, model=model, prompt_version=_prompt_version(),
+                        run_id=run_id, model_digest=digest)
+                    continue
                 refused[key] = ", ".join(exc.reasons) or str(exc)
         report = end_run(run_id)
         for line in report.restored:

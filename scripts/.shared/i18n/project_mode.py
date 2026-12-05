@@ -69,6 +69,16 @@ def _same(a: Path, b: Path) -> bool:
     return str(Path(a).resolve()).casefold() == str(Path(b).resolve()).casefold()
 
 
+def data_folder(settings_dir: str | None = None) -> Path:
+    """The tool's data folder for *settings_dir* (``--settings-dir``; None: the default), as ``open_project`` reads it.
+
+    One reading for every script that passes the folder on to the hub (the
+    coverage counts read acceptances from it), so a script never counts with
+    another folder than the one its project came from.
+    """
+    return Path(settings.hub_root(settings_dir))
+
+
 def open_project(arg: str, settings_dir: str | None = None) -> Project:
     """A registered name, a registered folder, or a folder holding ``.saropa-translate/``.
 
@@ -76,7 +86,7 @@ def open_project(arg: str, settings_dir: str | None = None) -> Project:
     open folder, and a silently registered project keeps its config in the
     tool's data folder, which only the registry entry leads to.
     """
-    hub = settings.hub_root(settings_dir)
+    hub = data_folder(settings_dir)
     try:
         projects = registry.load(hub)
     except registry.RegistryError as exc:

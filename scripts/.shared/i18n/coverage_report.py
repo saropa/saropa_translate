@@ -117,11 +117,13 @@ def update_readme(data: dict, readme: Path = README_PATH) -> bool:
     return True
 
 
-def project_rows(project) -> list[dict]:
+def project_rows(project, hub: Path | None = None) -> list[dict]:
     """Per-language counts of a hub project, lowest share first.
 
     The counts are the hub audit's (one definition of "missing" and "English
-    left in place"), so this table cannot disagree with the audit.
+    left in place"), so this table cannot disagree with the audit. *hub* is
+    the tool's data folder the command was given (``--settings-dir``); None
+    means the default one.
     """
     import project_mode  # lazy: the old target mode must not need the hub
     from hub import audit
@@ -129,7 +131,9 @@ def project_rows(project) -> list[dict]:
     from hub.report.numbers import floor_share
 
     try:
-        block = audit.audit_project(project.root, project.config)
+        # Fix (review): the audit was called without the data folder, so it read the acceptances ("It's Fine") of a
+        # read-only project from the default folder, not the one this command was given, and counted other texts.
+        block = audit.audit_project(project.root, project.config, hub=hub)
     except (audit.AuditError, OSError) as exc:
         raise project_mode.ProjectError(str(exc)) from exc
     rows = []
@@ -187,12 +191,13 @@ def plan_block(text: str, table: str) -> tuple[str | None, str]:
     return None, (head + newline * 2 if head else "") + block + newline
 
 
-def readme_result(project, *, preview: bool, backup_root: Path | None = None) -> dict:
+def readme_result(project, *, preview: bool, backup_root: Path | None = None, hub: Path | None = None) -> dict:
     """The ``coverage-readme.v1`` document; writes the README unless *preview* or refused.
 
     A write keeps a whole-file backup first (plan 6b and 9.8): ``backup_run`` names the run that
     ``restore <project> --run ID --apply`` undoes. No backup means no write. *backup_root* is the
-    ``%LOCALAPPDATA%`` default when None (tests pass a temporary folder).
+    ``%LOCALAPPDATA%`` default when None (tests pass a temporary folder). *hub* is the tool's data
+    folder the table is counted with (``project_rows``).
     """
     from hub.l10n import t
     from hub.write import file_undo
@@ -212,7 +217,7 @@ def readme_result(project, *, preview: bool, backup_root: Path | None = None) ->
         return refuse("coverage.refused.no_readme")
     # Bytes, so line endings and a byte-order mark survive; not UTF-8 raises and nothing is written.
     text = readme.read_bytes().decode("utf-8")
-    table = project_table(project_rows(project))
+    table = project_table(project_rows(project, hub))
     before, new = plan_block(text, table)
     doc.update(file=readme.name, before=before, after=table, changed=new != text)
     # Nothing to write needs no permission.
@@ -245,13 +250,15 @@ def run_project(args) -> int:
     """``--project``: show the table, or preview or write the README block."""
     import project_mode  # lazy, as above
 
+    # The same data folder open_project read the registry from, so the counts use that folder's acceptances too.
+    hub = project_mode.data_folder(args.settings_dir)
     try:
         project = project_mode.open_project(args.project, args.settings_dir)
         if args.readme:
             doc = readme_result(project, preview=args.preview,
-                                backup_root=Path(args.backup_root) if args.backup_root else None)
+                                backup_root=Path(args.backup_root) if args.backup_root else None, hub=hub)
         else:
-            rows = project_rows(project)
+            rows = project_rows(project, hub)
             doc = {"schema": "coverage.v1", "project": project.name, "overall_pct": overall_share(rows),
                    "locales": rows}
     except (project_mode.ProjectError, OSError, ValueError) as exc:
