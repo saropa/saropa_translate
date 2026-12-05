@@ -21,6 +21,7 @@
   "benchmark.variant.C0": "Maker's settings, same answer each time",
   "benchmark.variant.C5": "Larger build",
   "benchmark.variant.D": "Maker's question format",
+  "benchmark.variant.Q4": "Split across card and memory (llama.cpp)",
   "benchmark.count": "{count} requests will be sent to the models.",
   "benchmark.count.unknown": "The number of requests is shown before anything is sent.",
   "benchmark.count.none": "Pick at least one model.",

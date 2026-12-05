@@ -84,6 +84,36 @@ function harness(options: { engines?: unknown; approved?: boolean; project?: boo
   };
 }
 
+/** The llama.cpp model's status: *next* "ready" once llama.cpp and its files are on this PC. */
+const LLAMA = "qwen4-35b-a3b@llama.cpp";
+const llama = (next: string, inUse = false) => ({ model: LLAMA, name: "Qwen4-35B-A3B", next, quants: [], in_use: inUse });
+
+describe("Compare Models: Try a Model with the llama.cpp model", () => {
+  it("offers the llama.cpp model once it is ready, never before", () => {
+    const ready = harness({ engines: { ...engines(), llamacpp: llama("ready") } }).trial();
+    assert.deepEqual(ready.models.map((m: { tag: string }) => m.tag), [OLD, NEW, LLAMA]);
+    const waiting = harness({ engines: { ...engines(), llamacpp: llama("download") } }).trial();
+    assert.ok(!waiting.models.some((m: { tag: string }) => m.tag === LLAMA));
+  });
+
+  it("is the default when the engine's model setting names it; a trial then names it as the old model", async () => {
+    const h = harness({ engines: { ...engines(), llamacpp: llama("ready", true) } });
+    assert.deepEqual(h.trial().models.map((m: { tag: string; isDefault: boolean }) => [m.tag, m.isDefault]),
+      [[LLAMA, true], [OLD, false], [NEW, false]]);
+    await h.op("trialRun");
+    await h.confirm();
+    assert.deepEqual(h.runs[0].args.slice(0, 4), ["engines", "trial", "--old", LLAMA]);
+  });
+
+  it("Use as Default sets the engine's model setting, as the Engine card does", async () => {
+    const h = harness({ engines: { ...engines({ [LLAMA]: { new: { tag: LLAMA, passed: 20, total: 20 }, old: { tag: OLD, passed: 17, total: 20 } } }),
+      llamacpp: llama("ready") } });
+    h.controller.focus!({ trial: LLAMA }, h.ctx);
+    await h.op("trialDefault", { tag: LLAMA });
+    assert.deepEqual(h.runs[0].args, ["settings", "set", "shared", "shared.engine.model", JSON.stringify(LLAMA)]);
+  });
+});
+
 describe("Compare Models: Try a Model (UI plan 4.8)", () => {
   it("lists the installed models that fit, default first, and chooses the first other model", () => {
     const v = harness().trial();
