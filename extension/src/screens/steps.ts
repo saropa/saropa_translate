@@ -235,3 +235,13 @@ export function stoppedIn(ctx: TabContext): boolean {
 export function skipped(outcome: RunOutcome): boolean {
   return SKIPPED.has(outcome);
 }
+
+/**
+ * The plain context under a stepped one (the same context when it is not stepped). Only for a read-only look the
+ * action needs because it was stopped: after Stop every run of the stepped context is skipped, yet a write that
+ * was stopped part-way must still find out what it left on disk, so its line can say so and offer Undo. Never for
+ * a write: that would carry an action on past the person's Stop.
+ */
+export function unstepped(ctx: TabContext): TabContext {
+  return (ctx as Partial<Record<typeof STEPPED, true>>)[STEPPED] ? Object.getPrototypeOf(ctx) as TabContext : ctx;
+}

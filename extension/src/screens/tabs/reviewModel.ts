@@ -811,8 +811,25 @@ export type ImportOrigin = "person" | "ai";
  * Import a corrections file: the preview, then the import. `--origin ai` records the answers as machine text (never
  * protected); a person's answers need no flag, since that is the tool's default, so Review's arguments stay as before.
  */
-export function importArgs(project: string, file: string, preview: boolean, origin: ImportOrigin = "person"): string[] {
-  return ["import_overrides", project, file, ...(origin === "ai" ? ["--origin", "ai"] : []), ...(preview ? ["--dry-run"] : []), "--json"];
+export function importArgs(project: string, file: string, preview: boolean, origin: ImportOrigin = "person",
+  acceptEnglish = false, runId: string | null = null): string[] {
+  // acceptEnglish: Accept as Translated, whose file holds only the rows refused for matching the English (import.v1).
+  // runId: the backup run named before the write (--run-id), so a Stop part-way can still find and undo what was
+  // written; a preview writes nothing and needs none.
+  return ["import_overrides", project, file, ...(origin === "ai" ? ["--origin", "ai"] : []),
+    ...(acceptEnglish ? ["--accept-english", "all"] : []), ...(runId && !preview ? ["--run-id", runId] : []),
+    ...(preview ? ["--dry-run"] : []), "--json"];
+}
+
+/**
+ * A new run id for an import the screen starts, in the tool's own form (import-<UTC time>-<8 hex>), so a Stop
+ * part-way can still name the run's backup. The random part keeps two imports in one second apart; the tool
+ * refuses an id whose backup already exists, so a clash fails safe and writes nothing.
+ */
+export function newImportRunId(now: Date = new Date(), random: () => number = Math.random): string {
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const hex = Array.from({ length: 8 }, () => Math.floor(random() * 16).toString(16)).join("");
+  return `import-${stamp}-${hex}`;
 }
 
 /** Record the texts whose English changed as outdated. */

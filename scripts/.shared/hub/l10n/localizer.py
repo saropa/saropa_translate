@@ -138,6 +138,23 @@ class Localizer:
             self._note(MissingKey(self.locale, key, MISSING_PARAM, name))
         return out
 
+    def has(self, key: str) -> bool:
+        """True when English holds *key*. Records nothing in the missing-key report.
+
+        For callers that probe whether an optional sentence exists (a check id that
+        may or may not have one): t() on an absent key notes it as missing in English,
+        which would fill the report with keys nobody meant to ship.
+        """
+        return key in self._english
+
+    def literal(self, key: str) -> str:
+        """The message for *key* in this locale as written: placeholders are left as they are, never filled.
+
+        For sentences that name a placeholder as an example ("A placeholder such as {name} ..."): t() with no
+        parameters records each such token as a missing parameter, a false entry in the missing-key report.
+        """
+        return self._lookup(key)
+
     def _lookup(self, key: str) -> str:
         """Pick the raw text for *key*: translation if usable, else English, else the key."""
         english = self._english.get(key)

@@ -90,6 +90,19 @@ class LookupTests(CatalogCase):
         self.assertEqual(loc.t("cli.nowhere"), "cli.nowhere")
         self.assertIn(MissingKey("fr", "cli.nowhere", MISSING_IN_ENGLISH), loc.report.missing)
 
+    def test_has_asks_without_reporting(self):
+        """has() answers whether English holds a key and records nothing, unlike t() on an absent key."""
+        loc = self.fr()
+        self.assertTrue(loc.has("cli.hello"))
+        self.assertFalse(loc.has("cli.nowhere"))
+        self.assertEqual(loc.report.missing, set())
+
+    def test_literal_leaves_placeholders_and_reports_no_missing_parameter(self):
+        """literal() gives the sentence as written; t() without parameters would note {name} as missing."""
+        loc = self.fr()
+        self.assertEqual(loc.literal("cli.hello"), "Bonjour {name}")
+        self.assertEqual({m for m in loc.report.missing if m.key == "cli.hello"}, set())
+
     def test_english_locale(self):
         """English reads English values and reports nothing for known keys."""
         loc = Localizer(self.root, "en", environ={}, read_os=False)

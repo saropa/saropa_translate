@@ -14,7 +14,7 @@ import { describe, it } from "node:test";
 import * as ts from "typescript";
 
 import { EXTENSION } from "./helpers";
-import { fileItems, nextStep, plan, skipped, stepped, stopLine } from "../../src/screens/steps";
+import { fileItems, nextStep, plan, skipped, stepped, stopLine, unstepped } from "../../src/screens/steps";
 import { RunOutcome } from "../../src/screens/runService";
 import { TabContext, TabRunRequest } from "../../src/screens/tab";
 
@@ -340,6 +340,17 @@ describe("stepped()", () => {
     await stepped(steps).run(req("helper"));
     await steps.run(req("after"));
     assert.deepEqual(started, ["helper"]);
+  });
+
+  // A write stopped part-way must still read what it wrote (Problems' import): the plain context under the action.
+  it("unstepped() hands back the plain context, whose runs still start after the action's Stop", async () => {
+    const { ctx, started } = fakeContext([outcome("cancel"), outcome("exit")]);
+    const steps = stepped(ctx);
+    await steps.run(req("write"));
+    assert.equal(unstepped(steps), ctx);
+    assert.equal(unstepped(ctx), ctx);
+    await unstepped(steps).run(req("look"));
+    assert.deepEqual(started, ["write", "look"]);
   });
 
   it("reads everything else through to the context (memory, click)", () => {

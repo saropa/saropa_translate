@@ -17,6 +17,8 @@
  * next, until its Undo went through or the person closes it.
  *   Edit                   set <value>                              (inline confirm, backup)
  *   It's Fine              set --accept-finding (Undo: --unaccept-finding)
+ *   Accept as Translated   import_overrides --accept-english all on the import's same-as-English rows (one, or
+ *                          Accept All as Translated); backup, Undo: restore of its run, protected texts included
  *   It's Fine (short label) findings accept --select (Undo: findings unaccept)
  *   Dismiss All            findings accept --all (the short-label group; inline confirm)
  *   Always Keep in English projconf change --op add-english-only | add-dnt (Undo: the remove op)
@@ -66,7 +68,6 @@
 import { UndoData, backupRunOf, isUndoData } from "../undo";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
 import { controller as overview, partCtx, repairCards } from "./overview";
-import { ollamaBlocked } from "../ollamaStart";
 import { ScreenFix, causeCard, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
@@ -81,7 +82,7 @@ import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { RunOutcome, StepItem, localesOf } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { nextStep, plan, stepped, stoppedIn } from "../steps";
+import { nextStep, plan, stepped, stoppedIn, unstepped } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
@@ -89,11 +90,12 @@ import {
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs,
   RefusedItem, keptItems, refusedItems, removalPutBack, removalWritten, removedCount, removedItems, unusedItemKey, unusedItemsText,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
+  runPreviewArgs, runPreview, runListArgs, listedRuns,
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
   retryCheckArgs, retryPlan, acceptHeldArgs,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
-import { ImportOrigin, importArgs } from "./reviewModel";
+import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
 import { ImportOptions, prepareImport, reviewHooks } from "./review";
 import { issueOfRow } from "./issuesModel";
 import { modelLabel } from "./reviewModel";
@@ -138,6 +140,9 @@ const CONTROLS: ControlSpec[] = [
   { fn: "problems_export", label: "Export for AI", gate: "read" },
   // R-P10: the AI's answers come back through the same import as Review's, with who wrote them (--origin).
   { fn: "import_overrides", label: "Import Corrections", gate: "write" },
+  // Owner ruling: an imported answer refused only for matching the English is kept on its own click (one row or
+  // all of them), through the same import with --accept-english; every other check still applies.
+  { fn: "import_overrides", label: "Accept as Translated", gate: "write" },
 ];
 
 /** The reason recorded with a removal the user made here (stored in the tool's history, not shown). */
@@ -238,6 +243,15 @@ interface Memory {
    */
   importRefused: RefusedRow[];
   /**
+   * Counts every time the left-out list is replaced as a whole (an import, its check, the card's close). Accept as
+   * Translated merges its result only into the list it chose from. Fix (review): that test compared the array itself,
+   * and an Undo that put rows back during the run made a new array, so the merge was skipped and the rows the run
+   * still refused never appeared. An Undo or an accept edits the same list, so it does not count.
+   */
+  importListSeq: number;
+  /** Who wrote the answers of the last import, so Accept as Translated imports its rows with the same origin. */
+  importOrigin: ImportOrigin;
+  /**
    * The uncut list for the project check it belongs to (`at`): `problems` null while it is read or after a failed
    * read (`failed`, with its log), so a failure does not start again by itself.
    */
@@ -267,6 +281,11 @@ type Undo =
      * Remove Translation. Fix: every Undo said "Fixes undone: N.", which is wrong after a removal or a person's text.
      */
     what?: "write" | "remove";
+    /**
+     * Accept as Translated: the import rows it kept. When its Undo goes through they are listed again with their
+     * Accept button, since the texts are back to what they were and still need that decision.
+     */
+    importRows?: RefusedRow[];
     /**
      * Every run of an action that wrote one run per row (Remove), oldest first; absent for one run (`run`).
      * Undo restores them newest first, and what it did not reach stays the Undo.
@@ -358,6 +377,8 @@ function memoryOf(ctx: TabContext): Memory {
   m.pathTotals ??= { broken: 0, warning: 0 };
   m.exported ??= null;
   m.importRefused ??= [];
+  m.importListSeq ??= 0;
+  m.importOrigin ??= "ai";
   m.snapshot ??= null;
   m.unusedAt ??= null;
   m.unusedFrom ??= null;
@@ -1228,7 +1249,8 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
       return;
     }
     // The one line of the failure, in the card that asked, with its fix and the log when one was written.
-    setNotice(ctx, "bad", ctx.t("{reason} Press the export button to try again.", { reason: outcome.summary || ctx.t("The export did not finish.") }),
+    // A known cause names its own fix (failureText); only a bare reason gets "press the export button".
+    setNotice(ctx, "bad", failureText(outcome, (reason) => ctx.t("{reason} Press the export button to try again.", { reason }), ctx.t("The export did not finish.")),
       false, outcome.log);
     return;
   }
@@ -1252,6 +1274,8 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
   ctx = stepped(ctx);
   // An AI's answers are recorded as machine text; the picker on the result line defaults to AI.
   const origin: ImportOrigin = record(args).origin === "person" ? "person" : "ai";
+  // Accept as Translated re-imports the rows this import left out, with the same origin (its plan gates differ).
+  memoryOf(ctx).importOrigin = origin;
   const plan = await prepareImport(ctx, projectArg(ctx), (line) => {
     if (line) {
       setNotice(ctx, line.tone === "problem" ? "bad" : line.tone === "attention" ? "warn" : "neutral", line.text, false, line.log ?? null);
@@ -1276,23 +1300,267 @@ interface RefusedRow {
   reason: string;
   locale: string;
   key: string;
+  /**
+   * Set only for a row refused solely because the answer is the English text (import.v1 `same_as_english`): the
+   * exact answer to import again with --accept-english, which Accept as Translated sends. Null for every other row.
+   */
+  override: Record<string, unknown> | null;
+  /** The row's own token for its Accept as Translated click: language, file and text ID, so a redraw never shifts it. */
+  token: string;
 }
 
 /** The rows an import (or its read-only check) left out, as the screen lists them, from import.v1 `problems`. */
 function refusedRows(json: unknown): RefusedRow[] {
   const problems = record(json).problems;
   return (Array.isArray(problems) ? problems : []).map((p) => record(p))
-    .map((p) => ({ label: `${String(p.locale || "")} · ${String(p.key || "")}`, reason: String(p.reason || ""),
-      locale: String(p.locale || ""), key: String(p.key || "") }));
+    .map((p) => {
+      // Only a same-as-English row with its answer can be accepted; any other row keeps only its reason.
+      const override = p.same_as_english === true && p.override && typeof p.override === "object"
+        ? p.override as Record<string, unknown> : null;
+      return { label: `${String(p.locale || "")} · ${String(p.key || "")}`, reason: String(p.reason || ""),
+        locale: String(p.locale || ""), key: String(p.key || ""), override, token: rowToken(p.locale, p.path, p.key) };
+    });
+}
+
+/**
+ * The one identity of an import row: language, file and text ID. import.v1 `problems` and `changes` both carry
+ * `path`, and a restore.v1 preview names the same file as `resource`. Fix (review): kept and restored rows were
+ * matched by language and text ID alone, so with two files holding the same text ID in one language (two
+ * resources), a write to one file marked the other's row as kept too.
+ */
+function rowToken(locale: unknown, file: unknown, key: unknown): string {
+  return `${String(locale || "")}|${String(file || "")}|${String(key || "")}`;
+}
+
+/** Replace the left-out list as a whole (a new import or check, or the card's close), so a running accept knows. */
+function replaceRefused(mem: Memory, rows: RefusedRow[]): void {
+  mem.importRefused = rows;
+  mem.importListSeq += 1;
 }
 
 /**
  * The left-out rows as the screen draws them (R-P10): each names the listed problem row of the same language and text
- * ID, when there is one, so the line offers Edit on it; otherwise only the reason is shown.
+ * ID, when there is one, so the line offers Edit on it; otherwise only the reason is shown. A row refused only for
+ * matching the English also carries its token, so the line offers Accept as Translated (owner ruling).
  */
 function refusedView(mem: Memory, rows: readonly RowView[]): NonNullable<ProblemsState["importRefused"]> {
   return mem.importRefused.map((r) => ({ label: r.label, reason: r.reason,
-    id: rows.find((x) => x.locale === r.locale && x.key === r.key && x.actions.includes("edit"))?.id || null }));
+    id: rows.find((x) => x.locale === r.locale && x.key === r.key && x.actions.includes("edit"))?.id || null,
+    // Only the same-as-English rows get the key: the screen draws the button exactly where it is present.
+    ...(r.override ? { accept: r.token } : {}) }));
+}
+
+/** The import's left-out rows that only match the English: all of them, or the one row named by its token. */
+function acceptable(mem: Memory, token: string | null): RefusedRow[] {
+  return mem.importRefused.filter((r) => r.override && (token === null || r.token === token));
+}
+
+/** One text a stopped import wrote before the Stop (restore.v1 preview item), by its row token. */
+interface StoppedWrite {
+  token: string;
+  /** The restore preview's status: ready or protected (Undo can put it back), same (no file changed), changed, gone. */
+  status: string;
+}
+
+/**
+ * What a look at a stopped import found: the texts it wrote (none: it wrote nothing), or why that is not known, as
+ * one sentence for the card's line (with the reading run's log when one was written).
+ */
+type StoppedLook = { writes: StoppedWrite[] } | { unknown: string; log: string | null };
+
+/**
+ * What an import stopped part-way left on disk, read from the backup of the run it was named (--run-id) before it
+ * wrote. The process ended without a report, so this is the only way to say what was written and to offer Undo.
+ *
+ * Read only (`restore --run` preview, then the run list). The caller hands the plain context (unstepped): after Stop
+ * every step of the stopped action is skipped, and this look is the Stop's own report, not a step carried on past it.
+ * It is an action of its own (stepped here), so a Stop of the preview also keeps the run list from starting.
+ * Constraint: a text written in the instant between its file write and its provenance record is not listed (the
+ * preview reads the records). A backup with no recorded text is therefore reported as unknown, never as "nothing
+ * written"; Review's Restore From Backup lists the run.
+ */
+async function stoppedWrites(ctx: TabContext, run: string): Promise<StoppedLook> {
+  ctx = stepped(ctx);
+  const project = projectArg(ctx);
+  const preview = await ctx.run({ label: ctx.t("Reading what the stopped import wrote"), script: "translate",
+    args: runPreviewArgs(project, run), log: "onFailure", resultInTab: true });
+  // Fix (review): the look itself stopped by the person read as a failure to read with no reason.
+  if (preview.reason === "cancel") {
+    return { unknown: ctx.t("Reading it was stopped too."), log: null };
+  }
+  const items = runPreview(preview.json);
+  // The preview read the backup, so the run made one: with no text recorded, the stop may have come between a file
+  // write and its record (or just before the first write). Which texts changed is not known, so it is never
+  // reported as "nothing written". Fix (review): it said "stopped before it wrote anything" with no Undo.
+  if (items && !items.length) {
+    return { unknown: ctx.t("The backup was made, but no written text was recorded."), log: null };
+  }
+  if (items) {
+    return { writes: items.map((i) => ({ token: rowToken(i.locale, i.resource, i.key), status: i.status })) };
+  }
+  // No preview: the usual reason is that the run was stopped before its first write, so it has no backup at all.
+  // The run list tells that apart from a failure to read (a backup that is there but could not be read).
+  const list = await ctx.run({ label: ctx.t("Reading what the stopped import wrote"), script: "translate",
+    args: runListArgs(project), log: "onFailure", resultInTab: true });
+  const runs = listedRuns(list.json);
+  // Not in the list: no backup, so nothing was written.
+  if (runs && !runs.includes(run)) {
+    return { writes: [] };
+  }
+  const failed = runs ? preview : list;
+  return { unknown: failed.reason === "cancel" ? ctx.t("Reading it was stopped too.") : failed.summary || ctx.t("The run did not finish."),
+    log: failed.log };
+}
+
+/**
+ * The texts a stopped run really changed: a text back at its pre-run value (`same`, such as a value only recorded)
+ * changed no file, so it is not counted as written.
+ */
+function changedWrites(writes: StoppedWrite[]): StoppedWrite[] {
+  return writes.filter((w) => w.status !== "same");
+}
+
+/**
+ * True when an Undo of the stopped run can put at least one text back: a text still as the run left it (`ready`), or
+ * a protected one when the Undo includes protected texts. Fix (review): a protected text counted for an AI import,
+ * whose Undo leaves protected texts alone, so the line promised an Undo that put nothing back.
+ */
+function canUndo(writes: StoppedWrite[], includeProtected: boolean): boolean {
+  return writes.some((w) => w.status === "ready" || (includeProtected && w.status === "protected"));
+}
+
+/**
+ * The line of a run that failed without a report. A known cause (timeout, Python missing, a busy file) already
+ * says its own fix ("{line} {fix}"), and the run bar draws that cause's button beside the line (resultInTab without
+ * ownFix). Fix (review): such a line still ended with "Press the same button to try again." (or "Use ... to try
+ * again."), which sent the person to the wrong button. The retry sentence is added only to a reason with no fix.
+ */
+function failureText(outcome: RunOutcome, retry: (reason: string) => string, fallback: string): string {
+  if (outcome.cause && outcome.cause.code !== "unknown" && outcome.summary) {
+    return outcome.summary;
+  }
+  return retry(outcome.summary || fallback);
+}
+
+/**
+ * Accept as Translated (owner ruling): the chosen same-as-English rows go through the same import again, as a file of
+ * exactly those answers with --accept-english all, so every other gate still runs. The write keeps a backup; its
+ * result line, under the import's card, offers Undo (protected texts included, as the accepted texts are the owner's).
+ */
+async function acceptAsTranslated(ctx: TabContext, token: string | null): Promise<void> {
+  // The write, then (after a Stop) the look at what it wrote: one action, so a Stop is honored between them.
+  ctx = stepped(ctx);
+  const mem = memoryOf(ctx);
+  // The list this click chose from: the result is merged into it only if it is still the tab's list after the run.
+  // Fix (review): this was the array itself, and an Undo during the run that put rows back made a new array, so the
+  // merge was skipped. The count changes only when the list is replaced as a whole (replaceRefused).
+  const listSeq = mem.importListSeq;
+  const chosen = acceptable(mem, token);
+  // A stale click (the row was accepted or closed meanwhile) still gets a visible line, never silence.
+  if (!chosen.length) {
+    setNotice(ctx, "neutral", ctx.t("That row is no longer waiting to be accepted."));
+    return;
+  }
+  const file = reviewHooks.writeTemp("corrections.json", JSON.stringify({ overrides: chosen.map((r) => r.override) }));
+  const locales = [...new Set(chosen.map((r) => r.locale).filter((l) => l))];
+  // Named before the write, so a Stop part-way (no report) can still find what was written and undo it.
+  const runId = newImportRunId();
+  let outcome: RunOutcome;
+  try {
+    // resultInTab: the line below is the one verdict (an exit 1 only means some rows still need a person).
+    outcome = await ctx.run({ label: chosen.length === 1 ? ctx.t("Accepting 1 text as translated")
+      : ctx.t("Accepting {count} texts as translated", { count: chosen.length }),
+      script: "translate", args: importArgs(projectArg(ctx), file, false, mem.importOrigin, true, runId), log: "always",
+      resultInTab: true, writesProject: true, writesLocales: locales.length ? locales : "all" });
+  } finally {
+    // The temp file holds only these answers; it goes whatever the run did.
+    reviewHooks.removeTemp(file);
+  }
+  const json = record(outcome.json);
+  // The accepted texts are the owner's, so Undo includes protected texts; `importRows` come back on Undo.
+  const undoOf = (rows: RefusedRow[], run: string = runId): Undo => ({ kind: "fix", run, ids: [], locales, includeProtected: true, what: "write", importRows: rows });
+  // The rows leave the list (those written or refused again) only when it is still the list the click chose from;
+  // a row refused again comes back with the run's own reason. Matched by token: language, file and text ID.
+  const merge = (leaving: RefusedRow[], still: RefusedRow[]) => {
+    if (mem.importListSeq !== listSeq) {
+      return;
+    }
+    const gone = new Set([...leaving, ...still].map((r) => r.token));
+    mem.importRefused = mem.importRefused.filter((r) => !gone.has(r.token)).concat(still);
+  };
+  // No report: the run failed before it could say anything, or was stopped (Stop arrives as "cancel" with no
+  // document; a document that did arrive wins, as it is the whole truth).
+  if (json.schema !== "import.v1") {
+    // Fix (review): a Stop part-way offered no Undo although the written part had a backup. The run was named
+    // before it wrote, so its backup says what it wrote: those rows leave the list, the line says how many, and
+    // Undo takes them back. Rows it never reached stay listed with their button.
+    if (outcome.reason === "cancel") {
+      const found = await stoppedWrites(unstepped(ctx), runId);
+      if ("unknown" in found) {
+        // What was written is not known: the line says where the run can still be seen and undone by hand.
+        setNotice(ctx, "warn", ctx.t("Accept as Translated stopped. What it wrote could not be read: {reason} Open Review, Restore From Backup, to see and undo run {run}.",
+          { reason: found.unknown, run: runId }), false, found.log);
+        return;
+      }
+      const changed = changedWrites(found.writes);
+      // Nothing changed: every chosen row still waits, with its button.
+      if (!changed.length) {
+        setNotice(ctx, "neutral", ctx.t("Accept as Translated stopped before it wrote anything. The rows are still listed."));
+        return;
+      }
+      const written = new Set(changed.map((w) => w.token));
+      const keptRows = chosen.filter((r) => written.has(r.token));
+      merge(keptRows, []);
+      // The count is what the backup says was written (fix, review: matching chosen rows alone could read as "nothing
+      // written" while a file had changed); Undo includes protected texts, as the accepted texts are the owner's.
+      const undoable = canUndo(changed, true);
+      setResult(ctx, "neutral", undoable
+        ? ctx.t("Accept as Translated stopped. Kept as translated before the stop: {count}; the rows still listed were not reached. Undo takes the kept texts back.", { count: changed.length })
+        : ctx.t("Accept as Translated stopped. Kept as translated before the stop: {count}; the rows still listed were not reached.", { count: changed.length }),
+        undoable ? undoOf(keptRows) : null, languageList(ctx, chosen.filter((r) => written.has(r.token)).map((r) => ({ locale: r.locale }))));
+      ctx.requestCheck("project", "accept as translated");
+      return;
+    }
+    setNotice(ctx, "bad", failureText(outcome, (reason) => ctx.t("{reason} Use Accept as Translated to try again.", { reason }), ctx.t("The import did not finish.")),
+      false, outcome.log);
+    return;
+  }
+  const kept = typeof json.accepted === "number" ? json.accepted : 0;
+  // The rows the run still refused (changed since, protected meanwhile), with the run's own reason.
+  const still = refusedRows(json);
+  const stillTokens = new Set(still.map((r) => r.token));
+  // The rows the run wrote or recorded (import.v1 `changes`): only these left the decision behind. The contract
+  // test in test_import_overrides pins the fields read here (locale, path, key).
+  const changes = Array.isArray(json.changes) ? json.changes.map((c) => record(c)) : [];
+  const changed = new Set(changes.map((c) => rowToken(c.locale, c.path, c.key)));
+  const keptRows = chosen.filter((r) => changed.has(r.token) && !stillTokens.has(r.token));
+  // Fix (review): a run interrupted part-way (import.v1 `error`) never reached some chosen rows, yet every chosen row
+  // left the list, so the rows it never tried vanished with no button left. A chosen row that was neither written nor
+  // refused again now stays listed as it was, with its Accept button.
+  const interrupted = typeof json.error === "string" && json.error !== "";
+  const untouched = chosen.filter((r) => !changed.has(r.token) && !stillTokens.has(r.token));
+  // A run that finished tried every row: a chosen row in neither list ended as `done`, because the file already
+  // held that answer when the run came to it (someone wrote it meanwhile). It needs nothing, so it leaves the list.
+  // Fix (review): it left silently; the line now counts it. Undo does not list it again: the run did not change
+  // its text, so after Undo it is exactly as it was before the run, already holding the answer.
+  const already = interrupted ? [] : untouched;
+  merge(chosen.filter((r) => !interrupted || !untouched.includes(r)), still);
+  const run = typeof json.run_id === "string" && json.run_id ? json.run_id : null;
+  // Only a run that changed a file has a backup to restore; the tool's own run id is the one it wrote under.
+  const undo: Undo | null = kept && run ? undoOf(keptRows, run) : null;
+  // An interrupted run: the tool's summary names the error, what was not done and that the written part is kept.
+  const stopped = interrupted
+    ? (typeof json.summary === "string" && json.summary ? json.summary
+      : ctx.t("The import stopped part-way: {error}. Texts already written are kept; use Accept as Translated again.", { error: String(json.error) }))
+    : null;
+  // Rows the run still refused are a warning whose fix is each row's own reason, listed under the line.
+  const main = stopped ? stopped : still.length
+    ? ctx.t("Kept as translated: {count}. Not kept: {refused}, each with its reason below.", { count: kept, refused: still.length })
+    : ctx.t("Kept as translated: {count}.", { count: kept });
+  const text = already.length ? `${main} ${ctx.t("Already in the file, so nothing changed for them: {count}.", { count: already.length })}` : main;
+  setResult(ctx, stopped || still.length ? "warn" : "ok", text, undo, languageList(ctx, chosen.map((r) => ({ locale: r.locale }))), outcome.log);
+  // The kept texts change the problem list: the check runs again.
+  ctx.requestCheck("project", "accept as translated");
 }
 
 /**
@@ -1305,7 +1573,7 @@ function importOptions(ctx: TabContext): ImportOptions {
     notFile: (file) => ctx.t("{file} is not a corrections file. Use Export for AI, fill its overrides list, then import it.", { file }),
     empty: (file) => ctx.t("{file} has no corrected texts. Fill its overrides list, then import it again.", { file }),
     checked: (json) => {
-      memoryOf(ctx).importRefused = refusedRows(json);
+      replaceRefused(memoryOf(ctx), refusedRows(json));
     },
     // This tab says the check's failures itself, each once and with its fix (style guide 7.11).
     unreadable: (reason) => ctx.t("The file could not be read: {reason} Close it in other programs, then use Import Corrections again.", { reason }),
@@ -1318,7 +1586,15 @@ function importOptions(ctx: TabContext): ImportOptions {
  * (restore of the import's run, the same as a Fix's Undo) on the result line.
  */
 async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import" }>): Promise<void> {
+  // The write, then (after a Stop) the look at what it wrote; the import's caller is already stepped, so this is the
+  // same action.
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
+  // Named before the write, so a Stop part-way (no report) can still find what was written and undo it.
+  const runId = newImportRunId();
+  // A person's answers are protected by this import, so their Undo includes protected texts (fixUndoArgs).
+  const undoOf = (run: string): Undo => ({ kind: "fix", run, ids: [], locales: data.locales,
+    ...(data.origin === "person" ? { includeProtected: true as const } : {}) });
   let outcome: RunOutcome;
   try {
     // Fix: an import that wrote its answers and left some rows out exits 1 ("some rows need a person"); the run bar
@@ -1326,7 +1602,7 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
     // resultInTab: the card's result line below (counts, each left-out row with its reason, Undo) is the one verdict;
     // a run that truly failed still says why there, with its log (the !import.v1 branch).
     outcome = await ctx.run({ label: data.count === 1 ? ctx.t("Importing 1 correction") : ctx.t("Importing {count} corrections", { count: data.count }),
-      script: "translate", args: importArgs(projectArg(ctx), data.file, false, data.origin), log: "always",
+      script: "translate", args: importArgs(projectArg(ctx), data.file, false, data.origin, false, runId), log: "always",
       // The tab says the result itself: the run bar shows only progress, so a result is not said twice.
       resultInTab: true,
       writesProject: true, writesLocales: data.locales.length ? data.locales : "all" });
@@ -1335,27 +1611,60 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   }
   const json = record(outcome.json);
   if (json.schema !== "import.v1") {
-    setNotice(ctx, "bad", ctx.t("{reason} Use Import Corrections to try again.", { reason: outcome.summary || ctx.t("The import did not finish.") }),
+    // Fix (review): Stop read as a red failure ("Stopped. Use Import Corrections to try again."). Stopped by the
+    // person is a plain fact. Fix (review, second round): a Stop part-way offered no Undo although the written part
+    // had a backup. The run was named before it wrote, so its backup says how many texts it wrote, and Undo takes
+    // them back. The list of left-out rows stays the check's: the stopped run reported none of its own.
+    if (outcome.reason === "cancel") {
+      const found = await stoppedWrites(unstepped(ctx), runId);
+      if ("unknown" in found) {
+        // What was written is not known: the line says where the run can still be seen and undone by hand.
+        setNotice(ctx, "warn", ctx.t("Import stopped. What it wrote could not be read: {reason} Open Review, Restore From Backup, to see and undo run {run}.",
+          { reason: found.unknown, run: runId }), false, found.log);
+        return;
+      }
+      const changed = changedWrites(found.writes);
+      // Nothing changed: the file can be imported again as it is.
+      if (!changed.length) {
+        setNotice(ctx, "neutral", ctx.t("Import stopped before it wrote anything. Use Import Corrections to import the file again."));
+        return;
+      }
+      // Only a person's import has an Undo that includes protected texts (undoOf), so only then do they count.
+      const undoable = canUndo(changed, data.origin === "person");
+      setResult(ctx, "neutral", undoable
+        ? ctx.t("Import stopped. Written before the stop: {count}; the rest was not imported. Undo takes the written texts back; use Import Corrections to import the rest.", { count: changed.length })
+        : ctx.t("Import stopped. Written before the stop: {count}; the rest was not imported. Use Import Corrections to import the rest.", { count: changed.length }),
+        undoable ? undoOf(runId) : null, data.locales.length ? languageList(ctx, data.locales.map((locale) => ({ locale }))) : "");
+      // The written texts change the problem list: the check runs again.
+      ctx.requestCheck("project", "import corrections");
+      return;
+    }
+    setNotice(ctx, "bad", failureText(outcome, (reason) => ctx.t("{reason} Use Import Corrections to try again.", { reason }), ctx.t("The import did not finish.")),
       false, outcome.log);
     return;
   }
   const counts = record(json.counts);
   const written = typeof counts.apply === "number" ? counts.apply : 0;
-  mem.importRefused = refusedRows(json);
+  replaceRefused(mem, refusedRows(json));
   const run = typeof json.run_id === "string" && json.run_id ? json.run_id : null;
   // Undo restores exactly that run; without a run id nothing was written with a backup, so none is offered.
-  // A person's answers are protected by this import, so their Undo includes protected texts (fixUndoArgs).
-  const undo: Undo | null = written && run
-    ? { kind: "fix", run, ids: [], locales: data.locales, ...(data.origin === "person" ? { includeProtected: true as const } : {}) } : null;
+  const undo: Undo | null = written && run ? undoOf(run) : null;
   // An import stopped part-way by an error still reports what it wrote (import.v1 `error`): the tool's own summary
   // names the error, what was not done and that the written part is kept, so the line never reads as complete.
   const stopped = typeof json.error === "string" && json.error
     ? (typeof json.summary === "string" && json.summary ? json.summary
       : ctx.t("The import stopped part-way: {error}. Texts already written are kept; use Import Corrections again.", { error: json.error }))
     : null;
-  const text = stopped ? stopped : mem.importRefused.length
-    ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
-    : ctx.t("Corrections imported: {count}.", { count: written });
+  // Rows refused only for matching the English have their own fix on the card (Accept as Translated), so the
+  // sentence names it instead of sending the owner back to the file for an answer that is right as it is.
+  const same = mem.importRefused.filter((r) => r.override).length;
+  const text = stopped ? stopped : !mem.importRefused.length
+    ? ctx.t("Corrections imported: {count}.", { count: written })
+    : same === mem.importRefused.length
+      ? ctx.t("Corrections imported: {count}. Not imported: {refused}, the same as the English. Use Accept as Translated to keep them.", { count: written, refused: same })
+      : same
+        ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Use Accept as Translated where the English is right; change the other rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
+        : ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length });
   // The languages written name the import on its Undo line.
   // A stopped import or a left-out row is a warning; its fix is the sentence in the line itself.
   setResult(ctx, stopped || mem.importRefused.length ? "warn" : "ok", text, undo,
@@ -1504,6 +1813,13 @@ async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { 
   }
   // The rows put back are problems again: they leave the hidden list at once.
   mem.gone = mem.gone.filter((id) => !undo.ids.includes(id));
+  // Accept as Translated undone: its rows wait for that decision again, so they are listed with their button.
+  // Fix (review): the rows came back even when the Undo skipped texts changed since, and a click on them then
+  // re-imported against text the file no longer holds. With any text skipped, the rows are not listed again;
+  // the line below says which texts to edit by hand.
+  if (undo.importRows?.length && !result.skipped) {
+    mem.importRefused = mem.importRefused.filter((r) => !undo.importRows!.some((x) => x.token === r.token)).concat(undo.importRows);
+  }
   ctx.requestCheck("repairs", "fix undone");
   // Texts changed since the Fix stay as they are now; the line says so and what to do with them.
   endUndo(ctx, entry, result.skipped ? "warn" : "ok", fixUndoneLine(ctx, undo.what, result.restored, result.skipped));
@@ -1770,6 +2086,20 @@ function firstCheck(ctx: TabContext, row: RowView): string {
   return p?.checks?.[0] || "";
 }
 
+/**
+ * The one line of a run that did not succeed, for a run whose bar stepped aside (resultInTab): the tab says it once,
+ * in the clicked card, with the log. Stopped by the person is a plain fact (neutral), never a red failure.
+ */
+function sayRunFailed(ctx: TabContext, outcome: RunOutcome, fallback: string): void {
+  if (outcome.reason === "cancel") {
+    setNotice(ctx, "neutral", ctx.t("Stopped. Press the same button to start again."));
+    return;
+  }
+  // Style guide 7.11: the failure names its fix in the same line (the log beside it says the rest); a known cause
+  // names its own fix instead, with its button beside the line (failureText).
+  setNotice(ctx, "bad", failureText(outcome, (reason) => ctx.t("{reason} Press the same button to try again.", { reason }), fallback), false, outcome.log);
+}
+
 /** Keep in English: the whole text (english-only list) or one word (kept-word list), in the tool's copy of the settings. */
 async function doKeep(ctx: TabContext, row: RowView, word: string | null): Promise<void> {
   const folder = ctx.project?.folder || "";
@@ -1781,10 +2111,14 @@ async function doKeep(ctx: TabContext, row: RowView, word: string | null): Promi
     return;
   }
   const outcome = await ctx.run({ label: word ? ctx.t("Keeping {word} in English", { word }) : ctx.t("Keeping this text in English"),
-    script: "translate", args: projconfArgs(folder, op, value), log: "onFailure" });
+    script: "translate", args: projconfArgs(folder, op, value), log: "onFailure",
+    // Fix: a failure was said twice, on the run bar and on this tab's line, in the same card. The tab says the
+    // result itself (style guide 7.14), so the run bar shows only progress.
+    resultInTab: true });
   const applied = outcome.ok;
   if (!applied) {
-    setNotice(ctx, "bad", outcome.summary || ctx.t("The setting could not be changed."));
+    // The one line of the failure, with the log the run bar no longer offers.
+    sayRunFailed(ctx, outcome, ctx.t("The setting could not be changed."));
     return;
   }
   // The text itself is the problem row: once it stays English it is no longer a problem.
@@ -2364,14 +2698,21 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "hideKnown": {
       const outcome = await ctx.run({ label: ctx.t("Remembering the known problems"), script: "translate",
         args: hideKnownArgs(projectArg(ctx)), log: "always",
+        // Fix: a failure was said twice, on the run bar and on this tab's line. The tab says the result itself
+        // (style guide 7.14), so the run bar shows only progress.
+        resultInTab: true,
         // Only the known-problems list is written.
         writesProject: true, writesLocales: [] });
+      // The one line of a failure, with its log, in the clicked card.
+      if (!outcome.ok) {
+        sayRunFailed(ctx, outcome, ctx.t("The known problems could not be saved."));
+        return;
+      }
       // The first list is a whole-file run (catalog-check.v1 action.backup_run): the line offers Undo (plan 9.8).
       const action = record(record(outcome.json).action);
       const run = typeof action.backup_run === "string" && action.backup_run ? action.backup_run : null;
-      setResult(ctx, outcome.ok ? "ok" : "bad", outcome.ok
-        ? ctx.t("Today's problems are now known. Only new ones show here and in the check before each commit.")
-        : outcome.summary, outcome.ok && run ? { kind: "files", run, what: "known", locales: [] } : null);
+      setResult(ctx, "ok", ctx.t("Today's problems are now known. Only new ones show here and in the check before each commit."),
+        run ? { kind: "files", run, what: "known", locales: [] } : null);
       return;
     }
     case "plurals":
@@ -2393,13 +2734,12 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         setNotice(ctx, "warn", outcome.summary, false, null, screenFix(outcome.cause.action, ctx, ctx.anchor ?? null));
         return;
       }
-      // A stopped Ollama is said on the run bar alone (ollamaBlocked); an older notice goes.
-      if (ollamaBlocked(outcome)) {
-        clearNotice(memoryOf(ctx));
-        ctx.refresh();
-        return;
-      }
-      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.summary);
+      // Fix: the result (a failure too) was said twice in the clicked card, on the run bar and on this tab's line with
+      // the same words. The run bar is the one place for this run: it keeps the log, a stopped Ollama's words that
+      // follow it (ollamaBlocked) and the cause's fix button, which a tab line would have to copy. An older notice goes.
+      // A stopped Ollama and every other end take the same path; only the refused start above has a tab line.
+      clearNotice(memoryOf(ctx));
+      ctx.refresh();
       return;
     }
     case "approveProject": {
@@ -2459,10 +2799,20 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       await importCorrections(ctx, args);
       return;
+    case "acceptEnglish": {
+      // The same gate as the import itself: the write needs changes allowed.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      // `row` (the row's token) names one row; without it, every row the card lists as the same as the English.
+      const one = record(args).row;
+      await acceptAsTranslated(ctx, typeof one === "string" && one ? one : null);
+      return;
+    }
     case "dismissExport":
       // The result line's close: it goes, with the refused rows of an import.
       mem.exported = null;
-      mem.importRefused = [];
+      replaceRefused(mem, []);
       ctx.refresh();
       return;
     case "reject":
@@ -2629,12 +2979,19 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // Fix (plan 9.8, undo-not-confirm): it asked first, although only the tool's saved copy changes and the
       // purge journals every value it removes. It runs on this click; the result line offers Undo.
       const outcome = await ctx.run({ label: t("Removing bad saved translations"), script: "translate",
-        args: forgetBadArgs(projectArg(ctx)), log: "always" });
+        args: forgetBadArgs(projectArg(ctx)), log: "always",
+        // Fix: a failure was said twice, on the run bar and on this tab's line. The tab says the result itself
+        // (style guide 7.14), so the run bar shows only progress.
+        resultInTab: true });
       ctx.requestCheck("repairs", "remove bad translations");
+      // The one line of a failure, with its log, in the clicked card.
+      if (!outcome.ok) {
+        sayRunFailed(ctx, outcome, t("The bad saved translations could not be removed."));
+        return;
+      }
       const undoId = record(outcome.json).undo_id;
       // Without a journal id (an older tool, or nothing removed) there is nothing to undo: a plain line.
-      setResult(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? t("Bad saved translations removed.") : outcome.summary,
-        outcome.ok && typeof undoId === "string" && undoId ? { kind: "bad", id: undoId } : null);
+      setResult(ctx, "ok", t("Bad saved translations removed."), typeof undoId === "string" && undoId ? { kind: "bad", id: undoId } : null);
       return;
     }
     case "meaning": {
@@ -2878,6 +3235,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "dismissLabels":
       case "export":
       case "importCorrections":
+      // Accept as Translated: its run bar, result and Undo open in the import's own card, where its buttons are.
+      case "acceptEnglish":
       case "dismissExport":
       case "hideKnown":
       case "loadLanguage":

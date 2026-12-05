@@ -1423,8 +1423,18 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
   // Exit 1 is "some rows need a person": the document is still there and still a preview.
   if (!facts) {
     reviewHooks.removeTemp(temp);
-    // A tab with its own words adds the fix and keeps the log, since its run bar stepped aside.
-    say(options.failed ? { tone: "problem", text: options.failed(outcome.summary), log: outcome.log } : { tone: "problem", text: outcome.summary });
+    // Fix (review): a tab whose run bar stepped aside (options.failed) showed Stop as a red failure ("Stopped. Use
+    // Import Corrections to try again."). A read-only check stopped by the person is a plain fact with the way back.
+    if (options.failed && outcome.reason === "cancel") {
+      say({ tone: "neutral", text: t("Check stopped. Nothing was written. Use Import Corrections to check the file again.") });
+      return null;
+    }
+    // A tab with its own words adds the fix and keeps the log, since its run bar stepped aside. Fix (review): a known
+    // cause already names its own fix, with its button beside the line, so the tab's "Use Import Corrections to try
+    // again." is added only to a reason that has none (it sent the person to the wrong button).
+    const ownFix = outcome.cause && outcome.cause.code !== "unknown" && outcome.summary;
+    say(options.failed ? { tone: "problem", text: ownFix ? outcome.summary : options.failed(outcome.summary), log: outcome.log }
+      : { tone: "problem", text: outcome.summary });
     return null;
   }
   // The check's document was read: the tab may list the rows it left out (each by ID, with the tool's reason), which
