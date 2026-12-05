@@ -69,6 +69,8 @@ Build the swapped keyword from the English `=N` body with the count placeholder 
 - `721c5744` fix: one form for an ARB =1 is asked with singular words and a run keeps old singular text
 - `ab2ea310` docs: one form from English other bug is fix ready
 - `d57b4e73` fix: review pass on plural one forms, the singular guard and It's Fine
+- `bc696b10` fix: harden held plural texts, the one form frame check and the settings folder
+- `35b067b1` feat: Accept as Is on held plural texts whose one form matches other
 
 ---
 
@@ -82,6 +84,12 @@ Nine review findings on 422d597c..ab2ea310 were verified; all nine were confirme
 - A refused answer is parked with hold `plural_singular_kept` (`parking.HOLD_SINGULAR_KEPT`) and held from later runs. Problems lists it with the answer as the Write by Hand draft, and every screen names it in plain words with its fix: run line, preview row, held line, the `plural_singular_held` notice and the Problems held sentence.
 
 Tests: `scripts/.shared/hub/tests/test_singular_one_source.py` now has 28 tests.
+
+---
+
+## Hardening (2026-12-05)
+
+A refused answer is now held by runs and background jobs alike, named in plain words on every screen, and can be saved by a person with Accept as Is on Problems (`translate.py set ... --accept-held`). The frame check uses the validator's parity comparison.
 
 ---
 

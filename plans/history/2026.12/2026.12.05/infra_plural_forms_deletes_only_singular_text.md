@@ -222,3 +222,27 @@ Covers `422d597c`, `fc9905e1`, `721c5744`, `ab2ea310` and the review pass `d57b4
   9. The refusal is a plain sentence with its fix wherever it is shown, including a new `plural_singular_held` notice.
 - Tests: 42 hub test files and 3 bench test files were run one process each with an isolated cache. All passed except `test_translate_idle_gap`, which failed 2 of 3 runs on the same tree. It exercises only `memory/_jsonl` caching, which no change here touched. Ten extension unit test files pass (496 tests). `scripts/build.py check` passed.
 - No model or translation run was made. Open item: `bugs/infra_translate_one_form_written_from_english_other.md` stays Fix Ready until an owner-approved run shows the model's answers to the new `one` request.
+
+### Hardening and Accept as Is (2026-12-05)
+
+- `bc696b10` hardening:
+  - Each hold code has its own run line, end-of-run notice and Problems sentence, and an unknown code reads neutrally; a test checks that every code in `parking.HOLD_CODES` has a sentence.
+  - A background job holds a refused `one` form the way a run does (`runner.park_singular_kept`).
+  - The `one` form frame is judged by the validator's own parity comparison, and one function (`units.form_number`) decides a form's number for every hint and digit path.
+  - A changed English is recognized from the provenance record of the old text when the level history has no source hash. A text with neither record stays guarded on purpose, and the Bengali number-word case is a documented, tested limit.
+  - `coverage_report` passes its settings folder to the audit, and the prompt version 8 note says texts held under version 7 are sent again once.
+- `35b067b1` Accept as Is: a held `plural_singular_kept` row on Problems saves the held answer on one click, as an owner write with a backup and Undo.
+  - The CLI is `translate.py set <project> <key> <locale> --accept-held`.
+  - It refuses when the English or the text on disk changed since the park; parks now record `previous_hash`.
+- `9f383215` commits a pending changelog heading edit (0.6.0) found in the working tree, on its own.
+- Tests (each file in its own process with an isolated cache), all passing:
+  - Hub: `test_singular_one_source` (44), `test_held_reasons` (7, new), `test_write_set_cli` (15), `test_causes` (20), `test_redo` (34), `test_run_preview` (13), `test_write_commit` (32).
+  - Earlier in this pass, the subagents also ran `test_plural_number_hardening`, `test_engine_run`, `test_engine_followups`, `test_cli_json_flags`, the l10n tests, and the i18n `test_project_mode` and `test_coverage_report`.
+  - Extension: `problems.held` (28), `problems.screen` (72), `causes` (18), `contract` (13); the subagents also ran `problems.controller`, `inventory`, `style.guards` and `markers.guards`.
+  - `scripts/build.py check` passed.
+- Open items:
+  - `problems-export.v1` does not list held texts.
+  - The prompt version stays 8 for the stricter frame check.
+  - The new strings are English only.
+  - No real VS Code screenshot of Accept as Is was taken.
+  - The model's answers to the new `one` request still need an owner-approved run (`bugs/infra_translate_one_form_written_from_english_other.md`, Fix Ready).
