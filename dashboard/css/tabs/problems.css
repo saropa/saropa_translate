@@ -136,6 +136,9 @@
 /* Fix (self-review): .sr-only sets white-space: nowrap, which collapses line breaks and runs of spaces, so a copied
    folded stretch would differ from the saved text; pre keeps every whitespace character as it is. */
 .pr-held-diff .pr-fold .sr-only { white-space: pre; }
+/* Fix (review): a grid item stretches to its cell, so in a narrow panel (one column) the link was drawn centered in
+   a full-width button; it starts at the text's edge like the texts above it. */
+.pr-held-fold .btn { justify-self: start; }
 /* Fix: the green of a passed state on this 12 px word was far under 4.5:1 in light themes; the word
    "Fix" and the green underline of the changed part carry the meaning. */
 .pr-fix .pr-label { color: var(--screen-fg); font-weight: 600; }

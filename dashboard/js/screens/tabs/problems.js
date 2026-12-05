@@ -1948,8 +1948,8 @@
     /**
      * "Show Changes Only" on a held card: one text link (a row never carries a boxed button) that folds the unchanged
      * stretches of both texts and, pressed again ("Show Full Text"), shows them whole. It redraws the two texts in
-     * place, so focus stays on it; aria-expanded says whether the full texts are shown. Nothing is sent or written: the
-     * saved text and what Accept as Is saves come from the tool, never from what is drawn.
+     * place, so focus stays on it. Nothing is sent or written: the saved text and what Accept as Is saves come from
+     * the tool, never from what is drawn.
      */
     function foldToggle(row, value, answer) {
       const button = kit.button({ label: t("problems.row.show_changes_only"), kind: "link", busyOnClick: false,
@@ -1963,11 +1963,17 @@
       return button;
     }
 
-    /** The toggle's label and state for the row's current choice (also after a redraw, which reads heldFolded). */
+    /**
+     * The toggle's label and accessible name for the row's current choice (also after a redraw, which reads
+     * heldFolded). Fix (review): every held card's toggle had the same name, so a screen reader's list of buttons
+     * could not tell them apart; the name now carries the row, as the row's other buttons do (problems.button.aria).
+     * Fix (review): aria-expanded said "collapsed" while a screen reader still read the whole text (the folded
+     * stretches stay as sr-only text), so it is not set: the label alone says what the press does.
+     */
     function setFoldLabel(button, row) {
-      const folded = Boolean(heldFolded[row.id]);
-      button.querySelectorAll(".btn-label")[0].textContent = t(folded ? "problems.row.show_full_text" : "problems.row.show_changes_only");
-      button.setAttribute("aria-expanded", String(!folded));
+      const label = t(Boolean(heldFolded[row.id]) ? "problems.row.show_full_text" : "problems.row.show_changes_only");
+      button.querySelectorAll(".btn-label")[0].textContent = label;
+      button.setAttribute("aria-label", t("problems.button.aria", { action: label, row: rowLabel(row) }));
     }
 
     /**
@@ -2037,10 +2043,15 @@
             // The answer's side of the comparison: its own changed words marked, the rest plain.
             const answer = heldDirection(row.heldMarks ? heldMarked(row.draft, row.heldMarks.after, heldFoldsOf(row, "after"))
               : el("span", { class: "pr-text", text: row.draft }), row);
-            // "Show Changes Only" sits at the end of the answer line (the line's action column), offered only when
-            // the row model found a stretch long enough to fold (heldFolds implies marks on both texts).
-            const fold = row.heldMarks && row.heldFolds && row.value !== null ? mark(foldToggle(row, value, answer), "foldHeld") : null;
-            lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }), answer, fold]));
+            lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }), answer]));
+            // "Show Changes Only", offered only when the row model found a stretch long enough to fold (heldFolds
+            // implies marks on both texts). Fix (review): in the answer line's third column it narrowed the answer
+            // beside the file's text; it now has its own line, under the texts in their column (an empty label cell
+            // keeps the column), so both texts are equally wide.
+            if (row.heldMarks && row.heldFolds && row.value !== null) {
+              lines.push(el("div", { class: "pr-line pr-held-fold" }, [el("span", { class: "pr-label" }),
+                mark(foldToggle(row, value, answer), "foldHeld")]));
+            }
           }
           // Fix (second harden pass, item 2): Accept as Is was offered where the tool would always refuse. Without the
           // button the card says why, naming the fix on this same card (Write by Hand or Edit; style guide 7.11).

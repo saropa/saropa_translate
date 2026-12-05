@@ -393,3 +393,19 @@ Tests, all passing (`npx tsc -p .` clean): `textDiff` (23; new: folds with conte
 Limits: that a browser copies `.sr-only` text inside a selection is the usual Chromium behavior, not tested in a VS Code webview; a screen reader reads the folded stretches too, so the toggle only changes what is seen; a row that leaves the list and returns later starts folded if it was folded before.
 
 No model or translation run was made.
+
+### Review of Show Changes Only (2026-12-05)
+
+Five review items on `ba35c1bd`, each checked against the code; all were confirmed and fixed.
+
+- Item 1, confirmed: a pure insertion or deletion marked one text only, so the other folded nowhere near the change (or not at all). Fix: `textDiff` also returns `beforeAt` / `afterAt`, the positions in a text facing a change of the other text where it has no mark (kept only when not touching a mark, absent when empty); `foldRanges(..., points)` treats them as empty marks, and `buildHeldRows` passes them. Tests: `textDiff` "a pure insertion or deletion folds both texts around the same place" (insertion, deletion, substitution has no points) and "a held answer that only adds words folds the file's text around the same place".
+- Item 2, confirmed: every toggle had the same accessible name. Fix: `setFoldLabel` sets `aria-label` from `problems.button.aria` with `rowLabel(row)`, updated with the label. Test: the name equals "Show Changes Only, " / "Show Full Text, " plus the row's name as its Edit button carries it.
+- Item 3, confirmed: in a narrow panel (one-column grid) the link stretched to its cell and its text was centered. Fix: `.pr-held-fold .btn { justify-self: start; }`. Test: the CSS rule.
+- Item 4, confirmed: the toggle in the answer line's third column narrowed the answer beside the file's text. Fix: it has its own `.pr-line.pr-held-fold` under the texts, in the text column (an empty label cell). Test: the answer line holds only its label and text; the toggle is in the fold line.
+- Item 5, confirmed: `aria-expanded="false"` claimed a collapse while a screen reader still read the whole text. Fix: not set; the label says what the press does. Test: no `aria-expanded` in either state.
+
+Tests (`npx tsc -p .` clean), all passing: `textDiff` (25), `problems.screen` (84), `problems.held` (34), `problems.controller` (87), `style.guards` (40), `markers.guards` (4), `fallback` (4), `pages` (27), `screens.kit` (83). `node tools/l10n.js --check`: up to date. `scripts/build.py check` passed.
+
+Remaining limits: an insertion point is not drawn (only the side with the new words shows a mark); copying across a fold relies on Chromium copying `.sr-only` text, untested in a webview.
+
+No model or translation run was made.
