@@ -358,3 +358,20 @@ Tests, all passing: extension (`npx tsc -p .` clean) `textDiff` (14, new: Latin,
 Limits: the fixed-number card shows no held answer, so it has nothing to compare; a change in whitespace alone is marked as a shaded space; the marks are not announced as "changed" by name, only as highlighted text where the screen reader reports `<mark>`.
 
 No model or translation run was made.
+
+### Review of the held card differences (2026-12-05)
+
+Four review items on `40d8f646`, each reproduced before the fix; all were confirmed and fixed.
+
+- Item 1, confirmed: the comparison table counted spaces like words, so `textDiff("Delete the file", "Remove a b c Delete")` kept two shared spaces instead of the shared word and marked "Delete" on both sides. Fix (`textDiff.ts`): whitespace weighs nothing; a shared piece is kept only where it is part of the best total; range edges drop whitespace (never a space carrying a combining mark), except in a range of whitespace alone. Now "Delete [the file]" against "[Remove a b c] Delete". Tests: "a moved word stays unmarked", "a mark never starts or ends with a blank".
+- Item 2, confirmed: `dir="auto"` takes the first strong letter, the Latin "n" of "{n, plural", so Arabic and Hebrew were laid out left to right. Fix: `textDirection(locale)` (script from an explicit subtag or `Intl.Locale.maximize()`, else a base-language list), sent as `textDir` on every held row; `problems.js` `heldDirection()` sets `lang` and `dir` on the file's text and the held answer, marked or not. Tests: `textDirection` (12 right-to-left tags including `ku_Arab` and a malformed `ar!!`, 9 left-to-right including `ku` and empty); `problems.screen` "a right-to-left text starting with an ICU brace is laid out right to left, marked or not" (marked and equal pairs).
+- Item 3, confirmed: without `Intl.Segmenter` the fallback cut a skin tone and the second regional indicator into pieces of their own, and the source held the zero-width joiner as the raw character. Fix: the fallback takes regional-indicator pairs, `Emoji_Modifier` and tag characters (subdivision flags), with the joiner written `\u{200D}`. Tests: skin tone, two adjacent flags, the England flag and a skin-toned ZWJ sequence each one piece; a skin-tone change marks the whole emoji; the source holds no raw joiner.
+- Item 4, confirmed: a difference in a line break alone produced a mark around a newline, which draws nothing. Fix: `heldMarked()` gives a whitespace-only mark holding a line break the class `pr-mark-break`, and `problems.css` draws a return symbol (U+21B5) as `::before` generated content with empty alternative text, so copying the text copies it unchanged and a screen reader does not read the symbol. No string added. Test: `problems.screen` "a changed line break alone gets the return-symbol mark, and the text itself is unchanged" (plus the CSS rule).
+
+Self-review: the editing tools turned `\u` escapes into raw invisible characters (the joiner, and U+2028/U+2029 inside a regex in `problems.js`, which broke the script); every touched file was checked for raw U+200D, U+2028, U+2029, U+0085 and U+21B5 and holds none.
+
+Tests (`npx tsc -p .` clean), all passing: `textDiff` (19), `problems.screen` (80), `problems.held` (34), `problems.controller` (87), `style.guards` (40), `markers.guards` (4). `scripts/build.py check` passed.
+
+Remaining limits: a changed run of spaces or tabs alone is a shaded blank with no symbol; the direction list covers the common right-to-left scripts, not historic ones; the return symbol depends on the CSS alternative-text form for screen-reader silence (an older engine reads it).
+
+No model or translation run was made.

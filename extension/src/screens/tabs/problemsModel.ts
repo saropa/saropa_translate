@@ -18,7 +18,7 @@ import { HeldText } from "../../checks/kinds/flutter";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { ProblemKind, ProblemSeverity, ProjectCheck } from "../../checks/types";
 import { modelLabel } from "./reviewModel";
-import { TextDiff, textDiff } from "./textDiff";
+import { TextDiff, textDiff, textDirection } from "./textDiff";
 // Type only (erased): the Repairs needed card's view, built by Overview's controller (W9).
 import type { SuggestionCard } from "./overview";
 import type { ApprovalState, ApprovalSwitch } from "../approval";
@@ -212,6 +212,12 @@ export interface RowView {
    * then shows both plainly).
    */
   heldMarks?: TextDiff;
+  /**
+   * Held rows only: the writing direction of the row's language, which the card sets on the file's text and the held
+   * answer, marked or not. dir="auto" guessed from the first letter, and a plural message starts with "{n", so a
+   * right-to-left text was laid out left to right.
+   */
+  textDir?: "rtl" | "ltr";
   /** Words of the English that "Always Keep a Word in English" offers, in order. */
   words: string[];
   /**
@@ -932,6 +938,7 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       ...(heldBlocked ? { heldBlocked } : {}),
       // Absent rather than null, so rows with nothing to mark read exactly as before.
       ...(marks ? { heldMarks: marks } : {}),
+      textDir: textDirection(h.locale),
     };
   });
 }

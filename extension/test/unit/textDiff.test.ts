@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 
 import { HeldText } from "../../src/checks/kinds/flutter";
 import { HOLD_SINGULAR_KEPT, buildHeldRows } from "../../src/screens/tabs/problemsModel";
-import { MAX_CELLS, MAX_CHARS, Range, TextDiff, textDiff, tokens } from "../../src/screens/tabs/textDiff";
+import { MAX_CELLS, MAX_CHARS, Range, TextDiff, textDiff, textDirection, tokens } from "../../src/screens/tabs/textDiff";
 
 /** The text with each marked range in [brackets], so an expectation reads as the card would show it. */
 function show(text: string, ranges: Range[]): string {
@@ -62,7 +62,8 @@ describe("textDiff: marked ranges", () => {
   it("an added or removed word is marked only on the side that has it", () => {
     const [before, after] = both("two files", "two big files", "en");
     assert.equal(before, "two files");
-    assert.equal(after, "two [big ]files");
+    // The mark holds the word, not the space after it (edges are trimmed).
+    assert.equal(after, "two [big] files");
   });
 
   it("joins changed words parted only by a space into one mark", () => {
@@ -96,7 +97,7 @@ describe("textDiff: marked ranges", () => {
     const cases: [string, string, string][] = [
       ["café ouvert", "café fermé", "fr"],
       ["फ़ाइल खुली", "फ़ाइलें खुली", "hi"],
-      ["files 👍🏽 ok", "files 👨‍👩‍👧 ok", "en"],
+      ["files 👍🏽 ok", "files 👨\u200D👩\u200D👧 ok", "en"],
       ["𠜎𠜱 x", "𠝹𠜱 x", "zh"],
     ];
     for (const [a, b, locale] of cases) {
@@ -133,16 +134,60 @@ describe("textDiff: marked ranges", () => {
 
   it("without Intl.Segmenter the regex fallback still covers the text and keeps graphemes whole", () => {
     withoutSegmenter(() => {
-      const text = "́x café 👨‍👩‍👧 {n}";
+      const text = "́x café 👨\u200D👩\u200D👧 {n}";
       assert.equal(tokens(text, "fr").join(""), text);
       const d = textDiff("café ouvert 👍🏽", "café fermé 👍🏽", "fr") as TextDiff;
       assert.deepEqual(show("café fermé 👍🏽", d.after), "café [fermé] 👍🏽");
     });
   });
 
+  it("a moved word stays unmarked: whitespace weighs nothing when choosing what both texts keep", () => {
+    // Review fix: two shared spaces outweighed the shared word, so "Delete" was marked on both sides.
+    assert.deepEqual(both("Delete the file", "Remove a b c Delete", "en"), ["Delete [the file]", "[Remove a b c] Delete"]);
+  });
+
+  it("a mark never starts or ends with a blank, except a changed line break alone", () => {
+    const [before, after] = both("x Delete the file", "x Remove a b c Delete", "en");
+    assert.equal(before, "x Delete [the file]");
+    assert.equal(after, "x [Remove a b c] Delete");
+    // A line break against a space is whitespace on both sides: it stays marked (the screen draws a return symbol).
+    assert.deepEqual(textDiff("a\nb", "a b", "en"), { before: [[1, 2]], after: [[1, 2]] });
+  });
+
+  it("without Intl.Segmenter a skin-toned emoji, a flag and a subdivision flag each stay one piece", () => {
+    // Review fix: the skin tone (Emoji_Modifier) and the second regional indicator were cut off on their own.
+    withoutSegmenter(() => {
+      const thumb = "\u{1F44D}\u{1F3FD}";
+      const flags = "\u{1F1E9}\u{1F1EA}\u{1F1EB}\u{1F1F7}";
+      const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+      const coder = "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}";
+      const pieces = tokens(`x ${thumb} ${flags} ${england} ${coder}`, "en");
+      assert.deepEqual(pieces.filter((p) => p.trim()), ["x", thumb, "\u{1F1E9}\u{1F1EA}", "\u{1F1EB}\u{1F1F7}", england, coder]);
+      const d = textDiff(`ok ${thumb}`, "ok \u{1F44D}\u{1F3FF}", "en") as TextDiff;
+      assert.deepEqual(d.before, [[3, 3 + thumb.length]]);
+    });
+  });
+
+  it("the source writes the zero-width joiner as an escape, never as the invisible character", () => {
+    const source = require("fs").readFileSync(require("path").join(__dirname, "..", "..", "..", "src", "screens", "tabs", "textDiff.ts"), "utf8");
+    assert.equal(source.includes("\u200D"), false);
+    assert.ok(source.includes("\\u{200D}"));
+  });
+
   it("the pieces always rebuild the text exactly, so offsets match the stored text", () => {
     for (const text of ["", "a", "  two  spaces ", "{n, plural, one{x} other{y}}", "ไฟล์หนึ่ง", "مرحبا {name}"]) {
       assert.equal(tokens(text, "en").join(""), text);
+    }
+  });
+});
+
+describe("textDirection: a held text's writing direction", () => {
+  it("follows the language's script, with an explicit script winning and bad tags falling back to the base", () => {
+    for (const tag of ["ar", "he", "fa", "ur", "ps", "yi", "dv", "ckb", "ku_Arab", "pa_Arab", "ar_EG", "ar!!"]) {
+      assert.equal(textDirection(tag), "rtl", tag);
+    }
+    for (const tag of ["en", "bn", "ku", "zh_Hans", "pa", "tr", "", null, "!!"]) {
+      assert.equal(textDirection(tag as string), "ltr", String(tag));
     }
   });
 });
