@@ -635,6 +635,13 @@ describe("button looks (style guide 5.2)", () => {
    * its headline's language count).
    */
   const LINK_KEY = /(?:show|hide|more|fewer|learn|details|open_review|overview\.row\.cause|overview\.headline\.lang_link)/;
+  /**
+   * A navigation link (style guide 5.2, UX redesign 7.5 / W10): a step that only opens another tab or editor is a
+   * text link so the tab's one blue button acts on its own list. Its labels are computed counts ("Fix 3 Texts in
+   * Problems"), so it is told apart by its marks, not its key: the arrow-right icon that says "goes elsewhere" and
+   * busyOnClick: false, because nothing runs from the click. A link without both marks still has to be a toggle.
+   */
+  const isNavLink = (call: string): boolean => /\bicon:\s*"arrow-right"/.test(call) && /\bbusyOnClick:\s*false\b/.test(call);
 
   const screenScripts = () => [path.join(DASHBOARD, "js", "screens", "kit.js"),
     ...filesUnder(path.join(DASHBOARD, "js", "screens", "tabs"), [".js"])];
@@ -669,16 +676,24 @@ describe("button looks (style guide 5.2)", () => {
     assert.equal(find('kit.button({ label: t("x.cancel") })').length, 0);
   });
 
-  it("a link-kind button is an inline show/hide or more/fewer toggle, not a standalone choice", () => {
+  it("a link-kind button is an inline show/hide or more/fewer toggle or a navigation link, not a standalone choice", () => {
     const bad: string[] = [];
     for (const file of screenScripts()) {
       for (const b of kitButtons(code(file))) {
-        if (b.kind === "link" && !(b.key && LINK_KEY.test(b.key))) {
-          bad.push(`${rel(file)}: ${b.key || "(computed label)"} is a link but not an inline toggle`);
+        // W10 added navigation links (arrow-right, nothing runs); any other link must still be a toggle by its key.
+        if (b.kind === "link" && !(b.key && LINK_KEY.test(b.key)) && !isNavLink(b.call)) {
+          bad.push(`${rel(file)}: ${b.key || "(computed label)"} is a link but not an inline toggle or navigation link`);
         }
       }
     }
     assert.deepEqual(bad, []);
+  });
+
+  it("the navigation-link matcher needs both marks: the arrow icon and no busy state", () => {
+    // Keeps the exemption narrow: a link that starts work (busy) or lacks the arrow is not passed as navigation.
+    assert.equal(isNavLink('kit.button({ label: x, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: go })'), true);
+    assert.equal(isNavLink('kit.button({ label: x, kind: "link", icon: "arrow-right", onClick: go })'), false);
+    assert.equal(isNavLink('kit.button({ label: x, kind: "link", busyOnClick: false, onClick: go })'), false);
   });
 
   it("at most one blue primary button in one button row (card)", () => {
