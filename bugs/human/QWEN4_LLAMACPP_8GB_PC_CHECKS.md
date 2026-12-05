@@ -16,7 +16,8 @@ write the numbers in the Results section. File a bug in `bugs/` for anything tha
 ## 2. Install llama.cpp
 
 - [ ] Press Install llama.cpp on the card and confirm. Progress shows, and it ends with a build of
-      b12973 or newer.
+      b12973 or newer. (Fixed 2026-12-05: it said "no Windows CUDA build in the release" because
+      GitHub's latest release is now v0.7.0 with no Windows files; it now takes the newest b-build.)
 - [ ] The folder holds `bin/llama-server.exe` and the CUDA runtime DLLs.
 - [ ] `bin\llama-server.exe --version` prints the same build.
 - [ ] Press the button again later when a newer release is out: it says Upgrade and swaps the folder.
@@ -52,6 +53,13 @@ The fit rule uses estimates: desktop 1.0 GB, compute 1.5 GB, system reserve 4.0 
 - [ ] Repeat with 2048. Keep the best value or set it back to null.
 
 ## 7. Translation quality against qwen3.5:9b
+
+- [ ] Setup > Compare Models lists "Qwen 4, 35B-A3B (Split across card and memory (llama.cpp))" and
+      shows it as Installed once the download is done.
+- [ ] Try a Model: choose Qwen 4 and press Try on 20 Texts. The llama.cpp server starts and stops,
+      and the result line gives both pass counts.
+- [ ] Compare Models: tick Qwen 4 and Qwen 3.5 (Usual settings), Small size, Run Comparison. Qwen 4
+      is not skipped as "spills to CPU", and Last results shows both models.
 
 - [ ] Pick the same 100 texts in German and Japanese. Translate with qwen3.5:9b, then with
       `qwen4-35b-a3b@llama.cpp` (Redo on those texts).

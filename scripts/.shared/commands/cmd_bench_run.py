@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--round", type=int, default=1, help="benchmark round, recorded in run_meta.json")
     ap.add_argument("--size", choices=tuple(SIZE_DEFAULTS), default="small",
                     help=f"small (default): {runner.SMALL_ROWS} strings per locale; full: the whole matrix")
-    ap.add_argument("--candidates", help="candidate IDs (built: A, A0, B, R, C, C0, C5, D); small: A,B")
+    ap.add_argument("--candidates", help="candidate IDs (built: A, A0, B, R, C, C0, C5, D, Q4); small: A,B")
     ap.add_argument("--set", default=str(DEFAULT_SET), help="test-set JSONL")
     ap.add_argument("--locales", help="comma list; small: de; full: all 24")
     ap.add_argument("--modes", default="raw,tag,sentinel,native", help="placeholder modes for the matrix phase")
@@ -198,6 +198,21 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
     return 0
 
 
+def llamacpp_client(ollama):
+    """The bench client that sends ``@llama.cpp`` models to the hub's own llama-server (owner's PC only)."""
+    from bench.llamacpp_client import RoutingClient  # noqa: PLC0415 - only a run with a llama.cpp contestant
+    from hub import settings as hub_settings  # noqa: PLC0415
+    from hub.engines import route  # noqa: PLC0415
+    from hub.engines import settings as engine_settings  # noqa: PLC0415
+    from hub.engines.gate import GoAhead  # noqa: PLC0415
+    from hub.pc_profile.live import real_resources  # noqa: PLC0415
+
+    # The per-machine hub folder: its engine settings name the llama.cpp folder, port and quant.
+    hub_root = hub_settings.paths.hub_root(None)
+    make = route.llamacpp_maker(engine_settings.load(hub_root), GoAhead.owner_run(), real_resources(), hub_root)
+    return RoutingClient(ollama, make)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Dry run or gated real run."""
     args = build_parser().parse_args(argv)
@@ -233,7 +248,11 @@ def main(argv: list[str] | None = None) -> int:
     from bench.gpu import GpuMutex, GpuSampler, query_memory  # noqa: PLC0415
     from bench.ollama_client import OllamaClient  # noqa: PLC0415
 
-    return execute(plan, run_meta(args, plan, locale_list, parallel), out, OllamaClient(port=args.port),
+    client = OllamaClient(port=args.port)
+    # A llama.cpp contestant (Q4) runs on the hub's own llama-server; the others stay on Ollama.
+    if any(c.split for c in plan.candidates):
+        client = llamacpp_client(client)
+    return execute(plan, run_meta(args, plan, locale_list, parallel), out, client,
                    GpuMutex, GpuSampler, query_memory, max(0.0, args.wait_gpu_minutes) * 60)
 
 

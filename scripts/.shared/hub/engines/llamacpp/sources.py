@@ -1,6 +1,8 @@
 """Where llama.cpp and the model files come from, and installing the llama.cpp release.
 
-* **llama.cpp**: the latest GitHub release of ggml-org/llama.cpp. On Windows
+* **llama.cpp**: the newest numbered build (``b<N>``) among the recent GitHub releases of
+  ggml-org/llama.cpp. The numbered builds are marked pre-release, so GitHub's "latest release"
+  is a versioned release (v0.7.0) with no Windows files; the list is read instead. On Windows
   the hub takes the CUDA build for x64 (``llama-b<N>-bin-win-cuda-<V>-x64.zip``)
   and its CUDA runtime (``cudart-llama-bin-win-cuda-<V>-x64.zip``), with the
   highest CUDA version the graphics driver supports (``nvidia-smi`` prints
@@ -24,7 +26,8 @@ from pathlib import Path
 
 from . import build, download, files
 
-RELEASE_URL = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+# The recent releases, newest first. Not /releases/latest: that skips the pre-release builds.
+RELEASE_URL = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20"
 HF_TREE = "https://huggingface.co/api/models/{repo}/tree/main?recursive=true"
 HF_FILE = "https://huggingface.co/{repo}/resolve/main/{path}"
 _MAIN = re.compile(r"^llama-b(\d+)-bin-win-cuda-(\d+)\.(\d+)-x64\.zip$", re.IGNORECASE)
@@ -88,12 +91,33 @@ def pick(release: dict, folder: Path, cuda_limit: tuple[int, int] | None) -> Rel
     return Release(number, cuda, main, cudart)
 
 
+def newest(releases: list, folder: Path, cuda_limit: tuple[int, int] | None) -> Release:
+    """The newest build among *releases* that has a Windows CUDA build for this driver; ``NoBuild`` otherwise."""
+    found: list[Release] = []
+    reasons: list[str] = []
+    for rel in releases:
+        # A draft is not published yet; anything that is not an object is not a release.
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        try:
+            found.append(pick(rel, folder, cuda_limit))
+        except NoBuild as exc:
+            reasons.append(str(exc))
+    if not found:
+        # A driver too old for every build is the useful reason; else no release had Windows CUDA files.
+        raise NoBuild(next((r for r in reasons if "driver" in r), "no Windows CUDA build in the recent releases"))
+    return max(found, key=lambda r: r.build)
+
+
 def latest(folder: Path, cuda_limit: tuple[int, int] | None, opener: download.Opener = download.urllib_opener) -> Release:
-    """The latest release's archives for this PC."""
+    """The newest release's archives for this PC."""
     data = download.get_json(RELEASE_URL, opener, {"Accept": "application/vnd.github+json"})
-    if not isinstance(data, dict):
-        raise download.DownloadError("the release answer is not an object")
-    return pick(data, folder, cuda_limit)
+    # One release object (an older answer shape) is read as a list of one.
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        raise download.DownloadError("the release answer is not a list")
+    return newest(data, folder, cuda_limit)
 
 
 def _unpack(archive: Path, target: Path) -> None:

@@ -37,6 +37,21 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.6.1] - Unreleased
+
+Qwen4-35B-A3B through llama.cpp installs again and can be compared with the other models.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-1)
+
+### Added
+
+- Compare Models lists Qwen 4, 35B-A3B (split across card and memory, llama.cpp) beside the other models: a comparison starts the tool's own llama.cpp server for it, runs it split across the graphics card and system memory instead of skipping it, and stops the server after its turn. Try a Model offers it once llama.cpp and its files are on this PC, and Use as Default chooses it the same way as the Engine card.
+
+### Fixed
+
+- Install llama.cpp said "no Windows CUDA build in the release": llama.cpp now marks its numbered builds as pre-releases, so GitHub's latest release is a version with no Windows files. The install now reads the recent releases and takes the newest build with a Windows CUDA archive your driver runs.
+
+---
+
 ## [0.6.0] - 2026-12-05
 
 A translation of a large project can be started and watched again: the Translate tab counts the texts on any project, and the status bar shows the run with its expected end and opens it on a click.

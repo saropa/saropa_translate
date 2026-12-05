@@ -20,6 +20,8 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { CheckResult } from "../../checks/types";
 import { approvalName, approvalRefusal, approvalState } from "../approval";
 import { ollamaBlocked } from "../ollamaStart";
+import { isLlamaTag, llamaUseArgs } from "./enginesLlamacpp";
+import { modelName } from "../../checks/kinds/bench";
 import { TabContext } from "../tab";
 import { UndoLine, backupRunOf, clearUndo, offerUndo, undoLine } from "../undo";
 
@@ -90,10 +92,18 @@ function engines(ctx: TabContext): EnginesData | null {
 
 /** Installed models that fit, the default first: a model that is not on this PC or too big cannot be tried. */
 function models(ctx: TabContext): TrialModel[] {
-  const rows = engines(ctx)?.cli?.models || [];
-  return rows.filter((m) => m.installed === true && !m.too_big)
-    .map((m) => ({ tag: m.tag, version: m.version || m.tag, isDefault: !!m.is_default }))
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  const data = engines(ctx);
+  const rows = data?.cli?.models || [];
+  const llama = data?.llamacpp;
+  // The engine's model setting naming the llama.cpp model makes it the default over the model table's.
+  const llamaDefault = llama?.in_use === true;
+  const list = rows.filter((m) => m.installed === true && !m.too_big)
+    .map((m) => ({ tag: m.tag, version: m.version || m.tag, isDefault: !!m.is_default && !llamaDefault }));
+  // The llama.cpp model (split across card and memory) once llama.cpp and its files are on this PC.
+  if (llama && llama.next === "ready") {
+    list.push({ tag: llama.model, version: modelName(llama.model), isDefault: llamaDefault });
+  }
+  return list.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
 }
 
 /** The chosen model: the remembered one while it is still listed, else the first non-default, else the default. */
@@ -323,7 +333,8 @@ async function useDefault(ctx: TabContext, list: TrialModel[], a: Record<string,
   memoryOf(ctx).trialNote = null;
   ctx.refresh();
   const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: found.version }), script: "translate",
-    args: ["engines", "make-default", found.tag, "--format", "json"], log: "always" });
+    // A llama.cpp model is chosen through the engine's model setting, as its Engine card does.
+    args: isLlamaTag(found.tag) ? llamaUseArgs(found.tag) : ["engines", "make-default", found.tag, "--format", "json"], log: "always" });
   ctx.requestCheck("engines", "makeDefault");
   // A failure is already on the run bar in this card; Engine keeps the Undo of a default change.
   say(ctx, outcome.ok ? { level: "ok", key: "benchmark.note.default", params: { model: found.version } } : null);
@@ -341,8 +352,11 @@ export async function trialConfirm(pending: TrialPending, ctx: TabContext): Prom
   }
   memory.trialNote = null;
   if (pending.kind === "trial") {
+    // The tool compares with the model table's default; a llama.cpp default is named, since only this screen knows it.
+    const llamaDefault = list.find((m) => m.isDefault && isLlamaTag(m.tag));
+    const old = llamaDefault ? ["--old", llamaDefault.tag] : [];
     const outcome = await ctx.run({ label: ctx.t("Trying {version} on {count} texts", { version: model.version, count: TRIAL_SIZE }),
-      script: "translate", args: ["engines", "trial", "--new", model.tag, "--size", String(TRIAL_SIZE), "--format", "json"],
+      script: "translate", args: ["engines", "trial", ...old, "--new", model.tag, "--size", String(TRIAL_SIZE), "--format", "json"],
       ownerGo: true, repeat: "confirm", log: "always" });
     // The result is kept by the tool (engine status trials); the engine check reads it for this card and Engine's.
     ctx.requestCheck("engines", "trial");
