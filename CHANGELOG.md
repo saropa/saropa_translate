@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.6.1] - Unreleased
+## [0.6.1] - 2026-12-05
 
 Qwen4-35B-A3B through llama.cpp installs again and can be compared with the other models, and removing unused texts from the Problems tab works again.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-1)
