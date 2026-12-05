@@ -96,7 +96,7 @@ describe("inventory matches the entry scripts", () => {
       settings: cli("settings"), setup: cli("setup"), status: cli("status"), levels: cli("levels"),
       models: repoFile("scripts", ".shared", "hub", "models", "models_cli.py"),
       daemon: repoFile("scripts", ".shared", "commands", "cmd_daemon.py"),
-      engines: cli("engines"), issues: cli("issues"),
+      engines: cli("engines"), issues: cli("issues"), llamacpp: cli("llamacpp"),
     };
     // levels adds one subcommand per key of ACTION_MAP rather than by a literal name.
     const actionMap = /ACTION_MAP: dict\[str, str\] = \{([\s\S]*?)\n\}/.exec(repoFile("scripts", ".shared", "hub", "audit", "levels.py"))![1];
@@ -105,10 +105,13 @@ describe("inventory matches the entry scripts", () => {
     // engines does the same from its ACTIONS tuple.
     const engineActions = [...(/^ACTIONS = \(([^)]*)\)/m.exec(cli("engines"))![1]).matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
     assert.ok(engineActions.length >= 8);
+    // llamacpp too.
+    const llamaActions = [...(/^ACTIONS = \(([^)]*)\)/m.exec(cli("llamacpp"))![1]).matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+    assert.ok(llamaActions.length >= 3);
     const missing: string[] = [];
     for (const [command, source] of Object.entries(sources)) {
       const names = subcommands(source).concat(command === "levels" ? levelActions : [],
-        command === "engines" ? engineActions : []);
+        command === "engines" ? engineActions : [], command === "llamacpp" ? llamaActions : []);
       // A source that stops matching would otherwise make this test pass on nothing.
       assert.ok(names.length > 0, command);
       for (const name of names) {
@@ -273,7 +276,9 @@ describe("screen controls (registry.TABS)", () => {
 describe("flags a screen passes (inventory flags)", () => {
   /** The CLI module that defines each command's options (the command names the audit covered). */
   // WS27: set (--keep-as-is) and variants (--adapt, --language, --remake-adapted, --adopt-unknown).
-  const CLI_FILE: Record<string, string> = { run: "run", redo: "redo", restore: "restore", set: "set", variants: "variants" };
+  // llamacpp: download (--quant, the quant the Engine card confirmed).
+  const CLI_FILE: Record<string, string> = { run: "run", redo: "redo", restore: "restore", set: "set", variants: "variants",
+    llamacpp: "llamacpp" };
   const flagged = INVENTORY.filter((e) => e.flags?.length);
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {

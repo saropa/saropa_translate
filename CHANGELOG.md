@@ -123,6 +123,7 @@ A translation of a large project can be started and watched again: the Translate
 - Hub strings: `write.set.held_accepted` in `l10n/locales/en/write.json` has the space after its colon, like every other entry.
 - Held answers: the newest park of a text is read by time, then file order (`parking.newest_parks`, public, shared by the run, the dry run's held rows and `set`; `ParkingLot.open_parks` too), and every refusal code in `parking.ACCEPT_REFUSAL_CODES` is tested to have a hub line and a dashboard sentence that name a fix.
 - The screenshot command's tab test follows the translate-first redesign (Overview is no longer a tab) and now compares the parsed tab list with the tabs each screen shows; the `build.py screens` usage example names a tab that exists.
+- `llamacpp` status, install and download are registered in the function inventory, the Engine tab's controls and the UX plan's command table, and its actions and `--quant` flag are pinned by the inventory tests; the page list of the agents' show-page tool follows the sidebar order again (Compare Models last in Setup).
 
 ---
 

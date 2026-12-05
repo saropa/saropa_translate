@@ -358,6 +358,12 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.ollama_move", "engines"),
   // Stores the old NLLB model folder (path only; reads and runs no model). Developer view, like the NLLB row.
   control("engines.nllb_folder", "engines", { dev: true }),
+  // The Larger model card (screens/tabs/enginesLlamacpp.ts): the hub's own llama.cpp server for @llama.cpp models.
+  // The engines check reads the status; install and download are the card's confirmed next-step buttons. Use This
+  // Model and Stop Using on the same card save the engine setting (settings.set).
+  auto("llamacpp.status", "engines", { by: "checks/kinds/engines.ts" }),
+  control("llamacpp.install", "engines"),
+  control("llamacpp.download", "engines", { flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),
 
   // ---- Setup > Settings ----
   auto("pc_profile.check", "settings"),
