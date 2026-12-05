@@ -281,3 +281,38 @@ Tests (one file per process, isolated cache), all passing:
 - `scripts/build.py check` passed.
 
 Commits: `202edc91`, `603e94e3`, `cf1d551c`. No model or translation run was made.
+
+---
+
+## Second Harden Pass (2026-12-05)
+
+Five review items and four weak spots on `202edc91..c9cc65b9`. Each was checked against the code; all were confirmed and fixed in `3d198f30`.
+
+Items:
+
+- Item 1, confirmed: `cli/run.py` called `_print_estimate(plan)` without the run's `--settings-dir` in `run()` (text dry run) and `run_preview()`, so the held line's command read the default settings folder. Fix: both pass `args.settings_dir`. Tests: `test_item1_dry_run_command_keeps_settings_dir` and `test_item1_preview_command_keeps_settings_dir` (through `run()`, the preview stopped at a refusing go-ahead stand-in with the model step replaced by a failing stub).
+- Item 2, confirmed: `buildHeldRows` offered Accept as Is whenever the answer and current text were known, although `set` refused when the text changed after the park or an old park had no usable record. Fix: `hub.translate.parking.accept_held_refusal` is the one check; `set --accept-held` calls it and `run.held_with_current` fills `acceptable`, `acceptable_reason` and `kept` from it. The extension offers the button only for `acceptable` with both hashes; otherwise the card shows `problems.row.held_blocked.<reason>`, naming Write by Hand or Edit on the same card, and shows the held answer for comparison. The file's text is labeled "Kept text" only when `kept`, else "Text in the file". The terminal held line uses `engine.run.held_line_singular_blocked` with the reason (`engine.run.held_why.*`) and no command. The check now looks at the text before the English, so a text changed after the park reads as changed even when the English also changed. Tests: `test_item2_rows_carry_the_verdict_set_gives` (row verdict equals `set` outcome in four cases), `test_item2_other_holds_have_no_verdict`, `test_item2_blocked_line_prints_no_command`; extension `problems.held` ("Accept as Is is offered only when the tool says it would write", "reads the tool's Accept as Is verdict and hashes") and `problems.screen` (changed text, no record, English changed).
+- Item 3, confirmed: after a refusal, `acceptHeld` requested a new held list; when that list no longer held the text, the row and its `mem.errors` line left together. Fix: the refusal is kept in `mem.heldRefused`; `problemsState` shows it as a neutral notice anchored to the row's card (the screen hands a line whose card is gone to the action bar's card) only while the row is not listed, so it is never said twice. A newer line, a new click or the notice's close button clears it. Test: `problems.held` "a refusal whose re-read drops the held row keeps its line in place as a notice".
+- Item 4, confirmed: `_unpinned_refusal` took the last record in file order at or before the park; after a union merge file order is not time order. `_common.ordered` sorts by `time`, then file order, and the stand-in is now the newest record by time. Test: `test_item4_newest_record_by_time_not_file_order` (the old code refused this case).
+- Item 5, confirmed: `write.set.held_accepted` had no space after its colon. Fixed.
+
+Weak spots:
+
+- (a) The extension computed `answerHash` itself. Fix: held rows carry `answer_hash` and `current_hash` (`value_hash` of the exact `draft` and `current` bytes); the extension sends them back unchanged, and `answerHash` is removed. Tests: `test_weak_a_hashes_are_of_the_exact_bytes` (an NFD answer is named only by its NFD hash, the NFC hash is refused, and the NFD bytes are written; CRLF hashes differ from LF); extension "Accept as Is names exactly one text and the tool's own hashes, byte for byte" (NFC, NFD and CRLF drafts pass through `heldTexts`, `buildHeldRows` and `acceptHeldArgs` unnormalized).
+- (b) Rule: a record stamped at or after the park counts as a newer write (`text_changed`); one stamped less than `PARK_CLOCK_MARGIN` (2 seconds) before the park, or with an unreadable time, cannot be placed (`text_unknown`, Write by Hand named); only records at least the margin before the park stand in for the pin. Why: the two stores stamp `utc_now` separately, so equal times cannot be ordered and a slow clock can stamp a later write slightly earlier; no run writes a text and parks it within two seconds. A definite later record wins over an unclear one. Skew larger than the margin remains undetectable by time; the hash of the text on disk still catches any outside save. Tests: `test_weak_b_same_instant_counts_as_after_the_park`, `test_weak_b_clock_margin` (half the margin refused, exactly the margin written).
+- (c) Tests run the printed command through real shells with a script folder and arguments holding spaces, non-ASCII letters, a quote, `$`, `&` and `%`: `pwsh -NoProfile -NonInteractive -Command` (PowerShell form), the same with a Python reached through a junction whose name has a space and non-ASCII letters (so the program is quoted and started with `&`), and Git Bash `sh -c` (POSIX form, with MSYS path rewriting off). Each skips when its shell is missing; all three ran here. They borrow `_hub_env.REAL_POPEN`, as `test_guard` does.
+- (d) `set --current-hash HASH` refuses (`write.set.held_shown_changed`) when the file's text differs from the text the card showed; a malformed one, or one without `--accept-held`, is a usage error. The card and the printed command both send it. Tests: `test_weak_d_current_hash_refuses_a_text_changed_since_shown`, `test_weak_d_current_hash_usage`, `test_item1_dry_run_command_keeps_settings_dir`, and the updated `test_held_line_prints_a_command_that_runs`.
+
+Behavior changes:
+
+- When both the text and the English changed since the park, `set` now names the changed text (Edit) instead of the changed English.
+- An old park whose only record was written less than two seconds before it is refused with Write by Hand named.
+- The new extension and dashboard strings are English only.
+
+Tests (one file per process, isolated cache), all passing:
+
+- Hub: `test_accept_held_pins` (24), `test_singular_one_source` (49), `test_held_reasons` (7), `test_plural_number_hardening` (46), `test_run_preview` (13), `test_engine_run` (29), `test_cli_run_locale` (4), `test_write_set_cli` (15), `test_set_unaccept` (6), `test_engine_followups` (59), `test_causes` (20), `test_cli_json_flags` (25), `test_click_confirm` (13), `test_runaway_refusal` (10), `test_progress` (16), `test_manifest_create` (23), `test_backend_builders` (4), `test_setup_cli` (11), `test_setup_prereqs` (29), `test_setup_restart` (29), `test_variants_script` (12), `test_l10n_hardcoded` (11), `test_l10n_config` (8).
+- Extension (`npx tsc -p .` clean): `problems.held` (33), `problems.screen` (76), `problems.controller` (87), `translate.controller` (98). `node tools/l10n.js --check`: up to date.
+- `scripts/build.py check` passed.
+
+No model or translation run was made.

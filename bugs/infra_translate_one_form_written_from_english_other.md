@@ -98,6 +98,7 @@ A refused answer is now held by runs and background jobs alike, named in plain w
 - The `=N` source is now used only when its `#` count also matches English `other` (`202edc91`).
 - A held answer is saved only as shown: the Problems card shows Kept text and Held answer, `set --accept-held --answer-hash` refuses any other answer, and the run's held line shows the answer with that command (`603e94e3`, `cf1d551c`). A preview row held for this has its own sentence.
 - `test_singular_one_source.py` now has 49 tests.
+- Second harden pass: Accept as Is is offered only where the save would go through (the same check `set` runs), otherwise the card names Write by Hand or Edit; the click also names the text shown (`--current-hash`) (`3d198f30`).
 
 ---
 

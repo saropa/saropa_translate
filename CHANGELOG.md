@@ -90,6 +90,10 @@ A translation of a large project can be started and watched again: the Translate
 - Translate preview: a text held for using the same words for one item as for many now says that the preview does not offer it and how to change it, instead of pointing to Accept as Is on Problems, where a preview lists nothing.
 - Translate and Redo: the `one` form is asked from the `=1` text only when it also has as many `#` as `other`, so a form that the checks would refuse on every run is no longer asked for.
 - `translate.py run`: the line for such a held text shows the new text and a ready-to-run `set --accept-held` command that names it by `--answer-hash`, so a newer held answer is not written unseen.
+- Problems: **Accept as Is** is offered only when the save would go through; otherwise the card says why (the text changed after the answer was held, no record shows the text from then, or the English changed) and names Write by Hand or Edit, and a text changed after the answer was held is labeled **Text in the file** instead of **Kept text**.
+- Problems: a refused **Accept as Is** whose text is no longer held keeps its reason on screen instead of losing it with the row.
+- Problems: **Accept as Is** also names the text the card showed (`set --current-hash`), so a text saved in the file after the list was read is not overwritten.
+- `translate.py run`: the held line's command keeps `--settings-dir` in a dry run and a preview, names the text in the file by `--current-hash`, and is left out (with the reason and what to do instead) when the save would be refused.
 
 ### Updated
 
@@ -109,6 +113,8 @@ A translation of a large project can be started and watched again: the Translate
 - The UI style guide (`docs/UI_STYLE_GUIDE.md`) follows the translate-first redesign (W11): screen and sidebar order Translate, Check, Setup with Setup collapsed, Overview merged into the Translate home, Commit in place of Finish, sidebar run rows with progress words (decision D8), the run panel, one blue button per tab, one click then Undo, the status bar's run words, blocked steps as one numbered list (7.11 kept whole), and one model run at a time with Show It; owner requirement R36 notes the amended sidebar.
 - The link-button style guard (`style.guards.test.ts`) and style guide 5.2 accept a navigation link (arrow-right icon, nothing runs on click) beside inline toggles, matching UX redesign 7.5 / W10; the guard failed on the Problems, Issues and Reports links added in W10.
 - Writing a translation reads the old text's English from history only when a plural form's own words are lost, not for every text written.
+- Accept as Is: one check (`parking.accept_held_refusal`) decides for `set --accept-held` and the dry run's held rows (`run-dry.v1` `held[].acceptable`, `acceptable_reason`, `kept`, `answer_hash`, `current_hash`); the extension sends the tool's hashes back unchanged and no longer hashes answers itself; an old park's stand-in record is the newest by time (`_common.ordered`), a record at the park's instant counts as after it, and one inside a 2-second clock margin before it is refused as unknown; tests run the printed command through real PowerShell and Git Bash.
+- Hub strings: `write.set.held_accepted` in `l10n/locales/en/write.json` has the space after its colon, like every other entry.
 
 ---
 
