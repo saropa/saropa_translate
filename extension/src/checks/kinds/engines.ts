@@ -189,6 +189,46 @@ export interface EnginesData extends EnginesStatus {
   onlineOn: boolean;
   /** Texts made by an older model, after a default change; null when not counted. */
   oldStrings: CliOldStrings | null;
+  /**
+   * The hub's own llama.cpp runner (`llamacpp status`, docs/ENGINES_CLI.md): a model larger than the card that
+   * runs split across card, memory and disk. Null when the status gave nothing (an older tool); never fails the check.
+   */
+  llamacpp?: CliLlama | null;
+}
+
+/** One quant row of `llamacpp status` (only the fields the Engine tab reads). */
+export interface CliLlamaQuant {
+  quant: string;
+  download_gb: number;
+  fits: boolean;
+  n_cpu_moe: number;
+  ram_need_gb: number;
+  downloaded: boolean;
+  chosen: boolean;
+}
+
+/** `translate.py llamacpp status --format json` (docs/ENGINES_CLI.md), only the fields the Engine tab reads. */
+export interface CliLlama {
+  model: string;
+  name: string;
+  next: "no_fit" | "install" | "upgrade" | "download" | "ready";
+  fit_reason: string | null;
+  quant: string | null;
+  card: { name: string | null; total_gb: number | null; free_gb: number | null };
+  ram: { total_gb: number | null; free_gb: number | null };
+  server: { build: number | null; min_build: number; new_enough: boolean };
+  disk: { kind: "nvme" | "ssd" | "hdd" | "unknown"; warning: "not_nvme" | "hdd" | null; free_gb: number | null };
+  quants: CliLlamaQuant[];
+  in_use?: boolean;
+}
+
+/** The read of the llama.cpp runner, after the engine status (one place, for the check and its tests). */
+export const LLAMA_ARGS = ["llamacpp", "status", "--format", "json"];
+
+/** True for a `llamacpp status` document with the fields the tab reads. */
+function isLlama(doc: unknown): doc is CliLlama {
+  const d = doc as Partial<CliLlama> | null;
+  return !!d && typeof d === "object" && typeof d.model === "string" && typeof d.next === "string" && Array.isArray(d.quants);
 }
 
 /** The gear option that turns the automatic online lookup on or off (C-F; owner ruling O7: on by default). */
@@ -284,7 +324,12 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
       oldStrings = old.json as CliOldStrings;
     }
   }
-  return { ...legacyView(cli, onlineResult, oldStrings), cli, onlineResult, onlineError, onlineDetail, onlineLog, onlineOn, oldStrings };
+  // The llama.cpp runner's status: read only and offline (it reads memory, files and `llama-server --version`). A
+  // failure or an older tool without the command leaves it out; the Engine tab then shows no llama.cpp card.
+  const llama = await ctx.cli(LLAMA_ARGS);
+  const llamacpp = llama.reason === "exit" && llama.code === 0 && isLlama(llama.json) ? llama.json : null;
+  return { ...legacyView(cli, onlineResult, oldStrings), cli, onlineResult, onlineError, onlineDetail, onlineLog, onlineOn, oldStrings,
+    llamacpp };
 }
 
 export const kind: CheckDefinition<EnginesData> = {

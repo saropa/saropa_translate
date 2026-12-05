@@ -63,9 +63,13 @@ The guide the owner pasted was compared with published sources. What changed in 
    resumes `.part` files with Range requests and checks size and sha256. Status reports the next step
    (no_fit, install, upgrade, download, ready) and warns when the folder is not on NVMe. Both downloads
    need the owner's go-ahead for the run.
-3. [ ] Engine page: the `@llama.cpp` version listed under Qwen4 with its quant, split and memory need,
-   Download and Make Default.
-4. [ ] PC checks in `bugs/human/` (LOCAL): first load, speed, memory, translation quality against qwen3.5:9b.
+3. [x] Engine page: a llama.cpp card in the Models section (extension and dashboard) shows the quant
+   the fit chose, its expert split and memory need, the installed build, a disk warning, and the next
+   step as one button: Install or Upgrade llama.cpp, Download (quant), Use This Model or Stop Using It.
+   Install and Download ask first and run with the owner's go-ahead; Use sets `shared.engine.model`.
+   The engines check reads `llamacpp status` last and never fails on it.
+4. [ ] PC checks (LOCAL): `bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md`: install, download, first load,
+   speed, memory, fit constants, moe cache, translation quality against qwen3.5:9b.
 
 ## Open points
 
