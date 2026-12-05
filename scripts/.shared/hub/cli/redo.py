@@ -444,10 +444,13 @@ def _backend(go: GoAhead, settings: engine_settings.EngineSettings, root: Path |
     from hub.engines.ollama import OllamaBackend, OllamaClient  # noqa: PLC0415 - real runs only
     from hub.settings import paths  # noqa: PLC0415 - the hub folder rule
     from hub.pc_profile.live import real_resources  # noqa: PLC0415 - WS18 live readers; builds the required context
+    from hub.engines import route  # noqa: PLC0415 - @llama.cpp models go to the hub's own llama-server
     client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
-    return OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
-                         offload_ok=tuple(settings.offload_models), stream=settings.stream,
-                         stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(paths.hub_root(root)))
+    resources = real_resources()
+    backend = OllamaBackend(client, resources=resources, think_off=settings.think_off,
+                            offload_ok=tuple(settings.offload_models), stream=settings.stream,
+                            stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(paths.hub_root(root)))
+    return route.wrap(backend, settings, go, resources, paths.hub_root(root))
 
 
 def new_run_id() -> str:

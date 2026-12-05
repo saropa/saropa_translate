@@ -1,0 +1,48 @@
+{
+  "about": "Models the hub runs with its own llama.cpp server (llama-server) instead of Ollama, for mixture-of-experts models that do not fit the graphics card but run split between card, system memory and disk. Every size is in decimal GB (10^9 bytes) as the sources print them. source names where a number comes from: 'source' = a published page read on date_checked, 'measured' = a published measurement on named hardware, 'estimate' = derived here with the rule in its note. The first entry of quants is the best; the hub offers the first one the PC's memory holds (hub.engines.llamacpp.fit). Nothing here is downloaded or chosen automatically.",
+  "date_checked": "2026-12-05",
+  "models": [
+    {
+      "id": "qwen4-35b-a3b@llama.cpp",
+      "family": "qwen4",
+      "registry_id": "qwen4",
+      "name": "Qwen4-35B-A3B (llama.cpp, split across card and memory)",
+      "hf_repo": "unsloth/Qwen4-35B-A3B-GGUF",
+      "hf_repo_note": "file names are read from the repository listing at download time; the IQ4_XS name Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf (second part: the n-gram table) is from a published command line, the others are unverified",
+      "min_build": 12973,
+      "min_build_note": "source: llama.cpp support for Qwen4 merged 2026-12-03 (PR 33626, build b12969); b12973 or newer for the loading fixes (atomic.chat guide, Atomic Chat ships it). Published 8 GB runs used b12973 and b12977.",
+      "expert_layers": 40,
+      "layers_note": "source: 40 layers, 256 routed experts plus one shared expert, 8 routed active per token (vramcalculator.com, Qwen4 guide)",
+      "ngram_tensor": "per_layer_token_embd",
+      "ngram_note": "the 20B n-gram (Engram) table: 10 million bigram and trigram rows at layer 2, read 16 rows per token. Kept off the card with -ot per_layer_token_embd=CPU and read from the memory-mapped file, so the disk holding the model folder should be NVMe (source: vramcalculator.com; qwen4-local-fit measured it paged on demand from a PCIe 4 NVMe drive).",
+      "sampling": {
+        "think": false,
+        "temperature_note": "the hub's own engine temperature and seed apply (translation wants low temperature); the vendor's non-thinking chat values are temperature 0.7, top_p 0.8, presence_penalty 1.5 (source: atomic.chat guide)",
+        "top_k": 20,
+        "top_p": 0.8,
+        "small_quant_min_p": 0.01,
+        "presence_penalty_note": "the vendor's presence_penalty 1.5 is not sent: it penalizes every token already in the text, and a translation has to repeat placeholders and names; the ladder's runaway check stops loops instead"
+      },
+      "quants": [
+        {"quant": "UD-IQ4_XS", "download_gb": 32.04, "backbone_gb": 20.52, "ngram_gb": 11.52, "non_expert_gb": 2.95,
+         "source": "vramcalculator.com (download and table size, 2026-12-05); backbone = download minus table",
+         "non_expert_note": "estimate: the measured non-expert part of UD-Q4_K_M (2.95 GB, qwen4-local-fit), an upper bound for this smaller quant",
+         "quality": "guide: 95.2 percent of the BF16 benchmark score (unverified)",
+         "measured": "8 GB RTX 5060 Ti, 32 GB DDR5, NVMe: runs (Travellerr0x/qwen4-35b-8gb-vram, b12977)"},
+        {"quant": "UD-Q3_K_XL", "download_gb": 30.88, "backbone_gb": 19.35, "ngram_gb": 11.52, "non_expert_gb": 2.76,
+         "source": "qwen4-local-fit (backbone and non-expert split); vramcalculator.com (download)",
+         "quality": "guide: 94.0 percent of BF16 (unverified)"},
+        {"quant": "UD-Q2_K_XL", "download_gb": 27.68, "backbone_gb": 16.15, "ngram_gb": 11.52, "non_expert_gb": 2.43,
+         "source": "qwen4-local-fit (backbone and non-expert split); vramcalculator.com (download)",
+         "quality": "unverified", "small": true},
+        {"quant": "UD-IQ2_XXS", "download_gb": 23.39, "backbone_gb": 11.87, "ngram_gb": 11.52, "non_expert_gb": 2.10,
+         "source": "qwen4-local-fit (backbone and non-expert split; download = backbone plus table)",
+         "quality": "unverified", "small": true,
+         "measured": "8 GB RTX 5060 Laptop, 16 GB RAM (14 GiB usable), PCIe 4 NVMe: 13 of 41 expert layers on the card, 6.38 GB card peak, 11.49 GB RAM peak, 43.8 tokens/s (qwen4-local-fit, b12973)"},
+        {"quant": "UD-IQ1_S", "download_gb": 21.27, "backbone_gb": 9.74, "ngram_gb": 11.52, "non_expert_gb": 1.89,
+         "source": "qwen4-local-fit (backbone split); vramcalculator.com (download)",
+         "quality": "guide: 89.6 percent of BF16, prone to loops (unverified)", "small": true}
+      ]
+    }
+  ]
+}
