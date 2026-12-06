@@ -80,6 +80,27 @@ describe("Larger model through llama.cpp", () => {
     assert.equal(using.level, "ok");
   });
 
+  it("a chosen model that is not ready says so, keeps Stop Using and offers its fix", async () => {
+    // Files not found (after a folder change): the warning names the folder, and Stop Using is its fix.
+    const h = harness(status("download", { in_use: true, folder: "H:\\new" }));
+    const missing = llamaView(h.ctx)!;
+    assert.deepEqual(missing.notReady, { key: "engines.llamacpp.in_use_no_files", params: { folder: "H:\\new" },
+      button: { op: "llamaStop", label: "engines.llamacpp.stop" } });
+    assert.equal(missing.stop!.op, "llamaStop");
+    assert.equal(missing.step!.op, "llamaDownload");
+    assert.equal(missing.level, "attention");
+    await handleLlamaOp("llamaStop", null, h.ctx);
+    assert.equal(h.runs.length, 1, "Stop Using runs while the model is not ready");
+    // llama.cpp missing: the install step is the fix.
+    const bare = llamaView(harness(status("install", { in_use: true })).ctx)!;
+    assert.equal(bare.notReady!.key, "engines.llamacpp.in_use_no_program");
+    assert.equal(bare.notReady!.button.op, "llamaInstall");
+    // Not chosen: nothing to say, no Stop Using.
+    const offer = llamaView(harness(status("download")).ctx)!;
+    assert.equal(offer.notReady, null);
+    assert.equal(offer.stop, null);
+  });
+
   it("warns about a drive that is not NVMe, with the fix in the same card", () => {
     const v = llamaView(harness(status("download", { disk: { kind: "ssd", warning: "not_nvme", free_gb: 100 } })).ctx)!;
     assert.equal(v.diskWarning, "engines.llamacpp.slow_ssd");
@@ -138,6 +159,10 @@ describe("Larger model through llama.cpp", () => {
       elsewhere: false, error: null, leftover: "C:\\old" } })).ctx)!;
     assert.equal(old.move!.button.label, "engines.llamacpp.remove_old");
     assert.equal(old.level, "attention");
+    // Every folder still holding old files is named, not only the last move's.
+    const both = llamaView(harness(status("download", { folder, program: { folder, target: folder, found: true,
+      elsewhere: false, error: null, leftover: "C:\\old", leftovers: ["C:\\old", "D:\\older"] } })).ctx)!;
+    assert.deepEqual(both.move!.warning, { key: "engines.llamacpp.leftover", params: { old: "C:\\old; D:\\older" } });
     // Nothing to move: a stale click runs nothing.
     const idle = harness(status("download"));
     await handleLlamaOp("llamaMove", null, idle.ctx);
@@ -155,6 +180,56 @@ describe("Larger model through llama.cpp", () => {
       ["llamacpp", "folder", "--default", "--format", "json"]]);
     assert.ok(h.runs.every((r) => !r.ownerGo), "choosing a folder downloads nothing");
     assert.deepEqual(h.checks, ["engines", "engines"]);
+  });
+
+  it("Remove Old Copy is offered only once llama.cpp is in its folder; before that the button is Move llama.cpp", () => {
+    // Fix (review): with llama.cpp still elsewhere, Remove Old Copy ran `llamacpp move`, which copied the program.
+    const folder = "F:\\Ollama\\saropa-llamacpp";
+    const apart = llamaView(harness(status("download", { folder, program: { folder: "C:\\old", target: folder, found: true,
+      elsewhere: true, error: null, leftover: "D:\\older", leftovers: ["D:\\older"] } })).ctx)!;
+    assert.deepEqual(apart.move, { warning: null, note: { key: "engines.llamacpp.move_offer", params: {} },
+      button: { op: "llamaMove", label: "engines.llamacpp.move" } });
+    // A recorded failed move still wins, with Move llama.cpp as its fix.
+    const failed = llamaView(harness(status("download", { folder, program: { folder: "C:\\old", target: folder, found: true,
+      elsewhere: true, error: { code: "failed", detail: "copying: disk full" }, leftover: "D:\\older" } })).ctx)!;
+    assert.deepEqual([failed.move!.warning!.key, failed.move!.button.label],
+      ["engines.llamacpp.move_failed.failed", "engines.llamacpp.move"]);
+  });
+
+  it("a folder change whose program move failed says it in the card, unless the status reports it", async () => {
+    // Fix (review): the tool exited 0 after a failed move, so the card said nothing.
+    const chosen = status("download", { folder: "G:\\models", folder_source: "setting" });
+    const unrecorded = harness(chosen, () => ({ ok: false, code: 2, json: { ok: false, move: "busy", recorded: false,
+      summary: "The folder is H:\\big. llama.cpp was not moved: busy." } }));
+    (unrecorded.ctx as { pickFile?: unknown }).pickFile = async () => "H:\\big";
+    await handleLlamaOp("llamaFolder", null, unrecorded.ctx);
+    const line = llamaView(unrecorded.ctx)!.outcome!;
+    assert.deepEqual([line.ok, line.text], [false, "The folder is H:\\big. llama.cpp was not moved: busy."]);
+    // Recorded: the status brings the warning with Move llama.cpp, so the card does not say it twice.
+    const recorded = harness(chosen, () => ({ ok: false, code: 2, json: { ok: false, move: "running", recorded: true,
+      summary: "running" } }));
+    await handleLlamaOp("llamaDefaultFolder", null, recorded.ctx);
+    assert.equal(llamaView(recorded.ctx)!.outcome, null);
+    assert.deepEqual(recorded.checks, ["engines"]);
+  });
+
+  it("files used from an older folder than the chosen one are said once, with Choose Folder… as the fix", () => {
+    // Fix: after Choose Folder… a copy in an older noted folder was loaded with no word.
+    const old = "F:\\Ollama\\saropa-llamacpp";
+    const program = { folder: "H:\\big", target: "H:\\big", found: true, elsewhere: false, error: null, leftover: null };
+    const v = llamaView(harness(status("ready", { folder: old, folder_source: "setting", target: "H:\\big",
+      files_elsewhere: true, program })).ctx)!;
+    assert.deepEqual(v.elsewhere, { key: "engines.llamacpp.files_elsewhere", params: { folder: old } });
+    // The model files' folder is named in the warning only; llama.cpp keeps its own line.
+    assert.deepEqual(v.places, [{ key: "engines.llamacpp.program_here", path: "H:\\big" }]);
+    assert.deepEqual(v.folderButtons.map((b) => b.op), ["llamaFolder", "llamaDefaultFolder"]);
+    assert.equal(v.level, "attention");
+    // A started download continuing in the older folder has its own sentence.
+    const started = llamaView(harness(status("download", { folder: old, folder_source: "setting", files_elsewhere: true })).ctx)!;
+    assert.equal(started.elsewhere!.key, "engines.llamacpp.download_elsewhere");
+    // No chosen folder (files used where they are by design) or an older tool: nothing is claimed.
+    assert.equal(llamaView(harness(status("ready", { folder: old, folder_source: "ollama", files_elsewhere: true })).ctx)!.elsewhere, null);
+    assert.equal(llamaView(harness(status("ready", { folder: old, folder_source: "setting" })).ctx)!.elsewhere, null);
   });
 
   it("a cancelled or missing folder picker ends in a line in the card", async () => {

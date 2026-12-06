@@ -442,12 +442,16 @@
   "engines.llamacpp.slow_ssd": "That drive is not NVMe, so the model runs slowly. Choose a folder on an NVMe drive.",
   "engines.llamacpp.slow_hdd": "That drive is a spinning disk, which stalls on every word. Choose a folder on an NVMe drive.",
   "engines.llamacpp.in_use": "In use for every language.",
+  "engines.llamacpp.in_use_no_files": "Chosen for every language, but its model files are not found in {folder}. Files downloaded earlier stay where they were: Choose Folder… can point at that folder again. Stop Using goes back to the model table's choice.",
+  "engines.llamacpp.in_use_no_program": "Chosen for every language, but llama.cpp is not ready, so translations with it fail. Press the llama.cpp button below, or Stop Using.",
   "engines.llamacpp.working": "Working…",
   "engines.llamacpp.install": "Install llama.cpp",
   "engines.llamacpp.upgrade": "Update llama.cpp to build {min} or Newer",
   "engines.llamacpp.download": "Download Model, {size}",
   "engines.llamacpp.use": "Use This Model",
   "engines.llamacpp.stop": "Stop Using",
+  "engines.llamacpp.files_elsewhere": "The model files are used from {folder}, not from the chosen folder. Choose Folder… can select that folder; Use Default Folder undoes the choice.",
+  "engines.llamacpp.download_elsewhere": "The started download continues in {folder}, not in the chosen folder. Choose Folder… can select that folder; Use Default Folder undoes the choice.",
   "engines.llamacpp.choose_folder": "Choose Folder…",
   "engines.llamacpp.default_folder": "Use Default Folder"
 }

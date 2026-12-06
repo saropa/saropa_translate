@@ -224,6 +224,10 @@ export interface CliLlama {
   folder?: string;
   /** "setting": a folder the person chose; "ollama": inside Ollama's model folder; "tool": the tool's folder. */
   folder_source?: "setting" | "ollama" | "tool";
+  /** Where new model files go; absent from an older tool. */
+  target?: string;
+  /** True when the chosen quant's files are used from another folder than `target`; absent from an older tool. */
+  files_elsewhere?: boolean;
   /** `need_gb`: what the download still needs there; `enough`: false when it is not free or cannot be read. */
   disk: { kind: "nvme" | "ssd" | "hdd" | "unknown"; warning: "not_nvme" | "hdd" | null; free_gb: number | null;
     need_gb?: number; enough?: boolean };
@@ -244,8 +248,10 @@ export interface CliLlamaProgram {
   elsewhere: boolean;
   /** The last failed move to the target, or null. */
   error: { code: string; detail?: string; need_gb?: number; free_gb?: number } | null;
-  /** The folder still holding old program files a move could not remove, or null. */
+  /** The first folder still holding old program files a move could not remove, or null. */
   leftover: string | null;
+  /** Every such folder (absent from an older tool, which noted only one). */
+  leftovers?: string[];
 }
 
 /** The read of the llama.cpp runner, after the engine status (one place, for the check and its tests). */

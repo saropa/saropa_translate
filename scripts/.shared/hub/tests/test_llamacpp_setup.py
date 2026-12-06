@@ -269,6 +269,48 @@ class SourcesTests(unittest.TestCase):
             sources.install(self.folder, rel, self.opener)
         self.assertEqual(old.read_bytes(), b"old")
 
+    def test_install_never_replaces_someone_elses_bin(self):
+        """A bin (or bin.old) that is not llama.cpp stops the install before any download; its files stay."""
+        for name in ("bin", "bin.old"):
+            with self.subTest(name=name):
+                theirs = self.folder / name / "tool.exe"
+                theirs.parent.mkdir(parents=True, exist_ok=True)
+                theirs.write_bytes(b"theirs")
+                rel = self.release(zip_bytes({build.exe_name(): b"new"}))
+                with self.assertRaises(sources.ForeignBin):
+                    sources.install(self.folder, rel, self.opener)
+                self.assertEqual(theirs.read_bytes(), b"theirs")
+                self.assertEqual(self.opener.requests, [])
+                theirs.unlink()
+                theirs.parent.rmdir()
+
+    def test_install_never_deletes_a_staging_folder_it_did_not_make(self):
+        """An unmarked bin.new or bin.moving with files stops the install before any download; its files stay."""
+        for name in (files.STAGING_NEW, files.STAGING_MOVING):
+            with self.subTest(name=name):
+                theirs = self.folder / name / "keep.txt"
+                theirs.parent.mkdir(parents=True, exist_ok=True)
+                theirs.write_bytes(b"theirs")
+                self.assertEqual(files.foreign_bin(self.folder), theirs.parent)
+                rel = self.release(zip_bytes({build.exe_name(): b"new"}))
+                with self.assertRaises(sources.ForeignBin):
+                    sources.install(self.folder, rel, self.opener)
+                self.assertEqual(theirs.read_bytes(), b"theirs")
+                self.assertEqual(self.opener.requests, [])
+                theirs.unlink()
+                theirs.parent.rmdir()
+
+    def test_install_clears_its_own_stopped_staging_and_leaves_no_marker(self):
+        """A marked bin.new from a stopped install is cleared; an empty one is free; bin ends without the marker."""
+        files.mark_staging(self.folder / files.STAGING_NEW)
+        (self.folder / files.STAGING_NEW / "half.dll").write_bytes(b"half")
+        (self.folder / files.STAGING_MOVING).mkdir()
+        self.assertIsNone(files.foreign_bin(self.folder))
+        exe = sources.install(self.folder, self.release(zip_bytes({build.exe_name(): b"new"})), self.opener)
+        self.assertEqual(exe.read_bytes(), b"new")
+        self.assertEqual({p.name for p in exe.parent.iterdir()}, {build.exe_name()})
+        self.assertFalse((self.folder / files.STAGING_NEW).exists())
+
     def test_zip_slip_refused(self):
         """An entry that climbs out of the folder stops the install."""
         rel = self.release(zip_bytes({"../evil.txt": b"x", build.exe_name(): b"new"}))
@@ -428,6 +470,83 @@ class PlacesTests(unittest.TestCase):
         self.put(self.old, self.NAME)
         self.assertEqual(self.holding(self.resolve(), free=GIB), self.old)
 
+    def test_a_folder_with_someone_elses_bin_is_refused(self):
+        """A chosen folder whose bin (or bin.old) is not llama.cpp is refused; empty, llama.cpp or Ollama's is fine."""
+        mine = Path(self.tmp.name) / "mine"
+        (mine / "bin").mkdir(parents=True)
+        self.assertIsNone(places.refusal(mine))
+        (mine / "bin" / "tool.exe").write_bytes(b"theirs")
+        self.assertEqual(places.refusal(mine), "foreign_bin")
+        program_in(Path(self.tmp.name) / "ours")
+        self.assertIsNone(places.refusal(Path(self.tmp.name) / "ours"))
+        (self.store / "bin.old").mkdir()
+        (self.store / "bin.old" / "x.txt").write_bytes(b"x")
+        # An Ollama folder gets the subfolder, so its own bin folders are never touched.
+        self.assertIsNone(places.refusal(self.store))
+        backup = Path(self.tmp.name) / "backup"
+        (backup / "bin.old").mkdir(parents=True)
+        (backup / "bin.old" / "keep.txt").write_bytes(b"k")
+        self.assertEqual(places.refusal(backup), "foreign_bin")
+        # A staging name the tool did not make (no marker, not empty) is refused too, in the folder the program
+        # would go to: the subfolder of an Ollama folder.
+        staged = Path(self.tmp.name) / "staged"
+        (staged / files.STAGING_NEW).mkdir(parents=True)
+        (staged / files.STAGING_NEW / "keep.txt").write_bytes(b"k")
+        self.assertEqual(places.refusal(staged), "foreign_bin")
+        (self.store / places.SUBFOLDER / files.STAGING_MOVING).mkdir(parents=True)
+        (self.store / places.SUBFOLDER / files.STAGING_MOVING / "keep.txt").write_bytes(b"k")
+        self.assertEqual(places.refusal(self.store), "foreign_bin")
+        # The same folder with the tool's marker is its own stopped staging: allowed.
+        (self.store / places.SUBFOLDER / files.STAGING_MOVING / files.STAGING_MARKER).write_text("", encoding="utf-8")
+        self.assertIsNone(places.refusal(self.store))
+
+    def test_files_are_found_after_the_folder_changes(self):
+        """Folders noted as holding model files are searched after Ollama's folder or the chosen folder changes."""
+        self.put(self.store / places.SUBFOLDER, self.NAME)
+        relocate.remember_models(self.root, [self.store / places.SUBFOLDER])
+        moved = Path(self.tmp.name) / "OllamaNew"
+        (moved / "blobs").mkdir(parents=True)
+        where = self.resolve(named=[moved])
+        self.assertEqual((where.target, self.holding(where)), (moved / places.SUBFOLDER, self.store / places.SUBFOLDER))
+        chosen = Path(self.tmp.name) / "mine"
+        chosen.mkdir()
+        self.assertEqual(self.holding(self.resolve(str(chosen))), self.store / places.SUBFOLDER)
+        # A second note of the same folder writes nothing new.
+        relocate.remember_models(self.root, [self.store / places.SUBFOLDER])
+        self.assertEqual(len(relocate.load(self.root).model_folders), 1)
+
+    def test_gone_and_unplugged_model_folders_are_skipped(self):
+        """A noted folder that is gone or on an absent drive is not searched; the read writes nothing; a write drops
+        only the gone one (the unplugged drive may come back with its files)."""
+        kept = self.store / places.SUBFOLDER
+        self.put(kept, self.NAME)
+        gone = Path(self.tmp.name) / "deleted"
+        unplugged = Path(self.tmp.name) / "unplugged" / places.SUBFOLDER
+        self.put(unplugged, self.NAME)
+        relocate.record_path(self.root).parent.mkdir(parents=True, exist_ok=True)
+        relocate.save(self.root, relocate.Record(model_folders=[str(gone), str(unplugged), str(kept)]))
+        before = relocate.record_path(self.root).read_bytes()
+        real = relocate._drive_present
+
+        def drive_present(path, seen):
+            """The unplugged folder's drive reads as absent; every other drive is asked for real."""
+            return False if path == unplugged else real(path, seen)
+
+        with mock.patch.object(relocate, "_drive_present", drive_present):
+            self.assertEqual(relocate.present_model_folders(relocate.load(self.root)), [str(kept)])
+            chosen = Path(self.tmp.name) / "mine"
+            chosen.mkdir()
+            where = self.resolve(str(chosen))
+            self.assertNotIn(gone, where.others)
+            self.assertNotIn(unplugged, where.others)
+            self.assertEqual(self.holding(where), kept)
+            # Reading (places and the status) never writes the record.
+            status.report(MODEL, where, FakeResources(**OWNER_PC), version_runner=lambda a, t: (1, ""),
+                          drive_info=lambda p: Drive())
+            self.assertEqual(relocate.record_path(self.root).read_bytes(), before)
+            relocate.remember_models(self.root, [kept])
+        self.assertEqual(relocate.load(self.root).model_folders, [str(unplugged), str(kept)])
+
     def test_whole_folder_delete_keeps_the_subfolder(self):
         """Deleting a folder Ollama no longer uses takes its model parts only."""
         self.put(self.store / places.SUBFOLDER, self.NAME)
@@ -515,6 +634,103 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(relocate.program_files(self.old), self.names)
         self.assertEqual(relocate.program_files(self.new), ["theirs.txt"])
 
+    def test_a_failure_names_the_step_that_failed(self):
+        """The detail of FAILED starts with the step: the copy, or the rename into bin (fix, review: only OS text)."""
+        with mock.patch.object(relocate, "copy_file", lambda s, d: d.write_bytes(b"damaged")):
+            result = self.move()
+        self.assertTrue(result.facts["detail"].startswith(relocate.STEP_COPY + ": "), result.facts)
+        real = Path.replace
+
+        def replace(path, dest):
+            """Refuse the rename of the staging folder into bin."""
+            if path.name == relocate.STAGING:
+                raise PermissionError("held")
+            return real(path, dest)
+
+        with mock.patch.object(Path, "replace", replace):
+            result = self.move()
+        self.assert_untouched(result, relocate.FAILED)
+        self.assertTrue(result.facts["detail"].startswith(relocate.STEP_REPLACE + ": "), result.facts)
+        self.assertEqual(relocate.load(self.root).error["detail"], result.facts["detail"])
+
+    def test_a_refused_record_after_the_rename_takes_the_rename_back(self):
+        """Fix (review): a record write refused after the copy became bin reported FAILED while the copy was live and
+        the old copy was neither removed nor listed. The rename is taken back, so FAILED is true: old install whole,
+        nothing at the destination, the detail names the record."""
+        def refuse(root, record):
+            """A hub folder that refuses every write."""
+            raise PermissionError("read-only")
+
+        with mock.patch.object(relocate, "save", refuse):
+            result = self.move()
+        self.assertEqual((result.code, result.recorded, result.folder), (relocate.FAILED, False, self.old))
+        self.assertTrue(result.facts["detail"].startswith(relocate.STEP_RECORD + ": "), result.facts)
+        self.assertEqual(relocate.program_files(self.old), self.names)
+        self.assertFalse((self.new / "bin").exists())
+        self.assertFalse((self.new / relocate.STAGING).exists())
+        # The next move, with the record writable again, goes through.
+        self.assertEqual(self.move().code, relocate.MOVED)
+
+    def test_a_rename_that_cannot_be_taken_back_keeps_the_new_copy_in_use(self):
+        """Record and rename back both refused: the verified copy stays the program, the old one is removed as after
+        any move, and the result is a move (never FAILED), not recorded."""
+        real = Path.replace
+
+        def replace(path, dest):
+            """Refuse only the rename of bin back to staging."""
+            if path.name == "bin" and dest.name == relocate.STAGING:
+                raise PermissionError("held")
+            return real(path, dest)
+
+        with mock.patch.object(relocate, "save", mock.Mock(side_effect=PermissionError("read-only"))), \
+                mock.patch.object(Path, "replace", replace):
+            result = self.move()
+        self.assertEqual((result.code, result.recorded, result.folder), (relocate.MOVED, False, self.new))
+        self.assertEqual(relocate.program_files(self.new), self.names)
+        # The staging marker goes with the rename, so bin holds only the program's files.
+        self.assertFalse((self.new / "bin" / files.STAGING_MARKER).exists())
+        self.assertEqual(relocate.program_files(self.old), [])
+
+    def test_a_refused_record_after_the_removal_is_still_a_move(self):
+        """Fix (review): the record write after the old files went escaped as FAILED ("still works where it is").
+        The note written before the removal stands; only the files still on disk are listed."""
+        real = relocate.save
+        calls = []
+
+        def second_refused(root, record):
+            """The note before the removal is written; the one after is refused."""
+            calls.append(record)
+            if len(calls) > 1:
+                raise PermissionError("read-only")
+            real(root, record)
+
+        with mock.patch.object(relocate, "save", second_refused):
+            result = self.move()
+        self.assertEqual(result.code, relocate.MOVED)
+        record = relocate.load(self.root)
+        self.assertEqual(record.folder, str(self.new))
+        self.assertEqual(relocate.leftover_entries(record, self.new), [])
+
+    def test_a_staging_folder_it_did_not_make_is_never_deleted(self):
+        """An unmarked bin.moving (or bin.new) with files at the destination refuses the move; its files stay. A marked
+        one from a stopped move is cleared, and the new bin holds no marker."""
+        for name in (relocate.STAGING, files.STAGING_NEW):
+            with self.subTest(name=name):
+                theirs = self.new / name / "keep.txt"
+                theirs.parent.mkdir(parents=True, exist_ok=True)
+                theirs.write_bytes(b"theirs")
+                result = self.move()
+                self.assertEqual((result.code, result.facts["detail"]), (relocate.OCCUPIED, str(theirs.parent)))
+                self.assertEqual(theirs.read_bytes(), b"theirs")
+                self.assertEqual(relocate.program_files(self.old), self.names)
+                theirs.unlink()
+                theirs.parent.rmdir()
+        files.mark_staging(self.new / relocate.STAGING)
+        (self.new / relocate.STAGING / "half.dll").write_bytes(b"half")
+        self.assertEqual(self.move().code, relocate.MOVED)
+        self.assertEqual(relocate.program_files(self.new), self.names)
+        self.assertFalse((self.new / relocate.STAGING).exists())
+
     def test_files_that_cannot_be_removed_are_offered_again(self):
         """The new copy is used, the old rest is listed, and a later move removes it."""
         real = Path.unlink
@@ -529,10 +745,71 @@ class MoveTests(unittest.TestCase):
         with mock.patch.object(Path, "unlink", unlink):
             self.assertEqual(self.move().code, relocate.LEFTOVER)
         record = relocate.load(self.root)
-        self.assertEqual((record.folder, record.leftover["files"]), (str(self.new), ["ggml.dll"]))
-        self.assertEqual(self.move(self.new, self.new).code, relocate.MOVED)
+        self.assertEqual((record.folder, record.leftovers), (str(self.new), [{"folder": str(self.old), "files": ["ggml.dll"]}]))
+        # The cleanup has its own code (it was reported as "moved").
+        self.assertEqual(self.move(self.new, self.new).code, relocate.CLEANED)
         self.assertFalse(stuck.exists())
-        self.assertIsNone(relocate.load(self.root).leftover)
+        self.assertEqual(relocate.load(self.root).leftovers, [])
+
+    def stuck_move(self, source, target, held):
+        """A move during which *held* cannot be deleted."""
+        real = Path.unlink
+
+        def unlink(path, missing_ok=False):
+            """Refuse the one held file."""
+            if path == held:
+                raise PermissionError("held")
+            real(path, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", unlink):
+            return self.move(source, target)
+
+    def test_a_later_move_keeps_earlier_leftovers(self):
+        """Two moves that each leave a file: both folders stay listed, and one cleanup removes both."""
+        third = Path(self.tmp.name) / "third"
+        self.assertEqual(self.stuck_move(self.old, self.new, self.old / "bin" / "ggml.dll").code, relocate.LEFTOVER)
+        self.assertEqual(self.stuck_move(self.new, third, self.new / "bin" / "ggml.dll").code, relocate.LEFTOVER)
+        record = relocate.load(self.root)
+        self.assertEqual(sorted(e["folder"] for e in record.leftovers), sorted([str(self.old), str(self.new)]))
+        doc = status.program_state(places.Places(third, places.SOURCE_TOOL, third), record)
+        self.assertEqual(sorted(doc["leftovers"]), sorted([str(self.old), str(self.new)]))
+        self.assertEqual(self.move(third, third).code, relocate.CLEANED)
+        self.assertEqual(relocate.load(self.root).leftovers, [])
+        self.assertFalse((self.old / "bin" / "ggml.dll").exists())
+        self.assertFalse((self.new / "bin" / "ggml.dll").exists())
+
+    def test_cleanup_says_its_own_results(self):
+        """A server running from the old copy, or files still held, get the cleanup's codes, never move codes."""
+        self.stuck_move(self.old, self.new, self.old / "bin" / "ggml.dll")
+        self.running = [str(self.old / "bin" / "llama-server.exe")]
+        self.assertEqual(self.move(self.new, self.new).code, relocate.CLEAN_RUNNING)
+        self.running = None
+        self.assertEqual(self.move(self.new, self.new).code, relocate.CLEAN_UNKNOWN)
+        self.running = []
+        result = self.stuck_move(self.new, self.new, self.old / "bin" / "ggml.dll")
+        self.assertEqual((result.code, result.recorded), (relocate.CLEAN_KEPT, True))
+        # The sentences name the card's button, never a terminal command.
+        for code in (relocate.CLEANED, relocate.CLEAN_RUNNING, relocate.CLEAN_UNKNOWN, relocate.CLEAN_KEPT,
+                     relocate.LEFTOVER):
+            text = cli._move_text(relocate.Result(code, self.new, {"old": str(self.old)}))
+            self.assertNotIn("translate.py", text, code)
+            self.assertNotIn("moved to", text, code)
+        self.assertIn("Remove Old Copy", cli._move_text(relocate.Result(relocate.CLEAN_KEPT, self.new, {"old": "x"})))
+
+    def test_an_older_single_leftover_is_read_as_a_list(self):
+        """A record written with one ``leftover`` entry still lists it; an unsafe entry is dropped."""
+        relocate.record_path(self.root).parent.mkdir(parents=True, exist_ok=True)
+        relocate.record_path(self.root).write_text(json.dumps({
+            "schema": relocate.SCHEMA, "folder": str(self.new),
+            "leftover": {"folder": str(self.old), "files": ["ggml.dll"]},
+            "leftovers": [{"folder": str(self.old), "files": ["../escape.dll"]}]}), encoding="utf-8")
+        self.assertEqual(relocate.load(self.root).leftovers, [{"folder": str(self.old), "files": ["ggml.dll"]}])
+
+    def test_running_programs_are_read_as_utf8(self):
+        """A path with non-ASCII letters is kept whole; one that did not decode reads as unreadable, so it blocks."""
+        text = "12|C:\\Modèles\\saropa-llamacpp\\bin\\llama-server.exe\r\n13|C:\\x\ufffdy\\llama-server.exe\r\nnoise\r\n"
+        self.assertEqual(relocate.parse_servers(text), ["C:\\Modèles\\saropa-llamacpp\\bin\\llama-server.exe", ""])
+        self.assertEqual(relocate.blocker([Path("C:/elsewhere")], lambda: relocate.parse_servers(text)), relocate.RUNNING)
 
 
 class CliTests(unittest.TestCase):
@@ -634,7 +911,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual((json.loads(out)["folder"], json.loads(out)["source"]), (str(chosen), "setting"))
         doc = json.loads(self.cli("status", "--format", "json")[1])
-        self.assertEqual((doc["folder"], doc["folder_source"], doc["next"]), (str(chosen), "setting", "install"))
+        # The files already downloaded are still found where they are (they were offered again before the fix).
+        self.assertEqual((doc["folder"], doc["folder_source"], doc["next"]), (str(shared), "setting", "install"))
+        self.assertTrue([q for q in doc["quants"] if q["chosen"]][0]["downloaded"])
         code, out, _err = self.cli("folder", "--default", "--format", "json")
         self.assertEqual(json.loads(out)["folder"], str(shared))
         # Inside Ollama's own files, or not a folder: refused, and the setting stays unset.
@@ -665,11 +944,80 @@ class CliTests(unittest.TestCase):
         for argv, home in ((("--set", str(chosen)), chosen), (("--default",), shared)):
             code, out, _err = self.cli("folder", *argv, "--format", "json")
             self.assertEqual((code, json.loads(out)["program"], json.loads(out)["move"]), (0, str(home), "moved"), out)
-        # A move that cannot run at the change leaves the program where it was, still found.
+        # A move that cannot run at the change leaves the program where it was, still found. The folder is saved, but
+        # the command says the program did not follow (fix, review: it exited 0 with ok left out).
         with mock.patch.object(cli, "_lister", lambda: (lambda: None)):
             code, out, _err = self.cli("folder", "--set", str(chosen), "--format", "json")
-        self.assertEqual((code, json.loads(out)["program"]), (0, str(shared)), out)
+        doc = json.loads(out)
+        self.assertEqual((code, doc["ok"], doc["move"], doc["recorded"], doc["program"], doc["folder"]),
+                         (2, False, "processes_unknown", True, str(shared), str(chosen)), out)
         self.assertTrue(json.loads(self.cli("status", "--format", "json")[1])["server"]["found"])
+        # A move that ran and failed exits 1, also in text form, where the sentence goes to stderr.
+        with mock.patch.object(relocate, "copy_file", lambda s, d: d.write_bytes(b"damaged")):
+            code, out, err = self.cli("folder", "--set", str(chosen))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("copying", err)
+        # Nothing to move: ok, exit 0.
+        code, out, _err = self.cli("folder", "--format", "json")
+        self.assertEqual((code, json.loads(out)["ok"]), (0, True))
+
+    def test_install_and_folder_refuse_someone_elses_bin(self):
+        """A chosen folder with a bin of other files is refused; an install into one asks no server and keeps it."""
+        mine = self.root / "mine"
+        (mine / "bin").mkdir(parents=True)
+        (mine / "bin" / "tool.exe").write_bytes(b"theirs")
+        code, _out, err = self.cli("folder", "--set", str(mine))
+        self.assertEqual(code, 2)
+        self.assertIn("not llama.cpp", err)
+        # The setting exists already (an older choice): the install refuses before any download.
+        with mock.patch.object(cli, "_places", lambda s, r: places.Places(mine, places.SOURCE_SETTING, mine)):
+            code, out, _err = self.cli("install", "--format", "jsonl")
+        self.assertEqual((code, json.loads(out.splitlines()[-1])["code"]), (2, "foreign_bin"))
+        self.assertEqual(self.opener.requests, [])
+        self.assertEqual((mine / "bin" / "tool.exe").read_bytes(), b"theirs")
+
+    def test_status_writes_nothing_and_move_notes_the_model_folders(self):
+        """A status read writes no record (it did: it noted model folders); ``move`` notes them, once, so an Ollama
+        folder change then still finds the files."""
+        store = self.root / "Ollama"
+        (store / "blobs").mkdir(parents=True)
+        self.ollama = [store]
+        held = files.repo_folder(store / places.SUBFOLDER, MODEL.hf_repo)
+        held.mkdir(parents=True)
+        (held / "Qwen4-35B-A3B-UD-IQ4_XS.gguf").write_bytes(b"x")
+        for fmt in ("json", "text"):
+            self.assertEqual(self.cli("status", "--format", fmt)[0], 0)
+        self.assertFalse(relocate.record_path(self.root).exists())
+        self.cli("move", "--format", "json")
+        self.assertEqual(relocate.load(self.root).model_folders, [str(store / places.SUBFOLDER)])
+        before = relocate.record_path(self.root).read_bytes()
+        moved = self.root / "OllamaNew"
+        (moved / "blobs").mkdir(parents=True)
+        self.ollama = [moved]
+        doc = json.loads(self.cli("status", "--format", "json")[1])
+        self.assertEqual(doc["folder"], str(store / places.SUBFOLDER))
+        self.assertTrue([q for q in doc["quants"] if q["chosen"]][0]["downloaded"])
+        self.assertEqual(relocate.record_path(self.root).read_bytes(), before)
+
+    def test_status_says_the_files_are_used_from_another_folder_than_the_chosen_one(self):
+        """After Choose Folder a copy in an older folder is used, and the status says so (it was used silently)."""
+        store = self.root / "Ollama"
+        (store / "blobs").mkdir(parents=True)
+        self.ollama = [store]
+        held = files.repo_folder(store / places.SUBFOLDER, MODEL.hf_repo)
+        held.mkdir(parents=True)
+        (held / "Qwen4-35B-A3B-UD-IQ4_XS.gguf").write_bytes(b"x")
+        doc = json.loads(self.cli("status", "--format", "json")[1])
+        # Not chosen: the files are where new ones go, nothing to say.
+        self.assertEqual((doc["files_elsewhere"], doc["target"]), (False, str(store / places.SUBFOLDER)))
+        chosen = self.root / "chosen"
+        chosen.mkdir()
+        self.assertEqual(self.cli("folder", "--set", str(chosen), "--format", "json")[0], 0)
+        doc = json.loads(self.cli("status", "--format", "json")[1])
+        self.assertEqual((doc["folder"], doc["target"], doc["files_elsewhere"], doc["folder_source"]),
+                         (str(store / places.SUBFOLDER), str(chosen), True, "setting"))
+        text = self.cli("status")[1]
+        self.assertIn(f"used from {store / places.SUBFOLDER}, not from the chosen folder {chosen}", text)
 
     def test_download_fetches_and_checks(self):
         """With room, the quant's file is downloaded and the result is complete."""

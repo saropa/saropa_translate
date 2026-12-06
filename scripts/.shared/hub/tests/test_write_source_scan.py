@@ -58,6 +58,9 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/llamacpp/install_log.py": "one log per llama.cpp install attempt in the hub logs folder; never a catalog",
     "engines/llamacpp/relocate.py": "the llama.cpp program moved between llama.cpp folders (verified copy) and its location "
                                     "record in the hub folder; never a catalog",
+    # The marker that tells the tool's own install/move staging folders from a person's folder of the same name.
+    "engines/llamacpp/files.py": "the one-line marker file in the tool's llama.cpp staging folders (bin.new, bin.moving); "
+                                 "never a catalog",
     "engines/online.py": "online check result cache in the hub folder (B4); never a catalog",
     "engines/upgrade.py": "engine trial summaries in the hub folder (B6); never a catalog",
     # The project's settings file is its one write into a project, behind the D30 approval.

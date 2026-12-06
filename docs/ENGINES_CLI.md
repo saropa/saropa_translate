@@ -274,7 +274,7 @@ values cannot tell qwen2.5 from qwen3, so they are counted apart.
 For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card, system memory and disk
 (`plans/PLAN_qwen4_llamacpp_8gb.md`). A run reaches them through the same model choice as an Ollama tag.
 
-`status --format json` (read only, offline):
+`status --format json` (read only, offline; it writes no file, the record below included):
 
 ```jsonc
 {
@@ -282,8 +282,10 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
   "registry_id": "qwen4",               // model list id; the Engine page joins its Ollama row into this model's card
   "folder": "<Ollama's model folder>/saropa-llamacpp",   // where the chosen quant is, or would be downloaded
   "folder_source": "ollama",            // setting | ollama | tool
+  "target": "<Ollama's model folder>/saropa-llamacpp",   // where new model files go
+  "files_elsewhere": false,             // true: the chosen quant's files (or a started download) are used from "folder", not "target"
   "program": {"folder": "<where llama-server is>", "target": "<where it belongs>", "found": true,
-              "elsewhere": false, "error": null, "leftover": null},
+              "elsewhere": false, "error": null, "leftover": null, "leftovers": []},
   "next": "install",                    // no_fit | install | upgrade | download | ready
   "fit_reason": null,                   // no_card | ram_unknown | card_too_small | ram_too_small when no quant fits
   "quant": "UD-IQ4_XS", "quant_source": "memory",   // or "setting" (engine.llamacpp_quant)
@@ -299,29 +301,47 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
 
 `install --format jsonl` and `download [--quant Q] --format jsonl` print `{"event": "progress", "file", "done",
 "total"}` lines, then `{"event": "done", ...}` or `{"event": "refused", "code", "detail"}` (codes `no_go_ahead`,
-`no_build`, `no_fit`, `unknown_quant`, `not_listed`, `disk`, `failed`, `unreadable`). Both need the owner go-ahead for the run.
+`no_build`, `no_fit`, `unknown_quant`, `not_listed`, `disk`, `failed`, `unreadable`, `foreign_bin`). Both need the owner go-ahead for the run.
+`install` refuses (`foreign_bin`, exit 2) before downloading when the folder's `bin` or `bin.old` is not a llama.cpp install
+(not empty and without llama-server), or its `bin.new` or `bin.moving` was not made by the tool (not empty and without
+the marker file `.saropa-llamacpp-staging` the tool writes into its own staging folders), so a person's own folder is
+never replaced or deleted.
 Every install attempt writes `<hub folder>/logs/llamacpp-install-<time>.log`; its path is printed on stderr and is the
 `log` field of the final event.
 
-`folder [--set FOLDER | --default] --format json` says the llama.cpp folder (`{"folder", "source", "program",
-"summary"}`, and `move` when the program was moved along), chooses it or goes back to the default; it writes the setting
-`engine.llamacpp_folder`, moves the installed program there (never model files) and downloads nothing. `--set` refuses (exit 2) a relative or missing folder, one inside a source project and one inside
-Ollama's `blobs` or manifest folders.
+`folder [--set FOLDER | --default] --format json` says the llama.cpp folder (`{"folder", "source", "program", "ok",
+"summary"}`, and `move` and `recorded` when the program was moved along), chooses it or goes back to the default; it writes the setting
+`engine.llamacpp_folder`, moves the installed program there (never model files) and downloads nothing. `--set` refuses (exit 2) a relative or missing folder, one inside a source project, one inside
+Ollama's `blobs` or manifest folders, and one whose `bin` or `bin.old` is not llama.cpp or whose `bin.new` or `bin.moving`
+was not made by the tool (checked in `saropa-llamacpp` for an Ollama model folder). The setting is saved either way; when
+the program could not follow, `ok` is false and the exit code is the `move` command's (2 for a refusal, 1 for a failure).
 
 Folders (`hub/engines/llamacpp/places.py`): one folder holds llama-server and the new model files. A chosen folder wins
 (`saropa-llamacpp` inside it when it is an Ollama model folder). Otherwise it is `saropa-llamacpp` inside the model folder
 Ollama uses, or `<hub folder>/llamacpp` when that folder is missing, holds a program or is inside a source project.
-Finished or started model downloads in `<hub folder>/llamacpp` or under another folder Ollama names are used where they
-are. A program installed elsewhere is used until it is moved. Unused Ollama files, Delete and Move act only on
+Finished or started model downloads in `<hub folder>/llamacpp`, under another folder Ollama names, or in any folder
+noted as holding model files are used where they are, with or without a chosen folder. `download`, a `folder` change
+and `move` note those folders (`model_folders` in the record below; `status` never writes), so a changed folder never
+offers the download again. A noted folder that is gone, or on a drive not plugged in, is skipped when read; a gone one is
+dropped at the next note (one on an absent drive is kept for when it returns). With a chosen folder, files used from
+another folder set `files_elsewhere`, and the Engine page names that folder with Choose Folder… and Use Default Folder. A program installed elsewhere is used until it is moved. Unused Ollama files, Delete and Move act only on
 Ollama's `blobs`, `manifests`, `manifests-v2` and `metadata`, never on `saropa-llamacpp`.
 
 `llamacpp move [--format text|json]` (`relocate.py`) copies `bin` into the llama.cpp folder, checks every file by size
 and sha256 and the copy's build number, renames it into place, then removes the copied files from the old folder. With
-nothing to move it removes old files a move left. No network, no go-ahead. JSON: `{"ok", "code", "folder", "recorded",
-"summary"}`; codes `moved`, `current`, `not_installed` (exit 0), `running`, `processes_unknown`, `busy` (exit 2), `room`,
-`occupied`, `failed`, `leftover` (exit 1). Never while a llama-server from either folder runs. `llamacpp folder --set` and
-`--default` run the same move after saving. The status's `program` object holds `folder`, `target`, `found`, `elsewhere`,
-`error` (the last failed move to that target) and `leftover`; the record is `<hub folder>/engines/llamacpp_program.json`.
+nothing to move it removes old files moves left, in every folder noted (Remove Old Copy on the Engine page). No network,
+no go-ahead. JSON: `{"ok", "code", "folder", "recorded", "summary"}`; codes `moved`, `current`, `not_installed`,
+`cleaned` (exit 0), `running`, `processes_unknown`, `busy`, `clean_running`, `clean_processes_unknown` (exit 2), `room`,
+`occupied` (also a `bin.new` or `bin.moving` the tool did not make; it is left as it is), `failed`, `leftover`,
+`clean_kept` (exit 1). The `clean_*` codes are the cleanup's own. A `failed` detail starts with the step that failed
+(clearing the stopped copy, copying, checking the copy's build, removing the empty bin folder, renaming the copy to
+bin, writing the record); a record that cannot be written after the rename takes the rename back, so the old install
+stays in use. Never while a
+llama-server from either folder runs; the running programs are read as UTF-8, and a path that does not decode blocks.
+`llamacpp folder --set` and `--default` run the same move after saving. The status's `program` object holds `folder`,
+`target`, `found`, `elsewhere`, `error` (the last failed move to that target), `leftovers` (every folder still holding
+old files) and `leftover` (the first of them); the record is `<hub folder>/engines/llamacpp_program.json` (`folder`,
+`error`, `leftovers`, `model_folders`; a record with the older single `leftover` entry is read as a list of one).
 
 ## Log
 

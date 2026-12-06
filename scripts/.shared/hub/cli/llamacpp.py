@@ -31,8 +31,17 @@ Command (``scripts/translate.py llamacpp ...``)::
   downloaded.
 * ``move`` brings a program installed elsewhere into the folder it belongs in:
   copy, verify, then remove the old copy; with nothing to move it removes old
-  files an earlier move left. Refused while llama-server runs
-  (``hub.engines.llamacpp.relocate``). No network and no go-ahead.
+  files earlier moves left, in every folder noted (codes ``cleaned``,
+  ``clean_running``, ``clean_processes_unknown``, ``clean_kept``). Refused
+  while llama-server runs (``hub.engines.llamacpp.relocate``). No network and
+  no go-ahead.
+* ``install`` and ``folder --set`` refuse a folder whose ``bin`` (or
+  ``bin.old``) is not a llama.cpp install (code and reason ``foreign_bin``),
+  so a person's own files are never replaced; so do ``install`` and ``move``
+  when ``bin.new`` or ``bin.moving`` there was not made by the tool (its
+  staging folders carry a marker file). ``download``, ``folder`` and ``move``
+  note the folders that hold model files, so they are still searched after a
+  folder change; ``status`` writes nothing.
 
 To translate with the model, choose it like any other:
 ``translate.py settings set shared shared.engine.model '"qwen4-35b-a3b@llama.cpp"'``, or Use
@@ -179,13 +188,30 @@ def _refused(fmt: str, code: str, text: str, *, log: str | None = None) -> None:
 # ---- actions ---------------------------------------------------------------------------------
 
 
+def _note_model_folders(root: Path, where: places.Places, resources, extra: tuple[Path, ...] = ()) -> None:
+    """Note the folders holding model files (plus *extra*) in the relocate record; a refused write changes nothing.
+
+    Fix: after Ollama's model folder or the chosen folder changed, files already downloaded were not found and the
+    30 GB download was offered again.
+    """
+    try:
+        relocate.remember_models(root, [*places.holding_folders(where, catalog.models(), resources), *extra])
+    except OSError:
+        # The note is a help for later searches; a read-only hub folder must not fail the command.
+        pass
+
+
 def _status(args, root: Path) -> int:
     """``status``: read only (see the module doc)."""
     model = _model(args)
     if model is None:
         return _common.USAGE
     settings = _settings(root)
-    doc = status.report(model, _places(settings, root), _resources(), quant_setting=settings.llamacpp_quant,
+    where = _places(settings, root)
+    resources = _resources()
+    # Fix: the status wrote the relocate record (noting model folders) on every check. It is read-only now; the
+    # folders are noted by download, folder change and move, which also keeps downloaded files findable.
+    doc = status.report(model, where, resources, quant_setting=settings.llamacpp_quant,
                         version_runner=_runner(), record=relocate.load(root))
     # The Engine page's Use button turns into "in use" once the engine setting names this model.
     doc["in_use"] = settings.model == model.id
@@ -204,6 +230,9 @@ def _status(args, root: Path) -> int:
     print(t("llamacpp.status.server", build=server["build"] if server["build"] is not None else "-",
             min=server["min_build"]))
     print(t("llamacpp.status.disk." + doc["disk"]["kind"], folder=doc["folder"]))
+    # A chosen folder that is not where the files are used from is said once, with the folder new files go to.
+    if doc["files_elsewhere"] and doc["folder_source"] == places.SOURCE_SETTING:
+        print(t("llamacpp.status.files_elsewhere", folder=doc["folder"], target=doc["target"]))
     program = doc["program"]
     if program["found"]:
         print(t("llamacpp.status.program", folder=program["folder"]))
@@ -212,8 +241,9 @@ def _status(args, root: Path) -> int:
         print(t("llamacpp.status.program_elsewhere", folder=program["target"]))
     if program["error"]:
         print(_move_text(relocate.Result(program["error"]["code"], Path(program["folder"]), program["error"])))
-    if program["leftover"]:
-        print(t("llamacpp.move.leftover", folder=program["folder"], old=program["leftover"]))
+    # Every folder still holding old files is said (an older document names one).
+    for old in program.get("leftovers") or ([program["leftover"]] if program["leftover"] else []):
+        print(t("llamacpp.move.leftover", folder=program["folder"], old=old))
     print(t("llamacpp.status.next." + doc["next"]))
     return _common.OK
 
@@ -259,6 +289,11 @@ def _run_install(args, root: Path, log: InstallLog) -> int:
     where = _places(_settings(root), root)
     folder = where.target
     log.line(f"llama.cpp folder: {folder}")
+    # Fix (data loss): a bin of the person's own in a chosen folder was replaced; refused before any download.
+    foreign = files.foreign_bin(folder)
+    if foreign is not None:
+        _fail(args.format, log, "foreign_bin", t("llamacpp.install.foreign_bin", path=str(foreign)))
+        return _common.USAGE
     try:
         cuda = sources.driver_cuda(_runner())
         log.line(f"highest CUDA the driver supports: {cuda or 'unknown'}")
@@ -274,6 +309,10 @@ def _run_install(args, root: Path, log: InstallLog) -> int:
     except sources.NoBuild as exc:
         _fail(args.format, log, "no_build", t("llamacpp.install.no_build", detail=str(exc)))
         return _common.FAILED
+    except sources.ForeignBin as exc:
+        # A folder made while the download ran: the same refusal, nothing replaced.
+        _fail(args.format, log, "foreign_bin", t("llamacpp.install.foreign_bin", path=str(exc.path)))
+        return _common.USAGE
     except (download.DownloadError, OSError) as exc:
         log.line(traceback.format_exc())
         _fail(args.format, log, "failed", t("llamacpp.install.failed", detail=str(exc)))
@@ -346,6 +385,12 @@ def _download(args, root: Path) -> int:
                                             need=round((left + places.DISK_SPARE_BYTES) / 1e9, 1),
                                             free=free, folder=str(folder)))
             return _common.USAGE
+        # Noted before the first byte, so a stopped download is continued there even after a folder change.
+        try:
+            relocate.remember_models(root, [folder])
+        except OSError:
+            # Only the note failed; the download itself can still run.
+            pass
         sources.download_models(items, _opener(), _emit_progress(args.format))
     except (download.DownloadError, OSError) as exc:
         _refused(args.format, "failed", t("llamacpp.download.failed", detail=str(exc)))
@@ -362,6 +407,11 @@ def _move_text(result: relocate.Result) -> str:
     return t("llamacpp.move." + result.code, folder=str(result.folder), to=facts.get("to", ""),
              old=facts.get("old", ""), detail=facts.get("detail", ""), need=facts.get("need_gb", "?"),
              free=facts.get("free_gb", "?"))
+
+
+# Move codes that are a refusal to try later (exit 2), shared by ``move`` and ``folder`` so both split alike.
+_MOVE_REFUSED = (relocate.RUNNING, relocate.UNKNOWN_PROCESSES, relocate.BUSY, relocate.CLEAN_RUNNING,
+                 relocate.CLEAN_UNKNOWN)
 
 
 def _bring_program(root: Path) -> relocate.Result:
@@ -384,6 +434,9 @@ def _bring_program(root: Path) -> relocate.Result:
 
 def _move(args, root: Path) -> int:
     """``move``: bring the installed program into its folder, or remove an old copy (see the module doc)."""
+    # The folders holding model files are noted here (a change path), not by the read-only status, so they stay
+    # searched after a later folder change.
+    _note_model_folders(root, _places(_settings(root), root), _resources())
     result = _bring_program(root)
     text = _move_text(result)
     if args.format == "json":
@@ -395,8 +448,7 @@ def _move(args, root: Path) -> int:
         return _common.OK
     _common.err(text)
     # A running server or another change is a refusal to try later; everything else ran and failed.
-    refused = (relocate.RUNNING, relocate.UNKNOWN_PROCESSES, relocate.BUSY)
-    return _common.USAGE if result.code in refused else _common.FAILED
+    return _common.USAGE if result.code in _MOVE_REFUSED else _common.FAILED
 
 
 def _choose_folder(args, root: Path) -> int:
@@ -411,6 +463,8 @@ def _choose_folder(args, root: Path) -> int:
             return _common.USAGE
     if changing:
         before = _places(_settings(root), root)
+        # The folders holding model files now are noted first, so the new setting still finds them.
+        _note_model_folders(root, before, _resources())
         # Noted before the change, so the program stays findable even if moving it fails.
         if files.server_exe(before.program).is_file():
             try:
@@ -427,15 +481,24 @@ def _choose_folder(args, root: Path) -> int:
     where = _places(_settings(root), root)
     doc = {"folder": str(where.target), "source": where.source, "program": str(where.program)}
     doc["summary"] = t("llamacpp.folder.target", folder=doc["folder"])
+    # Fix (review): a program that could not follow exited 0, so the Engine card treated the change as a success and
+    # said nothing. The folder is saved either way; ``ok`` and the exit code now say whether the program followed,
+    # and ``recorded`` whether the status will report the failure with its fix (so the card need not say it twice).
+    doc["ok"] = moved is None or moved.ok
     if moved is not None:
         doc["move"] = moved.code
+        doc["recorded"] = moved.recorded
         doc["summary"] += " " + _move_text(moved)
     if args.format == "json":
         _common.print_json(doc)
-    else:
+    elif doc["ok"]:
         print(doc["summary"])
-    # The folder was saved: a program that could not follow is reported by the status, with its fix.
-    return _common.OK
+    else:
+        _common.err(doc["summary"])
+    if doc["ok"]:
+        return _common.OK
+    # Same split as ``move``: a running server or another change is a refusal to try later; the rest ran and failed.
+    return _common.USAGE if moved.code in _MOVE_REFUSED else _common.FAILED
 
 
 def run(args) -> int:

@@ -20,17 +20,24 @@ Folders (``hub.engines.llamacpp.places``): ``folder`` is where the chosen
 quant is, or where its download would go; ``folder_source`` says why.
 ``disk.need_gb`` is what its download still needs there (spare room included,
 0 when complete) and ``disk.enough`` is false when the drive has less, or its
-free space cannot be read (the download refuses both).
+free space cannot be read (the download refuses both). ``target`` is where new
+model files go; ``files_elsewhere`` is true when the chosen quant's files
+(complete, or a started download) are used from another folder than that.
+
+Read-only: the report writes nothing, the relocate record included (model
+folders are noted by download, folder change and move).
 
 ``program`` says where llama-server is (``folder``) and belongs (``target``);
 ``elsewhere`` when the two differ and a program is installed, ``error`` is the
-last failed move to that target, and ``leftover`` the folder still holding old
-program files (``hub.engines.llamacpp.relocate``).
+last failed move to that target, ``leftovers`` every folder still holding old
+program files and ``leftover`` the first of them (``hub.engines.llamacpp.relocate``).
 """
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+
+from hub.pc_profile import model_store
 
 from . import build, catalog, files, fit, relocate
 from . import places as folders
@@ -65,10 +72,12 @@ def program_state(where: folders.Places, record: relocate.Record) -> dict:
     # A failure about another destination, or about a move no longer needed, is not shown.
     if not (where.elsewhere and error and error.get("to") == str(where.target)):
         error = None
-    stale = relocate.leftover_files(record, where.program)
+    stale = [e["folder"] for e in relocate.leftover_entries(record, where.program)]
+    # "leftover" (the first folder) stays for screens that read one; "leftovers" names every folder still holding
+    # old files (fix: a later move overwrote the earlier note).
     return {"folder": str(where.program), "target": str(where.target),
             "found": files.server_exe(where.program).is_file(), "elsewhere": where.elsewhere, "error": error,
-            "leftover": record.leftover["folder"] if stale else None}
+            "leftover": stale[0] if stale else None, "leftovers": stale}
 
 
 def report(model: catalog.Model, where: folders.Places, resources, *, quant_setting: str | None = None,
@@ -116,9 +125,15 @@ def report(model: catalog.Model, where: folders.Places, resources, *, quant_sett
         step = "download"
     else:
         step = "ready"
+    # Fix: after Choose Folder… a copy in an older folder was used without a word. The screen says which folder the
+    # files are used from when it is not the one new files go to.
+    elsewhere = chosen is not None and not model_store.same_folder(folder, where.target)
     return {
         # registry_id lets a screen join this model with the same one listed as an Ollama tag.
         "model": model.id, "registry_id": model.registry_id, "name": model.name, "folder": str(folder), "folder_source": where.source, "next": step,
+        # Where new model files go, and whether the chosen quant's files (complete or started) are used from another
+        # folder than that one.
+        "target": str(where.target), "files_elsewhere": elsewhere,
         "fit_reason": choice.reason,
         "quant": chosen.quant if chosen else None,
         "quant_source": "setting" if quant_setting else "memory",
