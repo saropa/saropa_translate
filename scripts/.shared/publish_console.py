@@ -48,7 +48,7 @@ PROMPT = "  [I]gnore  [R]etry  [A]bort > "
 
 # Colors per summary status; unknown statuses print plain.
 STATUS_COLORS = {"PASS": "green", "DRY": "cyan", "IGNORED": "yellow", "SKIPPED": "gray",
-                 "FAIL": "red", "ABORTED": "red", "NOT RUN": "gray"}
+                 "FAIL": "red", "BLOCKED": "red", "ABORTED": "red", "NOT RUN": "gray"}
 
 
 class Aborted(Exception):

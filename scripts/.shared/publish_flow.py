@@ -29,6 +29,11 @@ Steps of a full run, in order:
 The stores come before the commit on purpose: when an upload fails, nothing
 is pushed and the version edits are undone with one ``git checkout``.
 
+No release package, no release: unless step 4 passed in this run and this
+version's .vsix is still there (``release_package_problem``), steps 5 to 9 are
+blocked. Ignore cannot get around it; the version edits stay uncommitted and the
+next run resumes that version.
+
 Changelog: the root CHANGELOG.md is the only one edited. ``extension/CHANGELOG.md``
 is a git-ignored copy that ``vscode:prepublish`` (``extension/tools/changelog.js``)
 writes during ``build.py package``, so step 4 ships the heading step 3 wrote.
@@ -522,6 +527,9 @@ class Plan:
     open_vsx_by_actions: bool = False
     # True once this run created the GitHub release: only a new release starts that workflow.
     release_created: bool = False
+    # True only when this run's package step passed. A .vsix on disk alone proves nothing: it
+    # can be left from an earlier build (see release_package_problem).
+    packaged: bool = False
     # The stores this run actually uploaded to (or that already had the version); the release
     # commit body and the verdict say only what is listed here.
     uploaded: list[str] = field(default_factory=list)
@@ -627,6 +635,20 @@ def unfinished_release(current_version: str, changelog_text: str) -> bool:
     # ... or written but not committed yet (an upload or the commit was left to do).
     committed = head_manifest_version()
     return bool(committed) and committed != current_version
+
+
+def uncommitted_version(current_version: str, changelog_text: str) -> str:
+    """*current_version* when it was applied but not committed and a new open section now has entries, else ``""``.
+
+    The one case ``unfinished_release`` cannot resume: planning goes on to the
+    next version, so the owner is told before the version is bumped twice.
+    """
+    # Without new entries the run resumes; without a dated section the version was never applied.
+    if not unreleased_body(changelog_text) or current_version not in changelog_versions(changelog_text):
+        return ""
+    committed = head_manifest_version()
+    # An unreadable HEAD says nothing; only a real difference means the edit is uncommitted.
+    return current_version if committed and committed != current_version else ""
 
 
 def remote_branch_commit(branch: str) -> str | None:
@@ -875,6 +897,12 @@ def check_version(plan: Plan) -> list[str]:
             _note(plan, f"resuming the unfinished release of {plan.version}: its version and changelog edits "
                         f"are already made; steps already done count as done{left}")
             return problems
+    # A version applied but never committed (a blocked or aborted run) followed by a new open
+    # section would be bumped a second time, leaving that version's section never released.
+    stranded = uncommitted_version(plan.current_version, root_text)
+    if stranded:
+        problems.append(f"version {stranded} was applied by an earlier run and is not committed, but CHANGELOG.md "
+                        f"has a new open section: move its entries under the {stranded} heading to release {stranded}")
     # Version: the one asked for, else the open heading's planned number, else one patch
     # above every recorded version.
     plan.version = plan.requested or planned or next_version(plan.current_version, [root_text])
@@ -1240,6 +1268,26 @@ def package_problems(plan: Plan) -> list[str]:
     return problems
 
 
+# The steps that need this run's release package; without it none of them runs.
+PACKAGE_GATED_STEPS = ("marketplace", "open vsx", "commit and push", "tag", "github release")
+# The one thing to do about a blocked step, shown wherever a block is reported.
+PACKAGE_BLOCK_FIX = "fix the package step, then run full again"
+
+
+def release_package_problem(plan: Plan) -> str:
+    """Why there is no release package to publish, commit or tag (``""`` when there is one).
+
+    Fix (owner report): with a failed package step ignored, the run committed,
+    pushed and tagged v0.6.2 with no .vsix. The package step must have passed in
+    this run (so a stale .vsix never counts), and its file and version are read
+    again now, in case they changed since.
+    """
+    # Ignored or never run: whatever file is on disk is not this run's package.
+    if not plan.packaged:
+        return f"the package step did not pass in this run, so there is no release {plan.vsix.name}"
+    return "; ".join(package_problems(plan))
+
+
 def _upload(result: subprocess.CompletedProcess[str], store: str, plan: Plan) -> bool:
     """Judge an upload: success, or a refusal only because the store already has this version."""
     print_captured(result)
@@ -1515,12 +1563,18 @@ def github_release(plan: Plan) -> bool:
 def open_vsx_follow_up(plan: Plan) -> str:
     """What to say about Open VSX after a run that leaves it to the workflow (``""`` otherwise).
 
-    Never says published: this run does not see the workflow's result.
+    Never says published: this run does not see the workflow's result. The
+    command that starts the workflow by hand is offered only when the GitHub
+    release is there: without a release or tag it could only fail.
     """
     if not plan.open_vsx_by_actions:
         return ""
     if plan.release_created:
         return f"Open VSX: handled by GitHub Actions, not confirmed by this run. Check {WORKFLOW_URL}"
+    # Read from GitHub: an earlier run may have made the release. None also covers "gh cannot say".
+    if github_release_assets(plan.tag) is None:
+        return (f"Open VSX: not started; no GitHub release {plan.tag} was found. "
+                "A full run that creates the release starts the workflow.")
     return ("Open VSX: this run published no new GitHub release, so it did not start the workflow. "
             f"Once release {plan.tag} has {plan.vsix.name}: gh workflow run release.yml -f tag={plan.tag}")
 
