@@ -11,8 +11,11 @@
  *   - Install llama.cpp / Update llama.cpp (download from the llama.cpp release; inline confirmation, owner go-ahead);
  *   - Download Model, {size} (the model files from Hugging Face; inline confirmation, owner go-ahead);
  *   - Use This Model (the engine model setting, for every language; applies on the click, with Stop Using beside it).
- * The card says which folder the model files go in (`llamacpp folder`). Choose Folder… (VS Code's folder picker)
- * changes it and Use Default Folder undoes a choice; both apply on the click and move or download nothing.
+ * The card says which folder llama.cpp and the model files are in (once when they share it). Choose Folder… (VS
+ * Code's folder picker) changes it and Use Default Folder undoes a choice; both apply on the click, take the installed
+ * llama.cpp along (`llamacpp folder`), move no model files and download nothing.
+ * llama.cpp installed elsewhere gets Move llama.cpp (`llamacpp move`), neutral until a move has failed; a failed move,
+ * or old files it could not remove, is a warning with that button as its fix.
  * A drive that is not NVMe, or without room for the download, is a warning in the same card with Choose Folder… as
  * its fix (style guide 7.11); without room the Download button is left out, since it could only be refused.
  * A PC with no card the model can use shows no card at all.
@@ -29,7 +32,7 @@ export const LLAMA_ANCHOR = "llamacpp";
 /** The slot of the card's Ollama way: its downloads, removals and license report under their own buttons. */
 export const LLAMA_OLLAMA_ANCHOR = "llamacppOllama";
 /** The ops this part handles. */
-export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop", "llamaFolder", "llamaDefaultFolder"];
+export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop", "llamaFolder", "llamaDefaultFolder", "llamaMove"];
 const KEY = "engines.llamacpp";
 /** The engine setting that names the model for every language (C15, catalog row B37). */
 const MODEL_PATH = "shared.engine.model";
@@ -67,8 +70,10 @@ export interface LlamaView {
   quant: { name: string; downloadGb: number; ramGb: number; layers: number; downloaded: boolean };
   /** llama-server build read (null: none), the minimum, and whether the program is on disk at all. */
   server: { build: number | null; min: number; found: boolean };
-  /** The model files' folder and whether they are already there; null from a tool that names none. */
-  folder: { path: string; downloaded: boolean } | null;
+  /** Where llama.cpp and the model files are or go, one line per folder; empty from a tool that names none. */
+  places: LlamaPlace[];
+  /** What a move still needs; null when llama.cpp is where it belongs. */
+  move: LlamaMove | null;
   /** String key of the drive speed warning, or null for NVMe or an unknown drive. */
   diskWarning: string | null;
   /** The warning that the folder's drive cannot take the download, or null. */
@@ -84,6 +89,19 @@ export interface LlamaView {
   /** The last install, download or setting change. */
   outcome: LlamaOutcome | null;
   level: StatusLevel | "neutral";
+}
+
+/** One folder line: its sentence's string key and the path shown after it. */
+export interface LlamaPlace { key: string; path: string }
+
+/**
+ * llama.cpp outside its folder, or old files left behind: the sentences (an optional warning, an optional note naming
+ * a destination no folder line shows) and the button that clears it.
+ */
+export interface LlamaMove {
+  warning: { key: string; params: Record<string, string> } | null;
+  note: { key: string; params: Record<string, string> } | null;
+  button: LlamaButton;
 }
 
 /** The tool's sentence, whether the step worked, and its log: the token behind Open Log and the full path shown. */
@@ -159,6 +177,56 @@ function folderButtons(s: CliLlama): LlamaButton[] {
   return s.folder_source === "setting" ? [choose, { op: "llamaDefaultFolder", label: "engines.llamacpp.default_folder" }] : [choose];
 }
 
+/** The folder lines: one when llama.cpp and the model files share a folder, so no path is said twice. */
+function placesFor(s: CliLlama, downloaded: boolean): LlamaPlace[] {
+  if (!s.folder) {
+    return [];
+  }
+  const model: LlamaPlace = { key: downloaded ? "engines.llamacpp.folder_here" : "engines.llamacpp.folder_next", path: s.folder };
+  const p = s.program;
+  // An older tool says nothing about the program's folder.
+  if (!p) {
+    return [model];
+  }
+  if (p.folder === s.folder) {
+    const key = p.found ? (downloaded ? "engines.llamacpp.both_here" : "engines.llamacpp.both_next")
+      : (downloaded ? "engines.llamacpp.both_program_next" : "engines.llamacpp.both_planned");
+    return [{ key, path: s.folder }];
+  }
+  return [{ key: p.found ? "engines.llamacpp.program_here" : "engines.llamacpp.program_next", path: p.folder }, model];
+}
+
+/** The sentence of each failed move the tool records; anything else reads as the general failure. */
+const MOVE_FAILED: Record<string, string> = {
+  running: "engines.llamacpp.move_failed.running",
+  processes_unknown: "engines.llamacpp.move_failed.processes_unknown",
+  room: "engines.llamacpp.move_failed.room",
+  occupied: "engines.llamacpp.move_failed.occupied",
+  failed: "engines.llamacpp.move_failed.failed",
+};
+
+/** What a move still needs, or null when llama.cpp is where it belongs and nothing old is left. */
+function moveFor(s: CliLlama): LlamaMove | null {
+  const p = s.program;
+  if (!p) {
+    return null;
+  }
+  const button: LlamaButton = { op: "llamaMove", label: "engines.llamacpp.move" };
+  // The destination is named only when no folder line shows it.
+  const where = p.target === s.folder ? null : { key: "engines.llamacpp.move_target", params: { target: p.target } };
+  if (p.elsewhere && p.error) {
+    const e = p.error;
+    return { button, note: where, warning: { key: MOVE_FAILED[e.code] || MOVE_FAILED.failed,
+      params: { detail: e.detail || e.code, need: gb(e.need_gb ?? 0), free: gb(e.free_gb ?? 0) } } };
+  }
+  if (p.leftover) {
+    return { button: { op: "llamaMove", label: "engines.llamacpp.remove_old" }, note: null,
+      warning: { key: "engines.llamacpp.leftover", params: { old: p.leftover } } };
+  }
+  // Not tried yet: an offer, not a warning.
+  return p.elsewhere ? { button, warning: null, note: where || { key: "engines.llamacpp.move_offer", params: {} } } : null;
+}
+
 /** The card's view, or null when this PC cannot run any quant (no card, too little memory) or the tool has no status. */
 export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): LlamaView | null {
   const s = llamaStatus(ctx);
@@ -175,6 +243,7 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   const step = stepFor(s, q.quant, q.download_gb);
   const inUse = !!s.in_use && s.next === "ready";
   const failed = !!m.outcome && !m.outcome.ok;
+  const move = moveFor(s);
   return {
     name: row ? row.version : s.name,
     ollama: row ? { tag: row.tag, license: row.license } : null,
@@ -183,7 +252,8 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
     pc: { card: s.card.name || "", cardGb: s.card.total_gb, ramGb: s.ram.total_gb },
     quant: { name: q.quant, downloadGb: q.download_gb, ramGb: q.ram_need_gb, layers: q.n_cpu_moe, downloaded: q.downloaded },
     server: { build: s.server.build, min: s.server.min_build, found: !!s.server.found },
-    folder: s.folder ? { path: s.folder, downloaded: q.downloaded } : null,
+    places: placesFor(s, q.downloaded),
+    move,
     diskWarning,
     room,
     folderButtons: folderButtons(s),
@@ -194,7 +264,7 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
     busy: m.busy,
     outcome: m.outcome,
     // An optional offer is neutral (never counted); a slow drive or a failed step is a warning with its fix here.
-    level: diskWarning || room || failed ? "attention" : inUse ? "ok" : "neutral",
+    level: diskWarning || room || failed || move?.warning ? "attention" : inUse ? "ok" : "neutral",
   };
 }
 
@@ -237,7 +307,27 @@ async function setModel(ctx: TabContext, model: string | null): Promise<void> {
   ctx.refresh();
 }
 
-/** The arguments that store the model files' folder (null: back to the default). */
+/** The command that brings llama.cpp into its folder, or removes the old copy a move left. */
+export const LLAMA_MOVE_ARGS = ["llamacpp", "move", "--format", "json"];
+
+/** Move llama.cpp (a local copy: no download, no go-ahead) and read the status again. */
+async function moveProgram(ctx: TabContext): Promise<void> {
+  const m = mem(ctx);
+  m.busy = true;
+  m.outcome = null;
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Moving llama.cpp"), script: "translate", args: LLAMA_MOVE_ARGS,
+    log: "onFailure", resultInTab: true });
+  m.busy = false;
+  const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as { recorded?: unknown; summary?: unknown };
+  // A failure the tool noted comes back with the status, with its fix: saying it here too would say it twice.
+  const text = typeof doc.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary;
+  m.outcome = outcome.ok || doc.recorded === true ? null : logged(ctx, text, false, outcome.log);
+  ctx.requestCheck("engines", "llama.cpp move");
+  ctx.refresh();
+}
+
+/** The arguments that store the llama.cpp folder (null: back to the default). */
 export function llamaFolderArgs(folder: string | null): string[] {
   return ["llamacpp", "folder", ...(folder === null ? ["--default"] : ["--set", folder]), "--format", "json"];
 }
@@ -249,7 +339,7 @@ async function saveFolder(ctx: TabContext, folder: string | null): Promise<void>
   // An earlier line (a download refused for room) is about the old folder.
   m.outcome = null;
   ctx.refresh();
-  const outcome = await ctx.run({ label: ctx.t("Saving the model folder"), script: "translate",
+  const outcome = await ctx.run({ label: ctx.t("Saving the llama.cpp folder"), script: "translate",
     args: llamaFolderArgs(folder), log: "onFailure", resultInTab: true });
   m.busy = false;
   // The card shows the new folder, so only a refusal gets a line.
@@ -267,7 +357,7 @@ async function chooseFolder(ctx: TabContext, current: string | undefined): Promi
     ctx.refresh();
     return;
   }
-  const chosen = await ctx.pickFile({ title: ctx.t("Choose the folder for the larger model's files"),
+  const chosen = await ctx.pickFile({ title: ctx.t("Choose the folder for llama.cpp and the model files"),
     action: ctx.t("Use This Folder"), folders: true, folder: current });
   if (!chosen) {
     // Cancelled: the click still ends in a visible line.
@@ -297,6 +387,11 @@ export async function handleLlamaOp(op: string, _args: unknown, ctx: TabContext)
   // Only while a folder is chosen: there is nothing to undo otherwise.
   if (op === "llamaDefaultFolder" && s.folder_source === "setting") {
     await saveFolder(ctx, null);
+    return true;
+  }
+  // Only while the status says there is something to move or remove.
+  if (op === "llamaMove" && moveFor(s)) {
+    await moveProgram(ctx);
     return true;
   }
   if (op === "llamaUse" && s.next === "ready") {

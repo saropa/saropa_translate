@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { CliLlama } from "../../src/checks/kinds/engines";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
-import { handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "../../src/screens/tabs/enginesLlamacpp";
+import { LLAMA_MOVE_ARGS, handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "../../src/screens/tabs/enginesLlamacpp";
 import { t } from "./helpers";
 
 const MODEL = "qwen4-35b-a3b@llama.cpp";
@@ -91,13 +91,57 @@ describe("Larger model through llama.cpp", () => {
       disk: { kind: "nvme", warning: null, free_gb: 10.1, need_gb: 34, enough: false } });
     const h = harness(short);
     const v = llamaView(h.ctx)!;
-    assert.deepEqual(v.folder, { path: "F:\\Ollama\\saropa-llamacpp", downloaded: false });
+    assert.deepEqual(v.places, [{ key: "engines.llamacpp.folder_next", path: "F:\\Ollama\\saropa-llamacpp" }]);
     assert.deepEqual(v.room, { key: "engines.llamacpp.room_short", params: { need: "34.0 GB", free: "10.1 GB" } });
     assert.equal(v.step, null, "a download that would be refused is not offered");
     assert.deepEqual(v.folderButtons.map((b) => b.op), ["llamaFolder"]);
     assert.equal(v.level, "attention");
     await handleLlamaOp("llamaDownload", null, h.ctx);
     assert.equal(h.asked.length, 0);
+  });
+
+  it("names a shared folder once, and two folders when llama.cpp is elsewhere", () => {
+    const folder = "F:\\Ollama\\saropa-llamacpp";
+    const here = { folder, target: folder, found: true, elsewhere: false, error: null, leftover: null };
+    const same = llamaView(harness(status("download", { folder, program: here })).ctx)!;
+    assert.deepEqual(same.places, [{ key: "engines.llamacpp.both_next", path: folder }]);
+    assert.equal(same.move, null);
+    const bare = llamaView(harness(status("install", { folder, program: { ...here, found: false } })).ctx)!;
+    assert.deepEqual(bare.places, [{ key: "engines.llamacpp.both_planned", path: folder }]);
+    const apart = llamaView(harness(status("download", { folder, program: { ...here, folder: "C:\\old", elsewhere: true } })).ctx)!;
+    assert.deepEqual(apart.places.map((p) => p.path), ["C:\\old", folder]);
+    // Not tried yet: an offer with its button, never a warning, and the destination is not said again.
+    assert.deepEqual(apart.move, { warning: null, note: { key: "engines.llamacpp.move_offer", params: {} },
+      button: { op: "llamaMove", label: "engines.llamacpp.move" } });
+    assert.equal(apart.level, "neutral");
+  });
+
+  it("a failed move or a left-over copy is a warning with its button, and the click runs llamacpp move", async () => {
+    const folder = "F:\\Ollama\\saropa-llamacpp";
+    const failed = status("download", { folder, program: { folder: "C:\\old", target: folder, found: true, elsewhere: true,
+      error: { code: "running" }, leftover: null } });
+    const h = harness(failed, () => ({ ok: false, code: 2, json: { ok: false, recorded: true, summary: "running" } }));
+    const v = llamaView(h.ctx)!;
+    assert.equal(v.move!.warning!.key, "engines.llamacpp.move_failed.running");
+    assert.equal(v.move!.button.op, "llamaMove");
+    assert.equal(v.level, "attention");
+    await handleLlamaOp("llamaMove", null, h.ctx);
+    assert.deepEqual(h.runs[0].args, LLAMA_MOVE_ARGS);
+    assert.ok(!h.runs[0].ownerGo, "a local move needs no go-ahead");
+    assert.equal(llamaView(h.ctx)!.outcome, null, "a recorded failure comes with the status, not twice");
+    assert.deepEqual(h.checks, ["engines"]);
+    // A refusal the tool could not note is said on the click's own line.
+    const unnoted = harness(failed, () => ({ ok: false, code: 2, json: { ok: false, recorded: false, summary: "Busy." } }));
+    await handleLlamaOp("llamaMove", null, unnoted.ctx);
+    assert.equal(llamaView(unnoted.ctx)!.outcome!.text, "Busy.");
+    const old = llamaView(harness(status("download", { folder, program: { folder, target: folder, found: true,
+      elsewhere: false, error: null, leftover: "C:\\old" } })).ctx)!;
+    assert.equal(old.move!.button.label, "engines.llamacpp.remove_old");
+    assert.equal(old.level, "attention");
+    // Nothing to move: a stale click runs nothing.
+    const idle = harness(status("download"));
+    await handleLlamaOp("llamaMove", null, idle.ctx);
+    assert.equal(idle.runs.length, 0);
   });
 
   it("Choose Folder saves the picked folder; Use Default Folder undoes a choice", async () => {

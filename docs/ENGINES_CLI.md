@@ -282,6 +282,8 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
   "registry_id": "qwen4",               // model list id; the Engine page joins its Ollama row into this model's card
   "folder": "<Ollama's model folder>/saropa-llamacpp",   // where the chosen quant is, or would be downloaded
   "folder_source": "ollama",            // setting | ollama | tool
+  "program": {"folder": "<where llama-server is>", "target": "<where it belongs>", "found": true,
+              "elsewhere": false, "error": null, "leftover": null},
   "next": "install",                    // no_fit | install | upgrade | download | ready
   "fit_reason": null,                   // no_card | ram_unknown | card_too_small | ram_too_small when no quant fits
   "quant": "UD-IQ4_XS", "quant_source": "memory",   // or "setting" (engine.llamacpp_quant)
@@ -301,17 +303,25 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
 Every install attempt writes `<hub folder>/logs/llamacpp-install-<time>.log`; its path is printed on stderr and is the
 `log` field of the final event.
 
-`folder [--set FOLDER | --default] --format json` says where new model files go (`{"folder", "source", "summary"}`),
-chooses that folder or goes back to the default; it writes only the setting `engine.llamacpp_folder`, and moves and
-downloads nothing. `--set` refuses (exit 2) a relative or missing folder, one inside a source project and one inside
+`folder [--set FOLDER | --default] --format json` says the llama.cpp folder (`{"folder", "source", "program",
+"summary"}`, and `move` when the program was moved along), chooses it or goes back to the default; it writes the setting
+`engine.llamacpp_folder`, moves the installed program there (never model files) and downloads nothing. `--set` refuses (exit 2) a relative or missing folder, one inside a source project and one inside
 Ollama's `blobs` or manifest folders.
 
-Folders (`hub/engines/llamacpp/places.py`): a chosen folder is used alone, with the files in `saropa-llamacpp` inside it
-when it is an Ollama model folder. Otherwise new model files go to `saropa-llamacpp` inside the model folder Ollama uses
-(`<hub folder>/llamacpp` when that folder is missing, holds a program or is inside a source project), and finished or
-started downloads in `<hub folder>/llamacpp` or under another folder Ollama names are used where they are.
-llama-server stays in `<hub folder>/llamacpp` unless a folder is chosen. Unused Ollama files, Delete and Move act only on
+Folders (`hub/engines/llamacpp/places.py`): one folder holds llama-server and the new model files. A chosen folder wins
+(`saropa-llamacpp` inside it when it is an Ollama model folder). Otherwise it is `saropa-llamacpp` inside the model folder
+Ollama uses, or `<hub folder>/llamacpp` when that folder is missing, holds a program or is inside a source project.
+Finished or started model downloads in `<hub folder>/llamacpp` or under another folder Ollama names are used where they
+are. A program installed elsewhere is used until it is moved. Unused Ollama files, Delete and Move act only on
 Ollama's `blobs`, `manifests`, `manifests-v2` and `metadata`, never on `saropa-llamacpp`.
+
+`llamacpp move [--format text|json]` (`relocate.py`) copies `bin` into the llama.cpp folder, checks every file by size
+and sha256 and the copy's build number, renames it into place, then removes the copied files from the old folder. With
+nothing to move it removes old files a move left. No network, no go-ahead. JSON: `{"ok", "code", "folder", "recorded",
+"summary"}`; codes `moved`, `current`, `not_installed` (exit 0), `running`, `processes_unknown`, `busy` (exit 2), `room`,
+`occupied`, `failed`, `leftover` (exit 1). Never while a llama-server from either folder runs. `llamacpp folder --set` and
+`--default` run the same move after saving. The status's `program` object holds `folder`, `target`, `found`, `elsewhere`,
+`error` (the last failed move to that target) and `leftover`; the record is `<hub folder>/engines/llamacpp_program.json`.
 
 ## Log
 

@@ -26,7 +26,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 from hub.cli import llamacpp as cli  # noqa: E402
 from hub.engines.gate import NoGoAhead  # noqa: E402
 from hub.engines import blobs  # noqa: E402
-from hub.engines.llamacpp import build, catalog, download, files, places, sources, status  # noqa: E402
+from hub.engines.llamacpp import build, catalog, download, files, places, relocate, sources, status  # noqa: E402
 from hub.pc_profile.live import FakeResources  # noqa: E402
 
 GIB = 1024 ** 3
@@ -394,10 +394,15 @@ class PlacesTests(unittest.TestCase):
         return where.holding(MODEL.hf_repo, "UD-IQ4_XS", 30_000_000_000, resources)
 
     def test_default_is_a_subfolder_of_ollamas_folder(self):
-        """Model files go with Ollama's; the program stays in the hub folder."""
+        """Program and model files go with Ollama's; a program in the hub folder is used until moved."""
+        shared = self.store / places.SUBFOLDER
         where = self.resolve()
-        self.assertEqual((where.target, where.source, where.program),
-                         (self.store / places.SUBFOLDER, "ollama", self.old))
+        self.assertEqual((where.target, where.source, where.program, where.elsewhere), (shared, "ollama", shared, False))
+        program_in(self.old)
+        where = self.resolve()
+        self.assertEqual((where.program, where.elsewhere), (self.old, True))
+        program_in(shared)
+        self.assertEqual(self.resolve().program, shared)
 
     def test_hub_folder_when_ollamas_cannot_be_shared(self):
         """No Ollama folder, a missing one or one holding a program: the old default."""
@@ -441,6 +446,95 @@ class PlacesTests(unittest.TestCase):
         self.assertEqual(doc["folder"], str(self.store / places.SUBFOLDER))
 
 
+def program_in(folder: Path) -> None:
+    """A small fake llama.cpp install under *folder*: the server and two other files, one in a subfolder."""
+    root = files.server_exe(folder).parent
+    (root / "sub").mkdir(parents=True, exist_ok=True)
+    files.server_exe(folder).write_bytes(b"server")
+    (root / "ggml.dll").write_bytes(b"d" * 100)
+    (root / "sub" / "note.txt").write_bytes(b"n")
+
+
+class MoveTests(unittest.TestCase):
+    """Moving an installed program: copy, verify, remove; never while a server runs."""
+
+    def setUp(self):
+        """A hub folder with an install in its default folder, and a destination."""
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "hub"
+        self.old = files.default_folder(self.root)
+        self.new = Path(self.tmp.name) / "new"
+        program_in(self.old)
+        self.names = relocate.program_files(self.old)
+        self.running: list[str] | None = []
+
+    def tearDown(self):
+        """Remove them."""
+        self.tmp.cleanup()
+
+    def move(self, source=None, target=None, free=10 * GIB):
+        """One move with a fake process list, --version and drive."""
+        return relocate.move(source or self.old, target or self.new, self.root, free_bytes=lambda p: free,
+                             lister=lambda: self.running, runner=lambda a, t: (0, "version: 12980 (abc)"))
+
+    def assert_untouched(self, result, code):
+        """The failure is recorded, the old install is whole and nothing is at the destination."""
+        self.assertEqual((result.code, result.recorded), (code, True))
+        self.assertEqual(relocate.program_files(self.old), self.names)
+        self.assertEqual(relocate.program_files(self.new), [])
+        self.assertFalse((self.new / relocate.STAGING).exists())
+        self.assertEqual(relocate.load(self.root).error["code"], code)
+
+    def test_moves_every_file_and_removes_the_old_copy(self):
+        """All files arrive, the emptied default folder goes, and the note names the new folder."""
+        result = self.move()
+        self.assertEqual(result.code, relocate.MOVED)
+        self.assertEqual(relocate.program_files(self.new), self.names)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(relocate.load(self.root), relocate.Record(str(self.new)))
+        self.assertEqual(self.move(self.new, self.new).code, relocate.CURRENT)
+
+    def test_never_while_a_server_runs_or_the_list_is_unknown(self):
+        """Our server, one whose path is unreadable, or no list: refused. Another program's server is no block."""
+        for running, code in (([str(files.server_exe(self.old))], relocate.RUNNING), ([""], relocate.RUNNING),
+                              (None, relocate.UNKNOWN_PROCESSES)):
+            self.running = running
+            self.assert_untouched(self.move(), code)
+        self.running = [str(Path(self.tmp.name) / "Ollama" / "lib" / "llama-server.exe")]
+        self.assertEqual(self.move().code, relocate.MOVED)
+
+    def test_failures_leave_the_old_install_working(self):
+        """A damaged copy, no room, or other files at the destination change nothing."""
+        with mock.patch.object(relocate, "copy_file", lambda s, d: d.write_bytes(b"damaged")):
+            self.assert_untouched(self.move(), relocate.FAILED)
+        self.assert_untouched(self.move(free=10), relocate.ROOM)
+        (self.new / "bin").mkdir(parents=True)
+        (self.new / "bin" / "theirs.txt").write_bytes(b"x")
+        result = self.move()
+        self.assertEqual(result.code, relocate.OCCUPIED)
+        self.assertEqual(relocate.program_files(self.old), self.names)
+        self.assertEqual(relocate.program_files(self.new), ["theirs.txt"])
+
+    def test_files_that_cannot_be_removed_are_offered_again(self):
+        """The new copy is used, the old rest is listed, and a later move removes it."""
+        real = Path.unlink
+        stuck = self.old / "bin" / "ggml.dll"
+
+        def unlink(path, missing_ok=False):
+            """Refuse the one held file."""
+            if path == stuck:
+                raise PermissionError("held")
+            real(path, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", unlink):
+            self.assertEqual(self.move().code, relocate.LEFTOVER)
+        record = relocate.load(self.root)
+        self.assertEqual((record.folder, record.leftover["files"]), (str(self.new), ["ggml.dll"]))
+        self.assertEqual(self.move(self.new, self.new).code, relocate.MOVED)
+        self.assertFalse(stuck.exists())
+        self.assertIsNone(relocate.load(self.root).leftover)
+
+
 class CliTests(unittest.TestCase):
     """``translate.py llamacpp`` over fakes."""
 
@@ -456,6 +550,8 @@ class CliTests(unittest.TestCase):
         for name, value in (("_root", lambda args: self.root), ("_resources", lambda: self.resources),
                             ("_opener", lambda: self.opener), ("_runner", lambda: (lambda a, t: (1, ""))),
                             ("_go", self.fake_go),
+                            # Never this PC's process list.
+                            ("_lister", lambda: (lambda: [])),
                             # Never this PC's Ollama: each test names its own model folders.
                             ("_ollama_folders", lambda: self.ollama)):
             patcher = mock.patch.object(cli, name, value)
@@ -545,6 +641,35 @@ class CliTests(unittest.TestCase):
         for bad in (store / "blobs", self.root / "nowhere", Path("relative")):
             self.assertEqual(self.cli("folder", "--set", str(bad))[0], 2, bad)
         self.assertEqual(json.loads(self.cli("folder", "--format", "json")[1])["source"], "ollama")
+
+    def test_folder_change_takes_the_program_along_and_move_brings_an_old_install(self):
+        """An old install is used, then moved by ``move``; choosing and resetting the folder keeps it findable."""
+        store = self.root / "Ollama"
+        (store / "blobs").mkdir(parents=True)
+        self.ollama = [store]
+        program_in(self.folder)
+        shared = store / places.SUBFOLDER
+        program = json.loads(self.cli("status", "--format", "json")[1])["program"]
+        self.assertEqual((program["folder"], program["target"], program["elsewhere"]),
+                         (str(self.folder), str(shared), True))
+        # A running server refuses the move, and the status then carries the failure.
+        with mock.patch.object(cli, "_lister", lambda: (lambda: [str(files.server_exe(self.folder))])):
+            code, out, _err = self.cli("move", "--format", "json")
+        self.assertEqual((code, json.loads(out)["code"], json.loads(out)["recorded"]), (2, "running", True))
+        self.assertEqual(json.loads(self.cli("status", "--format", "json")[1])["program"]["error"]["code"], "running")
+        code, out, _err = self.cli("move", "--format", "json")
+        self.assertEqual((code, json.loads(out)["code"]), (0, "moved"), out)
+        self.assertTrue(files.server_exe(shared).is_file())
+        chosen = self.root / "chosen"
+        chosen.mkdir()
+        for argv, home in ((("--set", str(chosen)), chosen), (("--default",), shared)):
+            code, out, _err = self.cli("folder", *argv, "--format", "json")
+            self.assertEqual((code, json.loads(out)["program"], json.loads(out)["move"]), (0, str(home), "moved"), out)
+        # A move that cannot run at the change leaves the program where it was, still found.
+        with mock.patch.object(cli, "_lister", lambda: (lambda: None)):
+            code, out, _err = self.cli("folder", "--set", str(chosen), "--format", "json")
+        self.assertEqual((code, json.loads(out)["program"]), (0, str(shared)), out)
+        self.assertTrue(json.loads(self.cli("status", "--format", "json")[1])["server"]["found"])
 
     def test_download_fetches_and_checks(self):
         """With room, the quant's file is downloaded and the result is complete."""

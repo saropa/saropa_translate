@@ -18,6 +18,7 @@ Parts:
 * ``build``: the installed ``llama-server`` build number and the minimum.
 * ``files``: the model files of a quant under a llama.cpp folder.
 * ``places``: which folder holds the server program and the model files.
+* ``relocate``: moving an installed program there, and noting where it is.
 * ``launch``: the ``llama-server`` command line.
 * ``server``: start, health wait and stop of the server process.
 * ``install_log``: the log file of one install attempt.

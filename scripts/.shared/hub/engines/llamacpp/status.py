@@ -21,13 +21,18 @@ quant is, or where its download would go; ``folder_source`` says why.
 ``disk.need_gb`` is what its download still needs there (spare room included,
 0 when complete) and ``disk.enough`` is false when the drive has less, or its
 free space cannot be read (the download refuses both).
+
+``program`` says where llama-server is (``folder``) and belongs (``target``);
+``elsewhere`` when the two differ and a program is installed, ``error`` is the
+last failed move to that target, and ``leftover`` the folder still holding old
+program files (``hub.engines.llamacpp.relocate``).
 """
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
 
-from . import build, catalog, files, fit
+from . import build, catalog, files, fit, relocate
 from . import places as folders
 
 NEXT_STEPS = ("no_fit", "install", "upgrade", "download", "ready")
@@ -54,8 +59,21 @@ def disk_warning(kind: str) -> str | None:
     return {"hdd": "hdd", "ssd": "not_nvme"}.get(kind)
 
 
+def program_state(where: folders.Places, record: relocate.Record) -> dict:
+    """Where the program is and belongs, and what an earlier move still needs (see the module doc)."""
+    error = record.error
+    # A failure about another destination, or about a move no longer needed, is not shown.
+    if not (where.elsewhere and error and error.get("to") == str(where.target)):
+        error = None
+    stale = relocate.leftover_files(record, where.program)
+    return {"folder": str(where.program), "target": str(where.target),
+            "found": files.server_exe(where.program).is_file(), "elsewhere": where.elsewhere, "error": error,
+            "leftover": record.leftover["folder"] if stale else None}
+
+
 def report(model: catalog.Model, where: folders.Places, resources, *, quant_setting: str | None = None,
-           version_runner: build.Runner = build.subprocess_runner, drive_info: Callable | None = None) -> dict:
+           version_runner: build.Runner = build.subprocess_runner, drive_info: Callable | None = None,
+           record: relocate.Record | None = None) -> dict:
     """The status document (see the module doc); every size in decimal GB, rounded to 0.1."""
     if drive_info is None:
         from hub import storage  # noqa: PLC0415 - Windows device queries, loaded only for a status
@@ -117,4 +135,5 @@ def report(model: catalog.Model, where: folders.Places, resources, *, quant_sett
                  "need_gb": round(need / GB, 1),
                  "enough": need == 0 or bool(disk.ok and disk.free >= need)},
         "quants": quants,
+        "program": program_state(where, record or relocate.Record()),
     }

@@ -6,6 +6,7 @@ Command (``scripts/translate.py llamacpp ...``)::
     llamacpp install  [--format text|jsonl]
     llamacpp download [--model ID] [--quant Q] [--format text|jsonl]
     llamacpp folder   [--set FOLDER | --default] [--format text|json]
+    llamacpp move     [--format text|json]
 
 * ``status`` (read only, offline): the PC's card and memory, the quant that
   fits (or why none does) with its expert split, every quant with its
@@ -13,8 +14,10 @@ Command (``scripts/translate.py llamacpp ...``)::
   the drive of the llama.cpp folder (NVMe or not) and the one next step
   (``hub.engines.llamacpp.status``).
 * ``install`` installs or upgrades llama.cpp from the latest GitHub release
-  (Windows CUDA build for this driver, with its CUDA runtime), keeping the
-  old build until the new one is in place. Owner go-ahead for that run.
+  (Windows CUDA build for this driver, with its CUDA runtime) into the folder
+  the program belongs in (``hub.engines.llamacpp.places``), keeping the old
+  build until the new one is in place; a build installed elsewhere is removed
+  after that. Owner go-ahead for that run.
   Every attempt writes ``<hub folder>/logs/llamacpp-install-<time>.log``; its
   full path is printed and is the ``log`` field of the final jsonl event. An
   installed program that reports no build number is a failure, not "done".
@@ -23,7 +26,13 @@ Command (``scripts/translate.py llamacpp ...``)::
   Owner go-ahead for that run.
 * ``folder`` says where the model files go, chooses that folder (``--set``) or
   goes back to the default (``--default``): a subfolder of the model folder
-  Ollama uses (``hub.engines.llamacpp.places``). It moves and downloads nothing.
+  Ollama uses (``hub.engines.llamacpp.places``). A change takes the installed
+  program along (as ``move`` does); model files are not moved, nothing is
+  downloaded.
+* ``move`` brings a program installed elsewhere into the folder it belongs in:
+  copy, verify, then remove the old copy; with nothing to move it removes old
+  files an earlier move left. Refused while llama-server runs
+  (``hub.engines.llamacpp.relocate``). No network and no go-ahead.
 
 To translate with the model, choose it like any other:
 ``translate.py settings set shared shared.engine.model '"qwen4-35b-a3b@llama.cpp"'``, or Use
@@ -39,7 +48,7 @@ from pathlib import Path
 
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
-from hub.engines.llamacpp import build, catalog, download, files, places, sources, status
+from hub.engines.llamacpp import build, catalog, download, files, places, relocate, sources, status
 from hub.engines.llamacpp.install_log import InstallLog
 from hub.l10n import t
 
@@ -47,7 +56,7 @@ from . import _common
 
 NAME = "llamacpp"
 HELP = "llamacpp.help"
-ACTIONS = ("status", "install", "download", "folder")
+ACTIONS = ("status", "install", "download", "folder", "move")
 DEFAULT_MODEL = "qwen4-35b-a3b@llama.cpp"
 
 
@@ -108,6 +117,11 @@ def _opener():
 def _runner():
     """The program runner for ``--version`` and ``nvidia-smi`` (tests replace this)."""
     return build.subprocess_runner
+
+
+def _lister():
+    """The running llama-server programs (tests replace this)."""
+    return relocate.running_servers
 
 
 def _go() -> GoAhead:
@@ -172,7 +186,7 @@ def _status(args, root: Path) -> int:
         return _common.USAGE
     settings = _settings(root)
     doc = status.report(model, _places(settings, root), _resources(), quant_setting=settings.llamacpp_quant,
-                        version_runner=_runner())
+                        version_runner=_runner(), record=relocate.load(root))
     # The Engine page's Use button turns into "in use" once the engine setting names this model.
     doc["in_use"] = settings.model == model.id
     if args.format == "json":
@@ -190,6 +204,16 @@ def _status(args, root: Path) -> int:
     print(t("llamacpp.status.server", build=server["build"] if server["build"] is not None else "-",
             min=server["min_build"]))
     print(t("llamacpp.status.disk." + doc["disk"]["kind"], folder=doc["folder"]))
+    program = doc["program"]
+    if program["found"]:
+        print(t("llamacpp.status.program", folder=program["folder"]))
+    # Each state that `move` clears is said with that command.
+    if program["elsewhere"]:
+        print(t("llamacpp.status.program_elsewhere", folder=program["target"]))
+    if program["error"]:
+        print(_move_text(relocate.Result(program["error"]["code"], Path(program["folder"]), program["error"])))
+    if program["leftover"]:
+        print(t("llamacpp.move.leftover", folder=program["folder"], old=program["leftover"]))
     print(t("llamacpp.status.next." + doc["next"]))
     return _common.OK
 
@@ -232,14 +256,15 @@ def _run_install(args, root: Path, log: InstallLog) -> int:
     except NoGoAhead as exc:
         _fail(args.format, log, "no_go_ahead", t("llamacpp.no_go", detail=str(exc)))
         return _common.USAGE
-    folder = _places(_settings(root), root).program
+    where = _places(_settings(root), root)
+    folder = where.target
     log.line(f"llama.cpp folder: {folder}")
     try:
         cuda = sources.driver_cuda(_runner())
         log.line(f"highest CUDA the driver supports: {cuda or 'unknown'}")
         release = sources.latest(folder, cuda, _opener())
         log.line(f"newest release for this PC: b{release.build}, {release.main.url}")
-        before, said = build.probe(files.server_exe(folder), _runner())
+        before, said = build.probe(files.server_exe(where.program), _runner())
         log.line(f"installed build before: {before}; --version said: {said.strip() or '(not installed)'}")
         if before is not None and before >= release.build:
             return _ok(args.format, log, {"event": "done", "build": before, "changed": False},
@@ -260,8 +285,25 @@ def _run_install(args, root: Path, log: InstallLog) -> int:
         first = (said.strip().splitlines() or ["-"])[0]
         _fail(args.format, log, "unreadable", t("llamacpp.install.unreadable", path=str(exe), output=first))
         return _common.FAILED
+    sentence = t("llamacpp.install.done", build=after, path=str(exe))
+    note = _after_install(root, where, log)
     return _ok(args.format, log, {"event": "done", "build": after, "changed": True, "cuda": "%d.%d" % release.cuda},
-               t("llamacpp.install.done", build=after, path=str(exe)))
+               f"{sentence} {note}" if note else sentence)
+
+
+def _after_install(root: Path, where: places.Places, log: InstallLog) -> str:
+    """Note where the new build is and remove a build it replaced elsewhere; a sentence only when that failed."""
+    try:
+        if not where.elsewhere:
+            relocate.remember(root, where.target)
+            return ""
+        kept = relocate.discard(root, where.program, relocate.program_files(where.program), where.target, _lister())
+    except OSError as exc:
+        # The new build works either way (the target is searched first); only the note or the cleanup failed.
+        log.line(traceback.format_exc())
+        return t("llamacpp.install.not_noted", detail=str(exc))
+    log.line(f"old copy in {where.program}: {len(kept)} files left")
+    return t("llamacpp.move.leftover", folder=str(where.target), old=str(where.program)) if kept else ""
 
 
 def _download(args, root: Path) -> int:
@@ -314,8 +356,51 @@ def _download(args, root: Path) -> int:
     return _common.OK if got.complete else _common.FAILED
 
 
+def _move_text(result: relocate.Result) -> str:
+    """The sentence of a move's result."""
+    facts = result.facts
+    return t("llamacpp.move." + result.code, folder=str(result.folder), to=facts.get("to", ""),
+             old=facts.get("old", ""), detail=facts.get("detail", ""), need=facts.get("need_gb", "?"),
+             free=facts.get("free_gb", "?"))
+
+
+def _bring_program(root: Path) -> relocate.Result:
+    """Move the program to the folder it belongs in (``relocate.move``), with this command's live readers."""
+    where = _places(_settings(root), root)
+    resources = _resources()
+
+    def free_bytes(folder: Path) -> int | None:
+        """Free space on the destination's drive, None when it cannot be read."""
+        reading = places.free_disk(resources, folder)
+        return reading.free if reading.ok else None
+
+    def progress(done: int, total: int, name: str) -> None:
+        """The screens' run bar reads the shared progress line."""
+        _common.progress(t("llamacpp.move.progress_label"), done, total, item=name, step="move")
+
+    return relocate.move(where.program, where.target, root, free_bytes=free_bytes, lister=_lister(),
+                         runner=_runner(), progress=progress)
+
+
+def _move(args, root: Path) -> int:
+    """``move``: bring the installed program into its folder, or remove an old copy (see the module doc)."""
+    result = _bring_program(root)
+    text = _move_text(result)
+    if args.format == "json":
+        _common.print_json({"ok": result.ok, "code": result.code, "folder": str(result.folder),
+                            "recorded": result.recorded, "summary": text})
+    elif result.ok:
+        print(text)
+    if result.ok:
+        return _common.OK
+    _common.err(text)
+    # A running server or another change is a refusal to try later; everything else ran and failed.
+    refused = (relocate.RUNNING, relocate.UNKNOWN_PROCESSES, relocate.BUSY)
+    return _common.USAGE if result.code in refused else _common.FAILED
+
+
 def _choose_folder(args, root: Path) -> int:
-    """``folder``: say, choose or reset where the model files go. Nothing is moved or downloaded."""
+    """``folder``: say, choose or reset the llama.cpp folder. The program follows; model files are not moved."""
     from hub.settings import store as settings_store  # noqa: PLC0415
 
     changing = args.default or args.set is not None
@@ -325,23 +410,37 @@ def _choose_folder(args, root: Path) -> int:
             _common.err(t("llamacpp.folder.refused." + why, folder=args.set))
             return _common.USAGE
     if changing:
+        before = _places(_settings(root), root)
+        # Noted before the change, so the program stays findable even if moving it fails.
+        if files.server_exe(before.program).is_file():
+            try:
+                relocate.remember(root, before.program)
+            except OSError as exc:
+                _common.err(t("llamacpp.folder.not_saved", detail=str(exc)))
+                return _common.FAILED
         result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.llamacpp_folder",
                                               "value": args.set, "reason": "chosen on Setup > Engine"}, root)
         if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
             _common.err(t("llamacpp.folder.not_saved", detail="; ".join(result.problems)))
             return _common.FAILED
+    moved = _bring_program(root) if changing and _places(_settings(root), root).elsewhere else None
     where = _places(_settings(root), root)
-    doc = {"folder": str(where.target), "source": where.source}
+    doc = {"folder": str(where.target), "source": where.source, "program": str(where.program)}
     doc["summary"] = t("llamacpp.folder.target", folder=doc["folder"])
+    if moved is not None:
+        doc["move"] = moved.code
+        doc["summary"] += " " + _move_text(moved)
     if args.format == "json":
         _common.print_json(doc)
     else:
         print(doc["summary"])
+    # The folder was saved: a program that could not follow is reported by the status, with its fix.
     return _common.OK
 
 
 def run(args) -> int:
     """Dispatch one action."""
     root = _root(args)
-    actions = {"status": _status, "install": _install, "download": _download, "folder": _choose_folder}
+    actions = {"status": _status, "install": _install, "download": _download, "folder": _choose_folder,
+               "move": _move}
     return actions[args.action](args, root)
