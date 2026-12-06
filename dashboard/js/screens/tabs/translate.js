@@ -32,6 +32,12 @@
   let view = null;
   let state = null;
   let ctx = null;
+  /**
+   * What is typed in the app description and audience boxes (D13, D14), kept across redraws (a check or another
+   * row's save redraws the page, which must not wipe a half-typed text). `saved` is the stored pair the draft was
+   * started from: once the tool reports another stored pair (this save, or one from elsewhere), the draft goes.
+   */
+  const appDraft = { saved: null, description: null, audience: null };
 
   /** Open Setup > Engine. The extension opens the named tab of another screen. */
   function openEngines() {
@@ -1311,6 +1317,45 @@
       }));
     }
 
+    /**
+     * D13 and D14 as one row: two text boxes and one Save App Details button that sends both. While no description
+     * is saved, the box starts with the tool's suggestion from the project's files and a muted line says it is
+     * not saved yet; with neither a description nor a suggestion, the line says what an empty one means and how
+     * to set it (neutral info with its fix, UI guide 7.11: not a warning).
+     */
+    function appRow(s) {
+      const saved = JSON.stringify([s.description, s.audience]);
+      // The stored pair changed since the draft began: what was typed is in (or replaced by) the stored text.
+      if (appDraft.saved !== saved) {
+        appDraft.saved = saved;
+        appDraft.description = null;
+        appDraft.audience = null;
+      }
+      const saving = Boolean(s.outcome && s.outcome.phase === "saving");
+      const box = function (key, value, max, label, rows) {
+        const node = el("textarea", { class: "set-input translate-app-box", rows: String(rows), maxlength: String(max),
+          dataset: { focus: "translate-" + s.id + "-" + key }, "aria-label": label, spellcheck: "true" });
+        node.value = appDraft[key] !== null ? appDraft[key] : value;
+        node.disabled = saving;
+        node.addEventListener("input", function () { appDraft[key] = node.value; });
+        return node;
+      };
+      const description = box("description", s.description || (s.suggestion ? s.suggestion.text : ""), s.maxDescription, s.label, 3);
+      const audience = box("audience", s.audience, s.maxAudience, s.audienceText.label, 1);
+      const save = kit.button({ label: t("translate.settings.app.save"), kind: "secondary", busyOnClick: true, disabled: saving,
+        onClick: function () { ctx.op("projectSetting", { id: s.id, description: description.value, audience: audience.value }); } });
+      // The suggestion is named with its file, so a person knows it was read from the project and is not saved yet.
+      const note = s.suggestion ? t("translate.settings.app.suggested", { file: s.suggestion.source })
+        : !s.description ? t("translate.settings.app.empty") : null;
+      const audienceName = settingName(s.audienceText);
+      return choiceRow(s, null, el("div", { class: "set-body translate-app" }, [
+        // The row's own name and (i) are in its head already; the box carries the name only for screen readers.
+        el("div", { class: "set-field translate-app-field" }, [description]),
+        note ? el("p", { class: "kit-muted", text: note }) : null,
+        el("div", { class: "set-field translate-app-field" }, [audienceName.head, audienceName.about, audience]),
+        el("div", { class: "set-row" }, [save])]));
+    }
+
     /** The inline question of the online services switch, drawn in its own row (no modal). */
     function settingConfirm(s) {
       const c = state.confirm;
@@ -1335,6 +1380,8 @@
         s.tone ? choiceRow(s.tone, toneAll(s.tone, tones), el("div", { class: "translate-setting-picks" }, s.tone.items.map(function (i) {
           return settingPick(s.tone.id, i.locale, i.name, perTone, i.value, s.tone.outcome && s.tone.outcome.phase === "saving");
         }))) : null,
+        // What the app is and who uses it: sent with every translation request, so it sits beside the tone.
+        s.app ? appRow(s.app) : null,
         s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, true), null, settingConfirm(s.cloud)) : null,
         s.reuse ? choiceRow(s.reuse, null, segments(s.reuse, reuse)) : null,
         // The per-language choice is background to the one above, so it sits in a closed disclosure.

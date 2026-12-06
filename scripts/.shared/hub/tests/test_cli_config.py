@@ -82,6 +82,31 @@ class ValidConfigTests(unittest.TestCase):
         self.assertEqual(cfg.name, "proj")
 
 
+class AppContextTests(unittest.TestCase):
+    """``context``: the product description and audience every translation request carries."""
+
+    def test_absent_is_empty_and_set_values_are_read(self):
+        """No block means "" for both (the generic wording); a block's values are trimmed and kept."""
+        self.assertEqual((parse(fixture("valid_minimal.json"), "a").app_description,
+                          parse(fixture("valid_minimal.json"), "a").app_audience), ("", ""))
+        data = {**fixture("valid_minimal.json"), "context": {"description": " A notes app ", "audience": "Students"}}
+        cfg = parse(data, "a")
+        self.assertEqual((cfg.app_description, cfg.app_audience), ("A notes app", "Students"))
+        # The block is read, so it is no longer an unchecked reserved key.
+        self.assertNotIn("context", cfg.extra)
+
+    def test_typos_breaks_and_long_text_refused(self):
+        """An unknown key, a line break or text over the limit is refused with its place named."""
+        data = {**fixture("valid_minimal.json"),
+                "context": {"desciption": "x", "description": "two\nlines", "audience": "x" * 201}}
+        with self.assertRaises(ConfigError) as caught:
+            parse(data, "a")
+        text = "\n".join(caught.exception.problems)
+        for expected in ("context.desciption: unknown key", "context.description: must be text on one line",
+                         "context.audience: must be text on one line, at most 200 characters"):
+            self.assertIn(expected, text)
+
+
 class InvalidConfigTests(unittest.TestCase):
     """Invalid fixtures raise ConfigError listing every problem."""
 

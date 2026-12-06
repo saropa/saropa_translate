@@ -521,7 +521,11 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                "register": project.config.register_for(row.resource_name, row.key, row.locale) or "",
                # WS27: a bare tag of an active language is asked for its base variety by name.
                "language": varieties.prompt_name(project.config, row.locale) or "",
-               "glossary": glossary_for(row.english, row.locale, glossary)}
+               "glossary": glossary_for(row.english, row.locale, glossary),
+               # The project's own description and audience (``context``); empty ones are dropped below, so a
+               # project without them keeps the generic "for a software product" wording.
+               "about": project.config.app_description,
+               "audience": project.config.app_audience}
     sid = StringId(row.resource, row.key, row.locale)
     vctx = ValidateContext(locale=row.locale, profile=profile, dnt_terms=project.config.dnt_terms,
                            parity_exception=project.config.parity_exception(row.resource_name, row.key, row.locale),

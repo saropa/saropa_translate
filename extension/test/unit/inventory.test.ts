@@ -391,6 +391,9 @@ describe("settings inventory (plan step 10)", () => {
     C6: { kind: "row", source: PROJECT_ROWS },
     C7: { kind: "row", source: PROJECT_ROWS },
     D8: { kind: "row", source: PROJECT_ROWS },
+    // The product description and audience: one row of the Translate choices, drawn on Setup > Languages.
+    D13: { kind: "row", source: PROJECT_ROWS },
+    D14: { kind: "row", source: PROJECT_ROWS },
     E1: { kind: "row", source: PROJECT_ROWS },
   };
   /** Catalog rows with no control and no read-only display anywhere; pinned at none (plan step 10). */

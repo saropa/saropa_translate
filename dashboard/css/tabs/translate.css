@@ -100,6 +100,10 @@
 .translate-settings .kit-fold-body > p { margin: 0; }
 .translate-setting-picks { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .translate-setting-picks .set-label { display: inline-flex; align-items: center; gap: 4px; }
+/* The app description and audience boxes (D13, D14) take the row's width; the description grows downward. */
+.translate-app { justify-items: stretch; }
+.translate-app-field, .translate-app-box { width: 100%; }
+.translate-app-box { resize: vertical; }
 .translate-segments { display: inline-flex; flex-wrap: wrap; gap: 0; }
 /* A segment is a .pick (native toggle look, style guide 5.2); the pressed one is .is-on. Only the joined-edge
    layout is set here: square corners and one shared edge between neighbors. */

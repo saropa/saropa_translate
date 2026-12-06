@@ -53,8 +53,9 @@ STORES = (STORE_VSCODE, STORE_SHARED_TOP, STORE_SHARED, STORE_MODELS, STORE_PROJ
 # Control types of plan section 4.2. "readonly" is a display, not a control, and always needs a reason.
 CONTROL_TOGGLE = "toggle"
 CONTROL_READONLY = "readonly"
+# "text" is a free text box saved by its own button (the product description and audience, D13 and D14).
 CONTROLS = (CONTROL_TOGGLE, "pick", "segments", "checklist", "list", "time", "days", "folder", "button",
-            CONTROL_READONLY)
+            "text", CONTROL_READONLY)
 
 # Places a group is shown. "settings" is Setup > Settings for everyone; the others follow plan 4.3-4.5.
 PLACE_SETTINGS = "settings"
@@ -416,7 +417,7 @@ def _shared_rows() -> list[Row]:
 
 
 def _project_rows() -> list[Row]:
-    """Rows C1-C11, D1-D12 and E1-E3: per-project choices (plan 2.3-2.5), shown where they are used."""
+    """Rows C1-C11, D1-D14 and E1-E3: per-project choices (plan 2.3-2.5), shown where they are used."""
     from hub.keystore import optin  # noqa: PLC0415
     from hub.mcp import access  # noqa: PLC0415
     from hub.memory import tm_settings  # noqa: PLC0415
@@ -466,6 +467,10 @@ def _project_rows() -> list[Row]:
         Row("D11", d, "english_variants.protected_phrases", "project_overview", "list", [], schema_src,
             joint="us_spelling"),
         Row("D12", d, "english_variants.enabled", "project_overview", CONTROL_TOGGLE, True, schema_src),
+        # What the product is and who uses it, sent in every translation request; empty keeps the generic wording.
+        # One control (joint): the two boxes sit in one row of the Translate choices.
+        Row("D13", d, "context.description", "project_run", "text", "", schema_src, joint="app_context"),
+        Row("D14", d, "context.audience", "project_run", "text", "", schema_src, joint="app_context"),
         # E1 defaults off: projects join background and idle runs only when the owner includes them.
         Row("E1", e, "active", "project_run", CONTROL_TOGGLE, False, registry_src),
         Row("E2", e, "migration_approved", "checked_projects", "button", False, registry_src, developer=True),

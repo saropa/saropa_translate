@@ -24,10 +24,13 @@
  *         with the catalog's confirm sentence and saves only from that click (`settings set project:NAME`);
  *   - C6  Reuse translations from other projects: Exact matches or Off; C7 the per-language choice in a
  *         disclosure (`settings set project:NAME settings.tm.share` / `settings.tm.locales.<tag>`);
- *   - E1  Include this project in background runs: a switch (`projects set-active NAME on|off`).
+ *   - E1  Include this project in background runs: a switch (`projects set-active NAME on|off`);
+ *   - D13 What this app is and D14 Who uses it: two text boxes saved by one Save App Details button
+ *         (`projconf change --op set-app-description` / `set-app-audience`). While no description is set, the
+ *         box starts with the tool's suggestion from the project's own files, marked as not saved yet.
  *
  * C5-C7 are saved only for an approved project (the tool returns a change set otherwise), so for any
- * other project they are drawn off with the plain reason. D8, D9-D12, E1 and E3 work for every project:
+ * other project they are drawn off with the plain reason. D8-D14, E1 and E3 work for every project:
  * the projconf ops change the tool's copy (Save to Project writes it later), the project ops the registry.
  *
  * Every label and (i) text comes from the tool's settings catalog, so screen and tool never disagree.
@@ -67,6 +70,13 @@ export const MAX_ENTRY = 200;
  * plain line (split the file) rather than sent: it bounds the message and the stdin write.
  */
 export const MAX_LIST_CHARS = 5_000_000;
+
+/**
+ * Fallback limits of D13 and D14 (hub/project_config/schema.py MAX_DESCRIPTION and MAX_AUDIENCE), used only
+ * when the tool's view leaves them out; the tool's own values win.
+ */
+export const MAX_DESCRIPTION = 500;
+export const MAX_AUDIENCE = 200;
 
 /**
  * Joins the ticked varieties of one language into the single name the tool stores (`language_names`
@@ -207,6 +217,20 @@ export interface OverviewSettingsView {
   runLocales: (RowBase & { items: (NamedLanguage & { on: boolean })[] }) | null;
 }
 
+/**
+ * D13 and D14 as one row: the saved description and audience, the tool's limits, and the suggestion read from
+ * the project's files (null once a description is saved, or when no file has one). `audienceText` is D14's
+ * own name and (i) text, drawn beside its box.
+ */
+export interface AppContextView extends RowBase {
+  description: string;
+  audience: string;
+  maxDescription: number;
+  maxAudience: number;
+  suggestion: { text: string; source: string } | null;
+  audienceText: RowText;
+}
+
 /** The reason id a row is drawn off with: changes to the project are not allowed yet. */
 export type OffReason = "not_allowed";
 
@@ -223,6 +247,8 @@ export interface TranslateSettingsView {
   reuse: (RowBase & { value: "exact" | "off"; off: OffReason | null }) | null;
   reuseLocales: (RowBase & { items: (NamedLanguage & { value: "same" | "exact" | "off" })[]; off: OffReason | null }) | null;
   active: (RowBase & { on: boolean }) | null;
+  /** D13 and D14: what the app is and who uses it; null from a tool that does not send them. */
+  app: AppContextView | null;
   /** The id of the open confirm bar of this part (the C5 question), so the screen draws it in the row. */
   confirmId: string | null;
 }
@@ -473,6 +499,9 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
   const c6 = rowOf(data, "C6");
   const c7 = rowOf(data, "C7");
   const e1 = rowOf(data, "E1");
+  const d13 = rowOf(data, "D13");
+  const d14 = rowOf(data, "D14");
+  const context = config?.config.context;
   // The tool saves C5-C7 only for an approved project; any other gets them off with the reason.
   const off: OffReason | null = entry && !entry.editable ? "not_allowed" : null;
   const share = entry?.settings.tm?.share === "off" ? "off" : "exact";
@@ -499,9 +528,34 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
     reuseLocales: c7 && entry && listed.length ? { ...base(ctx, c7), items: listed.map((l) => ({ ...l, value: reuseOf(l.locale) })), off } : null,
     // Only an explicit true shows on: a project is out of background runs until the owner includes it.
     active: e1 && entry ? { ...base(ctx, e1), on: shownSwitch(ctx, e1.id, entry.active === true) } : null,
+    // Both rows and the tool's context part are needed: an older tool sends neither, and nothing is guessed.
+    app: d13 && d14 && context ? appView(ctx, d13, d14, context) : null,
     confirmId: (ctx.memory["projectSettings.confirmId"] as string | undefined) || null,
   };
   return view;
+}
+
+/** The D13/D14 row from the tool's `config.context`, with safe fallbacks for a value of the wrong type. */
+function appView(ctx: TabContext, d13: CatalogRow, d14: CatalogRow, c: NonNullable<ProjectConfig["config"]["context"]>): AppContextView {
+  const suggestion = c.suggestion && typeof c.suggestion.text === "string" && c.suggestion.text
+    ? { text: c.suggestion.text, source: String(c.suggestion.source || "") } : null;
+  return { ...base(ctx, d13), description: typeof c.description === "string" ? c.description : "",
+    audience: typeof c.audience === "string" ? c.audience : "",
+    // The tool's own limits, so the boxes refuse what the tool would refuse; the schema's values otherwise.
+    maxDescription: typeof c.max_description === "number" ? c.max_description : MAX_DESCRIPTION,
+    maxAudience: typeof c.max_audience === "number" ? c.max_audience : MAX_AUDIENCE,
+    // A suggestion only stands in for an empty description; the tool also sends none once one is saved.
+    suggestion: c.description ? null : suggestion,
+    audienceText: { id: d14.id, label: d14.label || d14.id, about: d14.about || "" } };
+}
+
+/**
+ * One typed description or audience, as the tool stores it: line breaks and runs of spaces become one space,
+ * edges trimmed. Null when it is longer than *max* (refused in the row, never cut).
+ */
+export function cleanContext(value: string | null, max: number): string | null {
+  const text = (value || "").split(/\s+/).filter(Boolean).join(" ");
+  return text.length <= max ? text : null;
 }
 
 // ---- saving --------------------------------------------------------------------------------------
@@ -982,6 +1036,38 @@ export async function handleTranslateSetting(args: unknown, ctx: TabContext): Pr
       await projectSettingSet(ctx, "C7", name, `${row.set_path}.${item.locale}`, value === "same" ? null : value);
       return;
     }
+  } else if (view?.app && id === "D13") {
+    // Both boxes travel together on Save App Details; only the parts that changed are sent.
+    const description = cleanContext(str(args, "description"), view.app.maxDescription);
+    const audience = cleanContext(str(args, "audience"), view.app.maxAudience);
+    if (description === null || audience === null) {
+      // Too long: said in the row with the limit, so the click never ends silently and nothing is cut.
+      setOutcome(ctx, "D13", { phase: "refused", level: "problem", logRef: null,
+        line: ctx.t("Not saved. Keep the description to {description} characters and the users to {audience}.",
+          { description: String(view.app.maxDescription), audience: String(view.app.maxAudience) }) });
+      ctx.refresh();
+      return;
+    }
+    const changes: [string, string][] = [];
+    if (description !== view.app.description) {
+      changes.push(["set-app-description", description]);
+    }
+    if (audience !== view.app.audience) {
+      changes.push(["set-app-audience", audience]);
+    }
+    // One op per changed part; a refused first part stops there, so the row shows that refusal.
+    for (const [op, value] of changes) {
+      await projconfChange(ctx, "D13", op, value);
+      if (outcomes(ctx)["D13"]?.phase !== "saved") {
+        return;
+      }
+    }
+    // Nothing differs from what is saved: said in the row, so the click still ends visibly.
+    if (!changes.length) {
+      setOutcome(ctx, "D13", { phase: "saved", level: "ok", logRef: null, line: ctx.t("Already saved.") });
+      ctx.refresh();
+    }
+    return;
   } else if (view?.active && id === "E1" && name) {
     const on = bool(args, "on");
     if (on !== null) {
