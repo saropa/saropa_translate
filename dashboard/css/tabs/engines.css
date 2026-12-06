@@ -116,9 +116,9 @@
 .engines-first { display: grid; gap: 12px; }
 .engines-flow-first .engines-node { min-height: 72px; }
 
-/* The tab's headline, laid out as every other tab's (style guide 5.3): words stacked on the left (title, check
-   time, next-step sentence), the one button on the right. Fix: a space-between flex row spread the title, the
-   time, the sentence and the button across the whole width with gaps between them. */
+/* The tab's headline, laid out as every other tab's (style guide 5.3): words stacked on the left (title,
+   next-step sentence), the one button on the right. Fix: a space-between flex row spread the title, the
+   sentence and the button across the whole width with gaps between them. */
 .engines-flow-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -128,7 +128,7 @@
   margin: 0 0 var(--space-3);
 }
 .engines-flow-head > * { grid-column: 1; }
-.engines-flow-head > .kit-actions { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+.engines-flow-head > .kit-actions { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
 .engines-flow-head > .kit-slot { grid-column: 1 / -1; }
 
 /* The 16 px headline led by its status icon, as kit.headline draws it; the badge comes after the words in the
@@ -142,11 +142,6 @@
   font-size: var(--text-title);
 }
 .engines-flow-head .engines-section-title > .kit-status { order: -1; }
-
-.engines-flow-time {
-  margin: 0;
-  font-size: var(--text-small);
-}
 
 /* The model's tag, size, date and build: small and gray under the version. */
 .engines-node-fact {
