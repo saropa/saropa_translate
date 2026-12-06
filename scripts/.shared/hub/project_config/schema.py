@@ -52,7 +52,8 @@ Why the rules:
   ``{"value": ..., "locales": [...], "key": "child_*", "resource": ...}``
   entries (all but ``value`` optional; ``key`` as in ``fnmatch``). The last
   matching entry wins, so general entries go first; a string no entry
-  matches gets no register line.
+  matches gets no register line. A regional tag (``es-MX``) also takes the
+  entries of its base language (``es``) until an entry names the tag itself.
 * ``language_names`` is the English language name the prompt uses for a
   locale tag (exact tag, any case), where the default does not say which
   variant the project means.
@@ -269,6 +270,50 @@ class RegisterRule:
         return self.key is None or fnmatch.fnmatchcase(key, self.key)
 
 
+def register_rule(rules: tuple[RegisterRule, ...], resource: str, key: str,
+                  locale: str) -> tuple[RegisterRule, str] | None:
+    """The rule that sets the register of one string, with how it reached *locale*; None when none does.
+
+    The last matching rule wins (later entries are the more specific
+    overrides). How: ``own`` (the rule names *locale*), ``base`` (it names the
+    base language of a regional *locale*) or ``project`` (no language scope).
+
+    Fix: ``es-MX`` got no tone at all while the project set one for ``es``,
+    because a rule matched only its exact tag. A regional tag now inherits
+    its base language's rules, but only while no rule names the regional tag
+    itself for this string: an override written for the region always wins.
+    """
+    base = _fold(locale).split("-")[0]
+    # Only a regional tag has a base to inherit from; a bare tag is its own base.
+    inherit = base != _fold(locale) and not any(r.locales and r.matches(resource, key, locale) for r in rules)
+    for rule in reversed(rules):
+        if rule.matches(resource, key, locale):
+            return rule, ("own" if rule.locales else "project")
+        # The base language's rule stands in for the region only when the region has none of its own.
+        if inherit and rule.locales and rule.matches(resource, key, base):
+            return rule, "base"
+    return None
+
+
+def language_register(rules: tuple[RegisterRule, ...], plain: str | None,
+                      locale: str) -> tuple[RegisterRule | None, str]:
+    """The rule that sets the tone of *locale* as a whole, and where it comes from.
+
+    Where: ``own``, ``base`` or ``project`` as in :func:`register_rule`, or
+    ``project`` with no rule when only the plain *plain* register applies, or
+    ``none``. Only rules with no key or resource scope count: those decide the
+    tone of every text of the language. Rules for some texts are reported
+    apart (``hub.project_config.tones``), so a screen can show them without
+    calling them the language's tone.
+    """
+    wide = tuple(r for r in rules if r.key is None and r.resource is None)
+    found = register_rule(wide, "", "", locale)
+    # No rule at all: the plain register is the project-wide tone, else there is none.
+    if found is None:
+        return None, ("project" if plain else "none")
+    return found
+
+
 @dataclass(frozen=True)
 class EnglishVariants:
     """Settings of the rule-made English locales (WS24).
@@ -365,12 +410,18 @@ class ProjectConfig:
         return any(i.matches(resource, key, locale) for i in self.english_only)
 
     def register_for(self, resource: str, key: str, locale: str) -> str | None:
-        """The register of one string: the last matching rule, else the plain ``register``."""
-        # Reversed: later entries are the more specific overrides.
-        for rule in reversed(self.register_rules):
-            if rule.matches(resource, key, locale):
-                return rule.value
-        return self.register
+        """The register of one string: the last matching rule, else the plain ``register``.
+
+        A regional tag (``es-MX``) also takes the rules written for its base
+        language (``es``) while no rule names the tag itself for this string.
+        """
+        rule = register_rule(self.register_rules, resource, key, locale)
+        return rule[0].value if rule else self.register
+
+    def language_register(self, locale: str) -> tuple[str | None, str]:
+        """The tone of *locale* as a whole and where it comes from (see :func:`language_register`)."""
+        found = language_register(self.register_rules, self.register, locale)
+        return (found[0].value if found[0] else self.register), found[1]
 
     def language_name(self, locale: str) -> str | None:
         """The project's own name for *locale*, or None to use the hub's table."""

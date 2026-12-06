@@ -598,7 +598,9 @@ class ChoiceTests(_Case):
 
     def test_values_a_screen_never_offers_are_refused(self):
         """Unlisted language, unknown tone, a name with a line break, a JSON value that is not an entry."""
-        for op, value in (("set-language-name", "ja=Japanese"), ("set-register", "de=casual"),
+        # A tone in the project's own words is taken now; one with a line break or over the limit is not.
+        for op, value in (("set-language-name", "ja=Japanese"), ("set-register", "de=ca\nsual"),
+                          ("set-register", "de=" + "x" * 601), ("fill-register", "everything"),
                           ("set-register", "de"), ("set-language-name", "de=Ger\nman"),
                           ("english-variants", "explode"), ("add-parity-exception", '{"key": "a"}'),
                           ("add-parity-exception", '{"key": "a", "reason": "r", "scope": "x"}'),
@@ -645,6 +647,68 @@ class ChoiceTests(_Case):
         # A tone no screen offers is refused.
         self.assertEqual(self.change("set-register-all", "casual")[1]["refused"][0]["reason_key"],
                          "projconf.refused.invalid_value")
+
+    def _tone_project(self, register) -> None:
+        """Settings like the owner's tablet app: hand-written tones for some languages, none for others."""
+        _write(self.project / SETTINGS, {"schema": "project-config.v1", "name": "my_app",
+                                         "locales": ["de", "es", "fr", "ar", "he", "es-MX"],
+                                         "register": register, "resources": [
+                                             {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                                              "pattern": "lib/l10n/app_{file_tag}.arb"}]})
+
+    def test_every_language_shows_its_tone_in_force(self):
+        """Hand-written text is shown as written; a region inherits its base; languages with none are counted."""
+        self._tone_project([{"value": "informal, du, never Sie", "locales": ["de"]},
+                            {"value": "informal (tú), never usted", "locales": ["es"]},
+                            {"value": "by audience: tu for children, vous for parents", "locales": ["fr"]},
+                            {"value": "formal", "key": "legal_*"}])
+        config = self.show()["config"]
+        tones = config["register_languages"]
+        self.assertEqual((tones["de"]["value"], tones["de"]["source"], tones["de"]["own"]),
+                         ("informal, du, never Sie", "own", "informal, du, never Sie"))
+        # Fix: es-MX got no tone because the es rule matched only its exact tag; it now inherits it.
+        self.assertEqual((tones["es-MX"]["value"], tones["es-MX"]["source"], tones["es-MX"]["from"]),
+                         ("informal (tú), never usted", "base", "es"))
+        self.assertEqual((tones["ar"]["source"], tones["ar"]["default"], tones["he"]["default"]), ("none", "formal", "informal"))
+        # The key-scoped rule touches every language and is counted, never called the language's tone.
+        self.assertEqual(tones["fr"]["some_texts"], 1)
+        self.assertEqual(config["register_missing"], {"ar": "formal", "he": "informal"})
+        # Every one-language rule (hand-written text too) is listed, so no screen shows it as Not set.
+        self.assertEqual(config["register"]["fr"], "by audience: tu for children, vous for parents")
+
+    def test_fill_missing_tones_keeps_every_existing_rule(self):
+        """One change gives languages with none their default; hand-written rules and inheritance stay."""
+        rules = [{"value": "informal (tú), never usted", "locales": ["es"]},
+                 {"value": "formal", "key": "legal_*"}]
+        self._tone_project(rules)
+        self.approve()
+        code, doc = self.change("fill-register", "missing")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        config = doc["view"]["config"]
+        self.assertEqual(config["register_missing"], {})
+        self.assertEqual({tag: row["source"] for tag, row in config["register_languages"].items()},
+                         {"de": "own", "es": "own", "fr": "own", "ar": "own", "he": "own", "es-MX": "base"})
+        # Nothing left to fill: the second click changes nothing.
+        self.assertEqual(self.change("fill-register", "missing")[1]["applied"], False)
+        self.assertEqual(self.save()[0], 0)
+        written = self.settings()["register"]
+        # The existing rules come first and unchanged; the fills follow as one-language rules.
+        self.assertEqual(written[:2], rules)
+        self.assertEqual(written[2:], [{"value": "formal", "locales": ["de"]}, {"value": "formal", "locales": ["fr"]},
+                                       {"value": "formal", "locales": ["ar"]}, {"value": "informal", "locales": ["he"]}])
+
+    def test_own_words_and_region_override(self):
+        """A tone in own words is stored as written; a region's own tone wins over its base's."""
+        self._tone_project([{"value": "informal (tú), never usted", "locales": ["es"]}])
+        self.assertEqual(self.change("set-register", "es-MX=formal (usted)")[0], 0)
+        loaded = project_config.parse(json.loads(self.copy_file().read_text(encoding="utf-8")), "my_app")
+        self.assertEqual((loaded.register_for("app", "hi", "es"), loaded.register_for("app", "hi", "es-MX")),
+                         ("informal (tú), never usted", "formal (usted)"))
+        row = self.show()["config"]["register_languages"]["es-MX"]
+        # Without its own tone the region would take the base's again: the screen names that choice.
+        self.assertEqual((row["source"], row["unset"], row["unset_from"]), ("own", "base", "es"))
+        self.change("set-register", "es-MX=")
+        self.assertEqual(self.show()["config"]["register_languages"]["es-MX"]["source"], "base")
 
     def test_many_us_spelling_entries_in_one_call(self):
         """A list (lines, commas, or standard input) is added in one call, deduplicated, with counts."""

@@ -192,6 +192,25 @@ class RegisterTests(unittest.TestCase):
         cfg = config(register=[{"locales": ["fr"], "value": "formal"}])
         self.assertIsNone(cfg.register_for("app", "k", "pt"))
 
+    def test_region_inherits_its_base_language(self):
+        """Fix: es-MX got no tone while es had one; a region now takes its base's rules until it has its own."""
+        cfg = config(register=self.RULES)
+        # fr-CA takes every fr rule (the key-scoped one too); the later resource rule still wins on its texts.
+        self.assertEqual(cfg.register_for("app", "title", "fr-CA"), "formal (vous)")
+        self.assertEqual(cfg.register_for("app", "child_hello", "fr_CA"), "informal (tu)")
+        self.assertEqual(cfg.register_for("app", "io_line", "fr-CA"), "playful")
+        # A rule naming the region itself wins over the base's.
+        own = config(register=[*self.RULES, {"locales": ["fr-CA"], "value": "Québec, tu"}])
+        self.assertEqual(own.register_for("app", "title", "fr-CA"), "Québec, tu")
+        # A bare tag never inherits from a region, and a region of another language takes nothing.
+        only_region = config(register=[{"locales": ["es-MX"], "value": "usted"}])
+        self.assertIsNone(only_region.register_for("app", "k", "es"))
+        self.assertIsNone(config(register=[{"locales": ["es"], "value": "tú"}]).register_for("app", "k", "pt-BR"))
+        # The whole-language view ignores key and resource scopes and says where the tone comes from.
+        self.assertEqual(cfg.language_register("fr-CA"), ("formal (vous)", "base"))
+        self.assertEqual(cfg.language_register("pt"), ("neutral", "project"))
+        self.assertEqual(config().language_register("pt"), (None, "none"))
+
     def test_bad_rules_refused(self):
         """Typos and incomplete entries are problems, never silently wider rules."""
         for raw in ([], ["formal"], [{"value": ""}], [{"keys": "a*", "value": "x"}], [{"key": "", "value": "x"}],

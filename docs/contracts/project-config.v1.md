@@ -36,15 +36,18 @@ is the sentence that says how to add one (`change --op add-resource`). Shown onl
 never changed by `show`.
 
 `config`: `{locales: [tag], dnt_terms: [string], english_only: [key pattern], language_names, register,
-register_all, english_variants, parity_exceptions, identical_allowed, glossary, varieties, variety_settings,
+register_all, register_languages, register_missing, register_max, english_variants, parity_exceptions, identical_allowed, glossary, varieties, variety_settings,
 variety_fallback, locales_from_defaults, resources}`. The fields
 after `english_only` were added for the settings UI plan step 8 (additive):
 
 | Field | Meaning |
 |---|---|
 | `language_names` | `{tag: name}`: the variety the prompt names for a language (`pt`: `Brazilian Portuguese`) |
-| `register` | `{tag: "formal" \| "informal"}`: the tone of each language set from a screen (one-language rules) |
+| `register` | `{tag: text}`: the tone of each language set from a screen (one-language rules): `formal`, `informal` or the project's own words |
 | `register_all` | the tone for every text (the plain form, or a rule with no scope), or null |
+| `register_languages` | Additive. Per listed language `{value, source, from, own, unset, unset_from, hand, default, some_texts}`: `value` the tone in force for the whole language (null: none); `source` `own`, `base` (a regional tag takes its base language's rule while no rule names the tag itself), `project` or `none`; `from` the base tag of a `base` tone; `own` the language's one-language rule; `unset`/`unset_from` the same as `source`/`from` without that rule; `hand` true when the tone in force is a hand-written rule shared with other languages; `default` the tone `fill-register` gives it (`formal` or `informal`); `some_texts` the rules with a key or resource scope that touch it |
+| `register_missing` | Additive. `{tag: default tone}`: what `change --op fill-register --value missing` writes (a regional tag whose base language is listed is left to inherit) |
+| `register_max` | Additive. The longest tone text `set-register` takes, in characters |
 | `english_variants` | `{enabled, keep_us_keys: [pattern], protected_phrases: [text]}` with defaults filled in |
 | `parity_exceptions`, `identical_allowed` | the key patterns of each list, each once |
 | `glossary` | `[{term, translations: {tag: text}, note}]` |
