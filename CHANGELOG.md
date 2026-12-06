@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.6.2] - Unreleased
+## [0.6.2] - 2026-12-05
 
 Install llama.cpp now recognizes the llama.cpp it installs, and says what happened and where the log is.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-2)
