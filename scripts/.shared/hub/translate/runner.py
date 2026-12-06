@@ -34,6 +34,7 @@ vocabulary post-edit (``script_edit``) before ``commit_value`` judges it.
 """
 from __future__ import annotations
 
+import dataclasses
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -50,13 +51,13 @@ from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
 from hub.prompts import PROMPT_VERSION, builder
 from hub.spans import SpanParseError, parse
-from hub.validate import VALIDATOR_VERSION, ValidateContext
+from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
 from hub.validate.icu import without_fixed_number
 from hub.variants import script_edit, varieties
 from hub.write.commit import (MISSING_FILE, SINGULAR_LOST, ProjectRef, RefusedWrite, blocking_findings, commit_value,
                               end_run, singular_refusal)
 
-from . import ladder
+from . import ladder, nearby as nearby_texts
 # newest_parks: the one reading of the park store by time (third review round, item 4), shared with set and the dry run.
 from .parking import HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT, ParkingLot, hold_in, newest_parks
 
@@ -129,6 +130,9 @@ class RunPlan:
     held_work: list[tuple[WorkItem, str | None]] = field(default_factory=list)
     # The run's --limit (None: none). Held texts a run releases after all count against it (release_held).
     limit: int | None = None
+    # The trusted translations shown as nearby texts (hub.translate.nearby.Pool); None when the project turned
+    # them off. execute adds each translation the run writes, so later requests of the run can show it.
+    nearby: nearby_texts.Pool | None = None
 
     def no_model_locales(self) -> list[str]:
         """Locales that have strings to translate but no model chosen (sorted)."""
@@ -254,8 +258,16 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
              keys: Sequence[str] = (), glossary: Sequence[Mapping] = (),
              skip_locales: Iterable[str | tuple[str, str]] = (),
              limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False,
-             resources: Sequence[str] = (), hub: Path | None = None) -> RunPlan:
+             resources: Sequence[str] = (), hub: Path | None = None, nearby: bool = False) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
+
+    *nearby* sends each string with a few trusted translations of its screen
+    as reference only (``hub.translate.nearby``), and an ICU branch or
+    sentence part with its whole message. The callers pass the project's
+    ``nearby_texts`` setting (``nearby.enabled``, default on); off here, so a
+    caller that does not ask builds the requests exactly as before. With
+    *rows* (Redo), only those rows can be neighbors: no second read of the
+    whole project is made for them.
 
     *hub* is the tool's settings folder the run uses (None: the default). Fix (review): the level rows read
     "It's Fine" acceptances from the default folder only, so a run under ``--settings-dir`` judged texts
@@ -281,6 +293,9 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     all_rows = list(rows) if rows is not None else audit_levels.collect(project.root, project.config, hub=hub)
     flt = audit_levels.Filter(keys=tuple(keys), resources=frozenset(resources))
     parks = newest_parks(project.root)
+    # Built from the rows already read, so the nearby texts cost no extra read of the project.
+    pool = _nearby_pool(project, all_rows, entries, known_bad, parks) if nearby else None
+    plan.nearby = pool
     # Key lines per language file, read only for files with a held text (one parse each).
     lines: dict[str, dict[str, int]] = {}
     for row in audit_levels.select(all_rows, flt):
@@ -300,7 +315,7 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
         if model and not keys and held_reason(park, row.english, model):
             plan.skipped[HELD_SHARED] = plan.skipped.get(HELD_SHARED, 0) + 1
             mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
-            work = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary)
+            work = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool)
             plan.held.append({"resource": row.resource, "key": row.key, "locale": row.locale, "model": model,
                               "english": row.english, "file": work.ref.path,
                               "line": _line_of(project, row.resource_name, work.ref, row.key, lines),
@@ -324,7 +339,7 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
                              "or the engine.model setting")
         plan.models[row.locale] = model
         mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
-        plan.items.append(_item(project, row, refs, entries, known_bad, settings, mplan, model, glossary))
+        plan.items.append(_item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool))
     return plan
 
 
@@ -505,9 +520,35 @@ def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str], config) -
     return None
 
 
+def _nearby_pool(project: ProjectRef, rows: Sequence, entries, known_bad: KnownBadStore,
+                 parks: Mapping) -> nearby_texts.Pool:
+    """The trusted translations a run may show as nearby texts (``hub.translate.nearby.from_rows``).
+
+    A value the checks warn about (any finding, a warning included) is
+    doubtful and never shown. That check runs only for the few neighbors
+    actually chosen, with the same context a run validates with.
+    """
+    profiles = {r.name: r.profile for r in project.config.resources}
+
+    def doubtful(resource_name: str, locale: str, key: str, value: str) -> bool:
+        """True when the checks report anything for this value."""
+        entry = entries.get((resource_name, key))
+        # The same profile rule as _item, so the check reads the value as a run would.
+        profile = profiles.get(resource_name) or (entry.profile if entry else "generic")
+        english = entry.english if entry else ""
+        ctx = ValidateContext(locale=locale, profile=profile, dnt_terms=project.config.dnt_terms)
+        return bool(validate(english, value, ctx))
+
+    return nearby_texts.from_rows(rows, known_bad=known_bad.values_for, parked=parks.keys(), doubtful=doubtful)
+
+
 def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSettings, mplan: ModelPlan,
-          model: str, glossary) -> WorkItem:
-    """One work item: its ref, context, validate context and C7 request."""
+          model: str, glossary, pool: nearby_texts.Pool | None = None) -> WorkItem:
+    """One work item: its ref, context, validate context and C7 request.
+
+    *pool* gives the nearby texts the request carries as reference only
+    (None: the string goes alone and no whole message is shown).
+    """
     ref = refs[(row.resource, row.locale)]
     entry = entries.get((row.resource_name, row.key))
     resource = next(r for r in project.config.resources if r.name == row.resource_name)
@@ -527,11 +568,17 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                            parity_exception=project.config.parity_exception(row.resource_name, row.key, row.locale),
                            known_bad_values=known_bad.values_for(sid))
     options = {"num_ctx": settings.num_ctx, "temperature": settings.temperature, "seed": settings.seed}
+    # The nearby texts known when the run is planned; execute adds the ones the run writes before it sends.
+    nearby = pool.references(row.resource_name, row.key, row.locale) if pool is not None else ()
     req = ladder.request_for(row.english, parsed, row.locale, model=model, plan=mplan, options=options,
                              context={k: v for k, v in context.items() if v}, validate_ctx=vctx,
-                             identical_ok=project.config.identical_ok(row.resource_name, row.key, row.locale))
+                             identical_ok=project.config.identical_ok(row.resource_name, row.key, row.locale),
+                             references=nearby, show_whole=pool is not None)
     est_out = 4 * builder.estimate_tokens(row.english) + 64
     est_prompt = builder.estimate_tokens(row.english) * 3 + 150
+    # The reference block's own size, so the preview's token count includes what the model will read.
+    if nearby:
+        est_prompt += 40 + sum(builder.estimate_tokens(en) + builder.estimate_tokens(tr) for en, tr in nearby)
     return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out, row.resource_name, row.value)
 
 
@@ -549,6 +596,28 @@ def chunk(items: Sequence[WorkItem], start: int, size: int) -> list[WorkItem]:
         if len(out) >= size or item.locale != first.locale or item.request.model != first.request.model:
             break
         out.append(item)
+    return out
+
+
+def _with_nearby(plan: RunPlan, group: list[WorkItem]) -> list[WorkItem]:
+    """*group* with each request's nearby texts read again from the pool, just before it is sent.
+
+    So a translation the run wrote earlier can already show as a neighbor
+    (owner: "include translations written earlier in the current run where
+    cheap"). The next request is sent while the last answer is still being
+    saved, so the text just before is not yet in; anything older is.
+    Unchanged items are returned as they are.
+    """
+    pool = plan.nearby
+    # Nearby texts off for this project: the requests go exactly as planned.
+    if pool is None:
+        return group
+    out = []
+    for item in group:
+        refs = pool.references(item.resource_name, item.key, item.locale)
+        # Only a changed list makes a new request; most items keep their planned one.
+        out.append(item if refs == item.request.references
+                   else dataclasses.replace(item, request=dataclasses.replace(item.request, references=refs)))
     return out
 
 
@@ -631,7 +700,7 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
     # Without translate_many every group is one string.
     size = batch_size if getattr(engine, "translate_many", None) is not None else 1
     index = 0
-    pending = _Request(engine, chunk(plan.items, 0, size)) if plan.items else None
+    pending = _Request(engine, _with_nearby(plan, chunk(plan.items, 0, size))) if plan.items else None
     try:
         while pending is not None:
             # Taken before the wait: a request that raised has nothing left running.
@@ -650,7 +719,7 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             # now; never after a transient answer, because the run stops there and sends nothing more.
             # Never after a pause request either: nothing more is sent once the owner asked to pause.
             if after < len(plan.items) and not pausing and not any(r.status == eb.TRANSIENT for r in results):
-                pending = _Request(engine, chunk(plan.items, after, size))
+                pending = _Request(engine, _with_nearby(plan, chunk(plan.items, after, size)))
             for offset, (item, result) in enumerate(zip(group, results)):
                 if result.status == eb.TRANSIENT:
                     # Plan 3.9: not an attempt; the rest of the run waits for a later resume.
@@ -663,7 +732,8 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
                 if keep is not None:
                     outcome, detail = _keep(plan.project, item, result, keep)
                 else:
-                    outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing)
+                    outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing,
+                                              pool=plan.nearby)
                 report.outcomes.append((item, outcome, detail))
                 if on_item is not None:
                     on_item(item, outcome, detail)
@@ -686,8 +756,13 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
 
 
 def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, parking: ParkingLot,
-            run_id: str, create_missing: bool = False) -> tuple[str, str | None]:
-    """Commit an ok value or park a failed one; returns (outcome, detail)."""
+            run_id: str, create_missing: bool = False,
+            pool: nearby_texts.Pool | None = None) -> tuple[str, str | None]:
+    """Commit an ok value or park a failed one; returns (outcome, detail).
+
+    *pool* (the run's nearby texts) gets each value written, so later
+    requests of the same run can show it as a neighbor.
+    """
     sid = StringId(item.ref.path, item.key, item.locale)
     if result.status == eb.PARKED:
         parking.park(sid, item.request.english, result.reason or "parked", result.findings,
@@ -720,6 +795,9 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
                                               previous=exc.previous)
         # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
         return REFUSED, ", ".join(exc.reasons) or str(exc)
+    # The value on disk now passed the ladder and the write path: a trusted neighbor for the rest of the run.
+    if pool is not None:
+        pool.offer(item.resource_name, item.locale, item.key, value, fresh=True)
     return (WRITTEN if done.changed else UNCHANGED), None
 
 

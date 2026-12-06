@@ -394,6 +394,8 @@ export interface SettingsProject {
   run_locales?: string[];
   settings: {
     allow_cloud_engines?: boolean;
+    /** C12: nearby texts sent as examples; absent means on (the tool's default). */
+    nearby_texts?: boolean;
     tm?: { share?: string; locales?: Record<string, string> };
     [key: string]: unknown;
   };

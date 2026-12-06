@@ -14,7 +14,8 @@ Additions to the plan's C7 sketch, all with defaults so the sketch's fields
 keep their meaning: ``kind_modes`` (per-kind placeholder modes, D8 as
 configuration), ``adapter`` (prompt adapter name), ``validate`` (the C2
 context: dnt terms, parity exception, known-bad values), ``identical_ok``
-(the project allows this value to equal the English), and on the result
+(the project allows this value to equal the English), ``references`` and
+``show_whole`` (reference-only nearby texts and whole message), and on the result
 ``step`` (the ladder step that ended it) and ``meta`` (model digest and
 prompt version for provenance).
 """
@@ -69,6 +70,12 @@ class TranslateRequest:
     adapter: str = "default"
     validate: ValidateContext | None = None
     identical_ok: bool = False
+    # Nearby texts of the same screen with their finished translations, (English, translation) pairs, shown
+    # to the model as reference only (hub.translate.nearby). Empty: the string is sent alone, as before.
+    references: tuple[tuple[str, str], ...] = ()
+    # True: an ICU branch or a sentence part is shown the whole English message it belongs to, as
+    # reference only. Off with the nearby texts setting, so turning it off gives the old prompts exactly.
+    show_whole: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a request without ``num_ctx`` or with a source that is not its parse."""

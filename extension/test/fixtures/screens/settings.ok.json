@@ -2192,6 +2192,24 @@
         "read_only_reason": null
       },
       {
+        "id": "C12",
+        "store": "project_tool",
+        "path": "nearby_texts",
+        "group": "project_run",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": "project",
+        "set_path": "settings.nearby_texts",
+        "label": "Show nearby texts as examples",
+        "about": "When on, each text is translated with up to three finished texts from the same screen as examples. This keeps the wording the same across a screen. Off translates each text alone.",
+        "read_only_reason": null
+      },
+      {
         "id": "D1",
         "store": "project_file",
         "path": "name",

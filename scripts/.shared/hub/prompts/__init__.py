@@ -29,6 +29,11 @@ from . import builder, encode, languages, modes, units
 #    hint saying to keep them. Every text held under 7 (run-dry.v1 held[], hold plural_number_outside) is sent again
 #    once on the first run under 8, since runner.held_reason holds only a park made with the current prompt version;
 #    a text that parks again on the same case is held again from then on.
-PROMPT_VERSION: str = "8"
+# 9: with the project's nearby texts setting on (default), a string goes with up to three finished translations of
+#    its screen, and an ICU branch or sentence part with its whole English message, both marked reference only; an
+#    answer that copies them is refused and retried (reference_echo). With the setting off the prompts are exactly
+#    those of 8. Stored values are not marked outdated by this (levels compare the English only); a text held under
+#    8 is sent again once by the next run the person starts, as on the bump to 8.
+PROMPT_VERSION: str = "9"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

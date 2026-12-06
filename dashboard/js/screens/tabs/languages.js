@@ -290,7 +290,7 @@
         // Languages in background runs (E3): Overview's ticks, sent as Overview's op (this project's own setup).
         // Only the row itself (the last part): the group text and held-copy note belong to the regional part.
         locales ? parts().projectSettingsContent(locales, ctx, state, RUN_ROWS).slice(-1) : [], [kit.runSlot("settings")]) });
-    const rows = (s ? [s.tone, s.cloud, s.reuse, s.reuseLocales] : []).concat(locales ? [locales.runLocales] : []).filter(Boolean);
+    const rows = (s ? [s.tone, s.nearby, s.cloud, s.reuse, s.reuseLocales] : []).concat(locales ? [locales.runLocales] : []).filter(Boolean);
     // An inline question or a click's outcome must not sit in a closed part.
     if ((choices && choices.asks()) || rows.some(function (r) { return r.outcome; })) { fold.reveal(); }
     return fold.node;

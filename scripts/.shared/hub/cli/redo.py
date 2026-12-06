@@ -75,7 +75,7 @@ from hub.project_config._io import JsonFileError
 from hub.redo import find as redo_find
 from hub.redo import generator, journal, oldcache
 from hub.settings import registry
-from hub.translate import runner
+from hub.translate import nearby, runner
 from hub.validate import VALIDATOR_VERSION
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
@@ -384,7 +384,9 @@ def _plan(args, root: Path, project: ProjectRef, found: list[redo_find.Found]) -
             model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
             levels=REDO_LEVELS, rows=[f.row for f in found],
             glossary=runner.merged_glossary(run_cli._shared(root).get("glossary") or [], own.get("glossary") or []),
-            skip_locales=run_cli._rule_locales(project), limit=args.limit)
+            skip_locales=run_cli._rule_locales(project), limit=args.limit,
+            # The project's nearby texts choice, as a run reads it (extension project settings, default on).
+            nearby=nearby.enabled(own))
     except runner.RunRefused as exc:
         raise _Stop(t("engine.run.error", error=str(exc)), _common.USAGE) from exc
     return settings, plan
