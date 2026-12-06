@@ -15,10 +15,11 @@ Ollama's models. Without a folder of its own chosen
   (a file of ours there would block Move Ollama) or sits in a source project.
 * **Files already on disk are used where they are:** the old default and the
   subfolder of any other folder Ollama names are searched, so nothing is
-  downloaded twice. Nothing is ever moved.
-* **The program stays in the hub folder** unless a folder was chosen: an
-  installed ``llama-server`` keeps working, and no program file lands in a
-  model folder by default.
+  downloaded twice. Model files are never moved.
+* **The program belongs in the same folder as new model files.** An install
+  goes there. A program installed elsewhere is found (the folder noted by
+  ``relocate``, then the earlier places) and used until ``relocate.move``
+  brings it over.
 
 Ollama's unused-file tools read only ``blobs`` and the manifest folders, and
 whole-folder Delete and Move act only on ``model_store.STORE_PARTS``, so
@@ -32,7 +33,7 @@ from pathlib import Path
 
 from hub.pc_profile import model_store
 
-from . import files
+from . import files, relocate
 
 # The hub's own folder inside an Ollama model folder; never one of Ollama's store folder names.
 SUBFOLDER = "saropa-llamacpp"
@@ -80,14 +81,19 @@ class Places:
     Fields:
         target: where a new download goes.
         source: why: ``SOURCE_SETTING``, ``SOURCE_OLLAMA`` or ``SOURCE_TOOL``.
-        program: the folder whose ``bin`` holds the server (and gets an install).
-        others: further folders searched for files already on disk.
+        program: the folder whose ``bin`` holds the server now; the target when none is installed.
+        others: further folders searched for model files already on disk.
     """
 
     target: Path
     source: str
     program: Path
     others: tuple[Path, ...] = ()
+
+    @property
+    def elsewhere(self) -> bool:
+        """True when a program is installed outside the folder it belongs in."""
+        return not model_store.same_folder(self.program, self.target) and files.server_exe(self.program).is_file()
 
     def holding(self, hf_repo: str, quant: str, size_bytes: int, resources) -> Path:
         """The folder *quant* is loaded from or downloaded into.
@@ -131,22 +137,51 @@ def _distinct(folders: Iterable[Path], skip: Path) -> tuple[Path, ...]:
     return tuple(out)
 
 
+def _program_folder(target: Path, record: relocate.Record, earlier: Iterable[Path],
+                    last: Callable[[], Iterable[Path]]) -> Path:
+    """The folder whose program is used: the target, the noted folder, an earlier place; the target when none has one.
+
+    *last* is asked only when nothing else has a program (it reads Ollama's files).
+    """
+    left = record.leftover["folder"] if record.leftover else None
+    noted = Path(record.folder) if record.folder else None
+
+    def usable(folder: Path) -> bool:
+        """True when *folder* holds a program that is not the remains of a move."""
+        # Files a move could not delete are not an install, unless the note says the program is back there.
+        if left and model_store.same_folder(folder, left) and not (noted and model_store.same_folder(folder, noted)):
+            return False
+        return files.server_exe(folder).is_file()
+
+    for folder in (target, *([noted] if noted else []), *earlier):
+        if usable(folder):
+            return folder
+    return next((folder for folder in last() if usable(folder)), target)
+
+
 def resolve(chosen: str | None, hub_root: Path, ollama: Callable[[], list[Path]] | None = None) -> Places:
     """The folders for the engine setting *chosen* (None: not set) under the hub folder *hub_root*."""
     default = files.default_folder(hub_root)
+    record = relocate.load(hub_root)
+
+    def named_folders() -> list[Path]:
+        """The folders Ollama names, the one it uses first."""
+        return [Path(p) for p in (ollama or ollama_folders)() if p]
+
     if chosen:
         picked = Path(chosen)
         nested = holds_ollama_models(picked)
         target = picked / SUBFOLDER if nested else picked
-        # A server already installed in the old default keeps working after a model folder is chosen.
-        program = default if (not files.server_exe(picked).is_file() and files.server_exe(default).is_file()) else picked
+        program = _program_folder(target, record, (picked, default),
+                                  lambda: [p / SUBFOLDER for p in named_folders()])
         # Files an earlier version put straight into a chosen Ollama folder are still found.
         return Places(target, SOURCE_SETTING, program, (picked,) if nested else ())
-    named = [Path(p) for p in (ollama or ollama_folders)() if p]
+    named = named_folders()
     shared = named[0] / SUBFOLDER if named and _can_share(named[0]) else None
     target = shared or default
     others = [default, *(p / SUBFOLDER for p in named)]
-    return Places(target, SOURCE_OLLAMA if shared else SOURCE_TOOL, default, _distinct(others, target))
+    program = _program_folder(target, record, others, lambda: ())
+    return Places(target, SOURCE_OLLAMA if shared else SOURCE_TOOL, program, _distinct(others, target))
 
 
 def refusal(folder: Path) -> str | None:

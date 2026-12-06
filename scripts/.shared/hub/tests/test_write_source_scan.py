@@ -56,6 +56,8 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/llamacpp/server.py": "the hub's llama-server log in the hub logs folder (its output, for a failed start); never a catalog",
     # The install log has its own module, so the llamacpp command itself stays held to the one-write-path rule.
     "engines/llamacpp/install_log.py": "one log per llama.cpp install attempt in the hub logs folder; never a catalog",
+    "engines/llamacpp/relocate.py": "the llama.cpp program moved between llama.cpp folders (verified copy) and its location "
+                                    "record in the hub folder; never a catalog",
     "engines/online.py": "online check result cache in the hub folder (B4); never a catalog",
     "engines/upgrade.py": "engine trial summaries in the hub folder (B6); never a catalog",
     # The project's settings file is its one write into a project, behind the D30 approval.

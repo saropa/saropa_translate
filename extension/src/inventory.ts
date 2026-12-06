@@ -364,9 +364,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // The Larger model card (screens/tabs/enginesLlamacpp.ts): the hub's own llama.cpp server for @llama.cpp models.
   // The engines check reads the status; install and download are the card's confirmed next-step buttons. Use This
   // Model and Stop Using on the same card save the engine setting (settings.set). Choose Folder… and Use Default
-  // Folder run `llamacpp folder`.
+  // Folder run `llamacpp folder`; Move llama.cpp and Remove Old Copy run `llamacpp move`.
   auto("llamacpp.status", "engines", { by: "checks/kinds/engines.ts" }),
   control("llamacpp.install", "engines"),
+  control("llamacpp.move", "engines"),
   control("llamacpp.download", "engines", { flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),
   control("llamacpp.folder", "engines", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
     { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),

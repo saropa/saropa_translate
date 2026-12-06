@@ -229,6 +229,23 @@ export interface CliLlama {
     need_gb?: number; enough?: boolean };
   quants: CliLlamaQuant[];
   in_use?: boolean;
+  /** Where llama.cpp is and belongs; absent from an older tool. */
+  program?: CliLlamaProgram;
+}
+
+/** The `program` object of `llamacpp status` (docs/ENGINES_CLI.md). */
+export interface CliLlamaProgram {
+  /** The folder llama-server is in; the target when it is not installed. */
+  folder: string;
+  /** The folder it belongs in. */
+  target: string;
+  found: boolean;
+  /** Installed outside the folder it belongs in. */
+  elsewhere: boolean;
+  /** The last failed move to the target, or null. */
+  error: { code: string; detail?: string; need_gb?: number; free_gb?: number } | null;
+  /** The folder still holding old program files a move could not remove, or null. */
+  leftover: string | null;
 }
 
 /** The read of the llama.cpp runner, after the engine status (one place, for the check and its tests). */

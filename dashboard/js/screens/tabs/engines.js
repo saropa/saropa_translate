@@ -1112,19 +1112,23 @@
     const way = function (id, children) { return el("div", { class: "engines-way", dataset: { way: id } }, children.filter(Boolean)); };
     // The download size is on the Download button while it is offered, so the line says it only otherwise.
     const sizeShown = v.quant.downloaded || Boolean(v.step && v.step.op === "llamaDownload");
+    // Where llama.cpp and the model files are or go, said before any download; each path is named here only.
+    const folderLines = (v.places || []).map(function (place) {
+      return el("p", {}, [el("span", { text: ctx.t(place.key) + " " }), el("code", { class: "engines-blobs-path", text: place.path })]);
+    });
     const split = [wayHead("split"), muted(ctx.t("engines.llamacpp.intro")),
       el("p", {}, [el("span", { text: ctx.t(sizeShown ? "engines.llamacpp.needs" : "engines.llamacpp.needs_size",
         { size: v.quant.downloadGb.toFixed(1), ram: v.quant.ramGb.toFixed(1) }) })]),
       // A program that is there but gives no build is not "not installed".
       muted(v.server.build === null ? ctx.t(v.server.found ? "engines.llamacpp.server_unread" : "engines.llamacpp.server_none", { min: v.server.min })
-        : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })),
-      // The folder, said before any download; its path is named here only.
-      v.folder ? el("p", {}, [el("span", { text: ctx.t(v.folder.downloaded ? "engines.llamacpp.folder_here" : "engines.llamacpp.folder_next") + " " }),
-        el("code", { class: "engines-blobs-path", text: v.folder.path })]) : null,
+        : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min }))].concat(folderLines, [
       // Both drive warnings are cleared by Choose Folder… below, in this card.
       v.room ? el("p", { role: "alert", text: ctx.t(v.room.key, v.room.params) }) : null,
       v.diskWarning ? el("p", { role: "alert", text: ctx.t(v.diskWarning) }) : null,
-      v.inUse ? el("p", { role: "status", text: ctx.t("engines.llamacpp.in_use") }) : null];
+      v.inUse ? el("p", { role: "status", text: ctx.t("engines.llamacpp.in_use") }) : null,
+      // A failed move or a left-over copy is a warning; its button is in the row below.
+      v.move && v.move.warning ? el("p", { role: "alert", text: ctx.t(v.move.warning.key, v.move.warning.params) }) : null,
+      v.move && v.move.note ? muted(ctx.t(v.move.note.key, v.move.note.params)) : null]);
     if (v.busy) {
       split.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.llamacpp.working") })]));
     }
@@ -1136,7 +1140,7 @@
       if (v.outcome.logPath) { split.push(muted(ctx.t("engines.llamacpp.log", { path: v.outcome.logPath }))); }
     }
     // Gray buttons (UX redesign 5.2: the headline keeps the tab's one blue button); they step aside while the bar asks.
-    const buttons = [v.step, v.stop].concat(v.folderButtons || []).filter(Boolean);
+    const buttons = [v.step, v.stop, v.move && v.move.button].concat(v.folderButtons || []).filter(Boolean);
     if (asked !== "llamacpp" && !v.busy && buttons.length) {
       split.push(el("div", { class: "kit-actions" }, buttons.map(function (b) {
         return kit.button({ label: ctx.t(b.label, b.params || {}), kind: "secondary", busyOnClick: false,
