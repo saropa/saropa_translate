@@ -259,6 +259,10 @@
   "settings.row.d11.about": "Phrases no spelling rule may change, such as Labor Day. They stay as written in every English version.",
   "settings.row.d12.label": "Make British, Australian and other English from rules",
   "settings.row.d12.about": "When on, other English versions are made from US English by spelling rules. When off, they are translated like other languages.",
+  "settings.row.d13.label": "What this app is",
+  "settings.row.d13.about": "A sentence or two about what the app does. Every translation request includes it, so words get the meaning the app intends. Left empty, the request only says the text is for a software product.",
+  "settings.row.d14.label": "Who uses it",
+  "settings.row.d14.about": "The people who use the app, such as nurses or children. Every translation request includes it, so the wording suits them. Left empty, nothing is said about them.",
 
   "settings.row.e1.label": "Include this project in background runs",
   "settings.row.e1.about": "When on, this project takes part in checks and background runs. When off, it is skipped until turned on again.",

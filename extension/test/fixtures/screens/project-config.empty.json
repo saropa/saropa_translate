@@ -32,7 +32,14 @@
     "variety_settings": {},
     "variety_fallback": [],
     "resources": [],
-    "locales_from_defaults": false
+    "locales_from_defaults": false,
+    "context": {
+      "description": "",
+      "audience": "",
+      "max_description": 500,
+      "max_audience": 200,
+      "suggestion": null
+    }
   },
   "names": {},
   "available": [

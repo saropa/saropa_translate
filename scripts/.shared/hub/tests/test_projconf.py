@@ -695,5 +695,47 @@ class ChoiceTests(_Case):
         self.assertFalse(loaded.english_variants.enabled)
 
 
+
+class AppContextTests(_Case):
+    """``set-app-description`` / ``set-app-audience`` and the suggestion ``show`` sends."""
+
+    def test_suggestion_then_set_and_clear(self):
+        """A suggestion from pubspec until a description is set; one-line text; empty clears the key."""
+        (self.project / "pubspec.yaml").write_text("name: my_app\ndescription: A notes app.\n", encoding="utf-8")
+        context = self.show()["config"]["context"]
+        self.assertEqual((context["description"], context["suggestion"]),
+                         ("", {"text": "A notes app.", "source": "pubspec.yaml"}))
+        # A pasted line break becomes a space: the text is one line of every request.
+        code, doc = self.change("set-app-description", "A notes app\nfor students.")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        context = doc["view"]["config"]["context"]
+        self.assertEqual((context["description"], context["suggestion"]), ("A notes app for students.", None))
+        self.change("set-app-audience", "Students")
+        loaded = project_config.parse(json.loads(self.copy_file().read_text(encoding="utf-8")), "my_app")
+        self.assertEqual((loaded.app_description, loaded.app_audience), ("A notes app for students.", "Students"))
+        # Too long is refused, and nothing changes.
+        code, doc = self.change("set-app-audience", "x" * 201)
+        self.assertEqual(doc["refused"][0]["reason_key"], "projconf.refused.invalid_value")
+        # Both cleared: no empty block is kept.
+        self.change("set-app-description", "")
+        self.change("set-app-audience", "")
+        self.assertNotIn("context", json.loads(self.copy_file().read_text(encoding="utf-8")))
+
+    def test_save_writes_and_removes_the_block(self):
+        """Save to Project writes the description; clearing it later removes the key from the file."""
+        self.approve()
+        self.change("set-app-description", "A notes app.")
+        code, preview = self.save("--preview")
+        self.assertIn("context", {row["field"] for row in preview["diff"]})
+        self.assertEqual(self.save()[0], 0)
+        self.assertEqual(self.settings()["context"], {"description": "A notes app."})
+        self.assertEqual(project_config.load(self.project, "my_app").app_description, "A notes app.")
+        self.change("set-app-description", "")
+        _code, preview = self.save("--preview")
+        self.assertIn("context", {row["field"] for row in preview["diff"]})
+        self.assertEqual(self.save()[0], 0)
+        self.assertNotIn("context", self.settings())
+
+
 if __name__ == "__main__":
     unittest.main()

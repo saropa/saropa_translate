@@ -29,6 +29,9 @@ from . import builder, encode, languages, modes, units
 #    hint saying to keep them. Every text held under 7 (run-dry.v1 held[], hold plural_number_outside) is sent again
 #    once on the first run under 8, since runner.held_reason holds only a park made with the current prompt version;
 #    a text that parks again on the same case is held again from then on.
+# Not bumped for the project's "About the product" and "Its users" lines (builder.PRODUCT_KEYS): they are the
+# project's own setting, absent unless set, and a project without them gets the version 8 prompt word for word.
+# A bump would release every held text on the next run and say nothing about which projects set a description.
 PROMPT_VERSION: str = "8"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

@@ -185,6 +185,48 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual(builder.parse_answer("  ", "plain", self.encoded), (None, builder.FORMAT_EMPTY))
 
 
+class ProductContextTests(unittest.TestCase):
+    """The project's ``context`` (description and audience) replaces the generic "a software product" alone."""
+
+    def test_unset_keeps_the_generic_wording_word_for_word(self):
+        """Absent or empty description and audience add nothing: the prompt is the one every snapshot pins."""
+        plain = user_text("Save changes")
+        self.assertEqual(user_text("Save changes", context={"about": "", "audience": ""}), plain)
+        self.assertIn("for a software product.", plain)
+        self.assertNotIn("About the product", plain)
+
+    def test_description_and_audience_follow_the_task_line(self):
+        """Both lines come right after the first line, before the per-string context."""
+        text = user_text("Save changes", context={"about": "A budgeting app for families", "audience": "Parents",
+                                                  "where": "a button"})
+        lines = text.split("\n")
+        self.assertEqual(lines[1:4], ["About the product: A budgeting app for families", "Its users: Parents",
+                                      "Where it appears: a button"])
+
+    def test_description_names_spans_as_the_model_sees_them(self):
+        """A description quoting the string's element uses its stand-in, like the other context lines."""
+        text = user_text("Port {0}", "vscode_l10n", md.ModeConfig("sentinel", {}),
+                         {"about": "Shows {0} in the status bar"})
+        self.assertIn("About the product: Shows ZZ0ZZ in the status bar", text)
+
+    def test_batch_says_the_product_once(self):
+        """A batch states the description once at the top, not once per string."""
+        inputs = []
+        for english in ("Save", "Open"):
+            encoded = en.encode(units.plan(parse(english, "generic"), "de").unit.items, md.ModeConfig())
+            inputs.append(builder.PromptInput(encoded, "de", {"about": "A notes app", "audience": "Students"}))
+        content = builder.batch_messages(inputs)[-1]["content"]
+        self.assertEqual(content.count("About the product: A notes app"), 1)
+        self.assertEqual(content.count("Its users: Students"), 1)
+
+    def test_index_translate_gets_the_product_as_a_note(self):
+        """The native adapter carries the lines as English notes; unset keeps its plain prompt."""
+        encoded = en.encode(units.plan(parse("Save changes", "generic"), "de").unit.items, md.ModeConfig("native", {}))
+        content = builder.IndexTranslateAdapter().messages(
+            builder.PromptInput(encoded, "de", {"about": "A notes app"}))[0]["content"]
+        self.assertIn("（英文说明）About the product: A notes app", content)
+
+
 class IndexTranslateTests(unittest.TestCase):
     """The ported Index-Translate card formats."""
 
