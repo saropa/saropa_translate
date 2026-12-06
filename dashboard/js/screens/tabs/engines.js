@@ -1341,7 +1341,7 @@
   function llamaFixes(ctx, v) {
     if (!v || !warns(v.level)) { return []; }
     const drive = v.room ? ctx.t(v.room.key, v.room.params) : v.diskWarning ? ctx.t(v.diskWarning) : null;
-    const b = drive ? v.folderButtons[0] : v.step || v.folderButtons[0];
+    const b = drive ? v.folderButtons[0] : v.step || v.stop || v.folderButtons[0];
     const log = v.outcome && v.outcome.logRef;
     const text = ctx.t("engines.fold.warning", { name: v.name, word: drive || (v.outcome ? v.outcome.text : "") });
     let control = null;
