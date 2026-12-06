@@ -33,7 +33,7 @@ from hub.validate import Finding, icu
 # One typed-newline rule shared with the newline.escaped check, so the swap and the check never disagree.
 from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 
-from . import languages
+from . import element_notes, languages
 from .encode import Encoded
 
 PLAIN, STRUCTURED = "plain", "structured"
@@ -121,6 +121,12 @@ def context_for_model(context: Mapping[str, str], encoded: Encoded) -> dict[str,
         for stand_in, original in encoded.mapping:
             text = text.replace(original, stand_in)
         out[key] = text
+    # Catalog metadata (ARB placeholders, a VS Code comment), narrowed to the elements this unit holds. Every
+    # prompt path comes through here: single, retry, ICU branch, split sentence and batch.
+    held = element_notes.notes(context, encoded)
+    if held:
+        # A caller's own free-text line stays; the metadata notes follow it.
+        out["placeholders"] = f"{out['placeholders']} {held}" if out.get("placeholders") else held
     return out
 
 
