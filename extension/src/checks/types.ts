@@ -293,6 +293,20 @@ export interface ConfigDiff {
   after: string[];
 }
 
+/** One language's tone as projconf `show` reports it (`config.register_languages`). */
+export interface RegisterLanguage {
+  value: string | null;
+  source: "own" | "base" | "project" | "none";
+  from: string | null;
+  own: string | null;
+  /** `source` and `from` as they would be without the language's own pick (names the "" choice). */
+  unset: "own" | "base" | "project" | "none";
+  unset_from: string | null;
+  hand: boolean;
+  default: string;
+  some_texts: number;
+}
+
 /**
  * The settings in force of a project-config.v1 document (`config`). The first three are the original
  * fields; the optional rest were added for the settings UI plan step 8 (additive, so a tool older than
@@ -310,6 +324,17 @@ export interface ProjectConfigFields {
   register?: Record<string, "formal" | "informal" | string>;
   /** D8: the tone for every text (the plain form, or a rule with no scope), or null. */
   register_all?: string | null;
+  /**
+   * D8: per listed language, the tone in force and where it comes from (projconf `register_languages`):
+   * `source` own, base (a regional language takes its base language's), project or none; `from` the base
+   * tag; `own` the tone set for this language alone; `hand` a shared hand-written rule (shown, never
+   * rewritten); `default` the tone Fill Missing Tones gives it; `some_texts` rules for only some texts.
+   */
+  register_languages?: Record<string, RegisterLanguage>;
+  /** D8: what Fill Missing Tones would write, {tag: default tone}; empty when every language has a tone. */
+  register_missing?: Record<string, string>;
+  /** D8: the longest tone the tool takes, in characters (a custom tone's text box limit). */
+  register_max?: number;
   /** D10-D12: regional English from rules, with defaults filled in by the tool. */
   english_variants?: { enabled: boolean; keep_us_keys: string[]; protected_phrases: string[] };
   /** D4 and D5: the key patterns of each list, each once. */

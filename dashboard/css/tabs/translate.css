@@ -104,6 +104,14 @@
 .translate-app { justify-items: stretch; }
 .translate-app-field, .translate-app-box { width: 100%; }
 .translate-app-box { resize: vertical; }
+/* One language's tone: its pick, the own-words box when open, and the muted lines quoting the tone in force. */
+.translate-tone { display: grid; gap: var(--space-1); align-content: start; min-width: 0; }
+.translate-tone-custom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.translate-tone-custom[hidden] { display: none; }
+.translate-tone-text { flex: 1 1 140px; min-width: 0; }
+.translate-tone-note { margin: 0; font-size: var(--text-small); overflow-wrap: anywhere; }
+/* The missing-tone note and its fix button on one line, wrapping on narrow panes. */
+.translate-tone-missing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .translate-segments { display: inline-flex; flex-wrap: wrap; gap: 0; }
 /* A segment is a .pick (native toggle look, style guide 5.2); the pressed one is .is-on. Only the joined-edge
    layout is set here: square corners and one shared edge between neighbors. */
