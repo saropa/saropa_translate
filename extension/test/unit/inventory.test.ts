@@ -390,6 +390,7 @@ describe("settings inventory (plan step 10)", () => {
     C5: { kind: "row", source: PROJECT_ROWS },
     C6: { kind: "row", source: PROJECT_ROWS },
     C7: { kind: "row", source: PROJECT_ROWS },
+    C12: { kind: "row", source: PROJECT_ROWS },
     D8: { kind: "row", source: PROJECT_ROWS },
     // The product description and audience: one row of the Translate choices, drawn on Setup > Languages.
     D13: { kind: "row", source: PROJECT_ROWS },

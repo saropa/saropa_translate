@@ -45,6 +45,7 @@ Install llama.cpp now recognizes the llama.cpp it installs, and says what happen
 ### Added
 
 - Setup > Languages, "How this project is translated", has What this app is and Who uses it: every translation request then says what the app is and who uses it instead of only "a software product". The box starts with a suggestion read from the project's pubspec.yaml, package.json or README (marked not saved yet), Save App Details keeps the change, and Save to Project writes it to the project's settings file (`context.description`, `context.audience`). Left empty, requests are worded as before and existing translations are not marked out of date.
+- Each text is now translated with up to three finished texts from the same screen and their translations, shown to the model as examples only, so wording stays the same across a screen; a plural form or a long text split into sentences also sees its whole English message. Only trusted translations are shown (never failed, out-of-date, rejected, held back or doubtful ones), texts written earlier in the same run join in, and an answer that copies an example is refused and asked again. On by default; Setup > Languages > How this project is translated has the "Show nearby texts as examples" switch. Existing translations are not marked out of date.
 
 ### Fixed
 
@@ -52,6 +53,10 @@ Install llama.cpp now recognizes the llama.cpp it installs, and says what happen
 - A failed llama.cpp install or model download (including too little room on the drive) now says what to do next.
 - The model is now told what each placeholder holds: the type, sample value and description in an ARB file (for example `{name}`, type String, sample value "Math"), and VS Code comments, which were not sent before. Existing translations stay as they are; only texts held for review are asked for once more on the next run.
 - Languages could get no tone instruction without any sign of it: a regional language such as Mexican Spanish ignored the tone set for Spanish, and tones written in a project's own words showed as Not set. Setup > Languages now shows every language's tone in force (own words included, kept as written), offers Formal, Informal (the language's default marked), Own words, or Same as the base language or project, and Fill Missing Tones gives languages without one their default in one change. A regional language now takes its base language's tone until it has its own. Tone changes apply to texts translated later; nothing is marked out of date.
+
+### Internal
+
+- Prompt version 9 (nearby texts and whole-message reference blocks, `hub.translate.nearby`, project setting `nearby_texts`, catalog row C12); the blocks are dropped from a call whenever they alone would make `num_ctx` grow, and `test_nearby_texts.py` covers picking, prompts, copy refusal, batches, the Chinese template and the run.
 
 ## [0.6.1] - 2026-12-05
 

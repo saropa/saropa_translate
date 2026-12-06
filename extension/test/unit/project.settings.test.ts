@@ -379,6 +379,29 @@ describe("Setup > Languages project choices (controller)", () => {
     assert.equal(lgState(lgRig({ checks: { projconf: projconf({ context: undefined }) } })).runSettings!.app, null);
   });
 
+  it("nearby texts (C12): on by default, saves at once both ways without a question, off with the reason when not allowed", async () => {
+    const s = lgState(lgRig()).runSettings!;
+    assert.equal(s.nearby!.label, "Show nearby texts as examples");
+    assert.deepEqual([s.nearby!.on, s.nearby!.off], [true, null]);
+    const r = lgRig();
+    await r.op("runSetting", { id: "C12", on: false });
+    assert.equal(r.asked.length, 0);
+    assert.deepEqual(r.runs[0].args, ["settings", "set", "project:my_app", "settings.nearby_texts", "false"]);
+    // The value already shown saves nothing.
+    await r.op("runSetting", { id: "C12", on: true });
+    assert.equal(r.runs.length, 1);
+    const off = lgRig({ checks: { settings: settings("my_app", { settings: { nearby_texts: false, tm: { share: "exact", locales: {} } } }) } });
+    assert.equal(lgState(off).runSettings!.nearby!.on, false);
+    await off.op("runSetting", { id: "C12", on: true });
+    assert.deepEqual(off.runs[0].args.slice(3), ["settings.nearby_texts", "true"]);
+    // Not approved: drawn off with the reason, and a click runs nothing but says why in the row (UI guide 7.11).
+    const old = lgRig({ name: "old_site" });
+    assert.equal(lgState(old).runSettings!.nearby!.off, "not_allowed");
+    await old.op("runSetting", { id: "C12", on: false });
+    assert.equal(old.runs.length, 0);
+    assert.match(lgState(old).runSettings!.nearby!.outcome!.line!, /Press Allow Changes/);
+  });
+
   it("a refusal by the tool shows its reason and log in the row", async () => {
     const r = lgRig({ outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L" } });
     await r.op("runSetting", { id: "C5", on: true });
@@ -657,7 +680,7 @@ describe("project choices (screens)", () => {
 
   it("Languages draws every row with its (i); clicks send their ops", () => {
     const l = translateShow(lgRig());
-    for (const id of ["D8", "C5", "C6", "C7"]) {
+    for (const id of ["D8", "C12", "C5", "C6", "C7"]) {
       assert.ok(row(l.root, id), `row ${id}`);
       assert.ok(row(l.root, id).findAll((e) => e.classList.contains("set-info")).length, `(i) of ${id}`);
     }
@@ -669,6 +692,12 @@ describe("project choices (screens)", () => {
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "C5", on: true });
     // A switch that asks first does not flip before the answer.
     assert.equal(row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].getAttribute("aria-checked"), "false");
+    // C12 widens nothing, so its switch flips at once and sends its op.
+    const nearbySwitch = row(l.root, "C12").findAll((e) => e.getAttribute("role") === "switch")[0];
+    assert.equal(nearbySwitch.getAttribute("aria-checked"), "true");
+    nearbySwitch.click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "C12", on: false });
+    assert.equal(nearbySwitch.getAttribute("aria-checked"), "false");
     row(l.root, "C6").findAll((e) => e.tagName === "button" && e.textContent === "Off")[0].click();
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "C6", value: "off" });
     const per = row(l.root, "C7").findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "translate-C7-de")[0];
@@ -719,6 +748,8 @@ describe("project choices (screens)", () => {
   it("Languages draws C5-C7 off with the reason for a project not approved", () => {
     const l = translateShow(lgRig({ name: "old_site" }));
     assert.equal(row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].disabled, true);
+    assert.equal(row(l.root, "C12").findAll((e) => e.getAttribute("role") === "switch")[0].disabled, true);
+    assert.ok(row(l.root, "C12").textContent.includes("Changes to this project are not allowed yet"));
     assert.ok(row(l.root, "C6").findAll((e) => e.tagName === "button" && e.classList.contains("translate-segment")).every((b) => b.disabled));
     assert.ok(row(l.root, "C7").findAll((e) => e.tagName === "select").every((s) => s.disabled));
     assert.ok(row(l.root, "C5").textContent.includes("Changes to this project are not allowed yet"));

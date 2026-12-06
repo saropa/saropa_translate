@@ -15,7 +15,8 @@ English", resolved by ``hub.l10n``.
 Project sections (``settings.<name>`` under one project): ``locales``,
 ``glossary``, ``do_not_translate``, ``parity_exceptions`` and
 ``allow_cloud_engines`` (WS20 opt-in, default false) and ``tm`` (WS12
-cross-project reuse, default ``exact``). The shared ``tm`` section (WS12)
+cross-project reuse, default ``exact``) and ``nearby_texts`` (nearby texts as reference, default
+true). The shared ``tm`` section (WS12)
 holds the translation memory database file and export repository, and
 ``keys_from_env`` (WS20 open item 2, default false) lets the key store also
 read an engine key from an environment variable.
@@ -32,6 +33,7 @@ import data_paths as _data_paths
 from hub.keystore import optin as _cloud
 from hub.keystore import store as _keystore
 from hub.project_config import schema as _config_schema
+from hub.translate import nearby as _nearby
 
 LOCALE_TAG = _config_schema.LOCALE_TAG
 # Weekday names as plan 9.3 writes them.
@@ -326,6 +328,9 @@ PROJECT: dict[str, tuple[object, Validator]] = {
     # WS25 (D36): this project's own agent access (null uses the shared one) and its
     # unattended caps (null: unattended is refused for the project, the default).
     "agents": ({"access": None, "unattended": None}, _agents_project),
+    # Issue 4 of the prompt review (owner choice): send each text with a few finished translations of its
+    # screen as reference only; default on. Name and default live in hub.translate.nearby.
+    _nearby.SETTING: (_nearby.DEFAULT, _flag),
 }
 
 
