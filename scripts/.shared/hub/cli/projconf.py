@@ -42,7 +42,10 @@ They only list steps: ``after_run`` runs a step after the owner enables it.
 UI plan 9.4 adds ``set-register-all`` (``formal``, ``informal`` or empty for
 Not set): one tone for the whole project, kept as the first, unscoped
 ``register`` rule, so every ``set-register`` pick is that language's
-exception. UI plan 9.5: a project with nothing saved and no language in its
+exception. ``set-register`` also takes the project's own words for a
+language (``TAG=TEXT``, one line), and ``fill-register missing`` gives every
+listed language with no tone its default (``hub.project_config.tones``);
+``show`` sends each language's tone in force as ``config.register_languages``. UI plan 9.5: a project with nothing saved and no language in its
 files starts from the default languages for new projects (shared setting
 ``languages``, row B2); ``show`` says so with ``config.locales_from_defaults``
 and ``use-default-languages`` keeps that list as the project's own.
@@ -82,7 +85,7 @@ from hub.memory._common import STATE_FOLDER
 from hub.memory.levels import FILE_NAME as LEVELS_FILE
 from hub.project_config import detect
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
-from hub.project_config import manifest_text
+from hub.project_config import manifest_text, tones
 from hub.project_config.schema import AFTER_RUN_KEYS, LANGUAGE_NAMES
 from hub.prompts import languages
 from hub.settings import lock, paths, register, registry
@@ -104,6 +107,8 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # UI plan 9.4: one project-wide tone (per-language set-register picks stay its exceptions).
               # UI plan 9.5: keep the language list a new project started from the default languages.
               "set-register-all", "use-default-languages",
+              # Every language's tone visible and editable: fill the languages that have none with their default.
+              "fill-register",
               # WS27 task 11 (Design 8): regional varieties of every language.
               "set-variety-base", "set-variety-adapt", "set-variety-enabled", "set-variety-written-in",
               "set-variety-fallback", "add-keep-base", "remove-keep-base", "add-keep-base-many",
@@ -536,7 +541,9 @@ def _resources_view(data: Mapping) -> list[dict]:
 def _empty_config() -> dict:
     """The ``config`` block with nothing in it (unreadable settings, or nothing found)."""
     return {"locales": [], "dnt_terms": [], "english_only": [], "language_names": {}, "register": {},
-            "register_all": None, "english_variants": _variants_view({}), "parity_exceptions": [],
+            "register_all": None, "register_languages": {}, "register_missing": {},
+            "register_max": tones.MAX_TONE, "english_variants": _variants_view({}),
+            "parity_exceptions": [],
             "identical_allowed": [], "glossary": [], "varieties": {},
             # WS27 task 11: per-language variety settings and per-resource fallback (additive).
             "variety_settings": {}, "variety_fallback": [],
@@ -633,7 +640,13 @@ def _view(state: _State) -> dict:
     doc["config"] = {"locales": listed, "dnt_terms": list(data.get("dnt_terms", [])), "english_only": _keys(data),
                      # Plan step 8: the project choices shown on Overview, Problems, Review and Translate.
                      "language_names": dict(data.get("language_names") or {}), "register": per_language,
-                     "register_all": general, "english_variants": _variants_view(data),
+                     "register_all": general,
+                     # Each listed language's tone in force and where it comes from (own, base language,
+                     # whole project or none), with its default, so no language is silently without a tone.
+                     "register_languages": tones.languages_view(data),
+                     # What Fill Missing Tones would write ({tag: default}), and the longest tone a screen may send.
+                     "register_missing": tones.missing(data), "register_max": tones.MAX_TONE,
+                     "english_variants": _variants_view(data),
                      "parity_exceptions": list(dict.fromkeys(i.get("key", "")
                                                              for i in data.get("parity_exceptions", []))),
                      "identical_allowed": list(dict.fromkeys(i.get("key", "")
@@ -853,10 +866,15 @@ def _set_language_name(data: dict, value: str) -> None:
 
 
 def _set_register(data: dict, value: str) -> None:
-    """``TAG=formal|informal``, or ``TAG=`` for Not set: one rule per language, hand-written rules kept."""
+    """``TAG=formal|informal|TEXT``, or ``TAG=`` for Not set: one rule per language, hand-written rules kept.
+
+    Fix: only the two named tones were taken, so a language's tone in the project's own words could
+    only be written by hand. Any one-line text up to ``tones.MAX_TONE`` characters is now taken.
+    """
     tag, tone = _pair(value)
     tag = _listed(data, tag)
-    if tone and tone not in REGISTERS:
+    # One printable line: the text goes into the prompt's single "Register:" line.
+    if tone and not tones.valid_tone(tone):
         raise _Invalid(value)
     register = data.get("register")
     # The plain form becomes the first, general rule, so per-language rules can follow it.
@@ -877,6 +895,26 @@ def _store_register(data: dict, rules: list) -> None:
         data["register"] = rules[0]["value"]
     else:
         data["register"] = rules
+
+
+def _fill_register(data: dict, value: str) -> None:
+    """``missing``: give every listed language with no tone its default, as that language's own pick.
+
+    Languages with any tone (their own, their base language's or the whole
+    project's) are left as they are, and so is every hand-written rule.
+    """
+    # One word names the action, so a typo never fills anything.
+    if value.strip() != "missing":
+        raise _Invalid(value)
+    filled = tones.missing(data)
+    # Nothing missing: the settings stay equal, so the answer is "already so".
+    if not filled:
+        return
+    register = data.get("register")
+    rules = [{"value": register}] if isinstance(register, str) else list(register or [])
+    # Appended after every rule, so each fill is that language's own pick, as set-register writes it.
+    rules.extend({"value": tone, "locales": [tag]} for tag, tone in filled.items())
+    _store_register(data, rules)
 
 
 def _set_register_all(data: dict, value: str) -> None:
@@ -1295,6 +1333,8 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         _set_register(data, value)
     elif op == "set-register-all":
         _set_register_all(data, value)
+    elif op == "fill-register":
+        _fill_register(data, value)
     elif op == "use-default-languages":
         # The list was already started from the defaults when the project had none (_seeded), so the
         # op only has to keep it: the caller compares with the unseeded settings and writes the copy.

@@ -28,6 +28,9 @@
     "language_names": {},
     "register": {},
     "register_all": null,
+    "register_languages": {},
+    "register_missing": {},
+    "register_max": 600,
     "english_variants": {
       "enabled": true,
       "keep_us_keys": [],

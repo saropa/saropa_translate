@@ -46,6 +46,7 @@ Install llama.cpp now recognizes the llama.cpp it installs, and says what happen
 
 - Install llama.cpp said only "Finished." and the card went on saying llama.cpp was not installed: newer llama.cpp releases print their version in another form, which was not read. Both forms are read now, an installed program that reports no build number is a failure and no longer "Finished.", every install attempt writes its own log (`logs/llamacpp-install-<time>.log` in the tool's data folder), and the card shows the tool's sentence, the log's full path and Open Log after a success as well as a failure.
 - A failed llama.cpp install or model download (including too little room on the drive) now says what to do next.
+- Languages could get no tone instruction without any sign of it: a regional language such as Mexican Spanish ignored the tone set for Spanish, and tones written in a project's own words showed as Not set. Setup > Languages now shows every language's tone in force (own words included, kept as written), offers Formal, Informal (the language's default marked), Own words, or Same as the base language or project, and Fill Missing Tones gives languages without one their default in one change. A regional language now takes its base language's tone until it has its own. Tone changes apply to texts translated later; nothing is marked out of date.
 
 ## [0.6.1] - 2026-12-05
 
