@@ -56,7 +56,8 @@ Install llama.cpp now recognizes the llama.cpp it installs, and says what happen
 
 ### Internal
 
-- Prompt version 9 (nearby texts and whole-message reference blocks, `hub.translate.nearby`, project setting `nearby_texts`, catalog row C12); the blocks are dropped from a call whenever they alone would make `num_ctx` grow, and `test_nearby_texts.py` covers picking, prompts, copy refusal, batches, the Chinese template and the run.
+- Prompt version 9 (placeholder element notes, the project's product description and audience lines, nearby texts and whole-message reference blocks, `hub.translate.nearby`, project setting `nearby_texts`, catalog row C12); the blocks are dropped from a call whenever they alone would make `num_ctx` grow, and `test_nearby_texts.py` covers picking, prompts, copy refusal, batches, the Chinese template and the run.
+- `test_nearby_texts.py` ComposedTests checks that the app description, the inherited tone, placeholder notes and nearby texts appear together in single, retry, ICU branch, split sentence, batch and Chinese-template prompts, and that `num_ctx` is sized from the full prompt.
 
 ## [0.6.1] - 2026-12-05
 
