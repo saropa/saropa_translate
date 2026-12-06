@@ -19,5 +19,6 @@ Parts:
 * ``files``: the model files of a quant in the hub's model folder.
 * ``launch``: the ``llama-server`` command line.
 * ``server``: start, health wait and stop of the server process.
+* ``install_log``: the log file of one install attempt.
 * ``backend``: the run backend (``prepare``, ``complete``, ``finish``).
 """

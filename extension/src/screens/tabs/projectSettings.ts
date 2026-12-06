@@ -49,6 +49,7 @@ import { CheckResult, ProjectCheck, ProjectConfig, ProjectConfigChange, Settings
 import { approvalRefusal, approvalState } from "../approval";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
+import { stepped } from "../steps";
 import { TabContext } from "../tab";
 
 /** Catalog group ids of the two places (hub/settings/catalog.py). */
@@ -1039,6 +1040,9 @@ export async function handleOverviewSetting(args: unknown, ctx: TabContext): Pro
  * row, so a stale click still ends visibly.
  */
 export async function handleTranslateSetting(args: unknown, ctx: TabContext): Promise<void> {
+  // Save App Details (D13) writes one change per changed box: after Stop on the run bar, the second
+  // write of the same click must not start. Every other row here is a single run and is unaffected.
+  ctx = stepped(ctx);
   const view = translateSettingsView(ctx);
   const data = settingsOf(ctx);
   const id = str(args, "id");

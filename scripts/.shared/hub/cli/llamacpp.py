@@ -31,12 +31,12 @@ from __future__ import annotations
 import json
 import sys
 import traceback
-from datetime import datetime
 from pathlib import Path
 
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.engines.llamacpp import build, catalog, download, files, sources, status
+from hub.engines.llamacpp.install_log import InstallLog
 from hub.l10n import t
 
 from . import _common
@@ -150,35 +150,6 @@ def _refused(fmt: str, code: str, text: str, *, log: str | None = None) -> None:
     _common.err(text)
 
 
-class _InstallLog:
-    """One install attempt's own log file, written line by line so a killed run still leaves what it did."""
-
-    def __init__(self, root: Path):
-        """Create ``<root>/logs/llamacpp-install-<time>.log``; ``path`` is None when the disk refuses."""
-        now = datetime.now()
-        # Microseconds keep two clicks in one second from sharing a file.
-        path = root / "logs" / f"llamacpp-install-{now:%Y%m%d-%H%M%S-%f}.log"
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("", encoding="utf-8")
-        except OSError as exc:
-            # An unwritable log never stops the install; it is said instead of silently skipped.
-            _common.err(t("llamacpp.install.log_unwritable", path=str(path), detail=str(exc)))
-            path = None
-        self.path = path
-
-    def line(self, text: str) -> None:
-        """Append one timed line."""
-        if self.path is None:
-            return
-        try:
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
-        except OSError:
-            # The disk filled part way: the install's own result is still reported.
-            pass
-
-
 # ---- actions ---------------------------------------------------------------------------------
 
 
@@ -213,7 +184,11 @@ def _status(args, root: Path) -> int:
 
 def _install(args, root: Path) -> int:
     """``install``: install or upgrade llama.cpp (owner go-ahead). Every attempt leaves a log and says where."""
-    log = _InstallLog(root)
+    log = InstallLog(root)
+    # The disk refused the log file: said here, in the command's words, and the install still runs.
+    if log.error is not None:
+        path, detail = log.error
+        _common.err(t("llamacpp.install.log_unwritable", path=str(path), detail=detail))
     # Said first, on stderr, so the failure sentence stays the last line the screens quote.
     if log.path is not None:
         print(t("llamacpp.install.log", path=str(log.path)), file=sys.stderr, flush=True)
@@ -225,20 +200,20 @@ def _install(args, root: Path) -> int:
         return _common.FAILED
 
 
-def _fail(fmt: str, log: _InstallLog, code: str, text: str) -> None:
+def _fail(fmt: str, log: InstallLog, code: str, text: str) -> None:
     """An install refusal: written to the log, then said with the log's path."""
     log.line(f"refused ({code}): {text}")
     _refused(fmt, code, text, log=str(log.path) if log.path else None)
 
 
-def _ok(fmt: str, log: _InstallLog, event: dict, text: str) -> int:
+def _ok(fmt: str, log: InstallLog, event: dict, text: str) -> int:
     """A finished install: the sentence in the log and in the event, so the screen shows it, not a bare "Finished."."""
     log.line(f"done: {text}")
     _done(fmt, {**event, "detail": text, "log": str(log.path) if log.path else None}, text)
     return _common.OK
 
 
-def _run_install(args, root: Path, log: _InstallLog) -> int:
+def _run_install(args, root: Path, log: InstallLog) -> int:
     """The steps of one install attempt, each noted in *log*."""
     try:
         _go()
