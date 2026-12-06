@@ -1,11 +1,15 @@
 /*
  * Setup > Engine, "Larger model on this card" (PLAN_qwen4_llamacpp_8gb.md task 3): one card under the model table.
  *
+ * It is the model's only card: when the model list also holds the same model as an Ollama tag (same registry id), that
+ * row leaves the list and is drawn in this card as the second way to run it, under one name. The way recommended for
+ * this PC comes first: the whole model in Ollama when the card holds it, else split through llama.cpp.
+ *
  * Qwen4-35B-A3B does not fit an 8 GB card as one Ollama model, but runs split across card, system memory and disk
  * through the hub's own llama.cpp server. The card shows what this PC can run (`llamacpp status`, read by the engines
  * check), and the one next step as its button, in order:
  *   - Install llama.cpp / Update llama.cpp (download from the llama.cpp release; inline confirmation, owner go-ahead);
- *   - Download {quant}, {size} (the model files from Hugging Face; inline confirmation, owner go-ahead);
+ *   - Download Model, {size} (the model files from Hugging Face; inline confirmation, owner go-ahead);
  *   - Use This Model (the engine model setting, for every language; applies on the click, with Stop Using beside it).
  * The card says which folder the model files go in (`llamacpp folder`). Choose Folder… (VS Code's folder picker)
  * changes it and Use Default Folder undoes a choice; both apply on the click and move or download nothing.
@@ -22,6 +26,8 @@ import { ConfirmRequest, TabContext } from "../tab";
 
 /** The card's anchor: its run bar, confirmation and results render here. */
 export const LLAMA_ANCHOR = "llamacpp";
+/** The slot of the card's Ollama way: its downloads, removals and license report under their own buttons. */
+export const LLAMA_OLLAMA_ANCHOR = "llamacppOllama";
 /** The ops this part handles. */
 export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop", "llamaFolder", "llamaDefaultFolder"];
 const KEY = "engines.llamacpp";
@@ -41,9 +47,20 @@ export function llamaUseArgs(model: string | null): string[] {
 /** A button: its op, its string key and its words. */
 export interface LlamaButton { op: string; label: string; params?: Record<string, string | number> }
 
+/** What the card needs of a row of the model table (engines.ts ModelRow). */
+export interface OllamaRow { tag: string; modelId: string; version: string; fits: boolean | null; license: string | null }
+
+/** The same model as an Ollama tag, drawn in this card instead of in the model list. */
+export interface LlamaOllamaWay { tag: string; license: string | null }
+
 /** The view of the card. */
 export interface LlamaView {
+  /** The model's one name: the model list's version when the list has the model, else the runner's own name. */
   name: string;
+  /** The Ollama way of the same model, or null when the model list has none. */
+  ollama: LlamaOllamaWay | null;
+  /** The way to run it on this PC. */
+  recommended: "split" | "ollama";
   /** The PC line: card name and size, system memory. */
   pc: { card: string; cardGb: number | null; ramGb: number | null };
   /** The quant this PC runs: its download size, memory need and expert layers kept in memory. */
@@ -143,7 +160,7 @@ function folderButtons(s: CliLlama): LlamaButton[] {
 }
 
 /** The card's view, or null when this PC cannot run any quant (no card, too little memory) or the tool has no status. */
-export function llamaView(ctx: TabContext): LlamaView | null {
+export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): LlamaView | null {
   const s = llamaStatus(ctx);
   const q = s?.quants.find((r) => r.chosen) || null;
   // Nothing to offer: no quant fits this PC, so the card would only say "no"; the model table already lists Qwen4 as too big.
@@ -151,13 +168,18 @@ export function llamaView(ctx: TabContext): LlamaView | null {
     return null;
   }
   const m = mem(ctx);
+  // Matched by registry id, never by name. A tool that sends no id merges nothing, so no row can go missing.
+  const row = (s.registry_id && rows.find((r) => r.modelId === s.registry_id)) || null;
   const diskWarning = s.disk.warning === "hdd" ? "engines.llamacpp.slow_hdd" : s.disk.warning === "not_nvme" ? "engines.llamacpp.slow_ssd" : null;
   const room = roomFor(s, q.downloaded);
   const step = stepFor(s, q.quant, q.download_gb);
   const inUse = !!s.in_use && s.next === "ready";
   const failed = !!m.outcome && !m.outcome.ok;
   return {
-    name: s.name,
+    name: row ? row.version : s.name,
+    ollama: row ? { tag: row.tag, license: row.license } : null,
+    // A card that holds the whole model runs it faster than a split; unknown fit claims nothing for Ollama.
+    recommended: row?.fits === true ? "ollama" : "split",
     pc: { card: s.card.name || "", cardGb: s.card.total_gb, ramGb: s.ram.total_gb },
     quant: { name: q.quant, downloadGb: q.download_gb, ramGb: q.ram_need_gb, layers: q.n_cpu_moe, downloaded: q.downloaded },
     server: { build: s.server.build, min: s.server.min_build, found: !!s.server.found },

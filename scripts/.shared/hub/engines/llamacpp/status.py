@@ -99,7 +99,8 @@ def report(model: catalog.Model, where: folders.Places, resources, *, quant_sett
     else:
         step = "ready"
     return {
-        "model": model.id, "name": model.name, "folder": str(folder), "folder_source": where.source, "next": step,
+        # registry_id lets a screen join this model with the same one listed as an Ollama tag.
+        "model": model.id, "registry_id": model.registry_id, "name": model.name, "folder": str(folder), "folder_source": where.source, "next": step,
         "fit_reason": choice.reason,
         "quant": chosen.quant if chosen else None,
         "quant_source": "setting" if quant_setting else "memory",

@@ -48,6 +48,7 @@ The larger model's files now download beside your Ollama models, and its card le
 
 ### Fixed
 
+- Setup > Engine lists the larger model once: one card holds both ways to run it (split with llama.cpp, whole model in Ollama) under one name, with the way recommended for this PC first; its drive warning also shows with its fix while Models is closed.
 - The larger model's files no longer default to the system drive: they go in a `saropa-llamacpp` folder inside the model folder Ollama uses, unless a folder was chosen; files already downloaded or started in the old place are still found.
 
 ### Internal

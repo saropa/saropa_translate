@@ -338,6 +338,8 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(self.report(build_no=12969)["next"], "upgrade")
         doc = self.report(build_no=12980)
         self.assertEqual((doc["next"], doc["quant"]), ("download", "UD-IQ4_XS"))
+        # The Engine screen joins this model with its Ollama row by this id.
+        self.assertEqual(doc["registry_id"], "qwen4")
         root = files.repo_folder(self.folder, MODEL.hf_repo)
         root.mkdir(parents=True)
         for i in (1, 2):

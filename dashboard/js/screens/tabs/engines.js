@@ -758,24 +758,28 @@
     return m.fixText ? el("p", { class: "kit-muted", text: ctx.t(m.fixText) }) : null;
   }
 
-  /** One model row's content (a table row that stacks under 600 px). */
-  function modelContent(ctx, m, menuFor) {
+  /**
+   * One model row's content (a table row that stacks under 600 px). *inCard*: the row is the Ollama way of the larger
+   * model's card, which already says the name and license, so both are left out and nothing is dimmed.
+   */
+  function modelContent(ctx, m, menuFor, inCard) {
     const tags = [];
     // Each card states its status once: a role chip only when the row has no status badge saying it.
     // (The suggested row always has one, so it needs no chip at all.)
     if (!m.word && m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
     // A too-big model gets no chip: its graphics card column says "too big", and the row is dimmed.
-    const box = el("div", { class: kit.names("engines-model", m.role === "too_big" && "is-dim") }, [
-      el("div", { class: "engines-model-name" }, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
+    const box = el("div", { class: kit.names("engines-model", inCard ? "is-way" : m.role === "too_big" && "is-dim") }, [
+      inCard ? null : el("div", { class: "engines-model-name" }, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
         tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]),
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.on_pc") }), el("span", { text: onPc(ctx, m) })]),
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
       measure(ctx, m.brokenPct, "engines.table.broken"),
       measure(ctx, m.goodPct, "engines.table.good"),
-      el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
+      inCard ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
-      modelFix(ctx, m),
+      // In the card, "pick from the list below" would be wrong: the other way is right there and the list is above.
+      modelFix(ctx, inCard && m.fixText === "engines.model.fix.too_big" ? Object.assign({}, m, { fixText: "engines.llamacpp.whole_too_big" }) : m),
       // Fallbacks and main memory for an installed model (settings UI plan 4.4).
       modelSettings(ctx, m)
     ]);
@@ -1087,19 +1091,26 @@
   }
 
   /**
-   * The larger model through the tool's own llama.cpp server (extension/src/screens/tabs/enginesLlamacpp.ts): what this
-   * PC runs (quant, memory, expert layers kept in memory), the drive warning with its fix in words, and the one next
-   * step as a gray button (Install or Update llama.cpp, Download, Use This Model), with Stop Using while it is in use.
-   * It names the model files' folder, with Choose Folder… (the fix of the drive warnings) and Use Default Folder.
-   * The confirmation bar and the run bar open in its slot.
+   * The larger model's one card (extension/src/screens/tabs/enginesLlamacpp.ts). The model's name, license and this
+   * PC are said once; then each way to run it, flat (no box inside the card), the recommended one first: split
+   * through the tool's own llama.cpp server, and the whole model in Ollama (*whole*, the row taken from the model
+   * list; null when the list has none). Each way has its own slot, so questions and runs open under their buttons.
    */
-  function llamaPart(ctx, v, asked) {
+  function llamaPart(ctx, view, v, asked, whole) {
     const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
-    const children = [muted(ctx.t("engines.llamacpp.intro")),
-      el("p", {}, [el("span", { text: ctx.t("engines.llamacpp.pc", { card: v.pc.card || "-", card_gb: v.pc.cardGb === null ? "-" : v.pc.cardGb,
-        ram_gb: v.pc.ramGb === null ? "-" : v.pc.ramGb }) })]),
-      el("p", {}, [el("span", { text: ctx.t("engines.llamacpp.quant", { quant: v.quant.name, size: v.quant.downloadGb.toFixed(1),
-        ram: v.quant.ramGb.toFixed(1), layers: v.quant.layers }) })]),
+    // A way's heading names it and marks the recommended one in words; with one way there is nothing to tell apart.
+    const wayHead = function (id, badge) {
+      if (!whole) { return null; }
+      return el("div", { class: "engines-way-head" }, [el("h4", { class: "engines-blobs-head", text: ctx.t("engines.llamacpp.way_" + id) }),
+        v.recommended === id ? el("span", { class: "engines-small engines-way-recommended", text: ctx.t("engines.llamacpp.recommended") }) : null,
+        badge || null].filter(Boolean));
+    };
+    const way = function (id, children) { return el("div", { class: "engines-way", dataset: { way: id } }, children.filter(Boolean)); };
+    // The download size is on the Download button while it is offered, so the line says it only otherwise.
+    const sizeShown = v.quant.downloaded || Boolean(v.step && v.step.op === "llamaDownload");
+    const split = [wayHead("split"), muted(ctx.t("engines.llamacpp.intro")),
+      el("p", {}, [el("span", { text: ctx.t(sizeShown ? "engines.llamacpp.needs" : "engines.llamacpp.needs_size",
+        { size: v.quant.downloadGb.toFixed(1), ram: v.quant.ramGb.toFixed(1) }) })]),
       // A program that is there but gives no build is not "not installed".
       muted(v.server.build === null ? ctx.t(v.server.found ? "engines.llamacpp.server_unread" : "engines.llamacpp.server_none", { min: v.server.min })
         : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })),
@@ -1111,25 +1122,42 @@
       v.diskWarning ? el("p", { role: "alert", text: ctx.t(v.diskWarning) }) : null,
       v.inUse ? el("p", { role: "status", text: ctx.t("engines.llamacpp.in_use") }) : null];
     if (v.busy) {
-      children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.llamacpp.working") })]));
+      split.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.llamacpp.working") })]));
     }
     if (v.outcome) {
-      children.push(el("p", { role: v.outcome.ok ? "status" : "alert" }, [el("span", { text: v.outcome.text }),
+      split.push(el("p", { role: v.outcome.ok ? "status" : "alert" }, [el("span", { text: v.outcome.text }),
         v.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(v.outcome.logRef); } }) : null]));
       // The log's full path, after a success too: "no log" was reported while one had been written unseen.
-      if (v.outcome.logPath) { children.push(muted(ctx.t("engines.llamacpp.log", { path: v.outcome.logPath }))); }
+      if (v.outcome.logPath) { split.push(muted(ctx.t("engines.llamacpp.log", { path: v.outcome.logPath }))); }
     }
     // Gray buttons (UX redesign 5.2: the headline keeps the tab's one blue button); they step aside while the bar asks.
     const buttons = [v.step, v.stop].concat(v.folderButtons || []).filter(Boolean);
-    if (!asked && !v.busy && buttons.length) {
-      children.push(el("div", { class: "kit-actions" }, buttons.map(function (b) {
+    if (asked !== "llamacpp" && !v.busy && buttons.length) {
+      split.push(el("div", { class: "kit-actions" }, buttons.map(function (b) {
         return kit.button({ label: ctx.t(b.label, b.params || {}), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op(b.op, null); } });
       })));
     }
-    children.push(slot("llamacpp"));
-    const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.llamacpp.title") }, children.filter(Boolean));
+    split.push(slot("llamacpp"));
+    const ways = [way("split", split)];
+    if (whole) {
+      const asking = asked === "llamacppOllama";
+      // The row's own status (in use, suggested, fit not known) stands on its way's heading.
+      const badge = whole.row.word ? levelBadge(ctx, whole.row.level, whole.row.word) : null;
+      const ollama = way("ollama", [wayHead("ollama", badge),
+        // While this way's question is open it takes the row's own button's place.
+        modelContent(ctx, asking ? Object.assign({}, whole.row, { fix: null }) : whole.row, whole.menuFor, true),
+        tooOldIn(ctx, view, "llamacppOllama", asking, warns(whole.row.level)),
+        slot("llamacppOllama")]);
+      // The recommended way leads.
+      if (v.recommended === "ollama") { ways.unshift(ollama); } else { ways.push(ollama); }
+    }
+    const license = whole && v.ollama.license ? muted(ctx.t("engines.llamacpp.license", { license: v.ollama.license })) : null;
+    const pc = el("p", {}, [el("span", { text: ctx.t("engines.llamacpp.pc", { card: v.pc.card || "-", card_gb: v.pc.cardGb === null ? "-" : v.pc.cardGb,
+      ram_gb: v.pc.ramGb === null ? "-" : v.pc.ramGb }) })]);
+    const box = el("div", { class: "engines-blobs engines-llama", "aria-label": ctx.t("engines.llamacpp.title", { name: v.name }) },
+      [license, pc].concat(ways).filter(Boolean));
     // An optional offer is plain information; a warning or the model in use is marked.
     const card = v.level === "neutral" ? box : kit.statusFrame(box, v.level);
     return [el("h3", { class: "engines-section-title", text: ctx.t("engines.llamacpp.title", { name: v.name }) }), card];
@@ -1306,6 +1334,25 @@
     return [line];
   }
 
+  /**
+   * The fix of the larger model's card while Models is closed: its drive warning with Choose Folder…, or a failed
+   * step's sentence with the button that tries again (else Open Log). The card itself holds the same controls.
+   */
+  function llamaFixes(ctx, v) {
+    if (!v || !warns(v.level)) { return []; }
+    const drive = v.room ? ctx.t(v.room.key, v.room.params) : v.diskWarning ? ctx.t(v.diskWarning) : null;
+    const b = drive ? v.folderButtons[0] : v.step || v.folderButtons[0];
+    const log = v.outcome && v.outcome.logRef;
+    const text = ctx.t("engines.fold.warning", { name: v.name, word: drive || (v.outcome ? v.outcome.text : "") });
+    let control = null;
+    if (b) {
+      control = closedButton(ctx.t(b.label, b.params || {}), "secondary", function () { ctx.op(b.op, null); });
+    } else if (log) {
+      control = closedButton(ctx.t("kit.run.open_log"), "secondary", function () { ctx.openRef(log); });
+    }
+    return [{ level: v.level, text: text, key: [b, log, text], control: control }];
+  }
+
   /** The fix of the sign-in section: its state sentence with its first button. */
   function signinFixes(ctx, s) {
     if (!s || !warns(s.level)) { return []; }
@@ -1382,7 +1429,7 @@
   }
 
   /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
-  const ANCHOR_SECTION = { llamacpp: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders" };
+  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders" };
 
   function create() {
     const parts = {};
@@ -1589,7 +1636,7 @@
 
     /** Each section's visibility, header, default and closed-state fixes. */
     function updateSections(ctx, view, shownEngines) {
-      const modelLines = modelFixes(ctx, view);
+      const modelLines = modelFixes(ctx, view).concat(llamaFixes(ctx, view.llamacpp));
       sections.models.node.hidden = !view.models.length;
       sections.models.update({ level: warnLevel(modelLines), count: view.models.length || null, note: "", fixes: modelLines });
       // Closed once the engine is ready; while setup is unfinished the models are part of the task.
@@ -1708,15 +1755,21 @@
       // One list inside the Models fold, usable models first (UI plan 5.3: no fold inside a fold; the two
       // closed side groups this replaces hid rows two clicks deep).
       const settings = view.settings || null;
-      const toRow = function (m) {
-        // The row carries its own settings, so the cached content is made again when they change.
-        const row = Object.assign({}, m, { settings: settings && settings.models[m.tag] || null,
+      // A row carries its own settings, so its content is made again when they change.
+      const withSettings = function (m) {
+        return Object.assign({}, m, { settings: settings && settings.models[m.tag] || null,
           stepDown: settings && settings.stepDown, offloadText: settings && settings.offload });
+      };
+      const toRow = function (m) {
+        const row = withSettings(m);
         return { id: m.tag, level: m.level, word: m.word ? ctx.t(m.word) : undefined, label: m.version,
           content: cached("model:" + m.tag, row, function () { return modelContent(ctx, row, menuFor(ctx)); }) };
       };
+      // The larger model's Ollama row is drawn in its own card, never listed a second time.
+      const merged = view.llamacpp && view.llamacpp.ollama ? view.llamacpp.ollama.tag : null;
+      const wholeRow = view.models.filter(function (m) { return m.tag === merged; })[0] || null;
       // The sort is stable, so rows of one rank keep the order the tool listed them in.
-      const ordered = view.models.slice().sort(function (x, y) { return modelRank(x) - modelRank(y); });
+      const ordered = view.models.filter(function (m) { return m !== wholeRow; }).sort(function (x, y) { return modelRank(x) - modelRank(y); });
       // A single group whose header the stylesheet hides: the "Models" section header is its title. It
       // carries no tone, since the section's own header is marked. No models: no group, so nothing says zero.
       models.update(ordered.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: ordered.length, tone: null,
@@ -1724,8 +1777,10 @@
       // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // The larger model through llama.cpp, under the model table; its confirmation anchor is in the key, as the program card's.
-      redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: asked === "llamacpp" } : null,
-        function (d) { return llamaPart(ctx, d.llamacpp, d.asked); });
+      const llamaAsked = asked === "llamacpp" || asked === "llamacppOllama" ? asked : null;
+      redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && withSettings(wholeRow),
+        tooOld: view.tooOld, primary: view.primary } : null,
+        function (d) { return llamaPart(ctx, view, d.llamacpp, d.asked, d.row ? { row: d.row, menuFor: menuFor(ctx) } : null); });
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
       redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
         function (d) { return programPart(ctx, d.program, d.asked); });
@@ -1759,8 +1814,8 @@
       updateSections(ctx, view, shownEngines);
       // A question inside a closed section opens it: the click that asked is answered in view.
       if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
-      // A table row's refused download opens the closed Models section, so its fix is in view.
-      if (view.tooOld && view.tooOld.anchor === "table") { sections.models.open(); }
+      // A refused download of a table row or of the larger model's card opens the closed Models section, so its fix is in view.
+      if (view.tooOld && (view.tooOld.anchor === "table" || view.tooOld.anchor === "llamacppOllama")) { sections.models.open(); }
       // Another screen's "Show Model Folders": open the section at the cleanup list, once per request.
       if (view.showFolders && view.showFolders !== shownFolders) {
         shownFolders = view.showFolders;
