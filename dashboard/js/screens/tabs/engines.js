@@ -2,8 +2,8 @@
  * Setup > Engine (plan 7.2 and 8; owner rulings of 2026-11-29). Draws the view model of
  * extension/src/screens/tabs/engines.ts:
  *
- *   1. the headline ("Engine ready" or "Setup is not finished", check time, and the next unfinished step's
- *      button) over the setup flowchart Ollama -> Model -> Translation files. "Ready to translate" is no
+ *   1. the headline ("Engine ready" or "Setup is not finished" and the next unfinished step's button; the
+ *      check time is the screen header's alone) over the setup flowchart Ollama -> Model -> Translation files. "Ready to translate" is no
  *      step of its own: it is the headline's state. Each node has the shared status (color, border, icon,
  *      word), its current version and one sentence; a node with something to do takes the whole row
  *      and holds the exact command (selectable, Copy), the button that runs that same command, and
@@ -30,8 +30,6 @@
   const el = kit.el;
   // How long "Copied" stays on a Copy button before it reads "Copy" again.
   const COPIED_MS = 1600;
-  // A card time must trail the header by at least this much before the stale line (and its Recheck) shows.
-  const STALE_MIN_MS = 60 * 1000;
 
   /** JSON of a value, to tell whether a part's data changed since it was drawn. */
   function sig(value) {
@@ -214,8 +212,9 @@
       ])];
   }
 
-  /** The node's one sentence, or nothing when its text is empty (the badge already says it). */
+  /** The node's one sentence, or nothing when it has none or its text is empty (the badge or title already says it). */
   function detailLine(ctx, node) {
+    if (!node.detail) { return null; }
     const params = translateParams(ctx, node.params);
     // The Files "found" sentence counts languages, so it takes the plural form (one/other); "1 languages"
     // was ungrammatical. Every other detail keeps its single string.
@@ -225,26 +224,21 @@
   }
 
   /**
-   * "Checked 2 min ago" for a step whose own check is older than the screen's (the header time), with a
-   * Recheck button that re-runs only that step's own read-only check. A step as fresh as the header, or with
-   * no time of its own, draws nothing, so the same fact is never shown twice.
+   * "Last successful check 5 min ago" with Check Again, only for a step whose own check failed. A time that
+   * merely trails the header matters to nobody (checks run by themselves when something changes), so the
+   * header's "Checked" is the screen's only check time. A failed engine check draws no line here either: the
+   * failure card above the steps already says when the last good result was.
    */
   function staleLine(ctx, view, node) {
-    const own = node.checkedAt ? Date.parse(node.checkedAt) : NaN;
-    const header = view.checkedAt ? Date.parse(view.checkedAt) : NaN;
-    // A missing or unreadable time on either side cannot be compared, so nothing is claimed.
-    if (isNaN(own) || isNaN(header)) { return null; }
-    // Under a minute apart is clock skew or two checks of one refresh (the relative time could not even tell
-    // them apart), so no line is drawn; this also covers a card time that is newer than the header.
-    if (header - own < STALE_MIN_MS) { return null; }
-    // A failed check keeps its last good time: say so, so an old time never reads as a check that passed
-    // (the card's own failed status and the failure above the chart stay as they are).
-    const template = node.checkFailed ? "engines.node.last_good" : "kit.header.checked";
-    const kids = [el("p", { class: "kit-muted engines-node-fact" }, kit.relTime(node.checkedAt, template))];
     const again = node.recheckCard;
+    const engineCheck = Boolean(again && again.args && again.args.kind === "engines");
+    if (!node.checkFailed || (view.error && engineCheck)) { return null; }
+    // With no readable last good time there is nothing true to claim.
+    if (isNaN(node.checkedAt ? Date.parse(node.checkedAt) : NaN)) { return null; }
+    const kids = [el("p", { class: "kit-muted engines-node-fact" }, kit.relTime(node.checkedAt, "engines.node.last_good"))];
     // The button is offered only with the line it clears; kit.button shows the usual busy spinner on click
-    // and the card is redrawn with a fresh time (or the failure card) when the check ends. A step that already
-    // offers a re-check (its own control, or the out-of-date block) gets no second "Check Again".
+    // and the card is redrawn with a fresh state when the check ends. A step that already offers a re-check
+    // (its own control, or the out-of-date block) gets no second "Check Again".
     const offered = Boolean(node.outdated) || Boolean(node.clear && node.clear.op === "recheckCard");
     if (again && !offered) {
       kids.push(el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t(again.label), kind: "secondary",
@@ -333,9 +327,9 @@
   }
 
   /**
-   * The headline: "Engine ready" or "Setup is not finished" with the status and the check time, and the
-   * next unfinished step's button, so the first line of the tab says whether setup is done and what to
-   * do next (criterion 2: a status report with the time and the next step).
+   * The headline: "Engine ready" or "Setup is not finished" with the status icon and the next unfinished
+   * step's button, so the first line of the tab says whether setup is done and what to do next. The check
+   * time is left to the screen header (it stood twice, one line apart).
    */
   function flowHead(ctx, view) {
     const failed = view.status === "failed";
@@ -358,8 +352,8 @@
       ctx.command("saropaTranslate.openScreen", "translate");
     }, { icon: "arrow-right", busyOnClick: false }) : null;
     return el("div", { class: "engines-flow-head" }, [
-      el("h2", { class: "engines-section-title engines-headline" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
-      view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null,
+      // Compact: the title already says the verdict, so the badge is the icon alone ("Engine ready OK" said it twice).
+      el("h2", { class: "engines-section-title engines-headline" }, [el("span", { text: title }), failed ? null : kit.status({ level: level, compact: true }).node]),
       // With no button to press, the Ready step's sentence says what to do next ("Fix this step first: ...").
       !button && ready && !checking && !failed ? detailLine(ctx, ready) : null,
       button ? el("div", { class: "kit-actions" }, [view.primary.url ? primaryLink(ctx, view.primary) : actionButton(ctx, view, view.primary)]) : null,
@@ -714,9 +708,13 @@
 
   // ------------------------------------------------------------------ models
 
-  /** "on this PC" facts: size, build and date, or "not on this PC". */
+  /**
+   * "on this PC" facts: size, build and date, or "not on this PC". The model in use answers yes or no only:
+   * the Model step above already states its size, build and date (*inStep*).
+   */
   function onPc(ctx, m) {
     if (m.installed === null) { return ctx.t("engines.table.unknown"); }
+    if (m.inStep) { return ctx.t(m.installed ? "engines.table.installed" : "engines.table.not_installed"); }
     if (!m.installed) { return m.sizeText ? ctx.t("engines.table.not_installed_size", { size: m.sizeText }) : ctx.t("engines.table.not_installed"); }
     const parts = [m.sizeText || ctx.t("engines.table.installed")];
     if (m.build) { parts.push(ctx.t("engines.table.build", { build: m.build })); }
@@ -834,6 +832,9 @@
     if (blobsHeading && blobsHeading.focus) { blobsHeading.focus({ preventScroll: true }); }
   }
 
+  // The larger model's two way headings, spelled out for the same reason as the age keys below.
+  const WAY_KEYS = { split: "engines.llamacpp.way_split", ollama: "engines.llamacpp.way_ollama" };
+
   // Literal keys per unit (not built from the unit name) so the key check can see every string the row uses.
   const AGE_KEYS = { min: "engines.diskrow.age_min", hour: "engines.diskrow.age_hour", day: "engines.diskrow.age_day" };
 
@@ -841,8 +842,9 @@
   function scanAge(ctx, b) {
     // The host computes the unit and count from the scan's recorded time, so tests inject the clock there.
     const age = b.busy === "scanning" ? null : b.summary.age;
-    if (!age) { return null; }
-    return age.unit === "now" ? ctx.t("engines.diskrow.age_now") : kit.tp(AGE_KEYS[age.unit], age.count, { count: age.count });
+    // A scan under a minute old is as fresh as the header's "Checked just now", so it says no time of its own.
+    if (!age || age.unit === "now") { return null; }
+    return kit.tp(AGE_KEYS[age.unit], age.count, { count: age.count });
   }
 
   /**
@@ -1047,8 +1049,10 @@
         children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.unfinished.say) }),
           el("div", { class: "kit-actions" }, [blobsButton(ctx, r.unfinished.remove)]));
       }
-      // A scan kept from an earlier session says so once, in plain words, so the first Delete or Move click that scans again is not a surprise.
-      if (b.restored) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.restored") })); }
+      // A kept scan's age is the line under the scan button. This adds only what a Delete or Move click on it will do,
+      // so that scanning again is no surprise; with no such button there is nothing to warn of.
+      const changes = r.actions.length > 0 || r.models.length > 0 || r.stores.some(function (s) { return s.actions.length > 0; });
+      if (b.restored && changes) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.restored") })); }
       // The actions stay where they are; the clicked one reads the confirm label in place (no separate question block).
       if (r.actions.length) {
         children.push(el("div", { class: "kit-actions" }, r.actions.map(function (a) { return blobsButton(ctx, a); })));
@@ -1101,7 +1105,7 @@
     // A way's heading names it and marks the recommended one in words; with one way there is nothing to tell apart.
     const wayHead = function (id, badge) {
       if (!whole) { return null; }
-      return el("div", { class: "engines-way-head" }, [el("h4", { class: "engines-blobs-head", text: ctx.t("engines.llamacpp.way_" + id) }),
+      return el("div", { class: "engines-way-head" }, [el("h4", { class: "engines-blobs-head", text: ctx.t(WAY_KEYS[id]) }),
         v.recommended === id ? el("span", { class: "engines-small engines-way-recommended", text: ctx.t("engines.llamacpp.recommended") }) : null,
         badge || null].filter(Boolean));
     };
@@ -1690,7 +1694,7 @@
             retry: { label: ctx.t("engines.action.try_again"), onClick: function () { ctx.op("recheckCard", { kind: "engines" }); } } })),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
-      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary, asked: asked, tooOld: view.tooOld } : null, function () {
+      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, error: Boolean(view.error), primary: view.primary, asked: asked, tooOld: view.tooOld } : null, function () {
         const steps = stepNodes(view);
         return [flowHead(ctx, view),
           // With a full-row node the left-to-right arrows would point nowhere; the step numbers keep the order.
@@ -1742,22 +1746,27 @@
       redraw("settingBanners", view.settings, function (s) { return settingBanners(ctx, s); });
       redraw("settingSwitches", view.settings, function (s) { return settingSwitches(ctx, s); });
       // Models: one keyed list too, with the machine facts as the group's detail line.
-      const facts = view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });
+      // The larger model's card, in this same section, names the graphics card with its size; the line then leaves it out.
+      const cardSaid = Boolean(view.llamacpp && view.llamacpp.pc.card && view.llamacpp.pc.cardGb !== null);
+      const facts = cardSaid ? "" : view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });
       // The folder Ollama really uses sits beside the free space, so the figure says which drive it is.
       const disk = !view.machine.freeText ? ""
         : view.machine.storePath ? ctx.t("engines.machine.disk_in", { free: view.machine.freeText, folder: view.machine.storePath })
           : ctx.t("engines.machine.disk", { free: view.machine.freeText });
       // The graphics card and free disk, above the model rows they judge.
-      redraw("machine", [facts, disk], function () { return el("p", { class: "kit-muted engines-machine", text: [facts, disk].filter(Boolean).join(" \u00b7 ") }); });
+      // With the card left out and no free space read, there is no line at all (never an empty paragraph).
+      redraw("machine", facts || disk ? [facts, disk] : null, function () { return el("p", { class: "kit-muted engines-machine", text: [facts, disk].filter(Boolean).join(" \u00b7 ") }); });
       // The change-folder control: open when the disk is low (it is the fix for that warning), else on request.
       redraw("diskFolder", view.machine.storePath ? { low: view.machine.lowDisk, source: view.machine.storeSource } : null,
         function (d) { return diskFolder(ctx, d); });
       // One list inside the Models fold, usable models first (UI plan 5.3: no fold inside a fold; the two
       // closed side groups this replaces hid rows two clicks deep).
       const settings = view.settings || null;
+      // Whether the Model step states the facts of the model in use, so its row does not state them again.
+      const stepSaysModel = view.flow.some(function (n) { return n.id === "models" && Boolean(n.model); });
       // A row carries its own settings, so its content is made again when they change.
       const withSettings = function (m) {
-        return Object.assign({}, m, { settings: settings && settings.models[m.tag] || null,
+        return Object.assign({}, m, { inStep: Boolean(m.inUse && stepSaysModel), settings: settings && settings.models[m.tag] || null,
           stepDown: settings && settings.stepDown, offloadText: settings && settings.offload });
       };
       const toRow = function (m) {

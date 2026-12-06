@@ -117,7 +117,7 @@ export interface FlowNode {
   model: { tag: string; size: string | null; installedDate: string | null; build: string | null } | null;
   /**
    * When the check behind this step last ran (ISO), or null/absent when unknown. The screen draws it only
-   * when it is older than the header's time, so a step that is as fresh as the header never repeats it.
+   * for a failed check (the last good time); otherwise the header's "Checked" is the only check time.
    */
   checkedAt?: string | null;
   /**
@@ -127,7 +127,7 @@ export interface FlowNode {
   checkFailed?: boolean;
   /**
    * The card-scoped Recheck: reads only this step's own check again (op `recheckCard`). Null for a step with
-   * no check of its own (Ready). Shown only beside the stale-time line.
+   * no check of its own (Ready). Shown only beside a failed check's last-good-time line.
    */
   recheckCard?: ViewAction | null;
 }
@@ -416,8 +416,10 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
     if (s !== "old") {
       // Too big is neutral on the row (UI plan section 6): nothing on this PC can make the card larger. The
       // setup step above carries the one warning and says to pick a smaller model.
+      // The current state's words are "In use" only: "up to date" is the Model step's own status.
       level = s === "current" ? "ok" : s === "unknown" ? "attention" : s === "too_big" ? "neutral" : setupLevel(`models.${s}`);
-      word = `engines.model.state.${s}`;
+      // "unknown" is the plain "In use": the current model's row uses it too.
+      word = `engines.model.state.${s === "current" ? "unknown" : s}`;
     }
   } else if (role === "suggested") {
     // Fix: this was "attention" (yellow warning), but nothing is wrong with the model in use; the upgrade
@@ -638,7 +640,8 @@ function modelsNode(data: EnginesData, waiting: boolean): FlowNode {
   if (d.state === "unknown") {
     return { ...base, level: "attention", word: "engines.node.models.unknown", detail: "engines.node.models.unknown_detail", params, next: null };
   }
-  return { ...base, level: "ok", word: "engines.node.models.current", detail: "engines.node.models.current_detail", params, next: null };
+  // No sentence: "the newest model that fits" only restated the "Up to date" status.
+  return { ...base, level: "ok", word: "engines.node.models.current", detail: "", params, next: null };
 }
 
 /** The project's translation files node, from the project check (Audit > Overview's data). */
@@ -711,7 +714,8 @@ function chain(nodes: FlowNode[]): FlowNode[] {
     : checking
       ? { id: "ready", level: "checking", word: "engines.node.checking", detail: "engines.node.ready.checking_detail", params: {}, version: null,
         next: null, link: null, command: null, outdated: null, model: null }
-      : { id: "ready", level: "ok", word: "engines.node.ready.ok", detail: "engines.node.ready.ok_detail", params: {}, version: null,
+      // No sentence when ready: the headline's Open Translate button already says what to do next.
+      : { id: "ready", level: "ok", word: "engines.node.ready.ok", detail: "", params: {}, version: null,
         next: null, link: null, command: null, outdated: null, model: null };
   return [...out, ready];
 }

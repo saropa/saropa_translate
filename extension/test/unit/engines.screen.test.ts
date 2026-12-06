@@ -105,7 +105,10 @@ describe("engines screen: flowchart", () => {
     assert.ok(nodes[1].textContent.includes("Qwen 3.5, 9B"));
     const head = byClass(l.screen, "engines-flow-head")[0].textContent;
     assert.ok(head.includes("Engine ready"), head);
-    assert.ok(head.includes("The Translate tab starts a translation."), head);
+    // Each fact once: the button says what is next, the header says when, and the badge is its icon alone.
+    assert.ok(!head.includes("starts a translation") && !head.includes("Checked"), head);
+    assert.equal(byClass(byClass(l.screen, "engines-flow-head")[0], "is-compact").length, 1);
+    assert.ok(!l.screen.textContent.includes("newest model that fits"));
     // The model step states the size under the human name and does not repeat the raw tag; the source language is named, not coded.
     assert.ok(nodes[1].textContent.includes("6.6 GB"));
     assert.ok(!nodes[1].textContent.includes("qwen3.5:9b"));
@@ -155,63 +158,51 @@ describe("engines screen: flowchart", () => {
   });
 });
 
-describe("engines screen: per-step check time", () => {
-  /** The current fixture with the Files step's own time set (undefined deletes it); returns that step's card. */
-  function filesCard(own: string | null | undefined) {
-    const state = stateOf("current") as { checkedAt: string; flow: Array<Record<string, unknown>> };
-    const node = state.flow.find((n) => n.id === "files")!;
-    if (own === undefined) { delete node.checkedAt; } else { node.checkedAt = own; }
-    const l = load();
-    l.send({ type: "tab", tab: "engines", state, version: 1 });
-    return { card: l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "files")[0], header: state.checkedAt };
-  }
-
-  it("a step older than the header shows its own relative time", () => {
-    const { card } = filesCard(new Date(NOW - 2 * 60 * 1000).toISOString());
-    assert.ok(card.textContent.includes("Checked 2 min ago"), card.textContent);
-  });
-
-  it("a step as fresh as the header shows no time (the header already says it)", () => {
-    const { card, header } = filesCard(new Date(NOW).toISOString());
-    assert.equal(header, new Date(NOW).toISOString());
-    assert.ok(!card.textContent.includes("Checked"), card.textContent);
-  });
-
-  it("a step with no time of its own shows none", () => {
-    const { card } = filesCard(undefined);
-    assert.ok(!card.textContent.includes("Checked"), card.textContent);
+describe("engines screen: each fact once", () => {
+  it("the model in use leaves its size, build and date to the Model step; its row answers yes", () => {
+    const l = showing("current");
+    const row = byClass(l.screen, "engines-model").find((m) => m.textContent.includes("qwen3.5:9b"))!;
+    assert.ok(!row.textContent.includes("6.6 GB ·") && !row.textContent.includes("build "), row.textContent);
+    assert.ok(row.textContent.includes("On this PCyes"), row.textContent);
+    // "Up to date" belongs to the steps: Ollama and Model say it once each, and the row does not repeat it.
+    assert.ok(!row.textContent.toLowerCase().includes("up to date"), row.textContent);
+    for (const step of byClass(l.screen, "engines-node").slice(0, 2)) {
+      assert.equal(step.textContent.split("Up to date").length - 1, 1, step.textContent);
+    }
   });
 });
 
-describe("engines screen: stale line and card Recheck", () => {
-  /** Files card of the current fixture with its own fields patched (Recheck action included unless told otherwise). */
-  function card(patch: Record<string, unknown>) {
-    const state = stateOf("current") as { flow: Array<Record<string, unknown>> };
-    const node = state.flow.find((n) => n.id === "files")!;
-    Object.assign(node, { recheckCard: { op: "recheckCard", label: "engines.action.recheck_card", args: { kind: "project" } } }, patch);
+describe("engines screen: per-step check time", () => {
+  /** The current fixture with the Files step's own fields patched; returns that step's card. */
+  function card(patch: Record<string, unknown>, extra: Record<string, unknown> = {}, id = "files") {
+    const state = stateOf("current", extra) as { flow: Array<Record<string, unknown>> };
+    const node = state.flow.find((n) => n.id === id)!;
+    Object.assign(node, { recheckCard: { op: "recheckCard", label: "engines.action.recheck_card", args: { kind: id === "files" ? "project" : "engines" } } }, patch);
     const l = load();
     l.send({ type: "tab", tab: "engines", state, version: 1 });
-    return { l, card: l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "files")[0] };
+    return { l, card: l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === id)[0] };
   }
   const minsAgo = (n: number) => new Date(NOW - n * 60 * 1000).toISOString();
   const recheckButtons = (c: FakeElement) => c.findAll((el) => el.tagName === "button" && el.textContent === "Check Again");
 
-  it("a card under one minute behind the header (clock skew) shows no line and no button", () => {
-    const { card: c } = card({ checkedAt: new Date(NOW - 30 * 1000).toISOString() });
+  it("a step that merely trails the header shows no time and no button: the header's time is the one", () => {
+    const { card: c } = card({ checkedAt: minsAgo(9), checkFailed: false });
     assert.ok(!c.textContent.includes("Checked"), c.textContent);
     assert.equal(recheckButtons(c).length, 0);
   });
 
-  it("a card time in the future of the header shows nothing", () => {
-    const { card: c } = card({ checkedAt: new Date(NOW + 5 * 60 * 1000).toISOString() });
-    assert.ok(!c.textContent.includes("Checked"), c.textContent);
-    assert.equal(recheckButtons(c).length, 0);
+  it("a failed check with an unreadable or missing time claims nothing", () => {
+    for (const checkedAt of ["not a date", null]) {
+      const { card: c } = card({ checkedAt, checkFailed: true });
+      assert.ok(!c.textContent.includes("Last successful"), c.textContent);
+      assert.equal(recheckButtons(c).length, 0);
+    }
   });
 
-  it("an unreadable time shows nothing", () => {
-    const { card: c } = card({ checkedAt: "not a date" });
-    assert.ok(!c.textContent.includes("Checked") && !c.textContent.includes("Last successful"), c.textContent);
-    assert.equal(recheckButtons(c).length, 0);
+  it("a failed engine check is said once by the failure card, not again on its steps", () => {
+    const error = { line: "x", log: null, logRef: null, lastGoodAt: minsAgo(5) };
+    const { card: c } = card({ checkedAt: minsAgo(5), checkFailed: true }, { error }, "ollama");
+    assert.ok(!c.textContent.includes("Last successful"), c.textContent);
   });
 
   it("a failed check's old time reads as the last successful check, never as a plain Checked", () => {
@@ -220,17 +211,12 @@ describe("engines screen: stale line and card Recheck", () => {
     assert.ok(!c.textContent.includes("Checked 5"), c.textContent);
   });
 
-  it("the Recheck button is on a stale card only, and its click posts the card-scoped op", () => {
-    const { l, card: c } = card({ checkedAt: minsAgo(3) });
+  it("the failed card's Check Again posts the card-scoped op", () => {
+    const { l, card: c } = card({ checkedAt: minsAgo(3), checkFailed: true });
     const buttons = recheckButtons(c);
     assert.equal(buttons.length, 1);
     buttons[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "recheckCard", args: { kind: "project" } });
-  });
-
-  it("a card as fresh as the header, or without a time, has no Recheck button", () => {
-    assert.equal(recheckButtons(card({ checkedAt: new Date(NOW).toISOString() }).card).length, 0);
-    assert.equal(recheckButtons(card({ checkedAt: null }).card).length, 0);
   });
 
   it("the Ready state is the headline: no Ready step is drawn, so no stale line or Recheck of its own", () => {
@@ -851,13 +837,15 @@ describe("engines screen: Folders and disk", () => {
       card(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit, count }, old: true }, extra) })).textContent;
     assert.equal(aged("day", 3).split("Checked 3 days ago.").length, 2);
     assert.ok(aged("day", 1).includes("Checked 1 day ago."));
-    assert.ok(aged("now", 0).includes("Checked just now."));
+    // Under a minute old is the header's own "just now": the card says no time.
+    assert.ok(!aged("now", 0).includes("Checked"));
     assert.ok(aged("hour", 5).includes("Checked 5 hours ago."));
     assert.equal(aged("day", 9, { busy: "scanning" }).includes("Checked 9"), false);
   });
 
-  it("a scan restored from an earlier session says so once in the card, neutral; a scan of this session says nothing", () => {
-    const result = { unused: null, blocked: null, partial: null, stores: [], models: [], cut: false, actions: [] };
+  it("a restored scan says once, neutral, what Delete or Move will do; a scan of this session says nothing", () => {
+    // The note is about a change button, so the result needs one.
+    const result = { unused: null, blocked: null, partial: null, stores: [], models: [], cut: false, actions: [{ op: "blobsKeep", label: "engines.blobs.keep" }] };
     const words = strings()["engines.blobs.restored"];
     const count = (restored: boolean) => {
       const l = showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 3 }, old: false }, { result, restored }) });
