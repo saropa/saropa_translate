@@ -122,7 +122,17 @@
       }
     ],
     "resources": [],
-    "locales_from_defaults": false
+    "locales_from_defaults": false,
+    "context": {
+      "description": "",
+      "audience": "",
+      "max_description": 500,
+      "max_audience": 200,
+      "suggestion": {
+        "text": "A contacts app for small teams.",
+        "source": "pubspec.yaml"
+      }
+    }
   },
   "names": {
     "de": "German",

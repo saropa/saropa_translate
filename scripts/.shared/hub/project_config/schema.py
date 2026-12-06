@@ -34,7 +34,9 @@ Fields (``schema`` and ``resources`` are required)::
                     "note": "...", "exit_codes": {"2": "Lock held"}},
                    {"name": "Check keys", "script": "tools/check_keys.py",  # a project script (18b)
                     "args": ["--strict"], "cwd": "tools", "requires_python": ">=3.10",
-                    "when": "check"}]}                     # after | before | check | manual
+                    "when": "check"}],                     # after | before | check | manual
+     "context": {"description": "A contact manager for small teams",   # optional: sent in every
+                 "audience": "Office staff, not technical"}}           # translation request
     A resource may also set ``"variety_fallback": "full" | "base"`` (WS27).
 
 Why the rules:
@@ -90,6 +92,12 @@ Why the rules:
   step may set ``cwd`` (a folder inside the project) and ``when``:
   ``after`` (default), ``before`` a translation run, ``check``, or
   ``manual`` (on demand only).
+* ``context`` describes the product (``description``) and who uses it
+  (``audience``), so every translation request says what the text is for
+  instead of "a software product". Both are optional plain text on one line
+  (a line break would end the prompt line early); absent keeps the generic
+  wording. The screen suggests a description from the project's own files
+  (``hub.project_config.describe``) and the person accepts or edits it.
 * Resource keys besides ``name``, ``adapter``, ``locales``, ``profile`` and
   ``variety_fallback`` go to the adapter as they are; the adapter (contract
   C4) validates them.
@@ -114,7 +122,7 @@ CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
               "dnt_terms", "register", "language_names", "english_variants",
-              "english_only", "varieties", "after_run")
+              "english_only", "varieties", "after_run", "context")
 # Keys of the ``english_variants`` object (WS24); others are refused as typos.
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys of one language's ``varieties`` object (WS27); others are refused as typos.
@@ -134,8 +142,14 @@ _MAX_STEP_NOTE = 2000
 # Keys the hub plan names for later phases (sections 8.3 and 11): accepted
 # and kept in ``extra`` without checks, so a config written for a later
 # phase still loads now.
+# ``context`` left this list once the app description and audience were read (it is in KNOWN_KEYS).
 RESERVED_KEYS = ("corruption", "engines", "placeholder_modes", "plural_rules", "stability",
-                 "coverage", "glossary", "context")
+                 "coverage", "glossary")
+# Keys of the ``context`` object (app description and audience); others are refused as typos.
+CONTEXT_KEYS = ("description", "audience")
+# Longest description and audience: each goes into every request, so a long one costs tokens on every text.
+MAX_DESCRIPTION = 500
+MAX_AUDIENCE = 200
 # Keys of one entry of the list form of ``register``; others are refused as typos.
 REGISTER_RULE_KEYS = ("value", "locales", "key", "resource")
 # Resource keys WS07 reads itself; the rest belong to the adapter.
@@ -359,6 +373,9 @@ class ProjectConfig:
     varieties: Mapping[str, VarietySettings] = field(default_factory=dict)
     # UI plan 9.6: the project's own steps after a translation run, in run order.
     after_run: tuple[AfterRunStep, ...] = ()
+    # ``context``: what the product is and who uses it, sent in every translation request; "" when not set.
+    app_description: str = ""
+    app_audience: str = ""
 
     def english_only_ok(self, resource: str, key: str, locale: str) -> bool:
         """True when this key may be absent from the locale file (it stays English on purpose)."""
@@ -460,6 +477,7 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
         # Read as the WS24 setting, so every English-variant reader keeps working unchanged.
         variants = EnglishVariants(english.keep_base_keys, english.protected_phrases, english.enabled)
     after_run = _after_run(data.get("after_run", []), problems)
+    description, audience = _context(data.get("context", {}), problems)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
@@ -468,7 +486,7 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
                          dnt_terms=tuple(dnt), register=register, extra=extra, english_variants=variants,
                          register_rules=tuple(rules), language_names=names,
                          english_only=tuple(english_only), varieties=variety_blocks,
-                         after_run=tuple(after_run))
+                         after_run=tuple(after_run), app_description=description, app_audience=audience)
 
 
 def _locales(raw: object, where: str, problems: list[str]) -> list[str]:
@@ -822,6 +840,34 @@ def _check_listed_beside_file_base(fixed: dict, resources: list[Resource], probl
             if clash:
                 problems.append(f"resources.{res.name}.locales: {clash} is listed beside {code}, whose file is "
                                 f"already named for {variety}; remove {clash}")
+
+
+def _context(raw: object, problems: list[str]) -> tuple[str, str]:
+    """The optional ``context`` object: (description, audience), "" for each one not set.
+
+    Strict like the other blocks: a typo (``desciption``) would silently send
+    the generic wording, so an unknown key is refused.
+    """
+    where = "context"
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object with description and audience")
+        return "", ""
+    for key in raw:
+        if key not in CONTEXT_KEYS:
+            problems.append(f"{where}.{key}: unknown key; one of {', '.join(CONTEXT_KEYS)}")
+    out: list[str] = []
+    for key, limit in (("description", MAX_DESCRIPTION), ("audience", MAX_AUDIENCE)):
+        value = raw.get(key, "")
+        # Absent and empty both mean "not set": the prompt keeps its generic wording.
+        if value == "":
+            out.append("")
+        # One line only: the text becomes one line of the prompt; a break would read as a new instruction.
+        elif not _one_line(value) or len(value.strip()) > limit:
+            problems.append(f"{where}.{key}: must be text on one line, at most {limit} characters")
+            out.append("")
+        else:
+            out.append(value.strip())
+    return out[0], out[1]
 
 
 def _one_line(value: object) -> bool:

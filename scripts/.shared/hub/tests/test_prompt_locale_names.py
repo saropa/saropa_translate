@@ -223,6 +223,22 @@ class RunnerContextTests(unittest.TestCase):
         self.assertEqual(got[("pt", "child_a")]["register"], "formal")
         self.assertEqual(got[("pt", "b")]["language"], "Brazilian Portuguese")
         self.assertNotIn("language", got[("fr", "b")])
+        # No ``context`` in the settings: no product lines, so the prompt keeps "for a software product".
+        self.assertFalse({"about", "audience"} & set(got[("fr", "b")]))
+
+    def test_app_description_and_audience_reach_every_request(self):
+        """The project's ``context`` goes into each request as ``about`` and ``audience``."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = wp.make_project(Path(tmp), {"b": "Save"}, {"fr": None})
+            path = Path(project.root) / ".saropa-translate" / "config.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["context"] = {"description": "A notes app", "audience": "Students"}
+            path.write_bytes(wp.dump(data))
+            project = wp.ProjectRef.load(project.root, project.name, backup_root=Path(tmp) / "backups")
+            plan = runner.plan_run(project, locales=["fr"], settings=es.resolve({}),
+                                   model_for=lambda _l: "fake-model:9b")
+        context = plan.items[0].request.context
+        self.assertEqual((context["about"], context["audience"]), ("A notes app", "Students"))
 
 
 if __name__ == "__main__":

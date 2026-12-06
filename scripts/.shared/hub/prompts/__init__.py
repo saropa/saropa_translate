@@ -33,6 +33,9 @@ from . import builder, element_notes, encode, languages, modes, units
 # 9: placeholder metadata reaches the prompt ("What the elements hold:": ARB type, sample value and
 #    description; a VS Code comment naming a placeholder), and a general VS Code comment is sent as "Where it
 #    appears". Present values are not touched; texts held under 8 are sent once more on the next run.
+#    The same version also covers the project's "About the product" and "Its users" lines (builder.PRODUCT_KEYS):
+#    they are the project's own setting, absent unless set, so no separate bump is made for them; a project
+#    without them gets the version 9 prompt word for word.
 PROMPT_VERSION: str = "9"
 
 __all__ = ["PROMPT_VERSION", "builder", "element_notes", "encode", "languages", "modes", "units"]
