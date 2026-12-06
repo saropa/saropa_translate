@@ -70,8 +70,45 @@ describe("Larger model through llama.cpp", () => {
 
   it("warns about a drive that is not NVMe, with the fix in the same card", () => {
     const v = llamaView(harness(status("download", { disk: { kind: "ssd", warning: "not_nvme", free_gb: 100 } })).ctx)!;
-    assert.equal(v.diskWarning, "engines.llamacpp.disk_ssd");
+    assert.equal(v.diskWarning, "engines.llamacpp.slow_ssd");
     assert.equal(v.level, "attention");
+  });
+
+  it("names the folder and, without room, replaces Download with Choose Folder", async () => {
+    const short = status("download", { folder: "F:\\Ollama\\saropa-llamacpp", folder_source: "ollama",
+      disk: { kind: "nvme", warning: null, free_gb: 10.1, need_gb: 34, enough: false } });
+    const h = harness(short);
+    const v = llamaView(h.ctx)!;
+    assert.deepEqual(v.folder, { path: "F:\\Ollama\\saropa-llamacpp", downloaded: false });
+    assert.deepEqual(v.room, { key: "engines.llamacpp.room_short", params: { need: "34.0 GB", free: "10.1 GB" } });
+    assert.equal(v.step, null, "a download that would be refused is not offered");
+    assert.deepEqual(v.folderButtons.map((b) => b.op), ["llamaFolder"]);
+    assert.equal(v.level, "attention");
+    await handleLlamaOp("llamaDownload", null, h.ctx);
+    assert.equal(h.asked.length, 0);
+  });
+
+  it("Choose Folder saves the picked folder; Use Default Folder undoes a choice", async () => {
+    const chosen = status("download", { folder: "G:\\models", folder_source: "setting" });
+    const h = harness(chosen);
+    (h.ctx as { pickFile?: unknown }).pickFile = async () => "H:\\big";
+    assert.deepEqual(llamaView(h.ctx)!.folderButtons.map((b) => b.op), ["llamaFolder", "llamaDefaultFolder"]);
+    await handleLlamaOp("llamaFolder", null, h.ctx);
+    await handleLlamaOp("llamaDefaultFolder", null, h.ctx);
+    assert.deepEqual(h.runs.map((r) => r.args), [["llamacpp", "folder", "--set", "H:\\big", "--format", "json"],
+      ["llamacpp", "folder", "--default", "--format", "json"]]);
+    assert.ok(h.runs.every((r) => !r.ownerGo), "choosing a folder downloads nothing");
+    assert.deepEqual(h.checks, ["engines", "engines"]);
+  });
+
+  it("a cancelled or missing folder picker ends in a line in the card", async () => {
+    const h = harness(status("download", { folder: "G:\\models", folder_source: "ollama" }));
+    await handleLlamaOp("llamaFolder", null, h.ctx);
+    assert.equal(llamaView(h.ctx)!.outcome!.ok, false);
+    (h.ctx as { pickFile?: unknown }).pickFile = async () => null;
+    await handleLlamaOp("llamaFolder", null, h.ctx);
+    assert.equal(llamaView(h.ctx)!.outcome!.text, "No folder chosen. Nothing changed.");
+    assert.equal(h.runs.length, 0);
   });
 
   it("asks before a download and runs it only from the confirmation, with the go-ahead", async () => {

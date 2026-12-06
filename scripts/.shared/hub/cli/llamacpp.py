@@ -5,6 +5,7 @@ Command (``scripts/translate.py llamacpp ...``)::
     llamacpp status   [--model ID] [--format text|json]
     llamacpp install  [--format text|jsonl]
     llamacpp download [--model ID] [--quant Q] [--format text|jsonl]
+    llamacpp folder   [--set FOLDER | --default] [--format text|json]
 
 * ``status`` (read only, offline): the PC's card and memory, the quant that
   fits (or why none does) with its expert split, every quant with its
@@ -20,6 +21,9 @@ Command (``scripts/translate.py llamacpp ...``)::
 * ``download`` downloads the chosen quant's files from Hugging Face
   (resumable, size- and sha256-checked), after checking the drive has room.
   Owner go-ahead for that run.
+* ``folder`` says where the model files go, chooses that folder (``--set``) or
+  goes back to the default (``--default``): a subfolder of the model folder
+  Ollama uses (``hub.engines.llamacpp.places``). It moves and downloads nothing.
 
 To translate with the model, choose it like any other:
 ``translate.py settings set shared shared.engine.model '"qwen4-35b-a3b@llama.cpp"'``, or Use
@@ -35,7 +39,7 @@ from pathlib import Path
 
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
-from hub.engines.llamacpp import build, catalog, download, files, sources, status
+from hub.engines.llamacpp import build, catalog, download, files, places, sources, status
 from hub.engines.llamacpp.install_log import InstallLog
 from hub.l10n import t
 
@@ -43,10 +47,8 @@ from . import _common
 
 NAME = "llamacpp"
 HELP = "llamacpp.help"
-ACTIONS = ("status", "install", "download")
+ACTIONS = ("status", "install", "download", "folder")
 DEFAULT_MODEL = "qwen4-35b-a3b@llama.cpp"
-# Room kept free on the drive beyond the download itself.
-DISK_SPARE_BYTES = 2 * 10 ** 9
 
 
 def configure(parser) -> None:
@@ -61,6 +63,11 @@ def configure(parser) -> None:
             p.add_argument("--model", default=DEFAULT_MODEL, help=t("llamacpp.opt.model"))
         if name == "download":
             p.add_argument("--quant", default=None, help=t("llamacpp.opt.quant"))
+        if name == "folder":
+            # One change per call; neither option only reads.
+            change = p.add_mutually_exclusive_group()
+            change.add_argument("--set", metavar="FOLDER", default=None, help=t("llamacpp.opt.set"))
+            change.add_argument("--default", action="store_true", help=t("llamacpp.opt.default"))
 
 
 # ---- shared pieces ---------------------------------------------------------------------------
@@ -77,9 +84,14 @@ def _settings(root: Path) -> engine_settings.EngineSettings:
     return engine_settings.load(root)
 
 
-def _folder(settings: engine_settings.EngineSettings, root: Path) -> Path:
-    """The hub's llama.cpp folder."""
-    return Path(settings.llamacpp_folder) if settings.llamacpp_folder else files.default_folder(root)
+def _ollama_folders() -> list[Path]:
+    """The folders Ollama names, the one it uses first (tests replace this: it reads this PC's Ollama)."""
+    return places.ollama_folders()
+
+
+def _places(settings: engine_settings.EngineSettings, root: Path) -> places.Places:
+    """Where the server program and the model files go (``hub.engines.llamacpp.places``)."""
+    return places.resolve(settings.llamacpp_folder, root, _ollama_folders)
 
 
 def _resources():
@@ -159,7 +171,7 @@ def _status(args, root: Path) -> int:
     if model is None:
         return _common.USAGE
     settings = _settings(root)
-    doc = status.report(model, _folder(settings, root), _resources(), quant_setting=settings.llamacpp_quant,
+    doc = status.report(model, _places(settings, root), _resources(), quant_setting=settings.llamacpp_quant,
                         version_runner=_runner())
     # The Engine page's Use button turns into "in use" once the engine setting names this model.
     doc["in_use"] = settings.model == model.id
@@ -220,7 +232,7 @@ def _run_install(args, root: Path, log: InstallLog) -> int:
     except NoGoAhead as exc:
         _fail(args.format, log, "no_go_ahead", t("llamacpp.no_go", detail=str(exc)))
         return _common.USAGE
-    folder = _folder(_settings(root), root)
+    folder = _places(_settings(root), root).program
     log.line(f"llama.cpp folder: {folder}")
     try:
         cuda = sources.driver_cuda(_runner())
@@ -263,11 +275,11 @@ def _download(args, root: Path) -> int:
         _refused(args.format, "no_go_ahead", t("llamacpp.no_go", detail=str(exc)))
         return _common.USAGE
     settings = _settings(root)
-    folder = _folder(settings, root)
+    where = _places(settings, root)
     resources = _resources()
     quant_name = args.quant or settings.llamacpp_quant
     if not quant_name:
-        doc = status.report(model, folder, resources, version_runner=_runner())
+        doc = status.report(model, where, resources, version_runner=_runner())
         quant_name = doc["quant"]
         if quant_name is None:
             _refused(args.format, "no_fit", t("llamacpp.download.no_fit", reason=doc["fit_reason"]))
@@ -276,17 +288,20 @@ def _download(args, root: Path) -> int:
         _refused(args.format, "unknown_quant", t("llamacpp.download.unknown_quant", quant=quant_name,
                                                  known=", ".join(q.quant for q in model.quants)))
         return _common.USAGE
+    # A copy or a started download in an earlier folder is used there, so nothing is fetched twice.
+    folder = where.holding(model.hf_repo, quant_name, model.quant(quant_name).download_bytes, resources)
     try:
         items = sources.model_files(model.hf_repo, quant_name, folder, _opener())
         if not items:
             _refused(args.format, "not_listed", t("llamacpp.download.not_listed", quant=quant_name, repo=model.hf_repo))
             return _common.FAILED
         left = sources.remaining_bytes(items)
-        disk = resources.free_disk(folder if folder.exists() else folder.parent)
+        disk = places.free_disk(resources, folder)
         # Unknown free space refuses, like every other download in the hub.
-        if not disk.ok or disk.free < left + DISK_SPARE_BYTES:
+        if not disk.ok or disk.free < left + places.DISK_SPARE_BYTES:
             free = round(disk.free / 1e9, 1) if disk.ok else "?"
-            _refused(args.format, "disk", t("llamacpp.download.disk", need=round((left + DISK_SPARE_BYTES) / 1e9, 1),
+            _refused(args.format, "disk", t("llamacpp.download.no_room",
+                                            need=round((left + places.DISK_SPARE_BYTES) / 1e9, 1),
                                             free=free, folder=str(folder)))
             return _common.USAGE
         sources.download_models(items, _opener(), _emit_progress(args.format))
@@ -299,7 +314,34 @@ def _download(args, root: Path) -> int:
     return _common.OK if got.complete else _common.FAILED
 
 
+def _choose_folder(args, root: Path) -> int:
+    """``folder``: say, choose or reset where the model files go. Nothing is moved or downloaded."""
+    from hub.settings import store as settings_store  # noqa: PLC0415
+
+    changing = args.default or args.set is not None
+    if args.set is not None:
+        why = places.refusal(Path(args.set))
+        if why:
+            _common.err(t("llamacpp.folder.refused." + why, folder=args.set))
+            return _common.USAGE
+    if changing:
+        result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.llamacpp_folder",
+                                              "value": args.set, "reason": "chosen on Setup > Engine"}, root)
+        if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
+            _common.err(t("llamacpp.folder.not_saved", detail="; ".join(result.problems)))
+            return _common.FAILED
+    where = _places(_settings(root), root)
+    doc = {"folder": str(where.target), "source": where.source}
+    doc["summary"] = t("llamacpp.folder.target", folder=doc["folder"])
+    if args.format == "json":
+        _common.print_json(doc)
+    else:
+        print(doc["summary"])
+    return _common.OK
+
+
 def run(args) -> int:
     """Dispatch one action."""
     root = _root(args)
-    return {"status": _status, "install": _install, "download": _download}[args.action](args, root)
+    actions = {"status": _status, "install": _install, "download": _download, "folder": _choose_folder}
+    return actions[args.action](args, root)

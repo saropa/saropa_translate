@@ -417,13 +417,19 @@
   "engines.llamacpp.server_none": "llama.cpp is not installed (needs build {min} or newer).",
   "engines.llamacpp.server_unread": "llama.cpp is installed, but its build number could not be read (needs build {min} or newer). Press Install llama.cpp to install it again.",
   "engines.llamacpp.log": "Log: {path}",
-  "engines.llamacpp.disk_ssd": "The model folder is not on an NVMe drive. The model reads part of itself from disk for every word, so it runs slowly here. Set the llama.cpp folder (engine.llamacpp_folder) to a folder on an NVMe drive.",
-  "engines.llamacpp.disk_hdd": "The model folder is on a spinning disk drive, which stalls on every word. Set the llama.cpp folder (engine.llamacpp_folder) to a folder on an NVMe drive before downloading.",
+  "engines.llamacpp.folder_next": "Model files download to:",
+  "engines.llamacpp.folder_here": "Model files are in:",
+  "engines.llamacpp.room_short": "Not enough room on that drive: {need} needed, {free} free. Choose a folder with room, or free space there.",
+  "engines.llamacpp.room_unknown": "Free space in that folder cannot be read. Choose a folder on a connected drive.",
+  "engines.llamacpp.slow_ssd": "That drive is not NVMe, so the model runs slowly. Choose a folder on an NVMe drive.",
+  "engines.llamacpp.slow_hdd": "That drive is a spinning disk, which stalls on every word. Choose a folder on an NVMe drive.",
   "engines.llamacpp.in_use": "In use for every language. Translations start the llama.cpp server and stop it when they end.",
   "engines.llamacpp.working": "Working…",
   "engines.llamacpp.install": "Install llama.cpp",
   "engines.llamacpp.upgrade": "Update llama.cpp to build {min} or Newer",
   "engines.llamacpp.download": "Download {quant}, {size}",
   "engines.llamacpp.use": "Use This Model",
-  "engines.llamacpp.stop": "Stop Using"
+  "engines.llamacpp.stop": "Stop Using",
+  "engines.llamacpp.choose_folder": "Choose Folder…",
+  "engines.llamacpp.default_folder": "Use Default Folder"
 }
