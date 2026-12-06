@@ -52,10 +52,17 @@ The larger model's files now download beside your Ollama models, and its card le
 - Setup > Engine says each fact once: one check time (in the header), no repeated "OK", "Up to date" or next-step sentences, and the model in use states its size, build and date only on the Model step.
 - Setup > Engine lists the larger model once: one card holds both ways to run it (split with llama.cpp, whole model in Ollama) under one name, with the way recommended for this PC first; its drive warning also shows with its fix while Models is closed.
 - The larger model's files no longer default to the system drive: they go in a `saropa-llamacpp` folder inside the model folder Ollama uses, unless a folder was chosen; files already downloaded or started in the old place are still found.
-- llama.cpp itself no longer stays on the system drive: it installs into the same folder as the larger model's files, moves along when that folder is changed, and the card says where both are.
+- llama.cpp itself no longer stays on the system drive: it installs into the same folder as the larger model's files, moves along when that folder is changed, and the card says where both are; a move that cannot follow is said in the card (the command exits with an error), a failed move names the step that failed, and a move whose record cannot be written is taken back instead of reported as not moved while the new copy was already in use.
+- Installing or moving llama.cpp never replaces or deletes a `bin`, `bin.old`, `bin.new` or `bin.moving` folder of your own: a folder holding one is refused by **Choose Folder…**, and the install or move stops before changing anything.
+- The larger model's files are still found after the model folder changes (a chosen folder, or Ollama's moving), so the download is not offered again; when they are used from another folder than the chosen one, the card names that folder with **Choose Folder…** and **Use Default Folder**, and a removed folder or unplugged drive is skipped.
+- A larger model chosen for translating whose files are not found, or whose llama.cpp is missing, now says so in its card with **Stop Using** or the install button as the fix.
+- With Models closed, a failed llama.cpp move or a left-over old copy now shows its own sentence with **Move llama.cpp** or **Remove Old Copy**, not an empty line with another button.
+- **Remove Old Copy** says what it removed or why it could not, naming that button, and removes the old copies of every earlier move, not only the last; it is offered only once llama.cpp is in its folder, so it never starts a copy.
+- A running llama.cpp is recognized in folders whose names have letters outside English, so it is never moved or removed while it runs.
 
 ### Internal
 
+- `llamacpp status` writes nothing: the folders holding the larger model's files are noted by `llamacpp download`, `folder` and `move` instead.
 - `publish.py full` no longer uploads, commits, tags or creates a GitHub release without this run's release `.vsix`: after an ignored package failure those steps are BLOCKED, a rerun keeps the applied version, and the `gh workflow run` hint appears only when the release exists.
 
 ---
