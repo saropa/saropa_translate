@@ -53,6 +53,18 @@ describe("Larger model through llama.cpp", () => {
     assert.equal(llamaView(harness(status("no_fit", { quants: [] })).ctx), null);
   });
 
+  it("takes the same model's Ollama row into the card under one name, recommending what this PC can run", () => {
+    const row = { tag: "qwen4:35b-a3b", modelId: "qwen4", version: "Qwen 4-35B-A3B", fits: false, license: "Apache-2.0" };
+    const merged = llamaView(harness(status("download", { registry_id: "qwen4" })).ctx, [row])!;
+    assert.equal(merged.name, "Qwen 4-35B-A3B");
+    assert.deepEqual(merged.ollama, { tag: "qwen4:35b-a3b", license: "Apache-2.0" });
+    assert.equal(merged.recommended, "split");
+    assert.equal(llamaView(harness(status("download", { registry_id: "qwen4" })).ctx, [{ ...row, fits: true }])!.recommended, "ollama");
+    // Without an id (an older tool) or without the model in the list, nothing is merged.
+    assert.equal(llamaView(harness(status("download")).ctx, [row])!.ollama, null);
+    assert.equal(llamaView(harness(status("download", { registry_id: "other" })).ctx, [row])!.ollama, null);
+  });
+
   it("offers the next step in order: install, update, download, use; then Stop Using", () => {
     assert.equal(llamaView(harness(status("install")).ctx)!.step!.op, "llamaInstall");
     const upgrade = llamaView(harness(status("upgrade")).ctx)!;

@@ -37,7 +37,7 @@ import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine 
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
-import { LLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
+import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -240,7 +240,7 @@ export interface UpgradeCard {
 }
 
 /** The cards a download can be clicked in, so the only ones a "too old" block or its Update click may name. */
-export const DOWNLOAD_CARDS = ["upgrade", "models", "table"] as const;
+export const DOWNLOAD_CARDS = ["upgrade", "models", "table", LLAMA_OLLAMA_ANCHOR] as const;
 export type DownloadCard = typeof DOWNLOAD_CARDS[number];
 
 /**
@@ -1071,9 +1071,10 @@ async function lookForNewerOllama(ctx: TabContext, refused: Pick<TooOldMemory, "
 
 /**
  * The "too old" block of the card the refused download was clicked in, or null when there is none to show.
- * *hasUpgrade*: whether the upgrade card is drawn now.
+ * *hasUpgrade*: whether the upgrade card is drawn now; *hasOllamaWay*: whether the larger model's card holds its
+ * Ollama way now.
  */
-function tooOldView(ctx: TabContext, hasUpgrade: boolean): OllamaTooOld | null {
+function tooOldView(ctx: TabContext, hasUpgrade: boolean, hasOllamaWay: boolean): OllamaTooOld | null {
   const m = ctx.memory[TOO_OLD] as TooOldMemory | undefined;
   if (!m) {
     return null;
@@ -1090,7 +1091,9 @@ function tooOldView(ctx: TabContext, hasUpgrade: boolean): OllamaTooOld | null {
   }
   // Fix: an upgrade card that went away (Not Now, a new suggestion state) took the warning and its fix with
   // it; the block then moves to the model table, which is always there.
-  const anchor: DownloadCard = m.anchor === "upgrade" && !hasUpgrade ? "table" : m.anchor;
+  // The same holds for the larger model's card, which goes away with the llama.cpp status.
+  const gone = (m.anchor === "upgrade" && !hasUpgrade) || (m.anchor === LLAMA_OLLAMA_ANCHOR && !hasOllamaWay);
+  const anchor: DownloadCard = gone ? "table" : m.anchor;
   const version = row?.version || m.tag;
   const url = engineData(ctx)?.cli.ollama_commands?.download_url || "https://ollama.com/download";
   const base = { anchor, tag: m.tag, version, line: m.line, state: m.state, help: null, params: { version },
@@ -1548,12 +1551,13 @@ export const controller: TabController = {
     view.blobs = blobsView(ctx);
     // The Ollama program folder: where it is, the check of a new folder, the move and its recovery (enginesProgram.ts).
     view.program = programView(ctx);
-    view.llamacpp = llamaView(ctx);
+    // Given the model rows, so the same model listed as an Ollama tag moves into this card.
+    view.llamacpp = llamaView(ctx, view.models);
     view.signin = signinCard(ctx);
     // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
     view.showFolders = typeof ctx.memory[SHOW_FOLDERS] === "number" ? ctx.memory[SHOW_FOLDERS] as number : 0;
     // A download Ollama refused as too old: its card says so with the lookup's result and its fix.
-    view.tooOld = tooOldView(ctx, !!view.upgrade);
+    view.tooOld = tooOldView(ctx, !!view.upgrade, !!view.llamacpp?.ollama);
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -1593,6 +1597,8 @@ export const controller: TabController = {
     const view = controller.state(ctx) as EnginesView;
     const tag = str(args, "tag")?.toLowerCase() || null;
     const current = view.models.find((m) => m.role === "current")?.tag.toLowerCase() || null;
+    // Where a model's row is drawn: the larger model's card for its Ollama way, else the model table.
+    const rowCard = tag && tag === view.llamacpp?.ollama?.tag.toLowerCase() ? LLAMA_OLLAMA_ANCHOR : "table";
     switch (op) {
       case "ollama":
         // Update Ollama drawn in a refused download's card names that card, so its question and run bar open
@@ -1619,17 +1625,19 @@ export const controller: TabController = {
         if (view.upgrade && tag && tag === view.upgrade.suggested.tag.toLowerCase()) {
           return "upgrade";
         }
-        return tag && tag === current ? "models" : "table";
+        return tag && tag === current ? "models" : rowCard;
       case "goBack":
         return view.followUps ? "follow" : "table";
       case "remove":
         // Fix: a model row's menu anchored its question to the follow-up section, a closed fold, so the question
         // was hidden. Only a click made in that section asks there; a row's click asks in the Models section.
-        return view.followUps && str(args, "from") === "follow" ? "follow" : "table";
+        return view.followUps && str(args, "from") === "follow" ? "follow" : rowCard;
       case "useForLanguage":
       case "defaultForLanguage":
-      case "license":
+        // Their Undo line sits above the model table.
         return "table";
+      case "license":
+        return rowCard;
       case "oneClick":
         // The Undo of a per-language change sits under the model table, where the change ran.
         return args === undoKey(LOCALE_UNDO_CARD) ? "table" : null;

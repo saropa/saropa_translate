@@ -315,6 +315,17 @@ a.btn.btn-primary.engines-primary-link:hover {
   gap: 4px 12px;
 }
 
+/* The Ollama way of the larger model's card: no name or license column (the card says both once). */
+.engines-model.is-way {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+}
+
+/* The larger model's ways to run it: flat groups parted by space, never boxes inside the card. */
+.engines-way { display: grid; gap: var(--space-1); margin-top: var(--space-3); }
+.engines-way-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.engines-way-head .engines-blobs-head { margin: 0; }
+.engines-way p { margin: 0; }
+
 .engines-model.is-dim {
   color: var(--screen-muted);
 }
@@ -389,7 +400,7 @@ a.btn.btn-primary.engines-primary-link:hover {
 @media (max-width: 900px) {
   /* Two steps per line; the arrow of the second points down to the next line. */
   .engines-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .engines-model { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .engines-model, .engines-model.is-way { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
   .engines-model-name { grid-column: 1 / -1; }
 }
 
@@ -403,7 +414,7 @@ a.btn.btn-primary.engines-primary-link:hover {
     left: 50%;
     transform: translateX(-50%) rotate(135deg);
   }
-  .engines-model { grid-template-columns: minmax(0, 1fr) auto; }
+  .engines-model, .engines-model.is-way { grid-template-columns: minmax(0, 1fr) auto; }
 }
 
 @media (min-width: 901px) {

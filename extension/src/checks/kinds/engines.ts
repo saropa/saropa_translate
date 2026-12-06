@@ -211,6 +211,8 @@ export interface CliLlamaQuant {
 export interface CliLlama {
   model: string;
   name: string;
+  /** The model's id in the model list, which its Ollama rows carry too; absent from an older tool. */
+  registry_id?: string;
   next: "no_fit" | "install" | "upgrade" | "download" | "ready";
   fit_reason: string | null;
   quant: string | null;

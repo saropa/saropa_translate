@@ -279,6 +279,7 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
 ```jsonc
 {
   "model": "qwen4-35b-a3b@llama.cpp",
+  "registry_id": "qwen4",               // model list id; the Engine page joins its Ollama row into this model's card
   "folder": "<Ollama's model folder>/saropa-llamacpp",   // where the chosen quant is, or would be downloaded
   "folder_source": "ollama",            // setting | ollama | tool
   "next": "install",                    // no_fit | install | upgrade | download | ready

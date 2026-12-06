@@ -486,6 +486,27 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.deepEqual(q.actions.map((a) => a.op), ["license"]);
   });
 
+  it("the larger model is one card holding both ways to run it, the split way first and recommended", () => {
+    const llamacpp = { name: "Qwen 4-35B-A3B", ollama: { tag: "qwen3.6:27b", license: "Apache-2.0" }, recommended: "split",
+      pc: { card: "RTX 3070", cardGb: 8.6, ramGb: 29 }, quant: { name: "UD-IQ4_XS", downloadGb: 32.04, ramGb: 21.4, layers: 33, downloaded: false },
+      server: { build: 12980, min: 12973, found: true }, folder: { path: "F:/models", downloaded: false }, diskWarning: "engines.llamacpp.slow_ssd",
+      room: null, folderButtons: [{ op: "llamaFolder", label: "engines.llamacpp.choose_folder" }], inUse: false,
+      step: { op: "llamaDownload", label: "engines.llamacpp.download", params: { quant: "UD-IQ4_XS", size: "32.0 GB" } }, stop: null,
+      busy: false, outcome: null, level: "attention" };
+    const l = showing("download", { llamacpp });
+    const card = byClass(l.screen, "engines-llama")[0];
+    assert.deepEqual(byClass(card, "engines-way").map((w) => w.dataset.way), ["split", "ollama"]);
+    assert.equal(card.textContent.split("Recommended for this PC").length - 1, 1);
+    assert.equal(card.textContent.split("32.0 GB").length - 1, 1, "the download size is said once, on its button");
+    assert.equal(card.textContent.split("License: Apache-2.0").length - 1, 1);
+    assert.ok(card.findAll((el) => el.tagName === "button" && el.textContent === "Download Model, 32.0 GB").length === 1);
+    // The row left the model list: it is drawn only in the card.
+    assert.equal(byClass(l.screen, "engines-model").filter((r) => r.textContent.includes("qwen3.6:27b")).length, 0);
+    assert.equal(byClass(card, "engines-model").length, 1);
+    // The drive warning's fix is in the card and under the closed Models header.
+    assert.ok(byClass(l.screen, "engines-closed-fix").some((f) => f.textContent.includes("not NVMe") && f.textContent.includes("Choose Folder")));
+  });
+
   // Ollama refused a download as too old: the refused download's own card says so and holds the fix.
   const tooOld = (anchor: string, extra: Record<string, unknown>) => ({ anchor, tag: "qwen3.5:9b", version: "Qwen 3.5, 9B",
     line: "Ollama is too old for this model: model requires ollama version 0.40.21 or newer.", state: "update",
