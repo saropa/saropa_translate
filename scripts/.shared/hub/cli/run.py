@@ -86,7 +86,7 @@ from hub.translate.parking import (
 )
 from hub.project_config import ConfigError
 from hub.settings import registry
-from hub.translate import loading, preview, runner
+from hub.translate import loading, nearby, preview, runner
 from hub.translate.ladder import LadderEngine
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef
@@ -218,6 +218,8 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
                                                            own.get("glossary") or []),
                            skip_locales=_rule_locales(project),
                            limit=args.limit,
+                           # The project's nearby texts choice (extension project settings, default on).
+                           nearby=nearby.enabled(own),
                            # Fix: the screens' read-only count (--dry-run --json) failed outright on a
                            # fresh setup ("no model chosen"), so Run > Translate said the texts could not
                            # be counted. That count now lists the strings with model null and names the

@@ -13,7 +13,10 @@ Contract points, each covered by a snapshot test:
   model sees ("Your answer had <x1/> 0 times; the English has it 1 time.");
 * context comes from the request (where the string appears, maximum length,
   register, glossary entries present in the string, branch hints); key
-  names are not sent (plan 4.2).
+  names are not sent (plan 4.2);
+* nearby texts with their existing translations, and the whole message of
+  an ICU branch or sentence part, are marked reference only and must not be
+  translated or copied (``reference_lines``, checked by ``reference_echo``).
 
 Two adapters are ported from the benchmark (``bench/adapters``), not
 imported: ``default`` (one system and one user message in English, the
@@ -70,6 +73,16 @@ ENGLISH_COPY = "english_copy"
 # Retry line for icu.exact_form_shared: a plural form shown for other counts too wrote a fixed number.
 EXACT_SHARED_LINE = ("Your answer wrote a fixed number in this form, but this form is also shown for other numbers"
                      " and the number is written outside it. Write only the words, with no number.")
+# Reference-only blocks (nearby texts and the whole message, hub.translate.nearby). Each block starts with its
+# mark, so an answer that repeats the block is recognized (reference_echo) whatever else it holds.
+REFERENCE_MARK = "Reference only"
+# The Chinese template's mark: bracketed like the card's own marks, and never part of a real translation.
+REFERENCE_MARK_ZH = "【参考】"
+# Problem id of an answer that copied reference text instead of translating the source (retried, then parked).
+REFERENCE_ECHO = "reference_echo"
+# A reference translation at least this long found inside an answer is a copy; a shorter one may be a shared word.
+ECHO_MIN_CHARS = 12
+REFERENCE_ECHO_LINE = "Your answer copied a reference text; translate only the English source string."
 
 
 @dataclass(frozen=True)
@@ -85,6 +98,10 @@ class PromptInput:
         output: ``plain`` or ``structured``.
         defects: retry lines naming the previous answer's defects (empty on
             a first attempt).
+        references: nearby texts with their existing translations, (English,
+            translation) pairs, shown as reference only (empty: no block).
+        whole: the whole English message an ICU branch or sentence part
+            belongs to, shown as reference only (empty: no block).
     """
 
     encoded: Encoded
@@ -93,6 +110,8 @@ class PromptInput:
     hint: str = ""
     output: str = PLAIN
     defects: tuple[str, ...] = ()
+    references: tuple[tuple[str, str], ...] = ()
+    whole: str = ""
 
 
 def _times(n: int) -> str:
@@ -140,6 +159,75 @@ def _context_lines(ctx: Mapping[str, str]) -> list[str]:
     return lines
 
 
+def whole_for_model(whole: str, encoded: Encoded) -> str:
+    """The whole English message with this unit's elements named as the model sees them (as ``context_for_model``).
+
+    So the reference never shows an element of the unit in a second form
+    the model might copy instead of its stand-in.
+    """
+    for stand_in, original in encoded.mapping:
+        whole = whole.replace(original, stand_in)
+    return whole
+
+
+def _pair(english: str, translation: str) -> str:
+    """One reference pair as the prompts write it: the English, then its translation, both quoted."""
+    return f'"{english}" = "{translation}"'
+
+
+def reference_lines(p: PromptInput, lang: str) -> list[str]:
+    """English lines of the reference-only blocks (default adapter); empty when the request has none.
+
+    Fix (issue 4 of the prompt review): each string went alone, so wording
+    drifted between the texts of one screen and an ICU branch or sentence
+    part never saw the message it belongs to. Each block starts with
+    ``REFERENCE_MARK`` and says it must not be translated or copied; the
+    ladder refuses an answer that copies it anyway (``reference_echo``).
+    """
+    lines: list[str] = []
+    # The whole message first: it says what the unit is part of, the nearby texts only how words were put.
+    if p.whole:
+        lines.append(f"{REFERENCE_MARK}: the English source string is one part of this whole English message. "
+                     "Translate only the English source string, not the whole message:")
+        lines.append("  " + whole_for_model(p.whole, p.encoded).replace("\n", "\n  "))
+    if p.references:
+        lines.append(f"{REFERENCE_MARK}: nearby texts from the same screen with their existing {lang} translations, "
+                     "to keep the wording consistent. Do not translate them and do not copy them into your answer:")
+        lines += ["  " + _pair(en, tr) for en, tr in p.references]
+    return lines
+
+
+def reference_echo(answer: str, unit_text: str, references, whole: str = "") -> bool:
+    """True when *answer* copied reference text instead of translating *unit_text* (problem ``REFERENCE_ECHO``).
+
+    Caught: a reference mark in the answer; an answer that is a reference
+    translation while the source is not that reference's English; a long
+    reference translation inside the answer whose English the source does
+    not hold (a shorter one may be a word the texts rightly share); the
+    whole English message inside the answer of one of its parts.
+    """
+    text = answer.strip()
+    folded, source = text.casefold(), unit_text.strip().casefold()
+    # The marks never occur in a translation; one in the answer means the block was repeated.
+    for mark in (REFERENCE_MARK, REFERENCE_MARK_ZH):
+        if mark.casefold() in folded and mark.casefold() not in source:
+            return True
+    for english, translation in references:
+        done = translation.strip().casefold()
+        # An empty reference cannot be copied.
+        if not done:
+            continue
+        # The whole answer is another text's translation: the model answered for the wrong text.
+        if folded == done and source != english.strip().casefold():
+            return True
+        # A long reference translation inside the answer, for a source that does not contain its English.
+        if len(done) >= ECHO_MIN_CHARS and done in folded and english.strip().casefold() not in source:
+            return True
+    whole_text = whole.strip()
+    # A part's answer holding the whole English message translated nothing of its own.
+    return bool(whole_text) and whole_text.casefold() != source and whole_text.casefold() in folded
+
+
 class Adapter:
     """Base prompt adapter; subclasses set ``name`` and implement ``messages``."""
 
@@ -167,6 +255,9 @@ class DefaultAdapter(Adapter):
         lines += _context_lines(ctx)
         if p.hint:
             lines.append(p.hint)
+        # Reference-only blocks (nearby texts, whole message); none for a request without them, so its prompt
+        # is exactly the one it was before the blocks existed.
+        lines += reference_lines(p, lang)
         if p.encoded.elements:
             lines.append("The text contains these fixed elements. Copy each one exactly, the stated number "
                          f"of times, and place it where {lang} grammar needs it. Do not translate, change, "
@@ -206,6 +297,10 @@ class IndexTranslateAdapter(Adapter):
     HARD_MARK = "【硬性要求】"
     SOFT_MARK = "【注意】"
     CLOSING = "只输出译文，不要有任何额外说明。"
+    # Reference-only items (hub.translate.nearby): the whole message of a part, and nearby texts with their
+    # existing translations. Both say not to translate or output them.
+    REFERENCE_WHOLE = REFERENCE_MARK_ZH + "【源文】是下面这条完整英文消息的一部分，只翻译【源文】，不要翻译整条消息："
+    REFERENCE_NEARBY = REFERENCE_MARK_ZH + "同一界面的其他文本及其现有{lang}译文，仅用于统一用词，不要翻译，也不要写进译文："
 
     def messages(self, p: PromptInput) -> list[dict]:
         """One user message in the card's plain or constrained format."""
@@ -229,6 +324,12 @@ class IndexTranslateAdapter(Adapter):
         soft += [f"（英文说明）{line}" for line in _context_lines(ctx)]
         if p.hint:
             soft.append(f"（英文说明）{p.hint}")
+        # Reference-only items, in Chinese like the card, each under the REFERENCE_MARK_ZH mark so an answer that
+        # repeats one is caught (reference_echo). None without references, so the plain prompt stays possible.
+        if p.whole:
+            soft.append(f"{self.REFERENCE_WHOLE}{whole_for_model(p.whole, p.encoded)}")
+        if p.references:
+            soft.append(self.REFERENCE_NEARBY.format(lang=lang) + "；".join(_pair(en, tr) for en, tr in p.references))
         # Nothing to constrain: the vendor's plain prompt.
         if not hard and not soft:
             return [{"role": "user", "content": self.PLAIN_HEAD.format(lang=lang) + "\n\n" + p.encoded.text}]
@@ -270,6 +371,11 @@ def batch_messages(inputs: Sequence[PromptInput]) -> list[dict]:
         lines.append("")
         lines.append(f"String {n}:")
         lines += ["  " + line for line in _context_lines(context_for_model(p.context, p.encoded))]
+        # Each string's own nearby texts, on one line under the same mark as a single prompt's block. A batch
+        # holds only whole one-unit strings (ladder.batchable), so it never carries a whole-message block.
+        if p.references:
+            lines.append(f"  {REFERENCE_MARK}, do not translate or copy: nearby texts with their {lang} translations: "
+                         + "; ".join(_pair(en, tr) for en, tr in p.references))
         if p.encoded.elements:
             lines.append("  Fixed elements: " + element_list(p.encoded))
         if p.encoded.newlines:
@@ -365,6 +471,9 @@ def defect_lines(encoded: Encoded, answer: str | None, findings: Sequence[Findin
         lines.append(EXACT_SHARED_LINE)
     if "known_bad" in ids:
         lines.append("A reviewer rejected that answer before; write a different translation.")
+    # The answer repeated a reference-only block or another text's translation (reference_echo).
+    if REFERENCE_ECHO in ids:
+        lines.append(REFERENCE_ECHO_LINE)
     if ENGLISH_COPY in ids:
         lines.append(f"Your answer was the English text; translate it into {lang}.")
     if FORMAT_EMPTY in ids or "empty" in ids:

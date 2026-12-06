@@ -51,7 +51,7 @@ from hub.write.commit import SINGULAR_LOST, ProjectRef, RefusedWrite, commit_val
 
 from hub.variants import script_edit
 
-from . import loading, runner
+from . import loading, nearby, runner
 from .ladder import LadderEngine
 from .parking import ParkingLot
 
@@ -151,7 +151,9 @@ class JobRunner:
                                # queued job refilled region texts that variants makes from the base.
                                skip_locales=engine_skip(project),
                                # Acceptances are read from this helper's own settings folder (review fix).
-                               hub=self.hub_root)
+                               hub=self.hub_root,
+                               # The project's nearby texts choice, as a run reads it (default on).
+                               nearby=nearby.enabled(own))
         backend = self.backend_factory(job, settings, **self._gate_options(job))
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)

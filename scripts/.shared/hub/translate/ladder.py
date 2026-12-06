@@ -33,10 +33,17 @@ or that cannot be batched (ICU branches, longer than ``split_chars``, an
 adapter without batch wording), climbs the single-string ladder instead,
 so a batch only ever saves calls and never lowers the bar.
 
+A request's nearby texts (``references``) go with every call as reference
+only; an ICU branch or sentence part also sees the whole message
+(``show_whole``). Neither may make ``num_ctx`` grow, and an answer that
+copies them is refused (``builder.REFERENCE_ECHO``) and retried with the
+defect named, like any other.
+
 The ladder never writes; callers commit ``ok`` values through C6.
 """
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -204,7 +211,9 @@ class LadderEngine:
             unit = by_path[path]
             tally.step = max(tally.step, 2)
             defects = builder.defect_lines(enc.encode(unit.items, modes), None, [f for f in hard if f.branch == path])
-            again = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True)
+            # A flagged unit is always a branch, so it is a part of the whole message (part=True).
+            again = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True,
+                               part=True)
             # A retry that fails its own unit check keeps the first answer; _whole then parks the string.
             if again.passed:
                 answers[path] = again.text
@@ -278,9 +287,16 @@ class LadderEngine:
             unit = level.units()[0]
             encoded = enc.encode(unit.items, modes)
             prepared.append((req, level, unit, encoded))
-        inputs = [builder.PromptInput(e, r.locale, r.context, u.hint, output) for r, _lv, u, e in prepared]
-        messages = builder.batch_messages(inputs)
+        inputs = [builder.PromptInput(e, r.locale, r.context, u.hint, output, (), r.references)
+                  for r, _lv, u, e in prepared]
         texts = "\n".join(u.text for _r, _lv, u, _e in prepared)
+        messages = builder.batch_messages(inputs)
+        # The nearby texts must never be what makes num_ctx grow: if they alone would, the batch goes without them.
+        if any(p.references for p in inputs):
+            bare = [dataclasses.replace(p, references=()) for p in inputs]
+            bare_messages = builder.batch_messages(bare)
+            if self._ctx_grows(first, messages, bare_messages, texts):
+                inputs, messages = bare, bare_messages
         options = self._options(first, messages, texts, False)
         # The JSON frame adds about this many tokens per string.
         options["num_predict"] += 24 * len(prepared)
@@ -299,13 +315,18 @@ class LadderEngine:
         answers = builder.parse_batch(reply.content, len(prepared))
         share = {k: int(v) // len(prepared) for k, v in reply.timings.items()}
         out: list[TranslateResult | None] = []
-        for (req, level, unit, encoded), raw in zip(prepared, answers):
-            out.append(self._batch_one(req, level, unit, encoded, raw, share, started))
+        for (req, level, unit, encoded), raw, sent in zip(prepared, answers, inputs):
+            out.append(self._batch_one(req, level, unit, encoded, raw, share, started, sent.references))
         return out
 
     def _batch_one(self, req: TranslateRequest, level, unit, encoded: enc.Encoded, raw: str | None,
-                   share: Mapping[str, int], started: float) -> TranslateResult | None:
-        """The ok result of one batch answer, or None when it must climb the single ladder."""
+                   share: Mapping[str, int], started: float,
+                   references: Sequence[tuple[str, str]] = ()) -> TranslateResult | None:
+        """The ok result of one batch answer, or None when it must climb the single ladder.
+
+        *references* are the nearby texts the batch showed this string: an
+        answer that copied one climbs the single ladder, whose retry names it.
+        """
         if raw is None:
             return None
         text, problem = builder.parse_answer(raw, builder.PLAIN, encoded)
@@ -315,7 +336,8 @@ class LadderEngine:
         decoded = enc.decode(text, encoded)
         outcome = self._check(unit.text, decoded.text, decoded.leftovers, ctx, req.identical_ok, [],
                               _masks(unit.items))
-        if not outcome.passed:
+        # A copied reference is not this string's translation, however clean it is.
+        if not outcome.passed or builder.reference_echo(decoded.text, unit.text, references):
             return None
         tally = _Tally(attempts=1)
         tally.add(share)
@@ -328,18 +350,25 @@ class LadderEngine:
 
     # -- one unit ---------------------------------------------------------------
     def _unit(self, req: TranslateRequest, unit: units.Unit, modes: md.ModeConfig, ctx: ValidateContext,
-              tally: _Tally, *, allow_split: bool = True) -> _Outcome:
-        """Steps 1-4 for one unit; returns the passing outcome or the last failing one."""
+              tally: _Tally, *, allow_split: bool = True, part: bool = False) -> _Outcome:
+        """Steps 1-4 for one unit; returns the passing outcome or the last failing one.
+
+        *part* marks a sentence of a split unit: like an ICU branch (a unit
+        with a path), it is one part of the whole message, which its prompt
+        then shows as reference (``TranslateRequest.show_whole``).
+        """
         # Nothing to translate (only spans and punctuation): code keeps it as it is.
         if not unit.needs_model:
             return _Outcome(unit.text)
-        first = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, (), retry=False)
+        # A branch or a sentence part sees the whole message; the top level is the whole message already.
+        part = part or bool(unit.path)
+        first = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, (), retry=False, part=part)
         if first.passed:
             return first
         tally.step = max(tally.step, 2)
         defects = builder.defect_lines(first.encoded, first.raw, first.findings, first.problems,
                                        _lang(req.locale, req.context.get("language")))
-        second = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True)
+        second = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True, part=part)
         if second.passed:
             return second
         last = second
@@ -347,7 +376,7 @@ class LadderEngine:
         # Step 3 only when an alternate exists for a failing kind.
         if alt is not None:
             tally.step = max(tally.step, 3)
-            third = self._call(req, unit.items, unit.text, unit.hint, alt, ctx, tally, (), retry=False)
+            third = self._call(req, unit.items, unit.text, unit.hint, alt, ctx, tally, (), retry=False, part=part)
             if third.passed:
                 return third
             last = third
@@ -358,10 +387,11 @@ class LadderEngine:
                 parts: list[str] = []
                 for items in split.parts:
                     part_unit = units.Unit(unit.path, items, "", "", unit.hint)
-                    part = self._unit(req, part_unit, modes, ctx, tally, allow_split=False)
-                    if not part.passed:
-                        return part
-                    parts.append(part.text)
+                    # Each sentence is a part of the whole message (part=True), so its prompt can show it.
+                    piece = self._unit(req, part_unit, modes, ctx, tally, allow_split=False, part=True)
+                    if not piece.passed:
+                        return piece
+                    parts.append(piece.text)
                 joined = split.join(parts)
                 whole = self._check(unit.text, joined, None, ctx, req.identical_ok, [], _masks(unit.items))
                 if whole.passed:
@@ -370,13 +400,31 @@ class LadderEngine:
         return last
 
     def _call(self, req: TranslateRequest, items, unit_text: str, hint: str, modes: md.ModeConfig,
-              ctx: ValidateContext, tally: _Tally, defects: Sequence[str], *, retry: bool) -> _Outcome:
-        """One model call for one unit, decoded and checked."""
+              ctx: ValidateContext, tally: _Tally, defects: Sequence[str], *, retry: bool,
+              part: bool = False) -> _Outcome:
+        """One model call for one unit, decoded and checked.
+
+        *part* is True for an ICU branch or a sentence part: with
+        ``req.show_whole`` its prompt shows the whole English message as
+        reference. The request's nearby texts go with every call. An answer
+        that copies either is refused (``builder.REFERENCE_ECHO``), so the
+        retry names that defect.
+        """
         encoded = enc.encode(items, modes)
         adapter = builder.get_adapter(req.adapter)
         output = builder.STRUCTURED if req.structured else builder.PLAIN
-        prompt = builder.PromptInput(encoded, req.locale, req.context, hint, output, tuple(defects))
+        # Only a part that is really smaller than the message gets the whole as reference.
+        whole = req.english if part and req.show_whole and req.english.strip() != unit_text.strip() else ""
+        prompt = builder.PromptInput(encoded, req.locale, req.context, hint, output, tuple(defects),
+                                     tuple(req.references), whole)
         messages = adapter.messages(prompt)
+        # The reference blocks must never be what makes num_ctx grow (plan 5.6): if they alone would, the
+        # call goes without them, exactly as it went before they existed.
+        if prompt.references or prompt.whole:
+            bare = dataclasses.replace(prompt, references=(), whole="")
+            bare_messages = adapter.messages(bare)
+            if self._ctx_grows(req, messages, bare_messages, unit_text):
+                prompt, messages = bare, bare_messages
         options = self._options(req, messages, unit_text, retry)
         limit = RUNAWAY_FACTOR * max(len(encoded.text), RUNAWAY_FLOOR) + 40
         call = ModelCall(req.model, tuple(messages), options, req.structured, self.keep_alive,
@@ -399,6 +447,11 @@ class LadderEngine:
         decoded = enc.decode(text, encoded)
         outcome = self._check(unit_text, decoded.text, decoded.leftovers, ctx, req.identical_ok, problems,
                               _masks(items))
+        # Fix (issue 4): an answer that repeats a reference block or another text's translation is refused like an
+        # English copy; checked against what this call showed, so a call without blocks is judged as before.
+        if (prompt.references or prompt.whole) and builder.reference_echo(decoded.text, unit_text, prompt.references,
+                                                                          prompt.whole):
+            outcome.problems.append(builder.REFERENCE_ECHO)
         outcome.raw, outcome.encoded = text, encoded
         return outcome
 
@@ -457,16 +510,23 @@ class LadderEngine:
         """Model options for one call: request options, num_predict, num_ctx sized to fit (plan 5.6)."""
         options = dict(req.options)
         num_predict = 4 * builder.estimate_tokens(unit_text) + 64
-        prompt_tokens = sum(builder.estimate_tokens(m["content"]) for m in messages) + 16 * len(messages)
-        need = prompt_tokens + num_predict
-        # Plan 5.6: num_ctx always sent; raised in CTX_STEP steps when the prompt would not fit.
-        if need > options["num_ctx"]:
-            options["num_ctx"] = -(-need // CTX_STEP) * CTX_STEP
+        options["num_ctx"] = _ctx_for(_need(messages, unit_text), options["num_ctx"])
         options["num_predict"] = num_predict
         if retry:
             # Plan 3.9 step 2: temperature raised for the retry.
             options["temperature"] = max(float(options.get("temperature", 0.0)), self.retry_temperature)
         return options
+
+    @staticmethod
+    def _ctx_grows(req: TranslateRequest, messages: Sequence[dict], bare: Sequence[dict], unit_text: str) -> bool:
+        """True when *messages* need a larger num_ctx than the same call without reference blocks (*bare*).
+
+        The nearby texts and the whole message are worth a little prompt
+        room, never a bigger context (it costs graphics card memory and can
+        reload the model), so a call where they alone would grow it drops them.
+        """
+        base = req.options["num_ctx"]
+        return _ctx_for(_need(messages, unit_text), base) > _ctx_for(_need(bare, unit_text), base)
 
     def _result(self, value, findings, tally: _Tally, status, reason, started, step,
                 answer: str | None = None) -> TranslateResult:
@@ -493,6 +553,20 @@ class LadderEngine:
         getter = getattr(self.backend, "model_digest", None)
         model = getattr(self, "_model", None)
         return getter(model) if getter and model else None
+
+
+def _need(messages: Sequence[dict], unit_text: str) -> int:
+    """Estimated tokens one call needs: its prompt plus the room for the answer (plan 5.6)."""
+    prompt_tokens = sum(builder.estimate_tokens(m["content"]) for m in messages) + 16 * len(messages)
+    return prompt_tokens + 4 * builder.estimate_tokens(unit_text) + 64
+
+
+def _ctx_for(need: int, num_ctx: int) -> int:
+    """Plan 5.6: num_ctx always sent; raised in CTX_STEP steps when the prompt would not fit."""
+    # A call that fits keeps the configured context.
+    if need <= num_ctx:
+        return num_ctx
+    return -(-need // CTX_STEP) * CTX_STEP
 
 
 def _forms(encoded: enc.Encoded) -> tuple[str, ...]:
@@ -524,9 +598,15 @@ def _lang(locale: str, override: str | None = None) -> str:
 
 def request_for(english: str, parsed: Parsed, locale: str, *, model: str, plan, options: Mapping,
                 context: Mapping[str, str] | None = None, validate_ctx: ValidateContext | None = None,
-                identical_ok: bool = False) -> TranslateRequest:
-    """A C7 request from an engine-settings ``ModelPlan`` (adapter, modes, output form)."""
+                identical_ok: bool = False, references: Sequence[tuple[str, str]] = (),
+                show_whole: bool = False) -> TranslateRequest:
+    """A C7 request from an engine-settings ``ModelPlan`` (adapter, modes, output form).
+
+    *references* and *show_whole* are the reference-only nearby texts and
+    whole-message switch (``hub.translate.nearby``); their defaults send the
+    string alone, as before.
+    """
     return TranslateRequest(english=english, parsed=parsed, locale=locale, context=dict(context or {}),
                             mode=plan.modes.base, structured=plan.structured, model=model, options=dict(options),
                             kind_modes=dict(plan.modes.per_kind), adapter=plan.adapter, validate=validate_ctx,
-                            identical_ok=identical_ok)
+                            identical_ok=identical_ok, references=tuple(references), show_whole=show_whole)

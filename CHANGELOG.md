@@ -42,10 +42,18 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Install llama.cpp now recognizes the llama.cpp it installs, and says what happened and where the log is.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-2)
 
+### Added
+
+- Each text is now translated with up to three finished texts from the same screen and their translations, shown to the model as examples only, so wording stays the same across a screen; a plural form or a long text split into sentences also sees its whole English message. Only trusted translations are shown (never failed, out-of-date, rejected, held back or doubtful ones), texts written earlier in the same run join in, and an answer that copies an example is refused and asked again. On by default; Setup > Languages > How this project is translated has the "Show nearby texts as examples" switch. Existing translations are not marked out of date.
+
 ### Fixed
 
 - Install llama.cpp said only "Finished." and the card went on saying llama.cpp was not installed: newer llama.cpp releases print their version in another form, which was not read. Both forms are read now, an installed program that reports no build number is a failure and no longer "Finished.", every install attempt writes its own log (`logs/llamacpp-install-<time>.log` in the tool's data folder), and the card shows the tool's sentence, the log's full path and Open Log after a success as well as a failure.
 - A failed llama.cpp install or model download (including too little room on the drive) now says what to do next.
+
+### Internal
+
+- Prompt version 9 (nearby texts and whole-message reference blocks, `hub.translate.nearby`, project setting `nearby_texts`, catalog row C12); the blocks are dropped from a call whenever they alone would make `num_ctx` grow, and `test_nearby_texts.py` covers picking, prompts, copy refusal, batches, the Chinese template and the run.
 
 ## [0.6.1] - 2026-12-05
 
