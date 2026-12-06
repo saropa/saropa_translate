@@ -25,7 +25,8 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 from hub.cli import llamacpp as cli  # noqa: E402
 from hub.engines.gate import NoGoAhead  # noqa: E402
-from hub.engines.llamacpp import build, catalog, download, files, sources, status  # noqa: E402
+from hub.engines import blobs  # noqa: E402
+from hub.engines.llamacpp import build, catalog, download, files, places, sources, status  # noqa: E402
 from hub.pc_profile.live import FakeResources  # noqa: E402
 
 GIB = 1024 ** 3
@@ -327,7 +328,8 @@ class StatusTests(unittest.TestCase):
             exe = files.server_exe(self.folder)
             exe.parent.mkdir(parents=True, exist_ok=True)
             exe.write_bytes(b"")
-        return status.report(MODEL, self.folder, resources or FakeResources(**OWNER_PC), version_runner=runner,
+        where = places.Places(self.folder, places.SOURCE_TOOL, self.folder)
+        return status.report(MODEL, where, resources or FakeResources(**OWNER_PC), version_runner=runner,
                              drive_info=lambda p: drive or Drive())
 
     def test_next_steps_in_order(self):
@@ -355,6 +357,88 @@ class StatusTests(unittest.TestCase):
         self.assertIsNone(self.report(drive=Drive("nvme", "ssd"))["disk"]["warning"])
 
 
+class PlacesTests(unittest.TestCase):
+    """Where the server program and the model files go, and where earlier files are found."""
+
+    NAME = "Qwen4-35B-A3B-UD-IQ4_XS.gguf"
+
+    def setUp(self):
+        """A hub folder and an Ollama model folder."""
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "hub"
+        self.store = Path(self.tmp.name) / "Ollama"
+        (self.store / "blobs").mkdir(parents=True)
+        (self.store / "manifests").mkdir()
+        self.old = files.default_folder(self.root)
+
+    def tearDown(self):
+        """Remove them."""
+        self.tmp.cleanup()
+
+    def resolve(self, chosen=None, named=None):
+        """The places with a fake list of Ollama folders."""
+        return places.resolve(chosen, self.root, lambda: [self.store] if named is None else named)
+
+    def put(self, folder, name):
+        """A model file under *folder*."""
+        root = files.repo_folder(folder, MODEL.hf_repo)
+        root.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(b"x" * 10)
+
+    def holding(self, where, free=100 * GIB):
+        """The folder the quant is used from with *free* bytes on every drive."""
+        resources = FakeResources(**OWNER_PC)
+        resources.disk_default = (free, 200 * GIB)
+        return where.holding(MODEL.hf_repo, "UD-IQ4_XS", 30_000_000_000, resources)
+
+    def test_default_is_a_subfolder_of_ollamas_folder(self):
+        """Model files go with Ollama's; the program stays in the hub folder."""
+        where = self.resolve()
+        self.assertEqual((where.target, where.source, where.program),
+                         (self.store / places.SUBFOLDER, "ollama", self.old))
+
+    def test_hub_folder_when_ollamas_cannot_be_shared(self):
+        """No Ollama folder, a missing one or one holding a program: the old default."""
+        self.assertEqual(self.resolve(named=[]).target, self.old)
+        self.assertEqual(self.resolve(named=[self.store / "gone"]).target, self.old)
+        (self.store / "ollama.exe").write_bytes(b"")
+        self.assertEqual(self.resolve().source, "tool")
+
+    def test_chosen_folder_wins_and_an_ollama_folder_gets_the_subfolder(self):
+        """The setting is used alone; chosen on an Ollama folder, the files stay apart from Ollama's."""
+        self.put(self.old, self.NAME)
+        chosen = Path(self.tmp.name) / "mine"
+        chosen.mkdir()
+        where = self.resolve(str(chosen))
+        self.assertEqual((where.target, self.holding(where)), (chosen, chosen))
+        self.assertEqual(self.resolve(str(self.store)).target, self.store / places.SUBFOLDER)
+
+    def test_files_in_the_old_default_are_found(self):
+        """A finished copy is used there; a started one is continued there only while that drive has room."""
+        self.put(self.old, self.NAME + ".part")
+        self.assertEqual(self.holding(self.resolve()), self.old)
+        self.assertEqual(self.holding(self.resolve(), free=GIB), self.store / places.SUBFOLDER)
+        self.put(self.old, self.NAME)
+        self.assertEqual(self.holding(self.resolve(), free=GIB), self.old)
+
+    def test_whole_folder_delete_keeps_the_subfolder(self):
+        """Deleting a folder Ollama no longer uses takes its model parts only."""
+        self.put(self.store / places.SUBFOLDER, self.NAME)
+        active = Path(self.tmp.name) / "active"
+        (active / "blobs").mkdir(parents=True)
+        blobs.delete_store(self.store, active)
+        self.assertTrue((files.repo_folder(self.store / places.SUBFOLDER, MODEL.hf_repo) / self.NAME).is_file())
+
+    def test_status_says_when_the_download_does_not_fit(self):
+        """need_gb and enough describe the folder the download would go to."""
+        resources = FakeResources(**OWNER_PC)
+        resources.disk_default = (10 * GIB, 100 * GIB)
+        doc = status.report(MODEL, self.resolve(), resources, version_runner=lambda a, t: (1, ""),
+                            drive_info=lambda p: Drive())
+        self.assertEqual((doc["disk"]["enough"], doc["disk"]["need_gb"]), (False, 34.0))
+        self.assertEqual(doc["folder"], str(self.store / places.SUBFOLDER))
+
+
 class CliTests(unittest.TestCase):
     """``translate.py llamacpp`` over fakes."""
 
@@ -366,9 +450,12 @@ class CliTests(unittest.TestCase):
         self.resources = FakeResources(**OWNER_PC)
         self.opener = FakeOpener({})
         self.go_refused = False
+        self.ollama: list[Path] = []
         for name, value in (("_root", lambda args: self.root), ("_resources", lambda: self.resources),
                             ("_opener", lambda: self.opener), ("_runner", lambda: (lambda a, t: (1, ""))),
-                            ("_go", self.fake_go)):
+                            ("_go", self.fake_go),
+                            # Never this PC's Ollama: each test names its own model folders.
+                            ("_ollama_folders", lambda: self.ollama)):
             patcher = mock.patch.object(cli, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -423,6 +510,39 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(json.loads(out.splitlines()[-1])["code"], "disk")
         self.assertEqual([u for u, _h in self.opener.requests], [url])
+
+    def test_download_goes_into_the_ollama_folder_and_folder_can_be_chosen(self):
+        """Without a chosen folder the files land in Ollama's folder; ``folder`` changes and resets that."""
+        store = self.root / "Ollama"
+        (store / "blobs").mkdir(parents=True)
+        self.ollama = [store]
+        data = b"g" * 300
+        name = "Qwen4-35B-A3B-UD-IQ4_XS.gguf"
+        tree = [{"type": "file", "path": name, "size": 1, "lfs": {"oid": sha(data), "size": len(data)}}]
+        url = sources.HF_TREE.format(repo=MODEL.hf_repo)
+        file_url = sources.HF_FILE.format(repo=MODEL.hf_repo, path=name)
+        self.opener.table[url] = lambda u, h: FakeResponse(json.dumps(tree).encode(), 200, u)
+        self.opener.table[file_url] = serve(data, file_url)
+        code, out, _err = self.cli("download", "--format", "jsonl")
+        self.assertEqual(code, 0, out)
+        shared = store / places.SUBFOLDER
+        self.assertEqual((files.repo_folder(shared, MODEL.hf_repo) / name).read_bytes(), data)
+        # Ollama's own tools never see the subfolder: nothing unused, nothing half-downloaded.
+        found = blobs.scan(store)
+        self.assertEqual((found["orphans"], found["partial"], found["blocked"]), ([], [], ""))
+        chosen = self.root / "chosen"
+        chosen.mkdir()
+        code, out, _err = self.cli("folder", "--set", str(chosen), "--format", "json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((json.loads(out)["folder"], json.loads(out)["source"]), (str(chosen), "setting"))
+        doc = json.loads(self.cli("status", "--format", "json")[1])
+        self.assertEqual((doc["folder"], doc["folder_source"], doc["next"]), (str(chosen), "setting", "install"))
+        code, out, _err = self.cli("folder", "--default", "--format", "json")
+        self.assertEqual(json.loads(out)["folder"], str(shared))
+        # Inside Ollama's own files, or not a folder: refused, and the setting stays unset.
+        for bad in (store / "blobs", self.root / "nowhere", Path("relative")):
+            self.assertEqual(self.cli("folder", "--set", str(bad))[0], 2, bad)
+        self.assertEqual(json.loads(self.cli("folder", "--format", "json")[1])["source"], "ollama")
 
     def test_download_fetches_and_checks(self):
         """With room, the quant's file is downloaded and the result is complete."""

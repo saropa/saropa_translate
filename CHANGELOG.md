@@ -39,8 +39,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.6.4] - Unreleased
 
-A release now stops before anything is published when there is no install file.
+The larger model's files now download beside your Ollama models, and its card lets you choose the folder. A release now stops before anything is published when there is no install file.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-4)
+
+### Added
+
+- Setup > Engine, larger model card: says which folder the model files go in, with **Choose Folder…** and **Use Default Folder**; a drive without room or not NVMe is fixed from the same card (command line: `llamacpp folder`).
+
+### Fixed
+
+- The larger model's files no longer default to the system drive: they go in a `saropa-llamacpp` folder inside the model folder Ollama uses, unless a folder was chosen; files already downloaded or started in the old place are still found.
 
 ### Internal
 

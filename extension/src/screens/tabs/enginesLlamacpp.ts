@@ -7,8 +7,11 @@
  *   - Install llama.cpp / Update llama.cpp (download from the llama.cpp release; inline confirmation, owner go-ahead);
  *   - Download {quant}, {size} (the model files from Hugging Face; inline confirmation, owner go-ahead);
  *   - Use This Model (the engine model setting, for every language; applies on the click, with Stop Using beside it).
- * A drive that is not NVMe is a warning in the same card with its fix in words (style guide 7.11): the setting that
- * moves the folder is named. A PC with no card the model can use shows no card at all.
+ * The card says which folder the model files go in (`llamacpp folder`). Choose Folder… (VS Code's folder picker)
+ * changes it and Use Default Folder undoes a choice; both apply on the click and move or download nothing.
+ * A drive that is not NVMe, or without room for the download, is a warning in the same card with Choose Folder… as
+ * its fix (style guide 7.11); without room the Download button is left out, since it could only be refused.
+ * A PC with no card the model can use shows no card at all.
  *
  * Every word the screen shows is a key of dashboard/strings/engines.en.json; run labels and confirmations go
  * through ctx.t. No vscode import: tested without VS Code.
@@ -20,7 +23,7 @@ import { ConfirmRequest, TabContext } from "../tab";
 /** The card's anchor: its run bar, confirmation and results render here. */
 export const LLAMA_ANCHOR = "llamacpp";
 /** The ops this part handles. */
-export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop"];
+export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop", "llamaFolder", "llamaDefaultFolder"];
 const KEY = "engines.llamacpp";
 /** The engine setting that names the model for every language (C15, catalog row B37). */
 const MODEL_PATH = "shared.engine.model";
@@ -47,8 +50,14 @@ export interface LlamaView {
   quant: { name: string; downloadGb: number; ramGb: number; layers: number; downloaded: boolean };
   /** llama-server build read (null: none), the minimum, and whether the program is on disk at all. */
   server: { build: number | null; min: number; found: boolean };
-  /** String key of the drive warning with its fix in words, or null for NVMe or an unknown drive. */
+  /** The model files' folder and whether they are already there; null from a tool that names none. */
+  folder: { path: string; downloaded: boolean } | null;
+  /** String key of the drive speed warning, or null for NVMe or an unknown drive. */
   diskWarning: string | null;
+  /** The warning that the folder's drive cannot take the download, or null. */
+  room: { key: string; params: { need: string; free: string } } | null;
+  /** Choose Folder… (the fix of both drive warnings), then Use Default Folder while a folder is chosen. */
+  folderButtons: LlamaButton[];
   inUse: boolean;
   /** The next step's button, or null when the model is in use. */
   step: LlamaButton | null;
@@ -112,6 +121,27 @@ function stepFor(s: CliLlama, quant: string, size: number): LlamaButton | null {
   }
 }
 
+/** The warning that the download does not fit where it would go; null once downloaded or when it fits. */
+function roomFor(s: CliLlama, downloaded: boolean): LlamaView["room"] {
+  // An older tool reports no `enough`: nothing is claimed then.
+  if (downloaded || s.disk.enough !== false) {
+    return null;
+  }
+  const free = s.disk.free_gb;
+  return { key: free === null ? "engines.llamacpp.room_unknown" : "engines.llamacpp.room_short",
+    params: { need: gb(s.disk.need_gb ?? 0), free: free === null ? "" : gb(free) } };
+}
+
+/** The folder buttons: Choose Folder… always, Use Default Folder only while a folder is chosen. */
+function folderButtons(s: CliLlama): LlamaButton[] {
+  // A tool that names no folder has no `llamacpp folder` command either.
+  if (!s.folder) {
+    return [];
+  }
+  const choose: LlamaButton = { op: "llamaFolder", label: "engines.llamacpp.choose_folder" };
+  return s.folder_source === "setting" ? [choose, { op: "llamaDefaultFolder", label: "engines.llamacpp.default_folder" }] : [choose];
+}
+
 /** The card's view, or null when this PC cannot run any quant (no card, too little memory) or the tool has no status. */
 export function llamaView(ctx: TabContext): LlamaView | null {
   const s = llamaStatus(ctx);
@@ -121,7 +151,9 @@ export function llamaView(ctx: TabContext): LlamaView | null {
     return null;
   }
   const m = mem(ctx);
-  const diskWarning = s.disk.warning === "hdd" ? "engines.llamacpp.disk_hdd" : s.disk.warning === "not_nvme" ? "engines.llamacpp.disk_ssd" : null;
+  const diskWarning = s.disk.warning === "hdd" ? "engines.llamacpp.slow_hdd" : s.disk.warning === "not_nvme" ? "engines.llamacpp.slow_ssd" : null;
+  const room = roomFor(s, q.downloaded);
+  const step = stepFor(s, q.quant, q.download_gb);
   const inUse = !!s.in_use && s.next === "ready";
   const failed = !!m.outcome && !m.outcome.ok;
   return {
@@ -129,14 +161,18 @@ export function llamaView(ctx: TabContext): LlamaView | null {
     pc: { card: s.card.name || "", cardGb: s.card.total_gb, ramGb: s.ram.total_gb },
     quant: { name: q.quant, downloadGb: q.download_gb, ramGb: q.ram_need_gb, layers: q.n_cpu_moe, downloaded: q.downloaded },
     server: { build: s.server.build, min: s.server.min_build, found: !!s.server.found },
+    folder: s.folder ? { path: s.folder, downloaded: q.downloaded } : null,
     diskWarning,
+    room,
+    folderButtons: folderButtons(s),
     inUse,
-    step: stepFor(s, q.quant, q.download_gb),
+    // A download that could only be refused is not offered: Choose Folder… is the step then.
+    step: room && step?.op === "llamaDownload" ? null : step,
     stop: inUse ? { op: "llamaStop", label: "engines.llamacpp.stop" } : null,
     busy: m.busy,
     outcome: m.outcome,
     // An optional offer is neutral (never counted); a slow drive or a failed step is a warning with its fix here.
-    level: diskWarning || failed ? "attention" : inUse ? "ok" : "neutral",
+    level: diskWarning || room || failed ? "attention" : inUse ? "ok" : "neutral",
   };
 }
 
@@ -149,11 +185,12 @@ function confirmRequest(ctx: TabContext, act: "install" | "download"): ConfirmRe
   }
   if (act === "install") {
     return { anchor: LLAMA_ANCHOR, action: ctx.t("Install llama.cpp"),
-      text: ctx.t("Download the latest llama.cpp release for this graphics card from GitHub and install it in the tool's folder. Nothing else on this PC changes."),
+      text: ctx.t("Download the latest llama.cpp release for this graphics card from GitHub and install it for this tool. Nothing else on this PC changes."),
       data: { kind: "llamacpp", act, quant: null } satisfies LlamaPending };
   }
   return { anchor: LLAMA_ANCHOR, action: ctx.t("Download {quant}", { quant: q.quant }),
-    text: ctx.t("Download {size} of model files ({quant}) from Hugging Face into the tool's folder. A stopped download continues where it stopped.",
+    // The folder is named once, in the card above the question.
+    text: ctx.t("Download {size} of model files ({quant}) from Hugging Face. A stopped download continues where it stopped.",
       { size: gb(q.download_gb), quant: q.quant }),
     data: { kind: "llamacpp", act, quant: q.quant } satisfies LlamaPending };
 }
@@ -178,6 +215,47 @@ async function setModel(ctx: TabContext, model: string | null): Promise<void> {
   ctx.refresh();
 }
 
+/** The arguments that store the model files' folder (null: back to the default). */
+export function llamaFolderArgs(folder: string | null): string[] {
+  return ["llamacpp", "folder", ...(folder === null ? ["--default"] : ["--set", folder]), "--format", "json"];
+}
+
+/** Save the model files' folder and read the status again; a refusal is said in the card. */
+async function saveFolder(ctx: TabContext, folder: string | null): Promise<void> {
+  const m = mem(ctx);
+  m.busy = true;
+  // An earlier line (a download refused for room) is about the old folder.
+  m.outcome = null;
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Saving the model folder"), script: "translate",
+    args: llamaFolderArgs(folder), log: "onFailure", resultInTab: true });
+  m.busy = false;
+  // The card shows the new folder, so only a refusal gets a line.
+  m.outcome = outcome.ok ? null : logged(ctx, outcome.message || outcome.summary, false, outcome.log);
+  ctx.requestCheck("engines", "llama.cpp folder");
+  ctx.refresh();
+}
+
+/** Choose Folder…: VS Code's folder picker, then the folder is saved. Every way out leaves a line or a new status. */
+async function chooseFolder(ctx: TabContext, current: string | undefined): Promise<void> {
+  const m = mem(ctx);
+  if (!ctx.pickFile) {
+    // The browser dashboard has no picker: the sentence says where it is.
+    m.outcome = logged(ctx, ctx.t("The folder picker is not available here. Open Saropa Translate in VS Code to choose the folder."), false, null);
+    ctx.refresh();
+    return;
+  }
+  const chosen = await ctx.pickFile({ title: ctx.t("Choose the folder for the larger model's files"),
+    action: ctx.t("Use This Folder"), folders: true, folder: current });
+  if (!chosen) {
+    // Cancelled: the click still ends in a visible line.
+    m.outcome = logged(ctx, ctx.t("No folder chosen. Nothing changed."), true, null);
+    ctx.refresh();
+    return;
+  }
+  await saveFolder(ctx, chosen);
+}
+
 /** Handle one of this part's ops; false when *op* is not one of them. */
 export async function handleLlamaOp(op: string, _args: unknown, ctx: TabContext): Promise<boolean> {
   if (!LLAMA_OPS.includes(op)) {
@@ -190,6 +268,15 @@ export async function handleLlamaOp(op: string, _args: unknown, ctx: TabContext)
     ctx.refresh();
     return true;
   }
+  if (op === "llamaFolder") {
+    await chooseFolder(ctx, s.folder);
+    return true;
+  }
+  // Only while a folder is chosen: there is nothing to undo otherwise.
+  if (op === "llamaDefaultFolder" && s.folder_source === "setting") {
+    await saveFolder(ctx, null);
+    return true;
+  }
   if (op === "llamaUse" && s.next === "ready") {
     await setModel(ctx, s.model);
     return true;
@@ -199,7 +286,7 @@ export async function handleLlamaOp(op: string, _args: unknown, ctx: TabContext)
     return true;
   }
   const wanted = op === "llamaInstall" && (s.next === "install" || s.next === "upgrade") ? "install"
-    : op === "llamaDownload" && s.next === "download" ? "download" : null;
+    : op === "llamaDownload" && s.next === "download" && s.disk.enough !== false ? "download" : null;
   const request = wanted ? confirmRequest(ctx, wanted) : null;
   if (request) {
     ctx.askConfirm(request);

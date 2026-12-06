@@ -148,7 +148,7 @@ class LlamaCppBackend:
 
     Fields:
         go_ahead: the owner's go-ahead, checked before every start and request.
-        folder: the hub's llama.cpp folder (``files``).
+        folder: the hub's llama.cpp folder (``files``): where new model files go.
         resources: WS18 live readers (free card and system memory, totals).
         port: the server's port on 127.0.0.1.
         timeout: seconds a request may take.
@@ -161,6 +161,8 @@ class LlamaCppBackend:
         server: the process wrapper (tests pass one over fakes).
         version_runner: runs ``llama-server --version`` (tests pass a fake).
         listed: the model list (tests pass their own).
+        places: the program folder and the folders searched for model files
+            (``places``); None keeps everything in ``folder``.
     """
 
     go_ahead: GoAhead
@@ -177,6 +179,7 @@ class LlamaCppBackend:
     server: Server | None = None
     version_runner: object = None
     listed: tuple = field(default_factory=tuple)
+    places: object = None
 
     def __post_init__(self) -> None:
         """Nothing runs yet."""
@@ -220,6 +223,17 @@ class LlamaCppBackend:
             raise NoQuantFits(entry.id, choice.reason or "unknown")
         return choice.quant
 
+    def server_exe(self) -> Path:
+        """The server program: in the program folder when the folders are resolved, else in ``folder``."""
+        return files.server_exe(self.places.program if self.places is not None else self.folder)
+
+    def model_files(self, entry: catalog.Model, quant: catalog.Quant) -> files.QuantFiles:
+        """The quant's files wherever they are on disk (an earlier folder included)."""
+        folder = self.folder
+        if self.places is not None:
+            folder = self.places.holding(entry.hf_repo, quant.quant, quant.download_bytes, self.resources)
+        return files.find(folder, entry.hf_repo, quant.quant)
+
     def model_digest(self, model: str) -> str | None:
         """Provenance: the quant's first file name and size, when that model is running."""
         if self.started is None or self.started.model.id != model or self.started.files.first is None:
@@ -239,12 +253,12 @@ class LlamaCppBackend:
                 and self.server.running:
             return num_ctx
         self.finish()
-        exe = files.server_exe(self.folder)
+        exe = self.server_exe()
         found = build.installed_build(exe, self.version_runner or build.subprocess_runner)
         if not build.new_enough(found, entry.min_build):
             raise ServerMissing(model, exe, found, entry.min_build)
         quant = self._quant(entry)
-        got = files.find(self.folder, entry.hf_repo, quant.quant)
+        got = self.model_files(entry, quant)
         if not got.complete:
             raise NotDownloaded(model, quant.quant, got.missing)
         split = self._split(entry, quant)
@@ -280,7 +294,7 @@ class LlamaCppBackend:
 
     def _start(self, entry: catalog.Model, got: files.QuantFiles, split: fit.Split, ctx: int) -> None:
         """Start the server; on out of memory move ``OOM_STEP`` more layers to system memory and retry."""
-        exe = files.server_exe(self.folder)
+        exe = self.server_exe()
         tries = 0
         while True:
             args = launch.argv(exe, entry, got.first, split, port=self.port, num_ctx=ctx,

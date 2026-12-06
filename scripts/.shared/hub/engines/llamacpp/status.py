@@ -15,6 +15,12 @@ token, so the folder belongs on an NVMe drive. ``disk`` is ``nvme``,
 ``ssd`` (SATA or unknown bus), ``hdd``, or ``unknown``; ``disk_warning`` is set
 for ``ssd`` and ``hdd`` (published runs used NVMe; a SATA SSD is unmeasured,
 a hard disk stalls on every token).
+
+Folders (``hub.engines.llamacpp.places``): ``folder`` is where the chosen
+quant is, or where its download would go; ``folder_source`` says why.
+``disk.need_gb`` is what its download still needs there (spare room included,
+0 when complete) and ``disk.enough`` is false when the drive has less, or its
+free space cannot be read (the download refuses both).
 """
 from __future__ import annotations
 
@@ -22,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import build, catalog, files, fit
+from . import places as folders
 
 NEXT_STEPS = ("no_fit", "install", "upgrade", "download", "ready")
 GB = fit.GB
@@ -47,7 +54,7 @@ def disk_warning(kind: str) -> str | None:
     return {"hdd": "hdd", "ssd": "not_nvme"}.get(kind)
 
 
-def report(model: catalog.Model, folder: Path, resources, *, quant_setting: str | None = None,
+def report(model: catalog.Model, where: folders.Places, resources, *, quant_setting: str | None = None,
            version_runner: build.Runner = build.subprocess_runner, drive_info: Callable | None = None) -> dict:
     """The status document (see the module doc); every size in decimal GB, rounded to 0.1."""
     if drive_info is None:
@@ -58,18 +65,29 @@ def report(model: catalog.Model, folder: Path, resources, *, quant_setting: str 
     card = max(cards, key=lambda r: r.total or 0, default=None)
     choice = fit.choose(model, ram.total, card.total if card else None)
     chosen = model.quant(quant_setting) if quant_setting else choice.quant
-    exe = files.server_exe(folder)
+    exe = files.server_exe(where.program)
     found = build.installed_build(exe, version_runner)
+
+    def folder_of(quant: catalog.Quant) -> Path:
+        """Where this quant is, or would be downloaded."""
+        return where.holding(model.hf_repo, quant.quant, quant.download_bytes, resources)
+
+    folder = folder_of(chosen) if chosen else where.target
     kind, root = _drive(folder, drive_info)
-    disk = resources.free_disk(folder if folder.exists() else folder.parent)
+    disk = folders.free_disk(resources, folder)
     quants = []
     for s, ok in choice.all:
-        got = files.find(folder, model.hf_repo, s.quant.quant)
+        got = files.find(folder_of(s.quant), model.hf_repo, s.quant.quant)
         quants.append({"quant": s.quant.quant, "download_gb": s.quant.download_gb, "fits": ok,
                        "n_cpu_moe": s.n_cpu_moe, "card_gb": round(s.vram_gb, 1), "ram_need_gb": round(s.ram_need_gb, 1),
                        "small": s.quant.small, "downloaded": got.complete, "missing": list(got.missing),
                        "chosen": chosen is not None and s.quant.quant == chosen.quant})
     have = files.find(folder, model.hf_repo, chosen.quant) if chosen else None
+    # What the download still needs where it would go: nothing once every part is there.
+    need = 0
+    if chosen is not None and not have.complete:
+        need = max(0, chosen.download_bytes - folders.bytes_on_disk(folder, model.hf_repo, chosen.quant)) \
+            + folders.DISK_SPARE_BYTES
     if chosen is None:
         step = "no_fit"
     elif found is None:
@@ -81,7 +99,7 @@ def report(model: catalog.Model, folder: Path, resources, *, quant_setting: str 
     else:
         step = "ready"
     return {
-        "model": model.id, "name": model.name, "folder": str(folder), "next": step,
+        "model": model.id, "name": model.name, "folder": str(folder), "folder_source": where.source, "next": step,
         "fit_reason": choice.reason,
         "quant": chosen.quant if chosen else None,
         "quant_source": "setting" if quant_setting else "memory",
@@ -94,6 +112,8 @@ def report(model: catalog.Model, folder: Path, resources, *, quant_setting: str 
         "server": {"exe": str(exe), "found": exe.is_file(), "build": found, "min_build": model.min_build,
                    "new_enough": build.new_enough(found, model.min_build)},
         "disk": {"kind": kind, "root": root, "warning": disk_warning(kind),
-                 "free_gb": round(disk.free / GB, 1) if disk.free is not None else None},
+                 "free_gb": round(disk.free / GB, 1) if disk.free is not None else None,
+                 "need_gb": round(need / GB, 1),
+                 "enough": need == 0 or bool(disk.ok and disk.free >= need)},
         "quants": quants,
     }

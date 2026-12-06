@@ -1090,6 +1090,7 @@
    * The larger model through the tool's own llama.cpp server (extension/src/screens/tabs/enginesLlamacpp.ts): what this
    * PC runs (quant, memory, expert layers kept in memory), the drive warning with its fix in words, and the one next
    * step as a gray button (Install or Update llama.cpp, Download, Use This Model), with Stop Using while it is in use.
+   * It names the model files' folder, with Choose Folder… (the fix of the drive warnings) and Use Default Folder.
    * The confirmation bar and the run bar open in its slot.
    */
   function llamaPart(ctx, v, asked) {
@@ -1102,7 +1103,11 @@
       // A program that is there but gives no build is not "not installed".
       muted(v.server.build === null ? ctx.t(v.server.found ? "engines.llamacpp.server_unread" : "engines.llamacpp.server_none", { min: v.server.min })
         : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })),
-      // The drive warning says its fix (the folder setting) in the same card.
+      // The folder, said before any download; its path is named here only.
+      v.folder ? el("p", {}, [el("span", { text: ctx.t(v.folder.downloaded ? "engines.llamacpp.folder_here" : "engines.llamacpp.folder_next") + " " }),
+        el("code", { class: "engines-blobs-path", text: v.folder.path })]) : null,
+      // Both drive warnings are cleared by Choose Folder… below, in this card.
+      v.room ? el("p", { role: "alert", text: ctx.t(v.room.key, v.room.params) }) : null,
       v.diskWarning ? el("p", { role: "alert", text: ctx.t(v.diskWarning) }) : null,
       v.inUse ? el("p", { role: "status", text: ctx.t("engines.llamacpp.in_use") }) : null];
     if (v.busy) {
@@ -1116,7 +1121,7 @@
       if (v.outcome.logPath) { children.push(muted(ctx.t("engines.llamacpp.log", { path: v.outcome.logPath }))); }
     }
     // Gray buttons (UX redesign 5.2: the headline keeps the tab's one blue button); they step aside while the bar asks.
-    const buttons = [v.step, v.stop].filter(Boolean);
+    const buttons = [v.step, v.stop].concat(v.folderButtons || []).filter(Boolean);
     if (!asked && !v.busy && buttons.length) {
       children.push(el("div", { class: "kit-actions" }, buttons.map(function (b) {
         return kit.button({ label: ctx.t(b.label, b.params || {}), kind: "secondary", busyOnClick: false,

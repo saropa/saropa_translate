@@ -16,7 +16,8 @@ Parts:
 * ``fit``: which quant this PC's memory holds, and how many expert layers
   go to system memory, from total and free memory readings.
 * ``build``: the installed ``llama-server`` build number and the minimum.
-* ``files``: the model files of a quant in the hub's model folder.
+* ``files``: the model files of a quant under a llama.cpp folder.
+* ``places``: which folder holds the server program and the model files.
 * ``launch``: the ``llama-server`` command line.
 * ``server``: start, health wait and stop of the server process.
 * ``install_log``: the log file of one install attempt.

@@ -278,14 +278,17 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
 
 ```jsonc
 {
-  "model": "qwen4-35b-a3b@llama.cpp", "folder": "<hub folder>/llamacpp",
+  "model": "qwen4-35b-a3b@llama.cpp",
+  "folder": "<Ollama's model folder>/saropa-llamacpp",   // where the chosen quant is, or would be downloaded
+  "folder_source": "ollama",            // setting | ollama | tool
   "next": "install",                    // no_fit | install | upgrade | download | ready
   "fit_reason": null,                   // no_card | ram_unknown | card_too_small | ram_too_small when no quant fits
   "quant": "UD-IQ4_XS", "quant_source": "memory",   // or "setting" (engine.llamacpp_quant)
   "card": {"name": "...", "total_gb": 8.6, "free_gb": 7.9},
   "ram": {"total_gb": 29.0, "free_gb": 20.1},
   "server": {"exe": ".../bin/llama-server.exe", "found": false, "build": null, "min_build": 12973, "new_enough": false},
-  "disk": {"kind": "nvme", "root": "D:\\", "warning": null, "free_gb": 410.2},  // warning: not_nvme | hdd
+  "disk": {"kind": "nvme", "root": "D:\\", "warning": null, "free_gb": 410.2,    // warning: not_nvme | hdd
+           "need_gb": 34.0, "enough": true},   // what the download still needs there; enough false: the download refuses
   "quants": [{"quant": "UD-IQ4_XS", "download_gb": 32.04, "fits": true, "n_cpu_moe": 33, "card_gb": 7.5,
               "ram_need_gb": 21.4, "small": false, "downloaded": false, "missing": [], "chosen": true}]
 }
@@ -296,6 +299,18 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
 `no_build`, `no_fit`, `unknown_quant`, `not_listed`, `disk`, `failed`, `unreadable`). Both need the owner go-ahead for the run.
 Every install attempt writes `<hub folder>/logs/llamacpp-install-<time>.log`; its path is printed on stderr and is the
 `log` field of the final event.
+
+`folder [--set FOLDER | --default] --format json` says where new model files go (`{"folder", "source", "summary"}`),
+chooses that folder or goes back to the default; it writes only the setting `engine.llamacpp_folder`, and moves and
+downloads nothing. `--set` refuses (exit 2) a relative or missing folder, one inside a source project and one inside
+Ollama's `blobs` or manifest folders.
+
+Folders (`hub/engines/llamacpp/places.py`): a chosen folder is used alone, with the files in `saropa-llamacpp` inside it
+when it is an Ollama model folder. Otherwise new model files go to `saropa-llamacpp` inside the model folder Ollama uses
+(`<hub folder>/llamacpp` when that folder is missing, holds a program or is inside a source project), and finished or
+started downloads in `<hub folder>/llamacpp` or under another folder Ollama names are used where they are.
+llama-server stays in `<hub folder>/llamacpp` unless a folder is chosen. Unused Ollama files, Delete and Move act only on
+Ollama's `blobs`, `manifests`, `manifests-v2` and `metadata`, never on `saropa-llamacpp`.
 
 ## Log
 

@@ -84,10 +84,10 @@ class RoutingBackend:
 def llamacpp_maker(settings, go, resources, hub_root: Path) -> Callable[[], object]:
     """The builder of the run's llama.cpp backend from the engine settings (owner's PC only)."""
     def make():
-        from .llamacpp import files  # noqa: PLC0415 - built only when a llama.cpp model is asked for
+        from .llamacpp import places  # noqa: PLC0415 - built only when a llama.cpp model is asked for
         from .llamacpp.backend import LlamaCppBackend  # noqa: PLC0415
-        folder = Path(settings.llamacpp_folder) if settings.llamacpp_folder else files.default_folder(hub_root)
-        return LlamaCppBackend(go, folder, resources, port=int(settings.llamacpp_port),
+        where = places.resolve(settings.llamacpp_folder, hub_root)
+        return LlamaCppBackend(go, where.target, resources, places=where, port=int(settings.llamacpp_port),
                                timeout=float(settings.timeout_seconds), stream=bool(settings.stream),
                                stall_seconds=float(settings.stall_seconds), quant=settings.llamacpp_quant,
                                n_cpu_moe=settings.llamacpp_n_cpu_moe, moe_cache_mib=settings.llamacpp_moe_cache_mib,

@@ -218,7 +218,13 @@ export interface CliLlama {
   ram: { total_gb: number | null; free_gb: number | null };
   /** `found`: the program is on disk, whether or not its build could be read. */
   server: { found?: boolean; build: number | null; min_build: number; new_enough: boolean };
-  disk: { kind: "nvme" | "ssd" | "hdd" | "unknown"; warning: "not_nvme" | "hdd" | null; free_gb: number | null };
+  /** Where the chosen quant is, or would be downloaded; absent from an older tool. */
+  folder?: string;
+  /** "setting": a folder the person chose; "ollama": inside Ollama's model folder; "tool": the tool's folder. */
+  folder_source?: "setting" | "ollama" | "tool";
+  /** `need_gb`: what the download still needs there; `enough`: false when it is not free or cannot be read. */
+  disk: { kind: "nvme" | "ssd" | "hdd" | "unknown"; warning: "not_nvme" | "hdd" | null; free_gb: number | null;
+    need_gb?: number; enough?: boolean };
   quants: CliLlamaQuant[];
   in_use?: boolean;
 }

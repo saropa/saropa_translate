@@ -112,10 +112,10 @@ class RoutingClient:
 
     def _llama_rows(self) -> list[dict]:
         """One models() row per llama.cpp model whose server and files are ready."""
-        from hub.engines.llamacpp import build, catalog, files  # noqa: PLC0415
+        from hub.engines.llamacpp import build, catalog  # noqa: PLC0415
         from hub.engines.ollama import LoadRefused  # noqa: PLC0415
         backend = self._llama()
-        exe = files.server_exe(backend.folder)
+        exe = backend.server_exe()
         runner = backend.version_runner or build.subprocess_runner
         rows = []
         for entry in backend.listed or catalog.models():
@@ -126,7 +126,7 @@ class RoutingClient:
                 quant = backend._quant(entry)  # noqa: SLF001 - the same quant the start will choose
             except LoadRefused:
                 continue
-            got = files.find(backend.folder, entry.hf_repo, quant.quant)
+            got = backend.model_files(entry, quant)
             # Only a quant with every part on disk can start; a partial download is "not pulled".
             if got.complete:
                 rows.append({"name": entry.id, "model": entry.id, "size": None,

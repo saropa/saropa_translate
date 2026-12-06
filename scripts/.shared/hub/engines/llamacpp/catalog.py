@@ -29,6 +29,11 @@ class Quant:
     source: str
 
     @property
+    def download_bytes(self) -> int:
+        """The download size in bytes (``download_gb`` is decimal GB)."""
+        return int(self.download_gb * 1e9)
+
+    @property
     def experts_gb(self) -> float:
         """The routed experts of every layer: what can sit on the card or in system memory."""
         return max(0.0, self.backbone_gb - self.non_expert_gb)

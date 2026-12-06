@@ -1,7 +1,7 @@
 """The hub's llama.cpp folder: the server program and the model files of each quant.
 
-Layout under the folder (engine setting ``llamacpp_folder``, default
-``<hub folder>/llamacpp``)::
+Layout under a llama.cpp folder (which folder holds which part:
+``places``)::
 
     bin/llama-server.exe          the release archive's files, unpacked
     models/<owner>__<repo>/...    the GGUF files as the repository names them
@@ -42,7 +42,7 @@ class QuantFiles:
 
 
 def default_folder(hub_root: Path) -> Path:
-    """The llama.cpp folder when the setting names none."""
+    """The tool's own llama.cpp folder: the server program, and model files when Ollama's folder cannot be shared."""
     return hub_root / "llamacpp"
 
 
