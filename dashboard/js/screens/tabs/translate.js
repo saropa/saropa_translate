@@ -1450,6 +1450,8 @@
         })), toneMissing(s.tone)) : null,
         // What the app is and who uses it: sent with every translation request, so it sits beside the tone.
         s.app ? appRow(s.app) : null,
+        // Nearby texts as examples (C12): a plain switch that saves on its click; it widens nothing, so it never asks.
+        s.nearby ? choiceRow(s.nearby, settingSwitch(s.nearby, false), null) : null,
         s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, true), null, settingConfirm(s.cloud)) : null,
         s.reuse ? choiceRow(s.reuse, null, segments(s.reuse, reuse)) : null,
         // The per-language choice is background to the one above, so it sits in a closed disclosure.

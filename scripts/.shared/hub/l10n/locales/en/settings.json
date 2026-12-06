@@ -234,6 +234,8 @@
   "settings.row.c10.about": "The most graphics card hours an assistant may use on its own in one run. Until set, assistants may not act on their own here.",
   "settings.row.c11.label": "When assistants may act on their own",
   "settings.row.c11.about": "Whether an assistant may act on its own when the PC is idle or only overnight. Until set, assistants may not act on their own here.",
+  "settings.row.c12.label": "Show nearby texts as examples",
+  "settings.row.c12.about": "When on, each text is translated with up to three finished texts from the same screen as examples. This keeps the wording the same across a screen. Off translates each text alone.",
 
   "settings.row.d1.label": "Project name",
   "settings.row.d1.about": "The name the tool uses for this project. It is shown in the screen header.",

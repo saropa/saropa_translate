@@ -23,6 +23,8 @@
  *         shows its tone in force (hand-written text included, never rewritten), a Custom pick takes the
  *         project's own words, a regional language reads "Same as <base>" when it inherits, the default tone
  *         is marked, and Fill Missing Tones gives languages with none their default (`--op fill-register`);
+ *   - C12 Show nearby texts as examples: a switch, default on, saved at once (`settings set project:NAME
+ *         settings.nearby_texts`); it narrows nothing, so it never asks first;
  *   - C5  Online services may receive this project's texts: a switch; turning it on asks inline first
  *         with the catalog's confirm sentence and saves only from that click (`settings set project:NAME`);
  *   - C6  Reuse translations from other projects: Exact matches or Off; C7 the per-language choice in a
@@ -32,7 +34,7 @@
  *         (`projconf change --op set-app-description` / `set-app-audience`). While no description is set, the
  *         box starts with the tool's suggestion from the project's own files, marked as not saved yet.
  *
- * C5-C7 are saved only for an approved project (the tool returns a change set otherwise), so for any
+ * C5-C7 and C12 are saved only for an approved project (the tool returns a change set otherwise), so for any
  * other project they are drawn off with the plain reason. D8-D14, E1 and E3 work for every project:
  * the projconf ops change the tool's copy (Save to Project writes it later), the project ops the registry.
  *
@@ -284,6 +286,8 @@ export interface TranslateSettingsView {
    * no exception, so it takes `all` ("Same as project") or none.
    */
   tone: ToneView | null;
+  /** C12: nearby texts sent as examples with each text (default on; off only on an explicit false). */
+  nearby: (RowBase & { on: boolean; off: OffReason | null }) | null;
   cloud: (RowBase & { on: boolean; off: OffReason | null }) | null;
   reuse: (RowBase & { value: "exact" | "off"; off: OffReason | null }) | null;
   reuseLocales: (RowBase & { items: (NamedLanguage & { value: "same" | "exact" | "off" })[]; off: OffReason | null }) | null;
@@ -539,11 +543,12 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
   const c5 = rowOf(data, "C5");
   const c6 = rowOf(data, "C6");
   const c7 = rowOf(data, "C7");
+  const c12 = rowOf(data, "C12");
   const e1 = rowOf(data, "E1");
   const d13 = rowOf(data, "D13");
   const d14 = rowOf(data, "D14");
   const context = config?.config.context;
-  // The tool saves C5-C7 only for an approved project; any other gets them off with the reason.
+  // The tool saves C5-C7 and C12 only for an approved project; any other gets them off with the reason.
   const off: OffReason | null = entry && !entry.editable ? "not_allowed" : null;
   const share = entry?.settings.tm?.share === "off" ? "off" : "exact";
   const perLanguage = entry?.settings.tm?.locales || {};
@@ -581,6 +586,8 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
     tone: d8 && listed.length ? { ...base(ctx, d8), all: toneAll(), items: listed.map(toneItem),
       missing: Object.keys(config?.config.register_missing || {}).length,
       maxTone: typeof config?.config.register_max === "number" ? config.config.register_max : 0 } : null,
+    // Default on (the catalog's default): only a saved false shows off, as the tool reads it (nearby.enabled).
+    nearby: c12 && entry ? { ...base(ctx, c12), on: shownSwitch(ctx, c12.id, entry.settings.nearby_texts !== false), off } : null,
     cloud: c5 && entry ? { ...base(ctx, c5), on: shownSwitch(ctx, c5.id, entry.settings.allow_cloud_engines === true), off } : null,
     reuse: c6 && entry ? { ...base(ctx, c6), value: share, off } : null,
     reuseLocales: c7 && entry && listed.length ? { ...base(ctx, c7), items: listed.map((l) => ({ ...l, value: reuseOf(l.locale) })), off } : null,
@@ -1027,7 +1034,7 @@ export async function handleOverviewSetting(args: unknown, ctx: TabContext): Pro
 }
 
 /**
- * One click of Translate's project choices (op "projectSetting" with the row id). C5-C7 are refused here
+ * One click of Translate's project choices (op "projectSetting" with the row id). C5-C7 and C12 are refused here
  * too while changes to the project are not allowed (the screen drew them off), with the reason in the
  * row, so a stale click still ends visibly.
  */
@@ -1038,7 +1045,7 @@ export async function handleTranslateSetting(args: unknown, ctx: TabContext): Pr
   const locale = str(args, "locale");
   const name = registryName(ctx);
   const notAllowed = (rowId: string): boolean => {
-    const row = rowId === "C5" ? view?.cloud : rowId === "C6" ? view?.reuse : view?.reuseLocales;
+    const row = rowId === "C5" ? view?.cloud : rowId === "C6" ? view?.reuse : rowId === "C12" ? view?.nearby : view?.reuseLocales;
     if (row?.off) {
       setOutcome(ctx, rowId, { phase: "refused", level: "attention", logRef: null, line: notAllowedLine(ctx) });
       ctx.refresh();
@@ -1090,6 +1097,18 @@ export async function handleTranslateSetting(args: unknown, ctx: TabContext): Pr
         return;
       }
       await projectSettingSet(ctx, "C5", name, row.set_path, on, on);
+      return;
+    }
+  } else if (view?.nearby && id === "C12" && name) {
+    const on = bool(args, "on");
+    const row = rowOf(data, "C12");
+    // A real true or false that differs from the shown value; refused with its reason while not allowed.
+    if (on !== null && row?.set_path && on !== view.nearby.on) {
+      if (notAllowed("C12")) {
+        return;
+      }
+      // No question: turning it on or off sends no text anywhere new and widens nothing.
+      await projectSettingSet(ctx, "C12", name, row.set_path, on, on);
       return;
     }
   } else if (view?.reuse && id === "C6" && name) {

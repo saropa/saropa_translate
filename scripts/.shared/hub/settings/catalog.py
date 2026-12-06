@@ -417,10 +417,11 @@ def _shared_rows() -> list[Row]:
 
 
 def _project_rows() -> list[Row]:
-    """Rows C1-C11, D1-D14 and E1-E3: per-project choices (plan 2.3-2.5), shown where they are used."""
+    """Rows C1-C12, D1-D14 and E1-E3: per-project choices (plan 2.3-2.5), shown where they are used."""
     from hub.keystore import optin  # noqa: PLC0415
     from hub.mcp import access  # noqa: PLC0415
     from hub.memory import tm_settings  # noqa: PLC0415
+    from hub.translate import nearby  # noqa: PLC0415
 
     c, d, e = STORE_PROJECT_TOOL, STORE_PROJECT_FILE, STORE_PROJECTS
     fields_src = "hub.settings.fields.PROJECT"
@@ -452,6 +453,9 @@ def _project_rows() -> list[Row]:
             "hub.mcp.access.PROJECT_DEFAULT", choices=(1, 2, 4), joint="unattended", confirm="unattended"),
         Row("C11", c, "agents.unattended.window", "assistants", "segments", None,
             "hub.mcp.access.PROJECT_DEFAULT", choices=access.CAP_WINDOWS, joint="unattended", confirm="unattended"),
+        # Issue 4 of the prompt review: nearby texts as reference, default on. Narrows nothing the tool may do and
+        # sends nothing to a new place (the texts go to the same engine), so it needs no confirm.
+        Row("C12", c, nearby.SETTING, "project_run", CONTROL_TOGGLE, nearby.DEFAULT, "hub.translate.nearby.DEFAULT"),
         Row("D1", d, "name", "project_overview", CONTROL_READONLY, None, schema_src, read_only="header"),
         # Null: detected from the project's files.
         Row("D2", d, "locales", "project_overview", "checklist", None, schema_src, joint="project_languages"),

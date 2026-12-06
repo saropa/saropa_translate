@@ -36,6 +36,11 @@ from . import builder, element_notes, encode, languages, modes, units
 #    The same version also covers the project's "About the product" and "Its users" lines (builder.PRODUCT_KEYS):
 #    they are the project's own setting, absent unless set, so no separate bump is made for them; a project
 #    without them gets the version 9 prompt word for word.
+#    Also under 9: with the project's nearby texts setting on (default), a string goes with up to three finished
+#    translations of its screen, and an ICU branch or sentence part with its whole English message, both marked
+#    reference only; an answer that copies them is refused and retried (reference_echo). With the setting off no
+#    reference block is sent. Stored values are not marked outdated by any of this (levels compare the English
+#    only); a text held under 8 is sent again once by the next run the person starts, as on the bump to 8.
 PROMPT_VERSION: str = "9"
 
 __all__ = ["PROMPT_VERSION", "builder", "element_notes", "encode", "languages", "modes", "units"]
