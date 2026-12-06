@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.6.4] - Unreleased
+## [0.6.4] - 2026-12-05
 
 The larger model's files now download beside your Ollama models, and its card lets you choose the folder. A release now stops before anything is published when there is no install file.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-4)
