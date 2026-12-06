@@ -37,7 +37,7 @@ never changed by `show`.
 
 `config`: `{locales: [tag], dnt_terms: [string], english_only: [key pattern], language_names, register,
 register_all, english_variants, parity_exceptions, identical_allowed, glossary, varieties, variety_settings,
-variety_fallback, locales_from_defaults, resources}`. The fields
+variety_fallback, locales_from_defaults, resources, context}`. The fields
 after `english_only` were added for the settings UI plan step 8 (additive):
 
 | Field | Meaning |
@@ -54,6 +54,7 @@ after `english_only` were added for the settings UI plan step 8 (additive):
 | `file_tags` | Additive. `{tag: [file tag]}`: languages the settings in force spell differently in file names (`pt-BR`: `pt_BR`). Absent when none differs. The extension's automatic commit uses it to tie a changed file to the language a run wrote |
 | `resources` | Additive. `[{name, adapter, source, pattern}]`: the translation files of the settings in force that have a `pattern` (`source` is `""` when a format names no English file). The extension lists changed translation files by these together with `detected.resources`, and only where the text at `{file_tag}` is a real language tag or one the project spells (`locales`, `file_tags`, `language_names`, detected languages): any other file a pattern matches is the person's |
 | `variety_fallback` | WS27 (additive). Per resource `{resource, value, default}`: `value` `full`, `base` or null (unset), `default` the format's default (`full` for every format today) |
+| `context` | Additive. `{description, audience, max_description, max_audience, suggestion}`: what the product is and who uses it, sent in every translation request (empty: the generic "a software product" wording). `suggestion` is null, or `{text, source}` read from the project's own `pubspec.yaml`, `package.json` or `README.md` (no model), only while no description is set |
 
 When nothing is found and nothing is saved, all lists are empty.
 

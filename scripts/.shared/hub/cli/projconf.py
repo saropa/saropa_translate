@@ -47,6 +47,12 @@ files starts from the default languages for new projects (shared setting
 ``languages``, row B2); ``show`` says so with ``config.locales_from_defaults``
 and ``use-default-languages`` keeps that list as the project's own.
 
+``set-app-description`` and ``set-app-audience`` (text; empty clears) set the
+project's ``context``: what the product is and who uses it, sent in every
+translation request instead of "a software product". ``show`` sends
+``config.context`` with a ``suggestion`` read from the project's own files
+(``hub.project_config.describe``, no model) while no description is set.
+
 Documents: ``docs/contracts/project-config*.v1.md``. The output is always
 JSON; ``--json`` is accepted because the contract's command lines carry it.
 
@@ -83,7 +89,9 @@ from hub.memory.levels import FILE_NAME as LEVELS_FILE
 from hub.project_config import detect
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 from hub.project_config import manifest_text
-from hub.project_config.schema import AFTER_RUN_KEYS, LANGUAGE_NAMES
+from hub.project_config.schema import AFTER_RUN_KEYS, LANGUAGE_NAMES, MAX_AUDIENCE, MAX_DESCRIPTION
+# The suggested description is read from the project's own files (no model), only for ``show``.
+from hub.project_config import describe
 from hub.prompts import languages
 from hub.settings import lock, paths, register, registry
 # The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
@@ -114,7 +122,11 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               "add-after-step", "remove-after-step",
               # UI plan 9.8: several left-out manifest files in one change (one per line), so Add All and Add to
               # Settings are one backup run that one Undo takes back.
-              "add-resources")
+              "add-resources",
+              # What the product is and who uses it, sent in every translation request (``context``).
+              "set-app-description", "set-app-audience")
+# The context ops -> the part of ``context`` each one sets.
+CONTEXT_OPS = {"set-app-description": "description", "set-app-audience": "audience"}
 # Variety ops that change which bare texts count as written in the base: they need Allow Changes and
 # write outdate_variety level rows when they take effect (Design 6, 6b). Task 12 adds two:
 # set-variety-enabled, because turning a language back on puts a base switched while it was off into
@@ -194,9 +206,12 @@ MANAGED = ("locales", "resources", "dnt_terms", "english_only",
            # WS27 task 11: the regional variety settings.
            "varieties",
            # UI plan 9.6: the project's own steps after a translation run.
-           "after_run")
+           "after_run",
+           # The product description and audience of every translation request.
+           "context")
 # Managed keys an op can remove entirely (no rule left): absent from the copy means removed on save.
-_REMOVABLE = ("register",)
+# ``context`` too: clearing the description and audience removes the key, and the save must remove it as well.
+_REMOVABLE = ("register", "context")
 
 
 def configure(parser) -> None:
@@ -646,7 +661,10 @@ def _view(state: _State) -> dict:
                      # UI plan 9.5 (additive): true while the list is the defaults, not yet kept for the
                      # project; a screen says "From your default languages" and Keep sends
                      # use-default-languages (any other language change keeps it too).
-                     "locales_from_defaults": from_defaults}
+                     "locales_from_defaults": from_defaults,
+                     # Additive: the product description and audience, with a suggestion from the project's
+                     # files while no description is set (set-app-description, set-app-audience).
+                     "context": _context_view(state.folder, data)}
     # Where the settings spell a language differently in file names, so the extension can tie a changed file
     # to the language a run wrote (its automatic commit takes only those). Left out when no spelling differs.
     spellings = _file_spellings(data)
@@ -898,6 +916,43 @@ def _set_register_all(data: dict, value: str) -> None:
     if tone:
         rules.insert(0, {"value": tone})
     _store_register(data, rules)
+
+
+def _set_context(data: dict, part: str, value: str) -> None:
+    """``set-app-description`` / ``set-app-audience``: one part of ``context``; an empty value clears it.
+
+    The text is made one line (pasted line breaks become spaces) because it
+    becomes one line of every translation request; the length limit is the
+    schema's, checked when the change is parsed. No part left removes the
+    key, so a cleared project writes no empty ``context`` into its file.
+    """
+    text = " ".join(value.split())
+    # Control characters other than whitespace would reach the prompt unseen.
+    if text and not text.isprintable():
+        raise _Invalid(value)
+    block = dict(data.get("context") or {}) if isinstance(data.get("context"), Mapping) else {}
+    if text:
+        block[part] = text
+    else:
+        block.pop(part, None)
+    if block:
+        data["context"] = block
+    else:
+        data.pop("context", None)
+
+
+def _context_view(folder: Path, data: Mapping) -> dict:
+    """The ``config.context`` part of ``show``: what is set, and a suggestion read from the project's files.
+
+    The suggestion is offered only while no description is set, so a screen
+    never proposes replacing the person's own words.
+    """
+    block = data.get("context") if isinstance(data.get("context"), Mapping) else {}
+    description = block.get("description") if isinstance(block.get("description"), str) else ""
+    audience = block.get("audience") if isinstance(block.get("audience"), str) else ""
+    return {"description": description, "audience": audience,
+            "max_description": MAX_DESCRIPTION, "max_audience": MAX_AUDIENCE,
+            "suggestion": None if description else describe.suggest(folder)}
 
 
 def _split_entries(text: str) -> list[str]:
@@ -1295,6 +1350,9 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         _set_register(data, value)
     elif op == "set-register-all":
         _set_register_all(data, value)
+    # The product description and audience every translation request carries (``context``).
+    elif op in CONTEXT_OPS:
+        _set_context(data, CONTEXT_OPS[op], value)
     elif op == "use-default-languages":
         # The list was already started from the defaults when the project had none (_seeded), so the
         # op only has to keep it: the caller compares with the unseeded settings and writes the copy.
@@ -1530,6 +1588,9 @@ _CHOICE_DIFFS = (
     ("after_run", lambda d: [f"{r.get('name')}: {r.get('command') or [r.get('script'), *r.get('args', [])]}"
                              + (f" ({r['when']})" if r.get("when") not in (None, "after") else "")
                              for r in d.get("after_run", []) if isinstance(r, Mapping)]),
+    # The product description and audience; without this entry a save of only them would find nothing to write.
+    ("context", lambda d: [f"{k}: {v}" for k, v in (d.get("context") or {}).items()]
+                if isinstance(d.get("context"), Mapping) else []),
 )
 
 

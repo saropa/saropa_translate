@@ -313,6 +313,32 @@ describe("Setup > Languages project choices (controller)", () => {
     }
   });
 
+  it("app details: the suggestion stands in while unset; Save sends only the changed parts, one line each", async () => {
+    const r = lgRig();
+    const app = lgState(r).runSettings!.app!;
+    assert.deepEqual([app.label, app.audienceText.label, app.description, app.suggestion],
+      ["What this app is", "Who uses it", "", { text: "A contacts app for small teams.", source: "pubspec.yaml" }]);
+    // A pasted line break becomes a space; the empty audience is unchanged, so only the description is sent.
+    await r.op("runSetting", { id: "D13", description: "A contacts app\nfor teams.", audience: "" });
+    assert.deepEqual(r.runs.map((x) => x.args.slice(3)),
+      [["--op", "set-app-description", "--value", "A contacts app for teams.", "--json"]]);
+    // Over the tool's limit: refused in the row with the limits, nothing sent.
+    await r.op("runSetting", { id: "D13", description: "x".repeat(501), audience: "" });
+    assert.equal(r.runs.length, 1);
+    assert.match(lgState(r).runSettings!.app!.outcome!.line!, /500 characters/);
+    // Saved values: no suggestion; clearing both sends both ops with empty values.
+    const set = lgRig({ checks: { projconf: projconf({ context: { description: "Notes", audience: "Students",
+      max_description: 500, max_audience: 200, suggestion: null } }) } });
+    assert.equal(lgState(set).runSettings!.app!.suggestion, null);
+    await set.op("runSetting", { id: "D13", description: "Notes", audience: "Students" });
+    assert.equal(set.runs.length, 0);
+    assert.equal(lgState(set).runSettings!.app!.outcome!.line, "Already saved.");
+    await set.op("runSetting", { id: "D13", description: " ", audience: "" });
+    assert.deepEqual(set.runs.map((x) => [x.args[4], x.args[6]]), [["set-app-description", ""], ["set-app-audience", ""]]);
+    // A tool older than the field sends no context: no row.
+    assert.equal(lgState(lgRig({ checks: { projconf: projconf({ context: undefined }) } })).runSettings!.app, null);
+  });
+
   it("a refusal by the tool shows its reason and log in the row", async () => {
     const r = lgRig({ outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L" } });
     await r.op("runSetting", { id: "C5", on: true });
@@ -609,6 +635,18 @@ describe("project choices (screens)", () => {
     per.value = "exact";
     per.dispatch("change");
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "C7", locale: "de", value: "exact" });
+  });
+
+  it("Languages draws the app details row: the suggestion in the box with its note, Save sends both boxes", () => {
+    const l = translateShow(lgRig());
+    const app = row(l.root, "D13");
+    assert.ok(app.findAll((e) => e.classList.contains("set-info")).length >= 2, "(i) of both parts");
+    const boxes = app.findAll((e) => e.tagName === "textarea");
+    assert.equal(boxes[0].value, "A contacts app for small teams.");
+    assert.ok(app.textContent.includes("Suggested from pubspec.yaml, not saved yet."));
+    boxes[1].value = "Office staff";
+    app.findAll((e) => e.tagName === "button" && e.textContent === "Save App Details")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D13", description: "A contacts app for small teams.", audience: "Office staff" });
   });
 
   it("Languages draws C5-C7 off with the reason for a project not approved", () => {

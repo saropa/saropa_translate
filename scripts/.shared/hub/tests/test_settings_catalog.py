@@ -36,7 +36,8 @@ NOW = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc)
 PACKAGE = _hub_env.REPO / "extension" / "package.json"
 # Rows per store, plan section 1: A 22, B 59, C 11, D 12, E 3, F 1, G 28, H 1 (137 in all).
 # B60 (protected folders) was added by plan step 9 (ruling O-S5); B61 is the Ollama model folder.
-EXPECTED = {"A": 22, "B": 61, "C": 11, "D": 12, "E": 3, "F": 1, "G": 28, "H": 1}
+# D13 and D14 are the product description and audience every translation request carries.
+EXPECTED = {"A": 22, "B": 61, "C": 11, "D": 14, "E": 3, "F": 1, "G": 28, "H": 1}
 # Style guide 3.3 words banned on everyone's screens. "key" is left out: it names the service access
 # codes the Engines screen already calls keys. Developer-only rows are allowed these words (guide 3.3).
 BANNED = ("audit", "scan", "doctor", "hub", "registry", "register", "registered", "locale", "catalog",
@@ -68,7 +69,7 @@ class CatalogShapeTests(unittest.TestCase):
         cls.text = _english()
 
     def test_row_count_per_store_matches_plan(self):
-        """139 rows with ids A1-A22, B1-B61 ... H1, none twice, none missing."""
+        """141 rows with ids A1-A22, B1-B61 ... H1, none twice, none missing."""
         ids = [r.id for r in self.rows]
         self.assertEqual(len(ids), len(set(ids)), "a row id is listed twice")
         expected = {f"{letter}{n}" for letter, count in EXPECTED.items() for n in range(1, count + 1)}
@@ -294,7 +295,7 @@ class EffectiveTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertIn("effective", data)
         rows = {r["id"]: r for r in data["catalog"]["rows"]}
-        self.assertEqual(len(rows), 139)
+        self.assertEqual(len(rows), 141)
         self.assertEqual(rows["B10"]["label"], "Graphics card hours per night")
         self.assertTrue(rows["B10"]["about"].startswith("The most hours"))
         # Developer status is inherited from the group, and read-only rows carry their reason text.

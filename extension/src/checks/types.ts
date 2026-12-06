@@ -329,6 +329,13 @@ export interface ProjectConfigFields {
    */
   locales_from_defaults?: boolean;
   /**
+   * D13 and D14: what the product is and who uses it, sent in every translation request ("" when not set),
+   * with the tool's limits and a suggestion read from the project's own files while no description is set.
+   * Absent from a tool older than this field.
+   */
+  context?: { description: string; audience: string; max_description: number; max_audience: number;
+    suggestion: { text: string; source: string } | null };
+  /**
    * The translation files of the settings in force, also those detection cannot guess from file names. Absent
    * from a tool older than this field.
    */

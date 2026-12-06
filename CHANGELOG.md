@@ -42,6 +42,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Install llama.cpp now recognizes the llama.cpp it installs, and says what happened and where the log is.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-2)
 
+### Added
+
+- Setup > Languages, "How this project is translated", has What this app is and Who uses it: every translation request then says what the app is and who uses it instead of only "a software product". The box starts with a suggestion read from the project's pubspec.yaml, package.json or README (marked not saved yet), Save App Details keeps the change, and Save to Project writes it to the project's settings file (`context.description`, `context.audience`). Left empty, requests are worded as before and existing translations are not marked out of date.
+
 ### Fixed
 
 - Install llama.cpp said only "Finished." and the card went on saying llama.cpp was not installed: newer llama.cpp releases print their version in another form, which was not read. Both forms are read now, an installed program that reports no build number is a failure and no longer "Finished.", every install attempt writes its own log (`logs/llamacpp-install-<time>.log` in the tool's data folder), and the card shows the tool's sentence, the log's full path and Open Log after a success as well as a failure.

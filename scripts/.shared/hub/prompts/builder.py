@@ -12,8 +12,9 @@ Contract points, each covered by a snapshot test:
 * a retry prompt names the exact defect with both counts, in the form the
   model sees ("Your answer had <x1/> 0 times; the English has it 1 time.");
 * context comes from the request (where the string appears, maximum length,
-  register, glossary entries present in the string, branch hints); key
-  names are not sent (plan 4.2).
+  register, glossary entries present in the string, branch hints, and the
+  project's product description and audience when set); key names are not
+  sent (plan 4.2).
 
 Two adapters are ported from the benchmark (``bench/adapters``), not
 imported: ``default`` (one system and one user message in English, the
@@ -61,6 +62,10 @@ SYSTEM = "You are a professional software localization translator."
 # request's context is ignored, so a caller cannot slip free text (or a key
 # name) into the prompt by accident.
 CONTEXT_KEYS = ("where", "max_length", "register", "placeholders", "glossary")
+# Project-wide context keys (the project's ``context`` setting): what the product is and who uses it. Kept
+# apart from CONTEXT_KEYS because they are the same for every string, so a batch says them once, not per
+# string. Absent or empty, no line is added and the prompt reads exactly as before.
+PRODUCT_KEYS = ("about", "audience")
 
 # Format failures that are not C2 findings (the answer could not be read).
 FORMAT_JSON = "answer.json"
@@ -146,6 +151,26 @@ def _context_lines(ctx: Mapping[str, str]) -> list[str]:
     return lines
 
 
+def _product_lines(context: Mapping[str, str], encoded: Encoded | None = None) -> list[str]:
+    """English lines saying what the product is and who uses it (``PRODUCT_KEYS``), in that order.
+
+    Fix for the generic "for a software product": the project's own
+    description and audience tell the model which sense of a word to pick.
+    Spans are renamed as in ``context_for_model`` when *encoded* is given, so
+    a description never names an element in a form the text does not hold.
+    """
+    lines = []
+    for key, head in (("about", "About the product"), ("audience", "Its users")):
+        value = str(context.get(key) or "").strip()
+        # Not set: no line, so a project without the setting gets the prompt it always got.
+        if not value:
+            continue
+        for stand_in, original in (encoded.mapping if encoded is not None else ()):
+            value = value.replace(original, stand_in)
+        lines.append(f"{head}: {value}")
+    return lines
+
+
 class Adapter:
     """Base prompt adapter; subclasses set ``name`` and implement ``messages``."""
 
@@ -170,6 +195,8 @@ class DefaultAdapter(Adapter):
         ctx = context_for_model(p.context, p.encoded)
         product = p.context.get("product") or DEFAULT_PRODUCT
         lines = [f"Translate the English UI text below into {lang} ({p.locale}), for {product}."]
+        # The product right after the task line, before the per-string context it frames.
+        lines += _product_lines(p.context, p.encoded)
         lines += _context_lines(ctx)
         if p.hint:
             lines.append(p.hint)
@@ -232,7 +259,8 @@ class IndexTranslateAdapter(Adapter):
         if p.output == STRUCTURED:
             hard.append('以 JSON 格式输出：{"translation": "译文"}')
         # Context lines stay in English, marked as such (the card has no context field).
-        soft += [f"（英文说明）{line}" for line in _context_lines(ctx)]
+        # The product lines come first, like in the default adapter; English, marked as such.
+        soft += [f"（英文说明）{line}" for line in _product_lines(p.context, p.encoded) + _context_lines(ctx)]
         if p.hint:
             soft.append(f"（英文说明）{p.hint}")
         # Nothing to constrain: the vendor's plain prompt.
@@ -267,9 +295,12 @@ def batch_messages(inputs: Sequence[PromptInput]) -> list[dict]:
     lang = languages.name(locale, override=inputs[0].context.get("language"))
     product = inputs[0].context.get("product") or DEFAULT_PRODUCT
     lines = [(f"Translate each English UI string below into {lang} ({locale}), for {product}. "
-              "Translate each string on its own."),
-             ("Where a string lists fixed elements, copy each one exactly, the stated number of times, and "
-              f"place it where {lang} grammar needs it. Do not translate, change, add or remove any.")]
+              "Translate each string on its own.")]
+    # Said once for the batch: one run is one project, so every string shares the first one's product lines.
+    # No element renaming here: stand-ins are numbered per string, so no one string's mapping fits all.
+    lines += _product_lines(inputs[0].context)
+    lines.append("Where a string lists fixed elements, copy each one exactly, the stated number of times, and "
+                 f"place it where {lang} grammar needs it. Do not translate, change, add or remove any.")
     if any(p.encoded.has_pairs for p in inputs):
         lines.append("Each <gN>...</gN> pair wraps words: translate the words between them and keep both markers.")
     for n, p in enumerate(inputs, 1):
