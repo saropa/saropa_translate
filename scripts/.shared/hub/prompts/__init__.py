@@ -5,6 +5,7 @@
 * ``encode``: raw, tag and sentinel encoders and their exact decoders.
 * ``units``: what goes to the model (edges, ICU branches, sentences) and
   how code puts the answer back together.
+* ``element_notes``: what the fixed elements hold, from catalog metadata.
 * ``builder``: the prompt contract, the per-model prompt adapters, retry
   defect lines and answer parsing.
 
@@ -14,7 +15,7 @@ to wording, element naming, encoders or answer parsing.
 """
 from __future__ import annotations
 
-from . import builder, encode, languages, modes, units
+from . import builder, element_notes, encode, languages, modes, units
 
 # 4: ordinal branch hints name the written form.
 # 5: Chinese region tags read their own names (zh-TW "Traditional Chinese (Taiwan)", zh-HK,
@@ -29,6 +30,9 @@ from . import builder, encode, languages, modes, units
 #    hint saying to keep them. Every text held under 7 (run-dry.v1 held[], hold plural_number_outside) is sent again
 #    once on the first run under 8, since runner.held_reason holds only a park made with the current prompt version;
 #    a text that parks again on the same case is held again from then on.
-PROMPT_VERSION: str = "8"
+# 9: placeholder metadata reaches the prompt ("What the elements hold:": ARB type, sample value and
+#    description; a VS Code comment naming a placeholder), and a general VS Code comment is sent as "Where it
+#    appears". Present values are not touched; texts held under 8 are sent once more on the next run.
+PROMPT_VERSION: str = "9"
 
-__all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]
+__all__ = ["PROMPT_VERSION", "builder", "element_notes", "encode", "languages", "modes", "units"]

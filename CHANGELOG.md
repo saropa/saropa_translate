@@ -46,6 +46,7 @@ Install llama.cpp now recognizes the llama.cpp it installs, and says what happen
 
 - Install llama.cpp said only "Finished." and the card went on saying llama.cpp was not installed: newer llama.cpp releases print their version in another form, which was not read. Both forms are read now, an installed program that reports no build number is a failure and no longer "Finished.", every install attempt writes its own log (`logs/llamacpp-install-<time>.log` in the tool's data folder), and the card shows the tool's sentence, the log's full path and Open Log after a success as well as a failure.
 - A failed llama.cpp install or model download (including too little room on the drive) now says what to do next.
+- The model is now told what each placeholder holds: the type, sample value and description in an ARB file (for example `{name}`, type String, sample value "Math"), and VS Code comments, which were not sent before. Existing translations stay as they are; only texts held for review are asked for once more on the next run.
 
 ## [0.6.1] - 2026-12-05
 
