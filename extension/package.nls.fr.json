@@ -90,5 +90,6 @@
   "walkthrough.benchmark.media": "média/passage/étalon.md",
   "walkthrough.benchmark.title": "Comparer les modèles (facultatif)",
   "walkthrough.languages.media": "média/passage/les-langues.md",
-  "walkthrough.languages.title": "Choisir les langues"
+  "walkthrough.languages.title": "Choisir les langues",
+  "walkthrough.translate.description": "Choisissez les langues, puis cliquez sur le bouton Traduire.\n[Ouverture de la traduction](command:saropaTranslate.openScreen?%5B%22translate%22%5D)"
 }
