@@ -48,7 +48,7 @@ from hub.l10n import t
 from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
-from hub.prompts import PROMPT_VERSION, builder
+from hub.prompts import PROMPT_VERSION, builder, element_notes
 from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext
 from hub.validate.icu import without_fixed_number
@@ -516,7 +516,8 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
         parsed = parse(row.english, profile, project.config.dnt_terms)
     except SpanParseError as exc:
         raise RunRefused(f"{row.resource} {row.key}: the English does not parse ({exc})") from exc
-    context = {"where": (entry.meta.get("description") if entry else "") or "",
+    context = {# Where it appears, and what its placeholders hold, from the English entry's own metadata.
+               **element_notes.meta_context(entry.meta if entry else {}),
                # Register and language name are per string and locale: the project may scope them.
                "register": project.config.register_for(row.resource_name, row.key, row.locale) or "",
                # WS27: a bare tag of an active language is asked for its base variety by name.
@@ -532,6 +533,11 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                              identical_ok=project.config.identical_ok(row.resource_name, row.key, row.locale))
     est_out = 4 * builder.estimate_tokens(row.english) + 64
     est_prompt = builder.estimate_tokens(row.english) * 3 + 150
+    # Placeholder notes lengthen the prompt, so the dry run's token estimate counts them. (num_ctx itself is
+    # sized from the built messages, ladder._options.)
+    for key in (element_notes.META_KEY, element_notes.COMMENT_KEY):
+        if req.context.get(key):
+            est_prompt += builder.estimate_tokens(req.context[key])
     return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out, row.resource_name, row.value)
 
 
