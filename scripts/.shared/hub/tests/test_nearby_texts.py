@@ -11,6 +11,7 @@ any prompt. Each has a test here. No model, no socket: the scripted fake.
 from __future__ import annotations
 
 import dataclasses
+import json
 import sys
 import tempfile
 import unittest
@@ -32,7 +33,7 @@ from hub.engines import settings as es  # noqa: E402
 from hub.engines.fake import FakeBackend, pseudo_translate  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.memory._common import value_hash  # noqa: E402
-from hub.prompts import builder  # noqa: E402
+from hub.prompts import builder, element_notes  # noqa: E402
 from hub.prompts import encode as en  # noqa: E402
 from hub.prompts import modes as md  # noqa: E402
 from hub.prompts import units  # noqa: E402
@@ -296,6 +297,119 @@ class RunTests(unittest.TestCase):
         self.assertIn('"Cloudy" = "Cloudyë"', sent["Rainy"])
         # Key names are never sent (plan 4.2).
         self.assertFalse(any("weather" in text for text in sent.values()))
+
+
+class ComposedTests(unittest.TestCase):
+    """App description, tone, placeholder notes and nearby texts reach every prompt together.
+
+    Why: four features each add lines to the same prompt (product lines,
+    the register line with base-language inheritance, "What the elements
+    hold:", and the reference-only block). Each was tested alone; this
+    checks they compose on every path (single, retry, ICU branch, split
+    sentence, batch, the Chinese template), that the reference-copy check
+    does not mistake the new lines for a copied reference, and that num_ctx
+    is sized from the full prompt.
+    """
+
+    ABOUT, AUDIENCE, TONE = "A weather app for hikers", "Hikers planning a trip", "informal, tú"
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """A temp project: description, a tone set for es only, a placeholder comment and one finished neighbor."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        english = {"weatherA": "Sunny",
+                   "weatherNow": {"message": "Weather in {0}", "comment": ["{0} is the city name"]}}
+        project = wp.make_project(Path(self._tmp.name), english, {"es-MX": {"weatherA": "Soleado"}})
+        config = Path(project.root) / ".saropa-translate" / "config.json"
+        cfg = json.loads(config.read_text(encoding="utf-8"))
+        # The tone names the base language only, so es-MX must inherit it (tone fix); the context is the
+        # project's own description and audience (app description feature).
+        cfg["register"] = [{"value": self.TONE, "locales": ["es"]}]
+        cfg["context"] = {"description": self.ABOUT, "audience": self.AUDIENCE}
+        config.write_text(json.dumps(cfg), encoding="utf-8")
+        self.project = runner.ProjectRef.load(project.root, project.name, backup_root=Path(self._tmp.name) / "b")
+
+    def assert_all_four(self, text: str, *, references: bool = True) -> None:
+        """One prompt holds the product lines, the inherited tone, the placeholder note and (optionally) the block."""
+        self.assertIn(f"About the product: {self.ABOUT}", text)
+        self.assertIn(f"Its users: {self.AUDIENCE}", text)
+        self.assertIn(self.TONE, text)
+        self.assertIn("is the city name", text)
+        if references:
+            self.assertIn('"Sunny" = "Soleado"', text)
+
+    def test_all_four_features_in_every_prompt_path(self):
+        """Run plan, single, retry, branch, split, batch and Chinese template all carry every line."""
+        plan = runner.plan_run(self.project, locales=["es-MX"], settings=es.resolve({}),
+                               model_for=lambda _l: "m:1", nearby=True)
+        req = {i.key: i for i in plan.items}["weatherNow"].request
+        # The run plan filled every context key: product, inherited tone, comment, and the neighbor.
+        self.assertEqual((req.context.get("about"), req.context.get("audience"), req.context.get("register")),
+                         (self.ABOUT, self.AUDIENCE, self.TONE))
+        self.assertEqual(req.references, (("Sunny", "Soleado"),))
+
+        # Single then retry: the first answer drops the placeholder, the retry carries everything again. The
+        # clean answer must pass: the new lines are no reference, so reference_echo must not refuse it.
+        backend = FakeBackend(["drop", "ok"])
+        result = LadderEngine(backend).translate(req)
+        self.assertEqual(result.status, eb.OK)
+        self.assertEqual(len(backend.calls), 2)
+        for call in backend.calls:
+            self.assert_all_four(call.messages[-1]["content"])
+            # num_ctx is sized from the full built prompt, every added line included.
+            self.assertGreaterEqual(call.options["num_ctx"], ladder._need(call.messages, call.unit_text))
+        # An answer that repeats the description or audience words is not a copied reference.
+        self.assertFalse(builder.reference_echo(f"{self.ABOUT}: Clima en {{0}}", req.english, req.references))
+        self.assertFalse(builder.reference_echo(self.AUDIENCE, req.english, req.references))
+
+        # Batch: the product lines once at the top, the tone, note and block under the string.
+        batch = FakeBackend(["ok"])
+        LadderEngine(batch).translate_many([req, dataclasses.replace(req)])
+        text = batch.calls[0].messages[-1]["content"]
+        self.assert_all_four(text)
+        self.assertEqual(text.count("About the product:"), 1)
+
+        # The Chinese template, from the same request context.
+        encoded = en.encode(units.plan(req.parsed, "es-MX").units()[0].items, md.ModeConfig(req.mode, req.kind_modes))
+        zh = builder.IndexTranslateAdapter().messages(
+            builder.PromptInput(encoded, "es-MX", req.context, references=req.references))[0]["content"]
+        self.assert_all_four(zh)
+
+        # ICU branches and split sentences of an ARB string with the same context: each part sees all four.
+        # The ARB placeholder metadata replaces the bundle comment here, so the note on {city} reads "trail spots".
+        ctx = {k: v for k, v in req.context.items() if k != element_notes.COMMENT_KEY}
+        ctx[element_notes.META_KEY] = json.dumps({"city": {"type": "String", "description": "trail spots"}})
+        # The split case drops the placeholder until the ladder splits the string into sentences.
+        for english, split, script in (("{count, plural, one{# spot in {city}} other{# spots in {city}}}", 200,
+                                        ["ok"]),
+                                       ("Rain at {city} today. Then sun for the whole long afternoon.", 10,
+                                        ["drop", "drop", "drop", "ok"])):
+            with self.subTest(english=english):
+                parts = FakeBackend(script)
+                LadderEngine(parts, split_chars=split).translate(dataclasses.replace(
+                    ec.request(english, "arb", locale="es-MX", context=ctx), references=req.references,
+                    show_whole=True))
+                sent = [c.messages[-1]["content"] for c in parts.calls]
+                # More than one part was asked for, so the branch or sentence prompts were really built.
+                self.assertGreater(sum(1 for t in sent if "whole English message" in t), 1)
+                for text in sent:
+                    # Product lines, tone, neighbor and the whole message go with every part.
+                    self.assertIn(f"About the product: {self.ABOUT}", text)
+                    self.assertIn(f"Its users: {self.AUDIENCE}", text)
+                    self.assertIn(self.TONE, text)
+                    self.assertIn('"Sunny" = "Soleado"', text)
+                    # Only a real part (smaller than the message) is shown the whole message.
+                    # (The source line shows stand-ins, so the whole split string is told by its two sentences.)
+                    source = text.split("English source string:\n")[1]
+                    if not ("Rain at" in source and "Then sun" in source):
+                        self.assertIn("whole English message", text)
+                # The placeholder note goes only with the parts that hold {city}, and at least one does.
+                self.assertTrue(any("trail spots" in text for text in sent))
 
 
 if __name__ == "__main__":
