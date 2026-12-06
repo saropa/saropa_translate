@@ -58,6 +58,14 @@ End of input and Ctrl+C abort cleanly with the summary. Without a console a full
 first failure; a dry run records each failure as ignored, goes on and exits 1, so one unattended
 run lists every problem. The menu asks again on a typo and leaves on `q`.
 
+No release package, no release: when the package step failed and was ignored, or this version's
+`.vsix` is missing, the uploads, commit and push, tag and GitHub release are shown as `BLOCKED`
+with no Ignore that gets around it, and the run ends `NOT RELEASED` (exit 1). A `.vsix` from an
+earlier build does not count. Fix the package step and run `full` again: the uncommitted version
+edits are kept and the version is not bumped twice (a changelog line for the fix goes under that
+version's heading; preflight reports a new open section). The `gh workflow run` hint for Open VSX
+appears only when the GitHub release exists.
+
 The tag and the GitHub release run only when HEAD is the release commit (`release: v<version>`)
 and it is pushed (asked of `origin` with `git ls-remote`, not read from the local remote-tracking
 ref); otherwise both are skipped with the reason (for example after an ignored commit failure). The

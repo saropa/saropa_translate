@@ -36,6 +36,11 @@ runs the real check or step again; Ignore goes on and is listed in the summary
 answer is Abort. Without a console a full run aborts at the first failure; a
 dry run records each failure as ignored and goes on, so it reports them all.
 
+Without a release package (the package step failed and was ignored, or this
+version's .vsix is missing) the uploads, commit and push, tag and GitHub
+release are BLOCKED: no question and no Ignore gets around it. Fix the package
+step and run ``full`` again; the version already applied is kept, not bumped.
+
 The tag and the GitHub release run only when HEAD is this version's release
 commit and it is on the remote branch; otherwise both are skipped with the
 reason. Running ``full`` again after a partial release resumes it: the version
@@ -57,7 +62,7 @@ owner's go-ahead.
 
 Exit codes:
     0  released with no ignored failure (or the dry run passed, or the menu was left)
-    1  aborted, or failures were ignored (dry run or release)
+    1  aborted, blocked, or failures were ignored (dry run or release)
     2  usage error (bad arguments, or the bundled copy)
 """
 from __future__ import annotations
@@ -168,9 +173,11 @@ def preflight(run: console.Run, plan: flow.Plan, version: str | None) -> None:
 
 def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan: flow.Plan | None = None) -> bool:
     """``build.py <mode>`` as one step; its live output is the progress, framed by start and end lines."""
+    # *plan* is passed for the package step only; a dry run's package is never the release.
+    releasing = plan is not None and not plan.dry_run
+
     def action() -> list[str]:
         """Run build.py; the package step of a release also needs this version's fresh .vsix."""
-        releasing = plan is not None and not plan.dry_run
         # A file left by an earlier run must not pass as this run's package (every attempt).
         if releasing:
             flow.remove_stale_vsix(plan)
@@ -188,8 +195,12 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
         if releasing:
             return flow.package_problems(plan)
         return []
-    return run.step(name, action, fix=f"fix what build.py {mode} reported, then press R",
-                    ignore_effect=ignore_effect)
+    passed = run.step(name, action, fix=f"fix what build.py {mode} reported, then press R",
+                      ignore_effect=ignore_effect)
+    # Only a release package step that passed unlocks the steps that publish, commit and tag.
+    if releasing:
+        plan.packaged = passed
+    return passed
 
 
 def _after_abort(plan: flow.Plan, step: str, changed: list[str]) -> None:
@@ -198,8 +209,13 @@ def _after_abort(plan: flow.Plan, step: str, changed: list[str]) -> None:
     # Before the stores nothing left the machine; the version edits are undone with git.
     if index < flow.STEPS.index("marketplace"):
         if changed:
-            print(f'  nothing was published; undo the version edits: git -C "{flow.REPO}" checkout -- '
-                  + " ".join(changed))
+            print(f'  nothing was published; run publish.py full again to keep {plan.version}, or undo the '
+                  f'version edits: git -C "{flow.REPO}" checkout -- ' + " ".join(changed))
+        return
+    # Without the package the hand commands would commit, tag and release with no .vsix.
+    problem = flow.release_package_problem(plan)
+    if problem:
+        print(f"  {problem}; {flow.PACKAGE_BLOCK_FIX}")
         return
     print("  to finish by hand, fix the cause and run (or run publish.py full again; done steps are kept):")
     for command in flow.remaining_commands(plan, step):
@@ -226,7 +242,9 @@ def dry_run(version: str | None, skip_open_vsx: bool) -> int:
                   " (the package step copies it to extension/CHANGELOG.md)")
         run.end("version and changelog", "DRY")
         # Packaged at the current version so the .vsix content check runs without editing package.json.
-        _build_step(run, "package", "package", "the dry run lists the remaining commands", plan)
+        _build_step(run, "package", "package",
+                    "the dry run lists the remaining commands; a full run with this failure blocks the uploads, "
+                    "commit and push, tag and GitHub release", plan)
         # The uploads, commit, tag and release are listed as the commands they would run.
         for name, command in flow.step_commands(plan).items():
             reason = flow.skip_reason(plan, name)
@@ -257,6 +275,8 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
     run = console.Run(flow.STEPS)
     plan = flow.Plan(dry_run=False, skip_open_vsx=skip_open_vsx)
     changed: list[str] = []
+    # Why the release steps were blocked for lack of a package; "" when none was.
+    blocked = ""
     try:
         preflight(run, plan, version)
         _build_step(run, "checks and tests", "full", "the release goes on without a passing test run")
@@ -275,7 +295,10 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
                  fix="fix CHANGELOG.md or package.json as the message says, then press R",
                  ignore_effect="nothing is written; the package step then finds package.json at the old "
                                "version and asks again")
-        _build_step(run, "package", "package", "the uploads have no release .vsix and each asks again", plan)
+        _build_step(run, "package", "package",
+                    "there is no release package, so the uploads, commit and push, tag and GitHub release are "
+                    "BLOCKED: nothing is published, committed or tagged. To release, press R once the cause is "
+                    f"fixed, or {flow.PACKAGE_BLOCK_FIX}", plan)
 
         # Each remaining step is (name, action, fix, token) so failure handling is the same for all;
         # token is the variable a Retry re-reads or takes as a paste (uploads only).
@@ -297,6 +320,17 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
         ]
         for name, action, fix, token in steps:
             reason = flow.skip_reason(plan, name)
+            # No package, no release: checked before every step. A target left out anyway keeps its
+            # own reason, except Open VSX by workflow, which would wrongly promise a later publish.
+            problem = flow.release_package_problem(plan)
+            if problem and (not reason or (name == "open vsx" and plan.open_vsx_by_actions)):
+                # Said in full once; the later steps repeat only the status line with the fix.
+                if not blocked:
+                    console.say("fail", f"{problem}\nnothing is published, committed or tagged; "
+                                        f"{flow.PACKAGE_BLOCK_FIX}")
+                blocked = problem
+                run.end(name, f"BLOCKED (no release package: {flow.PACKAGE_BLOCK_FIX})")
+                continue
             # Fix (review): with the version or commit step ignored, the tag and the GitHub release
             # (gh makes a missing tag itself) would name whatever HEAD is; both wait for the pushed
             # release commit and say why when it is not there.
@@ -315,7 +349,7 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
             if reason:
                 run.end(name, f"SKIPPED ({reason})")
                 continue
-            run.step(name, lambda action=action: [] if action() else ["see the output above"],
+            run.step(name, lambda action=action: _gated(plan, action),
                      fix=fix, ignore_effect="the release goes on; finish this step by hand later",
                      # Fix (review): an upload rejected for a bad token can now take a new one on Retry.
                      on_retry=(lambda token=token: _token_retry(token)) if token else None)
@@ -325,7 +359,7 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
         _after_abort(plan, run.current, changed)
         run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=False)
         return 1
-    return _release_verdict(run, plan)
+    return _release_verdict(run, plan, blocked, changed)
 
 
 def tests_only(version: str | None, skip_open_vsx: bool) -> int:
@@ -351,6 +385,15 @@ def tests_only(version: str | None, skip_open_vsx: bool) -> int:
     return 0 if ok else 1
 
 
+def _gated(plan: flow.Plan, action: Callable[[], bool]) -> list[str]:
+    """One attempt of a release step; the package is checked again so a Retry never sends a missing file."""
+    problem = flow.release_package_problem(plan)
+    # The step itself is not run, so neither Retry nor Ignore can get around the missing package.
+    if problem:
+        return [f"{problem}; {flow.PACKAGE_BLOCK_FIX}"]
+    return [] if action() else ["see the output above"]
+
+
 def _upload_step(plan: flow.Plan, upload, store: str) -> bool:
     """Run one upload and record the store when it has this version, for the commit body and verdict."""
     done = upload(plan)
@@ -369,7 +412,8 @@ def _stop_reason(stop: BaseException) -> str:
 _PUBLIC_STEPS = ("marketplace", "open vsx", "commit and push", "tag", "github release")
 
 
-def _release_verdict(run: console.Run, plan: flow.Plan) -> int:
+def _release_verdict(run: console.Run, plan: flow.Plan, blocked: str = "",
+                     changed: list[str] | None = None) -> int:
     """Summary and exit code of a full run that was not aborted; words follow what actually passed.
 
     Fix (review): a run with ignored failures (a failed upload, say) still
@@ -383,6 +427,18 @@ def _release_verdict(run: console.Run, plan: flow.Plan) -> int:
     # A new release started the workflow: watch it (capped) instead of leaving the owner to check.
     if plan.open_vsx_by_actions and plan.release_created:
         follow_up = flow.watch_release_run(plan)
+    # Blocked for lack of a package: never RELEASED, even if nothing else was ignored.
+    if blocked:
+        run.summary(f"NOT RELEASED {plan.tag}: no release package; done: "
+                    + (", ".join(done) if done else "nothing public"), False, dry_run=False)
+        print(f'[publish] {flow.PACKAGE_BLOCK_FIX}: py -3 "{SCRIPTS / ENTRY}" full')
+        # The uncommitted bump is what the rerun resumes; undoing or re-bumping it is not needed.
+        if changed:
+            print(f"[publish] leave the {plan.version} version edits in place: the rerun keeps {plan.version}. "
+                  f"A changelog line for the fix goes under the {plan.version} heading, not a new section.")
+        if follow_up:
+            print(f"[publish] {follow_up}")
+        return 1
     # Clean run: every step passed or was deliberately skipped by flag.
     if not run.ignored:
         run.summary(f"RELEASED {plan.tag}", True, dry_run=False)
