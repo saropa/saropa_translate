@@ -19,7 +19,10 @@
  * Run > Translate, catalog group `project_run`:
  *   - D8  Tone: per listed language Formal, Informal or Not set (`projconf change --op set-register`);
  *         UI plan 9.4: plus one tone for the whole project (`--op set-register-all`), each language's
- *         own pick then reading as its exception ("Same as project" when it has none);
+ *         own pick then reading as its exception ("Same as project" when it has none). Every listed language
+ *         shows its tone in force (hand-written text included, never rewritten), a Custom pick takes the
+ *         project's own words, a regional language reads "Same as <base>" when it inherits, the default tone
+ *         is marked, and Fill Missing Tones gives languages with none their default (`--op fill-register`);
  *   - C5  Online services may receive this project's texts: a switch; turning it on asks inline first
  *         with the catalog's confirm sentence and saves only from that click (`settings set project:NAME`);
  *   - C6  Reuse translations from other projects: Exact matches or Off; C7 the per-language choice in a
@@ -231,6 +234,44 @@ export interface AppContextView extends RowBase {
   audienceText: RowText;
 }
 
+/** A tone pick: one of the two named tones, the project's own words ("custom"), or none of its own (""). */
+export type TonePick = "formal" | "informal" | "custom" | "";
+
+/**
+ * One language of the tone row (D8). `value` is the pick shown; `text` is the tone in force, whatever its
+ * wording, so hand-written tones are shown as written instead of reading "Not set".
+ */
+export interface ToneItem extends NamedLanguage {
+  value: TonePick;
+  /** The tone in force (own, inherited or project-wide), or null when the language has none. */
+  text: string | null;
+  /** The tone set for this language alone, or null. */
+  own: string | null;
+  /** Where the tone in force comes from; "own" for an older tool that does not say. */
+  source: "own" | "base" | "project" | "none";
+  /** The base language a regional language takes its tone from (source "base"), by name. */
+  fromName: string | null;
+  /** Where the tone would come from without its own pick, naming the "" choice ("Same as Spanish", "Not set"). */
+  unset: "own" | "base" | "project" | "none";
+  unsetName: string | null;
+  /** True when the tone in force is a hand-written rule shared with other languages (shown, never rewritten). */
+  hand: boolean;
+  /** The named tone Fill Missing Tones gives this language, marked "(default)" in the pick. */
+  defaultTone: "formal" | "informal" | null;
+  /** Rules for only some texts of this language, kept as written. */
+  someTexts: number;
+}
+
+/** The tone row (D8): the whole project's tone, each language's tone, and the fill of missing ones. */
+export interface ToneView extends RowBase {
+  all: "formal" | "informal" | "";
+  items: ToneItem[];
+  /** How many languages Fill Missing Tones would give a tone (0: nothing to fill, no note). */
+  missing: number;
+  /** The longest custom tone the tool takes. */
+  maxTone: number;
+}
+
 /** The reason id a row is drawn off with: changes to the project are not allowed yet. */
 export type OffReason = "not_allowed";
 
@@ -242,7 +283,7 @@ export interface TranslateSettingsView {
    * D8. `all` is the project-wide tone (UI plan 9.4; "" Not set); each item's "" means the language has
    * no exception, so it takes `all` ("Same as project") or none.
    */
-  tone: (RowBase & { all: "formal" | "informal" | ""; items: (NamedLanguage & { value: "formal" | "informal" | "" })[] }) | null;
+  tone: ToneView | null;
   cloud: (RowBase & { on: boolean; off: OffReason | null }) | null;
   reuse: (RowBase & { value: "exact" | "off"; off: OffReason | null }) | null;
   reuseLocales: (RowBase & { items: (NamedLanguage & { value: "same" | "exact" | "off" })[]; off: OffReason | null }) | null;
@@ -506,9 +547,23 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
   const off: OffReason | null = entry && !entry.editable ? "not_allowed" : null;
   const share = entry?.settings.tm?.share === "off" ? "off" : "exact";
   const perLanguage = entry?.settings.tm?.locales || {};
-  const tone = (locale: string): "formal" | "informal" | "" => {
-    const v = config?.config.register?.[locale];
-    return v === "formal" || v === "informal" ? v : "";
+  const toneItem = (l: NamedLanguage): ToneItem => {
+    const r = config?.config.register_languages?.[l.locale];
+    // An older tool sends only the screen-set picks: the two named tones, else nothing of its own.
+    if (!r) {
+      const v = config?.config.register?.[l.locale];
+      const named = v === "formal" || v === "informal" ? v : "";
+      return { ...l, value: named, text: named || null, own: named || null, source: named ? "own" : "none",
+        fromName: null, unset: toneAll() ? "project" : "none", unsetName: null, hand: false, defaultTone: null, someTexts: 0 };
+    }
+    // The pick: a named tone of its own, else its own words or a shared hand-written rule ("custom"), else
+    // none of its own (it then reads "Same as ..." or "Not set").
+    const value: TonePick = r.own === "formal" || r.own === "informal" ? r.own : r.own || r.hand ? "custom" : "";
+    return { ...l, value, text: r.value, own: r.own, source: r.source,
+      fromName: r.from ? languageName(ctx, r.from, config) : null,
+      unset: r.unset || "none", unsetName: r.unset_from ? languageName(ctx, r.unset_from, config) : null, hand: !!r.hand,
+      defaultTone: r.default === "formal" || r.default === "informal" ? r.default : null,
+      someTexts: typeof r.some_texts === "number" ? r.some_texts : 0 };
   };
   // UI plan 9.4: the project-wide tone, the unscoped rule the tool reports as register_all.
   const toneAll = (): "formal" | "informal" | "" => {
@@ -522,7 +577,10 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
   const view: TranslateSettingsView = {
     title: group.label,
     about: group.about,
-    tone: d8 && listed.length ? { ...base(ctx, d8), all: toneAll(), items: listed.map((l) => ({ ...l, value: tone(l.locale) })) } : null,
+    // Every listed language gets a tone line, with what Fill Missing Tones would fill counted by the tool.
+    tone: d8 && listed.length ? { ...base(ctx, d8), all: toneAll(), items: listed.map(toneItem),
+      missing: Object.keys(config?.config.register_missing || {}).length,
+      maxTone: typeof config?.config.register_max === "number" ? config.config.register_max : 0 } : null,
     cloud: c5 && entry ? { ...base(ctx, c5), on: shownSwitch(ctx, c5.id, entry.settings.allow_cloud_engines === true), off } : null,
     reuse: c6 && entry ? { ...base(ctx, c6), value: share, off } : null,
     reuseLocales: c7 && entry && listed.length ? { ...base(ctx, c7), items: listed.map((l) => ({ ...l, value: reuseOf(l.locale) })), off } : null,
@@ -704,6 +762,15 @@ function bool(args: unknown, name: string): boolean | null {
 export function cleanWord(value: string | null): string | null {
   const word = (value || "").trim();
   return word && word.length <= MAX_WORD && !/[\r\n\t]/.test(word) ? word : null;
+}
+
+/**
+ * A custom tone typed in the tone row: trimmed, one line, not empty and within the tool's limit; else null.
+ * A limit of 0 (an older tool that does not say) takes nothing, since that tool refuses custom tones.
+ */
+export function cleanTone(value: string | null, max: number): string | null {
+  const text = (value || "").trim();
+  return text && text.length <= max && !/[\r\n\t]/.test(text) ? text : null;
 }
 
 /**
@@ -986,12 +1053,25 @@ export async function handleTranslateSetting(args: unknown, ctx: TabContext): Pr
       await projconfChange(ctx, "D8", "set-register-all", value);
       return;
     }
+  } else if (view?.tone && id === "D8" && str(args, "act") === "fill") {
+    // Fill Missing Tones: every language with no tone gets its default in one change; only sent while
+    // the tool counts some, so a stale click on a filled row changes nothing.
+    if (view.tone.missing > 0) {
+      await projconfChange(ctx, "D8", "fill-register", "missing");
+      return;
+    }
   } else if (view?.tone && id === "D8") {
     const item = view.tone.items.find((i) => i.locale === locale);
     const value = str(args, "value");
-    // "" is Not set; the tool takes only the two tones.
+    // "" is none of its own (Same as ... or Not set); the two named tones as before.
     if (item && (value === "" || value === "formal" || value === "informal") && value !== item.value) {
       await projconfChange(ctx, "D8", "set-register", `${item.locale}=${value}`);
+      return;
+    }
+    // The project's own words for this language: one line within the tool's limit, and only a change is sent.
+    const text = cleanTone(str(args, "text"), view.tone.maxTone);
+    if (item && value === "custom" && text && text !== item.own) {
+      await projconfChange(ctx, "D8", "set-register", `${item.locale}=${text}`);
       return;
     }
   } else if (view?.cloud && id === "C5" && name) {

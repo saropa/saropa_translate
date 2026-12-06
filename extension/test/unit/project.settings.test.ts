@@ -47,6 +47,21 @@ function projconf(change: Record<string, unknown> = {}): CheckResult {
   return passed("projconf", { ...doc, config: { ...doc.config, ...change }, save_preview: null });
 }
 
+/** One language's tone as the tool reports it (`register_languages`), with the parts a test sets. */
+const toneRow = (over: Record<string, unknown>): Record<string, unknown> => ({ value: null, source: "none", from: null, own: null,
+  unset: "none", unset_from: null, hand: false, default: "formal", some_texts: 0, ...over });
+
+/**
+ * D8 like the owner's tablet app: German in own words, Spanish informal with es-MX inheriting it, French and
+ * Arabic with no tone (two missing) and one rule for some texts only.
+ */
+const TONES = { locales: ["de", "es", "es-MX", "fr"], register_max: 600, register_missing: { fr: "formal", ar: "formal" },
+  register_languages: {
+    de: toneRow({ value: "informal, du, never Sie", source: "own", own: "informal, du, never Sie" }),
+    es: toneRow({ value: "informal", source: "own", own: "informal", default: "informal" }),
+    "es-MX": toneRow({ value: "informal", source: "base", from: "es", unset: "base", unset_from: "es", default: "informal" }),
+    fr: toneRow({ some_texts: 1 }) } };
+
 /**
  * A tab context for one controller. `name` is the open folder's name (the registry name, since the
  * project check is not given); my_app is approved in the fixture, old_site is not.
@@ -267,6 +282,31 @@ describe("Setup > Languages project choices (controller)", () => {
     await set.op("runSetting", { id: "D8", locale: "de", value: "" });
     await set.op("runSetting", { id: "D8", locale: "de", value: "casual" });
     assert.deepEqual(set.runs.map((x) => x.args[6]), ["de="]);
+  });
+
+  it("tone shows every language's tone in force, saves own words and fills the missing ones in one change", async () => {
+    const r = lgRig({ checks: { projconf: projconf(TONES) } });
+    const tone = lgState(r).runSettings!.tone!;
+    const item = (locale: string) => tone.items.find((i) => i.locale === locale)!;
+    // Hand-written words read as Own words with their text, never as Not set; es-MX takes Spanish's tone.
+    assert.deepEqual([item("de").value, item("de").text], ["custom", "informal, du, never Sie"]);
+    assert.deepEqual([item("es").value, item("es").text], ["informal", "informal"]);
+    assert.deepEqual([item("es-MX").value, item("es-MX").source, item("es-MX").text, item("es-MX").fromName, item("es-MX").unsetName],
+      ["", "base", "informal", "Spanish", "Spanish"]);
+    assert.deepEqual([item("fr").value, item("fr").source, item("fr").defaultTone, item("fr").someTexts], ["", "none", "formal", 1]);
+    assert.equal(tone.missing, 2);
+    await r.op("runSetting", { id: "D8", act: "fill" });
+    assert.deepEqual(r.runs[0].args.slice(4, 7), ["fill-register", "--value", "missing"]);
+    // Own words: one line within the tool's limit, only when it differs from the stored words.
+    await r.op("runSetting", { id: "D8", locale: "de", value: "custom", text: "informal, du, never Sie" });
+    await r.op("runSetting", { id: "D8", locale: "de", value: "custom", text: "a\nb" });
+    await r.op("runSetting", { id: "D8", locale: "de", value: "custom", text: "x".repeat(601) });
+    await r.op("runSetting", { id: "D8", locale: "de", value: "custom", text: "  du, warm  " });
+    assert.deepEqual(r.runs.map((x) => x.args[6]), ["missing", "de=du, warm"]);
+    // Nothing missing: the fill click sends nothing.
+    const none = lgRig({ checks: { projconf: projconf({ ...TONES, register_missing: {} }) } });
+    await none.op("runSetting", { id: "D8", act: "fill" });
+    assert.equal(none.runs.length, 0);
   });
 
   it("online services: on asks with the catalog sentence and saves only from the click; off saves at once", async () => {
@@ -647,6 +687,33 @@ describe("project choices (screens)", () => {
     boxes[1].value = "Office staff";
     app.findAll((e) => e.tagName === "button" && e.textContent === "Save App Details")[0].click();
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D13", description: "A contacts app for small teams.", audience: "Office staff" });
+  });
+
+  it("Languages draws each tone in force, Own words with its box, and the missing-tone note with its fix", () => {
+    const l = translateShow(lgRig({ checks: { projconf: projconf(TONES) } }));
+    const d8 = row(l.root, "D8");
+    const select = (locale: string) => d8.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === `translate-D8-${locale}`)[0];
+    const box = (locale: string) => d8.findAll((e) => e.tagName === "input" && e.getAttribute("data-focus") === `translate-tone-text-${locale}`)[0];
+    // German's own words stand in their box; the default tone is marked; the region's "none" names its base.
+    assert.equal(box("de").value, "informal, du, never Sie");
+    assert.ok(select("es").findAll((e) => e.tagName === "option").some((o) => o.textContent === "Informal (default)"));
+    assert.ok(select("es-MX").findAll((e) => e.tagName === "option").some((o) => o.textContent === "Same as Spanish"));
+    assert.ok(d8.textContent.includes("In use: informal"));
+    assert.ok(d8.textContent.includes("1 more rule sets the tone of some texts only. It is kept as written."));
+    // Missing tones: neutral info with its fix in the same row (UI guide 7.11).
+    assert.ok(d8.textContent.includes("2 languages have no tone, so the model picks one."));
+    d8.findAll((e) => e.tagName === "button" && e.textContent.includes("Fill 2 Missing Tones"))[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D8", act: "fill" });
+    // Own words opens the box without saving; Save Tone sends the words.
+    const posted = ops(l.posted).length;
+    select("fr").value = "custom";
+    select("fr").dispatch("change");
+    assert.equal(ops(l.posted).length, posted);
+    box("fr").value = "vous";
+    const french = d8.findAll((e) => e.classList.contains("translate-tone")
+      && e.findAll((x) => x.getAttribute("data-focus") === "translate-D8-fr").length > 0)[0];
+    french.findAll((e) => e.tagName === "button" && e.textContent === "Save Tone")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D8", locale: "fr", value: "custom", text: "vous" });
   });
 
   it("Languages draws C5-C7 off with the reason for a project not approved", () => {

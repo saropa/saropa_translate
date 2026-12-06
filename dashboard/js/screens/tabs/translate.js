@@ -1300,6 +1300,75 @@
       return el("label", { class: "set-field" }, [el("span", { class: "set-label", text: t("translate.settings.tone.all") }), select]);
     }
 
+    /**
+     * One language's tone (D8): a list of Formal, Informal (the language's default marked), Custom and the
+     * choice of none of its own, named for what it then takes ("Same as Spanish", "Same as project", "Not
+     * set"). Custom opens a text box with the tone in force, saved by its own button, so hand-written tones
+     * are shown and edited as written, never replaced by a pick. A tone the language does not set itself
+     * (inherited, project-wide or a rule shared with other languages) is quoted under the list.
+     */
+    function tonePick(s, i) {
+      const saving = Boolean(s.outcome && s.outcome.phase === "saving");
+      // The default mark tells the person what Fill Missing Tones would pick for this language.
+      const named = function (v) {
+        const words = t("translate.settings.tone." + v);
+        return i.defaultTone === v ? t("translate.settings.tone.default", { tone: words }) : words;
+      };
+      const unsetWords = i.unset === "base" && i.unsetName ? t("translate.settings.tone.same_as", { language: i.unsetName })
+        : i.unset === "project" ? t("translate.settings.tone.same") : t("translate.settings.not_set");
+      const choices = [["formal", named("formal")], ["informal", named("informal")]];
+      // Custom only when the tool takes the project's own words (it says its limit).
+      if (s.maxTone > 0) { choices.push(["custom", t("translate.settings.tone.custom")]); }
+      // A shared hand-written rule stays in force without a pick of its own, so "none" would change nothing.
+      if (!(i.hand && !i.own)) { choices.push(["", unsetWords]); }
+      const select = el("select", { class: "set-select", dataset: { focus: "translate-" + s.id + "-" + i.locale },
+        "aria-label": t("translate.settings.pick_for", { language: i.name }) }, choices.map(function (c) {
+        return el("option", { value: c[0], text: c[1] });
+      }));
+      select.value = i.value;
+      select.disabled = saving;
+      const box = el("input", { type: "text", class: "set-input translate-tone-text", maxlength: String(s.maxTone || 0),
+        dataset: { focus: "translate-tone-text-" + i.locale }, "aria-label": t("translate.settings.tone.custom_for", { language: i.name }) });
+      box.value = i.value === "custom" ? (i.own || i.text || "") : "";
+      box.disabled = saving;
+      const save = kit.button({ label: t("translate.settings.tone.save"), kind: "secondary", busyOnClick: false, onClick: function () {
+        ctx.op("projectSetting", { id: s.id, locale: i.locale, value: "custom", text: box.value });
+      } });
+      const custom = el("div", { class: "set-row translate-tone-custom", hidden: i.value !== "custom" }, [box, save]);
+      // Enter saves, as the button does.
+      box.addEventListener("keydown", function (e) { if (e.key === "Enter") { save.click(); } });
+      select.addEventListener("change", function () {
+        // Custom saves nothing yet: it opens the text box, whose own button saves the words.
+        if (select.value === "custom") {
+          custom.hidden = false;
+          box.focus();
+          return;
+        }
+        ctx.op("projectSetting", { id: s.id, locale: i.locale, value: select.value });
+      });
+      // The tone in force when the language does not set it itself, quoted so its words are never hidden.
+      const quoted = i.value !== "custom" && i.text && (i.source === "base" || i.source === "project" || i.hand)
+        ? el("p", { class: "kit-muted translate-tone-note", text: t("translate.settings.tone.uses", { tone: i.text }) }) : null;
+      // Rules for only some texts are kept as written; the note says they exist so nothing is hidden.
+      const some = i.someTexts > 0 ? el("p", { class: "kit-muted translate-tone-note", text: kit.tp("translate.settings.tone.some_texts", i.someTexts) }) : null;
+      return el("div", { class: "translate-tone" }, [
+        el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(i.locale, { name: i.name }), el("span", { text: i.name })]), select]),
+        custom, quoted, some]);
+    }
+
+    /**
+     * The languages with no tone (D8): neutral info, since the model then picks its own register, with its fix
+     * in the same row (UI guide 7.11): Fill Missing Tones gives each its default in one change.
+     */
+    function toneMissing(s) {
+      if (!s.missing) { return null; }
+      return el("div", { class: "set-row translate-tone-missing" }, [
+        el("span", { class: "kit-muted", text: kit.tp("translate.settings.tone.missing", s.missing) }),
+        kit.button({ label: kit.tp("translate.settings.tone.fill", s.missing), kind: "secondary", icon: "wand",
+          disabled: Boolean(s.outcome && s.outcome.phase === "saving"),
+          onClick: function () { ctx.op("projectSetting", { id: s.id, act: "fill" }); } })]);
+    }
+
     /** Two to four buttons, one pressed (the plan's "segments"); a click on another saves it. */
     function segments(s, items) {
       return el("div", { class: "translate-segments", role: "group", "aria-label": s.label }, items.map(function (item) {
@@ -1371,15 +1440,14 @@
     function settingsContent(s) {
       const tones = [["formal", t("translate.settings.tone.formal")], ["informal", t("translate.settings.tone.informal")],
         ["", t("translate.settings.not_set")]];
-      // UI plan 9.4: with a project-wide tone, a language without its own pick takes it ("Same as project").
-      const perTone = s.tone && s.tone.all ? tones.slice(0, 2).concat([["", t("translate.settings.tone.same")]]) : tones;
       const reuse = [["exact", t("translate.settings.reuse.exact")], ["off", t("translate.settings.reuse.off")]];
       const perLanguage = [["same", t("translate.settings.reuse.same")]].concat(reuse);
       return [
         el("p", { class: "kit-muted", text: s.about }),
+        // Each language's tone in force with its pick; the missing-tone note and its fix sit in the same row.
         s.tone ? choiceRow(s.tone, toneAll(s.tone, tones), el("div", { class: "translate-setting-picks" }, s.tone.items.map(function (i) {
-          return settingPick(s.tone.id, i.locale, i.name, perTone, i.value, s.tone.outcome && s.tone.outcome.phase === "saving");
-        }))) : null,
+          return tonePick(s.tone, i);
+        })), toneMissing(s.tone)) : null,
         // What the app is and who uses it: sent with every translation request, so it sits beside the tone.
         s.app ? appRow(s.app) : null,
         s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, true), null, settingConfirm(s.cloud)) : null,
