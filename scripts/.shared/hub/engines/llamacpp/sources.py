@@ -40,6 +40,15 @@ class NoBuild(RuntimeError):
     """The release has no Windows CUDA build this PC's driver can run."""
 
 
+class ForeignBin(OSError):
+    """The folder's ``bin`` (or ``bin.old``) holds files that are not llama.cpp; nothing is replaced."""
+
+    def __init__(self, path: Path):
+        """Keep the path, so the refusal names it."""
+        super().__init__(f"{path} is not a llama.cpp install")
+        self.path = path
+
+
 @dataclass(frozen=True)
 class Release:
     """The release's build number and the two archives to install."""
@@ -143,14 +152,27 @@ def _server_in(folder: Path) -> Path | None:
 
 def install(folder: Path, release: Release, opener: download.Opener = download.urllib_opener,
             progress: download.Progress | None = None) -> Path:
-    """Download and unpack *release* into ``<folder>/bin``, keeping the old build until the new one is there."""
+    """Download and unpack *release* into ``<folder>/bin``, keeping the old build until the new one is there.
+
+    Refused before anything is downloaded when ``bin`` or ``bin.old`` is not a llama.cpp install, or ``bin.new`` /
+    ``bin.moving`` was not made by the tool (``files.foreign_bin``): the swap below would rename and delete it.
+    """
+    foreign = files.foreign_bin(folder)
+    # Fix (data loss): a person's own bin folder in a chosen folder was renamed to bin.old and deleted.
+    if foreign is not None:
+        raise ForeignBin(foreign)
     archives = [download.fetch(release.main, opener, progress)]
     if release.cudart is not None:
         archives.append(download.fetch(release.cudart, opener, progress))
-    staging = folder / "bin.new"
+    staging = folder / files.STAGING_NEW
+    # Checked again after the download: a bin.new made while it ran must not be deleted either.
+    if not files.staging_is_ours(staging):
+        raise ForeignBin(staging)
     if staging.exists():
+        # Marked by an earlier, stopped install (or empty): the tool's own, so it is cleared.
         shutil.rmtree(staging)
-    staging.mkdir(parents=True)
+    # Marked, so a later install knows this folder is the tool's and may clear it.
+    files.mark_staging(staging)
     for archive in archives:
         _unpack(archive, staging)
     exe = _server_in(staging)
@@ -165,12 +187,19 @@ def install(folder: Path, release: Release, opener: download.Opener = download.u
         inner.rmdir()
     target = files.server_exe(folder).parent
     old = folder / "bin.old"
+    # Checked again after the download: a folder made while it ran must not be replaced either.
+    foreign = files.foreign_bin(folder)
+    if foreign is not None:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ForeignBin(foreign)
     if old.exists():
         shutil.rmtree(old)
     # The swap: the working build becomes bin.old only once the new one is complete.
     if target.exists():
         target.replace(old)
     staging.replace(target)
+    # The folder is bin now, no longer staging: the marker goes, so bin holds only the release's files.
+    files.unmark(target)
     shutil.rmtree(old, ignore_errors=True)
     for archive in archives:
         archive.unlink(missing_ok=True)

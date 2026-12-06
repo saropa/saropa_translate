@@ -11,13 +11,19 @@
  *   - Install llama.cpp / Update llama.cpp (download from the llama.cpp release; inline confirmation, owner go-ahead);
  *   - Download Model, {size} (the model files from Hugging Face; inline confirmation, owner go-ahead);
  *   - Use This Model (the engine model setting, for every language; applies on the click, with Stop Using beside it).
+ * Stop Using stays offered whenever the setting names the model; chosen but not ready (files not found after a folder
+ * change, llama.cpp missing) is a warning that says so, with the install step or Stop Using as its fix.
  * The card says which folder llama.cpp and the model files are in (once when they share it). Choose Folder… (VS
  * Code's folder picker) changes it and Use Default Folder undoes a choice; both apply on the click, take the installed
- * llama.cpp along (`llamacpp folder`), move no model files and download nothing.
- * llama.cpp installed elsewhere gets Move llama.cpp (`llamacpp move`), neutral until a move has failed; a failed move,
- * or old files it could not remove, is a warning with that button as its fix.
+ * llama.cpp along (`llamacpp folder`), move no model files and download nothing; a program that could not follow is
+ * said in the card (or, when the tool recorded it, by the status with its fix).
+ * llama.cpp installed elsewhere gets Move llama.cpp (`llamacpp move`), neutral until a move has failed; a failed move
+ * is a warning with that button as its fix. Old files a move could not remove are a warning with Remove Old Copy,
+ * offered only once llama.cpp is in its folder (before that, the click would run a move, not a removal).
  * A drive that is not NVMe, or without room for the download, is a warning in the same card with Choose Folder… as
  * its fix (style guide 7.11); without room the Download button is left out, since it could only be refused.
+ * With a chosen folder, model files (or a started download) used from another folder are a warning that names that
+ * folder once, with Choose Folder… / Use Default Folder as its fix.
  * A PC with no card the model can use shows no card at all.
  *
  * Every word the screen shows is a key of dashboard/strings/engines.en.json; run labels and confirmations go
@@ -78,12 +84,22 @@ export interface LlamaView {
   diskWarning: string | null;
   /** The warning that the folder's drive cannot take the download, or null. */
   room: { key: string; params: { need: string; free: string } } | null;
+  /**
+   * The warning that the model files (or a started download) are used from another folder than the chosen one, naming
+   * that folder once; its fix is Choose Folder… / Use Default Folder in `folderButtons`. Null otherwise.
+   */
+  elsewhere: { key: string; params: { folder: string } } | null;
   /** Choose Folder… (the fix of both drive warnings), then Use Default Folder while a folder is chosen. */
   folderButtons: LlamaButton[];
   inUse: boolean;
+  /**
+   * The model is chosen for translating but not ready here (files not found, llama.cpp missing or old): the warning
+   * and its fix button (the install step, or Stop Using); null otherwise.
+   */
+  notReady: { key: string; params: Record<string, string>; button: LlamaButton } | null;
   /** The next step's button, or null when the model is in use. */
   step: LlamaButton | null;
-  /** Stop Using, while the model is in use. */
+  /** Stop Using, whenever the engine setting names this model (ready or not). */
   stop: LlamaButton | null;
   busy: boolean;
   /** The last install, download or setting change. */
@@ -177,13 +193,37 @@ function folderButtons(s: CliLlama): LlamaButton[] {
   return s.folder_source === "setting" ? [choose, { op: "llamaDefaultFolder", label: "engines.llamacpp.default_folder" }] : [choose];
 }
 
-/** The folder lines: one when llama.cpp and the model files share a folder, so no path is said twice. */
-function placesFor(s: CliLlama, downloaded: boolean): LlamaPlace[] {
+/**
+ * The warning that the files are used from another folder than the chosen one, or null.
+ *
+ * Fix: after Choose Folder… a copy found in an older noted folder was loaded with no word, so the person believed the
+ * chosen folder was in use. Only for a chosen folder: without one, files are used where they are by design and the
+ * folder line says where.
+ */
+function elsewhereFor(s: CliLlama, downloaded: boolean): LlamaView["elsewhere"] {
+  // An older tool sends no `files_elsewhere`: nothing is claimed then.
+  if (!s.folder || s.folder_source !== "setting" || s.files_elsewhere !== true) {
+    return null;
+  }
+  return { key: downloaded ? "engines.llamacpp.files_elsewhere" : "engines.llamacpp.download_elsewhere",
+    params: { folder: s.folder } };
+}
+
+/**
+ * The folder lines: one when llama.cpp and the model files share a folder, so no path is said twice. While the
+ * files are used from another folder than the chosen one, the warning names that folder and only llama.cpp's
+ * line stays.
+ */
+function placesFor(s: CliLlama, downloaded: boolean, elsewhere: boolean): LlamaPlace[] {
   if (!s.folder) {
     return [];
   }
-  const model: LlamaPlace = { key: downloaded ? "engines.llamacpp.folder_here" : "engines.llamacpp.folder_next", path: s.folder };
   const p = s.program;
+  // The model files' folder is said once, in the warning; llama.cpp keeps its own line.
+  if (elsewhere) {
+    return p ? [{ key: p.found ? "engines.llamacpp.program_here" : "engines.llamacpp.program_next", path: p.folder }] : [];
+  }
+  const model: LlamaPlace = { key: downloaded ? "engines.llamacpp.folder_here" : "engines.llamacpp.folder_next", path: s.folder };
   // An older tool says nothing about the program's folder.
   if (!p) {
     return [model];
@@ -219,12 +259,30 @@ function moveFor(s: CliLlama): LlamaMove | null {
     return { button, note: where, warning: { key: MOVE_FAILED[e.code] || MOVE_FAILED.failed,
       params: { detail: e.detail || e.code, need: gb(e.need_gb ?? 0), free: gb(e.free_gb ?? 0) } } };
   }
-  if (p.leftover) {
+  // Fix (review): Remove Old Copy showed while llama.cpp itself was still outside its folder, and its click ran
+  // `llamacpp move`, which then copied the whole program instead of removing anything. Old files are offered for
+  // removal only once the program is where it belongs (the move's own cleanup, `move` with nothing to move); until
+  // then the card offers Move llama.cpp below, and after the move the old copies are offered here.
+  if (p.leftover && !p.elsewhere) {
+    // Every folder still holding old files is named (fix: only the last move's folder was kept and shown).
+    const olds = p.leftovers && p.leftovers.length ? p.leftovers : [p.leftover];
     return { button: { op: "llamaMove", label: "engines.llamacpp.remove_old" }, note: null,
-      warning: { key: "engines.llamacpp.leftover", params: { old: p.leftover } } };
+      warning: { key: "engines.llamacpp.leftover", params: { old: olds.join("; ") } } };
   }
   // Not tried yet: an offer, not a warning.
   return p.elsewhere ? { button, warning: null, note: where || { key: "engines.llamacpp.move_offer", params: {} } } : null;
+}
+
+/**
+ * The warning for a model the engine setting names that is not ready here, with its fix: the install step when
+ * llama.cpp is missing or old, else Stop Using (model files not found: the sentence says they stay where they were
+ * downloaded and that Choose Folder… can point at them again).
+ */
+function notReadyFor(s: CliLlama, step: LlamaButton | null, stop: LlamaButton): LlamaView["notReady"] {
+  if (s.next === "install" || s.next === "upgrade") {
+    return { key: "engines.llamacpp.in_use_no_program", params: {}, button: step || stop };
+  }
+  return { key: "engines.llamacpp.in_use_no_files", params: { folder: s.folder || "" }, button: stop };
 }
 
 /** The card's view, or null when this PC cannot run any quant (no card, too little memory) or the tool has no status. */
@@ -241,9 +299,15 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   const diskWarning = s.disk.warning === "hdd" ? "engines.llamacpp.slow_hdd" : s.disk.warning === "not_nvme" ? "engines.llamacpp.slow_ssd" : null;
   const room = roomFor(s, q.downloaded);
   const step = stepFor(s, q.quant, q.download_gb);
-  const inUse = !!s.in_use && s.next === "ready";
+  const chosen = !!s.in_use;
+  const inUse = chosen && s.next === "ready";
   const failed = !!m.outcome && !m.outcome.ok;
   const move = moveFor(s);
+  const elsewhere = elsewhereFor(s, q.downloaded);
+  // Fix: after Choose Folder… or Use Default Folder a chosen model whose files were not found read as merely not
+  // downloaded, with no word and no Stop Using, while every translation with it would fail.
+  const stop: LlamaButton | null = chosen ? { op: "llamaStop", label: "engines.llamacpp.stop" } : null;
+  const notReady = stop && !inUse ? notReadyFor(s, step, stop) : null;
   return {
     name: row ? row.version : s.name,
     ollama: row ? { tag: row.tag, license: row.license } : null,
@@ -252,19 +316,22 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
     pc: { card: s.card.name || "", cardGb: s.card.total_gb, ramGb: s.ram.total_gb },
     quant: { name: q.quant, downloadGb: q.download_gb, ramGb: q.ram_need_gb, layers: q.n_cpu_moe, downloaded: q.downloaded },
     server: { build: s.server.build, min: s.server.min_build, found: !!s.server.found },
-    places: placesFor(s, q.downloaded),
+    places: placesFor(s, q.downloaded, elsewhere !== null),
     move,
     diskWarning,
     room,
+    elsewhere,
     folderButtons: folderButtons(s),
     inUse,
+    notReady,
     // A download that could only be refused is not offered: Choose Folder… is the step then.
     step: room && step?.op === "llamaDownload" ? null : step,
-    stop: inUse ? { op: "llamaStop", label: "engines.llamacpp.stop" } : null,
+    stop,
     busy: m.busy,
     outcome: m.outcome,
-    // An optional offer is neutral (never counted); a slow drive or a failed step is a warning with its fix here.
-    level: diskWarning || room || failed || move?.warning ? "attention" : inUse ? "ok" : "neutral",
+    // An optional offer is neutral (never counted); a slow drive, a failed step, a chosen model that is not ready or
+    // files used from another folder than the chosen one is a warning with its fix here.
+    level: diskWarning || room || failed || move?.warning || notReady || elsewhere ? "attention" : inUse ? "ok" : "neutral",
   };
 }
 
@@ -342,8 +409,16 @@ async function saveFolder(ctx: TabContext, folder: string | null): Promise<void>
   const outcome = await ctx.run({ label: ctx.t("Saving the llama.cpp folder"), script: "translate",
     args: llamaFolderArgs(folder), log: "onFailure", resultInTab: true });
   m.busy = false;
+  const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as
+    { move?: unknown; recorded?: unknown; summary?: unknown };
+  // Fix (review): a folder change whose program move failed exited 0 and the card said nothing. The tool now exits
+  // non-zero then. A failed move the tool recorded comes back with the status, as a warning with Move llama.cpp (or
+  // Remove Old Copy) as its fix, so it is not said twice; an unrecorded one is said here, in the card, with its
+  // sentence (folder saved, program not moved), and the status then offers Move llama.cpp beside it.
+  const recordedMove = typeof doc.move === "string" && doc.recorded === true;
+  const text = typeof doc.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary;
   // The card shows the new folder, so only a refusal gets a line.
-  m.outcome = outcome.ok ? null : logged(ctx, outcome.message || outcome.summary, false, outcome.log);
+  m.outcome = outcome.ok || recordedMove ? null : logged(ctx, text, false, outcome.log);
   ctx.requestCheck("engines", "llama.cpp folder");
   ctx.refresh();
 }

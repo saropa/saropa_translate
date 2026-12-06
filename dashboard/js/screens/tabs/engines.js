@@ -1125,7 +1125,13 @@
       // Both drive warnings are cleared by Choose Folder… below, in this card.
       v.room ? el("p", { role: "alert", text: ctx.t(v.room.key, v.room.params) }) : null,
       v.diskWarning ? el("p", { role: "alert", text: ctx.t(v.diskWarning) }) : null,
+      // Files used from another folder than the chosen one: the folder is named here once; its fix, Choose Folder…
+      // or Use Default Folder, is in the row below.
+      v.elsewhere ? el("p", { role: "alert", text: ctx.t(v.elsewhere.key, v.elsewhere.params) }) : null,
       v.inUse ? el("p", { role: "status", text: ctx.t("engines.llamacpp.in_use") }) : null,
+      // Chosen but not ready (files not found after a folder change, llama.cpp missing): a warning whose fix,
+      // the install step or Stop Using, is in the row below.
+      v.notReady ? el("p", { role: "alert", text: ctx.t(v.notReady.key, v.notReady.params) }) : null,
       // A failed move or a left-over copy is a warning; its button is in the row below.
       v.move && v.move.warning ? el("p", { role: "alert", text: ctx.t(v.move.warning.key, v.move.warning.params) }) : null,
       v.move && v.move.note ? muted(ctx.t(v.move.note.key, v.move.note.params)) : null]);
@@ -1343,15 +1349,26 @@
   }
 
   /**
-   * The fix of the larger model's card while Models is closed: its drive warning with Choose Folder…, or a failed
-   * step's sentence with the button that tries again (else Open Log). The card itself holds the same controls.
+   * The fix of the larger model's card while Models is closed, in the card's own order: its drive warning (or files
+   * used from another folder than the chosen one) with Choose Folder…, a failed move or old copy with Move llama.cpp / Remove Old Copy, a chosen model that is not
+   * ready with its fix, or a failed step's sentence with the button that tries again (else Open Log). The card
+   * itself holds the same controls.
    */
   function llamaFixes(ctx, v) {
     if (!v || !warns(v.level)) { return []; }
-    const drive = v.room ? ctx.t(v.room.key, v.room.params) : v.diskWarning ? ctx.t(v.diskWarning) : null;
-    const b = drive ? v.folderButtons[0] : v.step || v.stop || v.folderButtons[0];
+    // Files used from another folder than the chosen one share the drive warnings' fix (Choose Folder…), so they
+    // take the same slot, after them in the card's order.
+    const drive = v.room ? ctx.t(v.room.key, v.room.params) : v.diskWarning ? ctx.t(v.diskWarning)
+      : v.elsewhere ? ctx.t(v.elsewhere.key, v.elsewhere.params) : null;
+    // Fix: a failed move or left-over copy showed as "<name>: " with the step's button; its own sentence and
+    // button are used now.
+    const moved = !drive && v.move && v.move.warning ? v.move : null;
+    const notReady = !drive && !moved ? v.notReady : null;
+    const b = drive ? v.folderButtons[0] : moved ? moved.button : notReady ? notReady.button : v.step || v.stop || v.folderButtons[0];
     const log = v.outcome && v.outcome.logRef;
-    const text = ctx.t("engines.fold.warning", { name: v.name, word: drive || (v.outcome ? v.outcome.text : "") });
+    const word = drive || (moved ? ctx.t(moved.warning.key, moved.warning.params) : null)
+      || (notReady ? ctx.t(notReady.key, notReady.params) : null) || (v.outcome ? v.outcome.text : "");
+    const text = ctx.t("engines.fold.warning", { name: v.name, word: word });
     let control = null;
     if (b) {
       control = closedButton(ctx.t(b.label, b.params || {}), "secondary", function () { ctx.op(b.op, null); });

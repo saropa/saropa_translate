@@ -491,6 +491,29 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.equal(byClass(card, "engines-model").length, 1);
     // The drive warning's fix is in the card and under the closed Models header.
     assert.ok(byClass(l.screen, "engines-closed-fix").some((f) => f.textContent.includes("not NVMe") && f.textContent.includes("Choose Folder")));
+    // A left-over copy under the closed header says its own sentence with Remove Old Copy (it read "<name>: " with
+    // the Download button).
+    const leftover = showing("download", { llamacpp: { ...llamacpp, diskWarning: null, move: { note: null,
+      warning: { key: "engines.llamacpp.leftover", params: { old: "C:\\old" } },
+      button: { op: "llamaMove", label: "engines.llamacpp.remove_old" } } } });
+    const fix = byClass(leftover.screen, "engines-closed-fix").find((f) => f.textContent.includes("C:\\old"))!;
+    assert.ok(fix && fix.textContent.includes("Remove Old Copy") && !fix.textContent.includes("Download Model"), fix?.textContent);
+    // A chosen model that is not ready: its sentence in the card and under the closed header, with Stop Using.
+    const stop = { op: "llamaStop", label: "engines.llamacpp.stop" };
+    const notReady = showing("download", { llamacpp: { ...llamacpp, diskWarning: null, stop,
+      notReady: { key: "engines.llamacpp.in_use_no_files", params: { folder: "H:\\new" }, button: stop } } });
+    assert.ok(byClass(notReady.screen, "engines-llama")[0].textContent.includes("not found in H:\\new"));
+    const nr = byClass(notReady.screen, "engines-closed-fix").find((f) => f.textContent.includes("H:\\new"))!;
+    assert.ok(nr && nr.textContent.includes("Stop Using"), nr?.textContent);
+    // Files used from an older folder than the chosen one: named once in the card, and under the closed header with
+    // Choose Folder… (they were used without a word).
+    const elsewhere = showing("download", { llamacpp: { ...llamacpp, diskWarning: null,
+      elsewhere: { key: "engines.llamacpp.files_elsewhere", params: { folder: "F:\\Ollama\\saropa-llamacpp" } } } });
+    const elsewhereCard = byClass(elsewhere.screen, "engines-llama")[0];
+    assert.equal(elsewhereCard.textContent.split("F:\\Ollama\\saropa-llamacpp").length - 1, 1, "the folder is named once");
+    assert.ok(elsewhereCard.textContent.includes("not from the chosen folder"));
+    const ef = byClass(elsewhere.screen, "engines-closed-fix").find((f) => f.textContent.includes("not from the chosen folder"))!;
+    assert.ok(ef && ef.textContent.includes("Choose Folder"), ef?.textContent);
   });
 
   // Ollama refused a download as too old: the refused download's own card says so and holds the fix.

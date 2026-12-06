@@ -6,10 +6,18 @@ Ollama's models. Without a folder of its own chosen
 (engine setting ``llamacpp_folder``), model files now go into
 ``SUBFOLDER`` inside the model folder Ollama uses.
 
-* **Chosen folder wins.** With the setting, model files go there and nowhere
-  else is searched. A chosen folder that is an Ollama model folder gets the
-  files in ``SUBFOLDER``, so Ollama's own ``blobs``/``manifests`` and a
-  ``models`` store inside it are never mixed with them.
+* **Chosen folder wins.** With the setting, new model files go there. A chosen
+  folder that is an Ollama model folder gets the files in ``SUBFOLDER``, so
+  Ollama's own ``blobs``/``manifests`` and a ``models`` store inside it are
+  never mixed with them. Any other chosen folder gets the program in its
+  ``bin``, so a folder whose ``bin`` (or ``bin.old``) is not llama.cpp, or
+  whose ``bin.new`` / ``bin.moving`` was not made by the tool, is refused
+  (``refusal``): the install or a move would replace or delete it.
+* **Folders that held model files are remembered** (``relocate`` record,
+  ``model_folders``: noted at a download, a folder change and a move, never
+  at a status read) and searched whatever the setting, so a changed folder
+  never hides files already downloaded. A noted folder that is gone or on a
+  drive not plugged in is skipped.
 * **Without it** the target is ``<Ollama's folder>/SUBFOLDER``; the hub
   folder (the old default) when Ollama's folder is missing, holds a program
   (a file of ours there would block Move Ollama) or sits in a source project.
@@ -143,13 +151,14 @@ def _program_folder(target: Path, record: relocate.Record, earlier: Iterable[Pat
 
     *last* is asked only when nothing else has a program (it reads Ollama's files).
     """
-    left = record.leftover["folder"] if record.leftover else None
+    lefts = [e["folder"] for e in record.leftovers]
     noted = Path(record.folder) if record.folder else None
 
     def usable(folder: Path) -> bool:
         """True when *folder* holds a program that is not the remains of a move."""
         # Files a move could not delete are not an install, unless the note says the program is back there.
-        if left and model_store.same_folder(folder, left) and not (noted and model_store.same_folder(folder, noted)):
+        left = any(model_store.same_folder(folder, f) for f in lefts)
+        if left and not (noted and model_store.same_folder(folder, noted)):
             return False
         return files.server_exe(folder).is_file()
 
@@ -168,6 +177,10 @@ def resolve(chosen: str | None, hub_root: Path, ollama: Callable[[], list[Path]]
         """The folders Ollama names, the one it uses first."""
         return [Path(p) for p in (ollama or ollama_folders)() if p]
 
+    # Fix: after a folder change (the chosen one, or Ollama's), files already downloaded were not found and the
+    # whole download was offered again. Every folder that held them is noted and searched.
+    # Fix: a noted folder that was removed, or is on a drive not plugged in, is skipped (nothing is written here).
+    remembered = [Path(p) for p in relocate.present_model_folders(record)]
     if chosen:
         picked = Path(chosen)
         nested = holds_ollama_models(picked)
@@ -175,13 +188,25 @@ def resolve(chosen: str | None, hub_root: Path, ollama: Callable[[], list[Path]]
         program = _program_folder(target, record, (picked, default),
                                   lambda: [p / SUBFOLDER for p in named_folders()])
         # Files an earlier version put straight into a chosen Ollama folder are still found.
-        return Places(target, SOURCE_SETTING, program, (picked,) if nested else ())
+        return Places(target, SOURCE_SETTING, program, _distinct([*([picked] if nested else []), *remembered], target))
     named = named_folders()
     shared = named[0] / SUBFOLDER if named and _can_share(named[0]) else None
     target = shared or default
     others = [default, *(p / SUBFOLDER for p in named)]
     program = _program_folder(target, record, others, lambda: ())
-    return Places(target, SOURCE_OLLAMA if shared else SOURCE_TOOL, program, _distinct(others, target))
+    return Places(target, SOURCE_OLLAMA if shared else SOURCE_TOOL, program, _distinct([*others, *remembered], target))
+
+
+def holding_folders(where: Places, catalog_models, resources) -> list[Path]:
+    """The folders that hold model files (complete or started) of any quant of *catalog_models*, to be noted."""
+    out: list[Path] = []
+    for model in catalog_models:
+        for quant in model.quants:
+            folder = where.holding(model.hf_repo, quant.quant, quant.download_bytes, resources)
+            # Only a folder with bytes on disk is worth remembering; the target alone says nothing yet.
+            if bytes_on_disk(folder, model.hf_repo, quant.quant) > 0 and folder not in out:
+                out.append(folder)
+    return out
 
 
 def refusal(folder: Path) -> str | None:
@@ -198,4 +223,10 @@ def refusal(folder: Path) -> str | None:
     for part in (folder, *folder.parents):
         if part.name.lower() in model_store.STORE_PARTS and model_store.holds_store(part.parent):
             return "inside_store"
+    # Fix (data loss): llama.cpp installs into the chosen folder's bin (an Ollama folder gets SUBFOLDER instead);
+    # a bin of the person's own, or a bin.new / bin.moving the tool did not make, would be replaced or deleted, so
+    # such a folder is refused. The folder checked is the one the program would go to.
+    target = folder / SUBFOLDER if holds_ollama_models(folder) else folder
+    if files.foreign_bin(target) is not None:
+        return "foreign_bin"
     return None
