@@ -37,13 +37,14 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.6.3] - Unreleased
+## [0.6.3] - 2026-12-05
 
 Version 0.6.2 was tagged but never published; this release brings its changes.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-3)
 
 ### Internal
 
+- `publish.py full` no longer uploads, commits, tags or creates a GitHub release without this run's release `.vsix`: after an ignored package failure those steps are BLOCKED, a rerun keeps the applied version, and the `gh workflow run` hint appears only when the release exists.
 - The llama.cpp install log is written by its own module (`hub.engines.llamacpp.install_log`), so the one-write-path source scan passes without exempting the `llamacpp` command.
 - Save App Details runs as one multi-step action (`stepped`), so its second write cannot start after Stop; the multi-step guard test passes again.
 
