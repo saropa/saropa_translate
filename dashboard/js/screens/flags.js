@@ -11,21 +11,23 @@
 (function (root) {
   "use strict";
 
-  // Language tag (as the hub writes it) to ISO 3166 country code, or null when no flag of that
-  // country is shipped (the neutral badge shows). One row per hub.locale_tags.TARGET_LOCALES tag
+  // Language tag (as the hub writes it) to ISO 3166 country code (or a flag-icons subdivision file
+  // such as es-ct), or null when no flag of that country is shipped (the neutral badge shows). One row per hub.locale_tags.TARGET_LOCALES tag
   // (hub/tests/test_locale_list_sync.py fails on drift) plus the source language: zh-Hant is not
-  // a row, country() resolves it (script Hant to the zh-TW row). The WS27 region varieties are rows;
-  // those whose country has no shipped file (es-419, es-MX, fr-CA, zh-HK) are null, and country()
-  // then falls back to the language's flag, as for any region without a shipped file.
+  // a row, country() resolves it (script Hant to the zh-TW row). The WS27 region varieties are rows.
+  // Fix (owner report): 19 languages (bg, el, fi and others) were null and drew a "BG" text badge
+  // instead of a flag; every target language now has a shipped flag. Catalan has no country, so it
+  // takes Catalonia's flag (es-ct); Tamil takes India's, where most of its speakers live. es-419 stays
+  // null on purpose: Latin America has no single flag, so country() falls back to Spanish's flag.
   const LANGUAGES = {
-    "en": "us", "en-GB": "gb", "ar": "sa", "bg": null, "bn": "bd", "ca": null, "cs": null, "da": null,
-    "de": "de", "el": null, "es": "es", "es-419": null, "es-ES": "es", "es-MX": null, "et": null,
-    "fa": "ir", "fi": null, "fil": "ph", "fr": "fr", "fr-CA": null, "fr-FR": "fr",
-    "he": "il", "hi": "in", "hr": null, "hu": null, "id": "id", "it": "it", "ja": "jp", "ko": "kr",
-    "lt": null, "lv": null, "ms": null, "nb": null, "nl": "nl", "pl": "pl", "pt": "pt", "pt-BR": "br",
-    "pt-PT": "pt", "ro": null, "ru": "ru", "sk": null, "sl": null, "sr": null, "sv": null, "sw": "tz",
-    "ta": null, "th": "th", "tr": "tr", "uk": "ua", "ur": "pk", "vi": "vn", "zh": "cn", "zh-CN": "cn",
-    "zh-HK": null, "zh-TW": "tw"
+    "en": "us", "en-GB": "gb", "ar": "sa", "bg": "bg", "bn": "bd", "ca": "es-ct", "cs": "cz", "da": "dk",
+    "de": "de", "el": "gr", "es": "es", "es-419": null, "es-ES": "es", "es-MX": "mx", "et": "ee",
+    "fa": "ir", "fi": "fi", "fil": "ph", "fr": "fr", "fr-CA": "ca", "fr-FR": "fr",
+    "he": "il", "hi": "in", "hr": "hr", "hu": "hu", "id": "id", "it": "it", "ja": "jp", "ko": "kr",
+    "lt": "lt", "lv": "lv", "ms": "my", "nb": "no", "nl": "nl", "pl": "pl", "pt": "pt", "pt-BR": "br",
+    "pt-PT": "pt", "ro": "ro", "ru": "ru", "sk": "sk", "sl": "si", "sr": "rs", "sv": "se", "sw": "tz",
+    "ta": "in", "th": "th", "tr": "tr", "uk": "ua", "ur": "pk", "vi": "vn", "zh": "cn", "zh-CN": "cn",
+    "zh-HK": "hk", "zh-TW": "tw"
   };
   // English variety names the tool shows, to the tag each one means. A project may name a bare tag
   // for a variety (language_names: pt is "Brazilian Portuguese"), and the flag must follow the name

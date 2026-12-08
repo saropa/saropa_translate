@@ -77,8 +77,26 @@ class LocaleListSync(unittest.TestCase):
         """A non-null flag row needs its SVG, or the picker shows a broken image."""
         text = _text(_FLAGS)
         body = re.search(r"const LANGUAGES = \{(.*?)\};", text, re.DOTALL).group(1)
-        for code in set(re.findall(r':\s*"([a-z]{2})"', body)):
+        # A subdivision file (Catalan's es-ct) is a flag too, so it is checked with the country codes.
+        for code in set(re.findall(r':\s*"([a-z]{2}(?:-[a-z]{2})?)"', body)):
             self.assertTrue((_REPO / "dashboard" / "flags" / f"{code}.svg").exists(), code)
+
+    def test_every_target_language_has_a_flag(self):
+        """Owner report: bg, el and fi drew a "BG" text badge. A null row is allowed only when its
+        language's own row has a flag (es-419 falls back to es), so every target draws a flag."""
+        body = re.search(r"const LANGUAGES = \{(.*?)\};", _text(_FLAGS), re.DOTALL).group(1)
+        rows = {tag: None if value == "null" else value
+                for tag, value in re.findall(r'"([A-Za-z0-9-]+)":\s*("[^"]+"|null)', body)}
+        for tag in TARGET_LOCALES:
+            # The same fallback as flags.js country(): the exact row, else the language subtag's row.
+            self.assertTrue(rows.get(tag) or rows.get(tag.split("-")[0]), tag)
+
+    def test_every_target_language_has_a_name(self):
+        """Owner report: the language table showed "bg" for Bulgarian because the screens' name
+        table had no row for it; every target tag must resolve without UnknownLanguage."""
+        from hub.prompts import languages  # noqa: PLC0415 - after isolation
+        for tag in TARGET_LOCALES:
+            self.assertNotEqual(languages.name(tag), tag, tag)
 
     def test_qwen_supports_every_tag_and_labels_it(self):
         """Qwen's supported set derives from the list, and each tag has a prompt label."""
