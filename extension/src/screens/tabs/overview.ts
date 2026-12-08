@@ -127,6 +127,11 @@ interface StoredResult extends ResultLine {
    * Problems left it standing until it was closed or the card was clicked again.
    */
   approval?: true;
+  /**
+   * A second fact said after the line, kept apart from it so a line the draw rewrites (Ollama back up) still says it:
+   * duplicate texts removed before a one-language run failed (appendTargetLine).
+   */
+  extra?: string;
 }
 
 /** One row of the language list. */
@@ -863,24 +868,29 @@ export function tableRowRun(ctx: TabContext, locale: string, outcome: RunOutcome
 /**
  * Add *text* after a target's result line, keeping its level and fix button. Used when one result line must say two
  * things that both happened: a one-language run that failed after the file's duplicate texts were removed says the
- * failure and the removal (Fix, hardening: the failure line replaced the removal line and its Undo). Nothing stored:
- * the text becomes the line, at *level*.
+ * failure and the removal (Fix, hardening: the failure line replaced the removal line and its Undo). The text is kept
+ * as the line's `extra`, so a line the draw rewrites (Ollama running again) still says it. When the target has no
+ * line, the text becomes its line, at *level*. Setting the line drops the target's Undo; the caller offers it after.
  */
 export function appendTargetLine(ctx: TabContext, target: string, text: string, level: ResultLine["level"]): void {
   const stored = mem(ctx).results?.[target];
-  setResult(ctx, target, stored ? { ...stored, line: `${stored.line} ${text}` } : { level, line: text });
+  setResult(ctx, target, stored ? { ...stored, extra: stored.extra ? `${stored.extra} ${text}` : text } : { level, line: text });
 }
 
 /**
  * A target's result line as the screen gets it: the kept fix becomes a button with a fresh token. A line
  * blocked by a stopped Ollama says so once Ollama answers, and offers Run Again in place of Start Ollama.
  */
-function shownResult(ctx: TabContext, target: string): ResultLine | null {
+export function shownResult(ctx: TabContext, target: string): ResultLine | null {
   const stored = mem(ctx).results?.[target];
   if (!stored) {
     return null;
   }
-  const { fixOf, ollamaDown, approval, ...line } = stored;
+  const { fixOf, ollamaDown, approval, extra, ...stated } = stored;
+  // The second fact (appendTargetLine) follows whichever line is shown, so it is never lost.
+  const line = extra ? { ...stated, line: `${stated.line} ${extra}` } : stated;
+  // The Undo of the write this line reports, kept by the shared module under the same target.
+  const undo = undoLine(ctx, target);
   // Fix (W10): a "not allowed" line outlived the Allow Changes click that cleared its cause. Derived on every draw,
   // never written back: once changes are allowed the line has nothing left to say, so it is not shown.
   if (approval && approvalState(ctx) === "ok_or_unknown") {
@@ -889,14 +899,19 @@ function shownResult(ctx: TabContext, target: string): ResultLine | null {
   // Derived on every draw, never written back: if Ollama stops again, the line offers Start Ollama again.
   if (ollamaDown && ollamaUpSince(ctx.check("engines"), ollamaDown.failedAt)) {
     const again = ctx.runAgain?.(target);
-    return { ...(line.ref ? { ref: line.ref } : {}), level: "attention",
-      line: ctx.t("Ollama is running now. This run did not finish. Run it again."), ...(again ? { action: again } : {}) };
+    // Fix (review): this line dropped the removal said after it and its Undo, once Ollama was back.
+    const rerun = ctx.t("Ollama is running now. This run did not finish. Run it again.");
+    return { ...(line.ref ? { ref: line.ref } : {}), level: "attention", line: extra ? `${rerun} ${extra}` : rerun,
+      ...(again ? { action: again } : {}), ...(undo ? { undo } : {}) };
   }
   // The target is the card's own run slot, so a start from this button reports in the same card.
   const action = screenFix(fixOf, ctx, target);
-  // The Undo of the write this line reports, kept by the shared module under the same target.
-  const undo = undoLine(ctx, target);
   return { ...line, ...(action ? { action } : {}), ...(undo ? { undo } : {}) };
+}
+
+/** The language name for a tag, as the language table shows it (exported for the Translate tab's helper lines). */
+export function languageName(ctx: TabContext, locale: string): string {
+  return nameOf(ctx, locale);
 }
 
 /** The language name for a tag, from the check, else the settings, else the tag. */

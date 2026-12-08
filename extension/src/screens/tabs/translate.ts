@@ -34,6 +34,7 @@
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig } from "../../checks/types";
+import { FINAL_JOB_STATES as ENDED_JOB_STATES } from "../../services/cancelStuck";
 import { JobRow } from "../../types";
 import { GitData, classify, translationPatterns } from "../../git/finishModel";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
@@ -45,10 +46,10 @@ import { FixedFile, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLin
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
-import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
+import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, offeredRun, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
-  tableRowRun, appendTargetLine } from "./overview";
+  tableRowRun, appendTargetLine, languageName } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
@@ -1226,7 +1227,8 @@ function alsoRunning(ctx: TabContext): PanelView["also"] {
   return (ctx.jobs?.() ?? []).map((job) => {
     // The same rules as the status menu (extension.ts jobsFor): what each state can take.
     const kinds = JOB_ACTIONS.filter((kind) => jobAllows(kind, job.state));
-    const skipped = jobSkipped(ctx, job);
+    // Each language by the name the table shows (Fix, review: the line used tags such as "ar").
+    const skipped = jobSkipped(ctx, job, (locale) => languageName(ctx, locale));
     return { id: job.job_id,
       label: ctx.t("{project}: {languages}", { project: job.project, languages: job.locales.join(", ") || ctx.t("all languages") }),
       progress: ctx.t("{done} of {total}", { done: n(job.done), total: n(job.total) }),
@@ -1237,32 +1239,39 @@ function alsoRunning(ctx: TabContext): PanelView["also"] {
 }
 
 /**
- * The sentence of a helper job that left out languages whose file cannot be read (owner rule: a language without
- * issues is never blocked, so the job runs the rest). It names the languages and where the fix is: the language's row
- * on this screen, which offers Remove Duplicate Texts or Open File. Undefined when the job skipped nothing.
+ * The sentence of a helper job that fixed or left out language files (owner rule: a language without issues is never
+ * blocked, so the job runs the rest). One sentence per language and cause, each naming the language as the table does
+ * (*name*: tag to name) and its fix. Fix (review): one sentence for every skipped language read "on the ar, de row" and
+ * asked for Remove Duplicate Texts on languages that only had other read errors. Undefined when there is nothing to say.
  */
-export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale: string; code: string }[]; fixed?: unknown }): string | undefined {
+export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale: string; code: string }[]; fixed?: unknown },
+  name: (locale: string) => string = (locale) => locale): string | undefined {
   const rows = Array.isArray(job.skipped) ? job.skipped.filter((r) => r && typeof r.locale === "string") : [];
-  const fixed = fixedFromRows(job.fixed);
   const parts: string[] = [];
-  // Owner decision: duplicates are fixed, not skipped. The fix is said here and on the language's row, with Undo.
-  for (const f of fixed) {
+  // Owner decision: duplicates are fixed, not skipped. The fix is said here and, once the job ends, on the row with Undo.
+  for (const f of fixedFromRows(job.fixed)) {
     parts.push(fixedLine(ctx.t, f, "this"));
   }
-  const locked = [...new Set(rows.filter((r) => r.code === "duplicate_keys_not_allowed").map((r) => r.locale))].join(", ");
-  const other = rows.filter((r) => r.code !== "duplicate_keys_not_allowed");
-  const languages = [...new Set(other.map((r) => r.locale))].join(", ");
-  // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
-  if (locked) {
-    parts.push(ctx.t("Skipped {languages}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Settings.", { languages: locked }));
-  }
-  if (languages) {
-    // A duplicate still skipped is one whose fix failed: the row's button tries it again. Any other read error is
-    // corrected in the file the row opens.
-    parts.push(other.some((r) => r.code === "duplicate_keys")
-      // Fix (hardening): "on its row below" depended on where the table sits; the line names the language's row instead.
-      ? ctx.t("Skipped {languages}: its translation file cannot be read. Press Remove Duplicate Texts on the {languages} row of the language table.", { languages })
-      : ctx.t("Skipped {languages}: its translation file cannot be read. Correct it from the {languages} row of the language table.", { languages }));
+  const seen = new Set<string>();
+  for (const r of rows) {
+    // A file read against two English sources is listed twice: one sentence per language and cause.
+    const id = `${r.locale}\u0000${r.code}`;
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const language = name(r.locale);
+    if (r.code === "duplicate_keys_not_allowed") {
+      // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
+      parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Settings.", { language }));
+    } else if (r.code === "duplicate_keys") {
+      // A duplicate still skipped is one whose fix failed: the row's button tries it again. The row is named, not
+      // placed ("below" depended on the layout).
+      parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Press Remove Duplicate Texts on the {language} row of the language table.", { language }));
+    } else {
+      // Any other read error is corrected in the file the row opens.
+      parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Correct it from the {language} row of the language table.", { language }));
+    }
   }
   return parts.length ? parts.join(" ") : undefined;
 }
@@ -1670,25 +1679,72 @@ export function keepFixesWithFailure(ctx: TabContext, files: FixedFile[], projec
   }
 }
 
+/** When a run's removed duplicate texts are translated: in this run only when it ended well and was not stopped. */
+export function fixWhen(outcome: { ok: boolean; reason?: string }): "this" | "next" {
+  return outcome.ok && outcome.reason !== "cancel" ? "this" : "next";
+}
+
+/** The kept-store key of a project's helper fixes that are done with (undone, closed or replaced on their row). */
+function jobFixesKey(project: string): string {
+  return `translate.jobFixesDone:${project}`;
+}
+
 /**
- * The helper's fixes not yet shown on their rows: each backup run is placed once (ctx.memory), so a job's status
- * read again does not replace a newer line or an Undo already used. Called while the jobs are read for the view.
+ * Put the fixes of the helper's ended jobs on their rows with Undo, each once. Placed when the job has ended, so the
+ * sentence can say truly when the removed texts are translated: "in this run" only for a job that finished well,
+ * else "on the next run" (Fix, review: a failed or stopped job also said "in this run"). While a job runs, its "Also
+ * running" line says the fix.
+ *
+ * A placed fix whose Undo is no longer offered on its row was undone, closed or replaced: it is recorded as done in
+ * the kept store (VS Code's global state), so a restart does not bring it back with a live Undo (Fix, review: the
+ * record lived only in memory). The record keeps only runs the helper still lists (Fix, review: it only grew).
+ * Without a kept store (tests, older hosts) the record lives in memory. Called while the rows are read for the view.
  */
-export function placeJobFixes(ctx: TabContext, jobs: { project: string; fixed?: unknown }[]): void {
-  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
-  const shown = (ctx.memory.jobFixesShown as string[] | undefined) || [];
-  for (const job of jobs) {
-    // Only this screen's project: another project's row is not on this screen.
-    if (!facts?.project || job.project !== facts.project) {
-      continue;
-    }
-    const fresh = fixedFromRows(job.fixed).filter((f) => f.run && !shown.includes(f.run));
-    if (fresh.length) {
-      placeFixed(ctx, fresh, job.project, "this");
-      shown.push(...fresh.map((f) => f.run!));
+export function placeJobFixes(ctx: TabContext, jobs: { project: string; state?: string; fixed?: unknown }[]): void {
+  const project = dataOf(ctx.check<TranslateFacts>("flutter"))?.project;
+  if (!project) {
+    return;
+  }
+  const key = jobFixesKey(project);
+  const stored = (ctx.kept ? ctx.kept.get(key) : ctx.memory[key]) as unknown;
+  const done = new Set<string>(Array.isArray(stored) ? stored.filter((r): r is string => typeof r === "string") : []);
+  // This session's placed fixes: backup run (or file, for a fix with no Undo record) -> the row it is on.
+  const placed = (ctx.memory.jobFixesPlaced as Record<string, string> | undefined) || {};
+  for (const [id, target] of Object.entries(placed)) {
+    // Its Undo is gone from the row (undone, closed, or a newer result): done for good.
+    if (offeredRun(ctx, target) !== id) {
+      done.add(id);
+      delete placed[id];
     }
   }
-  ctx.memory.jobFixesShown = shown;
+  const listed = new Set<string>();
+  for (const job of jobs) {
+    // Only this screen's project, and only an ended job (an open one says its fix on its "Also running" line).
+    if (job.project !== project || !job.state || !ENDED_JOB_STATES.has(job.state)) {
+      continue;
+    }
+    for (const f of fixedFromRows(job.fixed)) {
+      const id = f.run || `file:${f.file}`;
+      listed.add(id);
+      if (done.has(id) || placed[id]) {
+        continue;
+      }
+      placeFixed(ctx, [f], project, job.state === "done" ? "this" : "next");
+      // With no Undo record there is nothing to watch: shown once, then done.
+      if (f.run) {
+        placed[id] = "lang:" + f.locale;
+      } else {
+        done.add(id);
+      }
+    }
+  }
+  ctx.memory.jobFixesPlaced = placed;
+  const keep = [...done].filter((id) => listed.has(id));
+  if (ctx.kept) {
+    ctx.kept.set(key, keep.length ? keep : undefined);
+  } else {
+    ctx.memory[key] = keep;
+  }
 }
 
 /**
@@ -2033,8 +2089,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     log: "always", resultInTab: true, ownFix: true, itemName: (item) => names.get(item) || item });
   // Owner decision: a language file with duplicate texts was fixed before translating; each fix is said on its
   // language's row with Undo. Placed first: the write happened whatever the rest of the run did.
+  // Fix (review): a failed or stopped run had not translated the removed texts, yet the line said "in this run".
   placeFixed(ctx, fixedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
-    || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx), "this");
+    || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx), fixWhen(outcome));
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.

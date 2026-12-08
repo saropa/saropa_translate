@@ -41,7 +41,21 @@ Extension: `npx tsc -p .`, then each of the 44 unit test files that reference a 
 
 Tests: `translate.controller` 114, `translate.screen` 74, `overview.controller` 69, `overview.screen` 38, `duplicates` 9, `style.guards` 40, `markers.guards` 4, `markers.screen` 14, `inline.anchors` 10, `screens.host` 50, `causes` 22, `problems.controller` 117: all pass, none fail. `scripts/build.py check`: PASS.
 
+### Second review
+
+1. The fix of a helper job is placed on its row once the job has ended, and says "Translated again in this run" only for a job that finished well; a failed or stopped job says "on the next run" (`placeJobFixes`). While a job runs, its "Also running" line carries the fix.
+2. The removal said after a one-language failure is kept apart from the failure line (`StoredResult.extra`), so when Ollama is running again and the draw rewrites the line, the removal sentence and its Undo stay (`shownResult`).
+3. A placed fix whose Undo is no longer offered on its row (undone, closed or replaced) is recorded as done in the tab's kept store (VS Code global state, key `translate.jobFixesDone:<project>`), so a restart does not bring it back with a live Undo.
+4. The helper's line says one sentence per language and cause: Remove Duplicate Texts only for a duplicate whose fix failed, Correct it for other read errors, Allow Changes for a duplicate in a project whose changes are not allowed.
+5. Those sentences name each language as the language table does (`overview.languageName`).
+6. A failed or stopped run of the Translate tab says its removed texts are translated on the next run (`fixWhen`).
+7. The `appendTargetLine` comment states what the code does.
+8. The done record keeps only backup runs the helper still lists; this session's placed fixes are a map that loses each entry once it is done.
+
+Tests: `translate.controller` 118 (5 new for these findings), `translate.screen` 74, `overview.controller` 69, `overview.screen` 38, `problems.controller` 117, `duplicates` 9, `style.guards` 40, `markers.guards` 4, `markers.screen` 14, `inline.anchors` 10, `screens.host` 50, `causes` 22, `undo.parts` 4, `cancelStuck` 15, `benchmark.trial` 13, `project.settings` 33: all pass, none fail. `scripts/build.py check`: PASS.
+
 ## Open, unverified
 - The real VS Code and dashboard flows were not exercised: the row line and Undo after a run, the Repair card's Undo This Run over several backup runs, the Problems Undo lines, the helper job line.
-- After the editor restarts, a fix from an ended job that the helper still lists is placed on its row again with Undo, even if it was undone or closed in the earlier session (the record of placed fixes lives in the tab's memory). Undo of such a fix is refused by `restore` when the file changed since, and the line can be closed.
+- After the editor restarts, a helper fix that was placed but neither undone nor closed is placed on its row again with Undo (by design: its Undo still stands). A fix whose Undo was used in another tab or from the command line is not known to this record; its Undo is then refused by `restore`, and the line can be closed.
+- A helper fix is no longer shown on the language's row while its job is running, only on the job's "Also running" line; it reaches the row when the job ends.
 - A language whose file has duplicates may lack its own one-language Translate button until the file is fixed, since the count cannot read it; the main Translate button covers it.
