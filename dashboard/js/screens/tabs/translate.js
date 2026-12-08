@@ -837,8 +837,10 @@
         return kit.button({ label: a.label, kind: "secondary", onClick: function () { ctx.op("job", { id: job.id, action: a.kind }); } });
       }))]);
     if (!job.skipped) { return row; }
-    // One warning marker for the line (its frame, no badge inside it), the fix in the sentence itself.
-    const note = kit.statusFrame(el("p", { class: "translate-also-skipped", role: "status", text: job.skipped }), "attention");
+    // One marker for the line (its frame, no badge inside it), the fix in the sentence itself. Attention while a
+    // language is left out; ok when the job only fixed duplicate texts (their Undo is on the language's row).
+    const note = kit.statusFrame(el("p", { class: "translate-also-skipped", role: "status", text: job.skipped }),
+      job.skippedLevel === "ok" ? "ok" : "attention");
     return el("li", { class: "translate-also-item" }, [row, note]);
   }
 

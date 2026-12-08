@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub import causes
+from hub.write import duplicate_keys
 from hub.engines import base as eb
 from hub.engines import require_allowed
 from hub.engines import settings as engine_settings
@@ -113,6 +114,9 @@ class JobRunner:
         # Per job: the languages its last items() count left out because their file cannot be read
         # (hub.causes.skipped_rows rows). The daemon journals them and shows them in the job's status row.
         self._skipped: dict[str, list[dict]] = {}
+        # Per job: the language files its last items() count fixed before translating (duplicate texts;
+        # hub.write.duplicate_keys.fixed_rows rows). The daemon journals them for the job's status row and Undo.
+        self._fixed: dict[str, list[dict]] = {}
 
     def _gate_options(self, job: Mapping) -> dict:
         """Extra go-ahead options for the backend factory: the access level of an agent job (D36).
@@ -183,15 +187,39 @@ class JobRunner:
         # Owner rule: a language without issues is never blocked. An unreadable language file is left out (its
         # language gets no rows) and kept for the status with its cause, instead of failing the whole job.
         unreadable: list = []
-        rows = [r for r in audit_levels.collect(project.root, project.config, hub=self.hub_root, unreadable=unreadable)
-                if (r.resource_name, r.locale) not in covered]
+        rows = audit_levels.collect(project.root, project.config, hub=self.hub_root, unreadable=unreadable)
         wanted = set(job["scope"].get("locales") or [])
+        # Owner decision: a language file with duplicate texts is fixed before translating, never skipped. Only the
+        # job's own languages are fixed, and only where the project's changes are allowed; otherwise that language is
+        # skipped with Allow Changes as its fix (duplicate_keys_not_allowed).
+        mine = [u for u in unreadable if not wanted or u.locale in wanted]
+        # The project's own backup folder (the runner's, or the default one), as every write of this job uses.
+        fixed = duplicate_keys.settle(project, mine, duplicate_keys.Policy(self._allowed(job), True, project.backup_root))
+        self._fixed[job["job_id"]] = duplicate_keys.fixed_rows(fixed)
+        unreadable = mine
+        if fixed:
+            # A fixed file reads again, so its language's texts (the removed ones included) join this job.
+            again: list = []
+            rows = audit_levels.collect(project.root, project.config, hub=self.hub_root, unreadable=again)
+            settled = {u.path: u for u in mine}
+            unreadable = [settled.get(u.path, u) for u in again if not wanted or u.locale in wanted]
+        rows = [r for r in rows if (r.resource_name, r.locale) not in covered]
         # Only the job's own languages are its news (a job for German says nothing about Arabic).
-        self._skipped[job["job_id"]] = causes.skipped_rows(u for u in unreadable if not wanted or u.locale in wanted)
+        self._skipped[job["job_id"]] = causes.skipped_rows(unreadable)
         found = levels_jobs.items_for(job, rows)
         # Kept so a batch can look ahead in the order the worker will ask.
         self._order[job["job_id"]] = [(i.locale, i.key) for i in found]
         return found
+
+    def _allowed(self, job: Mapping) -> bool:
+        """True when the job's project may be written (registered, changes allowed, not a protected folder)."""
+        from hub.write.approval import is_read_only  # noqa: PLC0415 - the write layer, loaded on use
+        entry = registry.find(registry.load(self.hub_root), job["scope"]["project"])
+        return bool(entry is not None and entry.migration_approved and not is_read_only(entry.path))
+
+    def fixed(self, job_id: str) -> list[dict]:
+        """The language files the last ``items`` count of *job_id* fixed before translating (empty when none)."""
+        return list(self._fixed.get(job_id) or [])
 
     def skipped(self, job_id: str) -> list[dict]:
         """The languages the last ``items`` count of *job_id* left out, with their cause (empty when none)."""
@@ -316,6 +344,7 @@ class JobRunner:
         state = self._jobs.pop(job_id, None)
         self._order.pop(job_id, None)
         self._skipped.pop(job_id, None)
+        self._fixed.pop(job_id, None)
         finish = getattr(state.backend, "finish", None) if state else None
         if finish is not None:
             finish()
@@ -381,5 +410,6 @@ def make_run_parts(hub_root: Path, **kwargs):
     from daemon.service import RunParts  # noqa: PLC0415 - the daemon's own type
     jobs = JobRunner(hub_root, **kwargs)
     # skipped: the languages each count left out (unreadable file), journaled into the job's status row.
-    parts = RunParts(translate=jobs.translate, commit=jobs.commit, items=jobs.items, end=jobs.end, skipped=jobs.skipped)
+    parts = RunParts(translate=jobs.translate, commit=jobs.commit, items=jobs.items, end=jobs.end, skipped=jobs.skipped,
+                     fixed=jobs.fixed)
     return parts, jobs

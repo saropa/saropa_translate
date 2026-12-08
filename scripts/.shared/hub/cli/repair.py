@@ -24,6 +24,7 @@ from hub import causes, project_config
 from hub.l10n import t
 from hub.repair import engine
 from hub.settings import registry
+from hub.write import duplicate_keys
 from hub.write.backup import BackupError, default_root
 from hub.write.commit import ProjectRef
 
@@ -91,10 +92,10 @@ def run(args) -> int:
         return _common.USAGE
     if args.apply:
         return _apply(args, target, project, select or [])
-    return _preview(args, project, select)
+    return _preview(args, target, project, select)
 
 
-def _preview(args, project: ProjectRef, select: list[str] | None) -> int:
+def _preview(args, target, project: ProjectRef, select: list[str] | None) -> int:
     """repair.v1: what could be repaired; writes nothing."""
     unreadable: list = []
     try:
@@ -105,6 +106,10 @@ def _preview(args, project: ProjectRef, select: list[str] | None) -> int:
         # The English file or a resource cannot be read: no language can be compared, so nothing is offered.
         _common.err(t("repair.error.read", error=str(exc)))
         return _common.FAILED
+    # Owner decision: a duplicate is fixed by Repair, never skipped. The preview writes nothing: with changes allowed
+    # the file keeps its duplicate_keys cause (Repair fixes it first); without, it becomes duplicate_keys_not_allowed.
+    duplicate_keys.settle(project, unreadable,
+                          duplicate_keys.Policy(engine.write_refusal(target, _common.hub_root(args)) is None, False))
     result = engine.plan(rows, select)
     skipped = causes.skipped_rows(unreadable)
     # The screen's card names each skipped language once, with its fix (causes.ts languages_skipped).
@@ -114,7 +119,7 @@ def _preview(args, project: ProjectRef, select: list[str] | None) -> int:
         # Only when a language was left out, so a readable project's document is exactly as before.
         _common.print_json({**result.as_dict(), **({"unreadable": skipped} if skipped else {})})
         return _common.OK
-    _say_skipped(skipped)
+    _say_skipped(skipped, preview=True)
     for repair in result.repairs:
         # "text_id", not "key": t() takes the catalog key as its own first argument.
         _say(t("repair.preview.row", locale=repair.row.ref.locale, text_id=repair.row.entry.key,
@@ -135,6 +140,12 @@ def _apply(args, target, project: ProjectRef, select: list[str]) -> int:
         # as in the preview: its selected repairs are refused as no longer offered, the other languages are written.
         unreadable: list = []
         rows = engine.scan(project, args.locale or None, _common.hub_root(args), unreadable=unreadable)
+        # Owner decision: a language file with duplicate texts is fixed first (backup kept for Undo), then read
+        # again, so its language is no longer skipped. Changes are allowed here (the refusal above returned).
+        fixed = duplicate_keys.settle(project, unreadable, duplicate_keys.Policy(True, True, Path(backup_root)))
+        if fixed:
+            unreadable = []
+            rows = engine.scan(project, args.locale or None, _common.hub_root(args), unreadable=unreadable)
         doc = engine.apply(project, rows, select, Path(backup_root))
     except BackupError as exc:
         _common.err(t("repair.error.backup", error=str(exc)))
@@ -145,17 +156,37 @@ def _apply(args, target, project: ProjectRef, select: list[str]) -> int:
         return _common.USAGE
     skipped = causes.skipped_rows(unreadable)
     causes.report_skipped(skipped)
+    fixed_rows = duplicate_keys.fixed_rows(fixed)
+    # One notice per fixed file, so the card shows its result line and Undo.
+    causes.report_fixed(fixed_rows)
     # unreadable (additive to repair-apply.v1): the languages this apply could not read and left alone.
-    # Only when a language was left out, as in the preview.
-    doc = {**doc, **({"unreadable": skipped} if skipped else {})}
+    # duplicates_fixed (additive): the files fixed before repairing, with their backup run. Each only when non-empty,
+    # as in the preview.
+    doc = {**doc, **({"unreadable": skipped} if skipped else {}), **({"duplicates_fixed": fixed_rows} if fixed_rows else {})}
     if not args.json:
+        _say_fixed(fixed_rows, project.name)
         _say_skipped(skipped)
     return _print_apply(args, doc)
 
 
-def _say_skipped(skipped: list[dict]) -> None:
+def _say_fixed(rows: list[dict], project: str) -> None:
+    """One console line per file Repair fixed first, with its removed texts and the Undo command."""
+    for row in rows:
+        _say(t("write.duplicate_keys.done", file=row["file"], collapsed=len(row["collapsed"]), removed=len(row["removed"])))
+        if row["removed"]:
+            _say(t("write.duplicate_keys.removed_list", keys=", ".join(row["removed"])))
+        if row["backup_run"]:
+            _say(t("write.duplicate_keys.undo", run=row["backup_run"], project=project))
+
+
+def _say_skipped(skipped: list[dict], preview: bool = False) -> None:
     """One console line per language left out because its file cannot be read, with the error."""
     for row in skipped:
+        # Owner decision: a duplicate is not skipped. Still listed in a preview, Repair fixes it first.
+        # After an apply a duplicate still listed is one whose fix failed, so it is skipped like any unreadable file.
+        if preview and row["code"] == "duplicate_keys":
+            _say(t("repair.duplicates_row", locale=row["locale"], file=row["file"]))
+            continue
         _say(t("repair.skipped_row", locale=row["locale"], file=row["file"], detail=row["detail"]))
 
 

@@ -214,5 +214,23 @@ def project_rows(entry) -> list:
     # language queues nothing), so the other languages are still queued; the job's own count names the skipped one
     # in its status row (JobRunner.skipped), and the Translate home names it with its fix.
     unreadable: list = []
-    return [r for r in audit_levels.collect(entry.path, config, unreadable=unreadable)
+    rows = [r for r in audit_levels.collect(entry.path, config, unreadable=unreadable)
             if (r.resource_name, r.locale) not in covered]
+    # Owner decision: a file with duplicate texts is fixed, not skipped. Its texts cannot be counted before the fix,
+    # so one stand-in missing row queues its language; the job's own count fixes the file (with a backup and Undo on
+    # its status row) and then translates it. Nothing is written here: planning only decides what to queue.
+    from hub.adapters.base import DuplicateKeysError, DuplicateKeysLockedError  # noqa: PLC0415
+    for u in unreadable:
+        if isinstance(u.error, DuplicateKeysError) and not isinstance(u.error, DuplicateKeysLockedError):
+            rows.append(_DuplicateStandIn(u.locale, u.resource))
+    return rows
+
+
+@dataclass(frozen=True)
+class _DuplicateStandIn:
+    """A level row standing for a language file with duplicate texts, so ``missing_locales`` queues its language."""
+
+    locale: str
+    resource_name: str
+    level: str = IDLE_LEVELS[0]
+    key: str = ""

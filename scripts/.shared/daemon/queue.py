@@ -77,6 +77,8 @@ class JobEntry:
         gpu_seconds: model time used by this job.
         skipped: languages the last count of the job left out because their file cannot be read
             (``hub.causes.skipped_rows`` rows); the status names them, so the error is never hidden.
+        fixed: language files the job fixed before translating (duplicate texts;
+            ``hub.write.duplicate_keys.fixed_rows`` rows, each with its backup run for Undo), oldest first.
         started_at, updated_at: stamps.
     """
 
@@ -90,6 +92,7 @@ class JobEntry:
     attempts: dict = field(default_factory=dict)
     gpu_seconds: float = 0.0
     skipped: list = field(default_factory=list)
+    fixed: list = field(default_factory=list)
     started_at: str | None = None
     updated_at: str | None = None
 
@@ -181,6 +184,9 @@ class JobQueue:
         elif event == jn.JOB_SKIPPED:
             # The newest count wins: a language fixed since then is no longer named.
             entry.skipped = [dict(r) for r in rec.get("skipped") or []]
+            # Every fix stays listed (each has its own Undo); a repeat of the same backup run is not added twice.
+            runs = {r.get("backup_run") for r in entry.fixed}
+            entry.fixed += [dict(r) for r in rec.get("fixed") or [] if r.get("backup_run") not in runs]
         elif event == jn.STRING_DONE:
             sid = jn.string_id(rec)
             entry.finished[sid] = dict(rec)
@@ -398,7 +404,9 @@ class JobQueue:
                          "agent": agent_label(entry.job),
                          # Additive: languages left out because their file cannot be read, each with its cause code
                          # (duplicate_keys has the Remove Duplicate Texts fix); empty when none.
-                         "skipped": [dict(r) for r in entry.skipped]})
+                         "skipped": [dict(r) for r in entry.skipped],
+                         # Additive: files fixed before translating (duplicate texts), each with its backup run.
+                         "fixed": [dict(r) for r in entry.fixed]})
         return rows
 
 

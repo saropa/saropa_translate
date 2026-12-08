@@ -68,29 +68,50 @@ class JobRunnerTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_items_skip_only_the_bad_language(self):
-        """French texts are counted; German is left out and named with the duplicate's cause."""
+    def allow(self, allowed: bool) -> None:
+        """Set whether the job's project may be written (the registry's approval, read by _allowed)."""
+        patcher = mock.patch.object(self.runner, "_allowed", return_value=allowed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_items_fix_the_duplicates_then_count_the_language(self):
+        """Owner decision: German is fixed (backup kept) and its texts join the job, the removed one included."""
+        self.allow(True)
         found = self.runner.items(job_for(["de", "fr"]))
-        self.assertTrue(found)
+        self.assertIn(("de", "b"), {(i.locale, i.key) for i in found})
+        self.assertIn("fr", {i.locale for i in found})
+        self.assertEqual(self.runner.skipped("j-1"), [])
+        fixed = self.runner.fixed("j-1")
+        self.assertEqual([(r["locale"], r["removed"]) for r in fixed], [("de", ["b"])])
+        self.assertTrue(fixed[0]["backup_run"])
+
+    def test_changes_not_allowed_skip_with_allow_changes(self):
+        """Not allowed: French is counted, German is skipped with the cause whose fix is Allow Changes."""
+        self.allow(False)
+        found = self.runner.items(job_for(["de", "fr"]))
         self.assertEqual({i.locale for i in found}, {"fr"})
         rows = self.runner.skipped("j-1")
-        self.assertEqual([(r["locale"], r["code"], r.get("key")) for r in rows], [("de", "duplicate_keys", "b")])
+        self.assertEqual([(r["locale"], r["code"], r.get("key")) for r in rows], [("de", "duplicate_keys_not_allowed", "b")])
+        self.assertEqual(self.runner.fixed("j-1"), [])
 
     def test_a_job_for_other_languages_names_nothing(self):
-        """A French-only job has no German news to give."""
+        """A French-only job has no German news to give and never rewrites the German file."""
+        self.allow(True)
         self.runner.items(job_for(["fr"]))
-        self.assertEqual(self.runner.skipped("j-1"), [])
+        self.assertEqual((self.runner.skipped("j-1"), self.runner.fixed("j-1")), ([], []))
+        self.assertEqual((Path(self.project.root) / "l10n" / "bundle.l10n.de.json").read_text(encoding="utf-8"), GERMAN_DUPES)
 
     def test_end_forgets_the_skipped_languages(self):
         """A stopped job keeps nothing in memory (the journal holds the status)."""
+        self.allow(False)
         self.runner.items(job_for(["de", "fr"]))
         self.runner.end("j-1")
-        self.assertEqual(self.runner.skipped("j-1"), [])
+        self.assertEqual((self.runner.skipped("j-1"), self.runner.fixed("j-1")), ([], []))
 
     def test_run_parts_carry_the_hook(self):
         """The daemon's parts reach skipped(), or the service could never name the language."""
         parts, runner = jobs.make_run_parts(env.temp_dir(self) / "hub2")
-        self.assertEqual(parts.skipped, runner.skipped)
+        self.assertEqual((parts.skipped, parts.fixed), (runner.skipped, runner.fixed))
 
 
 class Gpu:
@@ -114,6 +135,7 @@ class ServiceTests(unittest.TestCase):
         self.root = env.temp_dir(self)
         self.clock = env.fake_clock()
         self.skipped = [dict(ROW)]
+        self.fixed: list = []
 
     def make(self):
         """A service whose count gives two French texts and names German as skipped."""
@@ -122,7 +144,8 @@ class ServiceTests(unittest.TestCase):
 
         items = [worker.Item("fr", f"k{i}", f"Source {i}", f"h{i}", "c") for i in range(2)]
         parts = service.RunParts(translate, lambda job, loc, vals: {}, lambda job: list(items),
-                                 skipped=lambda job_id: [dict(r) for r in self.skipped])
+                                 skipped=lambda job_id: [dict(r) for r in self.skipped],
+                                 fixed=lambda job_id: [dict(r) for r in self.fixed])
         self.svc = service.Service(self.root, clock=self.clock, parts=parts, settings_loader=lambda: cfg.resolve({}),
                                    keep_awake=sch.FakeKeepAwake(), gpu_lock=Gpu(), nightly=env.temp_dir(self))
         return self.svc
@@ -151,6 +174,21 @@ class ServiceTests(unittest.TestCase):
         svc._run(svc.queue.get(job_id))
         self.assertEqual(svc.queue.get(job_id).skipped, [])
 
+    def test_fixed_files_are_kept_on_the_row_for_undo(self):
+        """Each fix the count made is journaled on the job's row with its backup run, once, and kept over a restart."""
+        svc = self.make()
+        self.skipped = []
+        self.fixed = [{"file": "l10n/bundle.l10n.de.json", "locale": "de", "collapsed": [], "removed": ["b"],
+                       "meta_removed": [], "backup_run": "duplicate-keys-1"}]
+        job_id = svc.queue.add(env.job(self.clock.now(), window="now")).job_id
+        svc._run(svc.queue.get(job_id))
+        # The same fix reported again (a second count) is not listed twice.
+        svc.queue.record(jn.JOB_SKIPPED, job_id=job_id, skipped=[], fixed=self.fixed)
+        row = next(r for r in svc.queue.status_rows() if r["job_id"] == job_id)
+        self.assertEqual([(r["locale"], r["backup_run"]) for r in row["fixed"]], [("de", "duplicate-keys-1")])
+        again = q.JobQueue.open(svc.queue.journal.path, self.clock)
+        self.assertEqual(again.get(job_id).fixed, self.fixed)
+
     def test_status_document_passes_its_check_with_skipped(self):
         """The additive field keeps jobs.v1 valid."""
         svc = self.make()
@@ -171,11 +209,12 @@ class Entry:
 class IdleRowsTests(unittest.TestCase):
     """The idle queue counts the readable languages instead of failing the project."""
 
-    def test_project_rows_leave_out_only_the_bad_language(self):
+    def test_project_rows_queue_the_duplicate_language_too(self):
+        """Owner decision: the duplicate language is queued (its job fixes the file), and planning writes nothing."""
         project = project_with_german_dupes(env.temp_dir(self))
         rows = idle_jobs.project_rows(Entry(project.name, Path(project.root)))
-        self.assertTrue(rows)
-        self.assertEqual({r.locale for r in rows}, {"fr"})
+        self.assertEqual(idle_jobs.missing_locales(rows), ["de", "fr"])
+        self.assertEqual((Path(project.root) / "l10n" / "bundle.l10n.de.json").read_text(encoding="utf-8"), GERMAN_DUPES)
 
 
 if __name__ == "__main__":

@@ -162,7 +162,8 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         doc = json.loads(out)
         self.assertEqual(doc["schema"], "repair.v1")
-        self.assertEqual([(r["locale"], r["code"]) for r in doc["unreadable"]], [("de", "duplicate_keys")])
+        # A folder given by path is never written (no approval), so Repair could not fix it: Allow Changes is the fix.
+        self.assertEqual([(r["locale"], r["code"]) for r in doc["unreadable"]], [("de", "duplicate_keys_not_allowed")])
 
     def test_level_list_skips_only_the_bad_language(self):
         """levels list (Review) lists French and names German on stderr instead of failing."""
@@ -231,6 +232,88 @@ class CommandTests(unittest.TestCase):
         code, _out, _err = wp.run_cli(cli, ["--settings-dir", str(other), name, "--file", "l10n/bundle.l10n.de.json", "--apply",
                                             "--backup-root", str(self.project.backup_root)])
         self.assertEqual(code, 1)
+        self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
+
+
+
+class FixedInRunTests(unittest.TestCase):
+    """Owner decision: a run fixes a duplicate-text file before translating, never skips it."""
+
+    def setUp(self):
+        """An approved temp project in a temp hub, with its backups inside the temp folder."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = Path(self._tmp.name)
+        self.hub = tmp / "hub"
+        self.project = project_with_german_dupes(tmp)
+        self.name = wp.approve(self.hub, self.project)
+        self.german = Path(self.project.root) / "l10n" / "bundle.l10n.de.json"
+
+    def plan(self, policy):
+        """The run plan for German and French under *policy*."""
+        return runner.plan_run(self.project, locales=["de", "fr"], settings=es.resolve({}), model_for=lambda _l: MODEL,
+                               duplicates=policy)
+
+    def test_a_writing_run_fixes_then_translates_the_language(self):
+        """German is fixed with a backup and planned with the rest, the removed text included."""
+        plan = self.plan(engine.Policy(True, True, self.project.backup_root))
+        self.assertEqual(plan.unreadable, [])
+        self.assertEqual([(r.locale, r.plan.removed) for r in plan.fixed], [("de", ("b",))])
+        self.assertTrue(plan.fixed[0].backup_run)
+        self.assertIn(("de", "b"), {(i.locale, i.key) for i in plan.items})
+        self.assertEqual(json.loads(self.german.read_text(encoding="utf-8")), {"a": "Öffnen", "c": "Schließen"})
+
+    def test_changes_not_allowed_skip_with_allow_changes(self):
+        """Not allowed: nothing written, German skipped with the cause whose fix is Allow Changes."""
+        plan = self.plan(engine.Policy(False, True))
+        self.assertEqual(plan.fixed, [])
+        self.assertEqual([r["code"] for r in causes.skipped_rows(plan.unreadable)], ["duplicate_keys_not_allowed"])
+        self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
+
+    def test_a_count_writes_nothing(self):
+        """A count (write False) leaves the file and names it as a duplicate the real run fixes."""
+        plan = self.plan(engine.Policy(True, False))
+        self.assertEqual(plan.fixed, [])
+        self.assertFalse(plan.fixes_duplicates)
+        self.assertEqual([r["code"] for r in causes.skipped_rows(plan.unreadable)], ["duplicate_keys"])
+        self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
+
+    def test_a_run_for_other_languages_leaves_the_file(self):
+        """A French run never rewrites the German file."""
+        plan = runner.plan_run(self.project, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: MODEL,
+                               duplicates=engine.Policy(True, True, self.project.backup_root))
+        self.assertEqual(plan.fixed, [])
+        self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
+
+    def test_report_fixed_sends_one_notice_per_file(self):
+        """The notice carries the file, language, counts and backup run the screen's Undo needs."""
+        plan = self.plan(engine.Policy(True, True, self.project.backup_root))
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}), contextlib.redirect_stderr(err):
+            causes.report_fixed(engine.fixed_rows(plan.fixed))
+        lines = [json.loads(x[len(causes.CAUSE_PREFIX):]) for x in err.getvalue().splitlines()]
+        self.assertEqual([(c["code"], c["locale"], c["removed"], c["keys"]) for c in lines], [("duplicates_fixed", "de", 1, "b")])
+        self.assertEqual(lines[0]["run"], plan.fixed[0].backup_run)
+
+    def test_repair_apply_fixes_first_and_lists_it(self):
+        """repair --apply fixes the file (backup kept) and its document lists the fix for Undo."""
+        # An empty selection: no repair is written, so only the duplicate fix is in the answer.
+        select = Path(self._tmp.name) / "select.json"
+        select.write_text("[]", encoding="utf-8")
+        code, out, err = wp.run_cli(repair_cli, ["--settings-dir", str(self.hub), self.name, "--apply", "--select", str(select),
+                                                 "--json", "--backup-root", str(self.project.backup_root)])
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertNotIn("unreadable", doc)
+        self.assertEqual([(r["locale"], r["removed"]) for r in doc["duplicates_fixed"]], [("de", ["b"])])
+        self.assertTrue(doc["duplicates_fixed"][0]["backup_run"])
+        self.assertEqual(json.loads(self.german.read_text(encoding="utf-8")), {"a": "Öffnen", "c": "Schließen"})
+
+    def test_repair_preview_writes_nothing(self):
+        """repair --preview in an approved project names the duplicate for Repair to fix and writes nothing."""
+        code, out, err = wp.run_cli(repair_cli, ["--settings-dir", str(self.hub), self.name, "--preview", "--json"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual([r["code"] for r in json.loads(out)["unreadable"]], ["duplicate_keys"])
         self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
 
 

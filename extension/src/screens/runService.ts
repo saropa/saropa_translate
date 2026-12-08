@@ -259,6 +259,11 @@ export interface RunOutcome {
    * run goes (W6, model_busy), whose cause carries the Show It button the tab draws.
    */
   cause?: CauseText;
+  /**
+   * Every cause line the tool sent (stderr `saropa-cause:`), in order; absent when it sent none. For notices a tab
+   * places itself, one per item: the files a run fixed before translating (`duplicates_fixed`), each on its language.
+   */
+  causes?: Cause[];
 }
 
 /** What the run service needs from the extension. */
@@ -1537,7 +1542,7 @@ export class RunService {
         // A known cause is the message a tab shows; else the tool's own last line.
         const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
         resolve({ ok, code, reason, json, log, summary: state.summary, endedAt: state.endedAt, runId: id, ...(message ? { message } : {}),
-          ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}) });
+          ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}), ...(causes.length ? { causes } : {}) });
       };
       const python = this.deps.python();
       const script = path.join(repo, "scripts", SCRIPT_FILES[request.script]);

@@ -66,7 +66,7 @@
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
 import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
-import { duplicatesUndoText, removeDuplicates } from "../duplicates";
+import { duplicatesUndoText, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
 import { controller as overview, partCtx, repairCards, setTargetLine } from "./overview";
 import { REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
@@ -1744,6 +1744,11 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
     await shrinkKnown(ctx);
   }
   reportFix(ctx, rows.filter((r) => written.includes(r.id)), Object.keys(refused).length, outcome.json);
+  // Owner decision: Repair fixes a language file with duplicate texts first (backup kept) instead of skipping it. Each
+  // fix gets its own result line with its own Undo (whole-file run), beside the fixes' line.
+  for (const f of fixedFromRows((outcome.json as { duplicates_fixed?: unknown } | null)?.duplicates_fixed)) {
+    setResult(ctx, "ok", fixedLine(ctx.t, f, "next"), f.run ? { kind: "files", run: f.run, what: "duplicates", locales: [f.locale] } : null);
+  }
 }
 
 /**

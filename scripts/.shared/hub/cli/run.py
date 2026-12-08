@@ -224,8 +224,48 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
                            # fresh setup ("no model chosen"), so Run > Translate said the texts could not
                            # be counted. That count now lists the strings with model null and names the
                            # locales in "no_model"; a real run and the text dry run still refuse.
-                           count_unassigned=bool(args.dry_run and args.json))
+                           count_unassigned=bool(args.dry_run and args.json),
+                           duplicates=duplicates_policy(args, target, root, project))
     return project, settings, plan
+
+
+def duplicates_policy(args, target, root: Path, project: ProjectRef):
+    """What this run may do about a language file with duplicate texts (``hub.write.duplicate_keys.Policy``).
+
+    Owner decision: such a file is fixed before translating, never skipped,
+    when the project's changes are allowed. Only a real run writes: a count
+    (--dry-run) and a --preview write nothing into the project, and neither
+    does a run without the owner's go-ahead (it is refused right after, so
+    fixing first would write for a run that never happens).
+    """
+    from hub.write import approval  # noqa: PLC0415 - the write layer, loaded on use
+    from hub.write import duplicate_keys  # noqa: PLC0415
+
+    # The same gate every write asks, without its cause line: the real run's own check reports a refusal.
+    allowed = approval.write_refusal(target, root) is None
+    write = allowed and not args.dry_run and not getattr(args, "preview", False)
+    if write:
+        try:
+            GoAhead.owner_run()
+        except NoGoAhead:
+            write = False
+    return duplicate_keys.Policy(allowed, write, project.backup_root)
+
+
+def report_fixed(plan: runner.RunPlan) -> None:
+    """Say each file the run fixed before translating: the console line and the ``duplicates_fixed`` notice."""
+    from hub.write import duplicate_keys  # noqa: PLC0415
+
+    rows = duplicate_keys.fixed_rows(plan.fixed)
+    for row in rows:
+        _say(t("write.duplicate_keys.fixed_in_run", file=row["file"], collapsed=len(row["collapsed"]),
+               removed=len(row["removed"])))
+        # The removed texts are translated in this run; named so the console shows which.
+        if row["removed"]:
+            _say(t("write.duplicate_keys.removed_list", keys=", ".join(row["removed"])))
+        if row["backup_run"]:
+            _say(t("write.duplicate_keys.undo", run=row["backup_run"], project=plan.project.name))
+    causes.report_fixed(rows)
 
 
 def summary_document(document: dict, all_held: bool = False) -> dict:
@@ -423,6 +463,16 @@ def _print_estimate(plan: runner.RunPlan, settings_dir: str | None = None) -> No
     # Each language left out because its file cannot be read, with the error and the command that fixes a duplicate.
     # Said before any model step, so the log of every run names them even when the run later fails for another reason.
     for row in unreadable_rows(plan):
+        # Owner decision: a duplicate is not skipped. Left in the plan only by a count or preview (the real run fixes
+        # it first), so the line says the run fixes it; the command fixes it now, without a run.
+        if row["code"] == "duplicate_keys" and not plan.fixes_duplicates:
+            _say(t("engine.run.duplicates_line", locale=row["locale"], file=row["file"]))
+            _say(t("engine.run.unreadable_fix", command=duplicate_keys_command(plan.project.name, row["file"], settings_dir)))
+            continue
+        # A duplicate the run may not fix (changes not allowed): skipped until changes are allowed.
+        if row["code"] == "duplicate_keys_not_allowed":
+            _say(t("engine.run.duplicates_locked_line", locale=row["locale"], file=row["file"]))
+            continue
         _say(t("engine.run.unreadable_line", locale=row["locale"], file=row["file"], detail=row["detail"]))
         if row["code"] == "duplicate_keys":
             _say(t("engine.run.unreadable_fix", command=duplicate_keys_command(plan.project.name, row["file"], settings_dir)))
@@ -462,6 +512,8 @@ def run(args) -> int:
             OSError, ValueError) as exc:
         _common.err(t("engine.run.error", error=str(exc)))
         return EXIT_USAGE
+    # Files fixed before translating are said first: the write happened whatever the run does next.
+    report_fixed(plan)
     if args.json and args.dry_run:
         # would_create: the locale files a real run creates (additive to run-dry.v1).
         # no_model (additive): locales whose strings are listed with model null because no model is

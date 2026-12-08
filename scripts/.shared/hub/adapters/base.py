@@ -101,6 +101,17 @@ class DuplicateKeysError(AdapterReadError):
         self.key = key
 
 
+class DuplicateKeysLockedError(DuplicateKeysError):
+    """A file with a duplicate key that a run could not fix because the project's changes are not allowed.
+
+    Owner decision: a run fixes a duplicate before translating
+    (``hub.write.duplicate_keys.settle``), but only where it may write. In a
+    project whose changes are not allowed the language is skipped instead, and
+    this class gives it its own cause code (``duplicate_keys_not_allowed``), so
+    the screen offers Allow Changes rather than a fix that would be refused.
+    """
+
+
 class MissingResourceError(AdapterReadError):
     """A configured file does not exist.
 

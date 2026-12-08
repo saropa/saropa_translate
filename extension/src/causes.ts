@@ -122,8 +122,10 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
  * hardening): a failed run with no cause of its own (a crash, a killed child) showed "texts were not sent again"
  * as the reason it failed, because that notice was the last cause the tool had sent. A failure never picks these.
  */
+// duplicates_fixed (owner decision): a file a run fixed before translating; the tab places it on its language with Undo
+// (duplicates.ts fixedFromCauses), and it is never the reason a run failed.
 export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "none_included", "none_registered",
-  "languages_skipped"]);
+  "languages_skipped", "duplicates_fixed"]);
 
 /** Longest error detail put on a card; the log keeps the rest. */
 const MAX_DETAIL = 200;
@@ -298,11 +300,30 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // can fix it (duplicate_keys --apply), so the card offers Remove Duplicate Texts where it can act (the Translate
       // tab), else Open File. The fix sentence says what either way leads to, so it is true beside both buttons.
       const name = word("key");
+      // Owner decision: Translate fixes such a file itself before translating, so the sentence says so; the button
+      // does the same now, without a run.
       return made(file ? (name ? t("{file} lists the text {name} more than once.", { file, name }) : t("{file} lists a text more than once.", { file }))
         : withDetail(t("A translation file lists a text more than once."), t("A translation file cannot be read: {detail}", { detail })),
-      then(t("Keep one copy where the copies agree, and remove texts whose copies differ.")),
+      then(t("Translate keeps one copy where the copies agree and removes texts whose copies differ, then translates them. Remove Duplicate Texts does it now.")),
       file ? { label: t("Remove Duplicate Texts"), op: REMOVE_DUPLICATES_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
         ...(openFile() ? { fallback: openFile() } : {}) } : undefined);
+    }
+    case "duplicate_keys_not_allowed": {
+      // A duplicate a run may not fix because the project's changes are not allowed: that language is skipped, and
+      // Allow Changes (on Setup > Settings) is what lets the next run fix and translate it.
+      const name = word("key");
+      return made(file ? (name ? t("{file} lists the text {name} more than once.", { file, name }) : t("{file} lists a text more than once.", { file }))
+        : t("A translation file lists a text more than once."),
+      t("Changes to this project are not allowed, so that language is skipped. Press Allow Changes on Setup > Settings, then translate again."),
+      settings());
+    }
+    case "duplicates_fixed": {
+      // A file a run fixed before translating. The tab shows it on its language with Undo (duplicates.ts fixedLine);
+      // worded here too, so a screen that only has the cause says the same thing. Nothing to fix: no button.
+      const kept = typeof f.collapsed === "number" ? f.collapsed : 0;
+      const removedCount = typeof f.removed === "number" ? f.removed : 0;
+      return made(t("Duplicates removed from {file}: {kept} kept once, {removed} removed.", { file: file || t("a translation file"), kept, removed: removedCount }),
+        t("The file before the change is kept as a backup."));
     }
     case "file_missing":
       return made(file ? t("{file} is missing.", { file })
@@ -402,6 +423,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const languages = word("locales") || word("locale") || t("one language");
       const reason = word("reason");
       const line = t("Not translated: {languages}. Its translation file cannot be read.", { languages });
+      // A duplicate the run may not fix (changes not allowed): Allow Changes lets the next run fix and translate it.
+      if (reason === "duplicate_keys_not_allowed") {
+        return made(t("Not translated: {languages}. Its translation file lists a text more than once, and changes to this project are not allowed.", { languages }),
+          t("Press Allow Changes on Setup > Settings, then translate again."), settings());
+      }
+      // A duplicate still skipped after a writing run is one whose fix failed (no backup, a held file): the button
+      // tries the same fix again on its own.
       if (reason === "duplicate_keys" && file) {
         return made(line, t("{file} lists a text more than once. Remove the duplicates, then translate again.", { file }),
           { label: t("Remove Duplicate Texts"), op: REMOVE_DUPLICATES_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),

@@ -40,7 +40,7 @@ import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approva
   changeApproval } from "../approval";
 import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, causeText, isRemoveDuplicates, outcomeCard,
   removeDuplicatesLocale, screenFix } from "../../causes";
-import { duplicatesUndoText, removeDuplicates } from "../duplicates";
+import { FixedFile, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
@@ -385,8 +385,10 @@ export interface PanelView {
    * jobs.resume, jobs.cancel, jobs.run_now). Empty when the helper runs nothing or does not answer.
    */
   also: { id: string; label: string; progress: string; state: string; stateWord: string; actions: { kind: string; label: string }[];
-    /** The languages this job left out (an unreadable file) and where they are fixed; absent when none. */
-    skipped?: string }[];
+    /** What this job did about unreadable files: fixed duplicates, and languages left out with their fix; absent when none. */
+    skipped?: string;
+    /** The note's level: attention while a language is left out, ok when every unreadable file was fixed. */
+    skippedLevel?: "ok" | "attention" }[];
 }
 
 /** The card (data-anchor) of the run panel: Undo This Run and the job controls report there (W7). */
@@ -1228,7 +1230,8 @@ function alsoRunning(ctx: TabContext): PanelView["also"] {
       label: ctx.t("{project}: {languages}", { project: job.project, languages: job.locales.join(", ") || ctx.t("all languages") }),
       progress: ctx.t("{done} of {total}", { done: n(job.done), total: n(job.total) }),
       state: job.state, stateWord: words[job.state] || job.state, actions: kinds.map((kind) => ({ kind, label: label[kind] })),
-      ...(skipped ? { skipped } : {}) };
+      // Attention only while a language is left out: a fixed duplicate alone is a finished, good result.
+      ...(skipped ? { skipped, skippedLevel: job.skipped?.length ? "attention" as const : "ok" as const } : {}) };
   });
 }
 
@@ -1237,16 +1240,29 @@ function alsoRunning(ctx: TabContext): PanelView["also"] {
  * issues is never blocked, so the job runs the rest). It names the languages and where the fix is: the language's row
  * on this screen, which offers Remove Duplicate Texts or Open File. Undefined when the job skipped nothing.
  */
-export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale: string; code: string }[] }): string | undefined {
+export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale: string; code: string }[]; fixed?: unknown }): string | undefined {
   const rows = Array.isArray(job.skipped) ? job.skipped.filter((r) => r && typeof r.locale === "string") : [];
-  if (!rows.length) {
-    return undefined;
+  const fixed = fixedFromRows(job.fixed);
+  const parts: string[] = [];
+  // Owner decision: duplicates are fixed, not skipped. The fix is said here and on the language's row, with Undo.
+  for (const f of fixed) {
+    parts.push(fixedLine(ctx.t, f, "this"));
   }
-  const languages = [...new Set(rows.map((r) => r.locale))].join(", ");
-  // A duplicate has a button on the row; any other read error is corrected in the file the row opens.
-  return rows.some((r) => r.code === "duplicate_keys")
-    ? ctx.t("Skipped {languages}: its translation file cannot be read. Press Remove Duplicate Texts on its row below.", { languages })
-    : ctx.t("Skipped {languages}: its translation file cannot be read. Correct it from its row below.", { languages });
+  const locked = [...new Set(rows.filter((r) => r.code === "duplicate_keys_not_allowed").map((r) => r.locale))].join(", ");
+  const other = rows.filter((r) => r.code !== "duplicate_keys_not_allowed");
+  const languages = [...new Set(other.map((r) => r.locale))].join(", ");
+  // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
+  if (locked) {
+    parts.push(ctx.t("Skipped {languages}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Settings.", { languages: locked }));
+  }
+  if (languages) {
+    // A duplicate still skipped is one whose fix failed: the row's button tries it again. Any other read error is
+    // corrected in the file the row opens.
+    parts.push(other.some((r) => r.code === "duplicate_keys")
+      ? ctx.t("Skipped {languages}: its translation file cannot be read. Press Remove Duplicate Texts on its row below.", { languages })
+      : ctx.t("Skipped {languages}: its translation file cannot be read. Correct it from its row below.", { languages }));
+  }
+  return parts.length ? parts.join(" ") : undefined;
 }
 
 /** True when a helper job in `state` can take `kind` (the status menu's jobsFor rules). */
@@ -1608,7 +1624,49 @@ function unreadableLine(ctx: TabContext, locale: string): HomeTable["languages"]
   }
   const text = causeText(ctx.t, { code: bad.code, facts: { file: bad.file, detail: bad.detail, locale, ...(bad.key ? { key: bad.key } : {}) } }, "translate");
   const action = screenFix(text.action, ctx, "lang:" + locale);
+  // Owner decision: a duplicate is not skipped. Translate fixes the file first and translates the language with the
+  // rest, so the row says what will happen (attention, with Remove Duplicate Texts to do it now), never "not translated".
+  if (bad.code === "duplicate_keys") {
+    return { level: "attention", line: `${text.line} ${text.fix}`, ...(action ? { action } : {}) };
+  }
   return { level: "problem", line: `${ctx.t("Not translated in this run.")} ${text.line} ${text.fix}`, ...(action ? { action } : {}) };
+}
+
+/**
+ * Put each file a run fixed before translating on its language's row: the result line and Undo (owner decision: a
+ * duplicate is fixed, never skipped, and the fix is shown where the language is, with its backup). *when*: "this" when
+ * the removed texts were translated in the same run. Exported for the helper's jobs and the tests.
+ */
+export function placeFixed(ctx: TabContext, files: FixedFile[], project: string, when: "this" | "next"): void {
+  for (const f of files) {
+    const target = "lang:" + f.locale;
+    setTargetLine(ctx, target, { level: "ok", line: fixedLine(ctx.t, f, when) });
+    // Offered after the line, since setting a line clears the target's older Undo; no record, no Undo.
+    if (f.run) {
+      offerUndo(ctx, target, { run: f.run, project, recheck: ["flutter", "project"], locales: [f.locale], ...duplicatesUndoText(ctx.t) });
+    }
+  }
+}
+
+/**
+ * The helper's fixes not yet shown on their rows: each backup run is placed once (ctx.memory), so a job's status
+ * read again does not replace a newer line or an Undo already used. Called while the jobs are read for the view.
+ */
+function placeJobFixes(ctx: TabContext, jobs: { project: string; fixed?: unknown }[]): void {
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  const shown = (ctx.memory.jobFixesShown as string[] | undefined) || [];
+  for (const job of jobs) {
+    // Only this screen's project: another project's row is not on this screen.
+    if (!facts?.project || job.project !== facts.project) {
+      continue;
+    }
+    const fresh = fixedFromRows(job.fixed).filter((f) => f.run && !shown.includes(f.run));
+    if (fresh.length) {
+      placeFixed(ctx, fresh, job.project, "this");
+      shown.push(...fresh.map((f) => f.run!));
+    }
+  }
+  ctx.memory.jobFixesShown = shown;
 }
 
 /**
@@ -1632,6 +1690,8 @@ async function removeDuplicatesHere(ctx: TabContext, data: RemoveDuplicatesData)
 
 /** The home's language table: Overview's rows (overview.languageTableView) and this tab's run plan per language. */
 function homeTable(ctx: TabContext, rows: LanguageRow[]): HomeTable {
+  // The helper's fixes of duplicate texts go on their rows (with Undo) before the rows are read below.
+  placeJobFixes(ctx, ctx.jobs?.() ?? []);
   const view = languageTableView(ctx);
   const plan: HomeTable["plan"] = Object.fromEntries(rows.map((r) => [r.locale,
     { texts: r.total, missing: r.missing, changed: r.changed, broken: r.broken, model: r.model }]));
@@ -1946,6 +2006,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // sidebar's play icon or the question itself); the other runs repeat the click that started them, as before.
   const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", repeat: again ?? "confirm", writesProject: true, writesLocales,
     log: "always", resultInTab: true, ownFix: true, itemName: (item) => names.get(item) || item });
+  // Owner decision: a language file with duplicate texts was fixed before translating; each fix is said on its
+  // language's row with Undo. Placed first: the write happened whatever the rest of the run did.
+  placeFixed(ctx, fixedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
+    || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx), "this");
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.

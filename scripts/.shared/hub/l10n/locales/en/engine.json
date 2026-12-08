@@ -21,6 +21,8 @@
   "engine.run.estimate_locale": "  {locale}: {strings} strings with {model}, about {prompt_tokens} prompt tokens and {output_tokens} answer tokens (estimate)",
   "engine.run.skipped": "  left out ({reason}): {count}",
   "engine.run.unreadable_line": "  skipped {locale}: its file cannot be read, so this language is not translated in this run; the others are: {file}: {detail}",
+  "engine.run.duplicates_line": "  {locale}: {file} lists a text more than once; the run keeps one copy of each text whose copies agree, removes the ones whose copies differ (with a backup) and translates them with the rest of this language",
+  "engine.run.duplicates_locked_line": "  skipped {locale}: {file} lists a text more than once and changes to this project are not allowed, so it cannot be fixed before translating; allow changes to this project, then translate again",
   "engine.run.unreadable_fix": "    To keep one copy of each text listed more than once and remove the ones listed with different translations (they are translated again on the next run), with a backup: {command}",
   "engine.run.held_released": "  sent again: {resource} {string} [{locale}]: it was held, but {model} is not the model that wrote the fixed number before, so it is tried once more.",
   "engine.run.held_line":"  held: {resource} {string} [{locale}]: {model} wrote a fixed number into a plural form that is also shown for other numbers, again after a retry, so it is not sent again. Write this text in the file by hand, or run it alone with --key to try once more; a changed English or model sends it again.",

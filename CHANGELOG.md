@@ -51,11 +51,13 @@ One language file that cannot be read no longer stops every language: that langu
 - **Repair N Texts** says a failure once in its card, with the fix button beside it, instead of the same sentence twice.
 - A project check that cannot read a translation file now offers the fix in its failure card (**Remove Duplicate Texts** for a duplicate, else **Open File**).
 - The Background Helper no longer fails a whole job or its idle queue over one unreadable language file: it translates the other languages, and the job's line under **Also running** names the skipped language and where to fix it.
+- A language file that lists a text more than once is no longer skipped: Translate, Repair and the Background Helper fix it first (copies that agree kept once, copies that differ removed and translated again), keep a backup, and show the result with **Undo** on that language. Only a project whose changes are not allowed skips it, with Allow Changes as the fix.
 
 ### Internal
 
 - New cause codes `duplicate_keys` and `languages_skipped`; `run --dry-run --json`, `repair --preview/--apply --json` gain an additive `unreadable` list; new contract `duplicate-keys.v1`.
 - Background helper: new journal event `job_skipped`, an additive `skipped` list on each `jobs.v1` job row, and a `skipped` hook on the daemon's run parts.
+- New cause codes `duplicate_keys_not_allowed` and `duplicates_fixed`; `repair --apply --json` gains an additive `duplicates_fixed` list; `jobs.v1` job rows gain an additive `fixed` list; `hub.write.duplicate_keys.settle` is the one place a run fixes such a file.
 
 ---
 
