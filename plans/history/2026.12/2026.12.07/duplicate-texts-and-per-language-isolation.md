@@ -33,9 +33,15 @@ Extension: `npx tsc -p .`, then each of the 44 unit test files that reference a 
 
 `scripts/build.py check`: PASS.
 
+## Hardening
+
+1. A helper job's fix stays visible after the job ends. The Translate home reads the helper's ended jobs as well as its open ones (`jobsWithFixes`: `TabContext.jobs` plus `endedJobs`), so a job that finished before the next draw still puts its line and Undo on the language's row. The helper keeps ended jobs in its journal-backed status, so this holds across a helper restart; once placed, the line and Undo stay on the row until undone, closed or replaced by a newer result, and a redraw never places the same backup run twice. Test: `translate.controller.test.ts` "shows a finished job's fix with Undo, once, across redraws".
+2. A one-language run that fails after removing duplicates keeps both facts on the row: the failure line with its own fix button, followed by the removal line ("Translated again on the next run"), with the removal's Undo under it (`keepFixesWithFailure`, `overview.appendTargetLine`). Test: "keeps the fix and its Undo beside a one-language failure".
+3. The helper's "Also running" line no longer says "on its row below": it names the row ("on the ar row of the language table"), which is true wherever the table is drawn. Test: "names the row in the helper's line, with no position word".
+
+Tests: `translate.controller` 114, `translate.screen` 74, `overview.controller` 69, `overview.screen` 38, `duplicates` 9, `style.guards` 40, `markers.guards` 4, `markers.screen` 14, `inline.anchors` 10, `screens.host` 50, `causes` 22, `problems.controller` 117: all pass, none fail. `scripts/build.py check`: PASS.
+
 ## Open, unverified
 - The real VS Code and dashboard flows were not exercised: the row line and Undo after a run, the Repair card's Undo This Run over several backup runs, the Problems Undo lines, the helper job line.
-- The helper's fix line and Undo are placed only while its job is still open (waiting or running); a job that ends before the Translate screen redraws shows them nowhere.
-- On a one-language run that fails after a fix, the failure line replaces the fix line and its Undo on that row; the backup remains and `restore --run` takes it back.
+- After the editor restarts, a fix from an ended job that the helper still lists is placed on its row again with Undo, even if it was undone or closed in the earlier session (the record of placed fixes lives in the tab's memory). Undo of such a fix is refused by `restore` when the file changed since, and the line can be closed.
 - A language whose file has duplicates may lack its own one-language Translate button until the file is fixed, since the count cannot read it; the main Translate button covers it.
-- The wording "on its row below" in the helper job line is not checked against the real layout.

@@ -34,6 +34,7 @@
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig } from "../../checks/types";
+import { JobRow } from "../../types";
 import { GitData, classify, translationPatterns } from "../../git/finishModel";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
@@ -47,7 +48,7 @@ import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
-  tableRowRun } from "./overview";
+  tableRowRun, appendTargetLine } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
@@ -1259,8 +1260,9 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     // A duplicate still skipped is one whose fix failed: the row's button tries it again. Any other read error is
     // corrected in the file the row opens.
     parts.push(other.some((r) => r.code === "duplicate_keys")
-      ? ctx.t("Skipped {languages}: its translation file cannot be read. Press Remove Duplicate Texts on its row below.", { languages })
-      : ctx.t("Skipped {languages}: its translation file cannot be read. Correct it from its row below.", { languages }));
+      // Fix (hardening): "on its row below" depended on where the table sits; the line names the language's row instead.
+      ? ctx.t("Skipped {languages}: its translation file cannot be read. Press Remove Duplicate Texts on the {languages} row of the language table.", { languages })
+      : ctx.t("Skipped {languages}: its translation file cannot be read. Correct it from the {languages} row of the language table.", { languages }));
   }
   return parts.length ? parts.join(" ") : undefined;
 }
@@ -1648,11 +1650,31 @@ export function placeFixed(ctx: TabContext, files: FixedFile[], project: string,
   }
 }
 
+/** Every helper job whose fixes the rows may show: the open ones and the ended ones the helper still lists. */
+export function jobsWithFixes(ctx: TabContext): JobRow[] {
+  return [...(ctx.jobs?.() ?? []), ...(ctx.endedJobs?.() ?? [])];
+}
+
+/**
+ * A one-language run failed after removing duplicate texts from its file: the row's failure line (already set) gets the
+ * removal after it, and the removal keeps its Undo (setting the failure line had dropped it). The removed texts were
+ * not translated, so the line says the next run translates them. Exported for the tests.
+ */
+export function keepFixesWithFailure(ctx: TabContext, files: FixedFile[], project: string): void {
+  for (const f of files) {
+    const target = "lang:" + f.locale;
+    appendTargetLine(ctx, target, fixedLine(ctx.t, f, "next"), "ok");
+    if (f.run) {
+      offerUndo(ctx, target, { run: f.run, project, recheck: ["flutter", "project"], locales: [f.locale], ...duplicatesUndoText(ctx.t) });
+    }
+  }
+}
+
 /**
  * The helper's fixes not yet shown on their rows: each backup run is placed once (ctx.memory), so a job's status
  * read again does not replace a newer line or an Undo already used. Called while the jobs are read for the view.
  */
-function placeJobFixes(ctx: TabContext, jobs: { project: string; fixed?: unknown }[]): void {
+export function placeJobFixes(ctx: TabContext, jobs: { project: string; fixed?: unknown }[]): void {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   const shown = (ctx.memory.jobFixesShown as string[] | undefined) || [];
   for (const job of jobs) {
@@ -1690,8 +1712,11 @@ async function removeDuplicatesHere(ctx: TabContext, data: RemoveDuplicatesData)
 
 /** The home's language table: Overview's rows (overview.languageTableView) and this tab's run plan per language. */
 function homeTable(ctx: TabContext, rows: LanguageRow[]): HomeTable {
-  // The helper's fixes of duplicate texts go on their rows (with Undo) before the rows are read below.
-  placeJobFixes(ctx, ctx.jobs?.() ?? []);
+  // The helper's fixes of duplicate texts go on their rows (with Undo) before the rows are read below. Ended jobs too
+  // (Fix, hardening: only open jobs were read, so a job that finished before the next draw never showed its fix or
+  // Undo). The helper keeps ended jobs in its status, journal-backed, so the fix also outlives a helper restart; once
+  // placed, the line and Undo stay on the row (tab memory) until undone, closed or replaced by a newer result.
+  placeJobFixes(ctx, jobsWithFixes(ctx));
   const view = languageTableView(ctx);
   const plan: HomeTable["plan"] = Object.fromEntries(rows.map((r) => [r.locale,
     { texts: r.total, missing: r.missing, changed: r.changed, broken: r.broken, model: r.model }]));
@@ -2060,6 +2085,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // row's result line with the cause's own fix; the run panel's card is kept for runs that ran.
   if (data.kind === "translate" && data.only && (refused || (!outcome.ok && outcome.cause && outcome.reason !== "cancel"))) {
     tableRowRun(ctx, locales[0], outcome);
+    // Fix (hardening): the failure line replaced the row's line of duplicates removed before the run failed, and its
+    // Undo with it. The row now says both, and the removal keeps its Undo.
+    keepFixesWithFailure(ctx, fixedFromCauses(outcome.causes).filter((f) => f.locale === locales[0]), project);
     ctx.requestCheck("flutter", "translate tab run ended");
     ctx.requestCheck("engines", "translate tab run ended");
     ctx.refresh();
