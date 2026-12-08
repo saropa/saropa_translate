@@ -48,6 +48,13 @@ CHINESE_NAMES: dict[str, str] = {
     "es-ES": "欧洲西班牙语", "es-419": "拉丁美洲西班牙语", "es-MX": "墨西哥西班牙语",
     "fr-FR": "欧洲法语", "fr-CA": "加拿大法语",
     "zh-CN": "简体中文（中国大陆）", "zh-HK": "繁体中文（香港）",
+    # Fix (owner report: Finnish failed with UnknownLanguage 'fi'): the 19 target languages added to
+    # ENGLISH_NAMES had no row here, so the Index-Translate prompt raised for them. Standard Chinese
+    # names, same rows as the English block above; test_locale_list_sync holds both tables complete.
+    "bg": "保加利亚语", "ca": "加泰罗尼亚语", "cs": "捷克语", "da": "丹麦语", "el": "希腊语",
+    "et": "爱沙尼亚语", "fi": "芬兰语", "hr": "克罗地亚语", "hu": "匈牙利语", "lt": "立陶宛语",
+    "lv": "拉脱维亚语", "ms": "马来语", "nb": "书面挪威语", "ro": "罗马尼亚语", "sk": "斯洛伐克语",
+    "sl": "斯洛文尼亚语", "sr": "塞尔维亚语", "sv": "瑞典语", "ta": "泰米尔语",
 }
 
 
