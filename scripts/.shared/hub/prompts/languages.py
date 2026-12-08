@@ -12,6 +12,10 @@ note as the benchmark adapter).
 """
 from __future__ import annotations
 
+import functools
+import re
+import unicodedata
+
 from hub.locale_tags import is_traditional_chinese
 
 # English names with the script, for English-instruction prompts.
@@ -84,20 +88,85 @@ def _candidates(locale: str) -> list[str]:
     return [f"{lang}-{region}", lang] if region else [lang]
 
 
+# A trailing "(...)" qualifier, as in "Persian (Iran)"; dropped only as a second try (see _tag_for_english).
+_TRAILING_PARENS = re.compile(r"\s*\(([^()]*)\)\s*$")
+# Qualifier words that name a script. Such a qualifier changes what the model must write
+# ("Serbian (Latin)" is not the Cyrillic sr row), so it is never dropped to find a match.
+_SCRIPT_WORDS = frozenset({"latin", "cyrillic", "arabic", "devanagari", "simplified", "traditional",
+                           "hans", "hant", "latn", "cyrl", "arab", "deva"})
+
+
+def _fold_name(text: str) -> str:
+    """*text* compared loosely: accents stripped, spaces collapsed, case folded.
+
+    Why: a project override is typed by a person, so "Norwegian Bokmål" must
+    meet the table's "Norwegian Bokmal". NFKD splits each accented letter into
+    its base letter and a combining mark, and the marks are dropped.
+    """
+    decomposed = unicodedata.normalize("NFKD", text)
+    bare = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(bare.split()).casefold()
+
+
+@functools.lru_cache(maxsize=1)
+def _english_index() -> dict[str, str]:
+    """Folded English name -> tag, from both English tables (read, not copied, so neither is duplicated).
+
+    Fix (review of the Finnish fix): only ENGLISH_NAMES was matched, so an
+    override spelled as the project picker writes it (schema.LANGUAGE_NAMES:
+    "Persian", "Filipino", "Portuguese (Brazil)") reached the Chinese prompt
+    in English. The picker's names are added; where both tables give one name,
+    the prompt table's tag wins (it is read first and setdefault keeps it).
+    Imported here, not at module top: schema imports hub.variants, which
+    imports this module lazily, and a top-level import would risk a cycle.
+    """
+    from hub.project_config.schema import LANGUAGE_NAMES  # noqa: PLC0415 - see docstring
+    index: dict[str, str] = {}
+    for source in (ENGLISH_NAMES, LANGUAGE_NAMES):
+        for tag, english in source.items():
+            index.setdefault(_fold_name(english), tag)
+    return index
+
+
+def _tag_for_english(override: str) -> str | None:
+    """The tag whose English name *override* is, or None when no table names it.
+
+    The full name is tried first, so "Spanish (Latin America)" keeps its
+    region row (es-419) instead of falling to plain Spanish. Only when that
+    misses is a trailing parenthetical dropped ("Finnish (Suomi)" -> Finnish).
+    """
+    index = _english_index()
+    folded = _fold_name(override)
+    if folded in index:
+        return index[folded]
+    match = _TRAILING_PARENS.search(override)
+    # No qualifier to drop: the name is simply unknown.
+    if match is None:
+        return None
+    # A script qualifier must not be dropped: the bare name's row may name another script.
+    if _SCRIPT_WORDS & set(re.split(r"[\s,/]+", _fold_name(match.group(1)))):
+        return None
+    # Second try: the name without its qualifier, for a qualifier no table spells.
+    stripped = _fold_name(override[:match.start()])
+    return index.get(stripped) if stripped else None
+
+
 def name(locale: str, table: dict[str, str] = ENGLISH_NAMES, override: str | None = None) -> str:
     """The language name for *locale*: *override*, else by script and region, else the language subtag.
 
     *override* is the project's own English name for the locale; for another
-    table it is translated when it is one of the known English names, and
-    used as written otherwise.
+    table it is translated when it is one of the known English names (either
+    English table, accents and case ignored), and used as written otherwise.
 
     Raises ``UnknownLanguage`` rather than sending the bare tag, so a run
     for a locale nobody named stops before it reaches a model.
     """
     if override:
+        # The English table takes the override as written: it is the project's own wording.
+        if table is ENGLISH_NAMES:
+            return override
         # "Brazilian Portuguese" must not sit as English inside a Chinese sentence when the table knows it.
-        known = next((tag for tag, english in ENGLISH_NAMES.items()
-                      if english.casefold() == override.casefold()), None)
+        known = _tag_for_english(override)
         return table.get(known, override) if known else override
     for key in _candidates(locale):
         if key in table:
