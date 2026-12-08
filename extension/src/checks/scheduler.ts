@@ -57,6 +57,18 @@ export function checkCause(r: CliResult): Cause | undefined {
 }
 
 /**
+ * One developer-console line for a finished check command: the kind, the subcommand (its first two words,
+ * never paths or values), how it ended and the seconds it took. Used so a slow check can be told from a hang.
+ */
+export function cliLogLine(kind: CheckKind, args: readonly string[], r: CliResult, ms: number): string {
+  // The script path comes first for `cli` calls; the subcommand words are the first two that are not paths.
+  const words = args.filter((a) => !/[\\/]/.test(a) && !a.startsWith("-")).slice(0, 2).join(" ");
+  // An exit names its code; a timeout, start failure or cancel names itself.
+  const end = r.reason === "exit" ? `exit ${r.code ?? "?"}` : r.reason;
+  return `check ${kind}: ${words || "command"} ${end} in ${(ms / 1000).toFixed(1)} s`;
+}
+
+/**
  * Run one read-only check child: no shell, no stdin, stdout kept whole for the JSON, stderr read for
  * progress lines. The caller builds the environment (without the owner go-ahead). Never rejects.
  */
@@ -466,7 +478,11 @@ export class Scheduler {
       }, previous);
       const cli = ctx.cli;
       const data = await def.run({ ...ctx, cli: async (args) => {
+        const began = this.deps.now().getTime();
         const answer = await cli(args);
+        // Fix (owner report 2026-12-08): a slow check left no trace while it ran, so a long step could not be
+        // told from a hang. Each command now logs what it ran, how it ended and how long it took.
+        this.deps.log?.(cliLogLine(kind, args, answer, this.deps.now().getTime() - began));
         // A command that ended well explains no failure.
         if (answer.reason !== "exit" || answer.code !== 0) {
           cause = checkCause(answer) ?? cause;
