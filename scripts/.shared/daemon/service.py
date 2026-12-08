@@ -38,6 +38,7 @@ from . import admission as adm
 from . import alerts as al
 from . import clock as _clock
 from . import idle_jobs, locks, logs, schema, worker
+from . import journal as jn
 from . import queue as q
 from . import scheduler as sch
 from . import server as srv
@@ -99,6 +100,8 @@ class RunParts:
         model_vram_bytes: the model's VRAM need, when measured (plan 5.4).
         end: called with the job id whenever a job stops running (done,
             yielded, failed): the engine unloads the job's model (plan 5.6).
+        skipped: called with the job id after ``items``: the languages that count left out because their
+            file cannot be read (``hub.causes.skipped_rows`` rows), so the job's status names them.
     """
 
     translate: worker.Translate
@@ -106,6 +109,7 @@ class RunParts:
     items: Callable[[Mapping], list]
     model_vram_bytes: int | None = None
     end: Callable[[str], None] | None = None
+    skipped: Callable[[str], list] | None = None
 
 
 class Service:
@@ -357,6 +361,20 @@ class Service:
                 pass
             self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
             return self._set(st.IDLE)
+        # Languages the count left out (an unreadable file): journaled for the job's status row and logged, so the
+        # rest of the job runs and the skipped language is still named with its cause. Parts without the hook (tests)
+        # skip nothing.
+        skipped_of = self.parts.skipped
+        skipped = skipped_of(entry.job_id) if callable(skipped_of) else []
+        if skipped or entry.skipped:
+            try:
+                self.queue.record(jn.JOB_SKIPPED, job_id=entry.job_id, skipped=skipped)
+            except q.QueueError:
+                # The job was removed meanwhile; nothing is left to describe.
+                pass
+        if skipped:
+            self.log.log("warning", "languages_skipped", job_id=entry.job_id,
+                         locales=", ".join(r["locale"] for r in skipped), file=skipped[0]["file"], code=skipped[0]["code"])
         if self.settings.keep_awake == "while_running":
             self.awake.update(True)
         # The job is named: a pause, cancel or yield leaves no running row while the block still says

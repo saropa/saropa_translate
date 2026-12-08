@@ -210,4 +210,9 @@ def project_rows(entry) -> list:
     from hub.variants import varieties  # noqa: PLC0415
     config = project_config.load(entry.path, entry.name)
     covered = set(varieties.engine_skip_pairs(config))
-    return [r for r in audit_levels.collect(entry.path, config) if (r.resource_name, r.locale) not in covered]
+    # Owner rule: a language without issues is never blocked. An unreadable language file is left out here (its
+    # language queues nothing), so the other languages are still queued; the job's own count names the skipped one
+    # in its status row (JobRunner.skipped), and the Translate home names it with its fix.
+    unreadable: list = []
+    return [r for r in audit_levels.collect(entry.path, config, unreadable=unreadable)
+            if (r.resource_name, r.locale) not in covered]

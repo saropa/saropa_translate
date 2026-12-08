@@ -41,12 +41,14 @@ JOB_STATE = "job_state"          # {job_id, state, reason}
 JOB_PRIORITY = "job_priority"    # {job_id, priority}
 JOB_ORDER = "job_order"          # {order: [job_id, ...]}
 JOB_TOTAL = "job_total"          # {job_id, total}
+# Languages a job left out because their file cannot be read (owner rule: a language without issues is never blocked).
+JOB_SKIPPED = "job_skipped"      # {job_id, skipped: [{locale, resource, file, code, detail, key?}]}
 STRING_DONE = "string_done"      # {job_id, locale, key, source_hash, context_hash, outcome, value?, reason?}
 ATTEMPT_FAILED = "attempt_failed"  # {job_id, locale, key, source_hash, finding}
 BATCH_COMMITTED = "batch_committed"  # {job_id, locale, keys, refused}
 GPU_TIME = "gpu_time"            # {job_id, seconds}
 TORN_TAIL = "torn_tail"          # {bytes}: a cut-off last line was dropped on load
-EVENTS = (JOB_ADDED, JOB_STATE, JOB_PRIORITY, JOB_ORDER, JOB_TOTAL, STRING_DONE, ATTEMPT_FAILED,
+EVENTS = (JOB_ADDED, JOB_STATE, JOB_PRIORITY, JOB_ORDER, JOB_TOTAL, JOB_SKIPPED, STRING_DONE, ATTEMPT_FAILED,
           BATCH_COMMITTED, GPU_TIME, TORN_TAIL)
 
 

@@ -50,10 +50,12 @@ One language file that cannot be read no longer stops every language: that langu
 - A language file that cannot be read (a duplicate text, a missing comma) no longer stops the translation count, the run, Repair or the Review list for every language: only that language is skipped, its row says why with its fix, and the run's result names the skipped languages.
 - **Repair N Texts** says a failure once in its card, with the fix button beside it, instead of the same sentence twice.
 - A project check that cannot read a translation file now offers the fix in its failure card (**Remove Duplicate Texts** for a duplicate, else **Open File**).
+- The Background Helper no longer fails a whole job or its idle queue over one unreadable language file: it translates the other languages, and the job's line under **Also running** names the skipped language and where to fix it.
 
 ### Internal
 
 - New cause codes `duplicate_keys` and `languages_skipped`; `run --dry-run --json`, `repair --preview/--apply --json` gain an additive `unreadable` list; new contract `duplicate-keys.v1`.
+- Background helper: new journal event `job_skipped`, an additive `skipped` list on each `jobs.v1` job row, and a `skipped` hook on the daemon's run parts.
 
 ---
 

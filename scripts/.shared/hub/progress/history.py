@@ -139,7 +139,10 @@ def add_live_state(point: dict, project_root: Path, name: str, config=None, hub:
         if config is None:
             config = project_config.load(project_root, name)
         # The caller's hub folder, so the review states honor the acceptances kept there.
-        rows = lvl.collect(project_root, config, hub=hub)
+        # An unreadable language file is left out, so the other languages' review counts are still recorded (owner
+        # rule: a language without issues is never blocked); that language simply has no counts this time.
+        unreadable: list = []
+        rows = lvl.collect(project_root, config, hub=hub, unreadable=unreadable)
     except (project_config.ConfigError, _audit.AuditError, _jsonl.StoreReadError, OSError, ValueError):
         return
     for locale, counts in point["locales"].items():

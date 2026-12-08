@@ -16,7 +16,8 @@ Shape::
                 "model": null | "<tag>", "vram_bytes": null | int,
                 "last_error": null | "<code>"},
      "jobs": [{"job_id", "project", "locales", "state", "priority", "window", "position",
-               "done", "failed", "parked", "total", "started_at", "updated_at", "eta"}],
+               "done", "failed", "parked", "total", "started_at", "updated_at", "eta",
+               "skipped": [{"locale", "resource", "file", "code", "detail", "key"?}]}],
      "alerts": [{"time", "severity", "code", "params", "text"}]}
 
 ``reason`` is a code from ``REASONS`` (the blocking signal, plan 6.5 order);
@@ -24,6 +25,8 @@ the page shows ``t("daemon.reason.<code>", **reason_params)`` so the status
 file holds no language. ``wait`` says what ends a wait (``waits.py``); a
 helper from before it writes no such key, so readers must allow its absence,
 and an older reader ignores it. ``state`` values follow the WS13 status bar states.
+A job row's ``skipped`` (additive, absent from an older helper) names the languages its
+last count left out because their file cannot be read; the rest of the job runs.
 """
 from __future__ import annotations
 

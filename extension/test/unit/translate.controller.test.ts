@@ -16,7 +16,7 @@ import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
 import { RunService } from "../../src/screens/runService";
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
-import { controller, TranslateState } from "../../src/screens/tabs/translate";
+import { controller, jobSkipped, TranslateState } from "../../src/screens/tabs/translate";
 import { HELPER_ARGS, HelperControl, helperCommand } from "../../src/services/helper";
 import { ToScreen } from "../../src/screens/protocol";
 import { FakeChild, FakeSpawn, FakeTimers, flush } from "./fakeChild";
@@ -1983,3 +1983,21 @@ describe("translate without a count", () => {
 function controllerGate(r: Awaited<ReturnType<typeof rig>>) {
   return r.host.gate("translate");
 }
+// Owner rule: a language without issues is never blocked. A helper job that left out an unreadable language names
+// it under its "Also running" row with where the fix is; a job that skipped nothing says nothing.
+describe("helper job skipped languages", () => {
+  it("names the skipped language and the Remove Duplicate Texts fix", () => {
+    const text = jobSkipped({ t }, { skipped: [{ locale: "ar", code: "duplicate_keys" }, { locale: "ar", code: "duplicate_keys" }] });
+    assert.equal(text, "Skipped ar: its translation file cannot be read. Press Remove Duplicate Texts on its row below.");
+  });
+
+  it("points any other read error at the language's row", () => {
+    const text = jobSkipped({ t }, { skipped: [{ locale: "de", code: "file_unreadable" }] });
+    assert.equal(text, "Skipped de: its translation file cannot be read. Correct it from its row below.");
+  });
+
+  it("says nothing for a job that skipped nothing or an older helper", () => {
+    assert.equal(jobSkipped({ t }, { skipped: [] }), undefined);
+    assert.equal(jobSkipped({ t }, {}), undefined);
+  });
+});

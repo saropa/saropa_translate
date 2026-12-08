@@ -46,6 +46,11 @@ export interface JobRow {
   updated_at?: string;
   /** The agent client that queued the job, or null for an owner job (daemon/queue.py agent_label). */
   agent?: string | null;
+  /**
+   * Languages the job left out because their file cannot be read (daemon/queue.py, hub causes.skipped_rows): the
+   * rest of the job runs. `code` "duplicate_keys" is fixed by Remove Duplicate Texts. Absent from an older helper.
+   */
+  skipped?: { locale: string; file: string; code: string; detail?: string }[];
 }
 
 /** One alert row of jobs.v1. */
