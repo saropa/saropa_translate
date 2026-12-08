@@ -199,6 +199,11 @@ class Extension {
   private viewQueued: NodeJS.Immediate | null = null;
   /** Moves the status bar's elapsed time while something runs; null when nothing does. */
   private activityTick: ReturnType<typeof setInterval> | null = null;
+  /**
+   * Redraws the sidebar a second later while a translation of this window runs, so its run row's elapsed time moves
+   * (the run panel moved from the page into the sidebar, and the page's bar ticked each second). Null when none runs.
+   */
+  private sidebarTick: ReturnType<typeof setTimeout> | null = null;
 
   /** The settings folder variable as VS Code was started with it, restored when the setting is cleared. */
   private readonly startSettingsEnv = process.env[SETTINGS_ENV];
@@ -816,6 +821,7 @@ class Extension {
         gate: this.screens.gate("translate"), runs: runLines,
       }, t);
       this.sidebar.update(state);
+      this.tickSidebar(state.runs.some((r) => r.source === "window" && r.phase === "running"));
       // Fix: a paused translation run (the frame's paused bar, also loaded from global state after an
       // editor restart) was invisible in the status bar once its screen was closed, so a run waiting for
       // Resume could be forgotten. The first screen with one hands it to the bar.
@@ -897,6 +903,24 @@ class Extension {
   private otherFailure(): BarInput["failure"] {
     const kind = CHECK_KINDS.find((k) => k !== "prereq" && k !== "project" && this.scheduler.get(k)?.ok === false);
     return kind ? { name: checkName(kind, t), tab: CHECK_TAB[kind], help: this.failureHelp(kind) } : null;
+  }
+
+  /**
+   * One redraw of the sidebar a second from now while `running` (a window translation goes), so its elapsed time moves;
+   * none otherwise. A one-shot timer re-armed by each redraw, so a run that ends leaves no timer going.
+   */
+  private tickSidebar(running: boolean): void {
+    // Any earlier tick is replaced: a redraw that came sooner already showed the current time.
+    if (this.sidebarTick) {
+      clearTimeout(this.sidebarTick);
+      this.sidebarTick = null;
+    }
+    if (running) {
+      this.sidebarTick = setTimeout(() => {
+        this.sidebarTick = null;
+        this.queueView();
+      }, 1000);
+    }
   }
 
   /** Stop the status bar's elapsed-time tick. */
@@ -1959,6 +1983,8 @@ class Extension {
   private stop(): void {
     this.timers.forEach(clearInterval);
     this.timers = [];
+    // The sidebar's run tick must not fire into a disposed extension.
+    this.tickSidebar(false);
   }
 
   // ---- status bar and toasts ------------------------------------------------

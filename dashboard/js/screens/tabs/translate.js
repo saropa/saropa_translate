@@ -584,8 +584,14 @@
     // says it started nothing (the host's sentence), so the click is never without an outcome.
     const start = state.translateStart;
     if (!blocked && start) { line = start.note || line + " " + t("translate.go.undo"); }
-    // While a translation goes, say what Stop does.
-    if (busy() && state.running) { line = t("translate.go.stop_keeps"); }
+    // The run's progress and controls moved from this page to the sidebar (owner request: always in view, no layout
+    // shift), so while a translation goes or waits paused the line under the button says where they are. It replaces
+    // the line's text only, so the page keeps its layout.
+    if (busy() && state.running) {
+      line = t("translate.go.in_sidebar");
+    } else if (paused() && !busy()) {
+      line = t("translate.go.paused_in_sidebar");
+    }
     view.goLine.textContent = line;
     // The line under the button says what a click would do, so it goes with the button.
     // With the steps shown the line under a missing button would name a click there is no button for.

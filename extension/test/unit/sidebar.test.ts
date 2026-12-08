@@ -20,7 +20,7 @@ import { GEAR_OPTIONS, SECTION_IDS, TAB_IDS, TabId } from "../../src/screens/pro
 import { sectionLabel, tabLabel } from "../../src/screens/registry";
 import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
 import { COUNTED_TABS, ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SIDEBAR_CLICK, SidebarInput, TRANSLATE_READY_CONTEXT, badgeFor,
-  blockedWords, clockTime, rowSelection, runContext, runOfNode, sectionOptions, sections, sidebarState, tabOfPage } from "../../src/sidebarModel";
+  blockedWords, clockTime, rowSelection, runContext, runDetails, runOfNode, sectionOptions, sections, sidebarState, tabOfPage } from "../../src/sidebarModel";
 import { SidebarRun } from "../../src/running";
 import { EXTENSION, t } from "./helpers";
 
@@ -180,7 +180,11 @@ describe("section gear and overflow menus", () => {
     const row = (over: Partial<SidebarRun>): SidebarRun => ({ id: "x", source: "window", phase: "running", label: "", description: "",
       tooltip: "", ...over });
     assert.deepEqual(shown(TRANSLATE_READY_CONTEXT), ["translateNow"]);
-    assert.deepEqual(shown(runContext(row({ pausable: true, multiLanguage: true }))), ["pauseRun", "stopRun"]);
+    // The page's run bar moved into the sidebar, so Pause After This Language and Keep Going are row icons too.
+    assert.deepEqual(shown(runContext(row({ pausable: true, multiLanguage: true }))), ["pauseRun", "pauseRunAfterLanguage", "stopRun"]);
+    assert.deepEqual(shown(runContext(row({ pausable: true, waiting: true }))), ["pauseRun", "keepRunGoing", "stopRun"]);
+    // A Pause under way: only Stop is left (asking to pause again changes nothing).
+    assert.deepEqual(shown(runContext(row({ pausable: true, pausing: true }))), ["stopRun"]);
     // A run that cannot pause still has Stop; a paused run has Resume and Stop.
     assert.deepEqual(shown(runContext(row({}))), ["stopRun"]);
     assert.deepEqual(shown(runContext(row({ phase: "paused" }))), ["resumeRun", "stopRun"]);
@@ -188,6 +192,15 @@ describe("section gear and overflow menus", () => {
     assert.deepEqual(shown(runContext(row({ source: "helper", phase: "paused" }))), ["resumeJob", "cancelJob"]);
     // A command handed a row reads the run from it; anything else is no row.
     assert.equal(runOfNode({ kind: "run", run: row({ jobId: "j" }) })?.jobId, "j");
+    // Every child row names its run too (a click on the bar or the times row reaches the same run).
+    for (const kind of ["bar", "times", "pace", "note"]) {
+      assert.equal(runOfNode({ kind, run: row({ runId: "r" }) })?.runId, "r", kind);
+    }
+    assert.equal(runOfNode({ kind: "other", run: row({}) }), null);
+    // The child rows are only those whose fact the run carries, in display order.
+    assert.deepEqual(runDetails(row({ pace: "Measuring speed...", bar: { cells: "░", percent: "0%" }, times: "Elapsed 0:01" })),
+      ["bar", "times", "pace"]);
+    assert.deepEqual(runDetails(row({ phase: "paused", note: "Kept." })), ["note"]);
     assert.equal(runOfNode("run"), null);
     assert.equal(runOfNode({ kind: "run", run: null }), null);
     assert.equal(runOfNode(undefined), null);

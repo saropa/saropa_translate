@@ -247,26 +247,19 @@ describe("translate screen states", () => {
     assert.equal(bar.hidden, false);
   });
 
-  // UX redesign W6: a Resume refused because another model run goes says so on the paused bar, with Show It beside it.
-  it("a refused Resume's line on the paused bar carries Show It, which opens the running run's tab", () => {
-    const l = show("engine_missing");
-    const frame = { ...json(path.join(STATES, "engine_missing", "frame.json")), tabs: [] };
+  // Owner request: the paused bar of a translation run moved into the sidebar (its refused Resume's line and Show It go
+  // with it: running.test.ts), so the page draws none, and the line under Translate says where Resume is.
+  it("a paused translation run draws no bar on the page; the line under Translate points to the sidebar", () => {
+    const l = show("ready");
     const paused = { id: "p1", tab: "translate", label: "Translating", phase: "paused", startedAt: "2026-12-03T10:00:00Z",
-      endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true };
+      endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true, notice: "A translation is running.", noticeSeq: 1,
+      noticeFix: { label: "Show It", tab: "problems" } };
+    l.send({ type: "frame", frame: { ...json(path.join(STATES, "ready", "frame.json")), tabs: [], paused } });
     const body = l.win.document.body;
-    const showIt = () => body.querySelectorAll("button").filter((b: FakeElement) => b.textContent === "Show It" && visible(b, body));
-    // No refusal: the plain kept line and no button.
-    l.send({ type: "frame", frame: { ...frame, paused } });
-    assert.equal(showIt().length, 0);
-    l.send({ type: "frame", frame: { ...frame, paused: { ...paused, notice: "A translation is running.", noticeSeq: 1,
-      noticeFix: { label: "Show It", tab: "problems" } } } });
-    assert.match(body.textContent, /A translation is running\./);
-    assert.equal(showIt().length, 1);
-    showIt()[0].click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "problems" });
-    // A later refusal with no button of its own drops the old one.
-    l.send({ type: "frame", frame: { ...frame, paused: { ...paused, notice: "The tool files are not on this PC.", noticeSeq: 2 } } });
-    assert.equal(showIt().length, 0);
+    const box = body.querySelectorAll(".run-paused")[0];
+    assert.ok(!box || !visible(box, body), "no paused bar on the page");
+    assert.ok(!body.querySelectorAll("button").some((b: FakeElement) => b.textContent === "Resume" && visible(b, body)));
+    assert.match(l.panel.textContent, /A translation is paused\. Resume and Stop are in the sidebar, under Translate\./);
   });
 
   it("with no model chosen the step offers Use {model} in place, and Other Models opens Engine", () => {
@@ -341,8 +334,9 @@ describe("translate screen states", () => {
 
   it("while a run goes the current language says so and the ticks are locked", () => {
     const l = show("running");
-    assert.match(l.panel.textContent, /Translating/);
-    assert.match(l.panel.textContent, /Stop keeps everything already written\./);
+    // The run's own words are in the sidebar now (its bar left the page); the language row and the line say it here.
+    assert.match(l.panel.textContent, /A run is working on this language\./);
+    assert.match(l.panel.textContent, /Progress, Pause and Stop are in the sidebar, under Translate\. Stop keeps everything already written\./);
     assert.ok(l.panel.querySelectorAll("input.translate-tick").every((b) => b.disabled));
   });
   // Owner UI rules: the log, the fix and the status live inside the card that owns them.
@@ -377,7 +371,8 @@ describe("translate screen states", () => {
     assert.ok(rows.length > 0);
     assert.ok(rows.every((row) => !row.classList.contains("kit-framed")));
     const run = show("running");
-    assert.match(run.panel.textContent, /Translating/);
+    // The running language's row says so (the run's bar, with its "Translating" words, is in the sidebar now).
+    assert.match(run.panel.textContent, /A run is working on this language\./);
   });
 
   it("names the model once: the engine card, not the line under the button", () => {
@@ -846,9 +841,10 @@ describe("translate screen: handover walk fixes", () => {
     assert.deepEqual(primaries(english.panel).map((b) => b.textContent), ["Choose Languages"]);
   });
 
-  // UX redesign W7: the home's run panel, its top section, holds a translation run's bar with the current text, the
-  // started time and Pause After {language}, and a per-language list; on the screen's other tabs one line with Show.
-  it("a translation run's bar is in the home's run panel, and one line with Show on Review", () => {
+  // Owner request: a translation run's bar (progress, times, pace, Pause, Stop) moved from the home's run panel into the
+  // sidebar, so the page does not shift as a run starts and ends; no tab draws it, and Review has no compact line. The
+  // panel keeps the per-language list, the helper's other jobs and Open Last Log.
+  it("a translation run's bar is not on the page; the panel keeps its languages, other jobs and Open Last Log", () => {
     const l = show("running", { panel: { totals: { de: 4, ja: 2 }, names: { de: "German", ja: "Japanese" }, ended: null, undo: null,
       also: [{ id: "j1", label: "other_app: fr", progress: "1 of 9", state: "queued", stateWord: "Waiting",
         actions: [{ kind: "jobs.run_now", label: "Run Next" }] }] } });
@@ -858,11 +854,13 @@ describe("translate screen: handover walk fixes", () => {
     const frame = { ...json(path.join(STATES, "running", "frame.json")), tabs: [], run };
     l.send({ type: "frame", frame });
     const panelSection = l.panel.querySelectorAll(".translate-panel")[0];
-    const bar = panelSection.querySelectorAll(".run-bar")[0];
-    assert.ok(bar && visible(bar, l.panel), "the run bar is in the panel, whichever tab started the run");
-    assert.match(bar.textContent, /Now: German, appTitle/);
-    assert.match(bar.textContent, /Started /);
-    assert.ok(button(l.panel, "Pause After German"));
+    const doc = l.win.document.body;
+    const bar = doc.querySelectorAll(".run-bar")[0];
+    assert.ok(!visible(bar, doc), "the run bar is in the sidebar, not on the page");
+    assert.ok(!doc.querySelectorAll("button").some((b: FakeElement) => ["Pause", "Stop", "Pause After German"].includes(b.textContent)
+      && visible(b, doc)), "Pause and Stop are the sidebar row's icons");
+    // The line under Translate says where the run's controls are now.
+    assert.match(l.panel.textContent, /Progress, Pause and Stop are in the sidebar, under Translate\./);
     // The per-language list: each language against what waited at the start.
     const langs = panelSection.querySelectorAll(".translate-panel-lang");
     assert.equal(langs.length, 2);
@@ -872,18 +870,16 @@ describe("translate screen: handover walk fixes", () => {
     button(l.panel, "Run Next").click();
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "job", args: { id: "j1", action: "jobs.run_now" } });
     assert.ok(button(l.panel, "Open Last Log"));
-    // On Review the run is one line with Show; Show opens the home again.
-    const doc = l.win.document.body;
-    const tabButton = (id: string) => doc.querySelectorAll("button").filter((b: FakeElement) => b.textContent === id)[0];
-    tabButton("Review").click();
-    const compact = doc.querySelectorAll(".run-compact")[0];
-    assert.equal(compact.hidden, false);
-    assert.match(compact.textContent, /Redoing 6 texts · 2 of 6/);
-    assert.equal(bar.hidden, true, "the full bar is not drawn a second time");
-    const showButton = compact.querySelectorAll("button").filter((b: FakeElement) => b.textContent === "Show")[0];
-    showButton.click();
-    assert.equal(compact.hidden, true);
-    assert.equal(bar.hidden, false);
+    // On Review nothing of the run is drawn either: no compact line (the sidebar shows the run on every tab).
+    // The tab buttons by their tab id: a label alone could match another button's words.
+    const tabButton = (id: string) => doc.querySelectorAll("button").filter((b: FakeElement) => b.getAttribute("data-tab") === id)[0];
+    tabButton("review").click();
+    assert.equal(doc.querySelectorAll(".run-compact").length, 0);
+    assert.ok(!visible(bar, doc));
+    // Once the run ends its summary shows in the panel's slot again: a result belongs beside its card.
+    l.send({ type: "frame", frame: { ...frame, run: { ...run, phase: "done", summary: "Redo finished.", endedAt: "2026-11-29T14:10:00Z" } } });
+    tabButton("translate").click();
+    assert.ok(visible(doc.querySelectorAll(".run-bar")[0], doc), "the ended run's summary is on the page");
   });
 });
 

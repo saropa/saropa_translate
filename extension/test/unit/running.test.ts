@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { CheckKind } from "../../src/checks/types";
-import { checkRows, helperRows, parseProcesses, processRows, runRows, sidebarRuns, summaryLine, words } from "../../src/running";
+import { barCells, checkRows, helperRows, parseProcesses, percentOf, processRows, runRows, sidebarRuns, summaryLine, words } from "../../src/running";
 import { RunState } from "../../src/screens/protocol";
 import { StatusDoc } from "../../src/types";
 import { t } from "./helpers";
@@ -49,14 +49,37 @@ describe("the sidebar's run rows (W4)", () => {
   const endMs = () => NOW + 60 * 60_000;
   const end = () => "9:40 PM";
 
-  it("a running translation shows its language and counts, and a pace line once measured", () => {
-    const [row] = sidebarRuns([run({ pausable: true, step: "Translating: German", done: 340, total: 1204, languages: 3,
-      speed: { texts: 10, words: 212, ms: 60_000 } })], null, f, endMs, end);
-    assert.deepEqual([row.label, row.description, row.pace], ["Translating", "German · 340 of 1204", "212 words a minute · ends about 9:40 PM"]);
+  it("a running translation shows its task name, language and counts, and a pace line once measured", () => {
+    const [row] = sidebarRuns([run({ label: "Translating Urdu", pausable: true, step: "Translating: German", done: 340, total: 1204,
+      languages: 3, speed: { texts: 10, words: 212, ms: 60_000 } })], null, f, endMs, end);
+    assert.deepEqual([row.label, row.description, row.pace], ["Translating Urdu", "German · 340 of 1204", "212 words a minute · ends about 9:40 PM"]);
     assert.deepEqual([row.source, row.phase, row.runId, row.tab, row.pausable, row.multiLanguage], ["window", "running", "r", "translate", true, true]);
     assert.match(row.tooltip, /Click to open the run\./);
-    // Not measured yet: no pace, never a guess.
-    assert.equal(sidebarRuns([run({ pausable: true, done: 0, total: 9 })], null, f, () => null, end)[0].pace, undefined);
+    // Not measured yet: "Measuring speed...", never a guess (the page's run bar said the same before it moved here).
+    assert.equal(sidebarRuns([run({ pausable: true, done: 0, total: 9 })], null, f, () => null, end)[0].pace, "Measuring speed...");
+  });
+
+  // Owner request: the run panel moved from the Translate home into the sidebar, so the run rows carry what it showed.
+  it("a running translation carries the progress bar and percent, its start and elapsed times", () => {
+    const [row] = sidebarRuns([run({ pausable: true, done: 340, total: 1000 })], null, f, endMs, end);
+    assert.deepEqual(row.bar, { cells: "███░░░░░░░", percent: "34%" });
+    // Started at 14:40:30, now 14:41:00: 30 seconds of work, on the clock the format gives.
+    assert.equal(row.times, "Started 14:40 · Elapsed 0:30");
+    // A resumed run counts its earlier working time too.
+    assert.equal(sidebarRuns([run({ pausable: true, priorMs: 60 * 60_000 })], null, f, endMs, end)[0].times, "Started 14:40 · Elapsed 1:00:30");
+    // No total yet (the model is loading): no bar, never an empty one that reads as "nothing done".
+    assert.equal(sidebarRuns([run({ pausable: true })], null, f, endMs, end)[0].bar, undefined);
+  });
+
+  it("a pause under way hides the Pause icons and says Pausing instead of the speed; Keep Going while it waits for its language", () => {
+    const measured = { pausable: true, languages: 3, step: "Translating: German", speed: { texts: 10, words: 212, ms: 60_000 } };
+    const [pausing] = sidebarRuns([run({ ...measured, pausing: true })], null, f, endMs, end);
+    assert.deepEqual([pausing.pace, pausing.pausing, pausing.multiLanguage], ["Pausing...", true, undefined]);
+    const [waiting] = sidebarRuns([run({ ...measured, pauseAfterLanguage: true })], null, f, endMs, end);
+    assert.deepEqual([waiting.pace, waiting.waiting, waiting.multiLanguage], ["Pausing after German...", true, undefined]);
+    // No language named in the step: the general words.
+    assert.equal(sidebarRuns([run({ ...measured, step: "Translating", pauseAfterLanguage: true })], null, f, endMs, end)[0].pace,
+      "Pausing after this language...");
   });
 
   it("a paused run says how much is written; a run that cannot pause and ended runs get no row", () => {
@@ -67,6 +90,38 @@ describe("the sidebar's run rows (W4)", () => {
     assert.equal(sidebarRuns([run({ phase: "paused" }), run({ phase: "paused" })], null, f, endMs, end).length, 1);
   });
 
+  it("a paused run has no pace, its working time, and a note that written texts are kept", () => {
+    const [row] = sidebarRuns([run({ phase: "paused", done: 300, total: 400, priorMs: 10 * 60_000 })], null, f, endMs, end);
+    assert.equal(row.pace, undefined);
+    assert.equal(row.times, "Elapsed 10:00");
+    assert.deepEqual(row.bar, { cells: "███████░░░", percent: "75%" });
+    assert.equal(row.note, "Texts already written are kept. Resume goes on with the rest.");
+    assert.equal(row.noteFix, undefined);
+  });
+
+  // UX redesign W6, moved with the paused bar: a refused Resume says why, with the button that clears it (style guide 7.11).
+  it("a refused Resume's line carries its Show It fix; a token fix is left out", () => {
+    const [row] = sidebarRuns([run({ phase: "paused", notice: "A translation is running.", noticeSeq: 1,
+      noticeFix: { label: "Show It", tab: "problems" } })], null, f, endMs, end);
+    assert.deepEqual([row.note, row.noteFix], ["A translation is running.", { label: "Show It", tab: "problems" }]);
+    const [token] = sidebarRuns([run({ phase: "paused", notice: "Start the engine.", noticeFix: { label: "Start", token: "x" } })],
+      null, f, endMs, end);
+    assert.deepEqual([token.note, token.noteFix], ["Start the engine.", undefined]);
+  });
+
+  it("percents follow the style guide and the bar is full only when the run is", () => {
+    assert.equal(percentOf(0, 12481), 0);
+    assert.equal(percentOf(996, 1000), 99.6);
+    assert.equal(percentOf(9999, 10000), 99.9, "never rounds up to 100% while a text is left");
+    assert.equal(percentOf(10, 10), 100);
+    assert.equal(percentOf(5, 0), null);
+    assert.equal(percentOf(5, undefined), null);
+    assert.equal(barCells(99.9), "█████████░");
+    assert.equal(barCells(100), "██████████");
+    assert.equal(barCells(null), null);
+    assert.equal(sidebarRuns([run({ pausable: true, done: 996, total: 1000 })], null, f, endMs, end)[0].bar?.percent, "99.6%");
+  });
+
   it("the helper's running and paused jobs get rows with their job id; queued and ended ones do not", () => {
     const job = (job_id: string, state: string) => ({ job_id, project: "jupiter-tablet", locales: ["fr"], state, done: 40, failed: 0, total: 300 });
     const doc = { schema: "jobs.v1", generated_at: "", daemon: {} as never, alerts: [],
@@ -75,6 +130,8 @@ describe("the sidebar's run rows (W4)", () => {
     assert.deepEqual(rows.map((r) => [r.label, r.description, r.jobId, r.source]), [
       ["Background", "jupiter-tablet · fr · 40 of 300", "a", "helper"],
       ["Paused", "jupiter-tablet · fr · 40 of 300 written", "b", "helper"]]);
+    // A helper job has its progress row too; its start is not known to this window, so no time row.
+    assert.deepEqual([rows[0].bar, rows[0].times, rows[0].pace], [{ cells: "█░░░░░░░░░", percent: "13%" }, undefined, undefined]);
   });
 });
 

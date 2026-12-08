@@ -32,9 +32,12 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
      sentence in the tooltip; the click opens the home, where the fix button is;
    - while a translation runs or is paused, one row per run at the top of the Translate section (this
-     window's runs and the background helper's jobs) with its progress in words ("German · 340 of 1,204"),
-     one child row with the pace ("212 words a minute · ends about 9:40 PM"), and inline Pause, Stop and
-     Resume icons that act on that run.
+     window's runs and the background helper's jobs): the task name, its progress in words ("German · 340 of
+     1,204"), and child rows stacked for the narrow sidebar: a text bar with the percent, "Started 9:18 AM ·
+     Elapsed 3:14", the pace ("Measuring speed..." until measured, then "212 words a minute · ends about 9:40
+     PM", "Pausing..." once asked) and, when paused, what is kept or why Resume was refused with its fix. Inline
+     Pause, Pause After This Language, Keep Going, Stop and Resume icons act on that run. With no run, a neutral
+     "No translation running" line holds the spot.
 
    No other sentences or paths, and no next-step dot: the home says the next step. The Translate row's play
    icon shows only when nothing blocks; it starts the same run as the home's button and opens the home.
@@ -104,21 +107,21 @@ Every visible string comes from a string bundle. No text is built from fragments
 |---|---|---|
 | Not checked yet | Gray skeleton rows in the result's shape | "Checking for the first time..." and what is read |
 | Rechecking | The last result at full strength; a spinner and "Checking: <step> (<done> of <total>)" in the header | The last result's time |
-| Running | The run bar: spinner, step, done of total, bar, percent, **Stop** (translation also **Pause**, words a minute, expected end) | "Measuring speed..." until measured |
-| Paused | The run bar with a pause icon, done of total, **Resume**, **Stop** | That written texts are kept |
+| Running | The run bar: spinner, step, done of total, bar, percent, **Stop** (translation also **Pause**, words a minute, expected end; shown by the sidebar run row, see the run panel below) | "Measuring speed..." until measured |
+| Paused | The run bar with a pause icon, done of total, **Resume**, **Stop** (a translation: the sidebar run row) | That written texts are kept |
 | Success | Green check icon and a one-line headline with the time | The next action as the primary button, or "Nothing to do" |
 | Run finished | Check icon, what was translated, when it ended and how long it took | The verdict and next step as the primary (**Review 24 Texts** when checks held texts back, else **Commit 23 Files**), **Undo This Run** beside it, the log folded |
 | Needs attention | Warning icon on the headline; the primary button names the fix | Counts and where they are |
 | Failed | Error icon, one plain line, the log path, **Open Log**; the last good result below it | The fix if known, else **Try Again** |
 | Not available | Title, one line why, one button to fix it | Never a disabled screen without a reason |
 
-**The run panel.** A translation run (or a Redo, whichever tab started it) is drawn as the top section of
-the Translate home, not as a card: bar, done of total, percent, words a minute, expected end, start time, the
-text under way, **Pause**, **Pause After {language}**, **Stop**, a line per language, and "Also running" for
-the background helper's other jobs (Pause, Resume, Stop, Run Next). It replaces the Translate button while it
-runs. Elsewhere the same run is one line: the sidebar run row, the status bar item (7.7), and on Review and
-Commit one line in the screen header ("Translating · 340 of 1,204 · ends about 9:40 PM") with **Show**, which
-opens the home.
+**The run panel.** A translation run (or a Redo, whichever tab started it) is shown, while it runs or waits
+paused, by its run row in the sidebar's Translate section (2.2), in view at all times: bar, done of total,
+percent, start time, elapsed, words a minute, expected end, **Pause**, **Pause After {language}**, **Keep
+Going**, **Stop** and **Resume**. The page draws no run bar or paused bar for it, so the page does not shift as
+a run starts, pauses or ends; the line under the Translate button says where the controls are. The home's top
+section keeps a line per language, "Also running" for the background helper's other jobs (Pause, Resume, Stop,
+Run Next), Open Last Log, and the ended run's summary with its fix. The status bar item (7.7) also shows the run.
 
 Empty lists say why they are empty and offer the way out ("No problems match. Clear Filters").
 "Not tested" and "unknown" are gray text, never 0.
