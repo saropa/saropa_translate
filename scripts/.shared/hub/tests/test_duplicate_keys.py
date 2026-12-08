@@ -36,6 +36,7 @@ from hub.audit.run import AuditError  # noqa: E402
 from hub.cli import duplicate_keys as cli  # noqa: E402
 from hub.cli import levels as levels_cli  # noqa: E402
 from hub.cli import repair as repair_cli  # noqa: E402
+from hub.cli import run as run_cli  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.repair import engine as repair_engine  # noqa: E402
 from hub.translate import runner  # noqa: E402
@@ -315,6 +316,87 @@ class FixedInRunTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual([r["code"] for r in json.loads(out)["unreadable"]], ["duplicate_keys"])
         self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Regression tests for the review findings on the duplicate-text fix."""
+
+    def setUp(self):
+        """An approved temp project: German lists "b" twice with different texts."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = Path(self._tmp.name)
+        self.project = project_with_german_dupes(tmp)
+        wp.approve(tmp / "hub", self.project)
+        self.german = Path(self.project.root) / "l10n" / "bundle.l10n.de.json"
+        self.policy = engine.Policy(True, True, self.project.backup_root)
+
+    def backups(self) -> list[str]:
+        """The duplicate-fix backup runs in the temp backup folder."""
+        root = Path(self.project.backup_root) / self.project.name
+        return sorted(p.name for p in root.glob(engine.RUN_PREFIX + "*")) if root.is_dir() else []
+
+    def test_1_a_refused_plan_still_hands_over_its_fixes(self):
+        """Finding 1: a refusal after the fix (no model chosen) carries the fix, so the command can say it."""
+        with self.assertRaises(runner.RunRefused) as ctx:
+            runner.plan_run(self.project, locales=["de", "fr"], settings=es.resolve({}), model_for=lambda _l: None,
+                            duplicates=self.policy)
+        self.assertEqual([r.locale for r in ctx.exception.fixed], ["de"])
+        self.assertEqual(ctx.exception.project, self.project.name)
+        err = io.StringIO()
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}), contextlib.redirect_stderr(err),                 contextlib.redirect_stdout(out):
+            run_cli.report_fixed_results(ctx.exception.fixed, ctx.exception.project)
+        codes = [json.loads(x[len(causes.CAUSE_PREFIX):])["code"] for x in err.getvalue().splitlines()
+                 if x.startswith(causes.CAUSE_PREFIX)]
+        self.assertEqual(codes, ["duplicates_fixed"])
+
+    def test_2_a_narrowed_run_leaves_other_files_alone(self):
+        """Finding 2: a run narrowed to another file, or one that skips German, never rewrites the German file."""
+        for narrowed in ({"resources": ["l10n/other.json"]}, {"skip_locales": ["de"]}, {"skip_locales": [("bundle", "de")]}):
+            plan = runner.plan_run(self.project, locales=["de", "fr"], settings=es.resolve({}), model_for=lambda _l: MODEL,
+                                   duplicates=self.policy, **narrowed)
+            self.assertEqual(plan.fixed, [], narrowed)
+            self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES, narrowed)
+
+    def test_4_only_top_level_duplicates_offer_the_fix(self):
+        """Finding 4: a duplicate nested in "@key" metadata is a plain unreadable file; a top-level one keeps its fix."""
+        nested = b'{"a": "x", "@a": {"description": "d", "description": "e"}}'
+        both = b'{"a": "x", "a": "y", "@a": {"description": "d", "description": "e"}}'
+        for data in (nested, both):
+            with self.assertRaises(AdapterReadError) as ctx:
+                JsonDoc.parse(data, "f.json")
+            self.assertNotIsInstance(ctx.exception, DuplicateKeysError)
+            self.assertEqual(causes.classify(ctx.exception).code, "file_unreadable")
+        with self.assertRaises(DuplicateKeysError):
+            JsonDoc.parse(b'{"a": "x", "a": "y", "@a": {"description": "d"}}', "f.json")
+
+    def test_5_a_file_changed_meanwhile_leaves_no_backup(self):
+        """Finding 5: a mismatch before or after the backup leaves no orphan backup run."""
+        with mock.patch.object(engine, "_read", return_value=GERMAN_DUPES.replace("Sichern", "Ablegen").encode("utf-8")):
+            with self.assertRaises(engine.DuplicateFixError):
+                engine.apply(self.project, "l10n/bundle.l10n.de.json", Path(self.project.backup_root))
+        self.assertEqual(self.backups(), [])
+        start = engine.file_undo.start
+
+        def start_then_save(*args, **kwargs):
+            # Someone saves the file just after the backup is made.
+            run = start(*args, **kwargs)
+            self.german.write_text(GERMAN_DUPES + " ", encoding="utf-8")
+            return run
+
+        with mock.patch.object(engine.file_undo, "start", side_effect=start_then_save):
+            with self.assertRaises(engine.DuplicateFixError):
+                engine.apply(self.project, "l10n/bundle.l10n.de.json", Path(self.project.backup_root))
+        self.assertEqual(self.backups(), [])
+
+    def test_7_values_agree_only_with_the_same_type(self):
+        """Finding 7: true and 1, or 1 and 1.0, differ; a removed text's "@key" is not also counted as kept."""
+        for data in (b'{"a": true, "a": 1}', b'{"a": 1, "a": 1.0}'):
+            self.assertEqual(engine.plan_bytes(data, "f.json").removed, ("a",))
+        self.assertEqual(engine.plan_bytes(b'{"a": {"x": 1, "y": 2}, "a": {"y": 2, "x": 1}}', "f.json").collapsed, ("a",))
+        plan = engine.plan_bytes(b'{"b": "x", "@b": {}, "b": "y", "@b": {}}', "f.json")
+        self.assertEqual((plan.collapsed, plan.removed, plan.meta_removed), ((), ("b",), ("@b",)))
 
 
 if __name__ == "__main__":

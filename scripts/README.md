@@ -234,6 +234,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `variety_preview` | Regional varieties side by side: base text, current text and what `variants` would write, per text (WS27) | none (read only); no model |
 | `repair` | Safe mechanical repairs of broken translations: `--preview`, then `--apply --select FILE` (stub: exits 2) | `--apply` writes through `commit_value`, with a backup, approved projects only; no model |
 | `plural_forms` | Remove Flutter ARB plural forms that replace each other (`=0` and `zero`, `=1` and `one`, `=2` and `two`): `--preview`, then `--apply` | `--apply` writes language files with a backup, approved projects only; no model |
+| `duplicate_keys` | Fix a JSON language file that lists a text more than once: copies that agree are kept once, a text whose copies differ is removed with its `@` entry and translated again; `--apply` to write | `--apply` writes the language file with a backup (Undo: `restore --run`), approved projects only; no model |
 | `guard` | The check before every commit of a project: `status`, `install`, `remove`, `--preview` (stub: exits 2) | `install` and `remove` write a git hook, approved projects only |
 
 ### Hub settings and daemon
@@ -265,7 +266,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `plural_forms`, `guard`, `mcp`, `issues`, `problems_export`, `after_run`, `llamacpp`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `plural_forms`, `duplicate_keys`, `guard`, `mcp`, `issues`, `problems_export`, `after_run`, `llamacpp`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

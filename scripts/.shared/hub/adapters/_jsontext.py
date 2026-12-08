@@ -16,6 +16,7 @@ from __future__ import annotations
 import bisect
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -183,6 +184,27 @@ def _refuse_duplicates(pairs: list[tuple[str, object]]) -> dict:
     return seen
 
 
+def _duplicates_by_depth(text: str) -> tuple[list[str], list[str]]:
+    """The duplicated keys of *text*'s top-level object, and those of any object nested inside it, in order.
+
+    ``object_pairs_hook`` runs for each object innermost first, so the top-level object is the last call; a file
+    whose root is not an object has only nested objects. Read only after a duplicate was found, so a clean file
+    pays nothing.
+    """
+    calls: list[list[str]] = []
+
+    def record(pairs: list[tuple[str, object]]) -> dict:
+        counts = Counter(key for key, _ in pairs)
+        calls.append([key for key in counts if counts[key] > 1])
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=record)
+    # The root is an object exactly when the text's first non-space character opens one.
+    if calls and text.lstrip().startswith("{"):
+        return calls[-1], [key for found in calls[:-1] for key in found]
+    return [], [key for found in calls for key in found]
+
+
 @dataclass
 class JsonDoc:
     """A parsed JSON file that renders changes as minimal text edits."""
@@ -206,8 +228,14 @@ class JsonDoc:
             json.loads(text, object_pairs_hook=_refuse_duplicates)
         except _DuplicateKey as exc:
             # Fix (owner bug report, contacts): a duplicate key was one more "invalid JSON", so the screens could only
-            # say "correct that file" and the whole run stopped. Its own error class lets the run skip just this
-            # language and the screen offer Remove Duplicate Texts. The message is unchanged for every reader.
+            # say "correct that file" and the whole run stopped. Its own error class lets the run fix that file (or
+            # skip just this language) and the screen offer Remove Duplicate Texts. The message is unchanged.
+            # Fix (review): only a duplicate among the top-level texts is one the fix can remove. A duplicate nested in
+            # a value ("@key" metadata, placeholders) made the screens promise a fix that always refused, so it stays
+            # a plain unreadable file (Open File), named by its first nested duplicate.
+            top, nested = _duplicates_by_depth(text)
+            if nested or not top:
+                raise AdapterReadError(f"{label}: invalid JSON: duplicate key {(nested or [exc.key])[0]!r}") from exc
             raise DuplicateKeysError(f"{label}: invalid JSON: {exc}", key=exc.key) from exc
         except ValueError as exc:  # JSONDecodeError (grammar errors)
             raise AdapterReadError(f"{label}: invalid JSON: {exc}") from exc

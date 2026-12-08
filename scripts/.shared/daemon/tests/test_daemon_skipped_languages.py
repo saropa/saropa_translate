@@ -189,6 +189,16 @@ class ServiceTests(unittest.TestCase):
         again = q.JobQueue.open(svc.queue.journal.path, self.clock)
         self.assertEqual(again.get(job_id).fixed, self.fixed)
 
+    def test_fixes_without_undo_are_all_kept(self):
+        """Review finding 6: two fixes with no Undo record (backup_run None) are two fixes, not one."""
+        svc = self.make()
+        job_id = svc.queue.add(env.job(self.clock.now(), window="now")).job_id
+        first = {"file": "l10n/bundle.l10n.de.json", "locale": "de", "collapsed": [], "removed": ["b"], "backup_run": None}
+        second = dict(first, file="l10n/bundle.l10n.ar.json", locale="ar")
+        svc.queue.record(jn.JOB_SKIPPED, job_id=job_id, skipped=[], fixed=[first])
+        svc.queue.record(jn.JOB_SKIPPED, job_id=job_id, skipped=[], fixed=[first, second])
+        self.assertEqual([r["locale"] for r in svc.queue.get(job_id).fixed], ["de", "ar"])
+
     def test_status_document_passes_its_check_with_skipped(self):
         """The additive field keeps jobs.v1 valid."""
         svc = self.make()
@@ -215,6 +225,15 @@ class IdleRowsTests(unittest.TestCase):
         rows = idle_jobs.project_rows(Entry(project.name, Path(project.root)))
         self.assertEqual(idle_jobs.missing_locales(rows), ["de", "fr"])
         self.assertEqual((Path(project.root) / "l10n" / "bundle.l10n.de.json").read_text(encoding="utf-8"), GERMAN_DUPES)
+
+    def test_a_file_the_fix_cannot_change_queues_nothing(self):
+        """Review finding 3: a protected folder or a file the fix refuses gets no stand-in, so no empty job repeats."""
+        project = project_with_german_dupes(env.temp_dir(self))
+        entry = Entry(project.name, Path(project.root))
+        with mock.patch("hub.write.approval.is_read_only", return_value=True):
+            self.assertEqual(idle_jobs.missing_locales(idle_jobs.project_rows(entry)), ["fr"])
+        with mock.patch("hub.write.duplicate_keys.plan_bytes", side_effect=jobs.duplicate_keys.DuplicateFixError("no")):
+            self.assertEqual(idle_jobs.missing_locales(idle_jobs.project_rows(entry)), ["fr"])
 
 
 if __name__ == "__main__":

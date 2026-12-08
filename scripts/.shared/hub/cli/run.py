@@ -254,9 +254,14 @@ def duplicates_policy(args, target, root: Path, project: ProjectRef):
 
 def report_fixed(plan: runner.RunPlan) -> None:
     """Say each file the run fixed before translating: the console line and the ``duplicates_fixed`` notice."""
+    report_fixed_results(plan.fixed, plan.project.name)
+
+
+def report_fixed_results(results, project: str) -> None:
+    """Say each fix in *results* (``duplicate_keys.Result``) for *project*; also used when planning was refused."""
     from hub.write import duplicate_keys  # noqa: PLC0415
 
-    rows = duplicate_keys.fixed_rows(plan.fixed)
+    rows = duplicate_keys.fixed_rows(results)
     for row in rows:
         _say(t("write.duplicate_keys.fixed_in_run", file=row["file"], collapsed=len(row["collapsed"]),
                removed=len(row["removed"])))
@@ -264,7 +269,7 @@ def report_fixed(plan: runner.RunPlan) -> None:
         if row["removed"]:
             _say(t("write.duplicate_keys.removed_list", keys=", ".join(row["removed"])))
         if row["backup_run"]:
-            _say(t("write.duplicate_keys.undo", run=row["backup_run"], project=plan.project.name))
+            _say(t("write.duplicate_keys.undo", run=row["backup_run"], project=project))
     causes.report_fixed(rows)
 
 
@@ -510,6 +515,10 @@ def run(args) -> int:
         project, settings, plan = build_plan(args, root)
     except (LookupError, registry.RegistryError, ConfigError, runner.RunRefused, EngineNotAllowed,
             OSError, ValueError) as exc:
+        # Fix (review): files fixed before the refusal were rewritten with no notice and no Undo; they are said first.
+        fixed = getattr(exc, "fixed", None) if isinstance(exc, runner.RunRefused) else None
+        if fixed:
+            report_fixed_results(fixed, getattr(exc, "project", "") or args.project)
         _common.err(t("engine.run.error", error=str(exc)))
         return EXIT_USAGE
     # Files fixed before translating are said first: the write happened whatever the run does next.
