@@ -59,6 +59,7 @@ One language file that cannot be read no longer stops every language: that langu
 - Background helper: new journal event `job_skipped`, an additive `skipped` list on each `jobs.v1` job row, and a `skipped` hook on the daemon's run parts.
 - New cause codes `duplicate_keys_not_allowed` and `duplicates_fixed`; `repair --apply --json` gains an additive `duplicates_fixed` list; `jobs.v1` job rows gain an additive `fixed` list; `hub.write.duplicate_keys.settle` is the one place a run fixes such a file; `RunRefused` carries the fixes made before a refusal; the idle queue queues a duplicate language only when its fix can succeed; a fix that finds the file changed leaves no backup behind; job fixes are de-duplicated by file and backup run.
 - The no-language-lists guard test no longer fails the build on the `"to"` key of the llama.cpp folder move's busy result, a word that only looks like a language tag.
+- The all-projects "stop before any write" test damages the English file instead of a language file, since a damaged language file now only skips that language.
 
 ---
 

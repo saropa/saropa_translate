@@ -330,7 +330,11 @@ class AllProjectsTests(_Base):
 
     def test_unreadable_project_stops_before_any_write(self):
         """beta is damaged: alpha is not written either."""
-        (self.roots["beta"] / DE).write_text("{broken", encoding="utf-8")
+        # The English file, not a language file: since the skip-one-language fix (contacts duplicate key), a
+        # damaged language file only drops that language's rows and is reported, so beta stayed readable and alpha
+        # was written. The English file is still fatal (no language can be read without it), so this keeps
+        # testing a project that cannot be read at all.
+        (self.roots["beta"] / "lib" / "l10n" / "app_en.arb").write_text("{broken", encoding="utf-8")
         code, _, err = self.cli("block", "--all-projects", "--key", "title", "--reason", "r", "--apply")
         self.assertEqual(code, 1)
         self.assertIn("beta", err)
