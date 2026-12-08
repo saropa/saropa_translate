@@ -37,9 +37,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.6.5] - Unreleased
+## [0.6.5] - 2026-12-07
 
-One language file that cannot be read no longer stops every language: that language is skipped and named with its fix, and a file that lists a text twice is fixed with one button.
+One language file that cannot be read no longer stops every language: that language is skipped and named with its fix, and a file that lists a text twice is fixed with one button. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-5)
 
 ### Added
 
@@ -63,8 +63,7 @@ One language file that cannot be read no longer stops every language: that langu
 
 ## [0.6.4] - 2026-12-05
 
-The larger model's files now download beside your Ollama models, and its card lets you choose the folder. A release now stops before anything is published when there is no install file.
-[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-4)
+The larger model's files now download beside your Ollama models, and its card lets you choose the folder. A release now stops before anything is published when there is no install file. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-4)
 
 ### Added
 
