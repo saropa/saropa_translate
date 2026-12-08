@@ -27,6 +27,13 @@ ENGLISH_NAMES: dict[str, str] = {
     "es-ES": "European Spanish", "es-419": "Latin American Spanish", "es-MX": "Mexican Spanish",
     "fr-FR": "European French", "fr-CA": "Canadian French",
     "zh-CN": "Simplified Chinese (Mainland China)", "zh-HK": "Traditional Chinese (Hong Kong)",
+    # Fix (owner report): these 19 target languages had no name, so name() raised and the language
+    # table showed the bare tag ("bg") instead of "Bulgarian". Every hub.locale_tags.TARGET_LOCALES
+    # tag now has one (test_locale_list_sync holds it so). Plain names, as schema.LANGUAGE_NAMES has.
+    "bg": "Bulgarian", "ca": "Catalan", "cs": "Czech", "da": "Danish", "el": "Greek", "et": "Estonian",
+    "fi": "Finnish", "hr": "Croatian", "hu": "Hungarian", "lt": "Lithuanian", "lv": "Latvian",
+    "ms": "Malay", "nb": "Norwegian Bokmal", "ro": "Romanian", "sk": "Slovak", "sl": "Slovenian",
+    "sr": "Serbian", "sv": "Swedish", "ta": "Tamil",
 }
 
 # Chinese names, for the Index-Translate prompt formats.
