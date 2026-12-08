@@ -11,7 +11,7 @@ import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
 import { TRANSLATION_FILES } from "../../src/checks/kinds/project";
-import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
+import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliLogLine, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
 import { globToRegExp, isIgnored, matchesAny, relativeTo } from "../../src/checks/watch";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
@@ -587,5 +587,50 @@ describe("check child", () => {
     assert.equal(r.stdout, "");
     assert.equal(r.json, null);
     assert.match(r.stderr, /more than 10 characters/);
+  });
+
+  // Owner report 2026-12-08: Review spun on "Checking stored texts against newer checks" with no end. A command
+  // that never answers must end as a timeout and be stopped, so the step fails visibly instead of hanging.
+  it("a command that never answers ends as a timeout and is stopped", async () => {
+    const fake = new FakeSpawn();
+    const done = runCheckChild(fake.spawn, "py", ["x"], { cwd: "C", env: {}, timeoutMs: 20, progress: () => undefined });
+    // Nothing is printed and the child never closes: only the time limit can end it.
+    const r = await done;
+    assert.equal(r.reason, "timeout");
+    assert.equal(r.code, null);
+    assert.equal(fake.last.child.killed, true);
+  });
+
+  it("a kind whose command times out stops its spinner, logs the command and stores a failure", async () => {
+    const logs: string[] = [];
+    const timedOut: CliResult = { code: null, stdout: "", stderr: "", json: null, reason: "timeout" };
+    // A Review-like kind: its one command hangs until the time limit, and the kind fails on that answer.
+    const def: CheckDefinition = { kind: "review", needsFolder: true, triggers: {}, run: async (ctx) => {
+      const r = await ctx.cli(["levels", "preview", "D:\\src\\proj"]);
+      throw new CheckFailed(r.reason === "timeout" ? "The tool did not answer." : "other");
+    } };
+    const progress: (string | null)[] = [];
+    const { s } = make([def], {
+      context: () => ({ cli: async () => timedOut } as unknown as CheckContext),
+      log: (line) => logs.push(line),
+    });
+    s.onProgress((kind, e) => { if (kind === "review") { progress.push(e ? e.label : null); } });
+    s.request("prereq", "test");
+    await flush();
+    s.request("review", "test");
+    await flush();
+    assert.equal(s.isRunning("review"), false);
+    // The spinner's last word is "stopped" (null), never a step left on screen.
+    assert.equal(progress[progress.length - 1], null);
+    const result = s.get("review")!;
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.cause?.code, "timeout");
+    assert.ok(logs.some((l) => l === "check review: levels preview timeout in 0.0 s"), logs.join("\n"));
+  });
+
+  it("the command log line names the subcommand and how it ended, never a path", () => {
+    const r: CliResult = { code: 1, stdout: "", stderr: "", json: null, reason: "exit" };
+    assert.equal(cliLogLine("review", ["T\\scripts\\translate.py", "levels", "preview", "D:/src/x", "--format", "json"], r, 2500),
+      "check review: levels preview exit 1 in 2.5 s");
   });
 });
