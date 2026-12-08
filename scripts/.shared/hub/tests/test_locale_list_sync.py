@@ -98,6 +98,21 @@ class LocaleListSync(unittest.TestCase):
         for tag in TARGET_LOCALES:
             self.assertNotEqual(languages.name(tag), tag, tag)
 
+    def test_every_target_language_has_a_chinese_name(self):
+        """Owner report: translating to Finnish stopped with UnknownLanguage 'fi' because the
+        Index-Translate prompt reads CHINESE_NAMES, which the English-name fix did not extend.
+        Every offered tag must resolve in that table too, with no override to lean on."""
+        from hub.prompts import languages  # noqa: PLC0415 - after isolation
+        for tag in TARGET_LOCALES:
+            # name() raises UnknownLanguage for a missing row, which fails the test with the tag.
+            self.assertTrue(languages.name(tag, languages.CHINESE_NAMES), tag)
+
+    def test_both_prompt_tables_name_the_same_languages(self):
+        """The English and Chinese prompt tables must cover the same tags, so a language added
+        to one and not the other cannot reach a run and fail there."""
+        from hub.prompts import languages  # noqa: PLC0415 - after isolation
+        self.assertEqual(set(languages.ENGLISH_NAMES), set(languages.CHINESE_NAMES))
+
     def test_qwen_supports_every_tag_and_labels_it(self):
         """Qwen's supported set derives from the list, and each tag has a prompt label."""
         import qwen_engine  # noqa: E402 - after isolation; import runs no model

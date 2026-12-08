@@ -44,6 +44,7 @@ Every language in the language table has its flag and name, and the table's colu
 ### Fixed
 
 - Bulgarian, Greek, Finnish and 16 other languages showed a code badge ("BG") instead of a flag and their code ("bg") instead of their name in the language table; all 53 supported languages now have both.
+- Translating to Finnish, Bulgarian, Greek and 16 other languages with an Index-Translate model stopped with "no language name for locale"; every supported language now has its name in that model's prompt too.
 
 ### Updated
 
