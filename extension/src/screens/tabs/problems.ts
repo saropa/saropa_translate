@@ -65,10 +65,11 @@
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
-import { UndoData, backupRunOf, isUndoData } from "../undo";
+import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
+import { duplicatesUndoText, removeDuplicates } from "../duplicates";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
-import { controller as overview, partCtx, repairCards } from "./overview";
-import { ScreenFix, causeCard, screenFix } from "../../causes";
+import { controller as overview, partCtx, repairCards, setTargetLine } from "./overview";
+import { REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -128,6 +129,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "semantic_check", label: "Check Meaning with Model", gate: "model" },
   // The doubled plural form card: one press, every language file.
   { fn: "plural_forms.apply", label: "Fix Plural Texts", gate: "write" },
+  // Owner report (Repair N Texts): a skipped language's file that lists a text twice, fixed in the Repairs needed card.
+  { fn: "duplicate_keys", label: "Remove Duplicate Texts", gate: "write" },
   // The notice's button when changes are not allowed yet: the same control and wording as Review's.
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   // A held text sent once more on purpose (run for one named key; the hold does not apply to named keys).
@@ -295,7 +298,7 @@ type Undo =
    * A whole-file run (Fix Plural Texts, Remember Known Problems): restore puts the files back, or refuses when
    * one changed since. `what` picks the sentence; `locales` are the languages the files hold (none for the list).
    */
-  | { kind: "files"; run: string; what: "plurals" | "known" | "unused"; locales: string[] | "all";
+  | { kind: "files"; run: string; what: "plurals" | "known" | "unused" | "duplicates"; locales: string[] | "all";
     /**
      * Remove Unused Texts writes one whole-file run per English file: every run, oldest first (absent for one,
      * `run`). Undo restores them newest first, and what it did not reach stays the Undo.
@@ -1673,6 +1676,37 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   ctx.requestCheck("project", "import corrections");
 }
 
+/**
+ * Where Remove Duplicate Texts reports on this tab: the Repairs needed card while it is drawn (its Repair N Texts line
+ * named the skipped language and offered the button), else the action bar, which is always there.
+ */
+function duplicatesCard(ctx: TabContext): string {
+  return repairCards(cardCtx(ctx)).length ? "card:repairs" : "actions";
+}
+
+/**
+ * Remove Duplicate Texts on this tab. The result and its Undo go in the card that offered the button: the Repairs
+ * needed card (Overview's line and Undo, in its own memory part) or this tab's own result line in the action bar.
+ */
+async function removeDuplicatesHere(ctx: TabContext, data: RemoveDuplicatesData): Promise<void> {
+  const project = projectArg(ctx);
+  const result = await removeDuplicates(ctx, data, project);
+  if (duplicatesCard(ctx) === "card:repairs") {
+    const card = cardCtx(ctx);
+    setTargetLine(card, "card:repairs", { level: result.level, line: result.line, ...(result.log ? { ref: ctx.ref(result.log) } : {}) });
+    // Offered after the line, since setting a line clears the card's older Undo.
+    if (result.run) {
+      offerUndo(card, "card:repairs", { run: result.run, project, recheck: ["project", "repairs"],
+        ...(result.locale ? { locales: [result.locale] } : {}), ...duplicatesUndoText(ctx.t) });
+      ctx.refresh();
+    }
+    return;
+  }
+  const tone = result.level === "ok" ? "ok" : result.level === "neutral" ? "neutral" : result.level === "attention" ? "warn" : "bad";
+  setResult(ctx, tone, result.line, result.run ? { kind: "files", run: result.run, what: "duplicates",
+    locales: result.locale ? [result.locale] : "all" } : null, "", result.log);
+}
+
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
 async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   // The fixes, then the known-problems tidy: Stop on the fixes keeps the tidy from starting (steps.ts).
@@ -1896,6 +1930,8 @@ async function undoFiles(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, 
   ctx.requestCheck("project", "undo");
   endUndo(ctx, entry, "ok", undo.what === "plurals"
     ? ctx.t("Undone: the plural texts are back as they were.")
+    : undo.what === "duplicates"
+      ? duplicatesUndoText(ctx.t).done
     : undo.what === "unused"
       ? ctx.t("Undone: the unused texts are back in every language file.")
       : ctx.t("Undone: the known-problems list is gone, so every problem shows again."));
@@ -3275,6 +3311,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
           const named = mem.unusedAt || [];
           return named.length === 1 ? "row:" + named[0] : "actions";
         }
+        // Remove Duplicate Texts: in the Repairs needed card while it shows (its line offered the button), else the bar.
+        if (typeof args === "string" && args.startsWith(REMOVE_DUPLICATES_KEY_PREFIX)) {
+          return duplicatesCard(ctx);
+        }
         // W9: the Repairs needed card's Undo button ("undo:card:repairs"): its run bar opens in that card.
         if (typeof args === "string" && args.startsWith("undo:card:")) {
           return args.slice("undo:".length);
@@ -3296,6 +3336,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
     if (!data) {
       ctx.refresh();
+      return;
+    }
+    // Remove Duplicate Texts (owner report, Repair N Texts): a skipped language's file, fixed where the problem shows.
+    if (isRemoveDuplicates(data)) {
+      await removeDuplicatesHere(ctx, data);
       return;
     }
     // W9: the Repairs needed card's question or Undo is answered by the controller that asked it.

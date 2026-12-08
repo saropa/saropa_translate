@@ -84,6 +84,23 @@ class AdapterReadError(AdapterError):
     """A file could not be read or parsed. Never answered with an empty list."""
 
 
+class DuplicateKeysError(AdapterReadError):
+    """A JSON catalog lists one key twice in one object.
+
+    Its own class (a subclass of :class:`AdapterReadError`, so every caller
+    that stops on an unreadable file still stops) because this failure has a
+    fix the tool can make: ``hub.write.duplicate_keys`` keeps one copy of a
+    key whose values agree and removes a key whose values differ. The cause
+    code (``hub.causes``: ``duplicate_keys``) lets a screen offer that fix
+    instead of only "correct that file". *key* is the first duplicate found.
+    """
+
+    def __init__(self, message: str, key: str = ""):
+        """Keep the message as every reader shows it, and the key for the fix."""
+        super().__init__(message)
+        self.key = key
+
+
 class MissingResourceError(AdapterReadError):
     """A configured file does not exist.
 
@@ -92,6 +109,21 @@ class MissingResourceError(AdapterReadError):
     "configured locale has no file" (config audit: locale gates that
     discover locales from disk pass when a locale file is missing).
     """
+
+
+@dataclass(frozen=True)
+class UnreadableFile:
+    """One language file a reader skipped because it cannot be read (the run, its count, Repair).
+
+    Fix (owner bug report, contacts): one damaged Arabic file stopped every language. A reader that may go on
+    without a language keeps it here with the adapter's own *error*, so the caller reports it
+    (``hub.causes.skipped_rows`` and ``report_skipped``) and the error is never hidden.
+    """
+
+    resource: str     # the resource's name in the project settings
+    path: str         # the language file, relative to the project root
+    locale: str
+    error: AdapterError
 
 
 class AdapterConfigError(AdapterError, ValueError):

@@ -50,6 +50,12 @@ CODES: tuple[str, ...] = (
     # The project and its files.
     "project_not_found", "project_settings_invalid", "file_unreadable", "file_missing", "file_locked",
     "source_unparsable",
+    # A JSON translation file lists one text twice (adapters.base.DuplicateKeysError): unreadable, with a fix the
+    # tool can make (``duplicate_keys --apply``), so a screen offers that button instead of only "correct the file".
+    "duplicate_keys",
+    # A run or its count skipped languages whose translation file cannot be read, and did the rest
+    # (hub.cli.run._report_skipped_languages). A notice of a run that ended well: it names the languages and why.
+    "languages_skipped",
     # A command named an English file or resource that the project settings do not list.
     "resource_unknown",
     # A removal named texts the scan no longer reports as unused: the screen's list is older than the code.
@@ -88,6 +94,8 @@ _BY_CLASS: dict[str, str] = {
     "OllamaTimeout": "ollama_timeout",
     "EngineNotAllowed": "engine_not_allowed", "CloudEngineRefused": "engine_not_allowed",
     "MissingResourceError": "file_missing", "AdapterReadError": "file_unreadable",
+    # Listed so the subclass wins over AdapterReadError (the first class of the MRO in this table is used).
+    "DuplicateKeysError": "duplicate_keys",
     "AdapterConfigError": "project_settings_invalid", "ConfigError": "project_settings_invalid",
     "RegistryError": "tool_settings_damaged", "SettingsError": "tool_settings_damaged",
     "JsonFileError": "tool_settings_damaged",
@@ -243,10 +251,15 @@ def _facts(code: str, exc: BaseException) -> dict:
     message = one_line(str(exc))
     facts: dict = {"detail": message} if message else {}
     if code in ("file_unreadable", "file_missing", "file_locked", "project_settings_invalid",
-                "tool_settings_damaged", "tool_records_damaged"):
+                "tool_settings_damaged", "tool_records_damaged", "duplicate_keys"):
         named = getattr(exc, "filename", None)
         # The system names the file in a field; the tool's own errors name it in the message.
         facts.update({"file": str(named)} if named else file_facts(message))
+    # The duplicated text's ID: the card names it, so the person can find it in the file.
+    if code == "duplicate_keys":
+        key = str(getattr(exc, "key", "") or "")
+        if key:
+            facts["key"] = key[:MAX_DETAIL]
     # What was asked for, and the settings file to open: the console sentence holds both only as words.
     if code == "resource_unknown":
         facts["resource"] = str(getattr(exc, "resource", "") or "")
@@ -332,6 +345,42 @@ def report_handled(exc: BaseException | None) -> None:
     cause = classify(exc)
     if cause.code != UNKNOWN:
         report_cause(cause)
+
+
+def skipped_rows(items) -> list[dict]:
+    """The language files a reader skipped (``adapters.base.UnreadableFile``), one JSON row each.
+
+    ``locale``, ``resource``, ``file``, the cause ``code`` (``duplicate_keys``
+    when the tool can fix the file, else ``file_unreadable`` or another file
+    code), the error's one ``detail`` line, and for a duplicate the first
+    duplicated ``key``. Shared by the run's count (run-dry.v1) and Repair
+    (repair.v1), so every screen reads the same shape.
+    """
+    rows = []
+    for item in items:
+        cause = classify(item.error)
+        row = {"locale": item.locale, "resource": item.resource, "file": item.path, "code": cause.code,
+               "detail": one_line(str(item.error))}
+        # Only a duplicate names its text: the screen says which one, and the fix needs nothing else.
+        if cause.facts.get("key"):
+            row["key"] = cause.facts["key"]
+        rows.append(row)
+    return rows
+
+
+def report_skipped(rows: list[dict]) -> None:
+    """The ``languages_skipped`` notice for *rows* (``skipped_rows``); nothing when none was skipped.
+
+    One notice for all of them (a screen shows one cause per run): ``locales``
+    lists every skipped language, ``count`` how many, and ``file``, ``detail``,
+    ``reason`` (its cause code), ``locale`` and ``key`` describe the first, so
+    the card can offer that file's fix.
+    """
+    if not rows:
+        return
+    first = rows[0]
+    report("languages_skipped", locales=", ".join(dict.fromkeys(r["locale"] for r in rows)), count=len(rows),
+           file=first["file"], detail=first["detail"], reason=first["code"], locale=first["locale"], key=first.get("key"))
 
 
 def guard(action: Callable[[], int]) -> int:

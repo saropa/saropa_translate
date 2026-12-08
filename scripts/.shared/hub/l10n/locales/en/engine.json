@@ -20,6 +20,8 @@
   "engine.run.estimate": "Run estimate: {strings} strings in {locales} languages.",
   "engine.run.estimate_locale": "  {locale}: {strings} strings with {model}, about {prompt_tokens} prompt tokens and {output_tokens} answer tokens (estimate)",
   "engine.run.skipped": "  left out ({reason}): {count}",
+  "engine.run.unreadable_line": "  skipped {locale}: its file cannot be read, so this language is not translated in this run; the others are: {file}: {detail}",
+  "engine.run.unreadable_fix": "    To keep one copy of each text listed more than once and remove the ones listed with different translations (they are translated again on the next run), with a backup: {command}",
   "engine.run.held_released": "  sent again: {resource} {string} [{locale}]: it was held, but {model} is not the model that wrote the fixed number before, so it is tried once more.",
   "engine.run.held_line":"  held: {resource} {string} [{locale}]: {model} wrote a fixed number into a plural form that is also shown for other numbers, again after a retry, so it is not sent again. Write this text in the file by hand, or run it alone with --key to try once more; a changed English or model sends it again.",
   "engine.run.time_unmeasured": "Time per string is not measured yet; the benchmark run (E1b) measures it.",

@@ -138,8 +138,13 @@ def _known_source(history: list[dict]) -> str | None:
     return None
 
 
+# The skipped-file record lives with the adapters, so Repair and the run share it (one shape for every reader).
+Unreadable = base.UnreadableFile
+
+
 def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = None, *,
-            check: bool = True, hub: Path | None = None) -> list[Row]:
+            check: bool = True, hub: Path | None = None,
+            unreadable: list[Unreadable] | None = None) -> list[Row]:
     """Every string of the project with its level, in config, file and locale order.
 
     A missing locale file yields ``missing`` rows (every key); an unreadable
@@ -148,6 +153,13 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     unrecorded value then reads ``translated`` and has no findings. *hub* is the
     hub data folder, where a read-only project's accepted findings are kept
     (None: the default one).
+
+    *unreadable*: a list to collect unreadable language files in instead of
+    raising. Fix (owner bug report, contacts): one Arabic file with a duplicate
+    key stopped the run of every language. A caller that passes a list gets no
+    rows for that file's language and an :class:`Unreadable` entry saying why;
+    it must report each one (the run does), so the error is never hidden. The
+    English file stays fatal either way: without it no language can be read.
     """
     store = store or lv.LevelStore.for_project(root)
     by_string: dict[StringId, list[dict]] = {}
@@ -180,6 +192,10 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
                     # No locale file: every key is missing (the audit reports the file).
                     entries = [base.Entry(e.key, e.english, None, e.profile, e.meta) for e in english]
                 except base.AdapterError as exc:
+                    # The caller asked to go on without this language: kept with its error, no rows.
+                    if unreadable is not None:
+                        unreadable.append(Unreadable(resource.name, ref.path, ref.locale, exc))
+                        continue
                     raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
                 for entry in entries:
                     rows.append(_row(config, resource, ref, entry, by_string, check, accepted))

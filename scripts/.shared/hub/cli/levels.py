@@ -49,7 +49,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from hub import project_config
+from hub import causes, project_config
 from hub.audit import AuditError
 from hub.audit import levels as lvl
 from hub.l10n import t
@@ -290,11 +290,14 @@ def run(args) -> int:
     try:
         flt = _filter(args) if args.action != "detect" else lvl.Filter()
         loaded = []
+        # Owner report (contacts): one unreadable language file stopped Review for every language. Such a file is
+        # left out (its language has no rows) and named in the languages_skipped cause below, never hidden.
+        unreadable: list = []
         # Everything is read before anything is printed or written.
         for name in _names(args, root):
             target, config = _load(name, root)
             # This run's hub folder: a read-only project's accepted findings are kept there.
-            loaded.append((target, config, lvl.collect(target.root, config, hub=root)))
+            loaded.append((target, config, lvl.collect(target.root, config, hub=root, unreadable=unreadable)))
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE
@@ -308,6 +311,11 @@ def run(args) -> int:
     except (AuditError, StoreReadError) as exc:
         _common.err(t("audit.error.unreadable", project=name, detail=str(exc)))
         return _common.FAILED
+    # The screens word it with the fix (Remove Duplicate Texts or Open File); a console reader gets the same on stderr.
+    skipped = causes.skipped_rows(unreadable)
+    causes.report_skipped(skipped)
+    for row in skipped:
+        print(t("cli.levels.unreadable", locale=row["locale"], file=row["file"], detail=row["detail"]), file=sys.stderr)
     if args.action == "list":
         found = [(target.name, row) for target, _, rows in loaded for row in lvl.select(rows, flt)]
         # The makers are only worth reading for the JSON the Review screen parses. With --review-rows only

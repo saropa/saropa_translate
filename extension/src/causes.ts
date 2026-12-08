@@ -36,6 +36,49 @@ export interface Fix {
   op?: string;
   /** The button used instead when the screen cannot act in place (no token store, no start command). */
   fallback?: Fix;
+  /** The language whose file `file` is (Remove Duplicate Texts): its row shows the result and Undo. */
+  locale?: string;
+}
+
+/**
+ * The op of Remove Duplicate Texts (owner bug report, contacts): `duplicate_keys <project> --file F --apply`, run in
+ * place by the tab that shows the problem, whose confirm() handles the token (screens/duplicates.ts). Translate puts
+ * the result and Undo on the language's row; Problems in the Repairs needed card or its action bar. Anywhere else
+ * the fix falls back to Open File.
+ */
+export const REMOVE_DUPLICATES_OP = "removeDuplicates";
+
+/** The tabs that act on a Remove Duplicate Texts token themselves; elsewhere the fallback stands in. */
+export const REMOVE_DUPLICATES_TABS: ReadonlySet<TabId> = new Set<TabId>(["translate", "problems"]);
+
+/** What a Remove Duplicate Texts token carries back to the Translate tab's confirm(): the file and its language. */
+export interface RemoveDuplicatesData {
+  kind: "removeDuplicates";
+  file: string;
+  locale: string | null;
+}
+
+/** True for the data of a Remove Duplicate Texts token. */
+export function isRemoveDuplicates(data: unknown): data is RemoveDuplicatesData {
+  return !!data && typeof data === "object" && (data as { kind?: unknown }).kind === REMOVE_DUPLICATES_OP
+    && typeof (data as { file?: unknown }).file === "string";
+}
+
+/** Prefix of the one-click keys of Remove Duplicate Texts; the Translate tab maps it to the language's row. */
+export const REMOVE_DUPLICATES_KEY_PREFIX = `${REMOVE_DUPLICATES_OP}:`;
+
+/**
+ * The one-click key of a Remove Duplicate Texts button: one per file, so two buttons for one file (the row and the
+ * failure card) share one token and never make each other's click stale. The language rides along for the anchor.
+ */
+export function removeDuplicatesKey(file: string, locale: string | null): string {
+  return `${REMOVE_DUPLICATES_KEY_PREFIX}${locale ?? ""}:${file}`;
+}
+
+/** The language a Remove Duplicate Texts key names ("" when unknown), for the run slot of its row. */
+export function removeDuplicatesLocale(key: string): string {
+  const rest = key.slice(REMOVE_DUPLICATES_KEY_PREFIX.length);
+  return rest.slice(0, Math.max(0, rest.indexOf(":")));
 }
 
 /** A cause as a card says it. */
@@ -63,8 +106,10 @@ export interface ScreenFix {
 }
 
 /** Causes that explain a run that ended well: shown with a successful run too. */
+// languages_skipped (owner bug report, contacts): a run that left out a language whose file cannot be read ended well
+// for the others; the notice names the skipped languages and the fix, so the error is never hidden behind "done".
 export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held",
-  "none_included", "none_registered"]);
+  "none_included", "none_registered", "languages_skipped"]);
 
 /**
  * Notices of a run that ended well and did none of its work (`scan` with no project chosen). Why: the exit code
@@ -77,7 +122,8 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
  * hardening): a failed run with no cause of its own (a crash, a killed child) showed "texts were not sent again"
  * as the reason it failed, because that notice was the last cause the tool had sent. A failure never picks these.
  */
-export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "none_included", "none_registered"]);
+export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "none_included", "none_registered",
+  "languages_skipped"]);
 
 /** Longest error detail put on a card; the log keeps the rest. */
 const MAX_DETAIL = 200;
@@ -247,6 +293,17 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(file ? t("{file} cannot be read: {detail}", { file, detail })
         : withDetail(t("A translation file cannot be read."), t("A translation file cannot be read: {detail}", { detail })),
       then(file ? t("Correct that file.") : t("Correct the file named in the log.")), openFile());
+    case "duplicate_keys": {
+      // Owner bug report (contacts): a duplicate read as "cannot be read: invalid JSON" with only Open File. The tool
+      // can fix it (duplicate_keys --apply), so the card offers Remove Duplicate Texts where it can act (the Translate
+      // tab), else Open File. The fix sentence says what either way leads to, so it is true beside both buttons.
+      const name = word("key");
+      return made(file ? (name ? t("{file} lists the text {name} more than once.", { file, name }) : t("{file} lists a text more than once.", { file }))
+        : withDetail(t("A translation file lists a text more than once."), t("A translation file cannot be read: {detail}", { detail })),
+      then(t("Keep one copy where the copies agree, and remove texts whose copies differ.")),
+      file ? { label: t("Remove Duplicate Texts"), op: REMOVE_DUPLICATES_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
+        ...(openFile() ? { fallback: openFile() } : {}) } : undefined);
+    }
     case "file_missing":
       return made(file ? t("{file} is missing.", { file })
         : withDetail(t("A needed file is missing."), t("A needed file is missing: {detail}", { detail })),
@@ -337,6 +394,22 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Clear the reason given.")), review());
     case "all_held":
       return made(t("Every new text was held back by checks."), t("Review them on the Review tab."), review());
+    case "languages_skipped": {
+      // A run (or its count) left out languages whose file cannot be read and did the rest (hub cli.run
+      // _report_skipped_languages). The first skipped file's error decides the fix: Remove Duplicate Texts for a
+      // duplicate, else Open File and the error itself.
+      // A notice without its list (an older tool) still reads as a sentence.
+      const languages = word("locales") || word("locale") || t("one language");
+      const reason = word("reason");
+      const line = t("Not translated: {languages}. Its translation file cannot be read.", { languages });
+      if (reason === "duplicate_keys" && file) {
+        return made(line, t("{file} lists a text more than once. Remove the duplicates, then translate again.", { file }),
+          { label: t("Remove Duplicate Texts"), op: REMOVE_DUPLICATES_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
+            ...(openFile() ? { fallback: openFile() } : {}) });
+      }
+      return made(line, file ? (raw ? t("Correct {file}: {detail} Then translate again.", { file, detail }) : t("Correct {file}, then translate again.", { file }))
+        : t("Correct the file named in the log, then translate again."), openFile());
+    }
     case "plural_number_held":
       // Texts the tool no longer sends (hub runner.held_reason): the same request already wrote a fixed number
       // into a plural form shown for other numbers too. Only a person, a new English or a new model changes that.
@@ -409,7 +482,7 @@ export interface Where {
 }
 
 /** What screenFix needs: file tokens, and the one-click store for a fix that acts in place. */
-export type FixWhere = Pick<Where, "project" | "ref" | "oneClick" | "check" | "fixNote">;
+export type FixWhere = Pick<Where, "project" | "ref" | "oneClick" | "check" | "fixNote" | "tab">;
 
 /**
  * A token for a file a cause names (relative paths are inside the open project); null when there is no
@@ -437,6 +510,14 @@ export function screenFix(action: Fix | undefined, where: FixWhere, anchor: stri
       const key = startOllamaKey(anchor);
       const token = where.oneClick(key, data);
       // Asked after the token is issued: a refused or outdated click is explained beside the fresh button.
+      const note = where.fixNote?.(key);
+      return { label: action.label, token, ...(note ? { note } : {}) };
+    }
+    // Remove Duplicate Texts acts only on a tab whose confirm() runs it (REMOVE_DUPLICATES_TABS); one key per file.
+    if (action.op === REMOVE_DUPLICATES_OP && action.file && where.oneClick && !!where.tab && REMOVE_DUPLICATES_TABS.has(where.tab)) {
+      const data: RemoveDuplicatesData = { kind: "removeDuplicates", file: action.file, locale: action.locale ?? null };
+      const key = removeDuplicatesKey(action.file, action.locale ?? null);
+      const token = where.oneClick(key, data);
       const note = where.fixNote?.(key);
       return { label: action.label, token, ...(note ? { note } : {}) };
     }

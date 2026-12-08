@@ -157,6 +157,7 @@
   "cli.levels.col.recorded": "Recorded",
   "cli.levels.col.findings": "Findings",
   "cli.levels.counts": "{count} string(s): {summary}",
+  "cli.levels.unreadable": "Skipped {locale}: its file cannot be read, so its texts are not listed or changed; the other languages are: {file}: {detail}",
   "cli.levels.plan": "{action}: {change} string(s) would change, {skip} skipped.",
   "cli.levels.skipped": "  {name} [{locale}]: {reason}",
   "cli.levels.dry_run": "Dry run: nothing was written. Add --apply to apply.",

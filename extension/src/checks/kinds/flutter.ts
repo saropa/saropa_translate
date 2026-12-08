@@ -233,6 +233,12 @@ export interface TranslateFacts {
    */
   noModel?: string[];
   /**
+   * Languages the count left out because their translation file cannot be read (run-dry.v1 `unreadable`; owner bug
+   * report, contacts: one damaged Arabic file stopped the count of every language). The Translate home shows each one
+   * on its row with the fix. Optional: absent when none, or from an older tool (which failed the whole count instead).
+   */
+  unreadable?: UnreadableLanguage[];
+  /**
    * Texts the run does not send again (run-dry.v1 `held`): the same request already wrote a fixed number into a
    * plural form shown for other numbers too. Audit > Problems lists them with Edit and Translate Again.
    * Optional: absent when none is held, or from an older tool.
@@ -263,6 +269,35 @@ export interface TranslateFacts {
   planLog?: string;
   regionalLog?: string;
   manifestLog?: string;
+}
+
+/** One language file the count could not read (run-dry.v1 `unreadable[]`). */
+export interface UnreadableLanguage {
+  locale: string;
+  file: string;
+  /** The cause code (hub causes): "duplicate_keys" has the Remove Duplicate Texts fix; others need a hand edit. */
+  code: string;
+  detail: string;
+  /** The first duplicated text's ID, for "duplicate_keys". */
+  key?: string;
+}
+
+/** The unreadable rows of a run-dry.v1 document; anything malformed is dropped rather than drawn wrong. */
+export function unreadableLanguages(raw: unknown): UnreadableLanguage[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: UnreadableLanguage[] = [];
+  for (const item of raw) {
+    const r = (item || {}) as Record<string, unknown>;
+    // Language, file and code are needed to word the row and its fix.
+    if (typeof r.locale !== "string" || typeof r.file !== "string" || typeof r.code !== "string") {
+      continue;
+    }
+    out.push({ locale: r.locale, file: r.file, code: r.code, detail: typeof r.detail === "string" ? r.detail : "",
+      ...(typeof r.key === "string" && r.key ? { key: r.key } : {}) });
+  }
+  return out;
 }
 
 /** The one line that says why a command gave no document. */
@@ -446,13 +481,18 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   // it, so on a project with more the rest could not be reached. --all-held keeps every held row (each is short).
   const plan = await ctx.cli(["run", project, "--dry-run", "--json", "--summary", "--all-held"]);
   const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[];
-    no_model?: unknown; held?: unknown; held_total?: unknown }>(plan, "run-dry.v1");
+    no_model?: unknown; held?: unknown; held_total?: unknown; unreadable?: unknown }>(plan, "run-dry.v1");
   if (planDoc) {
     facts.languages = languagePlans(planDoc);
     // Kept only when some language lacks a model, so a project with every model chosen reads as before.
     const noModel = Array.isArray(planDoc.no_model) ? planDoc.no_model.filter((l): l is string => typeof l === "string") : [];
     if (noModel.length) {
       facts.noModel = noModel;
+    }
+    // Kept only when some language was left out, so a readable project reads as before.
+    const unreadable = unreadableLanguages(planDoc.unreadable);
+    if (unreadable.length) {
+      facts.unreadable = unreadable;
     }
     // Kept only when there are files to create, so a project without any reads as before.
     const create = (planDoc.would_create || []).filter((c) => typeof c?.path === "string" && typeof c?.locale === "string")

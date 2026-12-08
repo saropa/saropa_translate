@@ -19,7 +19,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from hub.adapters.base import AdapterReadError, AdapterRenderError
+from hub.adapters.base import AdapterReadError, AdapterRenderError, DuplicateKeysError
 
 BOM = "﻿"
 # Default indentation step when a file shows none (an empty or one-line file).
@@ -159,6 +159,15 @@ class _Parser:
         return node
 
 
+class _DuplicateKey(ValueError):
+    """A duplicate key found while decoding; a ValueError so ``json.loads`` passes it through unchanged."""
+
+    def __init__(self, key: str):
+        """Word it as before ("duplicate key 'x'") and keep the key for DuplicateKeysError."""
+        super().__init__(f"duplicate key {key!r}")
+        self.key = key
+
+
 def _refuse_duplicates(pairs: list[tuple[str, object]]) -> dict:
     """``object_pairs_hook`` that refuses duplicate keys.
 
@@ -169,7 +178,7 @@ def _refuse_duplicates(pairs: list[tuple[str, object]]) -> dict:
     for key, value in pairs:
         # Ambiguous file: stop rather than pick one value.
         if key in seen:
-            raise ValueError(f"duplicate key {key!r}")
+            raise _DuplicateKey(key)
         seen[key] = value
     return seen
 
@@ -195,7 +204,12 @@ class JsonDoc:
             bom, text = BOM, text[1:]
         try:
             json.loads(text, object_pairs_hook=_refuse_duplicates)
-        except ValueError as exc:  # JSONDecodeError and duplicate keys
+        except _DuplicateKey as exc:
+            # Fix (owner bug report, contacts): a duplicate key was one more "invalid JSON", so the screens could only
+            # say "correct that file" and the whole run stopped. Its own error class lets the run skip just this
+            # language and the screen offer Remove Duplicate Texts. The message is unchanged for every reader.
+            raise DuplicateKeysError(f"{label}: invalid JSON: {exc}", key=exc.key) from exc
+        except ValueError as exc:  # JSONDecodeError (grammar errors)
             raise AdapterReadError(f"{label}: invalid JSON: {exc}") from exc
         parser = _Parser(text)
         return cls(bom, text, parser.value())

@@ -281,6 +281,12 @@ COMMANDS: tuple[Command, ...] = (
     Command("plural_forms", "hub", "plural_forms",
             "Remove Flutter plural forms that replace each other: --preview, then --apply",
             "--apply writes language files, with a backup, into an approved project; no model", "writes"),
+    # Owner bug report (contacts): a language file that lists one text twice cannot be read, and the run skips that
+    # language. This fixes the file: one copy kept where the copies agree, all removed (translated again) where not.
+    Command("duplicate_keys", "hub", "duplicate_keys",
+            "Remove duplicate texts from one language file; without --apply nothing is written",
+            "--apply writes one language file, with a backup, into an approved project; never the English file; no model",
+            "writes"),
     Command("guard", "hub", "guard",
             "The check before every commit of a project: status, install, remove",
             "install and remove write a git hook in an approved project", "writes"),

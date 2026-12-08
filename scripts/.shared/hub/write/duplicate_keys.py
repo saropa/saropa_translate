@@ -1,0 +1,225 @@
+"""Remove duplicate keys from one JSON language file (``duplicate_keys`` command; owner bug report, contacts).
+
+A language file that lists one key twice cannot be read (``_jsontext`` refuses
+it: ``json.loads`` would silently keep the last value), so the run used to
+stop for every language. ``hub.translate.runner`` now skips only that
+language; this module is its fix:
+
+* every occurrence of a key has the same value: one copy is kept (the first),
+  the later copies are removed;
+* the values differ: nothing tells which one is right, so every occurrence is
+  removed, together with its ``@key`` metadata, and the text reads as missing,
+  so the next run translates it again.
+
+Only the members of the file's top-level object are looked at: an ARB or JSON
+catalog keeps its texts there. The edit removes the exact character range of
+each removed member (``JsonDoc._object_edits``, as every other write), so
+order, indentation, line endings and every other byte stay as they were.
+
+Never the English file: there a removed text would be gone from the app, not
+translated again, so a person corrects it. The write keeps a whole-file backup
+(``file_undo``), so Undo (``restore --run``) puts the file back while nobody
+changed it since. No model runs.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from hub import adapters
+from hub.adapters import base as adapter_base
+from hub.adapters._jsontext import BOM, JsonDoc, Node, _apply, _Parser
+
+from . import file_undo
+from .approval import is_read_only
+from .atomic import atomic_write_bytes
+from .backup import BackupError
+from .commit import ProjectRef
+
+# Prefix of the backup run's id, so a person can tell this run apart in the backup folder.
+RUN_PREFIX = "duplicate-keys"
+# ARB metadata of a text sits under its key with this prefix ("@greeting" describes "greeting").
+META_PREFIX = "@"
+# Only JSON catalogs are parsed by _jsontext; any other format cannot have this error from it.
+JSON_SUFFIXES = (".arb", ".json")
+
+
+class DuplicateFixError(RuntimeError):
+    """The fix cannot run on this file; the message says why, and nothing was written."""
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What the fix does to one file's text.
+
+    *collapsed*: keys listed more than once with the same value (one copy kept).
+    *removed*: keys listed with different values (every copy removed).
+    *meta_removed*: ``@key`` entries removed with a removed key.
+    *updated*: the new bytes, or None when the file has no duplicate key.
+    """
+
+    collapsed: tuple[str, ...] = ()
+    removed: tuple[str, ...] = ()
+    meta_removed: tuple[str, ...] = ()
+    updated: bytes | None = None
+
+
+@dataclass(frozen=True)
+class Result:
+    """One fix: the file, its language, the plan, and the backup run Undo restores (None: nothing written)."""
+
+    file: str
+    locale: str
+    plan: Plan
+    written: bool = False
+    backup: str | None = None
+    backup_run: str | None = None
+    notes: tuple[str, ...] = field(default_factory=tuple)
+
+
+def plan_bytes(data: bytes, label: str) -> Plan:
+    """The fix for one file's *data*; DuplicateFixError when the file cannot be fixed this way.
+
+    *label* names the file in the messages.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        # Not text at all: removing duplicates cannot help, a person must look at the file.
+        raise DuplicateFixError(f"{label}: not valid UTF-8: {exc}") from exc
+    bom = ""
+    # A BOM is set aside and written back unchanged, as every other write does.
+    if text.startswith(BOM):
+        bom, text = BOM, text[1:]
+    try:
+        # Plain json.loads keeps duplicates (the last wins): this only checks the grammar, so a missing comma
+        # is reported as what it is rather than as "no duplicates".
+        json.loads(text)
+    except ValueError as exc:
+        raise DuplicateFixError(f"{label}: invalid JSON: {exc}") from exc
+    root = _Parser(text).value()
+    # A catalog is one object of texts; anything else is not a file this fix understands.
+    if root.kind != "object":
+        raise DuplicateFixError(f"{label}: the file is not a JSON object")
+    positions: dict[str, list[int]] = {}
+    for index, member in enumerate(root.members):
+        positions.setdefault(member.key, []).append(index)
+    drop: set[int] = set()
+    collapsed: list[str] = []
+    removed: list[str] = []
+    for key, indexes in positions.items():
+        # A key listed once is not this fix's business.
+        if len(indexes) < 2:
+            continue
+        values = [_value(text, root.members[i].node) for i in indexes]
+        # Same value everywhere: nothing is lost by keeping the first copy.
+        if all(v == values[0] for v in values[1:]):
+            drop.update(indexes[1:])
+            collapsed.append(key)
+        else:
+            # Different values: no rule can tell which is right, so the text is translated again.
+            drop.update(indexes)
+            removed.append(key)
+    meta_removed: list[str] = []
+    for key in removed:
+        meta = META_PREFIX + key
+        # A removed text's metadata describes a text that is gone; "@@locale" and other "@" keys are never texts.
+        if not key.startswith(META_PREFIX) and meta in positions:
+            drop.update(positions[meta])
+            meta_removed.append(meta)
+    # No duplicate: the file is left exactly as it is.
+    if not drop:
+        return Plan()
+    doc = JsonDoc(bom, text, root)
+    updated = (bom + _apply(text, doc._object_edits(root, drop, []))).encode("utf-8")  # noqa: SLF001 - same edits as render
+    try:
+        # The result must read as every reader reads it. A duplicate nested inside a value ("@key" metadata
+        # with two "description" entries) is still there: that is said, and nothing is written.
+        JsonDoc.parse(updated, label)
+    except adapter_base.AdapterReadError as exc:
+        raise DuplicateFixError(f"{label}: still unreadable after the fix, so nothing was changed: {exc}") from exc
+    return Plan(tuple(collapsed), tuple(removed), tuple(meta_removed), updated)
+
+
+def _value(text: str, node: Node):
+    """The decoded value of *node*, compared by meaning ("a" and "\\u0061" are the same text)."""
+    return json.loads(text[node.start:node.end])
+
+
+def _norm(path: str) -> str:
+    """A project-relative path in the settings' form (forward slashes, no "./")."""
+    return PurePosixPath(path.replace("\\", "/")).as_posix().lstrip("/")
+
+
+def language_ref(project: ProjectRef, file: str) -> adapter_base.ResourceRef:
+    """The language file *file* of the project settings; DuplicateFixError for the English file or an unknown one.
+
+    Only a file the settings list is written: the fix never touches an
+    arbitrary path, and the English file is refused (see the module doc).
+    """
+    wanted = _norm(file)
+    for resource in project.config.resources:
+        try:
+            refs = adapters.get(resource.adapter).discover(project.root, resource.cfg)
+        except adapter_base.AdapterError:
+            # A resource that cannot be listed cannot hold this file; the others are still looked at.
+            continue
+        for ref in refs:
+            if _norm(ref.path) != wanted:
+                continue
+            # The English file is the source of every text: a person corrects it by hand.
+            if ref.is_source:
+                raise DuplicateFixError(f"{file} is the English file; correct its duplicates by hand")
+            return ref
+    raise DuplicateFixError(f"{file} is not a language file of {project.name}")
+
+
+def preview(project: ProjectRef, file: str) -> Result:
+    """What ``apply`` would do to *file*; writes nothing."""
+    ref = language_ref(project, file)
+    data = _read(project, ref)
+    return Result(ref.path, ref.locale, plan_bytes(data, ref.path))
+
+
+def apply(project: ProjectRef, file: str, backup_root: Path) -> Result:
+    """Remove the duplicates of *file*: backup first, one atomic write, then the record Undo needs.
+
+    DuplicateFixError (nothing written) for a file this fix does not take;
+    BackupError when no backup can be made (invariant 4: no backup, no write).
+    """
+    # Never into a read-only project, whatever the caller checked.
+    if is_read_only(project.root):
+        raise PermissionError(f"{project.name} is read only (protected)")
+    ref = language_ref(project, file)
+    original = _read(project, ref)
+    plan = plan_bytes(original, ref.path)
+    # Nothing duplicated: nothing to write and nothing to undo.
+    if plan.updated is None:
+        return Result(ref.path, ref.locale, plan)
+    run = file_undo.start(Path(backup_root), project.name, Path(project.root), [ref.path], RUN_PREFIX)
+    path = Path(project.root) / ref.path
+    # Someone saved the file since it was read: writing would throw their change away.
+    if path.read_bytes() != original:
+        raise DuplicateFixError(f"{ref.path} changed while the fix ran; nothing was changed")
+    atomic_write_bytes(path, plan.updated)
+    backup_run: str | None = run.run_id
+    notes: tuple[str, ...] = ()
+    try:
+        file_undo.finish(run)
+    except BackupError as exc:
+        # The file is written and backed up, but without the record Undo could overwrite a later save.
+        backup_run = None
+        notes = (str(exc),)
+    return Result(ref.path, ref.locale, plan, True, str(run.backup.folder.resolve()), backup_run, notes)
+
+
+def _read(project: ProjectRef, ref: adapter_base.ResourceRef) -> bytes:
+    """The file's bytes; DuplicateFixError when it is not a JSON catalog or is missing."""
+    # Only JSON catalogs can carry this error (other formats have their own readers).
+    if not ref.path.lower().endswith(JSON_SUFFIXES):
+        raise DuplicateFixError(f"{ref.path} is not a JSON translation file")
+    try:
+        return (Path(project.root) / ref.path).read_bytes()
+    except OSError as exc:
+        raise DuplicateFixError(f"{ref.path} cannot be read: {exc}") from exc
