@@ -154,8 +154,11 @@ class HubBackend:
         from hub import project_config  # noqa: PLC0415
         from hub.audit import levels as lvl  # noqa: PLC0415
         config = project_config.load(entry.path, entry.name)
-        # The helper's hub folder, where a read-only project's accepted findings are kept.
-        return config, lvl.collect(entry.path, config, hub=self.root)
+        # The helper's hub folder, where a read-only project's accepted findings are kept. An unreadable language file
+        # is left out (owner rule: a language without issues is never blocked), so the page and level actions still
+        # cover the project's other languages; the Translate home names the skipped one with its fix.
+        unreadable: list = []
+        return config, lvl.collect(entry.path, config, hub=self.root, unreadable=unreadable)
 
     def levels_doc(self) -> Mapping | None:
         """The live ``levels.v1`` document over every registered project; None when none is readable."""

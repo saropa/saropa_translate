@@ -75,6 +75,8 @@ class JobEntry:
         pending: (locale, key) of OK strings not yet written to the catalog.
         attempts: (locale, key, source_hash) -> consecutive validation failures.
         gpu_seconds: model time used by this job.
+        skipped: languages the last count of the job left out because their file cannot be read
+            (``hub.causes.skipped_rows`` rows); the status names them, so the error is never hidden.
         started_at, updated_at: stamps.
     """
 
@@ -87,6 +89,7 @@ class JobEntry:
     pending: set = field(default_factory=set)
     attempts: dict = field(default_factory=dict)
     gpu_seconds: float = 0.0
+    skipped: list = field(default_factory=list)
     started_at: str | None = None
     updated_at: str | None = None
 
@@ -175,6 +178,9 @@ class JobQueue:
             self._place(entry.job_id)
         elif event == jn.JOB_TOTAL:
             entry.total = rec["total"]
+        elif event == jn.JOB_SKIPPED:
+            # The newest count wins: a language fixed since then is no longer named.
+            entry.skipped = [dict(r) for r in rec.get("skipped") or []]
         elif event == jn.STRING_DONE:
             sid = jn.string_id(rec)
             entry.finished[sid] = dict(rec)
@@ -389,7 +395,10 @@ class JobQueue:
                          "total": max(entry.total, done + failed),
                          "started_at": entry.started_at, "updated_at": entry.updated_at, "eta": None,
                          # WS25 (D36): an agent job is labeled with its client's name, as given.
-                         "agent": agent_label(entry.job)})
+                         "agent": agent_label(entry.job),
+                         # Additive: languages left out because their file cannot be read, each with its cause code
+                         # (duplicate_keys has the Remove Duplicate Texts fix); empty when none.
+                         "skipped": [dict(r) for r in entry.skipped]})
         return rows
 
 

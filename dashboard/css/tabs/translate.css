@@ -157,6 +157,8 @@
 /* "Also running": the helper's other jobs, each a line with its controls. */
 .translate-also { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .translate-also-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+/* A helper job that left out an unreadable language names it under its row; the frame is its one warning marker. */
+.translate-also-skipped { margin: 4px 0 0; padding: 4px 8px; }
 .translate-ended { margin: 0; }
 /* W10: Get Python on the not-available card is a link (a webview opens a page only from a link) drawn as the primary button. */
 .tr-link-button { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }

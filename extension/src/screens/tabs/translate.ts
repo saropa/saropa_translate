@@ -384,7 +384,9 @@ export interface PanelView {
    * "Also running": the background helper's open jobs, each with the controls its state allows (jobs.pause,
    * jobs.resume, jobs.cancel, jobs.run_now). Empty when the helper runs nothing or does not answer.
    */
-  also: { id: string; label: string; progress: string; state: string; stateWord: string; actions: { kind: string; label: string }[] }[];
+  also: { id: string; label: string; progress: string; state: string; stateWord: string; actions: { kind: string; label: string }[];
+    /** The languages this job left out (an unreadable file) and where they are fixed; absent when none. */
+    skipped?: string }[];
 }
 
 /** The card (data-anchor) of the run panel: Undo This Run and the job controls report there (W7). */
@@ -1221,11 +1223,30 @@ function alsoRunning(ctx: TabContext): PanelView["also"] {
   return (ctx.jobs?.() ?? []).map((job) => {
     // The same rules as the status menu (extension.ts jobsFor): what each state can take.
     const kinds = JOB_ACTIONS.filter((kind) => jobAllows(kind, job.state));
+    const skipped = jobSkipped(ctx, job);
     return { id: job.job_id,
       label: ctx.t("{project}: {languages}", { project: job.project, languages: job.locales.join(", ") || ctx.t("all languages") }),
       progress: ctx.t("{done} of {total}", { done: n(job.done), total: n(job.total) }),
-      state: job.state, stateWord: words[job.state] || job.state, actions: kinds.map((kind) => ({ kind, label: label[kind] })) };
+      state: job.state, stateWord: words[job.state] || job.state, actions: kinds.map((kind) => ({ kind, label: label[kind] })),
+      ...(skipped ? { skipped } : {}) };
   });
+}
+
+/**
+ * The sentence of a helper job that left out languages whose file cannot be read (owner rule: a language without
+ * issues is never blocked, so the job runs the rest). It names the languages and where the fix is: the language's row
+ * on this screen, which offers Remove Duplicate Texts or Open File. Undefined when the job skipped nothing.
+ */
+export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale: string; code: string }[] }): string | undefined {
+  const rows = Array.isArray(job.skipped) ? job.skipped.filter((r) => r && typeof r.locale === "string") : [];
+  if (!rows.length) {
+    return undefined;
+  }
+  const languages = [...new Set(rows.map((r) => r.locale))].join(", ");
+  // A duplicate has a button on the row; any other read error is corrected in the file the row opens.
+  return rows.some((r) => r.code === "duplicate_keys")
+    ? ctx.t("Skipped {languages}: its translation file cannot be read. Press Remove Duplicate Texts on its row below.", { languages })
+    : ctx.t("Skipped {languages}: its translation file cannot be read. Correct it from its row below.", { languages });
 }
 
 /** True when a helper job in `state` can take `kind` (the status menu's jobsFor rules). */

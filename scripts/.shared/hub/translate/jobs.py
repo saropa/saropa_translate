@@ -41,6 +41,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hub import causes
 from hub.engines import base as eb
 from hub.engines import require_allowed
 from hub.engines import settings as engine_settings
@@ -109,6 +110,9 @@ class JobRunner:
         self.backup_root = backup_root
         self._jobs: dict[str, _JobState] = {}
         self._order: dict[str, list[tuple[str, str]]] = {}
+        # Per job: the languages its last items() count left out because their file cannot be read
+        # (hub.causes.skipped_rows rows). The daemon journals them and shows them in the job's status row.
+        self._skipped: dict[str, list[dict]] = {}
 
     def _gate_options(self, job: Mapping) -> dict:
         """Extra go-ahead options for the backend factory: the access level of an agent job (D36).
@@ -176,12 +180,22 @@ class JobRunner:
         # WS27 (task 9): base-covered region texts are made by variants and never planned (``_state``
         # skips them), so their rows are left out here instead of stalling one by one as "not planned".
         # The job's own hub folder, so a text accepted there is not queued as failed.
-        rows = [r for r in audit_levels.collect(project.root, project.config, hub=self.hub_root)
+        # Owner rule: a language without issues is never blocked. An unreadable language file is left out (its
+        # language gets no rows) and kept for the status with its cause, instead of failing the whole job.
+        unreadable: list = []
+        rows = [r for r in audit_levels.collect(project.root, project.config, hub=self.hub_root, unreadable=unreadable)
                 if (r.resource_name, r.locale) not in covered]
+        wanted = set(job["scope"].get("locales") or [])
+        # Only the job's own languages are its news (a job for German says nothing about Arabic).
+        self._skipped[job["job_id"]] = causes.skipped_rows(u for u in unreadable if not wanted or u.locale in wanted)
         found = levels_jobs.items_for(job, rows)
         # Kept so a batch can look ahead in the order the worker will ask.
         self._order[job["job_id"]] = [(i.locale, i.key) for i in found]
         return found
+
+    def skipped(self, job_id: str) -> list[dict]:
+        """The languages the last ``items`` count of *job_id* left out, with their cause (empty when none)."""
+        return list(self._skipped.get(job_id) or [])
 
     def _ready(self, state: _JobState, work: runner.WorkItem) -> runner.WorkItem:
         """*work* on the model that loaded for it (loaded once per job and model, with step-down)."""
@@ -301,6 +315,7 @@ class JobRunner:
         """Unload the job's models and forget its state (the daemon calls this when a job stops running)."""
         state = self._jobs.pop(job_id, None)
         self._order.pop(job_id, None)
+        self._skipped.pop(job_id, None)
         finish = getattr(state.backend, "finish", None) if state else None
         if finish is not None:
             finish()
@@ -365,5 +380,6 @@ def make_run_parts(hub_root: Path, **kwargs):
     """The daemon's ``RunParts`` for *hub_root* (see the module doc)."""
     from daemon.service import RunParts  # noqa: PLC0415 - the daemon's own type
     jobs = JobRunner(hub_root, **kwargs)
-    parts = RunParts(translate=jobs.translate, commit=jobs.commit, items=jobs.items, end=jobs.end)
+    # skipped: the languages each count left out (unreadable file), journaled into the job's status row.
+    parts = RunParts(translate=jobs.translate, commit=jobs.commit, items=jobs.items, end=jobs.end, skipped=jobs.skipped)
     return parts, jobs

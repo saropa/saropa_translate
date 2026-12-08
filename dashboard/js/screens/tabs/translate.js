@@ -822,15 +822,24 @@
       bar ? bar.node : el("span", { class: "kit-muted", text: kit.tp("translate.panel.written", l.done) })]);
   }
 
-  /** W7: one helper job of "Also running": what it translates, how far, its state, and the controls it allows. */
+  /**
+   * W7: one helper job of "Also running": what it translates, how far, its state, and the controls it allows. A job that
+   * left out a language whose file cannot be read says so under it, with where the fix is (owner rule: a language
+   * without issues is never blocked, so the job runs the rest and the skipped one is named, never hidden).
+   */
   function alsoRow(job) {
-    return el("li", { class: "translate-also-row" }, [
+    // The row is the list item itself; with a skipped note both sit in one list item (no list item inside another).
+    const row = el(job.skipped ? "div" : "li", { class: "translate-also-row" }, [
       el("span", { class: "translate-grow", text: job.label }),
       el("span", { class: "kit-muted", text: job.progress }),
       el("span", { class: "kit-muted", text: job.stateWord }),
       el("div", { class: "kit-actions" }, job.actions.map(function (a) {
         return kit.button({ label: a.label, kind: "secondary", onClick: function () { ctx.op("job", { id: job.id, action: a.kind }); } });
       }))]);
+    if (!job.skipped) { return row; }
+    // One warning marker for the line (its frame, no badge inside it), the fix in the sentence itself.
+    const note = kit.statusFrame(el("p", { class: "translate-also-skipped", role: "status", text: job.skipped }), "attention");
+    return el("li", { class: "translate-also-item" }, [row, note]);
   }
 
   /**
