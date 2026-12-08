@@ -184,9 +184,11 @@ class JobQueue:
         elif event == jn.JOB_SKIPPED:
             # The newest count wins: a language fixed since then is no longer named.
             entry.skipped = [dict(r) for r in rec.get("skipped") or []]
-            # Every fix stays listed (each has its own Undo); a repeat of the same backup run is not added twice.
-            runs = {r.get("backup_run") for r in entry.fixed}
-            entry.fixed += [dict(r) for r in rec.get("fixed") or [] if r.get("backup_run") not in runs]
+            # Every fix stays listed (each has its own Undo); a repeat of the same fix is not added twice. Keyed on the
+            # file with its backup run. Fix (review): keyed on the run alone, every fix whose Undo record could not be
+            # written (backup_run None) looked like the first one, so a later fix of another file was dropped.
+            seen = {(r.get("file"), r.get("backup_run")) for r in entry.fixed}
+            entry.fixed += [dict(r) for r in rec.get("fixed") or [] if (r.get("file"), r.get("backup_run")) not in seen]
         elif event == jn.STRING_DONE:
             sid = jn.string_id(rec)
             entry.finished[sid] = dict(rec)

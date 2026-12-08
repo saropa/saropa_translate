@@ -82,7 +82,16 @@ HELD_SINGULAR = "plural_singular_held"
 
 
 class RunRefused(RuntimeError):
-    """The run cannot be planned (no model chosen, a source that does not parse)."""
+    """The run cannot be planned (no model chosen, a source that does not parse).
+
+    *fixed*: language files already fixed before the refusal (duplicate texts; ``hub.write.duplicate_keys`` results).
+    Fix (review): a refusal raised after those writes lost them, so a file was rewritten with no notice and no Undo;
+    ``plan_run`` now hands them over here and the command reports them as it does for a run that went ahead.
+    """
+
+    fixed: list = []
+    # The project's name, so the refusal's fixes name the project their Undo restores.
+    project: str = ""
 
 
 # The command that stores a model choice (hub.models.models_cli "choose"). Fix: the refusal
@@ -262,13 +271,25 @@ def glossary_for(english: str, locale: str, glossary: Sequence[Mapping]) -> str:
     return builder.glossary_line(english, found)
 
 
-def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSettings,
+def plan_run(project: ProjectRef, **kwargs) -> RunPlan:
+    """The run's work items; see ``_plan_run``. A refusal carries the files fixed before it (``RunRefused.fixed``)."""
+    fixed: list = []
+    try:
+        return _plan_run(project, fixed_out=fixed, **kwargs)
+    except RunRefused as exc:
+        # The fixes are written already: the caller must still say them and offer their Undo.
+        exc.fixed = list(fixed)
+        exc.project = project.name
+        raise
+
+
+def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSettings,
              model_for: Callable[[str], str | None], levels: Iterable[str] = DEFAULT_LEVELS,
              keys: Sequence[str] = (), glossary: Sequence[Mapping] = (),
              skip_locales: Iterable[str | tuple[str, str]] = (),
              limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False,
              resources: Sequence[str] = (), hub: Path | None = None, nearby: bool = False,
-             duplicates=None) -> RunPlan:
+             duplicates=None, fixed_out: list | None = None) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
 
     *nearby* sends each string with a few trusted translations of its screen
@@ -317,10 +338,18 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
         if duplicates is not None:
             plan.fixes_duplicates = bool(duplicates.allowed and duplicates.write)
             from hub.write import duplicate_keys  # noqa: PLC0415 - the write layer, loaded only when asked
-            # Only the run's own languages are fixed: a run for French never rewrites the Arabic file.
-            mine = [u for u in unreadable if u.locale in wanted_locales]
-            others = [u for u in unreadable if u.locale not in wanted_locales]
+            # Only files this run would translate are fixed: its languages, its files (--resource), and not a language or
+            # file the run leaves to another step (skip_locales). Fix (review): a run narrowed to one file or a skipped
+            # language rewrote other files of the project.
+            def ours(u) -> bool:
+                return (u.locale in wanted_locales and u.locale not in skip and (u.resource, u.locale) not in skip
+                        and (not flt.resources or u.path in flt.resources or u.resource in flt.resources))
+            mine = [u for u in unreadable if ours(u)]
+            others = [u for u in unreadable if not ours(u)]
             plan.fixed = duplicate_keys.settle(project, mine, duplicates)
+            # Kept outside the plan too, so a refusal raised later still reports them (plan_run).
+            if fixed_out is not None:
+                fixed_out.extend(plan.fixed)
             # A fixed file reads again: the project is read once more, so that language is planned with the rest.
             if plan.fixed:
                 unreadable = []

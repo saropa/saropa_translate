@@ -221,9 +221,30 @@ def project_rows(entry) -> list:
     # its status row) and then translates it. Nothing is written here: planning only decides what to queue.
     from hub.adapters.base import DuplicateKeysError, DuplicateKeysLockedError  # noqa: PLC0415
     for u in unreadable:
-        if isinstance(u.error, DuplicateKeysError) and not isinstance(u.error, DuplicateKeysLockedError):
+        if isinstance(u.error, DuplicateKeysError) and not isinstance(u.error, DuplicateKeysLockedError)                 and _fixable(entry.path, u.path):
             rows.append(_DuplicateStandIn(u.locale, u.resource))
     return rows
+
+
+def _fixable(root, path: str) -> bool:
+    """True when the job's fix of *path* can succeed: the folder may be written and the fix works on the file's bytes.
+
+    Fix (review): a stand-in was added for every duplicate, so a file the fix always refuses (a protected folder,
+    a duplicate the fix cannot remove) queued the same empty job at every idle pass. Read-only here: plan_bytes
+    only works out the fix. A file held open by another program is found by the job itself, which then names it.
+    """
+    from pathlib import Path  # noqa: PLC0415
+
+    from hub.write import duplicate_keys  # noqa: PLC0415
+    from hub.write.approval import is_read_only  # noqa: PLC0415
+    if is_read_only(root):
+        return False
+    try:
+        plan = duplicate_keys.plan_bytes((Path(root) / path).read_bytes(), path)
+    except (duplicate_keys.DuplicateFixError, OSError):
+        return False
+    # Nothing to change (fixed since the read): no job is needed for it.
+    return plan.updated is not None
 
 
 @dataclass(frozen=True)

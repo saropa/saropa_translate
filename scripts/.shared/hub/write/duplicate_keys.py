@@ -24,6 +24,7 @@ changed it since. No model runs.
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
@@ -113,7 +114,8 @@ def plan_bytes(data: bytes, label: str) -> Plan:
         if len(indexes) < 2:
             continue
         values = [_value(text, root.members[i].node) for i in indexes]
-        # Same value everywhere: nothing is lost by keeping the first copy.
+        # Same value everywhere: nothing is lost by keeping the first copy. Compared as canonical JSON, so the
+        # types count: Fix (review): == treated true and 1, or 1 and 1.0, as agreeing and kept one of them.
         if all(v == values[0] for v in values[1:]):
             drop.update(indexes[1:])
             collapsed.append(key)
@@ -128,6 +130,9 @@ def plan_bytes(data: bytes, label: str) -> Plan:
         if not key.startswith(META_PREFIX) and meta in positions:
             drop.update(positions[meta])
             meta_removed.append(meta)
+    # A duplicated "@key" whose text is removed goes with it: it is listed as removed metadata, not as kept once.
+    # Fix (review): it was listed in both, so the counts said one more text was kept than really was.
+    collapsed = [key for key in collapsed if key not in meta_removed]
     # No duplicate: the file is left exactly as it is.
     if not drop:
         return Plan()
@@ -142,9 +147,10 @@ def plan_bytes(data: bytes, label: str) -> Plan:
     return Plan(tuple(collapsed), tuple(removed), tuple(meta_removed), updated)
 
 
-def _value(text: str, node: Node):
-    """The decoded value of *node*, compared by meaning ("a" and "\\u0061" are the same text)."""
-    return json.loads(text[node.start:node.end])
+def _value(text: str, node: Node) -> str:
+    """The value of *node* as canonical JSON: compared by meaning ("a" and "\u0061" are the same text, key order in
+    an object does not count) and by type (true, 1 and 1.0 differ, which a Python == would not see)."""
+    return json.dumps(json.loads(text[node.start:node.end]), sort_keys=True, ensure_ascii=False)
 
 
 def _norm(path: str) -> str:
@@ -197,10 +203,15 @@ def apply(project: ProjectRef, file: str, backup_root: Path) -> Result:
     # Nothing duplicated: nothing to write and nothing to undo.
     if plan.updated is None:
         return Result(ref.path, ref.locale, plan)
-    run = file_undo.start(Path(backup_root), project.name, Path(project.root), [ref.path], RUN_PREFIX)
     path = Path(project.root) / ref.path
-    # Someone saved the file since it was read: writing would throw their change away.
+    # Someone saved the file since it was read: writing would throw their change away. Checked before the backup is
+    # made too (Fix, review: a mismatch found only after it left an orphan backup run that Undo could never use).
     if path.read_bytes() != original:
+        raise DuplicateFixError(f"{ref.path} changed while the fix ran; nothing was changed")
+    run = file_undo.start(Path(backup_root), project.name, Path(project.root), [ref.path], RUN_PREFIX)
+    # Checked again after the backup (the save can land in between); the backup run is then removed, not left behind.
+    if path.read_bytes() != original:
+        shutil.rmtree(run.backup.folder, ignore_errors=True)
         raise DuplicateFixError(f"{ref.path} changed while the fix ran; nothing was changed")
     atomic_write_bytes(path, plan.updated)
     backup_run: str | None = run.run_id
