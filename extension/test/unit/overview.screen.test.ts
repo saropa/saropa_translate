@@ -302,9 +302,14 @@ describe("overview screen", () => {
     assert.ok(visible(one(row(), "ov-row-counts")));
     assert.match(one(row(), "ov-row-counts").textContent, /3 texts are translated wrongly/);
     assert.match(one(row(), "ov-row-counts").textContent, /counted under both/);
-    // The fix is not repeated in the lines; "Review" belongs to the Review tab, so the doubtful texts are "Show".
+    // The fix is not repeated in the lines; "Review" belongs to the Review tab, so the doubtful texts are "Check".
+    // Owner report: row links are short ("Check 2", "Translate 4"); the tooltip and accessible name keep the
+    // whole act with the language.
     assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "English left untranslated: 2",
-      "Show 2 Doubtful Texts", "Show Texts", "Translate 4 Texts"]);
+      "Check 2", "Show Texts", "Translate 4"]);
+    const named = (label: string) => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0];
+    assert.equal(named("Check 2").getAttribute("aria-label"), "Show 2 doubtful texts in German in Problems");
+    assert.equal(named("Translate 4").getAttribute("title"), "Translate 4 texts in German");
     // Causes are plain text links, not bordered buttons (UI plan 4.6).
     const cause = one(row(), "ov-row-causes").findAll((el) => el.tagName === "button")[0];
     assert.ok(cause.classList.contains("btn-link"));
@@ -312,14 +317,18 @@ describe("overview screen", () => {
     click("Damaged text: 2");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "broken", kind: "garbage" } });
     // Translate hands over to Translate with this language (UI plan 4.6).
-    click("Translate 4 Texts");
+    click("Translate 4");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "translateLanguage", args: { locale: "de" } });
     const fix = () => one(row(), "ov-row-fix").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
-    assert.deepEqual(fix(), ["Fix 3 in Problems"]);
+    assert.deepEqual(fix(), ["Fix 3"]);
+    // The short label keeps the language and the place it opens in its tooltip and accessible name.
+    const fixButton = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
+    assert.equal(fixButton.getAttribute("aria-label"), "Fix 3 wrong translations in German in Problems");
+    assert.equal(fixButton.getAttribute("title"), "Fix 3 wrong translations in German in Problems");
     one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "broken" } });
     l.tab({ ...base, approval: "ok_or_unknown", busy: true, only: {}, languages: [{ ...german, busy: true, running: true }] });
-    assert.deepEqual(fix(), ["Fix 3 in Problems"], "opening Problems writes nothing, so a run does not hold it");
+    assert.deepEqual(fix(), ["Fix 3"], "opening Problems writes nothing, so a run does not hold it");
     assert.match(one(row(), "ov-row-counts").textContent, /counts are from the last check/);
     // An outdated window: nothing on the home's row writes, so no Repair sentence is said there.
     const outdated = { text: "This window runs Saropa Translate 0.4.1; 0.4.2 is installed." };
@@ -339,7 +348,12 @@ describe("overview screen", () => {
     const row = () => byClass(l.panel, "ov-row")[0];
     assert.equal(one(row(), "ov-row-plan").textContent, "6 to translate");
     const only = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
-    assert.equal(only.textContent.trim(), "Translate Only German");
+    // Owner report: the label is "Translate"; hover and a screen reader still name the language.
+    assert.equal(only.textContent.trim(), "Translate");
+    assert.equal(only.getAttribute("aria-label"), "Translate Only German");
+    assert.equal(only.getAttribute("title"), "Translate Only German");
+    // The count column carries its whole text as a tooltip, since a long model name is cut there.
+    assert.equal(one(row(), "ov-row-plan").getAttribute("title"), "6 to translate");
     only.click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
     // No token (the gear option asks first): the op opens the question; an out-of-date click's line sits under the row.
@@ -360,12 +374,12 @@ describe("overview screen", () => {
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [arabic], only: { de: { token: "tok:only:de" } }, plan: {} });
     const row = () => byClass(l.panel, "ov-row")[0];
     const fix = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button");
-    assert.deepEqual(fix.map((b) => b.textContent.trim()), ["Fix 134 in Problems", "Translate Only German"]);
+    assert.deepEqual(fix.map((b) => b.textContent.trim()), ["Fix 134", "Translate"]);
     fix[1].click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
     one(row(), "ov-row-toggle").click();
     const lines = one(row(), "ov-row-counts").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
-    assert.ok(!lines.includes("Translate Only German") && !lines.includes("Translate 11,764 Texts"), "drawn once, on the closed row");
+    assert.ok(!lines.includes("Translate") && !lines.includes("Translate 11,764"), "drawn once, on the closed row");
   });
 
   // Review fix: the "not translated yet" line had no way to its texts; Show Texts opens them on Problems.
@@ -443,7 +457,7 @@ describe("overview screen", () => {
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german] });
     const row = byClass(l.panel, "ov-row")[0];
     assert.equal(one(row, "kit-status-word").textContent, "May be wrong");
-    const all = row.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Show 2 Doubtful Texts");
+    const all = row.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Check 2");
     assert.equal(all.length, 1);
     one(row, "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "warning" } });

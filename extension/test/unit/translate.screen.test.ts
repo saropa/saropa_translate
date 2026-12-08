@@ -60,6 +60,16 @@ const button = (panel: FakeElement, label: string) => {
   assert.ok(found.length > 0, `no button "${label}"`);
   return found[0];
 };
+/**
+ * A visible button by its accessible name. The language table's row links have short labels ("Fix 2",
+ * "Translate") that repeat from row to row; the accessible name names the language, so a row's own
+ * button is found by it.
+ */
+const named = (panel: FakeElement, ariaLabel: string) => {
+  const found = panel.querySelectorAll("button").filter((b) => b.getAttribute("aria-label") === ariaLabel && visible(b, panel));
+  assert.ok(found.length > 0, `no button named "${ariaLabel}"`);
+  return found[0];
+};
 
 /** The single primary's label in each state; null for none. */
 const EXPECTED: Record<string, string | null> = {
@@ -145,8 +155,8 @@ describe("translate screen states", () => {
     assert.equal(l.panel.querySelectorAll("input.translate-tick").length, 0);
     button(l.panel, "Translate 114 Texts").click();
     button(l.panel, "Preview Texts").click();
-    // W9 (UX redesign 7.2): a row with broken texts carries Fix {n} in Problems, not the tab's primary.
-    const fix = button(l.panel, "Fix 2 in Problems");
+    // W9 (UX redesign 7.2): a row with broken texts carries Fix {n}, not the tab's primary.
+    const fix = button(l.panel, "Fix 2");
     assert.ok(!fix.classList.contains("btn-primary"));
     fix.click();
     const ops = l.posted.filter((m) => m.type === "op").map((m) => m.op);
@@ -347,11 +357,13 @@ describe("translate screen states", () => {
   // W9 (UX redesign 7.2): Translate Only {language} on a table row starts that language alone under the one-click rule.
   it("Translate Only sends the row's one-click token, or the op that asks first when the row has none", () => {
     const l = show("ready");
-    button(l.panel, "Translate Only German").click();
+    // The label is "Translate" on every row; the accessible name says which language (owner report).
+    assert.equal(named(l.panel, "Translate Only German").textContent, "Translate");
+    named(l.panel, "Translate Only German").click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "tok:only:de" });
-    // A row with broken texts has Fix in Problems on the closed row, so its Translate Only sits in its opened lines.
-    assert.equal(button(l.panel, "Fix 2 in Problems").textContent, "Fix 2 in Problems");
-    button(l.panel, "Translate Only Portuguese (Brazil)").click();
+    // A row with broken texts has Fix {n} on the closed row, beside its Translate.
+    assert.equal(button(l.panel, "Fix 2").textContent, "Fix 2");
+    named(l.panel, "Translate Only Portuguese (Brazil)").click();
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "translateOnly", args: { locale: "pt-BR" } });
     // No row offers the repair or cleanup items: they moved to Problems.
     assert.ok(!/Write Safe Fixes|Retranslate Wrong|Remove Bad/.test(l.panel.textContent));
