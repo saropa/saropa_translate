@@ -57,7 +57,10 @@ _ALLOWED = {("settings/fields.py", ("fr",)), ("l10n/resolve.py", ("zh",)),
             ("variants/varieties.py", ("zh", "zh-Hant")),
             ("variants/varieties.py", ("zh-CN", "zh-TW")),
             # The two choice ids of the Portuguese variant fix: the answer to one rule, not offered targets.
-            ("issues/setting_fixes.py", ("br", "pt"))}
+            ("issues/setting_fixes.py", ("br", "pt")),
+            # The "to" key of the busy result's detail dict (the folder a move was headed for): an
+            # English word that only matches the two-letter tag shape, not a language list.
+            ("engines/llamacpp/relocate.py", ("to",))}
 # Packages of per-language rules (CLDR plural forms, scripts, number
 # formats): they say how a language behaves once it is chosen, never which
 # languages are offered, so they are not a language list.
