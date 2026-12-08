@@ -48,13 +48,12 @@ from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.project_config import ProjectConfig
 from hub.validate import (
-    HARD,
     HARD_CHECK_VERSIONS,
     HARD_IDS,
     VALIDATOR_VERSION,
     ValidateContext,
-    validate,
 )
+from hub.validate import memo as validate_memo
 from hub.validate.levels import LEVELS
 
 from .run import AuditError
@@ -213,7 +212,10 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
-        found = {f.check_id for f in validate(entry.english, entry.value, ctx) if f.severity == HARD}
+        # Fix (owner report 2026-12-08): every Review check ran every validator over every stored text again
+        # (about 470,000 in contacts, minutes per command). The memo keeps hard findings keyed by every input of
+        # validate and the validator code itself, so an unchanged text is judged once, not on every check.
+        found = {f.check_id for f in validate_memo.shared().hard(entry.english, entry.value, ctx)}
         # Only a text with findings needs the acceptance lookup.
         if found and accepted is not None:
             try:
@@ -579,8 +581,10 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
                     sid = StringId(ref.path, entry.key, ref.locale)
                     ctx = validate_context(project, resource, entry, ref.locale, known_bad.values_for(sid))
                     accepted = protected.accepted_findings(sid, entry.value)
-                    found = [f for f in validate(entry.english, entry.value, ctx)
-                             if f.severity == HARD and f.check_id in wanted and f.check_id not in accepted]
+                    # The same kept hard findings as levels list (validate_memo): the preview is step 4 of the
+                    # Review check and judged every stored text again on each run.
+                    found = [f for f in validate_memo.shared().hard(entry.english, entry.value, ctx)
+                             if f.check_id in wanted and f.check_id not in accepted]
                     if not found:
                         continue
                     items = [bl.Item(ref.path, entry.key, ref.locale, entry.value, f) for f in found]
