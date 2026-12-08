@@ -137,6 +137,11 @@ class RunPlan:
     # report, contacts): one damaged Arabic file stopped the run of every language; now only that language is left
     # out, and the run and its count name it with its error (hub.cli.run), so nothing is hidden.
     unreadable: list = field(default_factory=list)
+    # Language files the run fixed before translating (duplicate texts; hub.write.duplicate_keys.settle results).
+    fixed: list = field(default_factory=list)
+    # True when this plan's run fixes duplicate-text files itself (a writing run): a duplicate still listed in
+    # *unreadable* then is one whose fix failed, so it is skipped; else (a count) the real run fixes it.
+    fixes_duplicates: bool = False
 
     def no_model_locales(self) -> list[str]:
         """Locales that have strings to translate but no model chosen (sorted)."""
@@ -262,7 +267,8 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
              keys: Sequence[str] = (), glossary: Sequence[Mapping] = (),
              skip_locales: Iterable[str | tuple[str, str]] = (),
              limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False,
-             resources: Sequence[str] = (), hub: Path | None = None, nearby: bool = False) -> RunPlan:
+             resources: Sequence[str] = (), hub: Path | None = None, nearby: bool = False,
+             duplicates=None) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
 
     *nearby* sends each string with a few trusted translations of its screen
@@ -284,6 +290,13 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     *resources* narrows the run to those language files (path or resource
     name). With *keys* it names exactly one text, so Translate Again on the
     Problems tab never also sends a text with the same ID in another file.
+
+    *duplicates* (``hub.write.duplicate_keys.Policy``) is what the run may do
+    about a language file that lists a text twice (owner decision: fixed,
+    never skipped): a real run fixes it before planning and the language is
+    translated with the rest (``plan.fixed``); without changes allowed it is
+    skipped with Allow Changes. None: such a file is skipped like any
+    unreadable one, as before.
     """
     wanted_locales = set(locales)
     wanted_levels = set(levels)
@@ -301,6 +314,22 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     else:
         unreadable: list[audit_levels.Unreadable] = []
         all_rows = audit_levels.collect(project.root, project.config, hub=hub, unreadable=unreadable)
+        if duplicates is not None:
+            plan.fixes_duplicates = bool(duplicates.allowed and duplicates.write)
+            from hub.write import duplicate_keys  # noqa: PLC0415 - the write layer, loaded only when asked
+            # Only the run's own languages are fixed: a run for French never rewrites the Arabic file.
+            mine = [u for u in unreadable if u.locale in wanted_locales]
+            others = [u for u in unreadable if u.locale not in wanted_locales]
+            plan.fixed = duplicate_keys.settle(project, mine, duplicates)
+            # A fixed file reads again: the project is read once more, so that language is planned with the rest.
+            if plan.fixed:
+                unreadable = []
+                all_rows = audit_levels.collect(project.root, project.config, hub=hub, unreadable=unreadable)
+                # A file still unreadable keeps the cause settle gave it (a locked duplicate stays locked).
+                settled = {u.path: u for u in mine + others}
+                unreadable = [settled.get(u.path, u) for u in unreadable]
+            else:
+                unreadable = mine + others
         # Only the languages and files this run asked for: a skipped file the run would not touch is not its news.
         plan.unreadable = [u for u in unreadable if u.locale in wanted_locales
                            and (not flt.resources or u.path in flt.resources or u.resource in flt.resources)]

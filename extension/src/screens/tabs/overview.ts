@@ -55,6 +55,7 @@ import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck
   ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
+import { fixedFromRows, fixedLine } from "../duplicates";
 import { ollamaUpSince } from "../ollamaStart";
 import { outdatedSentence } from "../../outdated";
 import { RunOutcome } from "../runService";
@@ -1704,17 +1705,27 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // The fixes kept a backup (repair-apply.v1 backup, whose folder name is the run): the line offers Undo of
         // exactly that run, as Problems' Fix does. Nothing written, or no backup named: nothing to take back.
         const backup = typeof applied?.backup === "string" && applied.backup ? path.basename(applied.backup) : null;
+        // Owner decision: a language file with duplicate texts was fixed before repairing (backup kept), not skipped.
+        // Each fix is said in this line, and the Undo below takes it back with the fixes.
+        const fixedFiles = fixedFromRows((applied as { duplicates_fixed?: unknown } | null)?.duplicates_fixed);
+        const fixedText = fixedFiles.map((f) => fixedLine(ctx.t, f, "next")).join(" ");
+        const said = [line, fixedText, skippedApply?.line || ""].filter(Boolean).join(" ");
         setResult(ctx, pending.target, { level: refused ? "problem" : skippedApply ? "attention" : "ok",
-          line: skippedApply ? `${line} ${skippedApply.line}` : line, ref: outcome.log ? ctx.ref(outcome.log) : undefined,
+          line: said, ref: outcome.log ? ctx.ref(outcome.log) : undefined,
           // Fix (UI guide 7.11): a partly refused write named a reason and no next act; Problems lists the texts.
           // A skipped language's fix (Remove Duplicate Texts) is the button otherwise: one button per line.
           ...(refused ? { fixOf: { label: ctx.t("Open Problems"), tab: "problems" as const } }
             : skippedApply?.fixOf ? { fixOf: skippedApply.fixOf } : {}) });
         // Offered after the line is set, since setting a line clears the target's older Undo.
-        if (written && backup) {
-          offerUndo(ctx, pending.target, { run: backup, project: projectArg(check, ctx), recheck: ["project"],
-            // Undo writes the fixed languages' translation files back.
-            locales: pending.locales,
+        // The duplicate fixes ran first, so Undo takes the repair back first, then each fix, newest first.
+        const fixRuns = fixedFiles.map((f) => f.run).filter((r): r is string => !!r).reverse();
+        const runs = [...(written && backup ? [backup] : []), ...fixRuns];
+        if (runs.length) {
+          offerUndo(ctx, pending.target, { run: runs[0], project: projectArg(check, ctx), recheck: ["project"],
+            // Undo writes the fixed languages' translation files back (the repaired ones and the de-duplicated ones).
+            locales: [...new Set([...pending.locales, ...fixedFiles.map((f) => f.locale)])],
+            // More than one backup run: Undo This Run takes every part back (undo.ts parts).
+            ...(runs.length > 1 ? { parts: runs } : {}),
             text: ctx.t("The texts before the fixes are kept as a backup."),
             done: ctx.t("Undone: the fixed texts are back as they were before.") });
           ctx.refresh();

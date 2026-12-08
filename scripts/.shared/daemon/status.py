@@ -17,7 +17,8 @@ Shape::
                 "last_error": null | "<code>"},
      "jobs": [{"job_id", "project", "locales", "state", "priority", "window", "position",
                "done", "failed", "parked", "total", "started_at", "updated_at", "eta",
-               "skipped": [{"locale", "resource", "file", "code", "detail", "key"?}]}],
+               "skipped": [{"locale", "resource", "file", "code", "detail", "key"?}],
+               "fixed": [{"file", "locale", "collapsed", "removed", "meta_removed", "backup_run"}]}],
      "alerts": [{"time", "severity", "code", "params", "text"}]}
 
 ``reason`` is a code from ``REASONS`` (the blocking signal, plan 6.5 order);
@@ -27,6 +28,7 @@ helper from before it writes no such key, so readers must allow its absence,
 and an older reader ignores it. ``state`` values follow the WS13 status bar states.
 A job row's ``skipped`` (additive, absent from an older helper) names the languages its
 last count left out because their file cannot be read; the rest of the job runs.
+``fixed`` (additive) lists the files the job fixed before translating (duplicate texts).
 """
 from __future__ import annotations
 

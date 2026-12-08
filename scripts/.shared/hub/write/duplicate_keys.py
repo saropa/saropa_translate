@@ -24,7 +24,7 @@ changed it since. No model runs.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from hub import adapters
@@ -34,7 +34,7 @@ from hub.adapters._jsontext import BOM, JsonDoc, Node, _apply, _Parser
 from . import file_undo
 from .approval import is_read_only
 from .atomic import atomic_write_bytes
-from .backup import BackupError
+from .backup import BackupError, default_root
 from .commit import ProjectRef
 
 # Prefix of the backup run's id, so a person can tell this run apart in the backup folder.
@@ -223,3 +223,65 @@ def _read(project: ProjectRef, ref: adapter_base.ResourceRef) -> bytes:
         return (Path(project.root) / ref.path).read_bytes()
     except OSError as exc:
         raise DuplicateFixError(f"{ref.path} cannot be read: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class Policy:
+    """What a run may do about a language file with duplicate texts (owner decision: fix it, never skip it).
+
+    *allowed*: the project's changes are allowed (``hub.write.approval``).
+    *write*: this caller writes now (a real run, Repair apply, a helper job);
+    False for a count or a preview, which only names the file.
+    *backup_root*: where the backup goes (None: the default backup folder).
+    """
+
+    allowed: bool
+    write: bool
+    backup_root: Path | None = None
+
+
+def settle(project: ProjectRef, unreadable: list, policy: Policy) -> list[Result]:
+    """Fix the duplicate-text files among *unreadable* before a run reads them again; returns the fixes made.
+
+    Owner decision: a language whose file lists a text twice is not skipped.
+    With changes allowed and *policy.write*, each such file is fixed as
+    Remove Duplicate Texts does (copies that agree kept once, differing copies
+    removed with their "@" entry, whole-file backup for Undo) and leaves
+    *unreadable*, so the caller reads the project again and translates that
+    language with the rest, the removed texts included. With changes not
+    allowed the entry's error becomes ``DuplicateKeysLockedError``, so the
+    language is skipped with Allow Changes as its fix. A count or preview
+    (*write* False) changes nothing. Any other unreadable file stays as it is.
+    A fix that fails (no backup, the file changed meanwhile, a held file)
+    leaves its language skipped with the original error, never the run failed.
+    """
+    fixed: list[Result] = []
+    for item in list(unreadable):
+        error = item.error
+        # Only a duplicate is fixed here, and one already marked locked stays locked.
+        if not isinstance(error, adapter_base.DuplicateKeysError) or isinstance(error, adapter_base.DuplicateKeysLockedError):
+            continue
+        if not policy.allowed:
+            # The run may not write this project: skipped, with the cause that offers Allow Changes.
+            locked = adapter_base.DuplicateKeysLockedError(str(error), getattr(error, "key", ""))
+            unreadable[unreadable.index(item)] = replace(item, error=locked)
+            continue
+        # A count or a preview: the real run fixes it; nothing is written now.
+        if not policy.write:
+            continue
+        try:
+            result = apply(project, item.path,
+                           Path(policy.backup_root) if policy.backup_root is not None else default_root())
+        except (DuplicateFixError, BackupError, PermissionError, OSError):
+            # Nothing was written (or only the backup): the language stays skipped with its own error and fix.
+            continue
+        # Fixed: the file reads again, so the language is translated in this run.
+        unreadable.remove(item)
+        fixed.append(result)
+    return fixed
+
+
+def fixed_rows(results) -> list[dict]:
+    """The fixes a run made, one JSON row each (file, locale, collapsed, removed, meta_removed, backup_run)."""
+    return [{"file": r.file, "locale": r.locale, "collapsed": list(r.plan.collapsed), "removed": list(r.plan.removed),
+             "meta_removed": list(r.plan.meta_removed), "backup_run": r.backup_run} for r in results]

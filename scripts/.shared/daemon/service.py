@@ -102,6 +102,8 @@ class RunParts:
             yielded, failed): the engine unloads the job's model (plan 5.6).
         skipped: called with the job id after ``items``: the languages that count left out because their
             file cannot be read (``hub.causes.skipped_rows`` rows), so the job's status names them.
+        fixed: called with the job id after ``items``: the language files that count fixed before
+            translating (duplicate texts; ``hub.write.duplicate_keys.fixed_rows``), for the status and Undo.
     """
 
     translate: worker.Translate
@@ -110,6 +112,7 @@ class RunParts:
     model_vram_bytes: int | None = None
     end: Callable[[str], None] | None = None
     skipped: Callable[[str], list] | None = None
+    fixed: Callable[[str], list] | None = None
 
 
 class Service:
@@ -366,12 +369,17 @@ class Service:
         # skip nothing.
         skipped_of = self.parts.skipped
         skipped = skipped_of(entry.job_id) if callable(skipped_of) else []
-        if skipped or entry.skipped:
+        # Files the count fixed first (owner decision: duplicates are fixed, not skipped), kept for the row's Undo.
+        fixed = self.parts.fixed(entry.job_id) if callable(self.parts.fixed) else []
+        if skipped or fixed or entry.skipped:
             try:
-                self.queue.record(jn.JOB_SKIPPED, job_id=entry.job_id, skipped=skipped)
+                self.queue.record(jn.JOB_SKIPPED, job_id=entry.job_id, skipped=skipped, fixed=fixed)
             except q.QueueError:
                 # The job was removed meanwhile; nothing is left to describe.
                 pass
+        for row in fixed:
+            self.log.log("info", "duplicates_fixed", job_id=entry.job_id, locale=row["locale"], file=row["file"],
+                         collapsed=len(row["collapsed"]), removed=len(row["removed"]), run=row["backup_run"])
         if skipped:
             self.log.log("warning", "languages_skipped", job_id=entry.job_id,
                          locales=", ".join(r["locale"] for r in skipped), file=skipped[0]["file"], code=skipped[0]["code"])

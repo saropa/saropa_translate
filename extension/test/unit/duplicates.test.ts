@@ -12,7 +12,8 @@ import { describe, it } from "node:test";
 
 import { REMOVE_DUPLICATES_OP, causeText, isRemoveDuplicates, removeDuplicatesKey, removeDuplicatesLocale, screenFix } from "../../src/causes";
 import { unreadableLanguages } from "../../src/checks/kinds/flutter";
-import { duplicateKeysArgs, duplicateKeysDoc, duplicatesLine } from "../../src/screens/duplicates";
+import { duplicateKeysArgs, duplicateKeysDoc, duplicatesLine, fixedFromCauses, fixedFromRows, fixedLine } from "../../src/screens/duplicates";
+import { SUCCESS_ONLY_CODES } from "../../src/causes";
 import { t } from "./helpers";
 
 /** A project folder with the named file in it, so Open File has something to open. */
@@ -73,5 +74,41 @@ describe("duplicate texts: the count and the result", () => {
     assert.equal(duplicatesLine(t, doc!), "Duplicates removed from a.arb: 2 kept once, 1 removed. Translated again on the next run: z.");
     assert.equal(duplicateKeysDoc({ schema: "other" }), null);
     assert.deepEqual(duplicateKeysArgs("contacts", "a.arb"), ["duplicate_keys", "contacts", "--file", "a.arb", "--apply", "--json"]);
+  });
+});
+
+// Owner decision: a run fixes a duplicate-text file before translating instead of skipping it. The fix comes back as a
+// notice (a manual run), a repair-apply.v1 list or a job row's list; all three read into one shape and one sentence.
+describe("duplicates fixed by a run", () => {
+  const row = { file: "lib/l10n/app_ar.arb", locale: "ar", collapsed: ["a"], removed: ["b", "c"], meta_removed: ["@b"], backup_run: "duplicate-keys-1" };
+
+  it("reads the notice and the JSON rows the same way", () => {
+    const fromCause = fixedFromCauses([{ code: "duplicates_fixed", facts: { file: row.file, locale: "ar", collapsed: 1, removed: 2, keys: "b, c", run: "duplicate-keys-1" } },
+      { code: "languages_skipped", facts: {} }]);
+    const fromRows = fixedFromRows([row, { file: 3 }]);
+    const expected = [{ file: row.file, locale: "ar", kept: 1, removed: 2, names: ["b", "c"], run: "duplicate-keys-1" }];
+    assert.deepEqual(fromCause, expected);
+    assert.deepEqual(fromRows, expected);
+    assert.deepEqual(fixedFromRows(undefined), []);
+  });
+
+  it("words the line for this run and for the next", () => {
+    const [f] = fixedFromRows([row]);
+    assert.equal(fixedLine(t, f, "this"), "Duplicates removed from lib/l10n/app_ar.arb: 1 kept once, 2 removed. Translated again in this run: b, c.");
+    assert.equal(fixedLine(t, f, "next"), "Duplicates removed from lib/l10n/app_ar.arb: 1 kept once, 2 removed. Translated again on the next run: b, c.");
+  });
+
+  it("is never the reason a run failed, and a locked duplicate offers its settings fix", () => {
+    assert.ok(SUCCESS_ONLY_CODES.has("duplicates_fixed"));
+    const locked = causeText(t, { code: "duplicate_keys_not_allowed", facts: { file: row.file, key: "b" } }, "translate");
+    assert.match(locked.fix, /Allow Changes/);
+    assert.equal(locked.action?.tab, "settings");
+    const skipped = causeText(t, { code: "languages_skipped", facts: { locales: "ar", reason: "duplicate_keys_not_allowed", file: row.file } }, "translate");
+    assert.match(skipped.fix, /Allow Changes/);
+  });
+
+  it("no longer calls a duplicate skipped in its own cause", () => {
+    const text = causeText(t, { code: "duplicate_keys", facts: { file: row.file, key: "b" } }, "translate");
+    assert.doesNotMatch(`${text.line} ${text.fix}`, /skipped|Not translated/i);
   });
 });

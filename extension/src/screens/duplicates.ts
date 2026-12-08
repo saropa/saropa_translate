@@ -5,12 +5,18 @@
  * (duplicate-keys.v1): copies that agree are kept once, texts whose copies differ are removed with their "@" entry
  * and translated again on the next run. A whole-file backup is kept, so the result offers Undo (restore --run).
  *
+ * Owner decision: a run (Translate, Repair, the Background Helper's jobs) no longer skips such a language; it fixes the
+ * file first, with the same backup, and translates it with the rest. Each fix comes back as a `duplicates_fixed`
+ * notice (a manual run), a `duplicates_fixed` list (repair-apply.v1) or a job row's `fixed` list (jobs.v1); fixedFiles
+ * reads all three into one shape, and fixedLine words it, so every screen says it the same way with its Undo.
+ *
  * One place for the run and its sentence; each tab places the line and the Undo in the card the click came from
  * (Translate: the language's row; Problems: the Repairs needed card or the action bar).
  *
  * No vscode import: used by tab controllers and their tests.
  */
 import { RemoveDuplicatesData } from "../causes";
+import { Cause } from "../progressLine";
 import { approvalRefusal, approvalState } from "./approval";
 import { RunOutcome } from "./runService";
 import { TabContext } from "./tab";
@@ -123,4 +129,56 @@ export async function removeDuplicates(ctx: TabContext, data: RemoveDuplicatesDa
 /** The Undo sentences of a written fix, shared by every tab that offers it. */
 export function duplicatesUndoText(t: TabContext["t"]): { text: string; done: string } {
   return { text: t("The file before the change is kept as a backup."), done: t("Undone: the file is back as it was, duplicates included.") };
+}
+
+/** One file a run fixed before translating (owner decision: duplicates are fixed, never skipped). */
+export interface FixedFile {
+  file: string;
+  locale: string;
+  /** Texts listed more than once with the same translation: one copy kept. */
+  kept: number;
+  /** Texts listed with different translations: every copy removed, then translated. */
+  removed: number;
+  /** The removed texts' IDs, for the sentence. */
+  names: string[];
+  /** The backup run Undo restores; null when the fix kept no Undo record. */
+  run: string | null;
+}
+
+/** The files a run fixed, from its `duplicates_fixed` notices (a manual run's stderr causes). */
+export function fixedFromCauses(causes: readonly Cause[] | undefined): FixedFile[] {
+  return (causes || []).filter((c) => c.code === "duplicates_fixed" && typeof c.facts.file === "string" && typeof c.facts.locale === "string")
+    .map((c) => ({ file: String(c.facts.file), locale: String(c.facts.locale), kept: Number(c.facts.collapsed) || 0,
+      removed: Number(c.facts.removed) || 0,
+      names: typeof c.facts.keys === "string" && c.facts.keys ? c.facts.keys.split(", ") : [],
+      run: typeof c.facts.run === "string" && c.facts.run ? c.facts.run : null }));
+}
+
+/** The files a run fixed, from a JSON list (repair-apply.v1 `duplicates_fixed`, a jobs.v1 row's `fixed`). */
+export function fixedFromRows(rows: unknown): FixedFile[] {
+  // Only rows with a file and a language are read: a damaged list must not word a wrong file.
+  return (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r.file === "string" && typeof r.locale === "string")
+    .map((r) => ({ file: r.file, locale: r.locale, kept: Array.isArray(r.collapsed) ? r.collapsed.length : 0,
+      removed: Array.isArray(r.removed) ? r.removed.length : 0, names: Array.isArray(r.removed) ? r.removed.map(String) : [],
+      run: typeof r.backup_run === "string" && r.backup_run ? r.backup_run : null }));
+}
+
+/**
+ * The result line of one fix a run made. *when* says when the removed texts are translated: "this" run (Translate,
+ * a helper job) or the "next" one (Repair, which repairs and does not translate them).
+ */
+export function fixedLine(t: TabContext["t"], f: FixedFile, when: "this" | "next"): string {
+  const head = t("Duplicates removed from {file}: {kept} kept once, {removed} removed.", { file: f.file, kept: f.kept, removed: f.removed });
+  // Only removed texts are named: they are the ones translated again.
+  if (!f.names.length) {
+    return head;
+  }
+  const named = f.names.slice(0, NAMED_MAX).join(", ");
+  const more = f.names.length - NAMED_MAX;
+  if (when === "this") {
+    return `${head} ${more > 0 ? t("Translated again in this run: {names} and {more} more.", { names: named, more })
+      : t("Translated again in this run: {names}.", { names: named })}`;
+  }
+  return `${head} ${more > 0 ? t("Translated again on the next run: {names} and {more} more.", { names: named, more })
+    : t("Translated again on the next run: {names}.", { names: named })}`;
 }

@@ -1,4 +1,5 @@
 {
+  "repair.duplicates_row": "  {locale}: {file} lists a text more than once; Repair keeps one copy of each text whose copies agree and removes the ones whose copies differ (with a backup), then reads it with the others",
   "repair.skipped_row": "Skipped {locale}: its file cannot be read, so its texts are not repaired; the other languages are: {file}: {detail}",
   "repair.help": "Preview or apply safe repairs of broken translations (no model)",
   "repair.opt.project": "registered project name or project folder",

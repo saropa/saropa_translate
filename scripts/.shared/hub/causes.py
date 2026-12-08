@@ -53,6 +53,12 @@ CODES: tuple[str, ...] = (
     # A JSON translation file lists one text twice (adapters.base.DuplicateKeysError): unreadable, with a fix the
     # tool can make (``duplicate_keys --apply``), so a screen offers that button instead of only "correct the file".
     "duplicate_keys",
+    # A duplicate the run could not fix because the project's changes are not allowed (DuplicateKeysLockedError):
+    # that language is skipped, and its fix is Allow Changes.
+    "duplicate_keys_not_allowed",
+    # A run fixed a language file's duplicate texts before translating it (hub.write.duplicate_keys.settle): one
+    # notice per file with its counts and backup run, so the screen shows the result line and Undo on that language.
+    "duplicates_fixed",
     # A run or its count skipped languages whose translation file cannot be read, and did the rest
     # (hub.cli.run._report_skipped_languages). A notice of a run that ended well: it names the languages and why.
     "languages_skipped",
@@ -95,7 +101,7 @@ _BY_CLASS: dict[str, str] = {
     "EngineNotAllowed": "engine_not_allowed", "CloudEngineRefused": "engine_not_allowed",
     "MissingResourceError": "file_missing", "AdapterReadError": "file_unreadable",
     # Listed so the subclass wins over AdapterReadError (the first class of the MRO in this table is used).
-    "DuplicateKeysError": "duplicate_keys",
+    "DuplicateKeysError": "duplicate_keys", "DuplicateKeysLockedError": "duplicate_keys_not_allowed",
     "AdapterConfigError": "project_settings_invalid", "ConfigError": "project_settings_invalid",
     "RegistryError": "tool_settings_damaged", "SettingsError": "tool_settings_damaged",
     "JsonFileError": "tool_settings_damaged",
@@ -251,12 +257,13 @@ def _facts(code: str, exc: BaseException) -> dict:
     message = one_line(str(exc))
     facts: dict = {"detail": message} if message else {}
     if code in ("file_unreadable", "file_missing", "file_locked", "project_settings_invalid",
-                "tool_settings_damaged", "tool_records_damaged", "duplicate_keys"):
+                "tool_settings_damaged", "tool_records_damaged", "duplicate_keys", "duplicate_keys_not_allowed"):
         named = getattr(exc, "filename", None)
         # The system names the file in a field; the tool's own errors name it in the message.
         facts.update({"file": str(named)} if named else file_facts(message))
     # The duplicated text's ID: the card names it, so the person can find it in the file.
-    if code == "duplicate_keys":
+    # The locked duplicate names its text too, so the row says which one waits for Allow Changes.
+    if code in ("duplicate_keys", "duplicate_keys_not_allowed"):
         key = str(getattr(exc, "key", "") or "")
         if key:
             facts["key"] = key[:MAX_DETAIL]
@@ -381,6 +388,18 @@ def report_skipped(rows: list[dict]) -> None:
     first = rows[0]
     report("languages_skipped", locales=", ".join(dict.fromkeys(r["locale"] for r in rows)), count=len(rows),
            file=first["file"], detail=first["detail"], reason=first["code"], locale=first["locale"], key=first.get("key"))
+
+
+def report_fixed(rows: list[dict]) -> None:
+    """One ``duplicates_fixed`` notice per file a run fixed before translating (``hub.write.duplicate_keys.fixed_rows``).
+
+    Each names the file, its language, how many texts were kept once and
+    removed, the removed texts' IDs and the backup run Undo restores, so the
+    screen puts the result line and Undo on that language.
+    """
+    for row in rows:
+        report("duplicates_fixed", file=row["file"], locale=row["locale"], collapsed=len(row["collapsed"]),
+               removed=len(row["removed"]), keys=", ".join(row["removed"]), run=row.get("backup_run"))
 
 
 def guard(action: Callable[[], int]) -> int:

@@ -1996,6 +1996,13 @@ describe("helper job skipped languages", () => {
     assert.equal(text, "Skipped de: its translation file cannot be read. Correct it from its row below.");
   });
 
+  it("says what a job fixed, and skips a duplicate only when changes are not allowed", () => {
+    const fixed = [{ file: "l10n/ar.json", locale: "ar", collapsed: [], removed: ["b"], backup_run: "duplicate-keys-1" }];
+    assert.equal(jobSkipped({ t }, { skipped: [], fixed }), "Duplicates removed from l10n/ar.json: 0 kept once, 1 removed. Translated again in this run: b.");
+    assert.equal(jobSkipped({ t }, { skipped: [{ locale: "ar", code: "duplicate_keys_not_allowed" }] }),
+      "Skipped ar: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Settings.");
+  });
+
   it("says nothing for a job that skipped nothing or an older helper", () => {
     assert.equal(jobSkipped({ t }, { skipped: [] }), undefined);
     assert.equal(jobSkipped({ t }, {}), undefined);

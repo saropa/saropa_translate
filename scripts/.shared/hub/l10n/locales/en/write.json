@@ -9,6 +9,7 @@
   "write.duplicate_keys.error.refused": "Nothing was changed: {error}",
   "write.duplicate_keys.error.write": "Nothing was changed, because the file could not be backed up or written: {error}",
   "write.duplicate_keys.none": "{file} lists no text more than once. Nothing to change.",
+  "write.duplicate_keys.fixed_in_run": "{file}: kept one copy of {collapsed} texts listed more than once with the same translation; removed {removed} texts listed with different translations, which this run translates again.",
   "write.duplicate_keys.done": "{file}: kept one copy of {collapsed} texts listed more than once with the same translation; removed {removed} texts listed with different translations, which the next run translates again.",
   "write.duplicate_keys.would": "{file}: would keep one copy of {collapsed} texts listed more than once with the same translation, and remove {removed} texts listed with different translations, which the next run translates again.",
   "write.duplicate_keys.collapsed_list": "  kept once: {keys}",

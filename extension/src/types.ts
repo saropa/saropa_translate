@@ -51,6 +51,11 @@ export interface JobRow {
    * rest of the job runs. `code` "duplicate_keys" is fixed by Remove Duplicate Texts. Absent from an older helper.
    */
   skipped?: { locale: string; file: string; code: string; detail?: string }[];
+  /**
+   * Language files the job fixed before translating (owner decision: duplicate texts are fixed, never skipped), each
+   * with its backup run for Undo (hub.write.duplicate_keys.fixed_rows). Absent from an older helper.
+   */
+  fixed?: { file: string; locale: string; collapsed: string[]; removed: string[]; meta_removed?: string[]; backup_run: string | null }[];
 }
 
 /** One alert row of jobs.v1. */

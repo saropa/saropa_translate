@@ -17,6 +17,7 @@ or unreadable select file, or no backup possible (nothing written, nothing on st
 | `written` | list of strings | Repair ids written |
 | `refused` | list of `{id, reason_key, reason}` | `id` is the selected id |
 | `unreadable` | list of `{locale, resource, file, code, detail, key?}` | Additive (absent from older tools, which failed instead): language files that cannot be read, left out while the other languages are worked on; same rows as run-dry.v1 `unreadable`. The command also sends the `languages_skipped` cause |
+| `duplicates_fixed` | list of `{file, locale, collapsed, removed, meta_removed, backup_run}` | Additive, only when non-empty: language files with duplicate texts that the apply fixed first (owner decision: fixed, not skipped), each with its own whole-file backup run for Undo (`restore --run`); the command also sends one `duplicates_fixed` cause per file. Their language is then read and repaired with the rest |
 | `backup` | string or null | Absolute path of the backup folder; null when nothing was written |
 
 `reason_key`: `repair.refused.stale`, `repair.refused.not_approved`, `repair.refused.protected`,
