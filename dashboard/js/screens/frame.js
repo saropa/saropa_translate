@@ -14,6 +14,10 @@
  *
  *   (pause) Paused: Translating Urdu  [=======---] 82%  Elapsed 3:14:12      [Resume] [Stop]
  *
+ * A translation run or redo of the Translate screen (a panel run) is the exception: while it goes or waits paused the
+ * sidebar's Translate section shows it with its controls (extension/src/sidebar.ts), and the page draws no bar for it,
+ * so the page does not shift as the run starts, pauses and ends. Its ended summary still shows in the panel's slot.
+ *
  *   const frame = SaropaFrame.create(node, {section, tabs, active, frame,
  *     onSwitch(tab), onRefresh(), onStop(runId), onPause(runId, at), onKeepGoing(runId), onResume(runId), onOpenLog(runId), onFix(fix),
  *     onFixToken(tab, token)});
@@ -210,21 +214,11 @@
       pausedNote,
       el("div", { class: "run-actions" }, [pausedResume, pausedStop, pausedFix])
     ]);
-    // ------------------------------------------------------------ compact line (W7)
-    // UX redesign W7: a translation run or redo is shown in full by the home's run panel (the Translate tab). On the
-    // screen's other tabs (Review, Finish) one line stands for it ("Translating · 340 of 1,204 · ends about 9:40 PM")
-    // with Show, which opens the panel, so the run stays in view without a second full bar on every tab.
-    const compactWords = el("span", { class: "run-compact-words" });
-    const compactShow = kit.button({ label: t("kit.run.show"), kind: "secondary", busyOnClick: false,
-      onClick: function () { activate("translate", true); } });
-    // The icon is the state (style guide 5.4): spinning while the run goes, the pause icon while it waits.
-    const compactIcon = el("span", { class: "run-compact-icon" });
-    const compactBox = el("div", { class: "run-compact", role: "status", hidden: true }, [compactIcon, compactWords, compactShow]);
     // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
 
     const body = el("main", { class: "screen-body" });
-    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, compactBox, runBox, pausedBox, body, live]);
+    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, body, live]);
     // Opening or closing a section or group shows or hides a card's own copy of the run bar's button.
     // "toggle" does not bubble, so it is caught on the way down.
     screen.addEventListener("toggle", function () { hideTwin(current && current.run); }, true);
@@ -308,7 +302,7 @@
         tab.panel.hidden = !on;
       });
       if (o.onActivate) { o.onActivate(id, Boolean(byUser) && changed); }
-      // W7: a translation run is drawn in full on the home and as one line elsewhere, so a tab switch draws it again.
+      // A tab switch draws the run again: the bar of a run with an anchor belongs to that tab's card.
       if (changed && current) {
         paintRun(current.run);
         paintPaused(current.paused);
@@ -527,36 +521,14 @@
     }
 
     /**
-     * True while the shown tab is not the home and a panel run goes or waits paused: the run is then one line with
-     * Show (compactBox), not the full bar, which lives in the panel on the home.
+     * True for a panel run that goes or waits paused: the sidebar's Translate section shows it (progress, times, pace,
+     * Pause, Stop, Resume), so the page draws neither its run bar nor its paused bar. Owner request: the run panel left
+     * the page for the sidebar, to be in view at all times and to stop shifting the page as a run starts and ends.
+     * It also replaces the compact line Review and Commit showed for such a run, which shifted those tabs the same way.
+     * An ended run's summary, fix and Open Log still show in the panel's slot: a result belongs beside its card.
      */
-    function compactNow(run) {
-      return panelRun(run) && active !== "translate" && (run.phase === "running" || run.phase === "paused");
-    }
-
-    /**
-     * The one line of a panel run on another tab: what it does, how far, and when it ends (when measured), or that it
-     * is paused. Hidden when no panel run goes or waits, or the home is shown (its panel says it all).
-     */
-    function paintCompact() {
-      const run = current && current.run && current.run.phase === "running" ? current.run : current && current.paused;
-      const on = Boolean(run) && compactNow(run);
-      compactBox.hidden = !on;
-      if (!on) { return; }
-      const counts = { label: run.label || "", done: kit.number(run.done || 0), total: kit.number(run.total || 0) };
-      // Redrawn only when the state changes: a new spinner each second would restart its turn.
-      if (compactIcon.dataset.phase !== run.phase) {
-        compactIcon.dataset.phase = run.phase;
-        compactIcon.replaceChildren(run.phase === "paused" ? kit.icon("debug-pause") : kit.icon("loading", { spin: true }));
-      }
-      if (run.phase === "paused") {
-        compactWords.textContent = t("kit.run.compact_paused", counts);
-        return;
-      }
-      const pace = kit.runPace(run, kit.now());
-      // One whole sentence per case (translatable): with an end once one is measured, without it before.
-      compactWords.textContent = pace && pace.endMs !== null
-        ? t("kit.run.compact_end", Object.assign({ time: kit.clock(pace.endMs) }, counts)) : t("kit.run.compact", counts);
+    function inSidebar(run) {
+      return panelRun(run) && (run.phase === "running" || run.phase === "paused");
     }
 
     /** The fix button of an ended run, or null. */
@@ -718,9 +690,8 @@
 
     /** Draw the paused bar from frame.paused; hidden when no run waits for Resume. */
     function paintPaused(p) {
-      // W7: on a tab other than the home a paused panel run is the compact line, not the full bar.
-      pausedBox.hidden = !p || compactNow(p);
-      paintCompact();
+      // A paused panel run waits in the sidebar with Resume and Stop; the page draws no bar for it.
+      pausedBox.hidden = !p || inSidebar(p);
       if (!p) {
         resumeClicked = null;
         return;
@@ -758,14 +729,14 @@
       // A run whose tab shows the result itself (run.inTab) keeps the bar only while it runs: the
       // spinner is the click's visible outcome, and the tab's line is the one place its result is said.
       // A paused run is drawn by the paused bar (frame.paused), never twice.
-      if (!run || dismissed === run.id || run.phase === "paused" || (run.inTab && run.phase !== "running")) {
+      // A panel run under way is drawn by the sidebar (inSidebar), never on the page.
+      if (!run || dismissed === run.id || run.phase === "paused" || (run.inTab && run.phase !== "running") || inSidebar(run)) {
         paintLone(run);
         runBox.hidden = true;
         stopRunTimer();
         return;
       }
-      runBox.hidden = compactNow(run);
-      paintCompact();
+      runBox.hidden = false;
       // W7: the run panel's bar is the large one of the home; elsewhere the bar keeps its card look.
       runBox.className = kit.names("run-bar", "phase-" + run.phase, panelRun(run) && "is-panel");
       kit.statusFrame(runBox, runLevel(run));
@@ -842,8 +813,6 @@
       runStarted.textContent = started ? t("kit.run.started_at", { time: started }) : "";
       runStarted.hidden = !started;
       paintPace();
-      // The compact line's expected end moves with the same tick.
-      paintCompact();
     }
 
     /** Tick the elapsed time each second while a run goes. */

@@ -79,12 +79,26 @@ export function sections(t: Translate): Section[] {
 }
 
 /**
- * A run row of the tree (W4), and its one child row carrying the pace. VS Code hands the row itself to the command
- * of an icon on it, so the commands read the run from this shape (runOfNode).
+ * The kinds of child row under a run row, in display order: the progress bar and percent, the start and elapsed
+ * times, the pace (speed and expected end, or "Measuring speed..."), and a paused run's note. The run panel moved
+ * from the Translate home into the sidebar (owner request: always in view, and no layout shift on the page), so the
+ * facts it showed are these rows.
+ */
+export const RUN_DETAIL_KINDS = ["bar", "times", "pace", "note"] as const;
+export type RunDetailKind = typeof RUN_DETAIL_KINDS[number];
+
+/**
+ * A run row of the tree (W4), or one of its child rows. VS Code hands the row itself to the command of an icon on it,
+ * so the commands read the run from this shape (runOfNode).
  */
 export interface RunNode {
-  kind: "run" | "pace";
+  kind: "run" | RunDetailKind;
   run: SidebarRun;
+}
+
+/** The child rows a run row has now: only the kinds whose fact the run carries, so no row is ever blank. */
+export function runDetails(run: SidebarRun): RunDetailKind[] {
+  return RUN_DETAIL_KINDS.filter((kind) => !!run[kind]);
 }
 
 /**
@@ -93,19 +107,27 @@ export interface RunNode {
  */
 export function runOfNode(value: unknown): SidebarRun | null {
   const node = value as Partial<RunNode> | null;
-  const run = node && typeof node === "object" && (node.kind === "run" || node.kind === "pace") ? node.run : null;
+  // Any row of a run (the run row or a child row) names that run.
+  const known = !!node && typeof node === "object" && (node.kind === "run" || (RUN_DETAIL_KINDS as readonly string[]).includes(String(node.kind)));
+  const run = known ? node!.run : null;
   return run && typeof run === "object" && typeof run.id === "string" ? run : null;
 }
 
 /**
  * The context value of a run row, which package.json's view/item/context `when` clauses read to pick its icons:
- * Pause and Stop while it runs (Pause only when the run can pause), Resume and Stop while it is paused, and Pause
- * After This Language in the row's menu while more than one language is left.
+ * Pause, Pause After This Language (while more than one language is left) and Stop while it runs; Keep Going and Stop
+ * while it waits to pause after its language; Stop alone while a Pause is under way; Resume and Stop while it is
+ * paused. The parts keep this order, so the `when` regexes can anchor on them.
  */
 export function runContext(run: SidebarRun): string {
   const parts = ["saropaRun", run.source, run.phase];
-  if (run.source === "window" && run.phase === "running" && run.pausable) {
+  // A pause already asked hides Pause: asking twice changes nothing, and "Pausing..." is the one signal.
+  if (run.source === "window" && run.phase === "running" && run.pausable && !run.pausing) {
     parts.push("pausable");
+  }
+  // Waiting for the language's end: Keep Going takes the request back (it was a button on the page's run bar).
+  if (run.waiting) {
+    parts.push("waiting");
   }
   if (run.multiLanguage) {
     parts.push("multi");
@@ -584,9 +606,9 @@ export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = 
   // Get Started is the first stage's guide, so it lives in Setup's menu (plan 4.1), last as the optional item.
   setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder", "getStarted"],
   // W4 (UX redesign 7.1): Stop, Pause and Resume left this menu, where they were listed whether or not anything ran;
-  // they are icons on each run row now (view/item/context) and stay in the Command Palette. W7: Pause After This
-  // Language, Keep Going and Open Last Log moved to the home's run panel (its run bar and its Open Last Log button);
-  // they stay in the Command Palette, and Pause After This Language also on a run row's context menu.
+  // they are icons on each run row now (view/item/context) and stay in the Command Palette. Pause After This Language
+  // and Keep Going are icons on the run row too (the page's run bar that held them moved into the sidebar); Open Last
+  // Log stays on the home's run panel. All of them stay in the Command Palette.
   run: ["refreshRun"],
   audit: ["refreshAudit", "openReport", "openLogs"],
 };

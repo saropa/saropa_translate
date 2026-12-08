@@ -49,6 +49,7 @@ Every language in the language table has its flag and name, and the table's colu
 ### Updated
 
 - Language table: the row links are short (**Fix 3**, **Translate**, **Translate 4**, **Check 2**), with the language still named on hover and for screen readers, and every row uses the same column widths so bars, percents, counts, status and buttons line up; "N to translate" no longer wraps.
+- Running translation: its progress, percent bar, start time, elapsed time, speed and expected end, with Pause, Pause After This Language, Keep Going, Resume and Stop, moved from the Translate page into the sidebar's Translate section, so it is always in view and the page no longer jumps when a run starts, pauses or ends; with nothing running the section says "No translation running".
 
 ### Internal
 
