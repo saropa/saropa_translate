@@ -861,6 +861,17 @@ export function tableRowRun(ctx: TabContext, locale: string, outcome: RunOutcome
 }
 
 /**
+ * Add *text* after a target's result line, keeping its level and fix button. Used when one result line must say two
+ * things that both happened: a one-language run that failed after the file's duplicate texts were removed says the
+ * failure and the removal (Fix, hardening: the failure line replaced the removal line and its Undo). Nothing stored:
+ * the text becomes the line, at *level*.
+ */
+export function appendTargetLine(ctx: TabContext, target: string, text: string, level: ResultLine["level"]): void {
+  const stored = mem(ctx).results?.[target];
+  setResult(ctx, target, stored ? { ...stored, line: `${stored.line} ${text}` } : { level, line: text });
+}
+
+/**
  * A target's result line as the screen gets it: the kept fix becomes a button with a fresh token. A line
  * blocked by a stopped Ollama says so once Ollama answers, and offers Run Again in place of Start Ollama.
  */
