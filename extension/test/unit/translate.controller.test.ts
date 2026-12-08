@@ -16,9 +16,9 @@ import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
 import { RunService } from "../../src/screens/runService";
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
-import { controller, jobSkipped, jobsWithFixes, keepFixesWithFailure, placeJobFixes, TranslateState } from "../../src/screens/tabs/translate";
-import { tableRowLine } from "../../src/screens/tabs/overview";
-import { undoLine } from "../../src/screens/undo";
+import { controller, fixWhen, jobSkipped, jobsWithFixes, keepFixesWithFailure, placeJobFixes, TranslateState } from "../../src/screens/tabs/translate";
+import { shownResult, tableRowLine } from "../../src/screens/tabs/overview";
+import { clearUndo, undoLine } from "../../src/screens/undo";
 import { TabContext } from "../../src/screens/tab";
 import { JobRow } from "../../src/types";
 import { HELPER_ARGS, HelperControl, helperCommand } from "../../src/services/helper";
@@ -2018,9 +2018,12 @@ describe("helper job skipped languages", () => {
 describe("duplicate fixes stay on their rows", () => {
   const fixed = [{ file: "l10n/ar.json", locale: "ar", collapsed: [], removed: ["b"], backup_run: "duplicate-keys-1" }];
   /** The smallest tab context these helpers read: the project's facts, memory, words and one-click tokens. */
-  function fakeCtx(open: JobRow[], ended: JobRow[]): TabContext {
-    return { t, memory: {}, check: (kind: string) => (kind === "flutter" ? { ok: true, data: { project: "demo" } } : null),
-      oneClick: (key: string) => key, refresh: () => undefined, jobs: () => open, endedJobs: () => ended } as unknown as TabContext;
+  function fakeCtx(open: JobRow[], ended: JobRow[], kept?: Map<string, unknown>, engines: unknown = null): TabContext {
+    return { t, memory: {},
+      check: (kind: string) => (kind === "flutter" ? { ok: true, data: { project: "demo" } } : kind === "engines" ? engines : null),
+      oneClick: (key: string) => key, refresh: () => undefined, jobs: () => open, endedJobs: () => ended,
+      ...(kept ? { kept: { get: (k: string) => kept.get(k), set: (k: string, v: unknown) => (v === undefined ? kept.delete(k) : kept.set(k, v)) } } : {}),
+    } as unknown as TabContext;
   }
   const job = (state: string): JobRow => ({ job_id: "j-1", project: "demo", locales: ["ar"], state, fixed } as unknown as JobRow);
   const results = (ctx: TabContext) => (ctx.memory.results || {}) as Record<string, { line: string; level: string }>;
@@ -2040,10 +2043,60 @@ describe("duplicate fixes stay on their rows", () => {
     const ctx = fakeCtx([], []);
     tableRowLine(ctx, "ar", { level: "problem", line: "The run did not finish." });
     keepFixesWithFailure(ctx, [{ file: "l10n/ar.json", locale: "ar", kept: 0, removed: 1, names: ["b"], run: "duplicate-keys-1" }], "demo");
-    const row = results(ctx)["lang:ar"];
-    assert.equal(row.level, "problem");
-    assert.equal(row.line, "The run did not finish. Duplicates removed from l10n/ar.json: 0 kept once, 1 removed. Translated again on the next run: b.");
+    const row = shownResult(ctx, "lang:ar");
+    assert.equal(row?.level, "problem");
+    assert.equal(row?.line, "The run did not finish. Duplicates removed from l10n/ar.json: 0 kept once, 1 removed. Translated again on the next run: b.");
     assert.ok(undoLine(ctx, "lang:ar")?.token);
+  });
+
+  it("says the next run translates the texts of a job that failed or stopped, and of such a run", () => {
+    // Review finding 1 (helper job) and 6 (a run of the tab).
+    const ctx = fakeCtx([], [job("failed")]);
+    placeJobFixes(ctx, jobsWithFixes(ctx));
+    assert.match(results(ctx)["lang:ar"].line, /Translated again on the next run: b\.$/);
+    const done = fakeCtx([], [job("done")]);
+    placeJobFixes(done, jobsWithFixes(done));
+    assert.match(results(done)["lang:ar"].line, /Translated again in this run: b\.$/);
+    assert.equal(fixWhen({ ok: true }), "this");
+    assert.equal(fixWhen({ ok: false }), "next");
+    assert.equal(fixWhen({ ok: true, reason: "cancel" }), "next");
+  });
+
+  it("does not bring back a closed or undone fix after a restart, and keeps only listed runs", () => {
+    // Review findings 3 and 8: the done record is kept across restarts and pruned to runs the helper still lists.
+    const kept = new Map<string, unknown>([["translate.jobFixesDone:demo", ["duplicate-keys-old"]]]);
+    const ctx = fakeCtx([], [job("done")], kept);
+    placeJobFixes(ctx, jobsWithFixes(ctx));
+    assert.ok(undoLine(ctx, "lang:ar")?.token);
+    // The person closes the line (its Undo goes with it); the next draw records the fix as done.
+    clearUndo(ctx, "lang:ar");
+    placeJobFixes(ctx, jobsWithFixes(ctx));
+    assert.deepEqual(kept.get("translate.jobFixesDone:demo"), ["duplicate-keys-1"]);
+    // A restart: fresh memory, same kept store. The fix is not placed again.
+    const after = fakeCtx([], [job("done")], kept);
+    placeJobFixes(after, jobsWithFixes(after));
+    assert.equal(results(after)["lang:ar"], undefined);
+    assert.equal(undoLine(after, "lang:ar"), null);
+  });
+
+  it("keeps the removal and its Undo when Ollama is back after a failed one-language run", () => {
+    // Review finding 2: the "Ollama is running now" line replaced the removal sentence and dropped the Undo.
+    const engines = { ok: true, at: "2026-12-07T12:00:00Z", startedAt: "2026-12-07T12:00:00Z", data: { ollama: { running: true } } };
+    const ctx = fakeCtx([], [], undefined, engines);
+    ctx.memory.results = { "lang:ar": { level: "problem", line: "Ollama is not running.", ollamaDown: { failedAt: "2026-12-07T11:00:00Z" } } };
+    keepFixesWithFailure(ctx, [{ file: "l10n/ar.json", locale: "ar", kept: 0, removed: 1, names: ["b"], run: "duplicate-keys-1" }], "demo");
+    const shown = shownResult(ctx, "lang:ar");
+    assert.match(shown?.line || "", /^Ollama is running now\. .* Duplicates removed from l10n\/ar.json/);
+    assert.ok((shown as { undo?: { token: string | null } } | null)?.undo?.token);
+  });
+
+  it("says one sentence per language and cause, by the language's name", () => {
+    // Review findings 4 and 5.
+    const names: Record<string, string> = { ar: "Arabic", de: "German" };
+    const text = jobSkipped({ t }, { skipped: [{ locale: "ar", code: "duplicate_keys" }, { locale: "de", code: "file_unreadable" },
+      { locale: "de", code: "file_unreadable" }] }, (l) => names[l]) || "";
+    assert.equal(text, "Skipped Arabic: its translation file cannot be read. Press Remove Duplicate Texts on the Arabic row of the language table. "
+      + "Skipped German: its translation file cannot be read. Correct it from the German row of the language table.");
   });
 
   it("names the row in the helper's line, with no position word", () => {

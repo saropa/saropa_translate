@@ -125,6 +125,11 @@ export function offerUndo(ctx: TabContext, card: string, offer: UndoOffer): void
   held(ctx)[card] = { offer, result: null };
 }
 
+/** The backup run a card's standing Undo offer restores, or null when the card offers no Undo now. */
+export function offeredRun(ctx: TabContext, card: string): string | null {
+  return held(ctx)[card]?.offer?.run ?? null;
+}
+
 /** Forget a card's Undo (a new write of the card is starting, so the old line no longer applies). */
 export function clearUndo(ctx: TabContext, card: string): void {
   delete held(ctx)[card];
