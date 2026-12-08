@@ -90,28 +90,48 @@
 }
 .ov-row:hover { background: var(--screen-hover); }
 .ov-row:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
-/* One line on wide screens: beside the chart the row is narrower, and wrapping pushed the "..." menu
-   onto a line of its own; the bar shrinks instead. Narrow screens wrap (media query below). */
-.ov-row-main { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 12px; }
-/* The row's disclosure: a native list button holding the chevron, flag, name and code. A fixed width so
-   every row's bar starts at the same place (they wandered with the name's length). */
-.ov-row-toggle { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 190px; min-width: 0; text-align: left; }
+/* Fix (owner report: columns did not line up): the row was a flex line, so each part's width followed its
+   own text and the percent, count, status and buttons wandered from row to row. Every row is now a grid
+   with ONE fixed column template: no track sizes by its content (no auto or min-content), so every row
+   resolves to the same widths and each part sits in its own named column, placed by name below. A hidden
+   part (the spinner, an empty count) leaves its column empty instead of shifting the parts after it.
+   Columns: name | bar and percent | count to translate | status | spinner | fix buttons | "..." menu. */
+.ov-row-main {
+  display: grid;
+  grid-template-columns: [name] 190px [progress] minmax(120px, 1fr) [plan] 10em [status] 11em [busy] 16px
+    [fix] 14em [menu] 22px;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+.ov-row-main > .ov-row-toggle { grid-column: name; }
+.ov-row-main > .ov-row-progress { grid-column: progress; }
+.ov-row-main > .ov-row-plan { grid-column: plan; }
+.ov-row-main > .kit-status { grid-column: status; }
+.ov-row-main > .ov-row-busy { grid-column: busy; }
+.ov-row-main > .ov-row-fix { grid-column: fix; }
+.ov-row-main > .kit-menu-button { grid-column: menu; justify-self: end; }
+/* "N to translate" never wraps (owner report); a model name after it is cut with an ellipsis, and the
+   whole text stays in the element's tooltip (overview.js sets title). */
+.ov-row-plan { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* The row's disclosure: a native list button holding the chevron, flag, name and code; its width is the
+   grid's name column, so every row's bar starts at the same place. */
+.ov-row-toggle { display: inline-flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
 .ov-row-chevron { flex: none; transition: transform 150ms ease-out; }
 .ov-row-toggle[aria-expanded="true"] .ov-row-chevron { transform: rotate(90deg); }
 /* A long name wraps inside the toggle; the code never breaks ("pt-" / "BR"). */
 .ov-row-label { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
-/* The closed row's one fix button, beside the status; never squeezed by the bar. */
-.ov-row-fix { display: inline-flex; flex: none; }
+/* The closed row's fix buttons (Fix {n}, Translate), in their own column so they start at the same place
+   in every row; two buttons sit side by side and never wrap under each other. */
+.ov-row-fix { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; white-space: nowrap; }
 .ov-row-fix:empty { display: none; }
 .ov-row-name { font-weight: 600; }
 .ov-row-code { color: var(--screen-muted); font-size: var(--text-small); white-space: nowrap; }
-/* Columns that line up row to row (owner: "uneven alignment", "wasted width"): a bar of at most 320 px
-   with its percent in a fixed column, then the status, then the fix and menu at the row's end. The bar
-   used to stretch across the whole row and pushed the status to wherever the percent ended. */
-.ov-row-progress { display: inline-flex; align-items: center; gap: 8px; flex: 0 1 440px; min-width: 0; }
-.ov-row-pct { flex: none; min-width: 9em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ov-row-main > .kit-status { flex: 0 0 auto; min-width: 9em; }
-.ov-row-fix { margin-inline-start: auto; }
+/* The bar takes what its column leaves; the percent has a fixed width inside the column, so every bar
+   ends at the same place (owner: "uneven alignment"). */
+.ov-row-progress { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ov-row-pct { flex: 0 0 8.5em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The status word stays on one line inside its column ("Needs translation"). */
+.ov-row-main > .kit-status { min-width: 0; white-space: nowrap; }
 /* The opened row's lines, indented under the toggle's label. */
 .ov-row-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 22px; }
 /* One plain line per count, with its causes and button after the words; no boxes inside the row. */
@@ -197,10 +217,18 @@
 
 /* ------------------------------------------------------------------ narrow and still */
 
+/* The fixed columns need about 880 px (their sum plus gaps). Narrower than that they would scroll sideways
+   (style guide 5.3: works at 380 px, no sideways scroll), so the row goes back to a wrapping line with the
+   bar on a line of its own; the count still never wraps inside itself. */
+@media (max-width: 940px) {
+  .ov-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .ov-row-toggle { flex: 0 0 190px; }
+  .ov-row-progress { flex: 1 1 100%; order: 1; }
+  .ov-row-main > .kit-menu-button { margin-inline-start: auto; }
+}
+
 @media (max-width: 600px) {
   .ov-cards { grid-template-columns: 1fr; }
-  .ov-row-main { flex-wrap: wrap; }
-  .ov-row-progress { flex-basis: 100%; }
   .ov-row-toggle { flex-basis: auto; }
   /* The button goes under the words when there is no room beside them. */
   .ov-head-action { grid-column: 1; grid-row: auto; justify-self: start; }

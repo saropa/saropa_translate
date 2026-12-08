@@ -346,7 +346,11 @@
   function onlyButton(row, state, ctx) {
     const only = state.only && state.only[row.locale];
     if (!only) { return null; }
-    const button = kit.button({ label: t("overview.row.translate_only", { language: row.name }), icon: "globe",
+    // Owner report: "Translate Only German" was too long for a table column and the row already names the
+    // language, so the label is "Translate"; the tooltip and accessible name keep "Translate Only German",
+    // so hover and a screen reader still say which language it runs.
+    const named = t("overview.row.translate_only", { language: row.name });
+    const button = kit.button({ label: t("overview.row.translate_only_short"), title: named, ariaLabel: named, icon: "globe",
       onClick: function (event) {
         if (only.token) { kit.tokenClick(event, only.token, ctx.confirm); } else { ctx.op("translateOnly", { locale: row.locale }); }
       } });
@@ -355,9 +359,15 @@
     return button;
   }
 
-  /** W9: Fix {n} in Problems: opens Problems on this language's broken texts, where the repairs and fixes are. */
+  /**
+   * W9: Fix {n}: opens Problems on this language's broken texts, where the repairs and fixes are. Owner report:
+   * "Fix {n} in Problems" was shortened to "Fix {n}" so the row's columns fit; the tooltip and accessible name
+   * keep the whole act with the language ("Fix 3 wrong translations in German in Problems").
+   */
   function fixInProblemsButton(row, ctx) {
-    return kit.button({ label: tp("overview.row.fix_in_problems", row.broken, { count: kit.number(row.broken) }), icon: "wrench",
+    const named = tp("overview.row.fix_aria", row.broken, { count: kit.number(row.broken), language: row.name });
+    return kit.button({ label: tp("overview.row.fix_short", row.broken, { count: kit.number(row.broken) }), icon: "wrench",
+      title: named, ariaLabel: named,
       busyOnClick: false, onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: "broken" }); } });
   }
 
@@ -371,9 +381,15 @@
     return row.missing > 0 && row.menu.indexOf("translate_missing") >= 0 && !translationOff(row, state);
   }
 
-  /** The row's Translate {n} Texts: opens Translate with only this language as the run's scope (plan 4.6). */
+  /**
+   * The row's Translate {n}: opens Translate with only this language as the run's scope (plan 4.6). Shortened
+   * from "Translate {n} Texts" with the other row links (owner report); the tooltip and accessible name
+   * keep the count, the unit and the language.
+   */
   function translateButton(row, ctx) {
-    return kit.button({ label: tp("overview.row.translate", row.missing, { count: kit.number(row.missing) }), icon: "globe",
+    const named = tp("overview.row.translate_aria", row.missing, { count: kit.number(row.missing), language: row.name });
+    return kit.button({ label: tp("overview.row.translate_short", row.missing, { count: kit.number(row.missing) }), icon: "globe",
+      title: named, ariaLabel: named,
       onClick: function () { ctx.op("translateLanguage", { locale: row.locale }); } });
   }
 
@@ -382,9 +398,15 @@
     return row.broken === 0 && row.warnings > 0 && !translateOffered(row, state);
   }
 
-  /** Show {n} Doubtful Texts: opens Problems on this language's warnings. "Review" belongs to the Review tab. */
+  /**
+   * Check {n}: opens Problems on this language's warnings. "Review" belongs to the Review tab. Shortened from
+   * "Show {n} Doubtful Texts" with the other row links (owner report); the row's status word ("May be wrong")
+   * says what is checked, and the tooltip and accessible name keep the whole act with the language.
+   */
   function doubtfulButton(row, ctx) {
-    return kit.button({ label: tp("overview.row.doubtful", row.warnings, { count: kit.number(row.warnings) }), icon: "checklist", busyOnClick: false,
+    const named = tp("overview.row.doubtful_aria", row.warnings, { count: kit.number(row.warnings), language: row.name });
+    return kit.button({ label: tp("overview.row.doubtful_short", row.warnings, { count: kit.number(row.warnings) }), icon: "checklist",
+      title: named, ariaLabel: named, busyOnClick: false,
       onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: "warning" }); } });
   }
 
@@ -561,7 +583,7 @@
         r.counts.hidden = !lines.length;
         // The closed row's one fix follows the same inputs, so it is rebuilt with the lines (focus stays otherwise).
         const fix = rowFix(row, state, ctx);
-        // rowFix may give two buttons (Fix in Problems and Translate Only {language}) for a row with both.
+        // rowFix may give two buttons (Fix {n} and Translate) for a row with both.
         r.fix.replaceChildren.apply(r.fix, !fix ? [] : Array.isArray(fix) ? fix : [fix]);
       }
       // W9: the home's run plan: the texts the next run would translate here (new and changed ones).
@@ -570,6 +592,9 @@
       // The language's own model is named after the count only when the languages use different ones (translate.js).
       r.plan.textContent = planned ? tp("overview.row.to_translate", planned, { count: kit.number(planned) })
         + (plan.modelLabel ? " · " + plan.modelLabel : "") : "";
+      // The count sits in a fixed column that never wraps (overview.css), so a long model name is cut with an
+      // ellipsis; the tooltip carries the whole text so nothing is lost.
+      r.plan.setAttribute("title", r.plan.textContent);
       r.plan.hidden = !planned;
       r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
       r.note.hidden = row.listed === "both";
