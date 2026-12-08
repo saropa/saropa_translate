@@ -93,8 +93,14 @@ interface GitApiLite {
   toGitUri(uri: vscode.Uri, ref: string): vscode.Uri;
 }
 
-/** Longest a read-only check child may run before it is stopped (a hang must not block its kind forever). */
-const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
+/**
+ * Longest a read-only check child may run before it is stopped (a hang must not block its kind forever).
+ * Fix (owner report 2026-12-08): 30 minutes per child let one six-step Review check spin for over an hour
+ * with nothing on screen. Ten minutes is about three times the slowest child seen on the largest project
+ * (contacts, the first run that fills the kept findings record); a child past it ends as a timeout, which
+ * stops the spinner and shows the failure card.
+ */
+const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 /** Wait after activation before the start-up checks, so VS Code start-up settles first (plan 4A.1). */
 const STARTUP_DELAY_MS = 3000;
 

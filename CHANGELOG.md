@@ -45,6 +45,7 @@ Every language in the language table has its flag and name, and the table's colu
 
 - Bulgarian, Greek, Finnish and 16 other languages showed a code badge ("BG") instead of a flag and their code ("bg") instead of their name in the language table; all 53 supported languages now have both.
 - Translating to Finnish, Bulgarian, Greek and 16 other languages with an Index-Translate model stopped with "no language name for locale"; every supported language now has its name in that model's prompt too.
+- Run > Review on a large project (contacts) spun for ten minutes and more, with the status bar stuck on "Checking stored texts against newer checks": three of its steps judged every stored text again on each check. Unchanged texts are now judged once and remembered, so on contacts the slow steps take about 40 seconds each instead of about three minutes, and a check command that runs past 10 minutes (was 30) is stopped and shown as failed instead of spinning.
 
 ### Updated
 
@@ -54,6 +55,7 @@ Every language in the language table has its flag and name, and the table's colu
 ### Internal
 
 - Added 21 flag-icons 7.6.0 flags (`dashboard/flags/`) and 19 language names to `hub.prompts.languages.ENGLISH_NAMES`; `test_locale_list_sync.py` now fails when a target language has no flag or no name.
+- New `hub.validate.memo`: hard findings kept in `validate_memo.sqlite3` in the cache folder, keyed by every input of `validate` and emptied when the validator code, its phrase table or Python changes; used by `audit.levels.collect` and `preview`. The check scheduler logs each check command with its end and duration, and has tests for a command that never answers.
 
 ---
 
