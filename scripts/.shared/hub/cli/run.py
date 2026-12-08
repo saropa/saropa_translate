@@ -420,6 +420,12 @@ def _print_estimate(plan: runner.RunPlan, settings_dir: str | None = None) -> No
                prompt_tokens=row["prompt_tokens"], output_tokens=row["output_tokens"]))
     for reason, count in sorted(est["skipped"].items()):
         _say(t("engine.run.skipped", reason=reason, count=count))
+    # Each language left out because its file cannot be read, with the error and the command that fixes a duplicate.
+    # Said before any model step, so the log of every run names them even when the run later fails for another reason.
+    for row in unreadable_rows(plan):
+        _say(t("engine.run.unreadable_line", locale=row["locale"], file=row["file"], detail=row["detail"]))
+        if row["code"] == "duplicate_keys":
+            _say(t("engine.run.unreadable_fix", command=duplicate_keys_command(plan.project.name, row["file"], settings_dir)))
     # Each held text by name with what to do (runner.held_reason): a count alone would not say which. The rows carry
     # the text on disk and the Accept as Is verdict (held_with_current), so the command line names both hashes.
     for row in held_with_current(plan):
@@ -465,7 +471,10 @@ def run(args) -> int:
                     # held (additive): texts not sent again (runner.held_reason), one row each, with the text
                     # each one's file holds now (held_with_current).
                     "held": held_with_current(plan),
-                    "no_model": plan.no_model_locales()}
+                    "no_model": plan.no_model_locales(),
+                    # unreadable (additive): languages left out because their file cannot be read, one row each
+                    # with the cause code (duplicate_keys has the duplicate_keys fix) and the error line.
+                    "unreadable": unreadable_rows(plan)}
         # Only --summary changes the document; without it the output is exactly as before (W1).
         _common.print_json(summary_document(document, all_held=getattr(args, "all_held", False))
                            if getattr(args, "summary", False) else document)
@@ -496,6 +505,8 @@ def run(args) -> int:
             # An empty translate step: a screen then knows this run wrote nothing, so nothing follows it.
             _common.progress(t("engine.run.progress.translate"), done=0, total=0, step="translate")
             _report_held(plan)
+            # Last, so it is the notice a screen shows: the other languages had nothing to do, these could not be read.
+            _report_skipped_languages(plan)
             _say(t("engine.run.nothing"))
             return EXIT_OK
         before = len(plan.held)
@@ -686,6 +697,25 @@ def _report_held(plan: runner.RunPlan) -> None:
     for cause in dict.fromkeys(HELD_CAUSES.values()):
         if counts.get(cause):
             causes.report(cause, count=counts[cause])
+
+
+def unreadable_rows(plan: runner.RunPlan) -> list[dict]:
+    """The languages a plan left out because their file cannot be read (run-dry.v1 ``unreadable``; causes.skipped_rows)."""
+    return causes.skipped_rows(plan.unreadable)
+
+
+def duplicate_keys_command(project: str, file: str, settings_dir: str | None = None) -> str:
+    """The console command that removes the duplicates of *file* (``duplicate_keys --apply``), quoted for this system."""
+    argv = [sys.executable, str(ENTRY_SCRIPT), "duplicate_keys", project, "--file", file, "--apply"]
+    # The same tool folder as this run, so the fix acts on the project this run read.
+    if settings_dir:
+        argv[2:2] = ["--settings-dir", settings_dir]
+    return _command_line(argv)
+
+
+def _report_skipped_languages(plan: runner.RunPlan) -> None:
+    """The ``languages_skipped`` notice of a run: which languages it left out, and the first one's fix (causes.report_skipped)."""
+    causes.report_skipped(unreadable_rows(plan))
 
 
 def record_run(root: Path, project: ProjectRef) -> None:
@@ -1059,6 +1089,11 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     if code == EXIT_OK:
         _report_held(plan)
     _report_nothing_written(totals, refused_why)
+    # The skipped languages are the run's last word on a run that finished: the other languages were translated (or
+    # said why not), these were not touched and each needs its fix. A failed run keeps its own cause instead; its log
+    # still lists them (_print_estimate).
+    if code == EXIT_OK:
+        _report_skipped_languages(plan)
     return code
 
 

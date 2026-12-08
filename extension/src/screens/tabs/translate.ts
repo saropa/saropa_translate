@@ -38,13 +38,15 @@ import { GitData, classify, translationPatterns } from "../../git/finishModel";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
-import { CauseCard, CauseText, ScreenFix, causeCard, outcomeCard, screenFix } from "../../causes";
+import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, causeText, isRemoveDuplicates, outcomeCard,
+  removeDuplicatesLocale, screenFix } from "../../causes";
+import { duplicatesUndoText, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
-import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, tableRowLine,
+import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
   tableRowRun } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
@@ -1572,6 +1574,41 @@ export interface HomeTable extends LanguageTableView {
   only: Record<string, { token?: string; busy?: true; note?: string }>;
 }
 
+/**
+ * The row line of a language the count left out because its file cannot be read (run-dry.v1 `unreadable`), or null.
+ * Owner bug report (contacts): one damaged Arabic file stopped the count and the run of every language. Now only that
+ * language is left out, and its row says so with the fix: Remove Duplicate Texts for a duplicate (run in place, result
+ * and Undo on this row), else Open File. A newer line on the row (the fix's own result) wins, since it says more.
+ */
+function unreadableLine(ctx: TabContext, locale: string): HomeTable["languages"][number]["result"] {
+  const bad = dataOf(ctx.check<TranslateFacts>("flutter"))?.unreadable?.find((u) => u.locale === locale);
+  if (!bad) {
+    return null;
+  }
+  const text = causeText(ctx.t, { code: bad.code, facts: { file: bad.file, detail: bad.detail, locale, ...(bad.key ? { key: bad.key } : {}) } }, "translate");
+  const action = screenFix(text.action, ctx, "lang:" + locale);
+  return { level: "problem", line: `${ctx.t("Not translated in this run.")} ${text.line} ${text.fix}`, ...(action ? { action } : {}) };
+}
+
+/**
+ * A Remove Duplicate Texts click on this tab (a row, the language table's failure card, or the run's result). The
+ * result and its Undo go on the language's row, the place the problem was shown and where the language stays.
+ */
+async function removeDuplicatesHere(ctx: TabContext, data: RemoveDuplicatesData): Promise<void> {
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  const project = facts?.project || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx);
+  const result = await removeDuplicates(ctx, data, project);
+  // Without a language (a failure card that named only the file), the run panel's card holds the line.
+  const target = result.locale ? "lang:" + result.locale : PANEL_CARD;
+  setTargetLine(ctx, target, { level: result.level, line: result.line, ...(result.log ? { ref: ctx.ref(result.log) } : {}) });
+  // Offered after the line, since setting a line clears the target's older Undo.
+  if (result.run) {
+    offerUndo(ctx, target, { run: result.run, project, recheck: ["flutter", "project"],
+      ...(result.locale ? { locales: [result.locale] } : {}), ...duplicatesUndoText(ctx.t) });
+    ctx.refresh();
+  }
+}
+
 /** The home's language table: Overview's rows (overview.languageTableView) and this tab's run plan per language. */
 function homeTable(ctx: TabContext, rows: LanguageRow[]): HomeTable {
   const view = languageTableView(ctx);
@@ -1587,7 +1624,9 @@ function homeTable(ctx: TabContext, rows: LanguageRow[]): HomeTable {
     }
   }
   // The repair and cleanup items moved to Problems (UX redesign section 8): the home's rows lead there instead.
-  const languages = view.languages.map((r) => ({ ...r, menu: r.menu.filter((m) => !MOVED_TO_PROBLEMS.includes(m)) }));
+  // A language the count left out (its file cannot be read) says so on its own row, with its fix (unreadableLine).
+  const languages = view.languages.map((r) => ({ ...r, menu: r.menu.filter((m) => !MOVED_TO_PROBLEMS.includes(m)),
+    result: r.result ?? unreadableLine(ctx, r.locale) }));
   return { ...view, languages, plan, only };
 }
 
@@ -1997,6 +2036,8 @@ export const controller: TabController = {
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
     { fn: "engines.status", label: "Engine checklist", gate: "auto" },
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+    // Owner bug report (contacts): a skipped language's file that lists a text twice, fixed on its row.
+    { fn: "duplicate_keys", label: "Remove Duplicate Texts", gate: "write" },
     // W3: the blocked steps offer the Engine tab's own operations in place: Use {model} (and Use {model} Instead)
     // and Download {model}, {size}, whose click is the go-ahead for that download (owner decision D6).
     { fn: "engines.make_default", label: "Use This Model", gate: "write" },
@@ -2082,6 +2123,14 @@ export const controller: TabController = {
         // W3: Use {model} and Download {model} report under the blocked step that offered them.
         if (args.startsWith(MODEL_KEY_PREFIX)) {
           return ENGINE_ANCHOR;
+        }
+        // Remove Duplicate Texts and its Undo report on the language's row; a key without a language on the run panel.
+        if (args.startsWith(REMOVE_DUPLICATES_KEY_PREFIX)) {
+          const locale = removeDuplicatesLocale(args);
+          return locale ? "lang:" + locale : PANEL_CARD;
+        }
+        if (args.startsWith(undoKey("lang:"))) {
+          return args.slice("undo:".length);
         }
         return args.startsWith("approval") ? "approval" : null;
       default:
@@ -2224,6 +2273,11 @@ export const controller: TabController = {
         delete ctx.memory.ended;
         ctx.refresh();
       }
+      return;
+    }
+    // Remove Duplicate Texts (owner bug report, contacts): the file of a skipped language, fixed in place.
+    if (isRemoveDuplicates(data)) {
+      await removeDuplicatesHere(ctx, data);
       return;
     }
     if (data.kind === "approve") {

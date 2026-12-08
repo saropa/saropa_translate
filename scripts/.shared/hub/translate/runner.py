@@ -133,6 +133,10 @@ class RunPlan:
     # The trusted translations shown as nearby texts (hub.translate.nearby.Pool); None when the project turned
     # them off. execute adds each translation the run writes, so later requests of the run can show it.
     nearby: nearby_texts.Pool | None = None
+    # Language files left out because they cannot be read (audit_levels.Unreadable), in plan order. Fix (owner bug
+    # report, contacts): one damaged Arabic file stopped the run of every language; now only that language is left
+    # out, and the run and its count name it with its error (hub.cli.run), so nothing is hidden.
+    unreadable: list = field(default_factory=list)
 
     def no_model_locales(self) -> list[str]:
         """Locales that have strings to translate but no model chosen (sorted)."""
@@ -290,8 +294,16 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     known_bad = KnownBadStore.for_project(project.root)
     project_modes = (project.config.extra or {}).get("placeholder_modes")
     model_plans: dict[str, ModelPlan] = {}
-    all_rows = list(rows) if rows is not None else audit_levels.collect(project.root, project.config, hub=hub)
     flt = audit_levels.Filter(keys=tuple(keys), resources=frozenset(resources))
+    if rows is not None:
+        # Redo hands its own rows over: nothing is read here, so nothing can be unreadable.
+        all_rows = list(rows)
+    else:
+        unreadable: list[audit_levels.Unreadable] = []
+        all_rows = audit_levels.collect(project.root, project.config, hub=hub, unreadable=unreadable)
+        # Only the languages and files this run asked for: a skipped file the run would not touch is not its news.
+        plan.unreadable = [u for u in unreadable if u.locale in wanted_locales
+                           and (not flt.resources or u.path in flt.resources or u.resource in flt.resources)]
     parks = newest_parks(project.root)
     # Built from the rows already read, so the nearby texts cost no extra read of the project.
     pool = _nearby_pool(project, all_rows, entries, known_bad, parks) if nearby else None

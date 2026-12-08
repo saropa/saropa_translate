@@ -20,7 +20,7 @@ import json
 import sys
 from pathlib import Path
 
-from hub import project_config
+from hub import causes, project_config
 from hub.l10n import t
 from hub.repair import engine
 from hub.settings import registry
@@ -96,17 +96,25 @@ def run(args) -> int:
 
 def _preview(args, project: ProjectRef, select: list[str] | None) -> int:
     """repair.v1: what could be repaired; writes nothing."""
+    unreadable: list = []
     try:
-        # This run's hub folder: a read-only project's accepted findings are kept there.
-        rows = engine.scan(project, args.locale or None, _common.hub_root(args))
+        # This run's hub folder: a read-only project's accepted findings are kept there. A language file that cannot
+        # be read is skipped (owner bug report, contacts) and named below, never read as "nothing to repair".
+        rows = engine.scan(project, args.locale or None, _common.hub_root(args), unreadable=unreadable)
     except engine.ScanError as exc:
-        # A file that cannot be read must never look like "nothing to repair".
+        # The English file or a resource cannot be read: no language can be compared, so nothing is offered.
         _common.err(t("repair.error.read", error=str(exc)))
         return _common.FAILED
     result = engine.plan(rows, select)
+    skipped = causes.skipped_rows(unreadable)
+    # The screen's card names each skipped language once, with its fix (causes.ts languages_skipped).
+    causes.report_skipped(skipped)
     if args.json:
-        _common.print_json(result.as_dict())
+        # unreadable (additive to repair.v1): the languages left out, one row each (causes.skipped_rows).
+        # Only when a language was left out, so a readable project's document is exactly as before.
+        _common.print_json({**result.as_dict(), **({"unreadable": skipped} if skipped else {})})
         return _common.OK
+    _say_skipped(skipped)
     for repair in result.repairs:
         # "text_id", not "key": t() takes the catalog key as its own first argument.
         _say(t("repair.preview.row", locale=repair.row.ref.locale, text_id=repair.row.entry.key,
@@ -123,8 +131,10 @@ def _apply(args, target, project: ProjectRef, select: list[str]) -> int:
     try:
         # Known before any write: no backup root means no write at all (invariant 4).
         backup_root = project.backup_root if project.backup_root is not None else default_root()
-        # The same acceptances as the preview, so apply works out the same repairs.
-        rows = engine.scan(project, args.locale or None, _common.hub_root(args))
+        # The same acceptances as the preview, so apply works out the same repairs. An unreadable language is skipped,
+        # as in the preview: its selected repairs are refused as no longer offered, the other languages are written.
+        unreadable: list = []
+        rows = engine.scan(project, args.locale or None, _common.hub_root(args), unreadable=unreadable)
         doc = engine.apply(project, rows, select, Path(backup_root))
     except BackupError as exc:
         _common.err(t("repair.error.backup", error=str(exc)))
@@ -133,7 +143,20 @@ def _apply(args, target, project: ProjectRef, select: list[str]) -> int:
         # Nothing was written: the files were read before the first write.
         _common.err(t("repair.error.read", error=str(exc)))
         return _common.USAGE
+    skipped = causes.skipped_rows(unreadable)
+    causes.report_skipped(skipped)
+    # unreadable (additive to repair-apply.v1): the languages this apply could not read and left alone.
+    # Only when a language was left out, as in the preview.
+    doc = {**doc, **({"unreadable": skipped} if skipped else {})}
+    if not args.json:
+        _say_skipped(skipped)
     return _print_apply(args, doc)
+
+
+def _say_skipped(skipped: list[dict]) -> None:
+    """One console line per language left out because its file cannot be read, with the error."""
+    for row in skipped:
+        _say(t("repair.skipped_row", locale=row["locale"], file=row["file"], detail=row["detail"]))
 
 
 def _print_apply(args, doc: dict) -> int:

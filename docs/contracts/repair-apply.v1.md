@@ -16,6 +16,7 @@ or unreadable select file, or no backup possible (nothing written, nothing on st
 | `schema` | `"repair-apply.v1"` | |
 | `written` | list of strings | Repair ids written |
 | `refused` | list of `{id, reason_key, reason}` | `id` is the selected id |
+| `unreadable` | list of `{locale, resource, file, code, detail, key?}` | Additive (absent from older tools, which failed instead): language files that cannot be read, left out while the other languages are worked on; same rows as run-dry.v1 `unreadable`. The command also sends the `languages_skipped` cause |
 | `backup` | string or null | Absolute path of the backup folder; null when nothing was written |
 
 `reason_key`: `repair.refused.stale`, `repair.refused.not_approved`, `repair.refused.protected`,

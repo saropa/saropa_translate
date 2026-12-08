@@ -1,0 +1,126 @@
+/*
+ * Remove Duplicate Texts (owner bug report, contacts): the in-place fix of a language file that lists one text more
+ * than once. Such a file cannot be read, so the run, its count and Repair skip that language (hub causes
+ * languages_skipped / duplicate_keys); this runs `translate.py duplicate_keys <project> --file F --apply --json`
+ * (duplicate-keys.v1): copies that agree are kept once, texts whose copies differ are removed with their "@" entry
+ * and translated again on the next run. A whole-file backup is kept, so the result offers Undo (restore --run).
+ *
+ * One place for the run and its sentence; each tab places the line and the Undo in the card the click came from
+ * (Translate: the language's row; Problems: the Repairs needed card or the action bar).
+ *
+ * No vscode import: used by tab controllers and their tests.
+ */
+import { RemoveDuplicatesData } from "../causes";
+import { approvalRefusal, approvalState } from "./approval";
+import { RunOutcome } from "./runService";
+import { TabContext } from "./tab";
+
+/** Removed texts named in the result line; the rest are counted ("and 4 more"). */
+const NAMED_MAX = 12;
+
+/** duplicate-keys.v1 as the screens read it. */
+export interface DuplicateKeysDoc {
+  schema: "duplicate-keys.v1";
+  file: string;
+  locale: string | null;
+  applied: boolean;
+  written: boolean;
+  collapsed: string[];
+  removed: string[];
+  meta_removed: string[];
+  refused: string | null;
+  backup: string | null;
+  backup_run: string | null;
+}
+
+/** What a click did, for the tab to place: the line, its level, the language and the backup run Undo restores. */
+export interface DuplicatesResult {
+  level: "ok" | "attention" | "problem" | "neutral";
+  line: string;
+  /** The language of the file (the tool's answer, else the token's), so Translate can put the line on its row. */
+  locale: string | null;
+  /** The backup run of a written change; null when nothing was written (no Undo then). */
+  run: string | null;
+  /** The log of a run that did not answer, for Open Log beside the line. */
+  log: string | null;
+}
+
+/** The command line of the fix. The project is the name or folder the tab passes every command. */
+export function duplicateKeysArgs(project: string, file: string): string[] {
+  return ["duplicate_keys", project, "--file", file, "--apply", "--json"];
+}
+
+/** The duplicate-keys.v1 document of a run, or null for anything else. */
+export function duplicateKeysDoc(json: unknown): DuplicateKeysDoc | null {
+  const doc = json as Partial<DuplicateKeysDoc> | null;
+  // Only the right schema with list fields is read: a damaged document must not word a wrong count.
+  if (!doc || typeof doc !== "object" || doc.schema !== "duplicate-keys.v1" || !Array.isArray(doc.collapsed) || !Array.isArray(doc.removed)) {
+    return null;
+  }
+  return doc as DuplicateKeysDoc;
+}
+
+/** The sentence of a finished run: what was kept once and what was removed, by name. Exported for the tests. */
+export function duplicatesLine(t: TabContext["t"], doc: DuplicateKeysDoc): string {
+  const file = doc.file;
+  // The file had no duplicate (fixed by hand meanwhile): a plain fact.
+  if (!doc.collapsed.length && !doc.removed.length) {
+    return t("{file} lists no text more than once. Nothing was changed.", { file });
+  }
+  const head = t("Duplicates removed from {file}: {kept} kept once, {removed} removed.",
+    { file, kept: doc.collapsed.length, removed: doc.removed.length });
+  // Only removed texts are named: they are the ones that change (translated again on the next run).
+  if (!doc.removed.length) {
+    return head;
+  }
+  const named = doc.removed.slice(0, NAMED_MAX).join(", ");
+  const more = doc.removed.length - NAMED_MAX;
+  const list = more > 0
+    ? t("Translated again on the next run: {names} and {more} more.", { names: named, more })
+    : t("Translated again on the next run: {names}.", { names: named });
+  return `${head} ${list}`;
+}
+
+/**
+ * Run the fix for one click (a redeemed token, so ctx.clicked is true). Refused without a run when the project's
+ * changes are not allowed: the tool would refuse too, and the line says what to press instead.
+ */
+export async function removeDuplicates(ctx: TabContext, data: RemoveDuplicatesData, project: string): Promise<DuplicatesResult> {
+  const state = approvalState(ctx);
+  // A write like any other: the approval is checked again at the click, since it may have changed since the draw.
+  if (state !== "ok_or_unknown") {
+    return { level: state === "read_only" ? "neutral" : "attention", line: approvalRefusal(ctx, state), locale: data.locale, run: null, log: null };
+  }
+  const outcome: RunOutcome = await ctx.run({ label: ctx.t("Removing duplicate texts"), script: "translate",
+    args: duplicateKeysArgs(project, data.file), log: "onFailure",
+    // The tab says the result once, in the clicked card (style guide 7.14); the run bar shows only progress.
+    resultInTab: true,
+    // One language file; without its language known, every row is marked while it runs.
+    writesProject: true, writesLocales: data.locale ? [data.locale] : "all" });
+  const doc = duplicateKeysDoc(outcome.json);
+  // The counts, the Translate rows and Repair change with the file: every reader of it checks again.
+  ctx.requestCheck("flutter", "duplicates removed");
+  ctx.requestCheck("project", "duplicates removed");
+  ctx.requestCheck("repairs", "duplicates removed");
+  // Stopped by the person: a plain fact, and the same button starts it again.
+  if (outcome.reason === "cancel") {
+    return { level: "neutral", line: ctx.t("Stopped. Press Remove Duplicate Texts to start again."), locale: data.locale, run: null, log: null };
+  }
+  // No document: the tool's own line (the summary) says why, with the log.
+  if (!doc) {
+    return { level: "problem", line: `${outcome.summary || ctx.t("The duplicate texts were not removed.")} ${ctx.t("Press Remove Duplicate Texts to try again.")}`,
+      locale: data.locale, run: null, log: outcome.log };
+  }
+  // Refused (the English file, a file that changed meanwhile, no backup): the tool's reason, and the hand fix.
+  if (doc.refused) {
+    return { level: "problem", line: `${doc.refused} ${ctx.t("Correct the file by hand, then check again.")}`, locale: doc.locale ?? data.locale,
+      run: null, log: outcome.log };
+  }
+  return { level: doc.written || (!doc.collapsed.length && !doc.removed.length) ? "ok" : "attention",
+    line: duplicatesLine(ctx.t, doc), locale: doc.locale ?? data.locale, run: doc.written ? doc.backup_run : null, log: null };
+}
+
+/** The Undo sentences of a written fix, shared by every tab that offers it. */
+export function duplicatesUndoText(t: TabContext["t"]): { text: string; done: string } {
+  return { text: t("The file before the change is kept as a backup."), done: t("Undone: the file is back as it was, duplicates included.") };
+}

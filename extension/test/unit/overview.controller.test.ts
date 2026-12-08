@@ -534,6 +534,34 @@ describe("overview actions", () => {
       "Undone: the fixed texts are back as they were before.");
   });
 
+  // Owner report (Repair N Texts, contacts): the card said "cannot be read ... Correct that file" twice (run bar and line)
+  // with no fix button. The line is the one place now (the run bar steps aside), with Remove Duplicate Texts on it.
+  it("a failed repair preview is said once, on the row, with the cause's fix button", async () => {
+    const checks = results();
+    const cause = causeText(t, { code: "duplicate_keys", facts: { file: "lib/l10n/app_de.arb", key: "k", locale: "de" } });
+    const summary = `${cause.line} ${cause.fix}`;
+    const { ctx, rec } = fakeCtx(checks, { outcomes: [{ ok: false, code: 1, json: null, summary, cause }] });
+    await controllerWith(rec).handle("menu", { locale: "de", item: "repair" }, ctx);
+    assert.equal(rec.runs[0].resultInTab, true, "the run bar does not repeat the line");
+    const line = overviewState(ctx).languages.find((l) => l.locale === "de")!.result!;
+    assert.equal(line.line, summary);
+    assert.equal(line.action?.label, "Remove Duplicate Texts");
+    assert.equal(line.action?.token, "tok:removeDuplicates:de:lib/l10n/app_de.arb");
+  });
+
+  it("a repair preview that skipped the only language says why with its fix, never 'no safe fixes'", async () => {
+    const checks = results();
+    const cause = causeText(t, { code: "languages_skipped", facts: { locales: "de", file: "lib/l10n/app_de.arb", reason: "duplicate_keys", locale: "de" } });
+    const { ctx, rec } = fakeCtx(checks, { outcomes: [{ json: { schema: "repair.v1", repairs: [], skipped: [],
+      unreadable: [{ locale: "de", file: "lib/l10n/app_de.arb", code: "duplicate_keys", detail: "d" }] }, cause }] });
+    await controllerWith(rec).handle("menu", { locale: "de", item: "repair" }, ctx);
+    assert.equal(rec.runs.length, 1, "nothing is written");
+    const line = overviewState(ctx).languages.find((l) => l.locale === "de")!.result!;
+    assert.equal(line.level, "problem");
+    assert.match(line.line, /^Not translated: de\./);
+    assert.equal(line.action?.label, "Remove Duplicate Texts");
+  });
+
   it("the repairs card fixes first, then retranslates the rest with the engine; a refused fix stops it", async () => {
     const checks = results();
     const memory = {};

@@ -37,6 +37,26 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.6.5] - Unreleased
+
+One language file that cannot be read no longer stops every language: that language is skipped and named with its fix, and a file that lists a text twice is fixed with one button.
+
+### Added
+
+- Translate and Problems: **Remove Duplicate Texts** fixes a language file that lists a text more than once: copies that agree are kept once, texts whose copies differ are removed with their `@` entry and translated again on the next run; a backup is kept and **Undo** takes it back (command line: `translate.py duplicate_keys <project> --file PATH --apply`).
+
+### Fixed
+
+- A language file that cannot be read (a duplicate text, a missing comma) no longer stops the translation count, the run, Repair or the Review list for every language: only that language is skipped, its row says why with its fix, and the run's result names the skipped languages.
+- **Repair N Texts** says a failure once in its card, with the fix button beside it, instead of the same sentence twice.
+- A project check that cannot read a translation file now offers the fix in its failure card (**Remove Duplicate Texts** for a duplicate, else **Open File**).
+
+### Internal
+
+- New cause codes `duplicate_keys` and `languages_skipped`; `run --dry-run --json`, `repair --preview/--apply --json` gain an additive `unreadable` list; new contract `duplicate-keys.v1`.
+
+---
+
 ## [0.6.4] - 2026-12-05
 
 The larger model's files now download beside your Ollama models, and its card lets you choose the folder. A release now stops before anything is published when there is no install file.

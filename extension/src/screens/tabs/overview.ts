@@ -773,6 +773,39 @@ function setResult(ctx: TabContext, target: string, result: StoredResult): void 
   ctx.refresh();
 }
 
+/**
+ * A target's result line set from another tab's module (Remove Duplicate Texts, screens/duplicates.ts): the line,
+ * and the button kept as a Fix so it becomes a fresh token on each draw. An Undo is offered after it (offerUndo).
+ */
+export function setTargetLine(ctx: TabContext, target: string, line: ResultLine, fixOf?: Fix): void {
+  setResult(ctx, target, { ...line, ...(fixOf ? { fixOf } : {}) });
+}
+
+/**
+ * The one line of a run that did not finish, said in the tab with its cause's button (the run bar steps aside,
+ * resultInTab). Fix (owner report, Repair N Texts): the run bar and the result line both said "Problem: ... cannot
+ * be read ... Correct that file", one fact twice in one card, and the line had no button for the fix.
+ */
+function failedLine(ctx: TabContext, outcome: RunOutcome): StoredResult {
+  const line: StoredResult = outcomeLine(ctx, outcome, "");
+  if (outcome.cause?.action) {
+    line.fixOf = outcome.cause.action;
+  }
+  return line;
+}
+
+/**
+ * The skipped-languages notice of a run that ended well (hub causes languages_skipped: a language file that cannot be
+ * read was left out, the others were done), or null. Its words name the languages and the fix; its button fixes them.
+ */
+function skippedNotice(outcome: RunOutcome): { line: string; fixOf?: Fix } | null {
+  const cause = outcome.ok ? outcome.cause : undefined;
+  if (cause?.code !== "languages_skipped") {
+    return null;
+  }
+  return { line: `${cause.line} ${cause.fix}`, ...(cause.action ? { fixOf: cause.action } : {}) };
+}
+
 /** The result line of a finished run: its summary, green or red, with Open Log when a log was written. */
 function outcomeLine(ctx: TabContext, outcome: RunOutcome, done: string): ResultLine {
   const ref = outcome.log ? ctx.ref(outcome.log) : undefined;
@@ -1048,18 +1081,28 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     ctx = stepped(ctx);
     const check = checkOf(ctx);
     const args = ["repair", projectArg(check, ctx), "--preview", "--json", ...locales.flatMap((l) => ["--locale", l])];
-    const outcome = await runFor(ctx, target, { label: ctx.t("Looking for safe fixes"), script: "translate", args, log: "onFailure" });
+    // resultInTab: this card's result line is the one place the outcome is said (see failedLine).
+    const outcome = await runFor(ctx, target, { label: ctx.t("Looking for safe fixes"), script: "translate", args, log: "onFailure",
+      resultInTab: true });
     const preview = outcome.json as RepairPreview | null;
     if (!outcome.ok || !preview || !Array.isArray(preview.repairs)) {
-      setResult(ctx, target, outcomeLine(ctx, outcome, ""));
+      setResult(ctx, target, failedLine(ctx, outcome));
       return;
     }
+    // A language whose file cannot be read was left out of the preview (owner report, contacts); the others go on.
+    const skipped = skippedNotice(outcome);
     const ids = preview.repairs.map((r) => r.id);
     const broken = locales.reduce((sum, l) => sum + (check?.languages.find((x) => x.locale === l)?.broken || 0), 0);
     const rest = Math.max(0, broken - ids.length);
     // Retranslating needs the engine; with translation runs off only the safe fixes are offered.
     const retranslate = then && rest > 0 && ctx.translation
       ? { args: ["run", projectArg(check, ctx), "--level", "failed", ...locales.flatMap((l) => ["--locale", l])] } : null;
+    // Fix (owner report): every chosen language was skipped, so "No safe fixes found" would hide why: the skipped
+    // language, its error and its fix button (Remove Duplicate Texts) are the answer.
+    if (skipped && !ids.length) {
+      setResult(ctx, target, { level: "problem", line: skipped.line, ...(skipped.fixOf ? { fixOf: skipped.fixOf } : {}) });
+      return;
+    }
     if (!ids.length && !retranslate) {
       setResult(ctx, target, { level: "attention", line: ctx.t("No safe fixes found for {languages}. Edit them on the Problems tab.",
         { languages: nameList(ctx, locales) }) });
@@ -1622,7 +1665,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         const outcome = await runFor(ctx, pending.target, { label: ctx.t("Writing safe fixes"), script: "translate",
           args: ["repair", projectArg(check, ctx), "--apply", "--select", file, "--json"], writesProject: true, log: "always",
           // The command line names a fix file, not languages; the rows of these languages say a run is on.
-          writesLocales: pending.locales });
+          writesLocales: pending.locales,
+          // The result line below says the outcome once, with its button (see failedLine).
+          resultInTab: true });
         // Stopped during the fixes: the retranslation cannot start any more (stepped). The run bar in this card
         // says Stop; an older result line would read as this click's answer, so it goes, and no fix count from a
         // run that did not finish is drawn.
@@ -1638,9 +1683,11 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         const refused = Array.isArray(applied?.refused) ? applied!.refused.length : 0;
         // A refused write turns the line red with the first reason; the rest that were written still count.
         if (!outcome.ok && !applied) {
-          setResult(ctx, pending.target, outcomeLine(ctx, outcome, ""));
+          setResult(ctx, pending.target, failedLine(ctx, outcome));
           return;
         }
+        // Languages this apply could not read were left alone; the line says so with their fix (owner report).
+        const skippedApply = skippedNotice(outcome);
         // Fix: one written fix read "1 safe fixes written". The singular is its own whole sentence so
         // each stays translatable; both are direct t() calls so npm run l10n puts them in the bundle.
         // refused[0] exists only when something was refused, so the reason is read behind that check.
@@ -1657,9 +1704,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // The fixes kept a backup (repair-apply.v1 backup, whose folder name is the run): the line offers Undo of
         // exactly that run, as Problems' Fix does. Nothing written, or no backup named: nothing to take back.
         const backup = typeof applied?.backup === "string" && applied.backup ? path.basename(applied.backup) : null;
-        setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined,
+        setResult(ctx, pending.target, { level: refused ? "problem" : skippedApply ? "attention" : "ok",
+          line: skippedApply ? `${line} ${skippedApply.line}` : line, ref: outcome.log ? ctx.ref(outcome.log) : undefined,
           // Fix (UI guide 7.11): a partly refused write named a reason and no next act; Problems lists the texts.
-          ...(refused ? { fixOf: { label: ctx.t("Open Problems"), tab: "problems" as const } } : {}) });
+          // A skipped language's fix (Remove Duplicate Texts) is the button otherwise: one button per line.
+          ...(refused ? { fixOf: { label: ctx.t("Open Problems"), tab: "problems" as const } }
+            : skippedApply?.fixOf ? { fixOf: skippedApply.fixOf } : {}) });
         // Offered after the line is set, since setting a line clears the target's older Undo.
         if (written && backup) {
           offerUndo(ctx, pending.target, { run: backup, project: projectArg(check, ctx), recheck: ["project"],

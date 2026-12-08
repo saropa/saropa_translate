@@ -18,6 +18,7 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 | `schema` | `"repair.v1"` |
 | `repairs` | list |
 | `skipped` | list of `{problem_id, reason_key, reason, key, locale}` |
+| `unreadable` | list of `{locale, resource, file, code, detail, key?}` Additive (absent from older tools, which failed instead): language files that cannot be read, left out while the other languages are worked on; same rows as run-dry.v1 `unreadable`. The command also sends the `languages_skipped` cause |
 
 ### `repairs[]`
 

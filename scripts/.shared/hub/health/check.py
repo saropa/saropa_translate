@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub import audit as _audit
+from hub import causes
 from hub import configcheck
 from hub.audit import c5
 from hub.configcheck import files, notefix, runner as _rules
@@ -314,6 +315,10 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         labels.drop_dismissed(judged, found.folder, hub)
     except (catalogs.ReadError, _baseline.BaselineError, StoreReadError) as exc:
         doc["error"] = {"reason_key": project.ERROR_UNREADABLE}
+        # Fix (owner bug report, contacts): the screens got only the error line, so a duplicate key read as "correct
+        # that file" with no button. The cause (duplicate_keys with its file, or file_unreadable) lets the failure
+        # card offer the fix. Sent only with SAROPA_PROGRESS=json; the document is unchanged.
+        causes.report_handled(exc)
         # A file that does not load (a duplicate key) is its own error; the settings notes still come.
         _add_settings(doc, found, doctor, progress)
         return Outcome(doc, str(exc))

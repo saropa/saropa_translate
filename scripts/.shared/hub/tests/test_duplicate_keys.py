@@ -1,0 +1,238 @@
+"""Duplicate keys in a language file: the fix (``duplicate_keys``) and per-language isolation (owner bug report, contacts).
+
+Why: one Arabic ARB file that listed a key twice stopped the run, its count and
+Repair for every language. These tests pin that (1) the fix keeps one copy of
+a key whose copies agree and removes every copy (with its "@" metadata) of a
+key whose copies differ, changing no other byte; (2) the run's plan and Repair
+leave out only the unreadable language and name it; (3) the cause carries the
+file and the duplicated key. Temp folders only; no model, no real project.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import write_project as wp  # noqa: E402
+
+from hub import causes  # noqa: E402
+from hub.adapters._jsontext import JsonDoc  # noqa: E402
+from hub.adapters.base import AdapterReadError, DuplicateKeysError  # noqa: E402
+from hub.audit import levels as audit_levels  # noqa: E402
+from hub.audit.run import AuditError  # noqa: E402
+from hub.cli import duplicate_keys as cli  # noqa: E402
+from hub.cli import levels as levels_cli  # noqa: E402
+from hub.cli import repair as repair_cli  # noqa: E402
+from hub.engines import settings as es  # noqa: E402
+from hub.repair import engine as repair_engine  # noqa: E402
+from hub.translate import runner  # noqa: E402
+from hub.write import duplicate_keys as engine  # noqa: E402
+
+MODEL = "fake-model:9b"
+ENGLISH = {"a": "Open", "b": "Save", "c": "Close"}
+# The German file as an editor left it: "a" twice with the same text, "b" twice with different texts.
+GERMAN_DUPES = ('{\n  "a": "Öffnen",\n  "b": "Speichern",\n  "@b": {"description": "save"},\n'
+                '  "a": "Öffnen",\n  "c": "Schließen",\n  "b": "Sichern"\n}\n')
+
+
+def project_with_german_dupes(tmp: Path):
+    """A project with German (duplicate keys) and French (readable, one missing text)."""
+    project = wp.make_project(tmp, ENGLISH, {"de": {}, "fr": {"a": "Ouvrir"}})
+    (Path(project.root) / "l10n" / "bundle.l10n.de.json").write_text(GERMAN_DUPES, encoding="utf-8", newline="")
+    return project
+
+
+class PlanBytesTests(unittest.TestCase):
+    """What the fix does to one file's text."""
+
+    def test_identical_copies_are_kept_once(self):
+        """Every copy agrees: the later copies go, everything else is byte for byte as it was."""
+        data = b'{\n  "a": "x",\n  "b": "y",\n  "a": "x"\n}\n'
+        plan = engine.plan_bytes(data, "f.json")
+        self.assertEqual((plan.collapsed, plan.removed), (("a",), ()))
+        self.assertEqual(plan.updated, b'{\n  "a": "x",\n  "b": "y"\n}\n')
+
+    def test_identical_by_meaning_counts_as_identical(self):
+        """An escape that decodes to the same text is the same value."""
+        plan = engine.plan_bytes(b'{"a": "x", "a": "\\u0078"}', "f.json")
+        self.assertEqual(plan.collapsed, ("a",))
+        self.assertEqual(json.loads(plan.updated), {"a": "x"})
+
+    def test_differing_copies_are_all_removed_with_their_metadata(self):
+        """Copies differ: every copy and the "@key" entry go, so the next run translates the text again."""
+        plan = engine.plan_bytes(GERMAN_DUPES.encode("utf-8"), "de.json")
+        self.assertEqual((plan.collapsed, plan.removed, plan.meta_removed), (("a",), ("b",), ("@b",)))
+        self.assertEqual(plan.updated.decode("utf-8"), '{\n  "a": "Öffnen",\n  "c": "Schließen"\n}\n')
+
+    def test_crlf_and_bom_are_kept(self):
+        """Line endings and a BOM outside the removed members stay as the editor wrote them."""
+        data = b'\xef\xbb\xbf{\r\n  "a": "x",\r\n  "a": "x",\r\n  "b": "y"\r\n}\r\n'
+        plan = engine.plan_bytes(data, "f.json")
+        self.assertEqual(plan.updated, b'\xef\xbb\xbf{\r\n  "a": "x",\r\n  "b": "y"\r\n}\r\n')
+
+    def test_no_duplicate_changes_nothing(self):
+        """A clean file has nothing to write."""
+        self.assertIsNone(engine.plan_bytes(b'{"a": "x"}', "f.json").updated)
+
+    def test_grammar_errors_and_nested_duplicates_are_refused(self):
+        """A missing comma is not a duplicate; a duplicate inside a value cannot be fixed by this rule."""
+        with self.assertRaises(engine.DuplicateFixError):
+            engine.plan_bytes(b'{"a": "x" "b": "y"}', "f.json")
+        with self.assertRaises(engine.DuplicateFixError):
+            engine.plan_bytes(b'{"a": "x", "a": "x", "@a": {"d": 1, "d": 2}}', "f.json")
+
+
+class ParseErrorTests(unittest.TestCase):
+    """The reader's error and its cause."""
+
+    def test_duplicate_is_its_own_error_with_the_same_words(self):
+        """Still an AdapterReadError (every caller still stops), worded as before, with the key and file."""
+        with self.assertRaises(DuplicateKeysError) as caught:
+            JsonDoc.parse(b'{"k": "1", "k": "2"}', "arb: lib/l10n/app_ar.arb")
+        self.assertIsInstance(caught.exception, AdapterReadError)
+        self.assertIn("invalid JSON: duplicate key 'k'", str(caught.exception))
+        found = causes.classify(caught.exception)
+        self.assertEqual((found.code, found.facts["file"], found.facts["key"]), ("duplicate_keys", "lib/l10n/app_ar.arb", "k"))
+
+    def test_skipped_languages_notice(self):
+        """One languages_skipped line names every skipped language and the first one's file and fix."""
+        rows = [{"locale": "ar", "file": "a.arb", "code": "duplicate_keys", "detail": "d", "key": "k"},
+                {"locale": "fr", "file": "f.arb", "code": "file_unreadable", "detail": "e"}]
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}), contextlib.redirect_stderr(err):
+            causes.report_skipped(rows)
+            causes.report_skipped([])
+        lines = [json.loads(x[len(causes.CAUSE_PREFIX):]) for x in err.getvalue().splitlines()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual((lines[0]["code"], lines[0]["locales"], lines[0]["reason"], lines[0]["file"], lines[0]["count"]),
+                         ("languages_skipped", "ar, fr", "duplicate_keys", "a.arb", 2))
+
+
+class IsolationTests(unittest.TestCase):
+    """One unreadable language does not stop the others."""
+
+    def setUp(self):
+        """A temp project: German has duplicate keys, French is readable."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.project = project_with_german_dupes(Path(self._tmp.name))
+
+    def test_collect_still_raises_without_a_list(self):
+        """Callers that did not ask to go on keep stopping, as before."""
+        with self.assertRaises(AuditError):
+            audit_levels.collect(self.project.root, self.project.config)
+
+    def test_run_plan_skips_only_the_bad_language(self):
+        """The plan holds French work and names German as unreadable with the duplicate's cause."""
+        plan = runner.plan_run(self.project, locales=["de", "fr"], settings=es.resolve({}), model_for=lambda _l: MODEL)
+        self.assertEqual({item.locale for item in plan.items}, {"fr"})
+        rows = causes.skipped_rows(plan.unreadable)
+        self.assertEqual([(r["locale"], r["code"], r["key"]) for r in rows], [("de", "duplicate_keys", "a")])
+
+    def test_run_plan_for_other_languages_names_nothing(self):
+        """A run for French only has no German news to give."""
+        plan = runner.plan_run(self.project, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: MODEL)
+        self.assertEqual(plan.unreadable, [])
+
+    def test_repair_scan_skips_only_the_bad_language(self):
+        """Repair reads French and lists German as unreadable instead of failing."""
+        skipped: list = []
+        repair_engine.scan(self.project, None, Path(self._tmp.name) / "hub", unreadable=skipped)
+        self.assertEqual([(u.locale, u.path) for u in skipped], [("de", "l10n/bundle.l10n.de.json")])
+        with self.assertRaises(repair_engine.ScanError):
+            repair_engine.scan(self.project, None, Path(self._tmp.name) / "hub")
+
+    def test_repair_preview_answers_with_the_skipped_language(self):
+        """repair --preview exits 0 with repair.v1 and its additive unreadable rows."""
+        hub = Path(self._tmp.name) / "hub"
+        code, out, err = wp.run_cli(repair_cli, ["--settings-dir", str(hub), str(self.project.root), "--preview", "--json"])
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual(doc["schema"], "repair.v1")
+        self.assertEqual([(r["locale"], r["code"]) for r in doc["unreadable"]], [("de", "duplicate_keys")])
+
+    def test_level_list_skips_only_the_bad_language(self):
+        """levels list (Review) lists French and names German on stderr instead of failing."""
+        hub = Path(self._tmp.name) / "hub"
+        name = wp.approve(hub, self.project)
+        code, out, err = wp.run_cli(levels_cli, ["--settings-dir", str(hub), "list", name, "--format", "json"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("de", err)
+        self.assertNotIn('"de"', out)
+
+
+class CommandTests(unittest.TestCase):
+    """``duplicate_keys`` as the screens run it."""
+
+    def setUp(self):
+        """An approved temp project in a temp hub, with its backups inside the temp folder."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = Path(self._tmp.name)
+        self.hub = tmp / "hub"
+        self.project = project_with_german_dupes(tmp)
+        self.name = wp.approve(self.hub, self.project)
+        self.german = Path(self.project.root) / "l10n" / "bundle.l10n.de.json"
+
+    def cli(self, *extra: str) -> tuple[int, str, str]:
+        """Run the command on the German file with the temp hub and backup folder."""
+        return wp.run_cli(cli, ["--settings-dir", str(self.hub), self.name, "--file", "l10n/bundle.l10n.de.json",
+                                "--backup-root", str(self.project.backup_root), *extra])
+
+    def test_preview_writes_nothing(self):
+        """Without --apply the document says what would change and the file is untouched."""
+        code, out, _err = self.cli("--json")
+        self.assertEqual(code, 0)
+        doc = json.loads(out)
+        self.assertEqual((doc["applied"], doc["written"], doc["collapsed"], doc["removed"]), (False, False, ["a"], ["b"]))
+        self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
+
+    def test_apply_writes_with_a_backup_and_the_language_reads_again(self):
+        """--apply writes the fixed file, names the backup run, and the run plans German again."""
+        code, out, err = self.cli("--apply", "--json")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertTrue(doc["written"])
+        self.assertTrue(doc["backup_run"])
+        self.assertEqual((doc["locale"], doc["removed"], doc["meta_removed"]), ("de", ["b"], ["@b"]))
+        self.assertEqual(json.loads(self.german.read_text(encoding="utf-8")), {"a": "Öffnen", "c": "Schließen"})
+        plan = runner.plan_run(self.project, locales=["de"], settings=es.resolve({}), model_for=lambda _l: MODEL)
+        # "b" is missing now, so the next run translates it again; nothing is unreadable any more.
+        self.assertEqual(plan.unreadable, [])
+        self.assertIn("b", {item.key for item in plan.items})
+
+    def test_english_file_is_refused(self):
+        """The English file is never changed by this fix."""
+        english = Path(self.project.root) / wp.SOURCE
+        before = english.read_bytes()
+        code, out, _err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.name, "--file", wp.SOURCE, "--apply", "--json",
+                                           "--backup-root", str(self.project.backup_root)])
+        self.assertEqual(code, 1)
+        self.assertTrue(json.loads(out)["refused"])
+        self.assertEqual(english.read_bytes(), before)
+
+    def test_unapproved_project_is_not_written(self):
+        """Changes not allowed: refused, the file unchanged."""
+        other = Path(self._tmp.name) / "hub2"
+        name = wp.approve(other, self.project, approved=False)
+        code, _out, _err = wp.run_cli(cli, ["--settings-dir", str(other), name, "--file", "l10n/bundle.l10n.de.json", "--apply",
+                                            "--backup-root", str(self.project.backup_root)])
+        self.assertEqual(code, 1)
+        self.assertEqual(self.german.read_text(encoding="utf-8"), GERMAN_DUPES)
+
+
+if __name__ == "__main__":
+    unittest.main()

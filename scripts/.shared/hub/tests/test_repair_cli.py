@@ -165,12 +165,16 @@ class PreviewTests(_Case):
         code, out, _ = wp.run_cli(repair_cli, ["--settings-dir", str(self.hub), str(project.root), "--preview", "--json"])
         self.assertEqual((code, json.loads(out)), (0, {"schema": "repair.v1", "repairs": [], "skipped": []}))
 
-    def test_unreadable_file_exits_1(self):
-        """A language file that does not parse is a failure with nothing on stdout, never "nothing to fix"."""
+    def test_unreadable_file_is_named_never_nothing_to_fix(self):
+        """A language file that does not parse is left out and named in ``unreadable``, never read as "nothing to fix".
+
+        Owner bug report (contacts): it used to fail the whole preview, so one bad language blocked Repair for all.
+        """
         (self.project.root / self.path).write_text("{ not json", encoding="utf-8")
-        code, out, err = self.cli("--preview", "--json")
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("cannot be read", err)
+        code, out, _err = self.cli("--preview", "--json")
+        self.assertEqual(code, 0)
+        doc = json.loads(out)
+        self.assertEqual([(r["file"], r["code"]) for r in doc["unreadable"]], [(self.path, "file_unreadable")])
 
     def test_progress_lines(self):
         """With SAROPA_PROGRESS=json, progress lines go to stderr and stdout stays one document."""

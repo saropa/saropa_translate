@@ -160,8 +160,15 @@ def _targets(project: ProjectRef, locales: set[str] | None):
     return out
 
 
-def scan(project: ProjectRef, locales: Iterable[str] | None = None, hub: Path | None = None) -> list[Row]:
+def scan(project: ProjectRef, locales: Iterable[str] | None = None, hub: Path | None = None,
+         unreadable: list[adapter_base.UnreadableFile] | None = None) -> list[Row]:
     """Every broken problem row of the project (optionally only some languages).
+
+    *unreadable*: a list to collect language files that cannot be read in,
+    instead of raising ScanError. Fix (owner bug report, contacts): one Arabic
+    file with a duplicate key stopped Repair for every language. A caller that
+    passes a list repairs the others and must report each skipped file (the
+    CLI puts them in ``unreadable`` and sends ``languages_skipped``).
 
     Values the project keeps as English on purpose, and values allowed to
     equal English, are not checked (as the audit counts them). A language
@@ -188,6 +195,12 @@ def scan(project: ProjectRef, locales: Iterable[str] | None = None, hub: Path | 
                     # Not translated yet: every text is missing, nothing is broken.
                     continue
                 except adapter_base.AdapterError as exc:
+                    # The caller asked to go on without this language: kept with its error, no rows from it.
+                    if unreadable is not None:
+                        # One record per file, though a file read against two English sources fails twice.
+                        if not any(u.path == ref.path for u in unreadable):
+                            unreadable.append(adapter_base.UnreadableFile(res.name, ref.path, ref.locale, exc))
+                        continue
                     raise ScanError(f"{project.name}/{res.name}: {exc}") from exc
                 for entry in entries:
                     # One English text read through two sources is one text.
