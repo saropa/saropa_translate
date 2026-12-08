@@ -44,7 +44,7 @@ Every language in the language table has its flag and name, and the table's colu
 ### Fixed
 
 - Bulgarian, Greek, Finnish and 16 other languages showed a code badge ("BG") instead of a flag and their code ("bg") instead of their name in the language table; all 53 supported languages now have both.
-- Translating to Finnish, Bulgarian, Greek and 16 other languages with an Index-Translate model stopped with "no language name for locale"; every supported language now has its name in that model's prompt too.
+- Translating to Finnish, Bulgarian, Greek and 16 other languages with an Index-Translate model stopped with "no language name for locale"; every supported language now has its name in that model's prompt too, and a project's own language name is put into that prompt in Chinese when it is spelled as the language picker writes it ("Persian", "Filipino") or with accents ("Norwegian Bokmål"). The plural-form check still skips these 19 languages until their plural rules are added.
 - Run > Review on a large project (contacts) spun for ten minutes and more, with the status bar stuck on "Checking stored texts against newer checks": three of its steps judged every stored text again on each check. Unchanged texts are now judged once and remembered, so on contacts the slow steps take about 40 seconds each instead of about three minutes, and a check command that runs past 10 minutes (was 30) is stopped and shown as failed instead of spinning.
 
 ### Updated

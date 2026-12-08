@@ -105,7 +105,64 @@ class LocaleListSync(unittest.TestCase):
         from hub.prompts import languages  # noqa: PLC0415 - after isolation
         for tag in TARGET_LOCALES:
             # name() raises UnknownLanguage for a missing row, which fails the test with the tag.
-            self.assertTrue(languages.name(tag, languages.CHINESE_NAMES), tag)
+            got = languages.name(tag, languages.CHINESE_NAMES)
+            # Review fix: assertTrue passed any non-empty text, the bare tag or English included.
+            # A Chinese name has CJK ideographs and is never the tag itself.
+            self.assertRegex(got, r"[一-鿿]", tag)
+            self.assertNotEqual(got.lower(), tag.lower(), tag)
+        # Spot checks of the 19 new rows, sk and sl in particular (adjacent, easily swapped).
+        for tag, expected in (("fi", "芬兰语"), ("sk", "斯洛伐克语"), ("sl", "斯洛文尼亚语"),
+                              ("nb", "书面挪威语"), ("hu", "匈牙利语")):
+            self.assertEqual(languages.name(tag, languages.CHINESE_NAMES), expected, tag)
+
+    def test_english_overrides_reach_the_chinese_prompt_in_chinese(self):
+        """Review: a project's language_name override was mapped to Chinese only when it matched an
+        ENGLISH_NAMES value, so the picker's spelling ("Persian", "Filipino") or an accented one
+        ("Norwegian Bokmål") put English into the Chinese prompt. Every English name either table
+        gives a target tag must come back as that tag's Chinese name."""
+        from hub.prompts import languages  # noqa: PLC0415 - after isolation
+        chinese = languages.CHINESE_NAMES
+        for tag in TARGET_LOCALES:
+            # Region tags with no Chinese row of their own would resolve through _candidates, not
+            # the override; only tags the Chinese table holds can be compared exactly.
+            if tag not in chinese:
+                continue
+            for english in (LANGUAGE_NAMES.get(tag), languages.ENGLISH_NAMES.get(tag)):
+                # A tag one English table lacks has nothing to test from that table.
+                if not english:
+                    continue
+                with self.subTest(tag=tag, override=english):
+                    self.assertEqual(languages.name(tag, chinese, override=english), chinese[tag])
+        # Accents, case and a non-script qualifier no table spells are ignored.
+        self.assertEqual(languages.name("nb", chinese, override="Norwegian Bokmål"), chinese["nb"])
+        self.assertEqual(languages.name("fa", chinese, override="PERSIAN"), chinese["fa"])
+        self.assertEqual(languages.name("fi", chinese, override="Finnish (Suomi)"), chinese["fi"])
+        # A script qualifier is kept: "Serbian (Latin)" must not become the Cyrillic row.
+        self.assertEqual(languages.name("sr", chinese, override="Serbian (Latin)"), "Serbian (Latin)")
+        # A region name stays on its region row rather than falling to the plain language.
+        self.assertEqual(languages.name("es-419", chinese, override="Spanish (Latin America)"),
+                         chinese["es-419"])
+        # The English table keeps the project's wording as written.
+        self.assertEqual(languages.name("fa", override="Persian"), "Persian")
+
+    def test_per_locale_validator_tables_fall_back_safely(self):
+        """Review: cldr_plurals and ordinal_forms have no rows for the 19 newer targets (fi, cs,
+        sl ...). Their lookups are partial by design and must answer None (the check is skipped),
+        never raise, for every offered tag, so a Finnish run is not stopped. The script check is
+        called too, so a later partial row there is held to the same rule."""
+        from hub.validate import cldr_plurals, ordinal_forms, script  # noqa: PLC0415 - after isolation
+        for tag in TARGET_LOCALES:
+            with self.subTest(tag=tag):
+                for ordinal in (False, True):
+                    cldr_plurals.categories(tag, ordinal)
+                    cldr_plurals.required(tag, frozenset({1}), ordinal, flutter=True)
+                    cldr_plurals.listed_forms(tag, ["=1", "other"], ordinal)
+                    cldr_plurals.examples(tag, "one", ordinal)
+                cldr_plurals.flutter_shown(tag, ("=1", "one", "other"), 21)
+                cldr_plurals.flutter_twin_is_exact(tag, "one", frozenset({1}))
+                ordinal_forms.written(tag, "other")
+                # A private helper on purpose: it is the one table the script checks read.
+                script._allowed_scripts(tag)
 
     def test_both_prompt_tables_name_the_same_languages(self):
         """The English and Chinese prompt tables must cover the same tags, so a language added
