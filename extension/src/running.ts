@@ -112,8 +112,33 @@ export interface SidebarRun {
   label: string;
   /** The row's progress words: "German · 340 of 1,204", or "340 of 1,204 written" when paused. */
   description: string;
-  /** The child row's pace: "212 words a minute · ends about 9:40 PM". Absent until the run service measured one. */
+  /**
+   * The pace child row: "212 words a minute · ends about 9:40 PM" once measured; "Measuring speed..." for a running
+   * translation before that (the panel moved here from the Translate home, which said the same); "Pausing..." while
+   * a pause was asked. Absent on a paused run and a helper job, which have no live speed.
+   */
   pace?: string;
+  /**
+   * The progress child row: a text bar ("█████░░░░░") and the percent ("37%") beside it. A tree row cannot draw a
+   * real progress bar, so block characters stand in; the percent is the exact figure. Absent while no total is known.
+   */
+  bar?: { cells: string; percent: string };
+  /**
+   * The time child row: "Started 9:18 AM · Elapsed 3:14" while a window run goes, "Elapsed 3:14" (working time) while
+   * it is paused. Absent for a helper job, whose start is not known to this window.
+   */
+  times?: string;
+  /**
+   * The note child row of a paused window run: why the last Resume did not start, else that written texts are kept.
+   * `noteFix` is the button of a refused Resume (Show It): the row's description names it and its click runs it, so
+   * the refusal carries its fix in the same place (style guide 7.11).
+   */
+  note?: string;
+  noteFix?: { label: string; tab?: TabId; command?: string };
+  /** A pause was asked of the running window run (Pause): the Pause icons hide, the pace row says "Pausing...". */
+  pausing?: boolean;
+  /** The running window run waits to pause after its language: Keep Going shows in place of Pause After. */
+  waiting?: boolean;
   tooltip: string;
   /**
    * A window run: its id, the tab whose screen shows it (the row's click opens it), and whether Pause applies. W7: a
@@ -131,6 +156,79 @@ export interface SidebarRun {
 /** "340 of 1,204", or "" when the run has not counted yet. */
 function doneOf(done: number | undefined, total: number | undefined, f: Format): string {
   return done !== undefined && total !== undefined ? f.t("{done} of {total}", { done: f.number(done), total: f.number(total) }) : "";
+}
+
+/** Cells of the sidebar's text progress bar: narrow enough for a sidebar, fine enough to move every 10%. */
+export const BAR_CELLS = 10;
+
+/**
+ * The percent of done over total by the style guide's rule (3.1): whole numbers, one decimal between 99 and 100, and
+ * never "100%" while a text is left (rounding up would claim a finished run). Null without a total to measure against.
+ */
+export function percentOf(done: number | undefined, total: number | undefined): number | null {
+  // No total (the model is still loading, or the tool did not count) is no percent, never 0%.
+  if (done === undefined || total === undefined || total <= 0) {
+    return null;
+  }
+  const exact = Math.min(100, Math.max(0, (done / total) * 100));
+  // A finished run is 100%; anything short of it is rounded down so it never reads as finished.
+  if (done >= total) {
+    return 100;
+  }
+  return exact >= 99 ? Math.floor(exact * 10) / 10 : Math.floor(exact);
+}
+
+/**
+ * The text progress bar of a sidebar run row: filled cells for the part done, light cells for the rest. Rounded down,
+ * so the bar is full only when the run is. Null when there is no percent to draw.
+ */
+export function barCells(percent: number | null, cells = BAR_CELLS): string | null {
+  // Without a percent an empty bar would read as "nothing done", which is not known.
+  if (percent === null) {
+    return null;
+  }
+  const filled = Math.min(cells, Math.floor((percent / 100) * cells));
+  return "█".repeat(filled) + "░".repeat(cells - filled);
+}
+
+/** The bar child row's two parts, or undefined when the run has no total yet. */
+function barRow(done: number | undefined, total: number | undefined, f: Format): SidebarRun["bar"] {
+  const percent = percentOf(done, total);
+  const cells = barCells(percent);
+  // The percent is formatted as text here: one decimal only between 99 and 100 (percentOf already decided which).
+  return cells === null || percent === null ? undefined
+    : { cells, percent: f.t("{percent}%", { percent: Number.isInteger(percent) ? f.number(percent) : percent.toFixed(1) }) };
+}
+
+/**
+ * The time row of a window run. Running: when it started (12-hour clock) and its working time so far, the earlier
+ * parts of a resumed run included. Paused: the working time alone, since the start of a part that ended means nothing.
+ */
+function timesLine(run: RunState, f: Format): string | undefined {
+  const part = since(run.startedAt, f.nowMs);
+  // A paused run spends no time; a running one counts its earlier parts too, as the run bar did.
+  const ms = run.phase === "paused" ? run.priorMs ?? null : part === null ? null : (run.priorMs || 0) + part;
+  const elapsed = ms === null ? "" : f.t("Elapsed {time}", { time: spent(ms) });
+  const start = run.phase === "running" ? started(run.startedAt, f) : "";
+  return [start, elapsed].filter(Boolean).join(" · ") || undefined;
+}
+
+/**
+ * The pace row of a running translation: "Pausing..." once a pause was asked (no figure: the run is about to stop, as
+ * the run bar did), else the measured pace, else "Measuring speed..." (style guide 6.2: never a guess before there is
+ * data to measure).
+ */
+function paceRow(run: RunState, endMs: number | null, end: (ms: number) => string, f: Format): string {
+  const { t } = f;
+  if (run.pausing) {
+    return t("Pausing...");
+  }
+  // Pause After This Language: the run finishes the language under way first, so its name is said when known.
+  if (run.pauseAfterLanguage) {
+    const language = stepItem(run.step);
+    return language ? t("Pausing after {language}...", { language }) : t("Pausing after this language...");
+  }
+  return paceLine(run, endMs, end, f) || t("Measuring speed...");
 }
 
 /**
@@ -185,15 +283,32 @@ export function sidebarRuns(runs: readonly (RunState | null | undefined)[], doc:
       ? (counts ? t("{counts} written", { counts }) : run.label)
       // No count yet (the model is loading): the step says what the run is doing.
       : [stepItem(run.step), counts].filter(Boolean).join(" · ") || run.step || run.label;
-    const pace = paceLine(run, run.phase === "running" ? endMs(run) : null, end, f);
+    const running = run.phase === "running";
+    // The pace row only while the run goes: a paused run has no live speed (the run bar showed none either).
+    const pace = running ? paceRow(run, endMs(run), end, f) : undefined;
+    // A Pause or Pause After This Language under way: the icons that would ask again hide (one signal, "Pausing...").
+    const pausing = running && !!run.pausing;
+    const waiting = running && !pausing && !!run.pauseAfterLanguage;
+    const bar = barRow(run.done, run.total, f);
+    const times = timesLine(run, f);
+    // A paused run says why its last Resume did not start (with that refusal's button), else that nothing is lost.
+    const note = run.phase === "paused" ? run.notice || t("Texts already written are kept. Resume goes on with the rest.") : undefined;
+    const fix = run.phase === "paused" && run.notice && run.noticeFix ? run.noticeFix : null;
     rows.push({ id: `run:${run.id}`, source: "window", phase: run.phase as "running" | "paused",
-      label: run.phase === "paused" ? t("Paused") : t("Translating"), description, ...(pace ? { pace } : {}),
+      // The task's own name while it goes ("Translating Urdu", "Redoing 6 texts"); "Paused" names the state once stopped.
+      label: running ? run.label || t("Translating") : t("Paused"), description,
+      ...(pace ? { pace } : {}), ...(bar ? { bar } : {}), ...(times ? { times } : {}), ...(note ? { note } : {}),
+      // Only a tab or command fix can run from a tree row; a token fix acts on a screen card and has no place here.
+      ...(fix && (fix.tab || fix.command) ? { noteFix: { label: fix.label, ...(fix.tab ? { tab: fix.tab } : {}),
+        ...(fix.command ? { command: fix.command } : {}) } } : {}),
+      ...(pausing ? { pausing } : {}), ...(waiting ? { waiting } : {}),
       // The run's own name first, then what the row stands for and the way to it.
       tooltip: [run.label, run.step && run.step !== run.label ? run.step : "", counts ? t("{counts} texts", { counts }) : "",
         pace || "", started(run.startedAt, f), t("Click to open the run.")].filter(Boolean).join("\n"),
       // W7: the click opens the home's run panel for a translation or redo, whichever tab started it.
       runId: run.id, tab: panelTab(run), pausable: !!run.pausable,
-      ...((run.languages ?? 0) > 1 && run.phase === "running" ? { multiLanguage: true } : {}) });
+      // Pause After This Language only while another language follows and no pause was asked yet.
+      ...((run.languages ?? 0) > 1 && running && !pausing && !waiting ? { multiLanguage: true } : {}) });
   }
   for (const job of doc?.jobs || []) {
     // Only work under way or waiting for Resume: queued jobs wait in the status menu and on Setup > Projects.
@@ -203,9 +318,11 @@ export function sidebarRuns(runs: readonly (RunState | null | undefined)[], doc:
     const counts = doneOf(job.done, job.total, f);
     const locales = (job.locales || []).join(", ");
     const progress = job.state === "paused" ? t("{counts} written", { counts }) : counts;
+    // A helper job has done and total too, so it gets the same progress row as a window run.
+    const bar = barRow(job.done, job.total, f);
     rows.push({ id: `job:${job.job_id}`, source: "helper", phase: job.state === "paused" ? "paused" : "running",
       label: job.state === "paused" ? t("Paused") : t("Background"),
-      description: [job.project, locales, progress].filter(Boolean).join(" · "),
+      description: [job.project, locales, progress].filter(Boolean).join(" · "), ...(bar ? { bar } : {}),
       tooltip: [t("The background helper's translation of {project}", { project: job.project }), locales,
         job.updated_at ? t("Last change {time}", { time: f.time(job.updated_at) }) : ""].filter(Boolean).join("\n"),
       // W7: the click opens the home, whose run panel lists the job with Pause, Resume, Stop and Run Next (it opened
