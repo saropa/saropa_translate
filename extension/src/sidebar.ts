@@ -8,6 +8,11 @@
  * Translate row carries a play icon only while nothing blocks a run; while something does, it says the first step
  * in a few words. Fix: the blue "next step" dot (a file decoration) was a third signal and is gone.
  *
+ * The run panel (owner request): the page's run bar moved here, so the run is in view at all times and the page no
+ * longer shifts when a run starts or ends. A run row's children stack what the bar showed on one wide row: a text
+ * progress bar with the percent, the start and elapsed times, the pace ("Measuring speed..." until measured), and a
+ * paused run's note with a refused Resume's fix. With no run, a neutral "No translation running" line holds the spot.
+ *
  * After a click the row's selection is cleared (reveal-then-refresh, UI plan 4.1): the screen opens first,
  * then the tree is redrawn under new item ids, which VS Code treats as new rows with no selection. Before,
  * the clicked row stayed highlighted beside the focused one in the next section, so two rows looked active.
@@ -20,13 +25,16 @@
 import * as vscode from "vscode";
 
 import { BADGE_VIEW, Entry, RunNode, SIDEBAR_CLICK, Section, SidebarState, TRANSLATE_READY_CONTEXT, badgeFor, runContext,
-  sectionOptions, sections } from "./sidebarModel";
+  runDetails, sectionOptions, sections } from "./sidebarModel";
 import { Translate } from "./types";
 
-/** One element of a section's tree: an entry, the tool-location item, or a run row and its pace row. */
-type Node = Entry | "chooseRepo" | RunNode;
+/**
+ * One element of a section's tree: an entry, the tool-location item, a run row and its child rows, or the idle line
+ * that holds the run's place while nothing translates.
+ */
+type Node = Entry | "chooseRepo" | "idle" | RunNode;
 
-/** True for a run row or its pace row, as opposed to an entry or the tool-location item. */
+/** True for a run row or one of its child rows, as opposed to an entry, the idle line or the tool-location item. */
 function isRunNode(node: Node): node is RunNode {
   return typeof node === "object" && "kind" in node;
 }
@@ -43,6 +51,11 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
 
   constructor(private readonly section: Section, private readonly t: Translate, private readonly repoSet: () => boolean,
     private readonly state: () => SidebarState | null) {}
+
+  /** The section this tree draws ("run" is Translate), so a run tick can redraw that one tree alone. */
+  get id(): Section["id"] {
+    return this.section.id;
+  }
 
   /** Redraw (a check ended, a run started, the folder was set or cleared). */
   refresh(): void {
@@ -64,13 +77,16 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
   }
 
   getChildren(parent?: Node): Node[] {
-    // A run row's one child is its pace line; no other row has children.
+    // A run row's children are its progress, times, pace and note rows (only those it has); no other row has children.
     if (parent !== undefined) {
-      return isRunNode(parent) && parent.kind === "run" && parent.run.pace ? [{ kind: "pace", run: parent.run }] : [];
+      return isRunNode(parent) && parent.kind === "run" ? runDetails(parent.run).map((kind) => ({ kind, run: parent.run })) : [];
     }
     const state = this.state();
-    // The run rows lead the Translate section (UX redesign 7.1): "what is translating" is the first thing seen.
-    const runs: Node[] = this.section.id === "run" ? (state?.runs || []).map((run) => ({ kind: "run" as const, run })) : [];
+    // The run rows lead the Translate section (UX redesign 7.1): "what is translating" is the first thing seen. With
+    // no run, a neutral idle line holds that place, so the run's status always has the same spot (owner request: the
+    // run panel left the page for the sidebar, to be in view at all times).
+    const live = state?.runs || [];
+    const runs: Node[] = this.section.id !== "run" ? [] : live.length ? live.map((run) => ({ kind: "run" as const, run })) : ["idle"];
     // A run of the Translate tab stands in for the Translate row: its click opens the same home.
     const entries = this.section.entries.filter((e) => !(e.tab === "translate" && state?.hideTranslate));
     // The unlocated tool is shown once instead of as repeated notifications. A tool that comes inside the
@@ -90,6 +106,14 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
       item.iconPath = new vscode.ThemeIcon("warning", new vscode.ThemeColor("editorWarning.foreground"));
       item.tooltip = this.t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project.");
       item.command = { command: "saropaTranslate.chooseRepoFolder", title: this.t("Set the translation tool location") };
+      return item;
+    }
+    if (node === "idle") {
+      // Neutral info, not a warning: no status color, no count, no click (style guide 7.11: nothing here to fix).
+      const item = new vscode.TreeItem(this.t("No translation running"));
+      item.id = `${this.section.id}.idle.${this.generation}`;
+      item.iconPath = new vscode.ThemeIcon("circle-outline");
+      item.tooltip = this.t("A translation shows its progress, Pause and Stop here while it runs.");
       return item;
     }
     if (isRunNode(node)) {
@@ -117,8 +141,9 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
   }
 
   /**
-   * A run row (its label, progress words and icons) or its pace row. Both open where the run is shown (W7): the home's
-   * run panel for a translation, a redo or a helper job; the status menu only for a row that names no tab.
+   * A run row (its label, progress words and icons) or one of its child rows. They open where the run is shown (W7):
+   * the home for a translation, a redo or a helper job; the status menu only for a row that names no tab. A paused
+   * run's note row with a refusal's fix runs that fix instead.
    */
   private runItem(node: RunNode): vscode.TreeItem {
     const { run } = node;
@@ -126,16 +151,12 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
     const command: vscode.Command = run.tab
       ? { command: "saropaTranslate.openScreen", title: run.label, arguments: [run.tab, undefined, SIDEBAR_CLICK] }
       : { command: "saropaTranslate.statusMenu", title: run.label };
-    if (node.kind === "pace") {
-      // The pace sits under its run as plain text: no icon, so it reads as a second line of that row.
-      const item = new vscode.TreeItem(run.pace || "");
-      item.id = `${this.section.id}.${run.id}.pace.${this.generation}`;
-      item.tooltip = run.tooltip;
-      item.command = command;
-      return item;
+    if (node.kind !== "run") {
+      return this.detailItem(node, command);
     }
-    // Expanded by default, so the pace shows without a click; a row with no pace yet has no child.
-    const item = new vscode.TreeItem(run.label, run.pace ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None);
+    // Expanded by default, so the progress, times and pace show without a click; a row with none has no child.
+    const details = runDetails(run).length > 0;
+    const item = new vscode.TreeItem(run.label, details ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None);
     item.id = `${this.section.id}.${run.id}.${this.generation}`;
     item.description = run.description;
     item.tooltip = run.tooltip;
@@ -146,6 +167,46 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
     item.command = command;
     return item;
   }
+
+  /**
+   * One child row of a run: plain text with no icon, so it reads as a further line of that run (a stacked panel for a
+   * narrow sidebar, in place of the page's one wide run bar).
+   */
+  private detailItem(node: RunNode, open: vscode.Command): vscode.TreeItem {
+    const { run } = node;
+    const item = new vscode.TreeItem("");
+    item.id = `${this.section.id}.${run.id}.${node.kind}.${this.generation}`;
+    item.tooltip = run.tooltip;
+    item.command = open;
+    switch (node.kind) {
+      case "bar":
+        // A tree row cannot draw a real bar: block characters stand in, the exact percent muted beside them.
+        item.label = run.bar?.cells || "";
+        item.description = run.bar?.percent;
+        // A screen reader hears the percent, not a string of block characters.
+        item.accessibilityInformation = { label: this.t("{percent} done", { percent: run.bar?.percent || "" }) };
+        break;
+      case "times":
+        item.label = run.times || "";
+        break;
+      case "pace":
+        item.label = run.pace || "";
+        break;
+      case "note":
+        item.label = run.note || "";
+        // A refused Resume's fix sits on its own line (style guide 7.11): the description names the act and the
+        // click runs it. Without one the note is neutral info and the click opens the run, as the other rows do.
+        if (run.noteFix) {
+          item.description = run.noteFix.label;
+          item.tooltip = `${run.note || ""}\n${run.noteFix.label}`;
+          item.command = run.noteFix.tab
+            ? { command: "saropaTranslate.openScreen", title: run.noteFix.label, arguments: [run.noteFix.tab, undefined, SIDEBAR_CLICK] }
+            : { command: run.noteFix.command!, title: run.noteFix.label };
+        }
+        break;
+    }
+    return item;
+  }
 }
 
 export class Sidebar {
@@ -154,6 +215,8 @@ export class Sidebar {
   private state: SidebarState | null = null;
   /** The last state drawn, so progress lines that change nothing do not redraw the trees. */
   private drawn = "";
+  /** The last state drawn without its run rows, to tell a run tick (only the runs moved) from any other change. */
+  private drawnRest = "";
 
   constructor(private readonly t: Translate, repoSet: () => boolean) {
     for (const section of sections(t)) {
@@ -194,18 +257,29 @@ export class Sidebar {
     this.trees.forEach((tree) => tree.clearSelection());
   }
 
-  /** Take a new state: the entries, the run rows and the Check badge (the only badge). */
+  /**
+   * Take a new state: the entries, the run rows and the Check badge (the only badge). While a run goes its elapsed time
+   * changes every second; when only the run rows changed, only the Translate section is redrawn, so the Check and Setup
+   * trees (and any tooltip open on them) are left alone.
+   */
   update(state: SidebarState): void {
     const next = JSON.stringify(state);
     if (next === this.drawn) {
       return;
     }
+    const rest = JSON.stringify({ ...state, runs: [] });
+    const runsOnly = rest === this.drawnRest;
     this.drawn = next;
+    this.drawnRest = rest;
     this.state = state;
     const view = this.views[sections(this.t).findIndex((s) => s.view === BADGE_VIEW)];
     if (view) {
       // The badge option is already applied: state.badge is null when it is off.
       view.badge = badgeFor(state.badge, true, this.t);
+    }
+    if (runsOnly) {
+      this.trees.find((tree) => tree.id === "run")?.refresh();
+      return;
     }
     this.refresh();
   }
