@@ -205,6 +205,7 @@
   "settings.flags.no_language": "Choose a language for all projects first.",
   "settings.flags.for": "Country shown for {language}",
   "settings.flags.usual": "Usual country for this language",
+  "settings.flags.region.es_ct": "Catalonia",
   "settings.resume_automatic": "Resume Automatic Actions",
   "settings.reason_note.paused": "Automatic actions paused. Use Resume Automatic Actions below.",
   "settings.choice.a5.info": "Everything",

@@ -96,7 +96,42 @@ class LocaleListSync(unittest.TestCase):
         table had no row for it; every target tag must resolve without UnknownLanguage."""
         from hub.prompts import languages  # noqa: PLC0415 - after isolation
         for tag in TARGET_LOCALES:
-            self.assertNotEqual(languages.name(tag), tag, tag)
+            name = languages.name(tag)
+            # Review fix: "not the tag" alone passed an empty or unrelated name; a real word is required.
+            self.assertTrue(name.strip(), tag)
+            self.assertNotEqual(name.lower(), tag.lower(), tag)
+
+    # Plain tags whose prompt name is another common English name of the same language, not a
+    # longer form of the schema's name. Kept short on purpose: a new row here must be a true synonym.
+    _NAME_SYNONYMS = {"bn": ("Bengali", "Bangla")}
+
+    def test_prompt_names_agree_with_the_schema_names(self):
+        """Review: the prompt table and schema.LANGUAGE_NAMES are hand-kept apart, so a plain tag
+        could name a different language in each. For a plain tag (no region) the prompt name must be
+        the schema's name, or contain it with the script or variety words the prompt adds
+        ("Serbian (Cyrillic)", "Persian (Farsi)", "Simplified Chinese")."""
+        from hub.prompts import languages  # noqa: PLC0415 - after isolation
+        for tag in TARGET_LOCALES:
+            # Region tags (pt-BR, es-419) are named differently on purpose: the prompt says
+            # "Brazilian Portuguese", the schema "Portuguese (Brazil)"; only plain tags are compared.
+            if "-" in tag or tag not in LANGUAGE_NAMES:
+                continue
+            prompt, schema = languages.name(tag), LANGUAGE_NAMES[tag]
+            # A listed synonym pair is the one allowed difference in the base word.
+            if self._NAME_SYNONYMS.get(tag) == (prompt, schema):
+                continue
+            # The schema's name must appear as whole words in the prompt's name.
+            self.assertRegex(prompt, r"(^|\W)" + re.escape(schema) + r"($|\W)", tag)
+
+    def test_serbian_names_the_script_the_validator_checks(self):
+        """Review: a bare "Serbian" left the model free to write Latin, while hub.validate.script
+        checks sr as Cyrillic; both prompt tables name the script."""
+        from hub.prompts import languages  # noqa: PLC0415 - after isolation
+        from hub.validate import script  # noqa: PLC0415 - after isolation
+        self.assertEqual(languages.name("sr"), "Serbian (Cyrillic)")
+        self.assertEqual(languages.name("sr", languages.CHINESE_NAMES), "塞尔维亚语（西里尔字母）")
+        # A private helper on purpose: it is the one table the script checks read.
+        self.assertEqual(script._allowed_scripts("sr"), ("CYRILLIC",))
 
     def test_every_target_language_has_a_chinese_name(self):
         """Owner report: translating to Finnish stopped with UnknownLanguage 'fi' because the

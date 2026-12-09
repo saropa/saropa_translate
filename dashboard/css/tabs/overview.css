@@ -81,27 +81,50 @@
 .ov-select:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
 /* The language rows are a list, not a stack of boxes (owner: "boxed cards"): a hairline between rows and
    the list hover fill, as a VS Code tree. */
-.ov-rows { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--screen-border); }
+/* The list is the section's size container: the switch to the wrapped row below follows the list's own
+   width in em, so a larger editor font wraps the rows instead of scrolling the page sideways. */
+.ov-languages { container: ov-languages / inline-size; }
+/* Fix (review: a fixed 14em fix column let two buttons, "Fix 1,234" and "Translate 11,764", spill over the
+   "..." menu): the column template now lives on the list, and every row and its main line take it as a
+   subgrid. Tracks sized by content (the fix column is max-content) are then sized once for ALL rows, so the
+   widest row's buttons set the column, every row still lines up, and the menu column after it is never
+   covered. Columns: name | bar and percent | count to translate | status | spinner | fix buttons | menu.
+   Every track is in em (it scales with the font) and the name, bar and count shrink to their minimum before
+   anything overflows; the container query below takes over when even the minimum does not fit. */
+.ov-rows {
+  display: grid;
+  grid-template-columns: [name] minmax(9em, 14.5em) [progress] minmax(4em, 1fr) [plan] minmax(4em, 10em)
+    [status] 11em [busy] 1.25em [fix] max-content [menu] 1.75em;
+  column-gap: var(--space-3);
+  row-gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--screen-border);
+}
+/* A row spans every column and passes them on (subgrid), so its parts sit in the list's shared columns. */
 .ov-row {
   display: grid;
-  gap: 2px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  row-gap: 2px;
   padding: 2px 4px;
   border-bottom: 1px solid var(--screen-border);
 }
+/* The opened lines, the read-only note and the result slot take the row's full width, not one column. */
+.ov-row > * { grid-column: 1 / -1; }
 .ov-row:hover { background: var(--screen-hover); }
 .ov-row:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
 /* Fix (owner report: columns did not line up): the row was a flex line, so each part's width followed its
-   own text and the percent, count, status and buttons wandered from row to row. Every row is now a grid
-   with ONE fixed column template: no track sizes by its content (no auto or min-content), so every row
-   resolves to the same widths and each part sits in its own named column, placed by name below. A hidden
-   part (the spinner, an empty count) leaves its column empty instead of shifting the parts after it.
-   Columns: name | bar and percent | count to translate | status | spinner | fix buttons | "..." menu. */
+   own text and the percent, count, status and buttons wandered from row to row. The main line is now a
+   subgrid of the list's one column template (above), and each part sits in its own named column, placed by
+   name below. A hidden part (the spinner, an empty count) leaves its column empty instead of shifting the
+   parts after it. */
 .ov-row-main {
   display: grid;
-  grid-template-columns: [name] 190px [progress] minmax(120px, 1fr) [plan] 10em [status] 11em [busy] 16px
-    [fix] 14em [menu] 22px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  column-gap: var(--space-3);
 }
 .ov-row-main > .ov-row-toggle { grid-column: name; }
 .ov-row-main > .ov-row-progress { grid-column: progress; }
@@ -217,19 +240,27 @@
 
 /* ------------------------------------------------------------------ narrow and still */
 
-/* The fixed columns need about 880 px (their sum plus gaps). Narrower than that they would scroll sideways
-   (style guide 5.3: works at 380 px, no sideways scroll), so the row goes back to a wrapping line with the
-   bar on a line of its own; the count still never wraps inside itself. */
-@media (max-width: 940px) {
+/* Fix (review: the switch keyed on a 940px viewport while the columns are in em, so a larger font scrolled
+   the page sideways): the switch is a container query on the language list, in em, so it follows the
+   list's real width and the font. The columns' minimums plus gaps and two text buttons come to about
+   52em; below 60em the list drops the shared columns and each row goes back to a wrapping line with the
+   bar on a line of its own (style guide 5.3: works at 380 px, no sideways scroll); the count still never
+   wraps inside itself. */
+@container ov-languages (max-width: 60em) {
+  .ov-rows { grid-template-columns: minmax(0, 1fr); }
   .ov-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-  .ov-row-toggle { flex: 0 0 190px; }
+  .ov-row-toggle { flex: 0 0 14.5em; }
   .ov-row-progress { flex: 1 1 100%; order: 1; }
   .ov-row-main > .kit-menu-button { margin-inline-start: auto; }
 }
 
+/* A list too narrow for the fixed name width lets the name take only what it needs. */
+@container ov-languages (max-width: 36em) {
+  .ov-row-toggle { flex-basis: auto; }
+}
+
 @media (max-width: 600px) {
   .ov-cards { grid-template-columns: 1fr; }
-  .ov-row-toggle { flex-basis: auto; }
   /* The button goes under the words when there is no room beside them. */
   .ov-head-action { grid-column: 1; grid-row: auto; justify-self: start; }
   .ov-head { grid-template-columns: minmax(0, 1fr); }

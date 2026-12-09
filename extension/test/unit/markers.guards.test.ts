@@ -74,7 +74,11 @@ function splitTop(text: string, separators: RegExp): string[] {
   return out.concat(part).map((p) => p.trim()).filter(Boolean);
 }
 
-/** The rules of one sheet, one per selector of a list; @media is entered, @keyframes skipped. */
+/**
+ * The rules of one sheet, one per selector of a list; @media, @supports and @container are entered,
+ * @keyframes skipped. @container is entered so rules moved into a container query (the overview's
+ * narrow language rows) stay under the same guards as the rest of the sheet.
+ */
 function parse(sheet: string, css: string, start: number): Rule[] {
   const rules: Rule[] = [];
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -92,7 +96,7 @@ function parse(sheet: string, css: string, start: number): Rule[] {
         end += 1;
       }
       const head = text.slice(at, open).split(";").pop()!.trim();
-      if (/^@(media|supports)/.test(head)) {
+      if (/^@(media|supports|container)/.test(head)) {
         read(open + 1, end - 1);
       } else if (!head.startsWith("@")) {
         const body = splitTop(text.slice(open + 1, end - 1), /;/).map((d): [string, string] => {
