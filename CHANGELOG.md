@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.6.6] - Unreleased
+## [0.6.6] - 2026-12-08
 
 Every language in the language table has its flag and name, and the table's columns line up. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-6)
 
