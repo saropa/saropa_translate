@@ -1320,6 +1320,53 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     assert.equal(r.written.length, 2);
   });
 
+  // Fix pinned: the two-letter-only check dropped "es-ct" (Catalonia, Catalan's default flag) silently.
+  it("a subdivision flag such as es-ct saves; a malformed one is still refused", async () => {
+    const r = rig({ vscode: vscodeDefaults() });
+    await r.op("flag", { locale: "de", country: "es-ct" });
+    await r.op("flag", { locale: "fr", country: "es-cat" });
+    await r.op("flag", { locale: "fr", country: "es-" });
+    assert.deepEqual(r.written, [["flags", { de: "es-ct" }]]);
+    assert.equal(rowOf(r.state(), "A10").flags.find((f: Any) => f.locale === "de").country, "es-ct");
+  });
+
+  // Fix pinned: Intl.DisplayNames throws on "ES-CT", so the option showed the raw code instead of a name.
+  it("the flag pick names the es-ct subdivision Catalonia from the strings", () => {
+    const l = screen(rig({ vscode: vscodeDefaults() }).state());
+    const pick = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "flag-de")[0];
+    const option = pick.findAll((e) => e.tagName === "option" && e.getAttribute("value") === "es-ct")[0];
+    // The words come from the screen's strings file, not a literal in the script.
+    const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8"));
+    assert.equal(strings["settings.flags.region.es_ct"], "Catalonia");
+    assert.equal(option.textContent, "Catalonia");
+  });
+
+  // Guard for the next subdivision flag: Intl.DisplayNames names only countries, so a code such as
+  // "gb-sct" added to flags.js without a SUBDIVISIONS entry in settings.js and a string in
+  // settings.en.json would show its raw code ("GB-SCT") in the flag pick. The es-ct test above pins one
+  // code; this one walks every shipped code and every mapping value so a new one cannot slip through.
+  it("every subdivision flag code has a SUBDIVISIONS entry and an English name", () => {
+    const l = screen(rig({ vscode: vscodeDefaults() }).state());
+    const flags = l.win.SaropaFlags as { SHIPPED: string[]; LANGUAGES: Record<string, string | null> };
+    const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8"));
+    // Shipped codes plus mapping values: a null value has no flag, so only strings are checked.
+    const codes = new Set([...flags.SHIPPED, ...Object.values(flags.LANGUAGES).filter((c): c is string => !!c)]);
+    const subdivisions = [...codes].filter((c) => c.includes("-"));
+    // Without this the loop below could pass on an empty list if the mapping stopped shipping es-ct.
+    assert.ok(subdivisions.includes("es-ct"), "es-ct (Catalan) is a subdivision flag");
+    const pick = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "flag-de")[0];
+    for (const code of subdivisions) {
+      // The key follows the es_ct pattern: the "-" of the code becomes "_" in the string key.
+      const key = "settings.flags.region." + code.replace(/-/g, "_");
+      assert.ok(typeof strings[key] === "string" && strings[key].length > 0, key + " is in settings.en.json");
+      const option = pick.findAll((e) => e.tagName === "option" && e.getAttribute("value") === code)[0];
+      assert.ok(option, code + " is offered in the flag pick");
+      // The rendered name equals the string only when settings.js maps the code in SUBDIVISIONS; a
+      // missing entry falls back to the raw code in capitals.
+      assert.equal(option.textContent, strings[key], code + " has a SUBDIVISIONS entry in settings.js");
+    }
+  });
+
   it("automatic actions show only while paused; Resume asks in its row and saves them on", async () => {
     assert.equal(groupOf(rig({ vscode: vscodeDefaults() }).state(), "automatic"), undefined);
     const r = rig({ vscode: { ...vscodeDefaults(), "corruption.pauseAutomaticActions": true } });

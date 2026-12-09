@@ -45,15 +45,18 @@ Every language in the language table has its flag and name, and the table's colu
 
 - Bulgarian, Greek, Finnish and 16 other languages showed a code badge ("BG") instead of a flag and their code ("bg") instead of their name in the language table; all 53 supported languages now have both.
 - Translating to Finnish, Bulgarian, Greek and 16 other languages with an Index-Translate model stopped with "no language name for locale"; every supported language now has its name in that model's prompt too, and a project's own language name is put into that prompt in Chinese when it is spelled as the language picker writes it ("Persian", "Filipino") or with accents ("Norwegian Bokmål"). The plural-form check still skips these 19 languages until their plural rules are added.
+- Settings > language flags: choosing Catalonia (Catalan's flag) was dropped without a word, and the pick showed the raw code "ES-CT"; it now saves and reads "Catalonia".
 - Run > Review on a large project (contacts) spun for ten minutes and more, with the status bar stuck on "Checking stored texts against newer checks": three of its steps judged every stored text again on each check. Unchanged texts are now judged once and remembered, so on contacts the slow steps take about 40 seconds each instead of about three minutes, and a check command that runs past 10 minutes (was 30) is stopped and shown as failed instead of spinning.
 
 ### Updated
 
 - Language table: the row links are short (**Fix 3**, **Translate**, **Translate 4**, **Check 2**), with the language still named on hover and for screen readers, and every row uses the same column widths so bars, percents, counts, status and buttons line up; "N to translate" no longer wraps.
+- Language table: two buttons in a row (**Fix 1,234** and **Translate 11,764**) no longer cover the **...** menu, and a larger editor font wraps the rows instead of scrolling the page sideways; Serbian is named "Serbian (Cyrillic)" in translation prompts, matching the script check.
 
 ### Internal
 
 - Added 21 flag-icons 7.6.0 flags (`dashboard/flags/`) and 19 language names to `hub.prompts.languages.ENGLISH_NAMES`; `test_locale_list_sync.py` now fails when a target language has no flag or no name.
+- Review fixes: flag codes accept a subdivision (`es-ct`) in `settings.ts`; the language rows share one subgrid column template on the list with a `@container` switch; `test_locale_list_sync.py` checks prompt names against `schema.LANGUAGE_NAMES` and Serbian's script; the overview test finds Translate Only by its accessible name; the CSS guard parser enters `@container`.
 - New `hub.validate.memo`: hard findings kept in `validate_memo.sqlite3` in the cache folder, keyed by every input of `validate` and emptied when the validator code, its phrase table or Python changes; used by `audit.levels.collect` and `preview`. The check scheduler logs each check command with its end and duration, and has tests for a command that never answers.
 
 ---

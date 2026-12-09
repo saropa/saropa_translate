@@ -507,8 +507,12 @@ export function cleanValue(path: string, value: unknown, rows: readonly CatalogR
   return cleanRow(row, value);
 }
 
-/** A country code as the flag pictures are named ("gb"); the screen offers only the shipped ones. */
-const COUNTRY = /^[a-z]{2}$/;
+/**
+ * A country code as the flag pictures are named ("gb"), or a flag-icons subdivision ("es-ct",
+ * Catalonia); the screen offers only the shipped ones.
+ * Fix: the two-letter-only pattern refused "es-ct" (Catalan's flag), so picking it was dropped silently.
+ */
+const COUNTRY = /^[a-z]{2}(-[a-z]{2})?$/;
 /** A folder or program path from VS Code's own picker: one line, a sane length. */
 const PICKED_PATH = /^[^\r\n]{1,1024}$/;
 
@@ -534,7 +538,7 @@ export function cleanVscode(row: CatalogRow, value: unknown, saved?: unknown): u
     return typeof value === "boolean" ? value : undefined;
   }
   if (row.control === "list" && isObject(row.default)) {
-    // The flags (A10): each language tag to a two-letter country code.
+    // The flags (A10): each language tag to a two-letter country code or a subdivision such as "es-ct".
     return isObject(value) && Object.entries(value).every(([tag, code]) => LANGUAGE_TAG.test(tag)
       && typeof code === "string" && COUNTRY.test(code)) ? value : undefined;
   }
@@ -1670,7 +1674,7 @@ async function resetPath(ctx: TabContext, data: SettingsData, id: unknown): Prom
 }
 
 /**
- * One language's flag (A10): a two-letter country, or null for the usual flag. Only a language the row
+ * One language's flag (A10): a two-letter country or a subdivision ("es-ct"), or null for the usual flag. Only a language the row
  * offers; the whole object is written at once, in one piece, with its outcome in the row.
  */
 async function flag(ctx: TabContext, data: SettingsData, locale: unknown, country: unknown): Promise<void> {

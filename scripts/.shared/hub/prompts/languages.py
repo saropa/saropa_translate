@@ -37,7 +37,10 @@ ENGLISH_NAMES: dict[str, str] = {
     "bg": "Bulgarian", "ca": "Catalan", "cs": "Czech", "da": "Danish", "el": "Greek", "et": "Estonian",
     "fi": "Finnish", "hr": "Croatian", "hu": "Hungarian", "lt": "Lithuanian", "lv": "Latvian",
     "ms": "Malay", "nb": "Norwegian Bokmal", "ro": "Romanian", "sk": "Slovak", "sl": "Slovenian",
-    "sr": "Serbian", "sv": "Swedish", "ta": "Tamil",
+    "sv": "Swedish", "ta": "Tamil",
+    # Fix (review): a bare "Serbian" let the model write Latin or Cyrillic, while hub.validate.script
+    # checks sr as Cyrillic; the name names the script, as Persian (Farsi) and the Chinese rows do.
+    "sr": "Serbian (Cyrillic)",
 }
 
 # Chinese names, for the Index-Translate prompt formats.
@@ -58,7 +61,9 @@ CHINESE_NAMES: dict[str, str] = {
     "bg": "保加利亚语", "ca": "加泰罗尼亚语", "cs": "捷克语", "da": "丹麦语", "el": "希腊语",
     "et": "爱沙尼亚语", "fi": "芬兰语", "hr": "克罗地亚语", "hu": "匈牙利语", "lt": "立陶宛语",
     "lv": "拉脱维亚语", "ms": "马来语", "nb": "书面挪威语", "ro": "罗马尼亚语", "sk": "斯洛伐克语",
-    "sl": "斯洛文尼亚语", "sr": "塞尔维亚语", "sv": "瑞典语", "ta": "泰米尔语",
+    "sl": "斯洛文尼亚语", "sv": "瑞典语", "ta": "泰米尔语",
+    # Same fix as the English row: the script is named, so the prompt agrees with the Cyrillic check.
+    "sr": "塞尔维亚语（西里尔字母）",
 }
 
 

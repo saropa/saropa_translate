@@ -415,8 +415,15 @@
         onClick: function () { context.op("resetPath", { id: row.id }); } }) : null];
   }
 
+  // Flag codes that are subdivisions, not countries (flag-icons names them "country-part"), to the string
+  // key of their name. Intl.DisplayNames knows only regions such as "ES", so these need their own words.
+  const SUBDIVISIONS = { "es-ct": "settings.flags.region.es_ct" };
+
   /** A country's name in the screen's language; the code in capitals when the browser has none. */
   function countryName(code) {
+    // Fix: "es-ct" (Catalan's flag) made Intl.DisplayNames throw on "ES-CT", so the option read the raw
+    // code. A subdivision takes its name from the strings, so it is translatable like any other word.
+    if (Object.prototype.hasOwnProperty.call(SUBDIVISIONS, code)) { return t(SUBDIVISIONS[code]); }
     try {
       const lang = root.document.documentElement.getAttribute("lang") || "en";
       return new Intl.DisplayNames([lang], { type: "region" }).of(code.toUpperCase()) || code.toUpperCase();

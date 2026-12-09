@@ -378,8 +378,12 @@ describe("overview screen", () => {
     fix[1].click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
     one(row(), "ov-row-toggle").click();
-    const lines = one(row(), "ov-row-counts").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
-    assert.ok(!lines.includes("Translate") && !lines.includes("Translate 11,764"), "drawn once, on the closed row");
+    // Review fix: the visible word is the generic "Translate", which any button could carry; the button is
+    // matched by its accessible name, as translate.screen.test.ts does with named().
+    const onlyGerman = (scope: FakeElement) => scope.findAll((el) => el.tagName === "button"
+      && el.getAttribute("aria-label") === "Translate Only German");
+    assert.equal(onlyGerman(one(row(), "ov-row-counts")).length, 0, "not drawn again in the opened lines");
+    assert.equal(onlyGerman(row()).length, 1, "drawn once, on the closed row");
   });
 
   // Review fix: the "not translated yet" line had no way to its texts; Show Texts opens them on Problems.
@@ -970,5 +974,25 @@ describe("overview files", () => {
     const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
     assert.ok(html.includes('<script src="js/progress.js"></script>'));
     assert.ok(html.includes('<link rel="stylesheet" href="css/progress.css">'));
+  });
+
+  // Review fixes for the language table: a fixed 14em fix column let two buttons cover the "..." menu, and
+  // a 940px viewport switch scrolled sideways under a larger font. The rendered layout is unverified here;
+  // this pins the rules that prevent both.
+  it("the language rows share one column template sized by content, and wrap by a container query", () => {
+    const css = fs.readFileSync(path.join(DASHBOARD, "css", "tabs", "overview.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (selector: string) => {
+      const at = css.indexOf(selector + " {");
+      assert.ok(at >= 0, selector);
+      return css.slice(at, css.indexOf("}", at));
+    };
+    // The fix column is sized by its widest row's buttons; the menu column follows it.
+    assert.match(rule(".ov-rows"), /\[fix\] max-content \[menu\]/);
+    assert.match(rule(".ov-row"), /grid-template-columns: subgrid/);
+    assert.match(rule(".ov-row-main"), /grid-template-columns: subgrid/);
+    // The switch follows the list's width in em, not the viewport's in px.
+    assert.match(css, /\.ov-languages \{ container: ov-languages \/ inline-size; \}/);
+    assert.match(css, /@container ov-languages \(max-width: \d+em\)/);
+    assert.ok(!/@media \(max-width: 940px\)/.test(css));
   });
 });
