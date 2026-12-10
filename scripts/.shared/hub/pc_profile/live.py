@@ -94,6 +94,9 @@ class LiveResources(Protocol):
     def gpu_apps(self) -> list[tuple[str, int]] | None:
         """(app, bytes) of apps the person can close to free graphics memory; None when unreadable."""
 
+    def ram_apps(self) -> list[tuple[str, int]] | None:
+        """(app, bytes) of apps the person can close to free system memory; None when unreadable."""
+
     def free_disk(self, folder: Path | str) -> LiveReading:
         """Free space on the volume holding *folder*."""
 
@@ -190,6 +193,18 @@ class SystemResources:
         code, out = self._ctx.run(gpu_apps.QUERY)
         return gpu_apps.parse(out) if code == 0 else None
 
+    def ram_apps(self) -> list[tuple[str, int]] | None:
+        """Closable apps holding system memory, largest first; None when it cannot be read.
+
+        Read only when a model is refused for too little free memory, so the refusal names what to close.
+        """
+        # Only the Windows reader exists; elsewhere the refusal keeps its general sentence.
+        if self._ctx.platform_name != "windows":
+            return None
+        from hub.pc_profile import ram_apps  # noqa: PLC0415 - needed only when memory is short
+        code, out = self._ctx.run(ram_apps.QUERY)
+        return ram_apps.parse(out) if code == 0 else None
+
     def free_ram(self) -> LiveReading:
         """Available RAM through the platform's own counter."""
         name = self._ctx.platform_name
@@ -262,6 +277,8 @@ class FakeResources:
     reads: list = field(default_factory=list)
     now: str = FAKE_NOW
     apps: list | None = None
+    # Apps holding system memory (ram_apps); None stands for an unreadable reading.
+    memory_apps: list | None = None
 
     def _make(self, kind: str, target: str, pair: tuple) -> LiveReading:
         """A fake reading, or an error reading when *kind* is set to fail."""
@@ -279,6 +296,11 @@ class FakeResources:
         """The configured apps; None stands for an unreadable counter."""
         self.reads.append("apps")
         return self.apps
+
+    def ram_apps(self) -> list[tuple[str, int]] | None:
+        """The configured system-memory apps; None stands for an unreadable reading."""
+        self.reads.append("ram_apps")
+        return self.memory_apps
 
     def free_ram(self) -> LiveReading:
         """The configured RAM pair."""
