@@ -196,7 +196,7 @@ _ICU_TEXT = {
         "variants": "（{list}）",
         "variant": "{label}：{text}",
         # Chinese names for ordinal_forms' variant labels, so the prompt stays in one language.
-        "labels": {"feminine": "阴性", "plural": "复数", "feminine plural": "阴性复数",
+        "labels": {"feminine": "阴性", "masculine": "阳性", "plural": "复数", "feminine plural": "阴性复数",
                    "masculine oblique": "阳性间接格", "before a masculine noun": "用于阳性名词前"},
     },
 }
