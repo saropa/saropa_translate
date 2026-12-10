@@ -1418,6 +1418,8 @@ function askTranslate(ctx: TabContext): void {
   const question = translateQuestion(ctx);
   // A stale click still gets a visible redraw (for the approval, the redraw is what shows the Allow Changes line).
   if (!question) {
+    // The redraw shows the step that blocks the run with its fix; the log says the click was answered that way.
+    ctx.log?.("translate: Translate clicked while no run can start; the blocking step is drawn again");
     ctx.refresh();
     return;
   }
@@ -1575,6 +1577,8 @@ function askOnly(ctx: TabContext, locale: unknown): void {
 function rowRefused(ctx: TabContext, locale: unknown): void {
   const why = typeof locale === "string" ? onlyRefusal(ctx, locale) : null;
   if (typeof locale !== "string" || !why) {
+    // No reason to show on the row: the redraw is the answer; the log keeps that the click started nothing.
+    ctx.log?.(`translate: Translate Only clicked for ${typeof locale === "string" ? JSON.stringify(locale.slice(0, 40)) : "no language"}; nothing started`);
     ctx.refresh();
     return;
   }
@@ -1949,6 +1953,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // Regional writes and the text list come from the count's own facts, so they need a count. A translation run does
   // not (owner ruling, contacts report): without facts it names the project as the project check registered it.
   if (!facts && data.kind !== "translate") {
+    // Fix (owner: silent failures): this click started nothing and the redraw said nothing. It now says why in the
+    // clicked card, with what to do, and leaves a line in the extension log.
+    ctx.log?.(`translate: ${data.kind} clicked before the text count was ready; nothing started`);
+    ctx.notice?.(ctx.t("The text count is not ready yet, so nothing started. Wait for the check to finish, then press the button again."));
     ctx.refresh();
     return;
   }
@@ -1990,6 +1998,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // redraw then shows that limit's step with its fix.
     const now = translatePick(ctx);
     if (!now) {
+      // The redraw shows the limit's step with its fix (see above); the log records that the click stopped there.
+      ctx.log?.("translate: Translate clicked while a limit refuses the run; the blocking step is drawn again");
       ctx.refresh();
       return;
     }
@@ -2013,6 +2023,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     const ticked = regionalTicked(ctx);
     // The click was for the languages ticked when its token was issued; a tick changed since writes nothing.
     if (!ticked.length || ticked.join() !== data.ticked.join()) {
+      // Fix (owner: silent failures): the click wrote nothing and the redraw did not say why.
+      ctx.log?.("translate: regional write clicked after the ticked languages changed; nothing written");
+      // Nothing ticked and a changed tick have different fixes, so each says its own.
+      ctx.notice?.(ticked.length
+        ? ctx.t("The ticked languages changed since the button was drawn, so nothing was written. Press the button again to write the ones ticked now.")
+        : ctx.t("No language is ticked, so nothing was written. Tick at least one language, then press the button again."));
       ctx.refresh();
       return;
     }
@@ -2027,6 +2043,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     const place = manifestPlace(ctx);
     // The click was for the folder and file the button showed; a choice changed since then writes nothing.
     if (place.folder !== data.folder || place.template !== data.template) {
+      // Fix (owner: silent failures): the click wrote nothing and the redraw did not say why.
+      ctx.log?.("translate: text list update clicked after its folder or file changed; nothing written");
+      ctx.notice?.(ctx.t("The folder or file changed since the button was drawn, so nothing was written. Press the button again."));
       ctx.refresh();
       return;
     }
