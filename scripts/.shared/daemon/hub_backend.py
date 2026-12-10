@@ -50,9 +50,14 @@ class HubBackend:
 
     def __init__(self, root: Path, queue: q.JobQueue, status: Callable[[], Mapping], *,
                  clock: _clock.Clock, key_store=None, agent_env: Callable[[], list[str]] = _agent_env,
-                 cancel_stuck: Callable[[str], q.JobEntry] | None = None):
-        """Bind the hub folder, the job queue and the status builder."""
+                 cancel_stuck: Callable[[str], q.JobEntry] | None = None,
+                 on_refused: Callable[[str, list], None] | None = None):
+        """Bind the hub folder, the job queue and the status builder.
+
+        *on_refused(kind, problems)* records a refused job (the service logs it to the daemon log and stderr).
+        """
         self.root = Path(root)
+        self.on_refused = on_refused
         self.queue = queue
         self._status = status
         self.clock = clock
@@ -141,6 +146,20 @@ class HubBackend:
     def status(self) -> Mapping:
         """The daemon status document."""
         return self._status()
+
+    # ---- logs (owner: "those logs should be surfaced in the web views") ----
+
+    def logs(self) -> Mapping:
+        """The ``logs`` view: every log of the hub, the legacy reports folder and each registered project."""
+        from . import logs_view  # noqa: PLC0415 - loaded on use
+
+        return logs_view.view(self.root)
+
+    def log(self, log_id: str, offset: int) -> Mapping | None:
+        """The ``log`` view: one log's text from *offset*; None for an id the current listing does not hold."""
+        from . import logs_view  # noqa: PLC0415
+
+        return logs_view.read(logs_view.folders(self.root), log_id, offset)
 
     # ---- levels --------------------------------------------------------
 
@@ -370,6 +389,9 @@ class HubBackend:
         except q.QueueError as exc:
             raise ActionError(exc.code if exc.code in api.ERRORS else api.ERR_REFUSED, [str(exc)]) from exc
         except schema.JobRefused as exc:
+            # Fix: a refusal (an agent session above all) reached only the screen; it is logged too.
+            if self.on_refused is not None:
+                self.on_refused(kind, list(exc.problems))
             raise ActionError(api.ERR_REFUSED, exc.problems) from exc
         except (ValueError, LookupError) as exc:
             # Key store and settings refusals are ValueErrors whose text never holds the key (C13).

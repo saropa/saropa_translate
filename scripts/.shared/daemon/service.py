@@ -25,6 +25,7 @@ no model is ever started here. When a job stops running, for any reason,
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from collections.abc import Callable, Mapping
@@ -33,6 +34,7 @@ from datetime import datetime
 from pathlib import Path
 
 import data_paths
+import log_layout
 
 from . import admission as adm
 from . import alerts as al
@@ -59,6 +61,34 @@ STATUS = "status.json"
 # The morning summary goes under the tool's reports folder (plan 9.4); data_paths moves it out of a
 # bundled copy.
 NIGHTLY = data_paths.reports_dir() / "nightly"
+# The name part of a job's run log: <project>/reports/<day>/<stamp>_helper_translate.log (log_layout).
+JOB_LOG_WHAT = "helper_translate"
+# Python logging for the helper: ``translate.py daemon serve`` sends it to stderr, which the extension keeps in
+# the hub's dated helper log, so a failure is never only in the JSON daemon log.
+_log = logging.getLogger("saropa.daemon")
+
+
+def error_fields(exc: BaseException) -> dict:
+    """The daemon log fields of a failure: its type, its message and the redacted traceback.
+
+    Fix (owner: "nothing for me to inspect"): failures were logged as the type name alone, so a job that failed
+    said "KeyError" and nothing else.
+    """
+    from hub.keystore.redaction import format_exception, redact  # noqa: PLC0415 - WS20 redaction, loaded on use
+
+    return {"error": type(exc).__name__, "message": redact(str(exc)), "traceback": format_exception(exc)}
+
+
+def cause_of(exc: BaseException) -> str:
+    """One plain line for a job's cause: an agent refusal in the owner's words, else ``Type: message``."""
+    from hub.engines.gate import NoGoAhead, agent_variables  # noqa: PLC0415 - loaded on use
+    from hub.keystore.redaction import redact  # noqa: PLC0415
+
+    found = agent_variables(os.environ) if isinstance(exc, NoGoAhead) else []
+    # The helper's own environment carries an agent variable: say which and what to do (the gate stays shut).
+    if found:
+        return schema.agent_refusal(found)
+    return redact(f"{type(exc).__name__}: {exc}")
 
 
 def daemon_folder(hub_root: Path) -> Path:
@@ -177,6 +207,15 @@ class Service:
         self.log.log("warning" if record["severity"] != "info" else "info", "alert",
                      code=record["code"], params=record["params"], toast=record["toast"])
 
+    def report(self, level: str, event: str, exc: BaseException, **fields: object) -> None:
+        """Log a failure with its message and traceback to the daemon log AND to stderr (the helper log)."""
+        detail = error_fields(exc)
+        self.log.log(level, event, **fields, **detail)
+        # stderr goes to the extension's dated helper log; the traceback there is the same redacted text.
+        _log.log(logging.ERROR if level == "error" else logging.WARNING, "%s %s: %s: %s\n%s", event,
+                 " ".join(f"{k}={v}" for k, v in fields.items()), detail["error"], detail["message"],
+                 detail["traceback"])
+
     def _set(self, state: str, reason: str | None = None, params: Mapping | None = None,
              wait: Mapping | None = None, current: Mapping | None = None) -> dict:
         """Set the daemon block with the reason's text from the catalog.
@@ -245,7 +284,7 @@ class Service:
             return registry.load(self.hub_root)
         except (registry.RegistryError, OSError) as exc:
             # No proof any project is still included: switch jobs are dropped and queued again later.
-            self.log.log("warning", "registry_unreadable", error=type(exc).__name__)
+            self.report("warning", "registry_unreadable", exc)
             return []
 
     def _drop_uncovered(self) -> list[str]:
@@ -285,8 +324,16 @@ class Service:
             snap = self._read()
             # Before picking: a project left out since its job was queued must not be translated.
             self._drop_uncovered()
-            entry = self.queue.next_job()
-            if entry is None:
+            # Jobs waiting out an engine failure's back-off are not picked; another queued job may run meanwhile.
+            backing_off = self.queue.retry_waiting(self.clock.now())
+            entry = (self.queue.next_job([j for j in self.queue.order if j not in backing_off]) if backing_off
+                     else self.queue.next_job())
+            if entry is None and backing_off:
+                # Fix: a job requeued after a timeout showed an idle helper. It is waiting, with the cause and time.
+                self.waits.clear()
+                self.awake.update(False)
+                block = self._retry_wait(self.queue.entries[backing_off[0]])
+            elif entry is None:
                 self.waits.clear()
                 self.awake.update(False)
                 block = self._set(st.IDLE)
@@ -307,6 +354,22 @@ class Service:
                     self.waits.clear()
                     block = self._run(entry)
         self.write_status()
+        return block
+
+    def _retry_wait(self, entry: q.JobEntry) -> dict:
+        """The waiting block of a job inside its engine-failure back-off: the cause, the retry time and seconds."""
+        from hub.l10n import t  # noqa: PLC0415
+
+        now = self.clock.now()
+        at = _clock.parse(entry.retry_at) if entry.retry_at else now
+        seconds = max(0, int((at - now).total_seconds()))
+        params = {"job_id": entry.job_id, "cause": entry.cause or worker.TRANSIENT, "retry_at": entry.retry_at,
+                  "seconds": seconds}
+        # Run now skips the back-off, so that is the wait's other end besides time.
+        block = self._set(st.WAITING, "retry", params, waits.wait(st.ENDS_RUN_NOW, "retry", entry.job_id))
+        # The page shows the cause (it names the fix) and the local retry time on the 12-hour clock.
+        block["reason_text"] = t("daemon.retry.detail", time=at.astimezone().strftime("%I:%M %p").lstrip("0"),
+                                 cause=params["cause"])
         return block
 
     def _judge(self, entry: q.JobEntry, decision: adm.Decision, snap: sg.Snapshot, ctx: adm.Context) -> dict:
@@ -339,30 +402,80 @@ class Service:
         try:
             results = requests.ingest(self.hub_root, queue_job, self.clock.now())
         except OSError as exc:
-            self.log.log("warning", "agent_inbox_error", error=type(exc).__name__)
+            self.report("warning", "agent_inbox_error", exc)
             return
         for result in results:
             self.log.log("info", "agent_request", request_id=result.get("request_id"), state=result.get("state"),
                          job_id=result.get("job_id"))
 
+    def _job_log(self, entry: q.JobEntry) -> log_layout.RunLog:
+        """A new run log for *entry* in its project's ``reports`` (the hub's for a protected or unknown project).
+
+        Owner: "log everything to reports dated folder and files". Opened when the run starts and written live,
+        so a hang or a crash still leaves what happened; the path goes on the job for Open Log.
+        """
+        job = entry.job
+        name = job["scope"]["project"]
+        folder = None
+        try:
+            from hub.engines.gate import _target_paths  # noqa: PLC0415 - puts target_paths on sys.path
+
+            _target_paths()
+            from hub.settings import registry  # noqa: PLC0415
+
+            found = registry.find(self._projects(), name)
+            folder = found.path if found is not None else None
+        except Exception:  # noqa: BLE001 - no project folder: the hub's reports folder takes the log
+            folder = None
+        return log_layout.open_log(log_layout.project_reports(folder), JOB_LOG_WHAT,
+                                   command=f"background helper job {entry.job_id}", project=name,
+                                   label=f"Background helper: translate {name} ({', '.join(job['scope']['locales'])})")
+
+    @staticmethod
+    def _close_job_log(run_log: log_layout.RunLog, entry: q.JobEntry, result: worker.RunResult) -> None:
+        """Close the run log with the job's outcome: done, stopped (paused, yielded, canceled) or failed."""
+        reason = result.reason or ""
+        if result.state == st.DONE:
+            run_log.close(0, f"{entry.count(q.OK)} texts written, {entry.count(q.PARKED)} parked")
+        elif result.state == st.FAILED:
+            run_log.close(1, entry.cause or reason)
+        elif result.state == st.QUEUED and reason == worker.TRANSIENT:
+            # An engine failure: the job retries by itself, but this run failed and the list shows it red.
+            run_log.close(1, f"{entry.cause or reason} (tries again at {entry.retry_at})")
+        elif result.state == st.STOPPED and reason == q.CANCELED:
+            run_log.close(None, "canceled", reason="cancel")
+        elif result.state == st.STOPPED:
+            # A limit was reached: the run ended as asked.
+            run_log.close(0, reason)
+        else:
+            # Paused by the owner or given way to the PC (a yield): stopped, not failed.
+            run_log.close(None, reason, reason="paused")
+
     def _run(self, entry: q.JobEntry) -> dict:
-        """Run one admitted job to its end, a yield or a limit."""
+        """Run one admitted job to its end, a yield or a limit; every step goes to the job's run log."""
         if not self.gpu.acquire(0):
             return self._set(st.WAITING, "gpu_lock", wait=waits.wait(st.ENDS_SELF, "gpu_lock", entry.job_id))
         job = entry.job
+        run_log = self._job_log(entry)
+        log_path = None if run_log.broken else str(run_log.path)
+        run_log.line(f"job {entry.job_id}: project {job['scope']['project']}, languages "
+                     f"{', '.join(job['scope']['locales'])}, levels {', '.join(job['scope']['levels'])}")
         try:
             items = self.parts.items(job)
         except Exception as exc:  # noqa: BLE001 - an unreadable project fails its job, never the daemon
             self.gpu.release()
+            cause = cause_of(exc)
+            run_log.exception(exc, "counting the job's texts")
             # A queued job reaches failed through running (the queue's allowed moves).
             try:
-                self.queue.set_state(entry.job_id, st.RUNNING)
-                self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+                self.queue.set_state(entry.job_id, st.RUNNING, **({"log": log_path} if log_path else {}))
+                self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__, cause=cause)
             except q.QueueError:
                 # Fix: a cancel or pause from the server thread got there first, and the refused move
                 # ended the daemon. The person's change stands.
                 pass
-            self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
+            self.report("error", "job_error", exc, job_id=entry.job_id, log=log_path)
+            run_log.close(1, cause)
             return self._set(st.IDLE)
         # Languages the count left out (an unreadable file): journaled for the job's status row and logged, so the
         # rest of the job runs and the skipped language is still named with its cause. Parts without the hook (tests)
@@ -380,9 +493,12 @@ class Service:
         for row in fixed:
             self.log.log("info", "duplicates_fixed", job_id=entry.job_id, locale=row["locale"], file=row["file"],
                          collapsed=len(row["collapsed"]), removed=len(row["removed"]), run=row["backup_run"])
+            run_log.line(f"fixed duplicate texts in {row['file']} ({row['locale']}); Undo run {row['backup_run']}")
         if skipped:
             self.log.log("warning", "languages_skipped", job_id=entry.job_id,
                          locales=", ".join(r["locale"] for r in skipped), file=skipped[0]["file"], code=skipped[0]["code"])
+            for row in skipped:
+                run_log.line(f"skipped {row['locale']}: {row['file']} cannot be read ({row['code']})")
         if self.settings.keep_awake == "while_running":
             self.awake.update(True)
         # The job is named: a pause, cancel or yield leaves no running row while the block still says
@@ -390,9 +506,12 @@ class Service:
         self._set(st.TRANSLATING, current={"job_id": entry.job_id, "project": job["scope"]["project"],
                                            "locale": ", ".join(job["scope"]["locales"]), "key": ""})
         self._alert(self.alerter.started(job, self.clock.now()))
-        self.log.log("info", "job_start", job_id=entry.job_id, project=job["scope"]["project"], strings=len(items))
+        self.log.log("info", "job_start", job_id=entry.job_id, project=job["scope"]["project"], strings=len(items),
+                     log=log_path)
+        run_log.line(f"{len(items)} texts to translate")
         if self.gpu.last == "abandoned":
             self.log.log("warning", "gpu_lock_abandoned", job_id=entry.job_id)
+            run_log.line("the GPU lock was abandoned by a tool that ended; taken over")
 
         # Readings behind the last yield reason, for the log and the status.
         why: dict[str, dict] = {}
@@ -419,6 +538,18 @@ class Service:
                 why[decision.reason] = decision.params.get(decision.reason, {})
             return decision.reason
 
+        def translate(job_rec: Mapping, item: worker.Item) -> worker.Outcome:
+            """The engine call, with each text's outcome and any traceback written to the run log."""
+            try:
+                outcome = self.parts.translate(job_rec, item)
+            except Exception as exc:
+                run_log.exception(exc, f"translating {item.locale} {item.key}")
+                raise
+            # An ok text is one short line; anything else says what the engine reported.
+            detail = "" if outcome.kind == worker.OUT_OK else f": {outcome.finding or ''}"
+            run_log.line(f"{item.locale} {item.key}: {outcome.kind}{detail}")
+            return outcome
+
         def on_string(e: q.JobEntry) -> None:
             done = e.count(q.OK) + e.count(q.PARKED) + e.count(q.REFUSED)
             self._alert(self.alerter.progress(job, done, e.total, self.clock.now()))
@@ -429,16 +560,18 @@ class Service:
             return cfg.effective_limits(job, self.settings)
 
         try:
-            result = worker.run_job(self.queue, entry.job_id, items, self.parts.translate, self.parts.commit,
-                                    should_yield, limits_source=limits, on_string=on_string)
+            result = worker.run_job(self.queue, entry.job_id, items, translate, self.parts.commit,
+                                    should_yield, limits_source=limits, on_string=on_string, run_log=log_path)
         except Exception as exc:  # noqa: BLE001 - a failed run is reported, never a dead daemon (plan 6.7)
+            cause = cause_of(exc)
             if entry.state == st.RUNNING:
                 try:
-                    self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+                    self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__, cause=cause)
                 except q.QueueError:
                     # A pause or cancel landed after the check; it stands.
                     pass
-            self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
+            run_log.exception(exc, "running the job")
+            self.report("error", "job_error", exc, job_id=entry.job_id, log=log_path)
             result = worker.RunResult(entry.state, type(exc).__name__)
         finally:
             self._end_parts(entry.job_id)
@@ -447,13 +580,23 @@ class Service:
         # Empty when the run ended for another reason than a failed admission rule.
         params = why.get(result.reason, {})
         self.log.log("info", "job_end", job_id=entry.job_id, state=result.state, reason=result.reason,
-                     reason_params=params)
+                     reason_params=params, cause=entry.cause if result.state != st.DONE else None)
+        run_log.line(f"ended: {result.state}" + (f" ({result.reason})" if result.reason else "")
+                     + (f" {params}" if params else ""))
+        self._close_job_log(run_log, entry, result)
         # Giving way to a queued run is not the PC being busy, so it never builds up a back-off.
-        if result.state == st.QUEUED and result.reason not in (None, "transient", YIELD_OWNER_JOB):
+        if result.state == st.QUEUED and result.reason not in (None, worker.TRANSIENT, YIELD_OWNER_JOB):
             # A yield: back off after repeated yields (plan 6.5).
             self.backoff.record_yield(self.clock.now())
         self._alert(self.alerter.ended(job, result.state, result.reason, entry.count(q.OK),
                                        max(entry.total, len(entry.finished)), self.clock.now()))
+        if result.state == st.QUEUED and result.reason == worker.TRANSIENT:
+            # Fix: an engine failure showed an idle helper; the status says waiting, why and until when.
+            self.log.log("warning", "job_retry", job_id=entry.job_id, cause=entry.cause, retry_at=entry.retry_at,
+                         retries=entry.retries)
+            _log.warning("job %s waits until %s after an engine failure: %s", entry.job_id, entry.retry_at,
+                         entry.cause)
+            return self._retry_wait(entry)
         if result.state != st.QUEUED or result.reason not in st.REASONS:
             return self._set(st.IDLE)
         # A yield on a failed rule is judged like a refused start; one on missing signals has no decision.
@@ -468,7 +611,7 @@ class Service:
         try:
             self.parts.end(job_id)
         except Exception as exc:  # noqa: BLE001 - an unload problem must not kill the daemon
-            self.log.log("warning", "job_end_hook", job_id=job_id, error=type(exc).__name__)
+            self.report("warning", "job_end_hook", exc, job_id=job_id)
 
     def _housekeeping(self) -> None:
         """Daily log pruning and journal rotation, and the morning summary when an overnight window closes."""
@@ -493,12 +636,21 @@ class Service:
             gone = self.queue.rotate(self.settings.logs.keep_days)
         except OSError as exc:
             # The old journal is still whole (atomic replace); the next day's poll tries again.
-            self.log.log("warning", "journal_rotate_error", error=type(exc).__name__)
+            self.report("warning", "journal_rotate_error", exc)
             return
         if gone:
             self.log.log("info", "journal_rotated", jobs=len(gone))
 
     # ---- server --------------------------------------------------------
+
+    def server_error(self, method: str, path: str, reference: str, exc: BaseException) -> None:
+        """An unexpected failure answering a request: method, path and reference, never the token or the body."""
+        self.report("error", "request_error", exc, method=method, path=path, reference=reference)
+
+    def _refused(self, kind: str, problems: list[str]) -> None:
+        """A refused job (an agent session, an invalid record): one line in the daemon log and on stderr."""
+        self.log.log("warning", "job_refused", kind=kind, problems=problems)
+        _log.warning("job refused (%s): %s", kind, "; ".join(problems))
 
     def _backend(self):
         """The backend the server answers from (the real hub unless a test passes one)."""
@@ -506,7 +658,7 @@ class Service:
             return self._make_backend(self)
         from .hub_backend import HubBackend  # noqa: PLC0415 - pulls in the hub report stack
         return HubBackend(self.hub_root, self.queue, self.status, clock=self.clock,
-                          cancel_stuck=self.cancel_stuck)
+                          cancel_stuck=self.cancel_stuck, on_refused=self._refused)
 
     def start(self) -> str:
         """Take the instance lock, serve on loopback, write the session file; returns a browser link."""
@@ -519,7 +671,8 @@ class Service:
         if stale:
             self.log.log("info", "idle_jobs_dropped", jobs=len(stale), why="helper_start")
         backend = self._backend()
-        self.server = srv.LiveServer(lambda port: srv.App(backend, self.session, port), self.port)
+        self.server = srv.LiveServer(lambda port: srv.App(backend, self.session, port, on_error=self.server_error),
+                                     self.port)
         self.port = self.server.server_address[1]
         write_private(self.folder / SESSION,
                       json.dumps(srv.session_file_data(self.port, self.session, self.clock.now())) + "\n")

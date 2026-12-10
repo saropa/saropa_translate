@@ -14,7 +14,10 @@ Per string:
    else happens, so a crash after this point never needs the model again.
    An ``invalid`` value is an attempt; after ``max_attempts`` consecutive
    attempts the string is parked. A ``transient`` outcome (timeout, server
-   down) is not an attempt (C7): the job yields and retries later.
+   down) is not an attempt (C7): the job yields and retries later, after a
+   back-off (``retry_delay``: 15 s doubling to 5 min) recorded on the job
+   with the engine's own cause text, so the status says why it waits and
+   until when instead of showing an idle helper.
 4. Every ``batch_size`` strings or ``batch_seconds`` seconds, write the
    batch's values through *commit* and journal the batch.
 
@@ -25,7 +28,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 
+from . import clock as _clock
 from . import journal as jn
 from . import queue as q
 from . import status as st
@@ -40,6 +45,18 @@ OUT_TRANSIENT = "transient"
 OUT_STALLED = "stalled"   # no tokens for 30 s or output over 4x the source (plan 6.7): park, continue
 # Worker results.
 YIELDED = "yielded"
+# Why a job went back to the queue after an engine failure that is not the text's fault (timeout, server down).
+TRANSIENT = "transient"
+# Back-off after a transient failure: 15 s, doubled per failure in a row, at most 5 minutes. Fix: the job was
+# requeued with no wait, so a stopped Ollama was asked again every poll while the status said "idle".
+RETRY_FIRST_SECONDS = 15.0
+RETRY_MAX_SECONDS = 300.0
+
+
+def retry_delay(retries: int) -> float:
+    """Seconds to wait before the next try after *retries* earlier transient failures in a row (0 = the first)."""
+    # Bounded doubling: a long outage costs one try every 5 minutes, never a busy loop.
+    return min(RETRY_MAX_SECONDS, RETRY_FIRST_SECONDS * (2 ** max(0, min(retries, 16))))
 
 
 @dataclass(frozen=True)
@@ -94,19 +111,21 @@ ShouldYield = Callable[[], "str | None"]
 def run_job(queue: q.JobQueue, job_id: str, items: Iterable[Item], translate: Translate, commit: Commit,
             should_yield: ShouldYield, *, batch_size: int = BATCH_SIZE,
             batch_seconds: float = BATCH_SECONDS, limits_source: Callable[[], Mapping] | None = None,
-            on_string: Callable[[q.JobEntry], None] | None = None) -> RunResult:
+            on_string: Callable[[q.JobEntry], None] | None = None, run_log: str | None = None) -> RunResult:
     """Run *job_id* over *items* until it ends, yields or hits a limit; see the module doc.
 
     *limits_source*, when given, is read at the start and after every batch
     (task 7: a changed setting takes effect on the next batch); otherwise the
     job's own limits apply. *on_string* is called after each finished string
-    (progress alerts).
+    (progress alerts). *run_log* is the path of this run's log, kept on the job so the status offers Open Log.
     """
     entry = queue.get(job_id)
     job = entry.job
     clock = queue.clock
     items = list(items)
-    queue.set_state(job_id, st.RUNNING, entry.reason if entry.reason == "run_now" else None)
+    # The run's log path rides on the state record only when there is one (tests and older callers pass none).
+    queue.set_state(job_id, st.RUNNING, entry.reason if entry.reason == "run_now" else None,
+                    **({"log": run_log} if run_log else {}))
     # The total is journaled once per run so the status shows "n of m".
     if entry.total != len(items):
         queue.record(jn.JOB_TOTAL, job_id=job_id, total=len(items))
@@ -115,13 +134,13 @@ def run_job(queue: q.JobQueue, job_id: str, items: Iterable[Item], translate: Tr
     batch: list[tuple[str, str]] = []
     batch_start = clock.now()
 
-    def end(state: str, reason: str | None) -> RunResult:
-        """Write the open batch, then move the job to its end state."""
+    def end(state: str, reason: str | None, **extra: object) -> RunResult:
+        """Write the open batch, then move the job to its end state (*extra* goes on the state record)."""
         _flush(queue, entry, commit)
         # A pause or cancel from the owner already set the state; keep it.
         if entry.state == st.RUNNING:
             try:
-                queue.set_state(job_id, state, reason)
+                queue.set_state(job_id, state, reason, **extra)
             except q.QueueError:
                 # Fix: a pause or cancel from the server thread after the check raised out of the run.
                 pass
@@ -154,8 +173,12 @@ def run_job(queue: q.JobQueue, job_id: str, items: Iterable[Item], translate: Tr
                 batch.append((item.locale, item.key))
                 break
             if outcome.kind == OUT_TRANSIENT:
-                # Not an attempt (C7): yield and retry this string later.
-                return end(st.QUEUED, "transient")
+                # Not an attempt (C7): yield and retry this string later, after a growing wait. The engine's cause
+                # text is kept on the job so the status and the job's log say what failed (it was discarded).
+                delay = retry_delay(entry.retries)
+                retry_at = clock.now() + timedelta(seconds=delay)
+                return end(st.QUEUED, TRANSIENT, cause=outcome.finding or TRANSIENT,
+                           retry_at=_clock.stamp(retry_at), retries=entry.retries + 1)
             if outcome.kind == OUT_STALLED:
                 queue.record(jn.STRING_DONE, job_id=job_id, locale=item.locale, key=item.key,
                               source_hash=item.source_hash, context_hash=item.context_hash,

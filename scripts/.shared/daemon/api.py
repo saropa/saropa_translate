@@ -37,9 +37,13 @@ ROUTES = (
     ("POST", "/api/action"),
     ("POST", "/api/open_code"),
 )
+# The Logs views (owner: logs surfaced in the web views): the listing, and one log's text by its listing id
+# (``?id=<id>&offset=<bytes>``). Answered from the log folders (``logs_view``), not from the report bundle.
+VIEW_LOGS = "logs"
+VIEW_LOG = "log"
 # Views the pages load (dashboard/README.md "Views").
 VIEWS = ("meta", "overview", "project", "language", "findings", "levels", "models", "config", "jobs",
-         "pc", "setup", "keyscan")
+         "pc", "setup", "keyscan", "logs", "log")
 
 # Action kinds and their required fields. WS08's kinds are answered with the
 # existing C12, C13, C15, C16 and WS23 calls; the jobs.* kinds are the plan
