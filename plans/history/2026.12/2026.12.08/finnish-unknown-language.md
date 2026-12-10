@@ -60,6 +60,15 @@ A second review of the benchmark fix found that the `flutter` flag alone was not
 - Latvian, Finnish and Czech ARB files were looked for under `D:\src`, read only: none exist (the only `lv`, `fi` and `cs` files are Android build intermediates, not catalogs), so no real-world plural values could be checked.
 - Tests, each file in its own process: bench/tests test_spans_checks (29), test_followups (26), test_rescore (5), test_runner (17); hub/tests test_intl_plural_rules (11), test_validate_icu (31), test_locale_list_sync (17), test_plural_overlap (28), test_plural_number_hardening (46), test_validate_contract (15), test_plural_literal_keyword (15), test_singular_one_source (49): all OK.
 
+## Newly failing translations on the Translate home (2026-12-10)
+
+The version bump to "12" means stored translations can fail checks they passed before. The owner asked that each project say how many, with a button that opens them.
+
+- Already there, reused: `hub.audit.levels.preview_checks` and `preview` (`levels preview`, default: the checks `HARD_CHECK_VERSIONS` marks newer than `VALIDATOR_VERSION - 1`), read by the extension's review check after every project check (`checks/kinds/review.ts`, field `stricter`), and Review's "Fails a newer check" group, which lists them with Redo, Approve and Edit. The project check's cache stamp includes `VALIDATOR_VERSION`, so the bump rechecks every text before the review check reads the list. No Python change was needed.
+- Missing, added: a signal on the project's home. `translate.ts` `stricterCount` counts the newer-check list's texts once each (as Review counts its group) into the state field `stricter`; op `reviewStricter` opens Review with `{chip: "stricter"}` (the focus Review already accepts) and starts nothing. `translate.js` `drawStricter` draws one line under the summary lines: the warning icon, "{count} translations fail a newer check." and the link Review Them (arrow, not the tab's blue button). Zero, an unreadable list or no review result yet draws nothing. Strings in `dashboard/strings/translate.en.json` only.
+- Tests: extension translate.controller (120, two new), translate.screen (75, one new), strings.keys, style.guards, markers.guards, markers.screen: all pass.
+- Remaining: the count covers the checks added in the newest version only (the preview's default); a project not opened across two version bumps does not count the older bump's checks unless Review's Narrow the list sets an earlier version.
+
 ## Tests run
 
 Each file in its own process, from `scripts/.shared/hub/tests/`, with a temporary `SAROPA_TRANSLATE_CACHE_DIR` and the owner go-ahead, target and machine-translate variables unset:

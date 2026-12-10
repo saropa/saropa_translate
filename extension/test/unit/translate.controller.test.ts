@@ -1343,6 +1343,33 @@ describe("translate tab: a language handed over from Problems", () => {
     assert.deepEqual(r.state().languages.filter((l) => l.ticked).map((l) => l.locale).sort(), ["de", "ja"]);
   });
 
+  // After the checking rules change, the home counts what the review check's newer-check list names.
+  it("translations failing a newer check: counted once each, and Review Them opens Review on that group", async () => {
+    const item = (key: string, locale: string) => ({ project: "", resource: `l/app_${locale}.arb`, key, locale, level: "translated" });
+    // The same text listed twice is one translation, as Review's group counts it.
+    const r = await rig({ review: () => ({ ...reviewOf(true), stricter: [item("a", "de"), item("b", "de"), item("a", "ja"), item("a", "de")] }) });
+    assert.equal(r.state().stricter, 3);
+    const opened: unknown[] = [];
+    const real = r.host.open.bind(r.host);
+    r.host.open = (target, focus) => { opened.push([target, focus]); };
+    await r.op("reviewStricter");
+    assert.deepEqual(opened, [["review", { chip: "stricter" }]]);
+    assert.equal(r.spawn.calls.length, 0, "the click only opens Review");
+    r.host.open = real;
+  });
+
+  it("translations failing a newer check: none, or a list that could not be read, shows nothing and opens nothing", async () => {
+    for (const stricter of [[], null, undefined]) {
+      const r = await rig({ review: () => ({ ...reviewOf(true), ...(stricter === undefined ? {} : { stricter }) }) });
+      assert.equal(r.state().stricter, 0, String(stricter));
+      const opened: unknown[] = [];
+      r.host.open = (target, focus) => { opened.push([target, focus]); };
+      // A stale screen's click redraws and opens nothing.
+      await r.op("reviewStricter");
+      assert.deepEqual(opened, []);
+    }
+  });
+
   it("Fix Broken Texts opens Problems filtered to that language's broken texts and starts nothing", async () => {
     const r = await rig({ facts: () => facts([["de", "failed", 2], ["ja", "missing", 2]]) });
     assert.equal(r.state().languages.find((l) => l.locale === "de")!.broken, 2);
