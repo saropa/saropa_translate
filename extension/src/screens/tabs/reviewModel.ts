@@ -130,6 +130,12 @@ export interface ReviewCheck {
   /** Texts a newer check fails; null or absent when that list could not be read. */
   stricter?: PreviewItem[] | null;
   /**
+   * The newer-check list read without Narrow the list's --since/--check; present only while one of those is on
+   * (otherwise `stricter` is already whole). The Translate home counts this one, so its number never follows a
+   * choice made on Review. null when it could not be read.
+   */
+  stricterWhole?: PreviewItem[] | null;
+  /**
    * The levels list read again with Narrow the list's problem and English-changed filters; present only
    * while one is on. It replaces `levels` for the approved and locked groups alone, so the counts and
    * texts everything else uses stay whole.
@@ -642,8 +648,12 @@ export function madeBy(row: { engine: string; model: string; notes: string[] }):
 // ---- the selection file ---------------------------------------------------------------------------
 
 /** The selection file content the CLI reads with --select (levels and redo). */
-export function selectionJson(items: readonly { resource: string; key: string; locale: string }[]): string {
-  return JSON.stringify(items.map((i) => ({ resource: i.resource, key: i.key, locale: i.locale })));
+export function selectionJson(items: readonly { resource: string; key: string; locale: string }[],
+                              accept?: (item: { resource: string; key: string; locale: string }) => boolean): string {
+  // `accept` marks the items whose hard findings `levels approve` accepts with the approval ("accept_findings":
+  // true); only Approve passes it, for the texts of the "Fails a newer check" group.
+  return JSON.stringify(items.map((i) => ({ resource: i.resource, key: i.key, locale: i.locale,
+    ...(accept && accept(i) ? { accept_findings: true } : {}) })));
 }
 
 // ---- command lines (translate.py arguments) ------------------------------------------------------
@@ -794,8 +804,16 @@ export function queueArgs(project: string, selectFile: string): string[] {
 }
 
 /** Approve, lock, unlock, or use English (removes the translation) for the chosen rows. */
-export function levelArgs(what: "approve" | "block" | "unblock" | "clear", project: string, selectFile: string): string[] {
-  return ["levels", what, project, "--select", selectFile, "--reason", SCREEN_REASON, "--apply"];
+export function levelArgs(what: "approve" | "block" | "unblock" | "clear", project: string, selectFile: string,
+                          actionId?: string): string[] {
+  // Approve names its action, so the Undo it offers takes back exactly that action (levels undo --action-id).
+  return ["levels", what, project, "--select", selectFile, "--reason", SCREEN_REASON,
+    ...(actionId ? ["--action-id", actionId] : []), "--apply"];
+}
+
+/** Take back one Approve: its level changes and the findings it accepted (Review's Undo after Approve). */
+export function levelsUndoArgs(project: string, actionId: string): string[] {
+  return ["levels", "undo", project, "--action-id", actionId, "--reason", SCREEN_REASON, "--json"];
 }
 
 /** Put the old values of redone rows back. */

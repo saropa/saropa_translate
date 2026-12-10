@@ -74,6 +74,8 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - A compare run waiting for the graphics card says why on its run bar.
 - Open Log of a run whose log is gone, an out-of-date file link, and Translate clicks that started nothing now say so in the card instead of doing nothing.
 - The Jobs page's refresh and helper-not-running warnings now say what to do.
+- Translations that fail a newer check: the Translate home's count no longer changes with Review's "Narrow the list", Review Them now shows that whole group for this project in every language, and Approve in that group now clears the text from it (it was refused) and offers Undo; `levels approve` accepts a chosen text's newer-check findings when its selection marks it, and `levels undo <project> --action-id ID` takes back that approval.
+- Compare Models now tells a Flutter app plural the number rules a translation run gives (write a form from its English with the number in place of the digit, or only words when the number is written outside the plural), and its retry names the rule a fixed-number answer broke.
 
 ### Updated
 
@@ -91,6 +93,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - The style guide allows the one log channel; a guard test allows exactly one.
 - Tests for live logs, the helper log and early exit, the request log, the event log layout, the helper's logging, retries, the logs views and tab, and the compare wait label.
 - `cldr_plurals.CLDR_VERSIONS` records which CLDR release each language's plural rows came from (47 for the 19 later languages, 49 for the rest); `test_intl_plural_rules` also compares every cardinal row with the installed intl; `cldr_plurals.flutter_swapped` is the one `=N`-to-keyword rule the hub validator and the benchmark checks share, and benchmark ARB rows report `icu_exact_form_shared`.
+- The review check reads `levels preview` a second time without `--since`/`--check` while one is on (`stricterWhole`); `ProtectedStore.accept_for_action` and `unaccept_action` record and take back acceptances by action id; `audit.levels.lift_accepted`, `accept_findings` and `undo_action`; a string whose only level record was undone reads as unrecorded again; bench `_number_rules` reads the rules from `units.plan`, and `defect_lines` takes the exact-form findings' details.
 
 ---
 

@@ -33,7 +33,7 @@ from __future__ import annotations
 import fnmatch
 import uuid
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hub import adapters
@@ -230,6 +230,12 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     return rows
 
 
+def _undone_to_start(history: list[dict]) -> bool:
+    """True when the string's only change was undone: two records, the second the undo of the first."""
+    return (len(history) == 2 and history[-1].get("action") == lv.UNDO
+            and history[-1].get("undo_of") == history[0].get("id"))
+
+
 def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=None) -> Row:
     """One Row: findings, recorded or derived level, source hashes."""
     sid = StringId(ref.path, entry.key, ref.locale)
@@ -253,7 +259,10 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
                 # A damaged acceptance file stops like any unreadable file: callers word AuditError, not this.
                 raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
         hard = tuple(sorted(found))
-    if history:
+    # A history whose newest record undoes its first one is back where no level was recorded (Review's Undo of
+    # Approve on a text approved for the first time): the level is derived again, so a text with a hard finding
+    # reads "failed" as it did before the approval, not the "translated" the approval started from.
+    if history and not _undone_to_start(history):
         level, recorded = history[-1]["level_to"], True
     elif entry.value is None:
         level, recorded = "missing", False
@@ -451,6 +460,100 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
         except lv.TransitionRefused as exc:
             out.refused.append((row, str(exc)))
     return out
+
+
+def lift_accepted(rows: Iterable[Row], accept: frozenset[tuple[str, str, str]]) -> tuple[list[Row], list[Row]]:
+    """``(rows to plan, rows that only need their findings accepted)`` for ``approve`` that accepts findings.
+
+    Fix (code review): approving a text of Review's "Fails a newer check" group did nothing. Its hard finding
+    made ``_check`` skip it ("cannot be approved"), an unrecorded one also reads ``failed``, and nothing
+    recorded the finding as accepted, so ``levels preview`` kept listing it. For each row named in *accept*
+    (``(resource, key, locale)``) the findings are taken as the owner's to accept: the row is planned as if they
+    were accepted (no findings; an unrecorded ``failed`` is ``translated``, as ``_row`` derives it without them).
+    A row already ``native_approved`` has no approve transition left (C12), so it only gets the acceptance.
+    Rows not in *accept* pass through unchanged, so approve still refuses a damaged text by accident.
+    """
+    planned: list[Row] = []
+    accept_only: list[Row] = []
+    for row in rows:
+        # Not named for acceptance: the usual approve rules apply, findings included.
+        if (row.resource, row.key, row.locale) not in accept:
+            planned.append(row)
+            continue
+        # Only a derived level came from the findings; a recorded one is history and stays.
+        level = "translated" if not row.recorded and row.level == "failed" else row.level
+        lifted = replace(row, findings=(), level=level)
+        # Already approved: the level stays, only the findings are accepted.
+        if lifted.level == "native_approved":
+            accept_only.append(lifted)
+        else:
+            planned.append(lifted)
+    return planned, accept_only
+
+
+def accept_findings(root: Path, config: ProjectConfig, rows: Iterable[Row], *, reason: str | None,
+                    action_id: str) -> int:
+    """Accept every hard finding ``levels preview`` reports on each row's current text; returns records written.
+
+    The findings come from :func:`preview` itself over every hard check, so what is accepted is exactly what
+    the preview (and the gate) would report, known-bad included, and the text leaves Review's newer-check
+    group. Recorded under *action_id* so ``levels undo`` takes them back with the level change.
+    """
+    rows = list(rows)
+    # Nothing to accept: no file is read.
+    if not rows:
+        return 0
+    wanted = {(r.resource, r.key, r.locale) for r in rows}
+    found, _ = preview(root, config, HARD_IDS, locales={r.locale for r in rows}, resources={r.resource for r in rows})
+    items = [(StringId(p.resource, p.key, p.locale), p.value, check) for p in found
+             if (p.resource, p.key, p.locale) in wanted and p.value is not None for check in p.checks]
+    # The screen always sends a reason; a terminal approve without one still records why.
+    why = reason if reason and reason.strip() else "approved"
+    return ProtectedStore.for_project(root).accept_for_action(items, why, ACTOR_KIND, action_id)
+
+
+class UndoRefused(ValueError):
+    """``undo_action`` refused for good: ``code`` is ``unknown``, ``already`` or ``changed`` (the screen's codes)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        """Keep the refusal code beside the sentence."""
+        super().__init__(message)
+        self.code = code
+
+
+def undo_action(root: Path, action_id: str, *, reason: str) -> tuple[int, int]:
+    """Take back one owner action (``levels approve``): ``(level changes undone, accepted findings taken back)``.
+
+    Review's Approve offers Undo (owner ruling: a reversible action runs on its click and offers Undo). Each
+    level record of the action is reversed by ``LevelStore.undo`` and each finding it accepted is unaccepted.
+    Every record is checked before anything is written: a text whose level changed again since is refused
+    for the whole action (``changed``), so an undo never rewrites history out of order or half-way.
+    """
+    store = lv.LevelStore.for_project(root)
+    protected = ProtectedStore.for_project(root)
+    ours = [rec for rec in store.records() if rec.get("action_id") == action_id and rec.get("action") != lv.UNDO]
+    accepts = protected.action_acceptances(action_id)
+    # No record names this action in this project: nothing could be taken back.
+    if not ours and not accepts:
+        raise UndoRefused("unknown", t("cli.levels.undo.unknown", action_id=action_id))
+    pending: list[dict] = []
+    for rec in ours:
+        latest = store.history(StringId.of(rec))[-1]
+        if latest["id"] == rec["id"]:
+            pending.append(rec)
+        # Undone before (an earlier click): skipped, not a conflict.
+        elif latest.get("action") == lv.UNDO and latest.get("undo_of") == rec["id"]:
+            continue
+        else:
+            # A later level change of the same text: undoing would skip over it.
+            raise UndoRefused("changed", t("cli.levels.undo.changed", name=rec.get("key"), locale=rec.get("locale")))
+    for rec in pending:
+        store.undo(rec["id"], ACTOR_NAME, reason)
+    findings = protected.unaccept_action(action_id, ACTOR_KIND, reason)
+    # Nothing was left of the action: said as such, so the button is not offered again.
+    if not pending and not findings:
+        raise UndoRefused("already", t("cli.levels.undo.already"))
+    return len(pending), findings
 
 
 def _refs(project) -> dict[tuple[str, str], base.ResourceRef]:

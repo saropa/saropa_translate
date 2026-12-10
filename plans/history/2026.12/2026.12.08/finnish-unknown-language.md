@@ -69,6 +69,15 @@ The version bump to "12" means stored translations can fail checks they passed b
 - Tests: extension translate.controller (120, two new), translate.screen (75, one new), strings.keys, style.guards, markers.guards, markers.screen: all pass.
 - Remaining: the count covers the checks added in the newest version only (the preview's default); a project not opened across two version bumps does not count the older bump's checks unless Review's Narrow the list sets an earlier version.
 
+## Code review fixes (2026-12-10)
+
+A code review of cac2296a and d747c9ab raised four findings; each was checked against the code and confirmed.
+
+- The home count read the review check's `stricter`, which follows Review's Narrow the list (`--since`/`--check`). While one is on, the review check now also reads `levels preview` whole (`stricterWhole`), and `stricterCount` counts that one.
+- Review Them kept Review's earlier language filter, every-project scope and narrowing. It now hands over `{chip: "stricter", whole: true}`; Review's `focus` resets the three and rereads the list when it was narrowed.
+- Approve in the "Fails a newer check" group did not clear the text: `levels approve` refused a text with a hard finding (and an unrecorded one reads `failed`), and recorded no acceptance, so `levels preview` kept listing it. Review now marks those texts `"accept_findings": true` in the selection; `levels approve` plans them without their findings, approves them (an already approved one only gets the acceptance), then accepts exactly what `preview` reports on the current text, under the action id Review passes (`--action-id`). No protection is written. Review offers Undo, which runs the new `levels undo <project> --action-id ID --json`: it reverses the action's level records (refused whole if a text changed again since) and unaccepts its findings. A string whose only level record was undone reads as unrecorded again, so the text is back to `failed`. Test: `test_cli_levels_preview.ApproveAcceptsTests` (approve removes it from the preview, undo restores it, a later change refuses the undo).
+- The benchmark ARB prompt listed only the planned selectors. `bench/adapters/base._number_rules` now reads the hub plan's number rules from each planned form's hint (`units._with_count_hint` with the rewritten English text, `units.NUMBER_OUTSIDE_HINT`) and adds them to the prompt in the hub's own words; `defect_lines` names the rule after `icu_exact_form_shared` (the hub's `EXACT_SHARED_LINE` in the number-outside case, else the finding's own sentence).
+
 ## Tests run
 
 Each file in its own process, from `scripts/.shared/hub/tests/`, with a temporary `SAROPA_TRANSLATE_CACHE_DIR` and the owner go-ahead, target and machine-translate variables unset:

@@ -7,6 +7,7 @@ Commands::
     levels detect <project> [--apply]
     levels preview <project> [--since VERSION] [--check ID ...] [--locale TAG ...]
                              [--resource NAME ...] [--format md|csv|json]
+    levels undo <project> --action-id ID [--reason TEXT] [--json]
 
 Every command takes ``--all-projects`` in place of ``<project>``: all
 active registered projects (C12 point 10; the default stays one project).
@@ -24,6 +25,14 @@ Filters and scopes (C12): ``--resource`` (path or config name), ``--key``
 ``--source-changed``, ``--select FILE`` (a JSON list of
 ``{"resource", "key", "locale"}``). Together they give every C12 scope:
 string, selection, key, language, project and level.
+
+``approve`` with ``--select``: an item may carry ``"accept_findings": true``
+(Review's "Fails a newer check" group). Approving it also accepts the hard
+findings ``preview`` reports on its current text, so it leaves that list;
+without the flag approve still refuses a text with a hard finding.
+``--action-id`` lets the caller name the action, and ``levels undo
+--action-id`` takes back its level changes and accepted findings together
+(Review's Undo after Approve).
 
 ``list --made-by`` (UI plan 9.9, JSON only) adds ``engine`` and ``model`` to
 each string: who made its current text, read from the language's history
@@ -121,6 +130,15 @@ def configure(parser) -> None:
         if name == "queue":
             child.add_argument("--include-translated", action="store_true",
                                help=t("cli.levels.opt.include_translated"))
+        # Review's Approve names its action, so the Undo it offers can take back exactly that action.
+        if name == "approve":
+            child.add_argument("--action-id", dest="action_id", metavar="ID", default=None,
+                               help=t("cli.levels.opt.action_id"))
+    undo = actions.add_parser("undo", help=t("cli.levels.undo.help"))
+    _project(undo)
+    undo.add_argument("--action-id", dest="action_id", metavar="ID", required=True, help=t("cli.levels.opt.action_id"))
+    undo.add_argument("--reason", default=None, help=t("cli.settings.opt.reason"))
+    undo.add_argument("--json", action="store_true", help=t("cli.levels.opt.json"))
 
 
 def _selection(path: str | None) -> frozenset | None:
@@ -136,6 +154,27 @@ def _selection(path: str | None) -> frozenset | None:
             for i in data):
         raise ValueError(t("cli.levels.error.select", detail="expected a list of {resource, key, locale}"))
     return frozenset((i["resource"], i["key"], i["locale"]) for i in data)
+
+
+def _accepting(path: str | None) -> frozenset:
+    """Identities of the ``--select`` items marked ``"accept_findings": true`` (``_selection`` checked the file)."""
+    # No selection: nothing is accepted (a terminal approve keeps refusing a text with a hard finding).
+    if path is None:
+        return frozenset()
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    # Only a literal true counts: a stray string or number never accepts a finding.
+    return frozenset((i["resource"], i["key"], i["locale"]) for i in data if i.get("accept_findings") is True)
+
+
+def _action_id(value: str | None) -> str:
+    """The caller's action id (32 hex characters, as the tool makes them) or a new one; ValueError if malformed."""
+    # None: the tool names the action itself, as before.
+    if value is None:
+        return uuid.uuid4().hex
+    # A malformed id could collide with or hide another action's records.
+    if len(value) != 32 or any(c not in "0123456789abcdef" for c in value):
+        raise ValueError(t("cli.levels.error.action_id", action_id=value))
+    return value
 
 
 def _filter(args) -> lvl.Filter:
@@ -287,6 +326,8 @@ def run(args) -> int:
         return _common.USAGE
     if args.action == "preview":
         return _preview(args, root)
+    if args.action == "undo":
+        return _undo(args, root)
     name = args.project
     try:
         flt = _filter(args) if args.action != "detect" else lvl.Filter()
@@ -340,15 +381,29 @@ def run(args) -> int:
 
 def _act(args, root: Path, flt: lvl.Filter, loaded: list) -> int:
     """One C12 action over the loaded projects: counts first, then writes with --apply."""
-    plans = [(target, config, lvl.plan(args.action, lvl.select(rows, flt), reason=args.reason,
-                                       include_translated=getattr(args, "include_translated", False)))
-             for target, config, rows in loaded]
-    # The count comes first, always (C12: every bulk action shows it before applying).
-    print(t("cli.levels.plan", action=args.action, change=sum(len(p.changes) for _, _, p in plans),
-            skip=sum(len(p.skipped) for _, _, p in plans)))
-    for target, _, the_plan in plans:
+    try:
+        # One id over every project: one action of the owner (C12 bulk row). Review's Approve names it.
+        action_id = _action_id(getattr(args, "action_id", None))
+        # Approve of Review's newer-check texts accepts their findings (select items marked accept_findings).
+        accept = _accepting(args.select) if args.action == "approve" else frozenset()
+    except (OSError, ValueError) as exc:
+        _common.err(str(exc))
+        return _common.USAGE
+    plans = []
+    for target, config, rows in loaded:
+        chosen = lvl.select(rows, flt)
+        # Rows named for acceptance are planned without their findings; approved ones only get the acceptance.
+        chosen, accept_only = lvl.lift_accepted(chosen, accept) if accept else (chosen, [])
+        plans.append((target, config, lvl.plan(args.action, chosen, reason=args.reason,
+                                               include_translated=getattr(args, "include_translated", False)),
+                      accept_only))
+    # The count comes first, always (C12: every bulk action shows it before applying). A text whose findings
+    # alone are accepted changes too, so it is counted.
+    print(t("cli.levels.plan", action=args.action, change=sum(len(p.changes) + len(o) for _, _, p, o in plans),
+            skip=sum(len(p.skipped) for _, _, p, _ in plans)))
+    for target, _, the_plan, accept_only in plans:
         if args.all_projects:
-            print(t("cli.levels.project", project=target.name, change=len(the_plan.changes),
+            print(t("cli.levels.project", project=target.name, change=len(the_plan.changes) + len(accept_only),
                     skip=len(the_plan.skipped)))
         for row, why in the_plan.skipped:
             print(t("cli.levels.skipped", name=row.key, locale=row.locale, reason=why))
@@ -360,10 +415,8 @@ def _act(args, root: Path, flt: lvl.Filter, loaded: list) -> int:
     )
 
     backup_root = args.backup_root or root / BACKUPS_FOLDER
-    # One id over every project: one action of the owner (C12 bulk row).
-    action_id = uuid.uuid4().hex
     code, done, refused, attempted = _common.OK, 0, [], False
-    for target, config, the_plan in plans:
+    for target, config, the_plan, accept_only in plans:
         # Across projects, one with nothing to change needs no approval and no warning.
         if args.all_projects and not the_plan.changes:
             continue
@@ -372,19 +425,73 @@ def _act(args, root: Path, flt: lvl.Filter, loaded: list) -> int:
             _common.err(blocked)
             code = _common.FAILED
             continue
-        if not the_plan.changes:
+        # Nothing to approve and nothing to accept: nothing is written.
+        if not the_plan.changes and not accept_only:
             continue
         project = ProjectRef(config.name, target.root, config, backup_root)
         outcome = lvl.apply(the_plan, project, reason=args.reason, action_id=action_id)
         attempted = True
         done += len(outcome.done)
         refused += outcome.refused
+        if accept:
+            # Only texts whose approval went through (or that were approved already) get their findings accepted,
+            # so a refused approval leaves the text in the newer-check list as it was.
+            approved = [row for row in outcome.done if (row.resource, row.key, row.locale) in accept] + accept_only
+            try:
+                lvl.accept_findings(target.root, config, approved, reason=args.reason, action_id=action_id)
+                done += len(accept_only)
+            except (AuditError, StoreReadError, OSError, ValueError) as exc:
+                # The approvals stand; the acceptance is reported, never half-claimed as done.
+                _common.err(t("audit.error.unreadable", project=target.name, detail=str(exc)))
+                code = _common.FAILED
     # No line when nothing was attempted (no change, or every project refused).
     if attempted:
         print(t("cli.levels.applied", done=done, refused=len(refused), action_id=action_id))
         for row, why in refused:
             _common.err(t("cli.levels.skipped", name=row.key, locale=row.locale, reason=why))
     return _common.FAILED if refused else code
+
+
+def _undo(args, root: Path) -> int:
+    """``levels undo``: take back one approve action (levels and accepted findings); JSON for Review's Undo.
+
+    With ``--json`` the answer is ``{"ok": true, "levels": N, "findings": M}``, or ``{"ok": false,
+    "refused_reason": CODE, "reason": SENTENCE}`` for a refusal for good (the shared Undo's command contract,
+    extension/src/screens/undo.ts): ``unknown``, ``already`` or ``changed``.
+    """
+    # One project only: an action id is per owner click, and the screen names its project.
+    if args.all_projects:
+        _common.err(t("cli.levels.error.undo_one"))
+        return _common.USAGE
+    try:
+        action_id = _action_id(args.action_id)
+        target, _config = _load(args.project, root)
+    except (LookupError, registry.RegistryError, ValueError, AuditError) as exc:
+        _common.err(str(exc))
+        return _common.USAGE
+    # The undo writes the project's history files, so the same write gate as the action applies.
+    blocked = _may_write(target, root)
+    if blocked:
+        _common.err(blocked)
+        return _common.FAILED
+    try:
+        levels_done, findings = lvl.undo_action(target.root, action_id, reason=args.reason or "undo")
+    except lvl.UndoRefused as exc:
+        # Refused for good: the sentence says why; the code lets the screen word it and drop the button.
+        if args.json:
+            _common.print_json({"ok": False, "refused_reason": exc.code, "reason": str(exc)})
+        else:
+            print(str(exc))
+        return _common.FAILED
+    except (StoreReadError, OSError, ValueError) as exc:
+        # An unreadable history is reported; nothing is guessed.
+        _common.err(t("audit.error.unreadable", project=target.name, detail=str(exc)))
+        return _common.FAILED
+    if args.json:
+        _common.print_json({"ok": True, "levels": levels_done, "findings": findings})
+    else:
+        print(t("cli.levels.undo.done", levels=levels_done, findings=findings))
+    return _common.OK
 
 
 def _detect(args, root: Path, loaded: list) -> int:

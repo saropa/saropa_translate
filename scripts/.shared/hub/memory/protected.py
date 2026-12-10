@@ -16,7 +16,9 @@ Record actions:
     finding ``finding_id`` is accepted for exactly this value (by hash), so
     the next audit does not re-flag it and ``commit_value`` lets it through.
     ``locks`` is true when this acceptance is what protected a value the
-    machine had written.
+    machine had written. ``action_id`` is set when an owner action
+    (``levels approve`` of a text a newer check fails) wrote it, so
+    ``levels undo`` can take back exactly that action's acceptances.
 ``unaccept_finding``
     the undo of one ``accept_finding`` (``--unaccept-finding <id>``): the
     finding is flagged again for that value. With ``unprotect`` true, the
@@ -95,7 +97,10 @@ class ProtectedStore:
 
     def accepted_findings(self, sid: StringId, value: str | None) -> frozenset[str]:
         """Finding ids the owner accepted for exactly *value* of *sid*."""
-        want = value_hash(value)
+        return self._accepted_by_hash(sid, value_hash(value))
+
+    def _accepted_by_hash(self, sid: StringId, want: str | None) -> frozenset[str]:
+        """Finding ids accepted for the value whose hash is *want* (an undo by action knows only the hash)."""
         ids: set[str] = set()
         for rec in self._for(sid):
             # A release drops every override given before it.
@@ -179,6 +184,46 @@ class ProtectedStore:
             done.append((sid, value))
         self._append_all(records)
         return done
+
+    def accept_for_action(self, items: list[tuple[StringId, str, str]], reason: str, actor: str,
+                          action_id: str) -> int:
+        """Accept findings ``(string, value, finding id)`` as part of one owner action, in one append.
+
+        Used by ``levels approve`` for a text of Review's "Fails a newer check" group: approving it says the
+        text is fine, so the findings the newer checks report on exactly this value are accepted too, and the
+        text leaves that group. Unlike :meth:`accept_many` no ``protect`` record is written: an approval is a
+        level, not a human value, and runs keep treating the text as the machine's. Each record carries
+        *action_id*, so :meth:`unaccept_action` (``levels undo``) takes back exactly these. Returns how many
+        were written (one already accepted is left alone).
+        """
+        # Plan 3.11: an override always has a reason.
+        if not reason or not reason.strip():
+            raise ValueError("--accept-finding needs --reason")
+        records = [self._record(sid, ACCEPT, actor, finding_id=finding_id, reason=reason,
+                                value_hash=value_hash(value), locks=False, action_id=action_id)
+                   for sid, value, finding_id in items
+                   # Already accepted for this value: a second record would only make the undo less exact.
+                   if finding_id not in self.accepted_findings(sid, value)]
+        self._append_all(records)
+        return len(records)
+
+    def action_acceptances(self, action_id: str) -> list[dict]:
+        """The accept records one owner action wrote (:meth:`accept_for_action`), in file order."""
+        return [rec for rec in self.records() if rec["action"] == ACCEPT and rec.get("action_id") == action_id]
+
+    def unaccept_action(self, action_id: str, actor: str, reason: str) -> int:
+        """Take back every finding one owner action accepted that is still accepted; returns how many.
+
+        By the stored value hash, so a text changed since is still released correctly (its acceptance already
+        no longer applies, and nothing is written for it). The action wrote no protection, so none is lifted.
+        """
+        records = [self._record(StringId.of(rec), UNACCEPT, actor, finding_id=rec.get("finding_id"), reason=reason,
+                                value_hash=rec.get("value_hash"), unprotect=False, action_id=action_id)
+                   for rec in self.action_acceptances(action_id)
+                   # Taken back already (an earlier undo or "It's fine" undone by hand): nothing to write.
+                   if str(rec.get("finding_id")) in self._accepted_by_hash(StringId.of(rec), rec.get("value_hash"))]
+        self._append_all(records)
+        return len(records)
 
     def _append_all(self, records: list[dict]) -> None:
         """Append many records with one write."""
