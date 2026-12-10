@@ -18,6 +18,13 @@ source does not settle its spelling:
 
 * ``de``, ``fa``, ``he``, ``pl``, ``ru``, ``sw``, ``tr``, ``uk``: the ICU
   has no ordinal rules for the language;
+* ``bg``, ``cs``, ``da``, ``el``, ``et``, ``fi``, ``hr``, ``hu``, ``lt``,
+  ``lv``, ``nb``, ``sk``, ``sl``, ``sr``, ``ta`` (read 2026-12-10): the same,
+  their ``%digits-ordinal`` is the root default ``=#,##0=.``, as German's;
+* ``ms``: its rules write 1 as the fixed text ``No. 1`` (not a form with a
+  place for the number) and the rest as ``ke-{n}``;
+* ``ro``: its rules write every number ``{n}a``, which does not follow the
+  ``one``/``other`` split CLDR gives Romanian ordinals;
 * ``bn``, ``ur``: the ICU falls back to the English rules;
 * ``ar``: its rules are a copy of the root default ("digits and a period");
 * ``fil``: the data writes ``ika2``, without the hyphen Filipino spelling
@@ -128,6 +135,15 @@ WRITTEN: dict[str, dict[str, Ordinal]] = {
     "th": _same(_plain("ที่ {n}"), other=2),
     "vi": _same(_plain("thứ {n}"), one=1, other=2),
     "zh": _same(_plain("第{n}"), other=2),
+    # Read 2026-12-10 from the same SOURCE. Catalan masculine ends by category (1r and 3r, 2n,
+    # 4t, 5è); the feminine is "a" for every number.
+    "ca": {"one": Ordinal(1, _gendered("{n}r", "{n}a")), "two": Ordinal(2, _gendered("{n}n", "{n}a")),
+           "few": Ordinal(4, _gendered("{n}t", "{n}a")), "other": Ordinal(5, _gendered("{n}è", "{n}a"))},
+    # Swedish %digits-ordinal (= the feminine, neuter and "reale" rulesets) writes ":a" for "one"
+    # (1, 2, 21, 22 ...) and ":e" otherwise; the masculine ruleset writes ":e" for every number.
+    "sv": {"one": Ordinal(1, (Written("{n}:a", "%digits-ordinal"),
+                              Written("{n}:e", "%digits-ordinal-masculine", "masculine"))),
+           "other": Ordinal(3, _plain("{n}:e"))},
 }
 
 
