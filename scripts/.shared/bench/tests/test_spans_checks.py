@@ -165,6 +165,14 @@ class ChecksTest(unittest.TestCase):
                 tr = "{n, " + kind + ", " + " ".join(f + ("{x}" if f[0] == "=" else "{# x}") for f in forms) + "}"
                 found = ids(checks.check(en, tr, locale))
                 self.assertEqual({i for i in found if i.startswith("icu")}, set(), (kind, locale))
+                # The hub check is an ARB one, where gen-l10n keeps only one of "=0" and "zero": the
+                # forms listed for Flutter (Latvian "zero" is 0, 10-20 ... so "=0" does not cover it).
+                arb = cldr_plurals.listed_forms(locale, ["=0", "one", "other"], kind == "selectordinal", flutter=True)
+                # Flutter shows an "=N" text for its whole category (Latvian "=0" for 10-20 too): there the
+                # hub rightly asks the text to write the count, so the answer does (icu.exact_form_shared).
+                spread = cldr_plurals.flutter_exact_spread(locale, tuple(arb)) if kind == "plural" else {}
+                tr = "{n, " + kind + ", " + " ".join(
+                    f + ("{x}" if f[0] == "=" and f not in spread else "{# x}") for f in arb) + "}"
                 hub = validate(en, tr, ValidateContext(locale, "arb"))
                 self.assertEqual([f.check_id for f in hub if f.severity == "hard" and f.check_id.startswith("icu")],
                                  [], (kind, locale))

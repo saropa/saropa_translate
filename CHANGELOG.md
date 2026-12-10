@@ -37,6 +37,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.6.7] - Unreleased
+
+Plural and ordinal forms are checked in every supported language. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+
+### Fixed
+
+- Finnish, Czech, Slovenian and 16 other languages had no plural rules, so a translated plural or ordinal with missing or wrong forms passed without a word; all 53 supported languages are now checked, and Catalan and Swedish prompts say how ordinals are written (1r, 1:a).
+
+---
+
 ## [0.6.6] - 2026-12-08
 
 Every language in the language table has its flag and name, and the table's columns line up. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-6)

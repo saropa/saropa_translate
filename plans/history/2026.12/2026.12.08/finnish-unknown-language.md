@@ -20,6 +20,19 @@ Translating to Finnish, and 18 other newer target languages, with an Index-Trans
 - `hub.validate.script`: every one of the 19 tags has an allowed-script row.
 - `hub.validate.cldr_plurals` (CARDINAL, ORDINAL, covers, examples, FLUTTER_RULE) and `hub.validate.ordinal_forms.WRITTEN`: no rows for any of the 19. Lookups return None by design and the plural and ordinal checks are skipped; no run is stopped. Not extended here: adding CARDINAL rows requires matching FLUTTER_RULE rows (held equal by `test_intl_plural_rules`, and needing new intl rule kinds for cs/sk, hr/sr, sl, lt, lv and ro verified against the installed intl), examples for every addable category (`test_engine_followups`), and ordinal written forms. Also, cs, sk and lt "many" applies only to fractions and would need to be optional for integer UI counts.
 
+## Plural rows for the 19 languages (2026-12-10)
+
+Follow-up commit `fix: plural and ordinal rows for the 19 later target languages`. Data from sources already on the PC, nothing downloaded:
+
+- `cldr_plurals.CARDINAL` and `ORDINAL`: CLDR 47 as compiled into Node.js 25.2.1 (ICU 77.1), `Intl.PluralRules` categories and `select` over 0-1000 and whole millions; cross-checked against CLDR 38.1 in Windows 11 `icu.dll` (ICU 68.2, `uplrules_openForType`) and, for cardinals, package:intl 0.20.3 `plural_rules.dart`. All three agree for the 19 languages. CLDR 49 is not on the PC, so a 48/49 change for these languages is not reflected (Node's CLDR 47 already differs from the module's CLDR 49 rows for es ordinal and vi cardinal).
+- `FLUTTER_RULE`: read from intl 0.20.3's `pluralRules` map (0.18.1 maps the same). New rule kinds `cs` (cs, sk), `bs` (hr, sr), `lt`, `lv`, `ro`, `sl`; `flutter_category` now raises on an unknown rule name instead of silently treating it as Russian.
+- `OPTIONAL_CARDINAL`: ca "many" (whole millions, as es) and cs, sk, lt "many" (fractions only), so integer UI plurals without them are not failed.
+- Covers and examples: every finite integer category; examples written from the rules and checked number by number (543 counts) with Node `select` and the `FLUTTER_RULE` copy, not copied from CLDR sample lists.
+- `ordinal_forms.WRITTEN`: ca and sv only, from the same `icu.dll` RBNF source as the existing rows. Left out: bg, cs, da, el, et, fi, hr, hu, lt, lv, nb, sk, sl, sr, ta (their `%digits-ordinal` is the root default `=#,##0=.`, as German's); ms (1 is the fixed text "No. 1", not a pattern); ro (`{n}a` for every number, not following CLDR's one/other split). Their prompts keep the older wording; the `selectordinal` category check still runs for all 19.
+- `cldr_plurals.locale_checks(locale)` returns `LocaleChecks(plural, ordinal, flutter, ordinal_wording)` from the tables, for the Setup > Languages follow-up.
+- `listed_forms` takes `flutter`: Latvian "zero" (0, 10-20, 30 ...) is not covered by `=0`, so outside Flutter both are listed while gen-l10n keeps only one. Latvian ARB `=0` texts that do not write the count are now flagged `icu.exact_form_shared`, since Flutter shows them for 10-20 too.
+- Tests: `test_locale_list_sync` pins the new behavior (every offered tag has cardinal, ordinal and Flutter rows; unknown tags still get None; spot rows for cs, lt, lv, hr, sl, ro, sv, fi, ca). `bench/tests/test_spans_checks` builds its ARB answer from the Flutter-aware forms. `bench.adapters.base` gained the Chinese label for "masculine" (Swedish).
+
 ## Tests run
 
 Each file in its own process, from `scripts/.shared/hub/tests/`, with a temporary `SAROPA_TRANSLATE_CACHE_DIR` and the owner go-ahead, target and machine-translate variables unset:
@@ -31,9 +44,10 @@ Each file in its own process, from `scripts/.shared/hub/tests/`, with a temporar
 - test_variants_written_in: 5 tests, OK
 - test_project_config_varieties: 23 tests, OK
 - `scripts/build.py check`: PASS (syntax, US spelling, changelog)
+- 2026-12-10 follow-up, each file in its own process with the same isolation: hub/tests test_locale_list_sync (17), test_intl_plural_rules (9, compared with the installed intl 0.20.3, not skipped), test_engine_followups (59), test_ordinal_forms (16), test_validate_icu (31), test_plural_forms (19), test_plural_overlap (28), test_singular_one_source (49); bench/tests test_followups (26), test_spans_checks (26): all OK. `scripts/build.py check`: PASS.
 
 ## Remaining risks
 
-- Plural and ordinal category checks skip the 19 newer languages until cldr_plurals, FLUTTER_RULE and ordinal_forms get verified CLDR 49 and intl data.
+- Resolved 2026-12-10 (see "Plural rows for the 19 languages"); the rows come from CLDR 47, not 49 (see that section).
 - The Chinese names for the Index-Translate vendor client remain unverified against its exact strings (same note as the module docstring).
 - The script-word list that blocks qualifier stripping is a fixed set; a script named in another way is stripped.
