@@ -404,7 +404,7 @@ describe("engines screen: collapsed sections", () => {
       rows: byClass(node, "kit-row").map((el) => el.getAttribute("data-id")) } : null;
   };
 
-  it("lists every model in the one Models fold, usable first, with no closed group inside it (plan 5.3)", () => {
+  it("lists usable models in the Models fold and folds a too-big model into its own closed group", () => {
     // Both lists are declared up front: the state is read and written through one type, so no second cast is needed.
     const state = stateOf("current") as { models: Record<string, unknown>[] };
     const base = state.models[0];
@@ -416,10 +416,14 @@ describe("engines screen: collapsed sections", () => {
     const l = load();
     l.send({ type: "tab", tab: "engines", state, version: 1 });
     assert.deepEqual(l.win.warnings, []);
-    assert.deepEqual(group(l, "models")!.rows, ["used:9b", "unknown:7b", "big:27b"]);
+    assert.deepEqual(group(l, "models")!.rows, ["used:9b", "unknown:7b"]);
     assert.equal(group(l, "models")!.open, true);
-    assert.deepEqual([group(l, "too_big"), group(l, "other")], [null, null]);
-    assert.ok(!/Too big for this card|Other models/.test(l.screen.textContent));
+    // Owner: "collapse/hide older models unless they are needed to fit the environment"; a model too big
+    // for this PC is in a closed group of its own, still reachable, never mixed with the usable ones.
+    assert.deepEqual(group(l, "too_big")!.rows, ["big:27b"]);
+    assert.equal(group(l, "too_big")!.open, false);
+    assert.equal(group(l, "other"), null);
+    assert.ok(!/Other models/.test(l.screen.textContent));
     assert.equal(isOpen(l, "models"), false, "the Models section is closed once setup is finished");
   });
 });
@@ -462,14 +466,42 @@ describe("engines screen: the confirmation and the comparison-model offer render
     // Too big is said with the estimate; the row offers no download a card this size cannot use.
     assert.ok(row.textContent.includes("43"), row.textContent);
     assert.equal(row.findAll((el) => el.tagName === "button" && el.textContent.startsWith("Download")).length, 0);
-    // It is in the one models list, reachable by opening Models alone.
-    const group = byClass(l.screen, "kit-group").find((g) => g.getAttribute("data-id") === "models")!;
-    assert.ok(group.textContent.includes("Qwen 4-35B-A3B"), "listed in the Models list");
+    // It is in the closed "Too big for this PC" group of the Models section, reachable by opening it.
+    const group = byClass(l.screen, "kit-group").find((g) => g.getAttribute("data-id") === "too_big")!;
+    assert.ok(group.textContent.includes("Qwen 4-35B-A3B"), "listed in the too-big group");
     // Get License Text is in the row's menu, aimed at the plain license file.
     const view = stateOf("download", {}, addQwen4) as { models: { tag: string; role: string; actions: { op: string }[] }[] };
     const q = view.models.find((m) => m.tag === "qwen4:35b-a3b")!;
     assert.equal(q.role, "too_big");
     assert.deepEqual(q.actions.map((a) => a.op), ["license"]);
+  });
+
+  // Owner: "a smaller model should be an option. show many options that suit the environment".
+  it("the size list names each size by its download size, folds sizes too big, and the memory warning offers the smaller one", () => {
+    const size = (quant: string, gb: number, extra: Record<string, unknown>) => ({ quant, downloadGb: gb, downloadVerified: true, needGb: null,
+      fitsNow: null, downloaded: false, chosen: false, small: false, pick: { op: "llamaQuant", label: "engines.llamacpp.size.use", params: { quant } }, ...extra });
+    const llamacpp = { name: "Qwen 4-35B-A3B", ollama: null, recommended: "split",
+      pc: { card: "RTX 3070", cardGb: 8.6, ramGb: 27 }, quant: { name: "UD-IQ4_XS", downloadGb: 32.04, ramGb: 21.4, layers: 33, downloaded: true },
+      server: { build: 12980, min: 12973, found: true }, folder: { path: "F:/models", downloaded: true }, diskWarning: null,
+      room: null, folderButtons: [{ op: "llamaFolder", label: "engines.llamacpp.choose_folder" }], inUse: false,
+      step: { op: "llamaUse", label: "engines.llamacpp.use" }, stop: null, busy: false, outcome: null, level: "attention",
+      memory: { need: "18.3 GB", free: "6.1 GB", smaller: { op: "llamaQuant", label: "engines.llamacpp.size.use_smaller", params: { quant: "UD-IQ1_S", size: "21.3" } } },
+      sizes: { auto: true, fit: [size("UD-IQ4_XS", 32.04, { chosen: true, downloaded: true, fitsNow: false, needGb: 18.3, pick: null }),
+        size("UD-IQ1_S", 21.27, { fitsNow: true, needGb: 6.2, small: true })], tooBig: [size("UD-Q8_K_XL", 40, {})] } };
+    const l = showing("download", { llamacpp });
+    const card = byClass(l.screen, "engines-llama")[0];
+    assert.ok(card.textContent.includes("needs about 18.3 GB of free memory; 6.1 GB is free now"), card.textContent);
+    // Style guide 3.3: sizes are named by the model and download size, never by their file code.
+    const rows = byClass(card, "engines-size");
+    assert.deepEqual(rows.map((r) => r.findAll((e) => e.tagName === "strong")[0].textContent),
+      ["Qwen 4-35B-A3B, 32.0 GB", "Qwen 4-35B-A3B, 21.3 GB", "Qwen 4-35B-A3B, 40.0 GB"]);
+    assert.ok(!rows.some((r) => /UD-|IQ\d/.test(r.textContent)));
+    assert.equal(byClass(card, "engines-sizes-more").length, 1, "sizes too big for this PC are folded");
+    // The warning's fix is in the card: one click chooses the smaller size that fits now.
+    const use = card.findAll((e) => e.tagName === "button" && e.textContent === "Use 21.3 GB Size");
+    assert.equal(use.length, 1);
+    use[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "llamaQuant", args: { quant: "UD-IQ1_S" } });
   });
 
   it("the larger model is one card holding both ways to run it, the split way first and recommended", () => {

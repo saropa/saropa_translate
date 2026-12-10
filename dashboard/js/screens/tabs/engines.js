@@ -1095,6 +1095,54 @@
   }
 
   /**
+   * One model size of the picker as a flat row (no box inside the card): its name, download size, the free memory it
+   * needs now (an estimate), whether that fits now, whether it is on this PC, and Use This Size. Only the chosen size
+   * can carry a warning (the card's memory line); another size that does not fit now is plain information.
+   */
+  function llamaSizeRow(ctx, name, size, locked) {
+    // Style guide 3.3: a size is named by the model and its download size, never by its file code (UD-IQ4_XS).
+    const facts = [];
+    if (size.needGb !== null) { facts.push(ctx.t("engines.llamacpp.size.need", { need: size.needGb.toFixed(1) })); }
+    facts.push(ctx.t(size.downloaded ? "engines.llamacpp.size.on_pc" : "engines.llamacpp.size.not_on_pc"));
+    // A download size not yet compared with the published files is said to be the list's figure (owner: invent nothing).
+    if (!size.downloadVerified) { facts.push(ctx.t("engines.llamacpp.size.download_listed")); }
+    // Fits now is green; not now is plain words (its fix is choosing it only when it fits, so no marker here).
+    const now = size.fitsNow === true ? kit.status({ level: "ok", word: ctx.t("engines.llamacpp.size.fits_now") }).node
+      : size.fitsNow === false ? el("span", { class: "kit-muted", text: ctx.t("engines.llamacpp.size.not_now") }) : null;
+    const pick = size.pick && !locked ? kit.button({ label: ctx.t(size.pick.label, size.pick.params || {}), kind: "secondary",
+      busyOnClick: false, onClick: function () { ctx.op(size.pick.op, { quant: size.quant }); } }) : null;
+    return el("li", { class: "engines-size", dataset: { quant: size.quant } }, [
+      el("div", { class: "engines-size-head" }, [el("strong", { text: ctx.t("engines.llamacpp.size.name", { name: name, size: size.downloadGb.toFixed(1) }) }),
+        size.chosen ? el("span", { class: "engines-role", text: ctx.t("engines.llamacpp.size.chosen") }) : null, now].filter(Boolean)),
+      el("span", { class: "engines-small", text: facts.join(" · ") }),
+      // The much smaller sizes trade quality for memory; said in words (the list's own quality notes are not checked).
+      size.small ? el("span", { class: "engines-small kit-muted", text: ctx.t("engines.llamacpp.size.small") }) : null,
+      pick].filter(Boolean));
+  }
+
+  /**
+   * The size picker of the larger model (owner: "show many options that suit the environment"): every size this PC
+   * can hold, best first, with the facts to choose by; sizes too big for it are folded away below. A size chosen by
+   * hand offers Choose Automatically (the best size that fits the free memory now).
+   */
+  function llamaSizes(ctx, v, asked) {
+    const locked = asked === "llamacpp" || v.busy;
+    const parts = [el("h4", { class: "engines-blobs-head", text: ctx.t("engines.llamacpp.size.title") }),
+      el("p", { class: "kit-muted", text: ctx.t(v.sizes.auto ? "engines.llamacpp.size.auto_note" : "engines.llamacpp.size.set_note") }),
+      el("ul", { class: "engines-sizes" }, v.sizes.fit.map(function (s) { return llamaSizeRow(ctx, v.name, s, locked); }))];
+    if (v.sizes.tooBig.length) {
+      parts.push(el("details", { class: "engines-sizes-more" }, [
+        el("summary", { text: ctx.t("engines.llamacpp.size.too_big", { count: v.sizes.tooBig.length }) }),
+        el("ul", { class: "engines-sizes" }, v.sizes.tooBig.map(function (s) { return llamaSizeRow(ctx, v.name, s, locked); }))]));
+    }
+    if (!v.sizes.auto && !locked) {
+      parts.push(el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.llamacpp.size.auto"), kind: "secondary",
+        busyOnClick: false, onClick: function () { ctx.op("llamaQuantAuto", null); } })]));
+    }
+    return el("div", { class: "engines-sizes-part" }, parts);
+  }
+
+  /**
    * The larger model's one card (extension/src/screens/tabs/enginesLlamacpp.ts). The model's name, license and this
    * PC are said once; then each way to run it, flat (no box inside the card), the recommended one first: split
    * through the tool's own llama.cpp server, and the whole model in Ollama (*whole*, the row taken from the model
@@ -1135,6 +1183,18 @@
       // A failed move or a left-over copy is a warning; its button is in the row below.
       v.move && v.move.warning ? el("p", { role: "alert", text: ctx.t(v.move.warning.key, v.move.warning.params) }) : null,
       v.move && v.move.note ? muted(ctx.t(v.move.note.key, v.move.note.params)) : null]);
+    // The chosen size does not fit the free memory now: needed vs free and its fix in the same card (style guide
+    // 7.11): Use {smaller} when a smaller size fits now, else the sentence to close apps.
+    if (v.memory) {
+      split.push(el("p", { role: "alert", text: ctx.t(v.memory.smaller ? "engines.llamacpp.memory_short" : "engines.llamacpp.memory_short_close",
+        { need: v.memory.need, free: v.memory.free }) }));
+      if (v.memory.smaller && asked !== "llamacpp" && !v.busy) {
+        const smaller = v.memory.smaller;
+        split.push(el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t(smaller.label, smaller.params || {}), kind: "secondary",
+          busyOnClick: false, onClick: function () { ctx.op(smaller.op, { quant: smaller.params.quant }); } })]));
+      }
+    }
+    if (v.sizes) { split.push(llamaSizes(ctx, v, asked)); }
     if (v.busy) {
       split.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.llamacpp.working") })]));
     }
@@ -1800,10 +1860,26 @@
       const wholeRow = view.models.filter(function (m) { return m.tag === merged; })[0] || null;
       // The sort is stable, so rows of one rank keep the order the tool listed them in.
       const ordered = view.models.filter(function (m) { return m !== wholeRow; }).sort(function (x, y) { return modelRank(x) - modelRank(y); });
-      // A single group whose header the stylesheet hides: the "Models" section header is its title. It
-      // carries no tone, since the section's own header is marked. No models: no group, so nothing says zero.
-      models.update(ordered.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: ordered.length, tone: null,
-        rows: ordered.map(toRow) }] : []);
+      // Owner: "collapse/hide older models unless they are needed to fit the environment". An older model stays in
+      // the main list while it is in use, on this PC, or the only kind that fits (no newer model fits this card);
+      // a model too big for this PC is folded the same way unless it is in use or installed. Both folds stay one
+      // click away, closed by default, so every option is still reachable.
+      const newerFits = ordered.some(function (m) { return m.role !== "older" && m.fits === true; });
+      // A row with a warning is never folded away: its warning and fix must stay in view (style guide 7.11).
+      const kept = function (m) { return m.inUse || m.installed === true || m.level === "attention" || m.level === "problem"; };
+      const older = ordered.filter(function (m) { return m.role === "older" && !kept(m) && !(m.fits === true && !newerFits); });
+      const tooBig = ordered.filter(function (m) { return older.indexOf(m) < 0 && !kept(m) && (m.role === "too_big" || m.fits === false); });
+      const main = ordered.filter(function (m) { return older.indexOf(m) < 0 && tooBig.indexOf(m) < 0; });
+      // The main group's header is hidden by the stylesheet (the "Models" section header is its title) and carries no
+      // tone, since the section's own header is marked. No models: no group, so nothing says zero.
+      const groups = main.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: main.length, tone: null, rows: main.map(toRow) }] : [];
+      if (older.length) {
+        groups.push({ id: "older", title: ctx.t("engines.models.older"), count: older.length, tone: null, collapsed: true, rows: older.map(toRow) });
+      }
+      if (tooBig.length) {
+        groups.push({ id: "too_big", title: ctx.t("engines.models.too_big"), count: tooBig.length, tone: null, collapsed: true, rows: tooBig.map(toRow) });
+      }
+      models.update(groups);
       // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // The larger model through llama.cpp, under the model table; its confirmation anchor is in the key, as the program card's.

@@ -57,7 +57,7 @@ import { Scheduler, runCheckChild } from "./checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
 import { hoverProviders, kindWords } from "./hover";
-import { LOG_FOLDER, isProtectedFolder, logRoot, writeLog } from "./logFile";
+import { LOG_FOLDER, LiveLog, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
@@ -137,8 +137,22 @@ const runner: Runner = (file, args, env, timeoutMs) => new Promise((resolve, rej
 /** Everything one activation holds. */
 class Extension {
   private readonly bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  /** Diagnostic lines go to the developer console: no output channel, so no bottom tab. */
-  private readonly log = { appendLine: (line: string) => console.log(`[saropa-translate] ${line}`) };
+  /**
+   * Fix (owner: "No output window, no log"): diagnostic lines went to the developer console only, which nobody sees.
+   * They now go to the "Saropa Translate" log channel of the Output panel and to this session's dated log file in the
+   * hub data folder (reports/<day>/<stamp>_extension.log), with every run's live output beside them.
+   */
+  private readonly channel = vscode.window.createOutputChannel("Saropa Translate", { log: true });
+  /** This activation's own log file, opened on the first line; null until then or when it cannot be written. */
+  private sessionLog: LiveLog | null = null;
+  /** True once the session log could not be opened, so it is not tried on every line. */
+  private sessionLogFailed = false;
+  private readonly log = {
+    appendLine: (line: string) => this.diag("info", line),
+    info: (line: string) => this.diag("info", line),
+    warn: (line: string) => this.diag("warn", line),
+    error: (line: string) => this.diag("error", line),
+  };
   private readonly client: DaemonClient;
   private readonly limiter: ToastLimiter;
   private lastStatus: StatusDoc | null = null;
@@ -215,6 +229,8 @@ class Extension {
   private readonly startSettingsEnv = process.env[SETTINGS_ENV];
 
   constructor(private readonly context: vscode.ExtensionContext) {
+    // Lines from modules without this object (hover, lookup client) reach the same channel and session log.
+    setDiagnosticSink((line) => this.diag("info", line));
     this.exportDataFolder();
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
     this.limiter = new ToastLimiter(this.limits(), () => Date.now(), t);
@@ -261,6 +277,8 @@ class Extension {
     this.runs = new RunService({
       t, repo: () => this.repo(), buildRepo: () => this.buildRepo(), python: () => this.python(),
       logRoot: (tab) => this.logRootFor(tab),
+      // Every line a run prints, live, in the Output panel's Saropa Translate channel (its own log file has it too).
+      output: (line) => this.channel.info(line),
       // Runs say their messages in VS Code's language (plan 4.6 item 2); the go-ahead is still removed per run.
       env: () => this.childBase(), now: () => new Date(), suspendWatch: () => this.scheduler.suspendWatch(),
       requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
@@ -278,7 +296,9 @@ class Extension {
       helperTranslating: () => fixtures === null && !!helperJobOn(this.lastStatus, this.projectNames(this.projectFolder())),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
-      log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined) });
+      log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined),
+      // The helper's own output goes to a live log in the hub data folder (owner: "nothing for me to inspect").
+      logRoot: () => this.data() });
     // The switch is read at each poll, so turning it on or off takes effect at the next status answer
     // (settingsChanged polls at once). Its state redraws Settings and Projects, the screens that show it.
     this.idleRuns = new IdleRuns({
@@ -327,6 +347,7 @@ class Extension {
     });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
+      logFolders: () => this.logFoldersNow(),
       // Integrator fix: both services were made without their deps. RenderService then answered
       // "not available yet" to every preview, and LookupService guessed the folder from the active
       // editor instead of using this window's project (the same folder the screens show).
@@ -625,6 +646,15 @@ class Extension {
     });
   }
 
+  /** Every reports folder that may hold run logs (the project's when writable, the data folder's, the tool's old one), for Check > Logs. */
+  private logFoldersNow(): string[] {
+    const repo = this.repo();
+    // Same tool folder rule as logRootFor: a bundled tool's old logs sit where an update may remove them.
+    const tool = repo && writableRoot(repo, this.context.extensionPath, this.data(), fs.existsSync);
+    return logFolders({ project: this.projectFolder(), tool, data: this.data(),
+      isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()) });
+  }
+
   /**
    * Which build of the extension this is, for the check cache: the version and the time this code file was built.
    * The time tells two builds of one version apart (a local package installed over the same version number), which
@@ -654,7 +684,7 @@ class Extension {
       return earlier;
     }
     try {
-      const file = writeLog(root, `check ${kind}\n${text}`, new Date(), process.env);
+      const file = writeLog(root, `check ${kind}\n${text}`, new Date(), process.env, `check_${kind}`);
       this.failureLogs.set(key, file);
       return file;
     } catch {
@@ -1081,6 +1111,11 @@ class Extension {
       return;
     }
     const actions = [{ label: t("Open"), run: () => this.openScreen(run.tab) }];
+    // Fix (owner: "no toasts even pointing to logs"): a failed run's notice opens its own log, where the full output is.
+    if (run.phase === "failed" && run.log) {
+      const file = run.log;
+      actions.unshift({ label: t("Open Log"), run: () => this.openFile(file) });
+    }
     // Fix (owner report 2026-12-04): "Do not show again" on a failed run's notice silenced every later
     // failure too. Only a successful run's notice offers it; the sidebar gear turns it back on.
     if (run.phase !== "failed") {
@@ -1366,6 +1401,7 @@ class Extension {
     const args = [...python.slice(1), path.join(repo, "scripts", "translate.py"), "report", "--format", "html", "--projects", name,
       "--out", out, ...(dir ? ["--settings-dir", dir] : [])];
     let problem = "";
+    let code: number | null = null;
     try {
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window,
         title: t("Saropa: writing the report") }, () => runner(python[0], args, childEnv(this.childBase()), 120_000));
@@ -1374,13 +1410,23 @@ class Extension {
         await vscode.env.openExternal(vscode.Uri.file(path.join(out, "report.html")));
         return;
       }
-      problem = (result.stderr || "").trim();
+      code = result.code;
+      problem = [result.stdout, result.stderr].filter((x) => (x || "").trim()).join("\n--- messages ---\n").trim();
     } catch (err) {
       problem = String((err as Error)?.message || err);
     }
-    // The command's error text goes to the extension log only; the notice is a fixed sentence.
-    this.log.appendLine(`${new Date().toISOString()} report: ${problem.slice(-2000)}`);
-    void vscode.window.showWarningMessage(t("The report could not be written."));
+    this.log.error(`report failed (exit ${code ?? "none"}): ${problem.slice(-2000)}`);
+    // Fix (owner: "not useful errors and no logging exposed"): the notice was a fixed sentence with no way to the
+    // output. It now says the tool's last line and opens the whole output, kept in a log file.
+    const file = this.writeEventLog("report", `report\n${[python[0], ...args].join(" ")}\n${problem}`, code);
+    const last = lastLine(problem);
+    const open = t("Open Log");
+    void vscode.window.showWarningMessage(last ? t("The report could not be written: {reason}", { reason: last })
+      : t("The report could not be written."), ...(file ? [open] : [])).then((choice) => {
+      if (choice === open && file) {
+        void this.openFile(file);
+      }
+    });
   }
 
   // ---- project of this window ----------------------------------------------------
@@ -1519,6 +1565,44 @@ class Extension {
 
   private config(): vscode.WorkspaceConfiguration {
     return vscode.workspace.getConfiguration(SECTION);
+  }
+
+  /** One diagnostic line: to the Output panel's log channel and this session's log file (keys removed by LiveLog). */
+  private diag(level: "info" | "warn" | "error", line: string): void {
+    this.channel[level](line);
+    const file = this.sessionFile();
+    file?.line(`${level.toUpperCase()} ${line}`);
+  }
+
+  /** This activation's log file in the hub data folder, opened on first use; null when it cannot be written. */
+  private sessionFile(): LiveLog | null {
+    if (this.sessionLog || this.sessionLogFailed) {
+      return this.sessionLog;
+    }
+    try {
+      this.sessionLog = openLiveLog(this.data(), { what: "VS Code extension", file: "extension", pid: process.pid,
+        command: `VS Code ${vscode.version}, extension ${String(this.context.extension?.packageJSON?.version || "")}` }, new Date(), process.env);
+    } catch (err) {
+      // Said once in the channel; the channel keeps working without the file.
+      this.sessionLogFailed = true;
+      this.channel.warn(`the extension log file could not be opened: ${String((err as Error)?.message || err)}`);
+    }
+    return this.sessionLog;
+  }
+
+  /**
+   * Write one whole hub-level log (a failed setup check, a report that was not written) and return its path, or null
+   * when it could not be written (said in the channel). The first line of `text` names what it is about.
+   */
+  private writeEventLog(what: string, text: string, code: number | null): string | null {
+    try {
+      // Exit 0 with output that could not be read is still a failure: "unreadable" never reads as done in the Logs list.
+      return writeLog(this.data(), text, new Date(), process.env, what,
+        { reason: code === null ? "spawn" : code === 0 ? "unreadable" : "exit", code });
+    } catch (err) {
+      this.channel.warn(`log ${what} could not be written: ${String((err as Error)?.message || err)}`);
+      return null;
+    }
   }
 
   /** The per-machine hub data folder (settings, audits, daemon session). */
@@ -1721,6 +1805,8 @@ class Extension {
     if (TRANSLATION_FEATURES) {
       this.registerTranslation(register);
     }
+    // The log channel goes with the window; the session log gets its footer so the Logs list reads it as ended well.
+    this.context.subscriptions.push(this.channel, { dispose: () => this.sessionLog?.close({ reason: "exit", code: 0 }) });
     this.context.subscriptions.push(this.bar, { dispose: () => this.stop() }, ...this.sidebar.disposables,
       vscode.workspace.onDidChangeConfiguration((e) => this.settingsChanged(e)),
       // A folder opened or closed can change which folder is the project.
@@ -2084,7 +2170,10 @@ class Extension {
       return;
     }
     // The same one-at-a-time gate as the extension's own notifications.
+    // A failed helper job's toast leads with its own log (owner: "no toasts even pointing to logs").
+    const log = toast.log;
     this.notices.offer({ text: toast.text, severity: toast.severity, actions: [
+      ...(log ? [{ label: t("Open Log"), run: () => this.openFile(log) }] : []),
       { label: t("Show findings"), run: () => this.openScreen("problems") },
       { label: t("Snooze 24 h"), run: () => this.snooze() },
       { label: t("Pause automatic actions"), run: () => this.config()
@@ -2292,18 +2381,32 @@ class Extension {
     const cmd = checkCommand(repo, this.python(), this.config().get<string>("dataPath", ""), this.updates());
     let items: SetupItem[] | null = null;
     let output = "";
+    let code: number | null = null;
     try {
       // The same child environment as the report: the owner go-ahead is never passed on.
       const result = await runner(cmd.file, cmd.args, childEnv(this.childBase()), 60_000);
-      output = result.stdout;
+      code = result.code;
+      // Fix: only stdout was kept, so the traceback that says why (on stderr) was lost.
+      output = [result.stdout, result.stderr].filter((x) => (x || "").trim()).join("\n--- messages ---\n");
       items = parseItems(result.stdout);
     } catch (err) {
       output = String((err as Error)?.message || err);
     }
     if (!items) {
-      this.log.appendLine(`${new Date().toISOString()} setup check: ${output.trim().slice(0, 500)}`);
-      // The output is in the extension log (line above), never in the notice.
-      void vscode.window.showWarningMessage(t("The translation setup could not be checked."));
+      this.log.error(`setup check failed (exit ${code ?? "none"}): ${output.trim().slice(0, 2000)}`);
+      // Fix (owner: "says the output is in the extension log with no button"): the whole output goes to a log file and
+      // the notice names the last line of it and opens it.
+      const file = this.writeEventLog("check_setup", `check setup\n${[cmd.file, ...cmd.args].join(" ")}\n${output}`, code);
+      const last = lastLine(output);
+      const text = last
+        ? t("The translation setup could not be checked: {reason}", { reason: last })
+        : t("The translation setup could not be checked.");
+      const open = t("Open Log");
+      void vscode.window.showWarningMessage(text, ...(file ? [open] : [])).then((choice) => {
+        if (choice === open && file) {
+          void this.openFile(file);
+        }
+      });
       return null;
     }
     this.setupItems = items;

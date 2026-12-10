@@ -23,7 +23,7 @@ The reporting and configuration pages of the translation hub. One set of files s
 | `js/i18n.js` | `t(key, params)` |
 | `js/data.js` | The data layer and its transports; the only file that calls `fetch` |
 | `js/ui.js` | DOM helpers; text is set with `textContent` only (audit values are untrusted) |
-| `js/pages.js` | Overview, Project, Language, Findings, Quality levels, Key scan, Model choice, Configuration, Jobs and alerts, PC profile, Setup |
+| `js/pages.js` | Overview, Project, Language, Findings, Quality levels, Key scan, Model choice, Configuration, Jobs and alerts, Logs, PC profile, Setup |
 | `js/app.js` | Navigation, hash routes (`#/project/<name>`), theme toggle, boot |
 
 ## Data
@@ -45,7 +45,17 @@ transport.act({kind, ...})          // Promise of the action result
 ```
 
 Views: `meta`, `overview`, `project {name}`, `language {locale}`, `findings`, `levels`, `models`,
-`config`, `jobs`, `pc`, `setup`, `keyscan`.
+`config`, `jobs`, `pc`, `setup`, `keyscan`, `logs`, `log {id, offset}`.
+
+`logs` and `log` exist only on the live dashboard (the daemon answers them from the log folders,
+`daemon/logs_view.py`; a static report has no logs). `logs` lists the newest logs of the hub's dated
+reports folder, the tool's reports folder and each registered project's `reports` folder, newest first:
+`{folders, hub_folder, logs: [{id, name, what, project, at, size, outcome, code, cause, path}]}`, with
+`outcome` one of `done`, `failed`, `stopped`, `running`, `ended`, `unknown`. `log` answers one log by the
+`id` the listing gave (never a path; an id not in the current listing is 404) from byte `offset`:
+the listing fields plus `text`, the next `offset`, and `cut` (true when a first read of a long log starts at
+its newest part), for a live tail. The Logs page reads an open running log every 2 s and the list every 5 s. A job row of the `jobs` view
+carries `log_id` when its run wrote a log, so the Jobs page links to it (`#/logs/<id>`).
 
 Actions the live pages send (answered by the daemon or the extension, never by a static report):
 

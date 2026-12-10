@@ -75,6 +75,18 @@ def check_jobs(doc: object) -> list[str]:
     return problems
 
 
+def _log_id(path: object) -> str | None:
+    """The Logs page id of a job's run log path (``log_layout.log_id``), or None without one."""
+    if not isinstance(path, str) or not path:
+        return None
+    try:
+        import log_layout  # noqa: PLC0415 - scripts/.shared, on sys.path wherever the report runs
+    except ImportError:
+        # Outside the hub layout there is no Logs page to link to.
+        return None
+    return log_layout.log_id(path)
+
+
 def jobs_view(doc: Mapping | None) -> dict:
     """Jobs and alerts page; ``available`` is False when no daemon status was given."""
     # No status document: the daemon (WS11) is not running or not built yet.
@@ -87,7 +99,12 @@ def jobs_view(doc: Mapping | None) -> dict:
                      "done": job["done"], "failed": job["failed"], "total": job["total"],
                      "progress_pct": numbers.floor_share(job["done"], job["total"]),
                      "started_at": job.get("started_at"), "updated_at": job["updated_at"],
-                     "eta": job.get("eta")})
+                     "eta": job.get("eta"),
+                     # Additive (helper status): why it waits or failed, in plain words that name the fix, the
+                     # retry time after an engine failure, and the id of its run log for the Logs page (never
+                     # the path: the page sends ids only).
+                     "reason": job.get("reason"), "cause": job.get("cause"), "retry_at": job.get("retry_at"),
+                     "log_id": _log_id(job.get("log"))})
     alerts = sorted(doc.get("alerts") or [],
                     key=lambda a: (ALERT_SEVERITIES.index(a["severity"]), a.get("time") or ""))
     return {"available": True, "generated_at": doc["generated_at"], "jobs": jobs,

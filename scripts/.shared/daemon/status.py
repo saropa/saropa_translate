@@ -29,6 +29,10 @@ and an older reader ignores it. ``state`` values follow the WS13 status bar stat
 A job row's ``skipped`` (additive, absent from an older helper) names the languages its
 last count left out because their file cannot be read; the rest of the job runs.
 ``fixed`` (additive) lists the files the job fixed before translating (duplicate texts).
+Also additive on a job row: ``cause`` (what last went wrong, plain text), ``retry_at`` (stamp: when a job
+waiting out an engine failure tries again), ``retries`` (failures in a row) and ``log`` (the path of the
+job's newest run log, for Open Log). While the next job waits out that back-off the daemon block is
+``waiting`` with reason ``retry`` and ``reason_params`` ``{cause, retry_at, seconds, job_id}``.
 """
 from __future__ import annotations
 
@@ -69,6 +73,10 @@ REASONS = (
     "night_cap",          # the overnight GPU-hours cap is used up
     "backoff",            # waiting after repeated yields (plan 6.5)
     "expired",            # the job's owner record expired
+    # Not an admission rule: the engine failed for a reason that is not the text's (timeout, server down) and the
+    # job waits out its back-off; reason_params carry the cause text, retry_at and seconds. Additive (an older
+    # reader shows the catalog text or the code).
+    "retry",
 )
 # What ends a wait (``daemon.wait.ends``, judged in ``waits.py``).
 ENDS_SELF = "self"                  # the job starts once the condition is gone

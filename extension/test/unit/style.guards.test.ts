@@ -187,15 +187,23 @@ describe("banned words (style guide 3.3)", () => {
 // ---- no pop-ups, terminals or output panels ------------------------------------
 
 describe("no pop-up dialog, terminal or output panel (style guide 2.5, 2.6)", () => {
-  it("no source asks for a modal message, a terminal or an output channel", () => {
+  it("no source asks for a modal message or a terminal", () => {
     const bad: string[] = [];
     for (const file of filesUnder(path.join(EXTENSION, "src"), [".ts"])) {
-      const found = /\bmodal\s*:\s*(true|!0)|\bcreateTerminal\b|\bcreateOutputChannel\b/.exec(code(file));
+      const found = /\bmodal\s*:\s*(true|!0)|\bcreateTerminal\b/.exec(code(file));
       if (found) {
         bad.push(`${rel(file)}: ${found[0]}`);
       }
     }
     assert.deepEqual(bad, []);
+  });
+
+  it("there is one output channel, the extension's log channel (style guide 2.6, owner ruling)", () => {
+    // Owner ruling ("No output window"): one log channel takes diagnostics and live run output; no second one.
+    const uses = filesUnder(path.join(EXTENSION, "src"), [".ts"])
+      .flatMap((file) => (code(file).match(/\bcreateOutputChannel\([^)]*\)/g) || []).map((m) => `${rel(file)}: ${m}`));
+    assert.equal(uses.length, 1, uses.join("\n"));
+    assert.ok(uses[0].includes("extension.ts") && uses[0].includes("log: true"), uses[0]);
   });
 
   it("there is one status bar item", () => {

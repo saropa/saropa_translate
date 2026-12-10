@@ -152,6 +152,9 @@ class LadderEngine:
         self.keep_alive = keep_alive
         self.server_error_pause = server_error_pause
         self._batch_reason = "transient"
+        # The plain cause of the last transient failure (``Transient.detail``), put on transient results' meta so
+        # the daemon job and its log say what failed instead of only the reason code.
+        self._transient_detail = ""
 
     # -- public ---------------------------------------------------------------
     def translate(self, req: TranslateRequest) -> TranslateResult:
@@ -176,7 +179,8 @@ class LadderEngine:
             # Inside the try: the retry is a model call and may be transient too.
             self._redo_shared(req, level, answers, modes, ctx, tally)
         except Transient as exc:
-            # Plan 3.9: not an attempt; the caller retries the string later.
+            # Plan 3.9: not an attempt; the caller retries the string later. The plain cause goes with it.
+            self._transient_detail = getattr(exc, "detail", "") or ""
             return self._result(None, [], tally, TRANSIENT, exc.reason, started, tally.step)
         except _Runaway:
             return self._result(None, last.findings if last else [], tally, PARKED, REASON_RUNAWAY, started, 5)
@@ -307,6 +311,8 @@ class LadderEngine:
             reply = self._complete(call)
         except Transient as exc:
             self._batch_reason = exc.reason
+            # Kept for every string of the failed batch (``_transient``), so each says what failed.
+            self._transient_detail = getattr(exc, "detail", "") or ""
             return None
         except Stalled:
             return [None] * len(prepared)
@@ -546,6 +552,9 @@ class LadderEngine:
         # Only a park on findings carries the answer; every other result's meta stays as before.
         if answer is not None:
             meta["answer"] = answer
+        # A transient result carries the plain cause of its failure (empty when the backend gave none).
+        if status == TRANSIENT and self._transient_detail:
+            meta["detail"] = self._transient_detail
         return TranslateResult(value, list(findings), tally.attempts, status, reason, timings, step, meta)
 
     def _digest(self) -> str | None:

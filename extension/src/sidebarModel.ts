@@ -62,6 +62,8 @@ export function sections(t: Translate): Section[] {
       // The tool's own record of the project's issues; its number is the open broken issues.
       { tab: "issues", icon: "issues", label: t("Issues") },
       { tab: "reports", icon: "file", label: t("Reports") },
+      // The dated run logs, read in place (owner: failed work must leave something to inspect). No number.
+      { tab: "logs", icon: "output", label: t("Logs") },
     ] },
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
       { tab: "engines", icon: "server-process", label: t("Engine") },
@@ -163,7 +165,7 @@ export function badgeFor(count: number | null, enabled: boolean, t: Translate): 
  * color. Each row now follows exactly one kind: the project check spins Overview only, and the step
  * itself is told in one place (the activity line, plan section 5.6).
  */
-export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
+export const ENTRY_CHECKS: Readonly<Partial<Record<TabId, CheckKind>>> = {
   engines: "engines",
   // The project settings check: the language list and the translation files the page shows.
   languages: "projconf",
@@ -174,6 +176,8 @@ export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
   problems: "repairs",
   issues: "issues",
   reports: "reports",
+  // Logs is absent: it has no check of its own (the list is read from disk when shown), so its row never spins and
+  // shows no "Checked" time; a shared kind would spin two rows for one check.
   translate: "flutter",
   review: "review",
   finish: "git",
@@ -183,9 +187,10 @@ export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
 /**
  * The kind whose result time an entry's "Checked" line shows. Problems and Translate take their
  * numbers from the project check (sidebarState), so their time is that check's, not their spin kind's.
+ * Null for a row with no check (Logs): it shows no "Checked" time.
  */
-function checkedKind(tab: TabId): CheckKind {
-  return tab === "problems" || tab === "translate" ? "project" : ENTRY_CHECKS[tab];
+function checkedKind(tab: TabId): CheckKind | null {
+  return tab === "problems" || tab === "translate" ? "project" : ENTRY_CHECKS[tab] ?? null;
 }
 
 /** What the sidebar is worked out from. */
@@ -462,7 +467,9 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
       judged = { level: "attention", reason: blocked };
     }
     // A row spins for a run started from its own tab, or while its one check kind runs.
-    const spinning = input.runningTabs.includes(tab) || input.running(ENTRY_CHECKS[tab]);
+    // A row without a check kind (Logs) spins only for a run of its own tab.
+    const kind = ENTRY_CHECKS[tab];
+    const spinning = input.runningTabs.includes(tab) || (!!kind && input.running(kind));
     const level: StatusLevel | null = spinning ? "checking" : judged?.level || null;
     return { entry, own, count, judged, level };
   });
@@ -477,7 +484,9 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
   const entries = {} as Record<TabId, EntryState>;
   for (const { entry, own, count, judged, level } of parts) {
     const tab = entry.tab;
-    const checked = goodData(input.check(checkedKind(tab)))?.at;
+    // A row with no check kind has no "Checked" time to show.
+    const kindOfTime = checkedKind(tab);
+    const checked = kindOfTime ? goodData(input.check(kindOfTime))?.at : undefined;
     const shown = count !== null && count > 0;
     // Only the Translate row carries the gate: the home is where its button and its steps are.
     const stepWords = tab === "translate" ? words : null;

@@ -295,10 +295,12 @@ class HttpErrorTest(unittest.TestCase):
             self.assertIn("resume", err)
 
     def test_load_skips_that_candidate(self):
-        """The other candidate still runs, and the counts were printed first."""
+        """The other candidate still runs, the counts were printed first, and the run does not end as done."""
         out = _folder()
-        code, text, _err = self._execute(_HttpFails("load"), _plan(cands=("A", "B")), out)
-        self.assertEqual(code, 0)
+        code, text, err = self._execute(_HttpFails("load"), _plan(cands=("A", "B")), out)
+        # Fix: a skipped model used to end with exit 0, so a comparison missing a model looked complete.
+        self.assertEqual(code, 3)
+        self.assertIn("A (", err)
         self.assertLess(text.index("total: 8 requests"), text.index("1 of 8"))
         self.assertEqual({r["candidate"] for r in _rows(out)}, {"B"})
         loads = {r["candidate"]: r for r in _rows(out, "loads.jsonl")}
@@ -320,6 +322,75 @@ class HttpErrorTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("different", err)
         self.assertEqual(client.calls, [])
+
+    def test_a_model_not_installed_stops_before_any_load(self):
+        """Fix: the missing model was skipped mid-run; now it is named, with its cause, before anything loads."""
+        client = _bench_env.FakeClient(pulled=[QWEN])
+        with mock.patch.object(bench_run.causes, "report") as report:
+            code, _out, err = self._execute(client, _plan(cands=("A", "B")), _folder())
+        self.assertEqual(code, 3)
+        self.assertIn(INDEX_TAG, err)
+        # The cause names the missing model, so the screen offers its download.
+        self.assertEqual(report.call_args.args[0], "not_pulled")
+        self.assertIn(INDEX_TAG, report.call_args.kwargs["model"])
+        # Nothing was loaded or sent.
+        self.assertFalse([c for c in client.calls if c[0] in ("load", "chat")])
+
+
+class _Sizes:
+    """LoadedSizes stand-in: one measured size for every model, and a record of what was kept or dropped."""
+
+    def __init__(self, measured):
+        """The bytes every get() answers."""
+        self.measured, self.kept, self.dropped = measured, [], []
+
+    def get(self, model, digest, num_ctx):
+        """The measured size, as the hub's record answers."""
+        return self.measured
+
+    def record(self, model, digest, num_ctx, entry):
+        """Remember a full fit."""
+        self.kept.append(model)
+
+    def failed(self, model, digest, num_ctx):
+        """Remember a dropped figure."""
+        self.dropped.append(model)
+
+
+class MeasuredSizeTest(unittest.TestCase):
+    """The free-memory check uses the measured loaded size, as translation does, not the file size."""
+
+    # 3000 of 8192 MiB used: 5192 free. The fake file (5e9 bytes) needs 5281 MiB with the spare; 4e9 measured needs 4327.
+    MEMORY = staticmethod(lambda: (3000, 8192))
+
+    def _executor(self, sizes, client):
+        """An executor with no wait, so a blocked admission stops at once."""
+        return runner.Executor(_plan(), client, _folder(), _bench_env.FakeSampler, log=lambda _m: None,
+                               wait_s=0, memory_query=self.MEMORY, sizes=sizes, sleep=lambda _s: None)
+
+    def test_measured_size_admits_what_the_file_size_blocks(self):
+        """Fix: a model that loads in less than its file size waited for memory it did not need."""
+        client = _bench_env.FakeClient(pulled=[QWEN])
+        sizes = _Sizes(4_000_000_000)
+        self._executor(sizes, client).run()
+        self.assertTrue(any(c[0] == "load" for c in client.calls))
+        self.assertEqual(sizes.kept, [QWEN])
+
+    def test_file_size_still_blocks_without_a_measure(self):
+        """Nothing measured: the file size is the need, and 5192 MiB free is not enough."""
+        client = _bench_env.FakeClient(pulled=[QWEN])
+        with self.assertRaises(runner.RunAborted):
+            self._executor(_Sizes(None), client).run()
+        self.assertFalse(any(c[0] == "load" for c in client.calls))
+
+    def test_a_spill_after_a_measured_admission_drops_the_figure(self):
+        """The measure was wrong for this load: it is dropped, and the candidate is reported as skipped."""
+        client = _bench_env.FakeClient(pulled=[QWEN], fits=False)
+        sizes = _Sizes(4_000_000_000)
+        executor = self._executor(sizes, client)
+        executor.run()
+        self.assertEqual(sizes.dropped, [QWEN])
+        self.assertEqual([s["model"] for s in executor.skipped], [QWEN])
 
 
 class SlotLabelTest(unittest.TestCase):

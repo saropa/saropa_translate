@@ -26,7 +26,7 @@ language names the vendor client uses (see ``locales.CHINESE_NAMES``).
 """
 from __future__ import annotations
 
-from bench import codec, locales
+from bench import checks, codec, locales
 from bench.adapters import base
 
 # Card: plain translation line, with English named as the source language.
@@ -65,7 +65,7 @@ class IndexTranslateAdapter(base.Adapter):
             hard.append("每对 <gN> … </gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
         if row.get("icu"):
             # Lists the target language's plural forms, one hard constraint per line.
-            hard += base.icu_instructions(row["english"], locale, "zh")
+            hard += base.icu_instructions(row["english"], locale, "zh", flutter=checks.is_arb_row(row))
         if row["english"][:1].isspace() or row["english"][-1:].isspace():
             hard.append("保留源文开头和结尾的空格。")
         for defect in defect_lines:

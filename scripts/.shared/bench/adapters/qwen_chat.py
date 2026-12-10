@@ -13,7 +13,7 @@ Contract points kept from plan 3.6:
 """
 from __future__ import annotations
 
-from bench import codec, locales
+from bench import checks, codec, locales
 from bench.adapters import base
 
 SYSTEM = "You are a professional software localization translator."
@@ -44,7 +44,7 @@ class QwenChatAdapter(base.Adapter):
             lines.append("Each <gN> ... </gN> pair wraps words: translate the words between them and keep both markers.")
         if row.get("icu"):
             # Lists the target language's plural forms (shared by every adapter).
-            lines += base.icu_instructions(row["english"], locale)
+            lines += base.icu_instructions(row["english"], locale, flutter=checks.is_arb_row(row))
         if row["english"][:1].isspace() or row["english"][-1:].isspace():
             lines.append("Keep the leading and trailing spaces exactly.")
         for defect in defect_lines:

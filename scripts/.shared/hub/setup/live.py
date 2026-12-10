@@ -53,7 +53,8 @@ class SubprocessRunner:
         # the editor that launched the hub (an old folder). The saved OLLAMA_* values are put in, so Ollama starts on
         # the folder the owner set, never the old one (which it would otherwise recreate and write to).
         # ``detach`` keeps the server out of this run's process tree, so Stop never ends it.
-        detach.start(argv, active_store.live_ollama_env())
+        # The server's own output goes to a dated hub log (it went nowhere), so a failed start can be read.
+        detach.start(argv, active_store.live_ollama_env(), log=detach.server_log(argv))
 
 
 # taskkill and tasklist are short: a hung one must not hold the click.

@@ -18,6 +18,8 @@ export interface HelperView {
   ownedHere: boolean;
   busy: boolean;
   notice: string;
+  /** The token of a failed start's log, for the notice's Open Log; null when there is none. */
+  noticeLogRef: string | null;
 }
 
 /**
@@ -32,7 +34,8 @@ export function helperView(ctx: TabContext): HelperView {
   // The window's own child counts as running at once; the status check catches up a moment later.
   const known = pc ? !!pc.helper?.running : null;
   return { canStart: !!ctx.helper, running: owned ? true : known, ownedHere: owned,
-    busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "" };
+    busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "",
+    noticeLogRef: (ctx.memory.helperNoticeLog as string | null | undefined) || null };
 }
 
 /**
@@ -55,9 +58,17 @@ export async function helperClick(ctx: TabContext, start: boolean): Promise<void
   const outcome = start ? await helper.start() : await helper.stop();
   ctx.memory.helperBusy = false;
   // The starter answers with a code; each plain line is a literal here so the language bundle holds it.
+  // Fix (owner: "not useful errors"): a failed start now carries the system's or the helper's own reason and its log.
+  const detail = outcome.detail ? outcome.detail.replace(/\s+/g, " ").trim() : "";
   ctx.memory.helperNotice = outcome.why === "no_tool" ? ctx.t("The Saropa Translate tool files are not on this PC.")
-    : outcome.why === "not_started" ? ctx.t("The background helper could not be started. Check that Python is installed.")
+    : outcome.why === "not_started" ? (detail
+      ? ctx.t("The background helper could not be started: {reason}. Check that Python is installed, then press Start again.", { reason: detail })
+      : ctx.t("The background helper could not be started. Check that Python is installed."))
+    : outcome.why === "exited" ? ctx.t("The background helper stopped right after it started: {reason}. Open Log shows its whole output; fix that cause, then press Start again.",
+      { reason: detail || ctx.t("no reason was printed") })
     : outcome.why === "elsewhere" ? ctx.t("This helper was started somewhere else. Stop it there.") : "";
+  // The notice's Open Log goes through a token, as every file a screen can open does.
+  ctx.memory.helperNoticeLog = outcome.ok || !outcome.log ? null : ctx.ref(outcome.log);
   // The helper's own status decides what the card says next.
   ctx.requestCheck("pc", start ? "helper started" : "helper stopped");
   ctx.refresh();

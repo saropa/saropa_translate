@@ -794,7 +794,9 @@
       const fix = fixNode(run);
       runFix.replaceChildren.apply(runFix, fix ? [fix] : []);
       hideTwin(run);
-      runOpenLog.hidden = running || !run.log;
+      // Fix (owner: "nothing for me to inspect"): the log is written live from the start, so a run that seems stuck
+      // or waits offers Open Log while it runs too, not only after it ended.
+      runOpenLog.hidden = !run.log;
       runDismiss.hidden = running;
       if (running) { startRunTimer(); } else { stopRunTimer(); }
     }

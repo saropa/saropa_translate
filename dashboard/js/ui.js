@@ -76,6 +76,30 @@
     return t("fmt.gb", { value: (tenths / 10).toFixed(1) });
   }
 
+  /**
+   * A small byte count (a log file) as kilobytes, rounded up so a short log never reads "0 KB".
+   * Log files are rarely above a few megabytes, so gigabytes (bytes above) would always read 0.0.
+   */
+  function kb(value) {
+    if (typeof value !== "number") {
+      return t("fmt.unknown");
+    }
+    return t("fmt.kb", { value: Math.max(1, Math.ceil(value / 1024)).toLocaleString() });
+  }
+
+  /**
+   * An ISO time as the reader's own date and 12-hour clock time (style guide 3.1: "2:03 PM").
+   * Text that is not a time (an old log without a header) is shown as it is, never as "Invalid Date".
+   */
+  function clock(iso) {
+    const when = new Date(iso);
+    if (!iso || Number.isNaN(when.getTime())) {
+      return iso ? String(iso) : t("fmt.unknown");
+    }
+    return when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+      hour12: true });
+  }
+
   /** Any JSON value as compact text for a table cell; only an absent value reads "not set". */
   function valueText(value) {
     // Text is shown as is; empty values get the catalog's "not set" text.
@@ -154,7 +178,7 @@
   }
 
   root.SaropaUi = {
-    el: el, append: append, pct: pct, bytes: bytes, valueText: valueText, table: table, badge: badge,
+    el: el, append: append, pct: pct, bytes: bytes, kb: kb, clock: clock, valueText: valueText, table: table, badge: badge,
     message: message, section: section, link: link, select: select, button: button, outcome: outcome
   };
 })(typeof window !== "undefined" ? window : globalThis);
