@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import fnmatch
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -140,10 +140,31 @@ def _known_source(history: list[dict]) -> str | None:
 # The skipped-file record lives with the adapters, so Repair and the run share it (one shape for every reader).
 Unreadable = base.UnreadableFile
 
+# Progress of a long read: ``(locale, done, total)``, called before each language file.
+# Fix (owner report 2026-12-10): Review sat on one step for minutes with no sign of life while these reads ran;
+# a CLI caller turns each call into a progress line (``locale`` 5 of 36), so the screen shows how far it is.
+OnFile = Callable[[str, int, int], None]
+
+
+def _language_files(root: Path, config: ProjectConfig) -> int:
+    """How many language files (not English) the project's resources name; 0 when one cannot be listed.
+
+    Only for progress counts: a resource whose discovery fails is counted as none here and raises in the
+    read itself, as before.
+    """
+    count = 0
+    for resource in config.resources:
+        try:
+            count += sum(1 for r in adapters.get(resource.adapter).discover(root, resource.cfg) if not r.is_source)
+        except base.AdapterError:
+            # The read below raises the real error; a count is never the reason a command fails.
+            continue
+    return count
+
 
 def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = None, *,
             check: bool = True, hub: Path | None = None,
-            unreadable: list[Unreadable] | None = None) -> list[Row]:
+            unreadable: list[Unreadable] | None = None, on_file: OnFile | None = None) -> list[Row]:
     """Every string of the project with its level, in config, file and locale order.
 
     A missing locale file yields ``missing`` rows (every key); an unreadable
@@ -159,8 +180,12 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     rows for that file's language and an :class:`Unreadable` entry saying why;
     it must report each one (the run does), so the error is never hidden. The
     English file stays fatal either way: without it no language can be read.
+
+    *on_file*: told ``(locale, done, total)`` before each language file is read (see :data:`OnFile`).
     """
     store = store or lv.LevelStore.for_project(root)
+    # Counted up front, so the first progress line already says "1 of N".
+    total, done = _language_files(root, config) if on_file else 0, 0
     by_string: dict[StringId, list[dict]] = {}
     for rec in store.records():
         by_string.setdefault(StringId.of(rec), []).append(rec)
@@ -185,6 +210,10 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
             except base.AdapterError as exc:
                 raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
             for ref in (r for r in refs if not r.is_source):
+                # A caller showing progress learns which language is read now and how far the read is.
+                if on_file:
+                    done += 1
+                    on_file(ref.locale, done, total)
                 try:
                     entries = adapter.read(root, ref, source)
                 except base.MissingResourceError:
@@ -519,14 +548,18 @@ class PreviewRow:
 
 
 def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales: Iterable[str] = (),
-            resources: Iterable[str] = ()) -> tuple[list[PreviewRow], int]:
+            resources: Iterable[str] = (), on_file: OnFile | None = None) -> tuple[list[PreviewRow], int]:
     """``(rows, locale files read)`` for one project; writes nothing.
 
     The stores and the baseline are read first, so a damaged one stops the
     preview even when no string would have needed it. Raises AuditError for
     an unreadable catalog, StoreReadError or BaselineError for the rest.
     *locales* and *resources* (path or config name) narrow the files read.
+    *on_file*: told ``(locale, done, total)`` before each language file is read (see :data:`OnFile`);
+    the total counts every language file, so a narrowed preview may end before it.
     """
+    # Counted up front, so the first progress line already says "1 of N".
+    total, done = _language_files(root, config) if on_file else 0, 0
     # The gate's own context and baseline, loaded here so that importing
     # this module does not load the write path.
     from hub.write import baseline as bl  # noqa: PLC0415
@@ -543,7 +576,8 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
     for rec in levels.records():
         by_string.setdefault(StringId.of(rec), []).append(rec)
     protected.records()
-    known_bad.records()
+    # Read whole once here anyway (damage check); kept as the set of strings that have any known-bad record.
+    bad_sids = {StringId.of(rec) for rec in known_bad.records()}
     baseline = bl.load(bl.baseline_path(root))
     # Provenance is one file per locale: read each once, not once per string.
     tiers: dict[str, dict[tuple[StringId, str], str]] = {}
@@ -561,6 +595,10 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
                     continue
                 if only_resources and ref.path not in only_resources and resource.name not in only_resources:
                     continue
+                # As in collect: the caller's progress line names the language now read.
+                if on_file:
+                    done += 1
+                    on_file(ref.locale, done, total)
                 try:
                     entries = adapter.read(root, ref, source)
                 except base.MissingResourceError as exc:
@@ -579,12 +617,20 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
                     if entry.value is None:
                         continue
                     sid = StringId(ref.path, entry.key, ref.locale)
-                    ctx = validate_context(project, resource, entry, ref.locale, known_bad.values_for(sid))
-                    accepted = protected.accepted_findings(sid, entry.value)
+                    # Fix (owner report 2026-12-10): each store lookup checks its file on disk (one stat), and
+                    # two per text cost about 14 s of every preview of contacts (1 million stats). A string with
+                    # no known-bad record has no known-bad value, so only those strings are looked up.
+                    bad = known_bad.values_for(sid) if sid in bad_sids else frozenset()
+                    ctx = validate_context(project, resource, entry, ref.locale, bad)
                     # The same kept hard findings as levels list (validate_memo): the preview is step 4 of the
                     # Review check and judged every stored text again on each run.
                     found = [f for f in validate_memo.shared().hard(entry.english, entry.value, ctx)
-                             if f.check_id in wanted and f.check_id not in accepted]
+                             if f.check_id in wanted]
+                    if not found:
+                        continue
+                    # Accepted findings are looked up only for a text that fails a previewed check (same as _row).
+                    accepted = protected.accepted_findings(sid, entry.value)
+                    found = [f for f in found if f.check_id not in accepted]
                     if not found:
                         continue
                     items = [bl.Item(ref.path, entry.key, ref.locale, entry.value, f) for f in found]

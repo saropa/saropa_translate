@@ -2,8 +2,8 @@
  * Check kind "review" (W2-6): what needs a person's eye, read by itself when Run > Review opens and
  * after every project check (plan 4A.1), never by a button.
  *
- * Six read-only CLI calls, each its own part of the result, so one that fails never hides another
- * (owner ruling: one check's result never replaces another's):
+ * Six read-only CLI calls, run at the same time, each its own part of the result, so one that fails never
+ * hides another (owner ruling: one check's result never replaces another's):
  *   - `redo attention <folder> --format json` (redo-attention.v1): the list itself. Without it there
  *     is nothing to show, so its failure fails the check;
  *   - `levels list <folder> --format json`: the Approved and Locked chips and "Mark English Changed".
@@ -25,6 +25,7 @@ import { filtersOf, rememberChecks } from "../../screens/tabs/reviewFilters";
 import { AttentionData, LevelsData, ReviewCheck, attentionArgs, levelsListArgs, oldGeneratorArgs, parseApproval,
   parseAttention, parseBackups, parseLevels, parseOldGenerator, parsePreview, parsePreviewChecks, previewArgs,
   projectsListArgs, restoreListArgs } from "../../screens/tabs/reviewModel";
+import { ProgressEvent } from "../../progressLine";
 import { CheckContext, CheckDefinition, CheckFailed, CliResult } from "../types";
 
 /** A cached list older than this is read again when the tab opens (redo decisions live in the tool's data). */
@@ -46,32 +47,84 @@ export function output(r: CliResult): string {
   return `exit ${r.code ?? r.reason}\n--- stdout ---\n${r.stdout}\n--- stderr ---\n${r.stderr}`;
 }
 
-/** Read the three parts and the export folder. */
+/**
+ * One progress sink shared by commands that run at the same time: each command's newest "N of M" language
+ * count is kept, and the sum of all of them is reported as one line ("Reading the texts to review (40 of 108)").
+ *
+ * Fix (owner report 2026-12-10): the three long reads each printed their own count; at the same time they would
+ * replace one another's line, and before they printed any the step sat for minutes with no sign of life.
+ */
+export class MergedProgress {
+  private readonly parts = new Map<number, { done: number; total: number }>();
+  private next = 0;
+
+  constructor(private readonly report: (event: ProgressEvent) => void, private readonly label: string) {}
+
+  /** The first line, before any command has counted anything: the label alone. */
+  start(): void {
+    this.report({ step: "review_read", label: this.label });
+  }
+
+  /** A sink for one more command; its counted lines join the sum, its other lines are left out. */
+  sink(): (event: ProgressEvent) => void {
+    const id = this.next++;
+    return (event) => {
+      // Only counted lines add up; a label-only line of one command would hide the others' count.
+      if (event.total === undefined) {
+        return;
+      }
+      this.parts.set(id, { done: event.done ?? 0, total: event.total });
+      let done = 0;
+      let total = 0;
+      for (const part of this.parts.values()) {
+        done += part.done;
+        total += part.total;
+      }
+      this.report({ step: "review_read", label: this.label, done, total });
+    };
+  }
+}
+
+/** Read the six parts and the export folder. */
 async function run(ctx: CheckContext): Promise<ReviewCheck> {
   // needsFolder keeps the scheduler from calling this with no folder open; the guard is for the type.
   if (!ctx.project) {
     throw new CheckFailed("No folder is open.");
   }
   const folder = ctx.project.folder;
-  ctx.progress({ step: "review_attention", label: "Reading the texts that need a look", done: 0, total: 6 });
-  const a = await ctx.cli(attentionArgs(folder));
+  const filters = filtersOf(folder);
+  // Fix (owner report 2026-12-10): the six commands ran one after another, and three of them each read every
+  // language file of the project (about 20 s each on contacts, minutes beside other checks). They are
+  // independent and read only, so they now run at the same time; the check takes as long as the slowest.
+  // Launched in the order they used to run, so logs and tests list them the same way.
+  const merged = new MergedProgress(ctx.progress, "Reading the texts to review");
+  merged.start();
+  const pending = {
+    a: ctx.cli(attentionArgs(folder), merged.sink()),
+    l: ctx.cli(levelsListArgs(folder), merged.sink()),
+    // Narrow the list: the problem and English-changed filters make the tool list fewer texts, so they are
+    // read as a second list and used for the approved and locked groups only (the whole list stays whole).
+    n: filters.hasFinding || filters.sourceChanged ? ctx.cli(levelsListArgs(folder, filters), merged.sink()) : null,
+    p: ctx.cli(projectsListArgs(), merged.sink()),
+    s: ctx.cli(previewArgs(folder, filters), merged.sink()),
+    b: ctx.cli(restoreListArgs(folder), merged.sink()),
+    g: ctx.cli(oldGeneratorArgs(folder), merged.sink()),
+  };
+  const a = await pending.a;
   const attention: AttentionData | null = a.code === 0 ? parseAttention(a.json ?? a.stdout) : null;
   if (!attention) {
+    // The others still end by themselves (each has the time limit); their answers are not needed.
+    void Promise.allSettled(Object.values(pending));
     throw new CheckFailed(failLine("list of texts to review", a), output(a));
   }
-  ctx.progress({ step: "review_levels", label: "Reading approved and locked texts", done: 1, total: 6 });
-  const filters = filtersOf(folder);
-  const l = await ctx.cli(levelsListArgs(folder));
+  const l = await pending.l;
   const levels = l.code === 0 ? parseLevels(l.json ?? l.stdout) : null;
-  // Narrow the list: the problem and English-changed filters make the tool list fewer texts, so they are
-  // read as a second list and used for the approved and locked groups only (the whole list stays whole).
   let narrowed: LevelsData | null | undefined;
-  if (filters.hasFinding || filters.sourceChanged) {
-    const n = await ctx.cli(levelsListArgs(folder, filters));
+  if (pending.n) {
+    const n = await pending.n;
     narrowed = n.code === 0 ? parseLevels(n.json ?? n.stdout) : null;
   }
-  ctx.progress({ step: "review_approval", label: "Reading whether this project may be changed", done: 2, total: 6 });
-  const p = await ctx.cli(projectsListArgs());
+  const p = await pending.p;
   const approval = p.code === 0 ? parseApproval(p.json ?? p.stdout, folder) : { approved: null, name: null };
   let exportFolder: string | null = null;
   try {
@@ -82,17 +135,14 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
     // Without an answer nothing is exported; the screen says so when Export is clicked.
     exportFolder = null;
   }
-  ctx.progress({ step: "review_stricter", label: "Checking stored texts against newer checks", done: 3, total: 6 });
-  const s = await ctx.cli(previewArgs(folder, filters));
+  const s = await pending.s;
   // Exit 1 means "some texts fail": the list is still there.
   const stricter = s.code === 0 || s.code === 1 ? parsePreview(s.json ?? s.stdout) : null;
   // The picker of Narrow the list offers the checks this list named.
   rememberChecks(folder, parsePreviewChecks(s.json ?? s.stdout));
-  ctx.progress({ step: "review_backups", label: "Reading the backups", done: 4, total: 6 });
-  const b = await ctx.cli(restoreListArgs(folder));
+  const b = await pending.b;
   const backups = b.code === 0 ? parseBackups(b.json ?? b.stdout) : null;
-  ctx.progress({ step: "review_generator", label: "Looking for an old generator", done: 5, total: 6 });
-  const g = await ctx.cli(oldGeneratorArgs(folder));
+  const g = await pending.g;
   const oldGenerator = g.code === 0 ? parseOldGenerator(g.json ?? g.stdout) : null;
   return { attention, levels, approval, exportFolder, stricter, backups, oldGenerator,
     ...(narrowed !== undefined ? { narrowed } : {}) };
