@@ -104,6 +104,44 @@ class ListTests(_Project):
         self.assertEqual(out, "No strings match.\n")
         self.assertEqual(self.records(), [])
 
+    def test_progress_names_each_language_file(self):
+        """With SAROPA_PROGRESS=json, list and preview say which language file they read, N of M.
+
+        Owner report 2026-12-10: Review sat on one step for minutes with no sign of life during these reads.
+        """
+        from unittest import mock  # noqa: PLC0415 - only this test changes the environment
+
+        from hub.cli import _common  # noqa: PLC0415
+        prefix = "saropa-progress:"
+        for argv in (("list", "seeded_app", "--format", "json"), ("preview", "seeded_app", "--format", "json")):
+            with mock.patch.dict("os.environ", {_common.PROGRESS_ENV: _common.PROGRESS_MODE}):
+                code, _out, err = self.cli(*argv)
+            self.assertIn(code, (0, 1), err)
+            lines = [json.loads(line[len(prefix):]) for line in err.splitlines() if line.startswith(prefix)]
+            reads = [e for e in lines if e["step"] == "read_language"]
+            # The seeded fixture has three language files (de, fr, ja): one line each, counted 1 to 3 of 3.
+            self.assertEqual([(e["done"], e["total"]) for e in reads], [(1, 3), (2, 3), (3, 3)], argv)
+            self.assertTrue(all("item" not in e for e in reads), "item is a run screen's per-language count")
+            self.assertEqual(sorted(e["label"].split()[3] for e in reads), ["de", "fr", "ja"])
+        # A person at a console gets no machine lines.
+        _code, _out, err = self.cli("list", "seeded_app", "--format", "json")
+        self.assertNotIn(prefix, err)
+
+    def test_streamed_json_matches_print_json(self):
+        """print_json_list writes exactly what print_json writes for the same document (it only streams)."""
+        from hub.cli import _common  # noqa: PLC0415
+
+        cases = [({"counts": {"a": 1, "b": {"c": [1, 2]}}}, [{"k": "é", "n": [1, {"x": None}]}, {"k": "two"}]),
+                 ({"counts": {}}, []),
+                 ({}, [{"only": True}])]
+        for head, items in cases:
+            want, got = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(want):
+                _common.print_json({**head, "strings": items})
+            with contextlib.redirect_stdout(got):
+                _common.print_json_list(head, "strings", iter(items))
+            self.assertEqual(got.getvalue(), want.getvalue())
+
     def test_review_rows_keeps_what_a_review_shows(self):
         """--review-rows drops missing and plain translated strings; the counts stay whole."""
         code, out, _ = self.cli("list", "seeded_app", "--review-rows", "--format", "json")

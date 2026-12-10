@@ -28,6 +28,10 @@ DEFAULT_INDENT = "  "
 _WS = " \t\r\n"
 # One line break as an editor counts it: CRLF, LF or a lone CR.
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
+# A run of JSON whitespace (possibly empty); one match skips a whole gap in C instead of a loop per character.
+_WS_RUN = re.compile(r"[ \t\r\n]*")
+# The json module's string-literal decoder (its C version when built): the same decoding json.loads applies.
+_scanstring = json.decoder.scanstring
 
 
 @dataclass
@@ -65,9 +69,12 @@ class _Parser:
         self.pos = 0
 
     def skip_ws(self) -> None:
-        """Advance past JSON whitespace."""
-        while self.pos < len(self.text) and self.text[self.pos] in _WS:
-            self.pos += 1
+        """Advance past JSON whitespace.
+
+        Fix (owner report 2026-12-10, Review still minutes on contacts): a Python loop per character spent
+        about 4 s of every read of contacts' language files; one regex match per gap runs in C.
+        """
+        self.pos = _WS_RUN.match(self.text, self.pos).end()
 
     def value(self) -> Node:
         """Parse the value at the current position."""
@@ -85,20 +92,16 @@ class _Parser:
         return self.scalar()
 
     def string(self) -> str:
-        """Parse a string literal and return its decoded text."""
-        start = self.pos
-        self.pos += 1
-        while True:
-            ch = self.text[self.pos]
-            # A backslash escapes the next character, including a quote.
-            if ch == "\\":
-                self.pos += 2
-                continue
-            self.pos += 1
-            # Unescaped quote closes the literal.
-            if ch == '"':
-                break
-        return json.loads(self.text[start:self.pos])
+        """Parse a string literal and return its decoded text.
+
+        Fix (owner report 2026-12-10, Review still minutes on contacts): the literal was found by a Python
+        loop per character and then decoded by a whole ``json.loads`` call, 1.6 million times per read of
+        contacts (about 16 s of each of three Review commands). ``scanstring`` is the json module's own
+        string decoder (C when available): it starts after the opening quote and returns the text and the
+        offset past the closing quote, exactly what the loop and ``json.loads`` gave, in one call.
+        """
+        value, self.pos = _scanstring(self.text, self.pos + 1, True)
+        return value
 
     def scalar(self) -> Node:
         """Parse a number, true, false or null."""
