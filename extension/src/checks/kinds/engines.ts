@@ -205,6 +205,16 @@ export interface CliLlamaQuant {
   ram_need_gb: number;
   downloaded: boolean;
   chosen: boolean;
+  /** Fits the free system memory now (the load's own check); null when free memory was not read. Absent from an older tool. */
+  fits_now?: boolean | null;
+  /** Free system memory a load needs now, GB (an estimate). Absent from an older tool. */
+  need_now_gb?: number;
+  /** A 1-2 bit size: smaller and faster, with lower quality. */
+  small?: boolean;
+  /** The model list's quality note, as written ("unverified" or a guide's figure). */
+  quality?: string;
+  /** True when the download size was checked against the repository's file list. */
+  download_verified?: boolean;
 }
 
 /** `translate.py llamacpp status --format json` (docs/ENGINES_CLI.md), only the fields the Engine tab reads. */
@@ -232,6 +242,8 @@ export interface CliLlama {
   disk: { kind: "nvme" | "ssd" | "hdd" | "unknown"; warning: "not_nvme" | "hdd" | null; free_gb: number | null;
     need_gb?: number; enough?: boolean };
   quants: CliLlamaQuant[];
+  /** "setting": the person chose the size; "memory": chosen automatically (fits free memory now, on disk first). */
+  quant_source?: "setting" | "memory";
   in_use?: boolean;
   /** Where llama.cpp is and belongs; absent from an older tool. */
   program?: CliLlamaProgram;

@@ -215,8 +215,9 @@ def _print_list(found: list[tuple[str, lvl.Row]], fmt: str, *, with_project: boo
         for more, (name, row) in zip(extra, found):
             more.update(makers.get((name, row.resource, row.key, row.locale), {"engine": "unknown", "model": ""}))
     if fmt == "json":
-        _common.print_json({"counts": totals,
-                            "strings": [{**more, **row.as_dict()} for more, row in zip(extra, rows)]})
+        # Streamed: a whole large project's list built as one document went past the memory limit.
+        _common.print_json_list({"counts": totals}, "strings",
+                                ({**more, **row.as_dict()} for more, row in zip(extra, rows)))
         return
     columns = ("project", *COLUMNS) if with_project else COLUMNS
     cells = [{**more, **_cells(row)} for more, row in zip(extra, rows)]
@@ -297,7 +298,9 @@ def run(args) -> int:
         for name in _names(args, root):
             target, config = _load(name, root)
             # This run's hub folder: a read-only project's accepted findings are kept there.
-            loaded.append((target, config, lvl.collect(target.root, config, hub=root, unreadable=unreadable)))
+            # One progress line per language file: Review's second step reads every one of them (owner report 2026-12-10).
+            loaded.append((target, config, lvl.collect(target.root, config, hub=root, unreadable=unreadable,
+                                                       on_file=_common.language_progress)))
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE
@@ -430,7 +433,9 @@ def _preview(args, root: Path) -> int:
     try:
         for name in _names(args, root):
             target, config = _load(name, root)
-            rows, files = lvl.preview(target.root, config, checks, locales=args.locale, resources=args.resource)
+            # As levels list: one progress line per language file, so Review's preview step shows how far it is.
+            rows, files = lvl.preview(target.root, config, checks, locales=args.locale, resources=args.resource,
+                                      on_file=_common.language_progress)
             # No locale file at all is a broken setup, not a pass (as in the gate).
             if not files and not (args.locale or args.resource):
                 raise AuditError(t("cli.levels.error.no_files"))

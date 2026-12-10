@@ -1,5 +1,5 @@
 {
-  "about": "Models the hub runs with its own llama.cpp server (llama-server) instead of Ollama, for mixture-of-experts models that do not fit the graphics card but run split between card, system memory and disk. Every size is in decimal GB (10^9 bytes) as the sources print them. source names where a number comes from: 'source' = a published page read on date_checked, 'measured' = a published measurement on named hardware, 'estimate' = derived here with the rule in its note. The first entry of quants is the best; the hub offers the first one the PC's memory holds (hub.engines.llamacpp.fit). Nothing here is downloaded or chosen automatically.",
+  "about": "Models the hub runs with its own llama.cpp server (llama-server) instead of Ollama, for mixture-of-experts models that do not fit the graphics card but run split between card, system memory and disk. Every size is in decimal GB (10^9 bytes) as the sources print them. source names where a number comes from: 'source' = a published page read on date_checked, 'measured' = a published measurement on named hardware, 'estimate' = derived here with the rule in its note. The first entry of quants is the best; with no quant chosen the hub uses the best one that fits free memory now, on disk first (hub.engines.llamacpp.fit default), and the Engine page lists every quant to choose from. download_checked records a download size checked against the repository's own file list (2026-12-10: the folders of all five quants exist in unsloth/Qwen4-35B-A3B-GGUF; part sizes read for UD-IQ2_XXS and UD-IQ1_S). Memory needs are always estimates (fit.py). Nothing here is downloaded or chosen automatically.",
   "date_checked": "2026-12-05",
   "models": [
     {
@@ -38,10 +38,12 @@
         {"quant": "UD-IQ2_XXS", "download_gb": 23.39, "backbone_gb": 11.87, "ngram_gb": 11.52, "non_expert_gb": 2.10,
          "source": "qwen4-local-fit (backbone and non-expert split; download = backbone plus table)",
          "quality": "unverified", "small": true,
+         "download_checked": "2026-12-10: Hugging Face file list of UD-IQ2_XXS/ (two parts, 11,876,524,128 + 11,520,258,240 bytes = 23.40 GB)",
          "measured": "8 GB RTX 5060 Laptop, 16 GB RAM (14 GiB usable), PCIe 4 NVMe: 13 of 41 expert layers on the card, 6.38 GB card peak, 11.49 GB RAM peak, 43.8 tokens/s (qwen4-local-fit, b12973)"},
         {"quant": "UD-IQ1_S", "download_gb": 21.27, "backbone_gb": 9.74, "ngram_gb": 11.52, "non_expert_gb": 1.89,
          "source": "qwen4-local-fit (backbone split); vramcalculator.com (download)",
-         "quality": "guide: 89.6 percent of BF16, prone to loops (unverified)", "small": true}
+         "quality": "guide: 89.6 percent of BF16, prone to loops (unverified)", "small": true,
+         "download_checked": "2026-12-10: Hugging Face file list of UD-IQ1_S/ (two parts, 9,752,076,384 + 11,520,258,240 bytes = 21.27 GB)"}
       ]
     }
   ]

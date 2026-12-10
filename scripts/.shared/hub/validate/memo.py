@@ -21,15 +21,23 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import functools
 import json
+import os
 import sqlite3
 import sys
+import time
+import unicodedata
 from pathlib import Path
 
 from .findings import HARD, Finding, ValidateContext
 
-# The record's file name inside the cache folder (git-ignored with the rest of that folder).
+# The record's file name inside the cache folder (git-ignored with the rest of that folder). The shared
+# record adds its fingerprint to the stem (``_cache_path``); this plain name is the one of releases before.
 FILE_NAME = "validate_memo.sqlite3"
+_STEM, _SUFFIX = "validate_memo", ".sqlite3"
+# A record of another fingerprint unopened this long is removed: its code or its Python is no longer used.
+KEEP_DAYS = 7
 # Past this size the record is emptied and grows again: old values of edited texts would otherwise
 # pile up for ever. Far above one large project's need (contacts: well under 50 MB).
 MAX_BYTES = 512 * 1024 * 1024
@@ -50,9 +58,27 @@ def _fingerprint_files() -> list[Path]:
     return files
 
 
+def _interpreter() -> bytes:
+    """What of the running Python can change a validator's answer: its language version and Unicode tables.
+
+    Fix (owner report 2026-12-10, Review still minutes on contacts): the whole ``sys.version`` was hashed. It
+    names the build too ("free-threading build", compiler, build date), and on the owner's machine the
+    extension's ``py -3`` starts 3.14t while a terminal's ``python`` starts 3.14 of the same release. Each one
+    found the other's stamp and emptied the record, so after any command of the other Python every check
+    filled it again at the old speed. The build flags change no regex, string or Unicode result.
+    """
+    v = sys.version_info
+    return f"{sys.implementation.name} {v.major}.{v.minor}.{v.micro} unicode {unicodedata.unidata_version}".encode()
+
+
+@functools.cache
 def fingerprint() -> str:
-    """A hash of the validator code, its data and the Python version; a changed one empties the record."""
-    digest = hashlib.sha256(sys.version.encode())
+    """A hash of the validator code, its data and the Python version; a changed one empties the record.
+
+    Worked out once per process: the record's file name and its stamp both use it, and the files it reads
+    do not change under a running command.
+    """
+    digest = hashlib.sha256(_interpreter())
     for path in _fingerprint_files():
         digest.update(path.name.encode())
         try:
@@ -131,6 +157,8 @@ class HardMemo:
             if path.is_file() and path.stat().st_size > MAX_BYTES:
                 path.unlink()
             db = sqlite3.connect(str(path), timeout=BUSY_TIMEOUT_S, isolation_level=None)
+            # Marks the record in use, so _prune in another process keeps it (a warm run writes nothing).
+            os.utime(path)
             # WAL: readers in other check processes are not blocked by this one's writes.
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
@@ -205,7 +233,13 @@ class HardMemo:
 
 
 def _cache_path() -> Path | None:
-    """The record's place: the tool's cache folder (``SAROPA_TRANSLATE_CACHE_DIR`` when set; tests set it)."""
+    """The record's place: the tool's cache folder (``SAROPA_TRANSLATE_CACHE_DIR`` when set; tests set it).
+
+    One file per fingerprint (``validate_memo-<hash>.sqlite3``). Fix (owner report 2026-12-10): one shared
+    file was emptied whenever a process of other validator code or another Python opened it, so two of them
+    in turn (the extension's Python and a terminal's, or the installed extension and a checkout sharing the
+    cache) each threw the other's answers away and every check ran at the slow speed. Each now keeps its own.
+    """
     i18n = str(_HUB.parent / "i18n")
     # target_paths lives in the i18n folder; it owns the one rule for where the cache folder is.
     if i18n not in sys.path:
@@ -214,7 +248,30 @@ def _cache_path() -> Path | None:
         import target_paths  # noqa: PLC0415 - loaded on use, like hub.health.saved
     except ImportError:
         return None
-    return Path(target_paths.CACHE_DIR) / FILE_NAME
+    return Path(target_paths.CACHE_DIR) / f"{_STEM}-{fingerprint()[:16]}{_SUFFIX}"
+
+
+def _prune(keep: Path) -> None:
+    """Remove records of other fingerprints that no process opened for KEEP_DAYS (old code, old Pythons).
+
+    Opening a record touches it (``HardMemo._open``), so a record still in use by another Python stays.
+    Never raises: a file in use or already gone is left for a later run.
+    """
+    cutoff = time.time() - KEEP_DAYS * 86400
+    try:
+        candidates = list(keep.parent.glob(f"{_STEM}*{_SUFFIX}*"))
+    except OSError:
+        return
+    for path in candidates:
+        # The open record and its SQLite side files (-wal, -shm) are this process's own.
+        if path.name.startswith(keep.name):
+            continue
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+        except OSError:
+            # Held by another process or removed meanwhile: tried again on a later run.
+            pass
 
 
 _shared: HardMemo | None = None
@@ -225,7 +282,11 @@ def shared() -> HardMemo:
     global _shared  # noqa: PLW0603 - one record per process, like the parse cache
     if _shared is None:
         from hub.validate import validate  # noqa: PLC0415 - the package imports nothing from here
-        _shared = HardMemo(_cache_path(), validate)
+        path = _cache_path()
+        _shared = HardMemo(path, validate)
         # A command that ends without calling flush still keeps its answers for the next check.
         atexit.register(_shared.close)
+        # Records of code or Pythons no longer in use would otherwise stay on disk for ever.
+        if path is not None:
+            _prune(path)
     return _shared

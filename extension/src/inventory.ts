@@ -374,6 +374,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("llamacpp.download", "engines", { flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),
   control("llamacpp.folder", "engines", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
     { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),
+  // The size picker on the same card: Use This Size runs `llamacpp quant --set`, Choose Automatically `--default`.
+  control("llamacpp.quant", "engines", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
+    { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),
 
   // ---- Setup > Settings ----
   auto("pc_profile.check", "settings"),

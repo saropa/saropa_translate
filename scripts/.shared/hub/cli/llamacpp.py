@@ -7,6 +7,7 @@ Command (``scripts/translate.py llamacpp ...``)::
     llamacpp download [--model ID] [--quant Q] [--format text|jsonl]
     llamacpp folder   [--set FOLDER | --default] [--format text|json]
     llamacpp move     [--format text|json]
+    llamacpp quant    (--set QUANT | --default) [--model ID] [--format text|json]
 
 * ``status`` (read only, offline): the PC's card and memory, the quant that
   fits (or why none does) with its expert split, every quant with its
@@ -35,6 +36,10 @@ Command (``scripts/translate.py llamacpp ...``)::
   ``clean_running``, ``clean_processes_unknown``, ``clean_kept``). Refused
   while llama-server runs (``hub.engines.llamacpp.relocate``). No network and
   no go-ahead.
+* ``quant`` stores the model size the person picked on the Engine page
+  (``engine.llamacpp_quant``), or with ``--default`` goes back to the
+  automatic one (``fit.default``: fits free memory now, on disk first).
+  Nothing is downloaded or started.
 * ``install`` and ``folder --set`` refuse a folder whose ``bin`` (or
   ``bin.old``) is not a llama.cpp install (code and reason ``foreign_bin``),
   so a person's own files are never replaced; so do ``install`` and ``move``
@@ -65,7 +70,7 @@ from . import _common
 
 NAME = "llamacpp"
 HELP = "llamacpp.help"
-ACTIONS = ("status", "install", "download", "folder", "move")
+ACTIONS = ("status", "install", "download", "folder", "move", "quant")
 DEFAULT_MODEL = "qwen4-35b-a3b@llama.cpp"
 
 
@@ -81,6 +86,12 @@ def configure(parser) -> None:
             p.add_argument("--model", default=DEFAULT_MODEL, help=t("llamacpp.opt.model"))
         if name == "download":
             p.add_argument("--quant", default=None, help=t("llamacpp.opt.quant"))
+        if name == "quant":
+            # The person's size choice (Engine page picker): one change per call.
+            p.add_argument("--model", default=DEFAULT_MODEL, help=t("llamacpp.opt.model"))
+            change = p.add_mutually_exclusive_group(required=True)
+            change.add_argument("--set", metavar="QUANT", default=None, help=t("llamacpp.opt.quant_set"))
+            change.add_argument("--default", action="store_true", help=t("llamacpp.opt.quant_default"))
         if name == "folder":
             # One change per call; neither option only reads.
             change = p.add_mutually_exclusive_group()
@@ -224,8 +235,12 @@ def _status(args, root: Path) -> int:
     for q in doc["quants"]:
         key = "llamacpp.status.quant_fits" if q["fits"] else "llamacpp.status.quant_no"
         mark = "*" if q["chosen"] else " "
+        # Whether it fits the free memory now: the same verdict the load and the Engine page use.
+        now = "" if q.get("fits_now") is None else " " + t(
+            "llamacpp.status.fits_now" if q["fits_now"] else "llamacpp.status.short_now", need=q["need_now_gb"],
+            free=doc["ram"]["free_gb"] if doc["ram"]["free_gb"] is not None else "-")
         print(mark + " " + t(key, quant=q["quant"], download=q["download_gb"], ram=q["ram_need_gb"],
-                             layers=q["n_cpu_moe"]) + (" " + t("llamacpp.status.on_disk") if q["downloaded"] else ""))
+                             layers=q["n_cpu_moe"]) + (" " + t("llamacpp.status.on_disk") if q["downloaded"] else "") + now)
     server = doc["server"]
     print(t("llamacpp.status.server", build=server["build"] if server["build"] is not None else "-",
             min=server["min_build"]))
@@ -501,9 +516,41 @@ def _choose_folder(args, root: Path) -> int:
     return _common.USAGE if moved.code in _MOVE_REFUSED else _common.FAILED
 
 
+def _choose_quant(args, root: Path) -> int:
+    """``quant``: store the size the person picked (``--set``), or go back to the automatic one (``--default``).
+
+    Only a quant the model list names is accepted. Nothing is downloaded or started: the Engine page then
+    offers Download for a size that is not on this PC.
+    """
+    from hub.settings import store as settings_store  # noqa: PLC0415
+
+    model = _model(args)
+    if model is None:
+        return _common.USAGE
+    value = None
+    if args.set is not None:
+        quant = model.quant(args.set)
+        # An unknown size is refused with the list, so a typo never becomes a setting no load can use.
+        if quant is None:
+            _common.err(t("llamacpp.download.unknown_quant", quant=args.set, known=", ".join(q.quant for q in model.quants)))
+            return _common.USAGE
+        value = quant.quant
+    result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.llamacpp_quant", "value": value,
+                                          "reason": "chosen on Setup > Engine"}, root)
+    if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
+        _common.err(t("llamacpp.quant.not_saved", detail="; ".join(result.problems)))
+        return _common.FAILED
+    text = t("llamacpp.quant.set", quant=value) if value else t("llamacpp.quant.automatic")
+    if args.format == "json":
+        _common.print_json({"ok": True, "quant": value, "summary": text})
+    else:
+        print(text)
+    return _common.OK
+
+
 def run(args) -> int:
     """Dispatch one action."""
     root = _root(args)
     actions = {"status": _status, "install": _install, "download": _download, "folder": _choose_folder,
-               "move": _move}
+               "move": _move, "quant": _choose_quant}
     return actions[args.action](args, root)

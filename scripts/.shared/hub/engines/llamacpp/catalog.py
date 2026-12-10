@@ -27,6 +27,10 @@ class Quant:
     non_expert_gb: float
     small: bool
     source: str
+    # The list's quality note ("unverified" or a guide's figure), shown beside the option as written.
+    quality: str = ""
+    # True when the download size was checked against the repository's own file list (``download_checked``).
+    download_verified: bool = False
 
     @property
     def download_bytes(self) -> int:
@@ -68,7 +72,8 @@ def is_llamacpp(model: str | None) -> bool:
 def _quant(raw: dict) -> Quant:
     """One quant entry; a missing ``small`` means a full-quality quant."""
     return Quant(raw["quant"], float(raw["download_gb"]), float(raw["backbone_gb"]), float(raw["ngram_gb"]),
-                 float(raw["non_expert_gb"]), bool(raw.get("small", False)), str(raw.get("source") or ""))
+                 float(raw["non_expert_gb"]), bool(raw.get("small", False)), str(raw.get("source") or ""),
+                 str(raw.get("quality") or ""), bool(raw.get("download_checked")))
 
 
 def parse(data: dict) -> tuple[Model, ...]:

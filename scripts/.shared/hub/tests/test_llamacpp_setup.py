@@ -865,6 +865,26 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["next"], "install")
 
+    def test_quant_is_chosen_and_reset_and_status_lists_every_size(self):
+        """``quant --set`` stores a listed size (unknown refused), the status marks it chosen; ``--default`` resets it.
+        Every size carries its fit for the free memory now."""
+        self.resources = FakeResources(vram={"Fake 8 GB": (int(7.3e9), 8 * GIB)}, ram=(int(9.5e9), int(27e9)))
+        doc = json.loads(self.cli("status", "--format", "json")[1])
+        # Automatic: the best size that fits the free memory now (none is on disk here).
+        self.assertEqual((doc["quant"], doc["quant_source"]), ("UD-IQ2_XXS", "memory"))
+        rows = {q["quant"]: q for q in doc["quants"]}
+        self.assertEqual(len(rows), len(MODEL.quants))
+        self.assertFalse(rows["UD-IQ4_XS"]["fits_now"])
+        self.assertTrue(rows["UD-IQ2_XXS"]["fits_now"])
+        self.assertTrue(rows["UD-IQ2_XXS"]["download_verified"])
+        self.assertEqual(self.cli("quant", "--set", "UD-Q9")[0], 2)
+        code, out, _err = self.cli("quant", "--set", "ud-iq4_xs", "--format", "json")
+        self.assertEqual((code, json.loads(out)["quant"]), (0, "UD-IQ4_XS"))
+        doc = json.loads(self.cli("status", "--format", "json")[1])
+        self.assertEqual((doc["quant"], doc["quant_source"]), ("UD-IQ4_XS", "setting"))
+        self.assertEqual(self.cli("quant", "--default", "--format", "json")[0], 0)
+        self.assertEqual(json.loads(self.cli("status", "--format", "json")[1])["quant_source"], "memory")
+
     def test_downloads_need_the_go_ahead(self):
         """Without it nothing is asked of any server."""
         self.go_refused = True

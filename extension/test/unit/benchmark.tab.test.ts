@@ -15,7 +15,7 @@ import { BenchData, BenchFiles, CANDIDATE_IDS, benchKind, modelName, parsePlan, 
 import { CheckContext, CheckResult, CliResult } from "../../src/checks/types";
 import { RunOutcome } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
-import { benchArgs, benchmarkController, knownRequests } from "../../src/screens/tabs/benchmark";
+import { Readiness, benchArgs, benchmarkController, defaultCandidates, knownRequests } from "../../src/screens/tabs/benchmark";
 import { REPO, t } from "./helpers";
 
 /** The text a preview prints, in the shape of runner.print_dry_run. */
@@ -439,5 +439,34 @@ describe("Compare Models: Use {model} as Default (UI plan 4.8)", () => {
     await h.op("useDefault", { tag: "qwen3.5:9b" });
     await h.op("useDefault", { tag: 3 });
     assert.equal(h.runs.length, 0);
+  });
+});
+
+describe("default contestants follow what this PC can run", () => {
+  /** A readiness map from [id, tag, installed, fitsNow] rows. */
+  const ready = (rows: [string, string, boolean | null, boolean | null][]) =>
+    new Map<string, Readiness>(rows.map(([id, tag, installed, fitsNow]) => [id, { tag, installed, fitsNow }]));
+
+  it("without readings the size's own defaults stand", () => {
+    assert.deepEqual(defaultCandidates("small"), ["A", "B"]);
+    assert.deepEqual(defaultCandidates("small", new Map()), ["A", "B"]);
+  });
+
+  it("a default that is not installed is replaced by another installed model, before another setting of the same one", () => {
+    // Fix (owner: "I cannot do a model compare"): B was not installed and the run skipped it silently.
+    const r = ready([["A", "qwen3.5:9b", true, true], ["A0", "qwen3.5:9b", true, true], ["B", "index:9b", false, null],
+      ["Q4", "qwen4@llama.cpp", true, true]]);
+    assert.deepEqual(defaultCandidates("small", r), ["A", "Q4"]);
+  });
+
+  it("with only one model on the PC the second contestant is another setting of it", () => {
+    const r = ready([["A", "qwen3.5:9b", true, true], ["A0", "qwen3.5:9b", true, true], ["B", "index:9b", false, null]]);
+    assert.deepEqual(defaultCandidates("small", r), ["A", "A0"]);
+  });
+
+  it("a model on the PC that does not fit the free memory now is never a default", () => {
+    const r = ready([["A", "qwen3.5:9b", true, true], ["A0", "qwen3.5:9b", true, true], ["B", "index:9b", false, null],
+      ["Q4", "qwen4@llama.cpp", true, false]]);
+    assert.deepEqual(defaultCandidates("small", r), ["A", "A0"]);
   });
 });

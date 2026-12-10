@@ -79,9 +79,11 @@ export interface CheckContext {
   python: string[];
   /**
    * Run scripts/translate.py with these arguments: read only, no owner go-ahead, progress lines on.
-   * Progress lines reach the scheduler's onProgress for this kind.
+   * Progress lines reach the scheduler's onProgress for this kind, or *onProgress* when given: a kind that
+   * runs several commands at once (review) merges their lines into one count instead of letting each
+   * command's line replace the others'.
    */
-  cli(args: string[]): Promise<CliResult>;
+  cli(args: string[], onProgress?: (event: ProgressEvent) => void): Promise<CliResult>;
   /** Run the Python command itself with these arguments (the prerequisite check needs it before the tool). */
   exec(args: string[]): Promise<CliResult>;
   /** A file check that needs no child (the tool files). */
@@ -466,6 +468,11 @@ export interface ProjectConfig {
   config: ProjectConfigFields;
   /** Language tag to English name, for every tag in the document. */
   names: Record<string, string>;
+  /**
+   * Per tag in `names`: whether its plural and ordinal (1st, 2nd) forms are checked (false: the tool has no
+   * rule for that language and skips the check). Absent from a tool older than this field.
+   */
+  plural_checks?: Record<string, { plural: boolean; ordinal: boolean }>;
   /** Every language that can be added, sorted by name. */
   available: { locale: string; name: string }[];
   disagreements: { kind: "on_disk_not_listed" | "listed_not_on_disk" | string; locale: string }[];

@@ -295,9 +295,24 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
   "disk": {"kind": "nvme", "root": "D:\\", "warning": null, "free_gb": 410.2,    // warning: not_nvme | hdd
            "need_gb": 34.0, "enough": true},   // what the download still needs there; enough false: the download refuses
   "quants": [{"quant": "UD-IQ4_XS", "download_gb": 32.04, "fits": true, "n_cpu_moe": 33, "card_gb": 7.5,
-              "ram_need_gb": 21.4, "small": false, "downloaded": false, "missing": [], "chosen": true}]
+              "ram_need_gb": 21.4, "small": false, "downloaded": false, "missing": [], "chosen": true,
+              "fits_now": false,         // fits the free card and system memory now (null when either is unknown)
+              "need_now_gb": 18.3,       // free system memory it needs now (worked out from file sizes, not measured)
+              "quality": "unverified", "download_verified": true}]   // download_verified: size compared with the published files
 }
 ```
+
+Without a chosen size, `quant` is the best size that fits the free memory now (one on this PC first), then the best
+that fits this PC's total memory; `fit.py` `options()` and `default()`. Every size this PC can hold is listed, with
+`fits_now` and `need_now_gb`, so the Engine page offers each as Use This Size.
+
+`quant [--set QUANT | --default] [--model ID] --format text|json` chooses the size (setting `engine.llamacpp_quant`;
+no download, no model run, no go-ahead). `--default` goes back to the automatic choice. An unknown size exits 2.
+
+A start refused for too little free system memory (`NotEnoughRam`, cause `ram`) carries `need_bytes`, `free_bytes`,
+the apps whose closing covers the shortfall (`apps`, `apps_enough`; Windows process private memory, `pc_profile/ram_apps.py`)
+and the best smaller size that fits now (`smaller`, `smaller_need_bytes`, `smaller_download_gb`, `smaller_downloaded`).
+Missing or too old llama.cpp is cause `llamacpp_missing`; no size fitting is `llamacpp_no_fit`.
 
 `install --format jsonl` and `download [--quant Q] --format jsonl` print `{"event": "progress", "file", "done",
 "total"}` lines, then `{"event": "done", ...}` or `{"event": "refused", "code", "detail"}` (codes `no_go_ahead`,

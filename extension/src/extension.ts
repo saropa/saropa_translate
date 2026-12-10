@@ -617,7 +617,9 @@ class Extension {
     // Both conditions false: a check never hands on the owner go-ahead (contract C-C).
     const env: Record<string, string> = { ...childEnvFor(this.childBase(), false, false), [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
     const cwd = repo || this.projectFolder() || os.homedir();
-    const child = (args: string[]) => runCheckChild(spawn, python[0], [...python.slice(1), ...args], { cwd, env, timeoutMs: CHECK_TIMEOUT_MS, progress });
+    // A kind running several commands at once passes its own progress sink, which merges their lines into one count.
+    const child = (args: string[], onProgress?: (event: ProgressEvent) => void) => runCheckChild(spawn, python[0],
+      [...python.slice(1), ...args], { cwd, env, timeoutMs: CHECK_TIMEOUT_MS, progress: onProgress ?? progress });
     this.log.appendLine(`check ${kind}: context for ${this.projectFolder() || "no folder"}`);
     // The scheduler has no "started" event; it asks for this context as a check starts, so the
     // sidebar's spinner begins here.
@@ -628,7 +630,8 @@ class Extension {
       failureLog: (text: string) => this.checkFailureLog(kind, text),
       exec: (args: string[]) => child(args),
       // Without the tool files there is no script; the prerequisite check gates every kind that calls this.
-      cli: (args: string[]) => child([path.join(repo || "", "scripts", "translate.py"), ...args]),
+      cli: (args: string[], onProgress?: (event: ProgressEvent) => void) =>
+        child([path.join(repo || "", "scripts", "translate.py"), ...args], onProgress),
     };
   }
 

@@ -285,6 +285,42 @@ describe("Larger model through llama.cpp", () => {
     assert.deepEqual(using.checks, ["engines"]);
   });
 
+  // Owner: "a smaller model should be an option. show many options that suit the environment".
+  it("lists every size with what it needs and a one-click choice; a size too big for the PC is folded", () => {
+    const quants = [
+      { quant: "UD-IQ4_XS", download_gb: 32.04, fits: true, n_cpu_moe: 33, ram_need_gb: 21.4, downloaded: true, chosen: true,
+        fits_now: false, need_now_gb: 18.3, download_verified: true },
+      { quant: "UD-IQ2_XXS", download_gb: 23.39, fits: true, n_cpu_moe: 24, ram_need_gb: 12.0, downloaded: false, chosen: false,
+        fits_now: false, need_now_gb: 8.7, download_verified: true, small: true },
+      { quant: "UD-IQ1_S", download_gb: 21.27, fits: true, n_cpu_moe: 20, ram_need_gb: 9.6, downloaded: false, chosen: false,
+        fits_now: true, need_now_gb: 6.2, download_verified: true, small: true },
+      { quant: "UD-Q8_K_XL", download_gb: 40.0, fits: false, n_cpu_moe: 40, ram_need_gb: 40.0, downloaded: false, chosen: false },
+    ];
+    const v = llamaView(harness(status("ready", { quants, ram: { total_gb: 27, free_gb: 6.1 } })).ctx)!;
+    assert.deepEqual(v.sizes.fit.map((s) => s.quant), ["UD-IQ4_XS", "UD-IQ2_XXS", "UD-IQ1_S"]);
+    assert.deepEqual(v.sizes.tooBig.map((s) => s.quant), ["UD-Q8_K_XL"]);
+    assert.equal(v.sizes.fit[0].pick, null, "the chosen size has no button");
+    assert.deepEqual(v.sizes.fit[2].pick, { op: "llamaQuant", label: "engines.llamacpp.size.use", params: { quant: "UD-IQ1_S" } });
+    assert.equal(v.sizes.auto, true);
+    // The chosen size does not fit the free memory now: a warning whose fix is the smaller size that does.
+    assert.deepEqual(v.memory!.smaller, { op: "llamaQuant", label: "engines.llamacpp.size.use_smaller", params: { quant: "UD-IQ1_S", size: "21.3" } });
+    assert.equal(v.level, "attention");
+  });
+
+  it("Use This Size stores the size; Choose Automatically only while a size is fixed; an unlisted size runs nothing", async () => {
+    const h = harness(status("download"));
+    await handleLlamaOp("llamaQuant", { quant: "UD-IQ2_XXS" }, h.ctx);
+    assert.deepEqual(h.runs[0].args, ["llamacpp", "quant", "--set", "UD-IQ2_XXS", "--format", "json"]);
+    assert.ok(!h.runs[0].ownerGo, "a setting change needs no go-ahead");
+    await handleLlamaOp("llamaQuant", { quant: "UD-NOPE" }, h.ctx);
+    await handleLlamaOp("llamaQuant", { quant: "UD-IQ4_XS" }, h.ctx);
+    await handleLlamaOp("llamaQuantAuto", null, h.ctx);
+    assert.equal(h.runs.length, 1, "unlisted, already chosen and already automatic run nothing");
+    const fixed = harness(status("download", { quant_source: "setting" }));
+    await handleLlamaOp("llamaQuantAuto", null, fixed.ctx);
+    assert.deepEqual(fixed.runs[0].args, ["llamacpp", "quant", "--default", "--format", "json"]);
+  });
+
   it("a failed download shows the tool's sentence and its log as a warning", async () => {
     const h = harness(status("download"), () => ({ ok: false, code: 1, json: { event: "refused", code: "disk", detail: "Not enough room." }, log: "x.log" }));
     await runLlamaPending({ kind: "llamacpp", act: "download", quant: "UD-IQ4_XS" }, h.ctx);

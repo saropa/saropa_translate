@@ -477,9 +477,10 @@ export class Scheduler {
         }
       }, previous);
       const cli = ctx.cli;
-      const data = await def.run({ ...ctx, cli: async (args) => {
+      // The kind's own progress sink (review's merged count) is handed on unchanged.
+      const data = await def.run({ ...ctx, cli: async (args, onProgress) => {
         const began = this.deps.now().getTime();
-        const answer = await cli(args);
+        const answer = await cli(args, onProgress);
         // Fix (owner report 2026-12-08): a slow check left no trace while it ran, so a long step could not be
         // told from a hang. Each command now logs what it ran, how it ended and how long it took.
         this.deps.log?.(cliLogLine(kind, args, answer, this.deps.now().getTime() - began));

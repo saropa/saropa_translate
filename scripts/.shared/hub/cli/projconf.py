@@ -98,6 +98,7 @@ from hub.project_config import describe
 from hub.prompts import languages
 from hub.settings import lock, paths, register, registry
 # The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
+from hub.validate import cldr_plurals
 from hub.variants import settings_rows
 from hub.write import file_undo
 from hub.write.backup import BackupError, default_root
@@ -627,6 +628,8 @@ def _view(state: _State) -> dict:
         "detected": {"locales": [], "resources": [], "candidates": [], "unlisted": []},
         "config": _empty_config(),
         "names": {},
+        # Filled beside "names" below; empty for unreadable settings, so every document has the same keys.
+        "plural_checks": {},
         "available": sorted(({"locale": tag, "name": name} for tag, name in LANGUAGE_NAMES.items()),
                             key=lambda row: row["name"]),
         "disagreements": [],
@@ -684,6 +687,9 @@ def _view(state: _State) -> dict:
     if spellings:
         doc["config"]["file_tags"] = spellings
     doc["names"] = {tag: _language(tag) for tag in sorted(set(on_disk) | set(listed))}
+    # Setup > Languages says per language whether its plural and ordinal forms are checked. Read from the
+    # same tables the checks use, so the screen can never claim a check the validator skips.
+    doc["plural_checks"] = {tag: _plural_checks(tag) for tag in doc["names"]}
     # Nothing detected (formats added by hand) says nothing about which languages exist.
     if found:
         disk, wanted = {fold(x) for x in on_disk}, {fold(x) for x in listed}
@@ -691,6 +697,17 @@ def _view(state: _State) -> dict:
             [{"kind": "on_disk_not_listed", "locale": x} for x in on_disk if fold(x) not in wanted]
             + [{"kind": "listed_not_on_disk", "locale": x} for x in listed if fold(x) not in disk])
     return doc
+
+
+def _plural_checks(tag: str) -> dict[str, bool]:
+    """``{plural, ordinal}`` for *tag*: whether plural and ordinal blocks are checked for it.
+
+    Only the two validation checks are sent. ``ordinal_wording`` is prompt wording, not a check, so a
+    screen must not show its absence as a gap. ``flutter`` is left out: test_locale_list_sync keeps it
+    present for every offered language, so it never differs from ``plural`` there.
+    """
+    checks = cldr_plurals.locale_checks(tag)
+    return {"plural": checks.plural, "ordinal": checks.ordinal}
 
 
 def _file_spellings(data: Mapping) -> dict[str, list[str]]:

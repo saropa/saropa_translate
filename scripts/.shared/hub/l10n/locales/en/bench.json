@@ -8,5 +8,8 @@
   "bench.progress.wait_vram_held": "Waiting for the graphics card: {free} GB free, needs {need} GB (held by {apps}). Close them to start sooner.",
   "bench.progress.wait_loaded": "Waiting for the graphics card: another program has {models} loaded in Ollama. It starts once that model is unloaded.",
   "bench.progress.wait_lock": "Waiting for the graphics card: another Saropa tool is using it. It starts once that tool finishes.",
-  "bench.progress.wait_other": "Waiting for the graphics card: {reason}"
+  "bench.progress.wait_other": "Waiting for the graphics card: {reason}",
+  "bench.run.cannot_run": "Nothing was sent: these models cannot run on this PC now.",
+  "bench.run.skipped": "The comparison is not complete: these models were left out.",
+  "bench.run.cannot_run_fix": "Download a missing model or choose a smaller size on Setup > Engine, or leave the model out on Compare Models, then run the comparison again."
 }

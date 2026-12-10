@@ -9,12 +9,13 @@ list and its stop reasons work as for Ollama:
 2. the model is in the llama.cpp list (``catalog``);
 3. ``llama-server`` is installed in the hub's folder and new enough for it
    (``build``);
-4. the quant: the ``llamacpp_quant`` setting, else the best one this PC's
-   total memory holds (``fit.choose``), and its files are all on disk;
+4. the quant: the ``llamacpp_quant`` setting, else ``fit.default`` (one
+   that fits free memory now, on disk first), and its files are all on disk;
 5. free card memory is read now (unknown refuses, like Ollama loads), and
    the expert split is worked out from it (``fit.live_split``), unless the
    ``llamacpp_n_cpu_moe`` setting fixes the count;
-6. free system memory covers the experts kept there (unknown refuses);
+6. free system memory covers the experts kept there (unknown refuses; the
+   refusal names the smaller quant that fits now and the apps to close);
 7. the server starts. When it runs out of memory while loading, four more
    layers' experts move to system memory and it starts again, up to
    ``OOM_RETRIES`` times (the guide's tuning advice, done by the hub).
@@ -102,19 +103,46 @@ class NotDownloaded(ModelNotPulled):
 
 
 class NotEnoughRam(LoadRefused):
-    """Free system memory is under what the experts kept there need."""
+    """Free system memory is under what the experts kept there need.
+
+    Fix (owner: "again not useful errors"): the refusal named two numbers only. It now also names the
+    quant, the smaller quant that fits the free memory now (the fix that needs no app closed) and, when
+    they can be read, the apps whose closing covers the shortfall.
+    """
 
     code = "ram"
 
-    def __init__(self, model: str, need_bytes: int, free_bytes: int) -> None:
-        """Worded in GB like the card memory refusal."""
-        super().__init__(f"{model} needs {need_bytes / fit.GB:.1f} GB of free system memory; "
-                         f"{free_bytes / fit.GB:.1f} GB is free", model=model)
-        self.need_bytes, self.free_bytes = need_bytes, free_bytes
+    def __init__(self, model: str, need_bytes: int, free_bytes: int, quant: str = "",
+                 smaller: "fit.Option | None" = None) -> None:
+        """Worded in GB like the card memory refusal; the smaller option is said when there is one."""
+        text = (f"{model}{f' ({quant})' if quant else ''} needs {need_bytes / fit.GB:.1f} GB of free system memory; "
+                f"{free_bytes / fit.GB:.1f} GB is free")
+        # The fix in the same sentence, so even the console line says what to do.
+        if smaller is not None:
+            text += (f"; the smaller {smaller.quant.quant} needs {smaller.need_now_bytes / fit.GB:.1f} GB"
+                     + ("" if smaller.downloaded else f" ({smaller.quant.download_gb:.1f} GB download)"))
+        super().__init__(text, model=model)
+        self.need_bytes, self.free_bytes, self.quant, self.smaller = need_bytes, free_bytes, quant, smaller
+        # Which apps to close; empty when the per-app reading is not available (filled by name_apps).
+        self.closing: dict = {}
+
+    def name_apps(self, apps: list | None) -> None:
+        """Keep the apps whose closing covers the shortfall; nothing when *apps* could not be read."""
+        if apps is not None:
+            from hub.pc_profile.gpu_apps import closing_plan  # noqa: PLC0415 - needed only when short
+            self.closing = closing_plan(apps, self.need_bytes - self.free_bytes)
 
     def facts(self) -> dict:
         """Raw numbers; the reader formats them."""
-        return {"need_bytes": self.need_bytes, "free_bytes": self.free_bytes}
+        out: dict = {"need_bytes": self.need_bytes, "free_bytes": self.free_bytes, **self.closing}
+        if self.quant:
+            out["quant"] = self.quant
+        # The smaller option as plain facts: its name, the memory it needs now and its download size.
+        if self.smaller is not None:
+            out.update({"smaller": self.smaller.quant.quant, "smaller_need_bytes": self.smaller.need_now_bytes,
+                        "smaller_download_gb": self.smaller.quant.download_gb,
+                        "smaller_downloaded": self.smaller.downloaded})
+        return out
 
 
 class StartRefused(LoadRefused):
@@ -204,24 +232,45 @@ class LlamaCppBackend:
             raise NotInList(model)
         return entry
 
-    def _quant(self, entry: catalog.Model) -> catalog.Quant:
-        """The owner's quant, else the best one this PC's total memory holds."""
-        if self.quant:
-            chosen = entry.quant(self.quant)
-            if chosen is None:
-                raise NoQuantFits(entry.id, f"unknown quant {self.quant}")
-            return chosen
+    def quant_options(self, entry: catalog.Model) -> list[fit.Option]:
+        """Every quant with its fit for this PC and for free memory now, and whether it is on disk.
+
+        Raises ``VramUnknown`` when no card could be read (not "no card"), like an Ollama load does.
+        """
+        ram, best = self._memory(entry)
+        on_disk = {q.quant for q in entry.quants if self.model_files(entry, q).complete}
+        return fit.options(entry, ram.total, best.total if best else None, ram.free if ram.ok else None,
+                           best.free if best is not None and best.ok else None, on_disk)
+
+    def _memory(self, entry: catalog.Model):
+        """(system memory reading, the largest card's reading or None); ``VramUnknown`` when no card was read."""
         ram = self.resources.free_ram()
         readings = self.resources.free_vram()
         cards = [r for r in readings if r.total]
         # A card that could not be read is not "no card": refuse as unknown, like an Ollama load does.
         if not cards and any(r.error for r in readings):
             raise VramUnknown(entry.id, "; ".join(r.error for r in readings if r.error))
-        vram_total = max((r.total for r in cards), default=None)
-        choice = fit.choose(entry, ram.total, vram_total)
-        if choice.quant is None:
-            raise NoQuantFits(entry.id, choice.reason or "unknown")
-        return choice.quant
+        return ram, max(cards, key=lambda r: r.total, default=None)
+
+    def _quant(self, entry: catalog.Model) -> catalog.Quant:
+        """The owner's quant, else ``fit.default``: one that loads now, on disk first.
+
+        Fix: the quant was picked from total memory (UD-IQ4_XS on a 27 GB PC) and then refused against
+        free memory (18.3 GB needed, 6 GB free), so the model could never start. The default now comes
+        from the same rule the Engine page shows, so what it offers is what loads.
+        """
+        if self.quant:
+            chosen = entry.quant(self.quant)
+            if chosen is None:
+                raise NoQuantFits(entry.id, f"unknown quant {self.quant}")
+            return chosen
+        opts = self.quant_options(entry)
+        picked = fit.default(opts)
+        if picked is None:
+            # The reason names the short side of the smallest quant (or the unknown total), as before.
+            ram, best = self._memory(entry)
+            raise NoQuantFits(entry.id, fit.choose(entry, ram.total, best.total if best else None).reason or "unknown")
+        return picked.quant
 
     def server_exe(self) -> Path:
         """The server program: in the program folder when the folders are resolved, else in ``folder``."""
@@ -262,9 +311,27 @@ class LlamaCppBackend:
         if not got.complete:
             raise NotDownloaded(model, quant.quant, got.missing)
         split = self._split(entry, quant)
-        self._check_ram(model, split)
+        self._check_ram(model, split, entry)
         self._start(entry, got, split, ctx)
         return num_ctx
+
+    def check_fits(self, model: str) -> None:
+        """Every check ``prepare`` makes before starting the server, and nothing started.
+
+        Raises the same ``LoadRefused`` a load would. Compare Models calls it before its first request,
+        so a model that cannot load is said before the run instead of skipped during it.
+        """
+        self.go_ahead.check()
+        entry = self._model(model)
+        exe = self.server_exe()
+        found = build.installed_build(exe, self.version_runner or build.subprocess_runner)
+        if not build.new_enough(found, entry.min_build):
+            raise ServerMissing(model, exe, found, entry.min_build)
+        quant = self._quant(entry)
+        got = self.model_files(entry, quant)
+        if not got.complete:
+            raise NotDownloaded(model, quant.quant, got.missing)
+        self._check_ram(model, self._split(entry, quant), entry)
 
     def _split(self, entry: catalog.Model, quant: catalog.Quant) -> fit.Split:
         """The expert split from free card memory now, or the owner's fixed count."""
@@ -278,14 +345,29 @@ class LlamaCppBackend:
             return fit.fixed_split(entry, quant, int(self.n_cpu_moe))
         return fit.live_split(entry, quant, max(r.free for r in usable))
 
-    def _check_ram(self, model: str, split: fit.Split) -> None:
-        """Free system memory must hold the experts kept there; the reserve is other programs' and is in use already."""
+    def _check_ram(self, model: str, split: fit.Split, entry: catalog.Model | None = None) -> None:
+        """Free system memory must hold the experts kept there; the reserve is other programs' and is in use already.
+
+        A refusal names the smaller quant that fits now and the apps to close, when known (NotEnoughRam doc).
+        """
         reading = self.resources.free_ram()
-        need = int((split.ram_need_gb - fit.RAM_RESERVE_GB) * fit.GB)
-        if not reading.ok:
-            raise NotEnoughRam(model, need, 0)
-        if reading.free < need:
-            raise NotEnoughRam(model, need, reading.free)
+        need = fit.free_ram_need_bytes(split)
+        if reading.ok and reading.free >= need:
+            return
+        free = reading.free if reading.ok else 0
+        smaller = None
+        # The smaller option is worked out only when refusing; a reading failure there must not hide the refusal.
+        if entry is not None:
+            try:
+                smaller = fit.smaller_that_fits_now(self.quant_options(entry), split.quant.quant)
+            except LoadRefused:
+                smaller = None
+        refused = NotEnoughRam(model, need, free, split.quant.quant, smaller)
+        reader = getattr(self.resources, "ram_apps", None)
+        # Apps are named only when this PC can say which hold memory; otherwise the general sentence stands.
+        if reading.ok and reader is not None:
+            refused.name_apps(reader())
+        raise refused
 
     def _log_path(self, entry: catalog.Model) -> Path:
         """The server's log file: a new dated hub log per start (``log_layout``), or one per model in a given folder.
