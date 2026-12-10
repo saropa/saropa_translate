@@ -104,6 +104,40 @@
       "pt-BR": "Portuguese (Brazil)",
       "zh": "Chinese"
     },
+    "plural_checks": {
+      "de": {
+        "plural": true,
+        "ordinal": true
+      },
+      "es": {
+        "plural": true,
+        "ordinal": true
+      },
+      "fr": {
+        "plural": true,
+        "ordinal": true
+      },
+      "it": {
+        "plural": true,
+        "ordinal": true
+      },
+      "ja": {
+        "plural": true,
+        "ordinal": true
+      },
+      "ko": {
+        "plural": true,
+        "ordinal": true
+      },
+      "pt-BR": {
+        "plural": true,
+        "ordinal": true
+      },
+      "zh": {
+        "plural": true,
+        "ordinal": true
+      }
+    },
     "available": [
       {
         "locale": "ar",

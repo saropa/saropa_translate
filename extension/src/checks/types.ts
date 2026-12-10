@@ -468,6 +468,11 @@ export interface ProjectConfig {
   config: ProjectConfigFields;
   /** Language tag to English name, for every tag in the document. */
   names: Record<string, string>;
+  /**
+   * Per tag in `names`: whether its plural and ordinal (1st, 2nd) forms are checked (false: the tool has no
+   * rule for that language and skips the check). Absent from a tool older than this field.
+   */
+  plural_checks?: Record<string, { plural: boolean; ordinal: boolean }>;
   /** Every language that can be added, sorted by name. */
   available: { locale: string; name: string }[];
   disagreements: { kind: "on_disk_not_listed" | "listed_not_on_disk" | string; locale: string }[];

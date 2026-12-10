@@ -33,6 +33,13 @@ Follow-up commit `fix: plural and ordinal rows for the 19 later target languages
 - `listed_forms` takes `flutter`: Latvian "zero" (0, 10-20, 30 ...) is not covered by `=0`, so outside Flutter both are listed while gen-l10n keeps only one. Latvian ARB `=0` texts that do not write the count are now flagged `icu.exact_form_shared`, since Flutter shows them for 10-20 too.
 - Tests: `test_locale_list_sync` pins the new behavior (every offered tag has cardinal, ordinal and Flutter rows; unknown tags still get None; spot rows for cs, lt, lv, hr, sl, ro, sv, fi, ca). `bench/tests/test_spans_checks` builds its ARB answer from the Flutter-aware forms. `bench.adapters.base` gained the Chinese label for "masculine" (Swedish).
 
+## Setup > Languages shows the checks per language
+
+- `projconf show --json` (project-config.v1, additive) gains `plural_checks`: `{tag: {plural, ordinal}}` for every tag in `names`, read from `cldr_plurals.locale_checks`. `ordinal_wording` is left out because it is prompt wording, not a check; `flutter` is left out because test_locale_list_sync keeps it present for every offered language. Unreadable settings send `{}`.
+- Setup > Languages: each language row with both checks shows one green check icon, its words ("Plural forms and ordinals (1st, 2nd) are checked") as tooltip and screen-reader text. A language missing a check shows muted gray text naming it ("Ordinals (1st, 2nd) not checked"), with a tooltip saying the tool has no rule for it yet; no warning icon, since no button can add a rule. A row from an older tool without the field shows nothing.
+- Strings in `dashboard/strings/languages.en.json` only; other languages are left to the translation run.
+- Tests: hub/tests test_projconf (47, OK); extension languages.tab (38, OK, two new), plus issues.controller, languageTags, overview.controller, overview.kinds, overview.screen, project.settings, strings.keys, style.guards, markers.guards, markers.screen: all pass.
+
 ## Tests run
 
 Each file in its own process, from `scripts/.shared/hub/tests/`, with a temporary `SAROPA_TRANSLATE_CACHE_DIR` and the owner go-ahead, target and machine-translate variables unset:
