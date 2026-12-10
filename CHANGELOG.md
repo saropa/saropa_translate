@@ -37,6 +37,33 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.6.7] - Unreleased
+
+Compare Models starts when the models really fit, names any model that cannot run with its fix, and the larger model offers every size that suits this PC. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+
+### Added
+
+- Setup > Engine lists every size of the larger model (Qwen 4) that this PC can hold, each with its download size, the free memory it needs, whether it fits now and whether it is on this PC, with Use This Size and Choose Automatically; sizes too big for this PC are folded away.
+- `translate.py llamacpp quant --set QUANT | --default` chooses the larger model's size from the command line.
+
+### Fixed
+
+- Compare Models waited for more graphics memory than a model needs: it now sizes the need from the measured loaded size, the same figure a translation run uses, instead of the model file size.
+- Compare Models no longer skips a model silently: a ticked model that is not on this PC or does not fit the free memory now is named before the run, with Leave Them Out and Open Engine, and a run that skipped a model ends with the reason instead of as done.
+- The default models to compare no longer include a model that is not on this PC; an installed model that fits takes its place.
+- The larger model chose its size by total memory and then refused to start for lack of free memory; it now picks a size that fits the free memory now, one on this PC first.
+- A start refused for too little free memory says how much is needed and free, which apps to close, and the smaller size that fits now, with Choose a Size.
+
+### Updated
+
+- Setup > Engine folds older models and models too big for this PC into closed groups, unless an older model is the one that fits.
+
+### Internal
+
+- Bench and llama.cpp tests for preflight, measured-size admission, skipped-model exit codes, the size options and the memory refusal; a reader of the apps holding system memory (`pc_profile/ram_apps.py`); causes `ram`, `llamacpp_missing` and `llamacpp_no_fit`.
+
+---
+
 ## [0.6.6] - 2026-12-08
 
 Every language in the language table has its flag and name, and the table's columns line up. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-6)

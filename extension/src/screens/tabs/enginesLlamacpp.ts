@@ -38,7 +38,8 @@ export const LLAMA_ANCHOR = "llamacpp";
 /** The slot of the card's Ollama way: its downloads, removals and license report under their own buttons. */
 export const LLAMA_OLLAMA_ANCHOR = "llamacppOllama";
 /** The ops this part handles. */
-export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop", "llamaFolder", "llamaDefaultFolder", "llamaMove"];
+export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop", "llamaFolder", "llamaDefaultFolder", "llamaMove",
+  "llamaQuant", "llamaQuantAuto"];
 const KEY = "engines.llamacpp";
 /** The engine setting that names the model for every language (C15, catalog row B37). */
 const MODEL_PATH = "shared.engine.model";
@@ -105,6 +106,35 @@ export interface LlamaView {
   /** The last install, download or setting change. */
   outcome: LlamaOutcome | null;
   level: StatusLevel | "neutral";
+  /**
+   * The model sizes to pick from (owner: "show many options that suit the environment"): `fit` lists every size this
+   * PC can hold, best first; `tooBig` the sizes it cannot, drawn folded. `auto` is true while the size is chosen
+   * automatically, else the row offers Choose Automatically.
+   */
+  sizes: { fit: LlamaSize[]; tooBig: LlamaSize[]; auto: boolean };
+  /**
+   * The chosen size does not fit the free memory now: needed vs free (GB) and its fix in the same card, the best
+   * smaller size that fits now (button) or, when none does, the sentence to close apps. Null otherwise.
+   */
+  memory: { need: string; free: string; smaller: LlamaButton | null } | null;
+}
+
+/** One model size as the picker shows it; every memory figure is an estimate (the tool's fit rule). */
+export interface LlamaSize {
+  quant: string;
+  downloadGb: number;
+  /** The download size was checked against the repository's file list; otherwise it is the list's figure. */
+  downloadVerified: boolean;
+  /** Free memory a load needs now, GB (estimate); null from an older tool. */
+  needGb: number | null;
+  /** True / false against the free memory now; null when free memory was not read. */
+  fitsNow: boolean | null;
+  downloaded: boolean;
+  chosen: boolean;
+  /** A 1-2 bit size: lower quality, said in words (the list's own quality notes are unchecked, so never shown). */
+  small: boolean;
+  /** Use This Size (sets the size); null for the chosen one. */
+  pick: LlamaButton | null;
 }
 
 /** One folder line: its sentence's string key and the path shown after it. */
@@ -285,6 +315,41 @@ function notReadyFor(s: CliLlama, step: LlamaButton | null, stop: LlamaButton): 
   return { key: "engines.llamacpp.in_use_no_files", params: { folder: s.folder || "" }, button: stop };
 }
 
+/** The picker rows: every size this PC holds, then the ones too big for it (folded on the screen). */
+function sizesFor(s: CliLlama): LlamaView["sizes"] {
+  const rows = s.quants.map((q): LlamaSize & { fits: boolean } => ({
+    quant: q.quant, downloadGb: q.download_gb, downloadVerified: q.download_verified === true,
+    needGb: typeof q.need_now_gb === "number" ? q.need_now_gb : null,
+    fitsNow: q.fits_now === true ? true : q.fits_now === false ? false : null,
+    downloaded: q.downloaded, chosen: q.chosen, small: q.small === true, fits: q.fits,
+    // The chosen size needs no button; any other is one click away (download is offered once it is chosen).
+    pick: q.chosen ? null : { op: "llamaQuant", label: "engines.llamacpp.size.use", params: { quant: q.quant } },
+  }));
+  const strip = ({ fits: _fits, ...row }: LlamaSize & { fits: boolean }): LlamaSize => row;
+  // A size the PC cannot hold stays reachable (folded), and the chosen one is never folded away.
+  return { fit: rows.filter((r) => r.fits || r.chosen).map(strip), tooBig: rows.filter((r) => !r.fits && !r.chosen).map(strip),
+    auto: s.quant_source !== "setting" };
+}
+
+/**
+ * The warning that the chosen size does not fit the free memory now, with its fix (null when it fits or is unknown).
+ * Fix (owner: "again not useful errors"): the load refused with two numbers and nothing to do; the card now says it
+ * before any run, and offers the best smaller size that fits now (on this PC first) as one click.
+ */
+function memoryFor(s: CliLlama): LlamaView["memory"] {
+  const index = s.quants.findIndex((q) => q.chosen);
+  const q = index >= 0 ? s.quants[index] : null;
+  if (!q || q.fits_now !== false) {
+    return null;
+  }
+  const rest = s.quants.slice(index + 1).filter((r) => r.fits_now === true);
+  const smaller = rest.find((r) => r.downloaded) || rest[0] || null;
+  return { need: gb(q.need_now_gb ?? 0), free: gb(s.ram.free_gb ?? 0),
+    // Named by its download size (style guide 3.3: never the file code); the quant rides along for the op only.
+    smaller: smaller ? { op: "llamaQuant", label: "engines.llamacpp.size.use_smaller",
+      params: { quant: smaller.quant, size: smaller.download_gb.toFixed(1) } } : null };
+}
+
 /** The card's view, or null when this PC cannot run any quant (no card, too little memory) or the tool has no status. */
 export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): LlamaView | null {
   const s = llamaStatus(ctx);
@@ -308,6 +373,7 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   // downloaded, with no word and no Stop Using, while every translation with it would fail.
   const stop: LlamaButton | null = chosen ? { op: "llamaStop", label: "engines.llamacpp.stop" } : null;
   const notReady = stop && !inUse ? notReadyFor(s, step, stop) : null;
+  const memory = memoryFor(s);
   return {
     name: row ? row.version : s.name,
     ollama: row ? { tag: row.tag, license: row.license } : null,
@@ -331,7 +397,9 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
     outcome: m.outcome,
     // An optional offer is neutral (never counted); a slow drive, a failed step, a chosen model that is not ready or
     // files used from another folder than the chosen one is a warning with its fix here.
-    level: diskWarning || room || failed || move?.warning || notReady || elsewhere ? "attention" : inUse ? "ok" : "neutral",
+    level: diskWarning || room || failed || move?.warning || notReady || elsewhere || memory ? "attention" : inUse ? "ok" : "neutral",
+    sizes: sizesFor(s),
+    memory,
   };
 }
 
@@ -371,6 +439,29 @@ async function setModel(ctx: TabContext, model: string | null): Promise<void> {
   // A saved setting needs no line; a refused one says why and where its log is.
   m.outcome = outcome.ok ? null : logged(ctx, outcome.message || outcome.summary, false, outcome.log);
   ctx.requestCheck("engines", "llama.cpp model choice");
+  ctx.refresh();
+}
+
+/** The command that stores the chosen model size (null: back to the automatic choice). */
+export function llamaQuantArgs(quant: string | null): string[] {
+  return ["llamacpp", "quant", ...(quant === null ? ["--default"] : ["--set", quant]), "--format", "json"];
+}
+
+/**
+ * Use This Size / Choose Automatically: store the size (a setting: no download, no model run, applies on the click),
+ * then read the status again, which offers Download when the size is not on this PC.
+ */
+async function saveQuant(ctx: TabContext, quant: string | null): Promise<void> {
+  const m = mem(ctx);
+  m.busy = true;
+  m.outcome = null;
+  ctx.refresh();
+  const outcome = await ctx.run({ label: quant ? ctx.t("Choosing the size {quant}", { quant }) : ctx.t("Choosing the size automatically"),
+    script: "translate", args: llamaQuantArgs(quant), log: "onFailure", resultInTab: true });
+  m.busy = false;
+  // The list shows the new choice, so only a refusal gets a line.
+  m.outcome = outcome.ok ? null : logged(ctx, outcome.message || outcome.summary, false, outcome.log);
+  ctx.requestCheck("engines", "llama.cpp size");
   ctx.refresh();
 }
 
@@ -444,7 +535,7 @@ async function chooseFolder(ctx: TabContext, current: string | undefined): Promi
 }
 
 /** Handle one of this part's ops; false when *op* is not one of them. */
-export async function handleLlamaOp(op: string, _args: unknown, ctx: TabContext): Promise<boolean> {
+export async function handleLlamaOp(op: string, args: unknown, ctx: TabContext): Promise<boolean> {
   if (!LLAMA_OPS.includes(op)) {
     return false;
   }
@@ -467,6 +558,17 @@ export async function handleLlamaOp(op: string, _args: unknown, ctx: TabContext)
   // Only while the status says there is something to move or remove.
   if (op === "llamaMove" && moveFor(s)) {
     await moveProgram(ctx);
+    return true;
+  }
+  // The screen's size name is untrusted: only a size the status lists, and not the one already chosen, is stored.
+  const wantedQuant = args && typeof args === "object" ? (args as { quant?: unknown }).quant : undefined;
+  if (op === "llamaQuant" && typeof wantedQuant === "string" && s.quants.some((q) => q.quant === wantedQuant && !q.chosen)) {
+    await saveQuant(ctx, wantedQuant);
+    return true;
+  }
+  // Only while a size is fixed by the person: otherwise it is automatic already.
+  if (op === "llamaQuantAuto" && s.quant_source === "setting") {
+    await saveQuant(ctx, null);
     return true;
   }
   if (op === "llamaUse" && s.next === "ready") {

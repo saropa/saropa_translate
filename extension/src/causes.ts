@@ -263,6 +263,39 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "not_resident":
       return made(t("{model} did not fit fully on the graphics card.", { model }),
         then(t("Close apps that use the graphics card, such as browsers.")));
+    case "ram": {
+      // A llama.cpp model refused for too little free system memory (hub NotEnoughRam). Fix (owner: "again not
+      // useful errors"): it read as load_failed, which blamed Ollama. Now: needed vs free, the apps to close when
+      // known, and the smaller size that fits now; the size is chosen on Setup > Engine, so that is the button.
+      const gbOf = (n: unknown) => (typeof n === "number" ? (n / 1e9).toFixed(1) : "");
+      const need = gbOf(f.need_bytes);
+      const free = gbOf(f.free_bytes);
+      const short = typeof f.need_bytes === "number" && typeof f.free_bytes === "number"
+        ? (Math.ceil((f.need_bytes - f.free_bytes) / 1e8) / 10).toFixed(1) : "";
+      // The apps come as a list of {name, bytes} from the tool, or already worded.
+      const rawApps = f.apps as unknown;
+      const apps = Array.isArray(rawApps)
+        ? rawApps.map((a) => (a && typeof a === "object" && typeof (a as { name?: unknown }).name === "string" ? (a as { name: string }).name : ""))
+          .filter(Boolean).join(", ")
+        : word("apps");
+      // The smaller size is named by its download size, never by its file code (style guide 3.3).
+      const smallerSize = typeof f.smaller_download_gb === "number" ? f.smaller_download_gb.toFixed(1) : "";
+      const smallerNeed = gbOf(f.smaller_need_bytes);
+      const line = need && free
+        ? t("{model} needs {need} GB of free memory; {free} GB is free.", { model, need, free })
+        : t("{model} was not started: too little free memory.", { model });
+      const close = short ? (apps ? t("Free {short} GB: close {apps}.", { short, apps }) : t("Free {short} GB by closing other apps.", { short }))
+        : t("Close other apps.");
+      const fix = smallerSize && smallerNeed
+        ? `${close} ${t("Or choose the {size} GB size on Setup > Engine, which needs {need} GB.", { size: smallerSize, need: smallerNeed })}`
+        : close;
+      return made(line, then(fix), open("engines", t("Choose a Size")));
+    }
+    case "llamacpp_missing":
+      return made(t("{model} needs llama.cpp build {min} or newer.", { model, min: String(f.min_build ?? "") }),
+        then(t("Install or update llama.cpp on Setup > Engine.")), engines());
+    case "llamacpp_no_fit":
+      return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on Setup > Engine."), engines());
     case "load_failed":
       return made(t("Ollama could not load {model}.", { model }), then(t("Quit Ollama and start it again.")), engines());
     case "no_model":
