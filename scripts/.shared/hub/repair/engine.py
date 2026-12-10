@@ -310,7 +310,8 @@ def skipped_row(problem_id: str, reason_key: str, row: Row | None = None) -> dic
     """
     out = {"problem_id": problem_id, "reason_key": reason_key, "reason": t(reason_key)}
     if row is not None:
-        out.update(key=row.entry.key, locale=row.ref.locale)
+        # The file too: two files may hold the same text ID, and a screen counting broken texts must tell them apart.
+        out.update(resource=row.ref.path, key=row.entry.key, locale=row.ref.locale)
     return out
 
 

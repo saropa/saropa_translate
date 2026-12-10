@@ -1793,11 +1793,11 @@ function homeTable(ctx: TabContext, rows: LanguageRow[]): HomeTable {
 }
 
 /**
- * W9: the ops of the language table that the shared controller (overview.ts) runs with this tab's context: sort, a
- * cause or count that opens Problems, Change Languages, closing a result line, and the row menu (Review Waiting Texts,
+ * W9: the ops of the language table that the shared controller (overview.ts) runs with this tab's context: sort, the
+ * status filter, a cause or count that opens Problems, Change Languages, closing a result line, and the row menu (Review Waiting Texts,
  * Show Problems, Export).
  */
-const TABLE_OPS: readonly string[] = ["sort", "showProblems", "openLanguages", "dismiss", "menu"];
+const TABLE_OPS: readonly string[] = ["sort", "statusFilter", "showProblems", "openLanguages", "dismiss", "menu"];
 
 /** The one-click key of Create Regional English / Varieties. */
 const REGIONAL_KEY = "regional";

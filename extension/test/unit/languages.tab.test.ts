@@ -16,7 +16,7 @@ import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, KeptStore, TabContext } from "../../src/screens/tab";
 import { LanguagesState, controller, languagesState } from "../../src/screens/tabs/languages";
 import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
-import { runBeforeSteps } from "../../src/screens/tabs/afterRunSteps";
+import { patternsForPick, runBeforeSteps } from "../../src/screens/tabs/afterRunSteps";
 import { keptKey } from "../../src/git/finishModel";
 import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -582,5 +582,64 @@ describe("languages screen", () => {
     box.dispatch("change");
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "projectSetting",
       args: { id: "E3", locale: "de", on: false } });
+  });
+});
+
+/** The app_files check with two sets whose files are named alike, the first with several folders to choose from. */
+function twoSets(): Partial<Record<CheckKind, CheckResult>> {
+  const set = (resource: string, folder: string) => ({ resource, translation: `${folder}/app_{file_tag}.arb` });
+  return { ...withSteps(), app_files: passed("app_files", { schema: "app-files.v1", folder: FOLDER, error: null, pending: 0,
+    sets: [set("app", "lib/l10n"), set("ext", "ext/l10n")],
+    links: [{ ...set("app", "lib/l10n"), app: "assets/l10n/app_{file_tag}.arb", how: "default",
+      options: ["assets/l10n/app_{file_tag}.arb", "web/l10n/app_{file_tag}.arb"], pending: 0, languages: [] }] }) };
+}
+
+describe("languages: the app's files", () => {
+  const sets = [{ resource: "app", translation: "lib/l10n/app_{file_tag}.arb" }, { resource: "ext", translation: "ext/l10n/app_{file_tag}.arb" }];
+  const of = (file: string, links: Parameters<typeof patternsForPick>[2] = []) => patternsForPick(sets, file, links).map((p) => p.resource);
+
+  it("gives a picked file to the set that corresponds, and leaves only a real tie open", () => {
+    // The set's own folder, the folder the comparison of texts tied to a set, then the closer path.
+    assert.deepEqual(of("ext/l10n/app_de.arb"), ["ext"]);
+    assert.deepEqual(of("public/app_de.arb", [{ resource: "ext", app: null, options: ["public/app_{file_tag}.arb"] }]), ["ext"]);
+    assert.deepEqual(of("ext/build/app_de.arb"), ["ext"]);
+    assert.deepEqual(of("assets/l10n/app_de.arb"), ["app", "ext"]);
+    assert.deepEqual(of("assets/l10n/other_de.arb"), []);
+  });
+
+  it("asks in the section which set a tied pick is for, and keeps only the answer", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(twoSets(), { memory, picked: path.join(FOLDER, "public", "l10n", "app_de.arb") });
+    await controller.handle("afterAppFilesPick", null, ctx);
+    assert.equal(rec.runs.length, 0, "nothing is kept before the answer");
+    const state = languagesState(ctx);
+    assert.deepEqual(state.afterRun.appFiles!.ask, { folder: "public/l10n",
+      sets: [{ resource: "app", translation: "lib/l10n" }, { resource: "ext", translation: "ext/l10n" }] });
+    const s = screen({ ...state, confirm: null });
+    s.buttons("Use for ext/l10n")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAppFilesSet", args: { resource: "ext" } });
+    await controller.handle("afterAppFilesSet", { resource: "ext" }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "app-files-link", "ext", "public/l10n/app_{file_tag}.arb", "--json"]);
+    assert.equal(languagesState(ctx).afterRun.appFiles!.ask, null);
+  });
+
+  it("shows the tool's refusal of the translation folder in the section", async () => {
+    const { ctx } = fakeCtx(twoSets(), { picked: path.join(FOLDER, "lib", "l10n", "app_de.arb") });
+    const reason = "lib/l10n holds the translation files. Choose the folder that holds the app's own copy.";
+    ctx.run = async () => ({ ok: false, code: 1, reason: "exit", log: null, summary: "",
+      json: { schema: "app-files.v1", refused: [{ reason_key: "after_run.refused.own_folder", reason }] } }) as RunOutcome;
+    await controller.handle("afterAppFilesPick", null, ctx);
+    assert.equal(languagesState(ctx).afterRun.result?.line, reason);
+  });
+
+  // With the default already selected, picking it again sends no change event: the button is how it is confirmed.
+  it("keeps the shown folder of several with one button, only while it is a default", () => {
+    const s = screen({ ...languagesState(fakeCtx(twoSets()).ctx), confirm: null });
+    s.buttons("Keep This Folder")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAppFiles",
+      args: { resource: "app", value: "assets/l10n/app_{file_tag}.arb" } });
+    const chosen = twoSets();
+    (chosen.app_files!.data as { links: { how: string }[] }).links[0].how = "chosen";
+    assert.equal(screen({ ...languagesState(fakeCtx(chosen).ctx), confirm: null }).buttons("Keep This Folder").length, 0);
   });
 });

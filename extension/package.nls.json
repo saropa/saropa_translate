@@ -63,6 +63,7 @@
   "command.openDataFolder": "Open the tool's data folder",
   "command.openReport": "Open report in browser",
   "command.openLastLog": "Open last log",
+  "command.openLastRepairLog": "Open last repair log",
   "config.setup.onlyAttention": "The Setup screen shows only what needs attention.",
   "config.audit.warningsAsProblems": "Count warnings as problems in the sidebar and status bar.",
   "config.run.notifyOnEnd": "Show a notification when a run ends while its screen is hidden.",

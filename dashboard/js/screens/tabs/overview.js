@@ -2,7 +2,7 @@
  * Overview's parts (UI plan 4.6, work item 10; W9 of the translate-first redesign). Overview is no tab any more: its
  * parts are drawn by the screens they moved to (extension/src/screens/tabs/overview.ts builds their state):
  *   - the language table (Translate home, root.SaropaOverviewParts.languageTable): the change since the last check,
- *     the sort, the collapsed language rows (flag, name, completeness bar, one status icon and word, ONE fix button
+ *     the status filter, the sort, the collapsed language rows (flag, name, completeness bar, one status icon and word, ONE fix button
  *     and a "..." menu) and Progress over time, closed, below the rows;
  *   - the Repairs needed card (Problems, makeCard);
  *   - the settings notes with their fixes (Setup > Languages, notesPart), and the add pick list, the file choices,
@@ -30,6 +30,9 @@
     review_waiting: "checklist", show_problems: "warning", export: "export", change_languages: "go-to-file" };
   // Menu items that open another place and write nothing: a run under way on this screen never holds them.
   const MENU_NAVIGATION = ["review_waiting", "show_problems", "change_languages"];
+  // The status filter's choices: All, then the two statuses a person works through. Each id but "all" is a
+  // rowStatus() value, so a filter shows exactly the rows that carry that status word.
+  const FILTERS = ["all", "problem", "untranslated"];
   // The kept open or closed choice of a language row lives under this id plus the language (kit.foldChoice).
   const ROW_FOLD = "fold.overview.lang:";
   // How many languages the chart draws before the reader picks (UI plan 4.6): the least complete ones.
@@ -108,8 +111,11 @@
     return tp("overview.change." + kind + (n > 0 ? "_up" : "_down"), Math.abs(n), { count: kit.number(Math.abs(n)) });
   }
 
-  /** A result line (green or red word, text, Open Log, close): the outcome of one action, beside it. */
-  function resultLine(result, target, ctx) {
+  /**
+   * A result line (green or red word, text, Open Log, close): the outcome of one action, beside it. `onClose`: for
+   * a line whose close is not the tab's "dismiss" op (the Repairs needed card's Run Update result).
+   */
+  function resultLine(result, target, ctx, onClose) {
     if (!result) { return null; }
     const box = el("div", { class: "ov-result", role: "status" }, [
       kit.status({ level: result.level, compact: true }).node,
@@ -121,6 +127,7 @@
       kit.iconButton("close", t("overview.result.dismiss"), function () {
         // The line fades at once, so the click is seen before the extension answers.
         box.classList.add("is-leaving");
+        if (onClose) { onClose(); return; }
         ctx.op("dismiss", { target: target });
       })
     ]);
@@ -206,6 +213,179 @@
     list.hidden = !change || !change.items.length;
   }
 
+  /**
+   * The Repairs needed card's broken texts by what can fix them, summed over the languages it shows; null while not
+   * counted. `missing` names the languages the preview has no count for (a file it could not read).
+   */
+  function repairCounts(data) {
+    if (!data.split) { return null; }
+    const sum = { fix: 0, check: 0, retranslate: 0, missing: [] };
+    // The tool could not list the texts a retranslation would send: that group has no number at all.
+    let uncounted = false;
+    data.languages.forEach(function (l) {
+      const s = data.split[l.locale];
+      if (!s) { sum.missing.push(l.name); return; }
+      sum.fix += s.fix;
+      sum.check += s.check;
+      if (s.retranslate === null) { uncounted = true; } else { sum.retranslate += s.retranslate; }
+    });
+    // Broken texts but nothing counted among them is not "0 can be fixed": it is not known.
+    if (!uncounted) { return sum.fix + sum.check + sum.retranslate ? sum : null; }
+    sum.retranslate = null;
+    return sum;
+  }
+
+  /** One count of the Repairs needed card with the button that clears it, on one line. */
+  function splitLine(id, text, button) {
+    return el("div", { class: "ov-split-line", dataset: { line: id } }, [el("span", { text: text }), button || null]);
+  }
+
+  /**
+   * The counts and their buttons: what a rule can fix now, what needs a new translation, and suggestions to read.
+   * A card held by the approval (data.blocked) keeps its counts and offers no write button (it has Allow Changes).
+   */
+  function repairLines(data, state, ctx) {
+    const button = function (label, icon, onClick, writes) {
+      if (writes && data.blocked) { return null; }
+      const node = kit.button({ label: label, icon: icon, busyOnClick: Boolean(writes), onClick: onClick });
+      // While any run of this screen is under way a second start would be refused, so it waits.
+      if (writes) { node.disabled = Boolean(state.busy); }
+      return node;
+    };
+    const act = function (name) {
+      // A card narrowed to one language (W10) names it, so the extension acts on that language alone.
+      return function () { ctx.op("card", data.only ? { id: data.id, act: name, locale: data.only } : { id: data.id, act: name }); };
+    };
+    const fixButton = function (label) { return button(label, "wrench", act("fix"), true); };
+    const retranslate = function () { return data.off ? null : button(t("overview.split.retranslate_button"), "globe", act("retranslate"), true); };
+    const counts = repairCounts(data);
+    // Not counted yet: said plainly, and both ways still work (each looks at the files before it writes).
+    if (!counts) {
+      return [splitLine("unknown", t("overview.split.unknown"), fixButton(t("overview.split.write_safe"))), retranslate()];
+    }
+    const lines = [splitLine("fix", tp("overview.split.fix", counts.fix, { count: kit.number(counts.fix) }),
+      counts.fix ? fixButton(t("overview.split.fix_button")) : null)];
+    // Null is "not counted yet", which keeps its button (the run picks the texts itself); zero needs no line.
+    if (counts.retranslate === null) {
+      lines.push(splitLine("retranslate", t("overview.split.retranslate_unknown"), retranslate()));
+    } else if (counts.retranslate) {
+      lines.push(splitLine("retranslate", tp("overview.split.retranslate", counts.retranslate, { count: kit.number(counts.retranslate) }),
+        retranslate()));
+    }
+    if (counts.check) {
+      lines.push(splitLine("check", tp("overview.split.check", counts.check, { count: kit.number(counts.check) }),
+        state.onSuggestions ? button(t("overview.split.check_button"), "eye", state.onSuggestions, false) : null));
+    }
+    if (counts.missing.length) {
+      lines.push(el("p", { class: "kit-muted", text: t("overview.split.uncounted", { languages: counts.missing.join(", ") }) }));
+    }
+    return lines;
+  }
+
+  /**
+   * One language of the texts not in the app's files: name, code and count, then Show Texts, which opens that
+   * language's first texts in place (each: its ID, the translation, and what the app's file holds). Closed by default,
+   * so the card never shows a raw list.
+   */
+  function appLanguage(l) {
+    const texts = el("ul", { class: "ov-app-texts", hidden: true }, l.texts.map(function (x) {
+      return el("li", { class: "ov-app-text" }, [
+        el("code", { class: "kit-muted", text: x.key }),
+        el("span", { text: x.translation }),
+        el("span", { class: "kit-muted", text: x.app === null ? t("overview.app.text_missing") : t("overview.app.text_was", { value: x.app }) })]);
+    }).concat(l.more ? [el("li", { class: "kit-muted", text: tp("overview.app.more", l.more, { count: kit.number(l.more) }) })] : []));
+    const toggle = kit.button({ label: t("overview.app.show"), kind: "link", busyOnClick: false, onClick: function () {
+      // Local to the page: opening a list changes nothing in the project and asks the extension for nothing.
+      texts.hidden = !texts.hidden;
+      toggle.textContent = t(texts.hidden ? "overview.app.show" : "overview.app.hide");
+    } });
+    return el("li", { class: "ov-app-lang" }, [
+      el("div", { class: "ov-app-lang-head" }, [
+        el("span", { text: l.name }), el("code", { class: "kit-muted", text: l.locale }),
+        el("span", { text: tp("overview.app.count", l.pending, { count: kit.number(l.pending) }) }),
+        l.appMissing ? el("span", { class: "kit-muted", text: t("overview.app.no_file") }) : null,
+        l.texts.length ? toggle : null]),
+      texts]);
+  }
+
+  /** The languages part: one closed section with every language that has texts not in the app's files. */
+  function appLanguages(texts) {
+    const fold = kit.fold({ id: "repairs.app.languages", title: t("overview.app.languages"), count: texts.languages.length,
+      class: "ov-app-fold", children: [el("ul", { class: "ov-app-langs" }, texts.languages.map(appLanguage))] });
+    return fold.node;
+  }
+
+  /**
+   * What was not compared because a file could not be read: each with the button that opens that file, or, when the
+   * tool could not name one, the way to the settings that list the files.
+   */
+  function appUnreadable(texts, ctx) {
+    return ((texts && texts.unreadable) || []).map(function (u) {
+      return el("div", { class: "ov-app-stale ov-app-unreadable" }, [
+        el("span", { text: u.file ? t("overview.app.file_unreadable", { name: u.name, file: u.file })
+          : t("overview.app.set_unreadable", { name: u.name }) }),
+        u.ref ? kit.button({ label: t("overview.app.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(u.ref); } }) : kit.fixButton({ label: t("overview.app.open"), tab: "languages" }, ctx)]);
+    });
+  }
+
+  /**
+   * Whether the app's own copy of the translation files holds every translated text, by content: how many do not,
+   * where, Run Update (or the place that clears it), and that run's outcome. With no known copy, a repair earns only a
+   * neutral line that closes.
+   */
+  function appLines(app, state, ctx) {
+    if (!app) { return []; }
+    const close = function () { ctx.op("dismissUpdate"); };
+    const languages = function () { return kit.fixButton({ label: t("overview.app.open"), tab: "languages" }, ctx); };
+    const u = app.update;
+    const out = [];
+    // The count and the folders, said once on the warning line.
+    const behind = function (texts) {
+      return tp("overview.app.behind", texts.pending, { count: kit.number(texts.pending), folder: texts.folders.join(", ") });
+    };
+    if (u && u.state === "needed") {
+      let run = null;
+      if (u.allowed) {
+        // A step that can be undone runs on its one click (the token, a person's click only); others ask first.
+        run = kit.button({ label: t("overview.app.run"), icon: "run", title: t("overview.app.runs", { step: u.step }), onClick: function (event) {
+          if (u.token) { kit.tokenClick(event, u.token, ctx.confirm); } else { ctx.op("runUpdate"); }
+        } });
+        run.disabled = Boolean(state.busy);
+      }
+      out.push(el("div", { class: "ov-app-stale" }, [
+        el("strong", { text: t("overview.app.stale") }),
+        el("span", { text: behind(u.texts) }),
+        // A step not allowed on this PC yet cannot run from here: the line says so and the button goes where it is allowed.
+        u.allowed ? null : el("span", { text: t("overview.app.allow", { step: u.step }) }),
+        u.allowed ? run : languages()]));
+      out.push(appLanguages(u.texts));
+    } else if (u && u.state === "no_step") {
+      // Texts differ and nothing updates the app: the fix is adding the project's step on Setup > Languages.
+      out.push(el("div", { class: "ov-app-stale" }, [
+        el("strong", { text: t("overview.app.stale") }),
+        el("span", { text: behind(u.texts) }),
+        el("span", { text: t("overview.app.add_step") }),
+        languages()]));
+      out.push(appLanguages(u.texts));
+    } else if (u && u.state === "no_copy") {
+      out.push(el("div", { class: "ov-app-note" }, [el("span", { class: "kit-muted", text: t("overview.app.no_copy") }), languages(),
+        kit.iconButton("close", t("overview.result.dismiss"), close)]));
+    } else if (u && u.state !== "unreadable") {
+      // Not read yet, or not readable: neutral, with the count when the comparison is known but the step list is not.
+      out.push(el("div", { class: "ov-app-note" }, [
+        u.texts ? el("span", { text: behind(u.texts) }) : null,
+        el("span", { class: "kit-muted", text: t(u.failed ? "overview.app.unreadable" : "overview.app.reading") }),
+        u.failed ? languages() : null]));
+    }
+    // Under whatever the count says: those files are missing from it.
+    out.push.apply(out, appUnreadable(u && u.texts, ctx));
+    if (app.result) {
+      out.push(resultLine({ level: app.result.level, line: app.result.line, ref: app.result.logRef }, "appUpdate", ctx, close));
+    }
+    return out;
+  }
+
   /** One suggestion card: title, why, the languages and counts, its button, then progress or result. */
   function makeCard(id, ctx) {
     const c = { id: id };
@@ -218,14 +398,19 @@
     // that the card's run is under way, without sending the reader to another place.
     c.running = el("p", { class: "ov-card-running" }, [kit.spinner(), el("span", { text: t("overview.card.running") })]);
     c.actions = el("div", { class: "kit-actions" });
+    // The Repairs needed card's counts with their buttons, and its lines about the app's own files.
+    c.split = el("div", { class: "ov-split" });
+    c.app = el("div", { class: "ov-app" });
     c.slot = el("div", { class: "ov-slot" });
     // Where this card's run bar (progress, failure) appears, under its button.
     c.runSlot = kit.runSlot("card:" + id);
     c.status = kit.status({});
+    c.title = el("span", { text: t("overview.card." + id + ".title") });
     c.node = el("article", { class: "kit-card ov-card", dataset: { card: id } }, [
-      el("h3", { class: "kit-headline-title" }, [c.status.node, el("span", { text: t("overview.card." + id + ".title") })]),
-      el("p", { class: "ov-card-detail", text: t("overview.card." + id + ".detail") }),
-      c.list, c.more, c.off, c.readOnly, c.actions, c.running, c.slot]);
+      el("h3", { class: "kit-headline-title" }, [c.status.node, c.title]),
+      // The repairs card's own lines say what it does, so it has no sentence of its own above them.
+      id === "repairs" ? null : el("p", { class: "ov-card-detail", text: t("overview.card." + id + ".detail") }),
+      c.list, c.more, c.split, c.off, c.readOnly, c.actions, c.app, c.running, c.slot]);
     c.key = null;
     /** Redraw from the card's state. */
     c.update = function (data, state) {
@@ -234,7 +419,20 @@
       // runs off in this build, or a read-only project) is a plain fact, not a warning, so it is neutral.
       // A card held back only by Allow Changes keeps its level because the Allow button is drawn inside it.
       const readOnly = Boolean(data.blocked) && state.approval === "read_only";
-      const level = data.off || readOnly ? "neutral" : id === "repairs" ? "problem" : "attention";
+      const app = id === "repairs" ? state.app || null : null;
+      const counts = id === "repairs" ? repairCounts(data) : null;
+      // The last repair fixed everything: the card stays only for its result and the app's files.
+      const done = id === "repairs" && !data.total;
+      // Translation runs off holds the repairs card only when nothing in it can be fixed or read without a model.
+      const held = data.off && !(id === "repairs" && (!counts || counts.fix || counts.check));
+      const stale = Boolean(app && app.update && (app.update.state === "needed" || app.update.state === "unreadable"));
+      const level = done ? (stale ? "attention" : "neutral")
+        : held || readOnly ? "neutral" : id === "repairs" ? "problem" : "attention";
+      // `unchecked`: no finished check says nothing is broken, so the title claims neither a repair need nor its end.
+      if (id === "repairs") {
+        c.title.textContent = t(!done ? "overview.card.repairs.title"
+          : data.unchecked ? "overview.card.repairs.unchecked_title" : "overview.card.repairs.done_title");
+      }
       c.status.update({ level: level, compact: true });
       c.readOnly.hidden = !readOnly;
       // One signal per status: the icon in the title; no colored border on top of it.
@@ -242,6 +440,7 @@
         return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale, { name: l.name }), el("span", { text: t("overview.card.language",
           { language: l.name, count: kit.number(l.count) }) })]);
       }));
+      c.list.hidden = !data.languages.length;
       c.more.hidden = !data.more;
       c.off.hidden = !data.off;
       c.off.textContent = data.off ? t("overview.off." + data.off) : "";
@@ -251,14 +450,28 @@
       // the card no longer shows.
       const key = [data.total, data.only || "", data.busy, Boolean(data.off), state.busy, Boolean(data.blocked), state.approval,
         // The one-click token and its busy flag too, so the button never sends an outdated token.
-        JSON.stringify(state.approvalSwitch || null)].join(":");
+        JSON.stringify(state.approvalSwitch || null),
+        // The counts, the app-files lines and whether a result line already offers this run's log.
+        JSON.stringify([data.split || null, data.languages, app, Boolean(data.result && data.result.ref)])].join(":");
       if (key !== c.key) {
         c.key = key;
-        const button = kit.button({ label: tp("overview.card." + id + ".action", data.total), icon: id === "cleanup" ? "trash" : id === "repairs" ? "wrench" : "globe",
-          // A card narrowed to one language (W10) names it, so the extension acts on that language alone.
-          onClick: function () { ctx.op("card", data.only ? { id: id, locale: data.only } : { id: id }); } });
-        // While any run of this screen is under way a second start would be refused, so it waits.
-        button.disabled = Boolean(data.off) || Boolean(state.busy);
+        const buttons = [];
+        if (id === "repairs") {
+          c.split.replaceChildren.apply(c.split, done ? [] : repairLines(Object.assign({ id: id }, data), state, ctx).filter(Boolean));
+          c.app.replaceChildren.apply(c.app, appLines(app, state, ctx));
+          // The newest repair log, also after a restart; hidden while a result line offers this run's own log.
+          if (!(data.result && data.result.ref)) {
+            buttons.push(kit.button({ label: t("overview.card.repairs.last_log"), kind: "secondary", icon: "output", busyOnClick: false,
+              onClick: function () { ctx.command("saropaTranslate.openLastRepairLog"); } }));
+          }
+        } else {
+          const button = kit.button({ label: tp("overview.card." + id + ".action", data.total), icon: id === "cleanup" ? "trash" : "globe",
+            // A card narrowed to one language (W10) names it, so the extension acts on that language alone.
+            onClick: function () { ctx.op("card", data.only ? { id: id, locale: data.only } : { id: id }); } });
+          // While any run of this screen is under way a second start would be refused, so it waits.
+          button.disabled = Boolean(data.off) || Boolean(state.busy);
+          buttons.push(button);
+        }
         // A write the tool would refuse is not offered; the card keeps its languages and counts.
         if (data.blocked) {
           // Fix (UI guide 7.11): the card kept its yellow or red status but lost its button, so nothing
@@ -267,12 +480,14 @@
           const allow = allowButton(state, ctx);
           c.actions.replaceChildren.apply(c.actions, allow ? [allow] : []);
         } else {
-          c.actions.replaceChildren(button);
+          c.actions.replaceChildren.apply(c.actions, buttons);
         }
       }
       // Fix (owner report): the card's own button stayed beside its open confirmation bar, so the same
       // action showed twice. While this card's question is open, the bar's button is the only one.
       c.actions.hidden = Boolean(state.confirm) && state.confirmFor === "card:" + id;
+      c.split.hidden = c.actions.hidden;
+      c.app.hidden = c.actions.hidden;
       c.slot.replaceChildren();
       // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line. On a screen
       // that places its question by anchor itself (state.placed, W9: Problems) the question is not drawn twice.
@@ -302,18 +517,26 @@
   }
 
   /**
+   * Which status a language row shows, as the id of its word. One function decides both the word and the
+   * status filter, so the filter's counts always agree with what the rows say.
+   */
+  function rowStatus(row) {
+    // A read-only project's rows are neutral (nothing can be pressed to fix them) but still say what is wrong;
+    // the neutral word alone ("Not translated") would be false for a row with wrong or doubtful texts.
+    if (row.level === "neutral" && row.broken > 0) { return "problem"; }
+    if (row.level === "neutral" && row.warnings > 0) { return "review"; }
+    if (row.level !== "attention") { return row.level; }
+    if (row.listed === "disk_only") { return "unlisted"; }
+    if (row.warnings > 0) { return "review"; }
+    return row.missing > 0 ? "untranslated" : "attention";
+  }
+
+  /**
    * The status word of a language row. It names the next act, not the damage: the lines under the row
    * say what is wrong and how many, so the word never repeats them ("Broken texts" said nothing).
    */
   function rowWord(row) {
-    // A read-only project's rows are neutral (nothing can be pressed to fix them) but still say what is wrong;
-    // the neutral word alone ("Not translated") would be false for a row with wrong or doubtful texts.
-    if (row.level === "neutral" && row.broken > 0) { return t("overview.row.word.problem"); }
-    if (row.level === "neutral" && row.warnings > 0) { return t("overview.row.word.review"); }
-    if (row.level !== "attention") { return t("overview.row.word." + row.level); }
-    if (row.listed === "disk_only") { return t("overview.row.word.unlisted"); }
-    if (row.warnings > 0) { return t("overview.row.word.review"); }
-    return t(row.missing > 0 ? "overview.row.word.untranslated" : "overview.row.word.attention");
+    return t("overview.row.word." + rowStatus(row));
   }
 
   /**
@@ -360,13 +583,14 @@
   }
 
   /**
-   * W9: Fix {n}: opens Problems on this language's broken texts, where the repairs and fixes are. Owner report:
-   * "Fix {n} in Problems" was shortened to "Fix {n}" so the row's columns fit; the tooltip and accessible name
-   * keep the whole act with the language ("Fix 3 wrong translations in German in Problems").
+   * W9: View {n}: opens Problems on this language's broken texts, where the repairs and fixes are. Fix (owner
+   * report): it read "Fix {n}" and counted every broken text, but it fixes nothing: it only opens the list, and few
+   * of those texts have a fix by rule. Short so the row's columns fit; the tooltip and accessible name keep the
+   * whole act with the language ("View 3 wrong translations in German in Problems").
    */
   function fixInProblemsButton(row, ctx) {
     const named = tp("overview.row.fix_aria", row.broken, { count: kit.number(row.broken), language: row.name });
-    return kit.button({ label: tp("overview.row.fix_short", row.broken, { count: kit.number(row.broken) }), icon: "wrench",
+    return kit.button({ label: tp("overview.row.fix_short", row.broken, { count: kit.number(row.broken) }), icon: "arrow-right",
       title: named, ariaLabel: named,
       busyOnClick: false, onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: "broken" }); } });
   }
@@ -393,9 +617,18 @@
       onClick: function () { ctx.op("translateLanguage", { locale: row.locale }); } });
   }
 
-  /** True when the closed row's one fix is Show {n} Doubtful Texts (the opened line then does not repeat it). */
-  function fixIsDoubtful(row, state) {
-    return row.broken === 0 && row.warnings > 0 && !translateOffered(row, state);
+  /** True when the row's status word is "Not in project": rowWord ranks it above doubtful and untranslated texts. */
+  function saysUnlisted(row) {
+    return row.level === "attention" && row.listed === "disk_only";
+  }
+
+  /**
+   * True when Check {n} is on the closed row (the opened line then does not repeat it): doubtful texts and no
+   * wrong ones, whether or not there are texts to translate too. With wrong texts the closed row has Fix {n}
+   * instead, and a "Not in project" row has Change Languages, so Check {n} stays in the opened line.
+   */
+  function fixIsDoubtful(row) {
+    return row.broken === 0 && row.warnings > 0 && !saysUnlisted(row);
   }
 
   /**
@@ -411,15 +644,22 @@
   }
 
   /**
-   * The ONE fix button on the closed row (plan 4.6, 5.3: a warning and its fix sit on the closed row):
-   *   - wrong translations: Fix {n} in Problems (W9, UX redesign 7.2: the repairs moved there), which opens them;
-   *   - texts to translate: Translate Only {language} (W9), which starts that language alone;
-   *   - doubtful texts with nothing to translate: Show {n} Doubtful Texts, which opens Problems;
-   *   - a language only on disk: Change Languages, which opens Setup > Languages where it is added.
-   * Null during a run on the row or the screen, or while its own question is open (the bar's button is the one).
+   * The closed row's buttons (plan 4.6, 5.3: a warning and its fix sit on the closed row). The first one clears
+   * what the status word says; the translate button follows it when there are texts to translate too:
+   *   - wrong translations ("Needs repair"): Fix {n}, which opens them on Problems (W9, UX redesign 7.2: the
+   *     repairs moved there), then Translate where the home offers it for this language alone;
+   *   - a language only on disk ("Not in project"): Change Languages, which opens Setup > Languages where it
+   *     is added, then the translate button; doubtful texts keep Check {n} in the opened lines;
+   *   - doubtful texts and no wrong ones ("May be wrong"): Check {n}, which opens them on Problems, then
+   *     Translate (the home's, for this language alone) or Translate {n} when translation is offered;
+   *   - only texts to translate ("Needs translation"): Translate or Translate {n}.
+   * A neutral disk-only row with nothing else to press also gets Change Languages.
+   * Returns one button, a list of two, or null when the row has nothing to press.
    */
   function rowFix(row, state, ctx) {
     const only = onlyButton(row, state, ctx);
+    // Translate Only {language} where the home offers it, else Translate {n} where the row can be translated.
+    const translate = only || (translateOffered(row, state) ? translateButton(row, ctx) : null);
     if (row.broken > 0) {
       // Opening Problems writes nothing, so neither a run nor the approval holds it; a read-only row says why instead.
       const fix = state.approval === "read_only" ? null : fixInProblemsButton(row, ctx);
@@ -428,14 +668,22 @@
       // stands beside it; the opened row then does not repeat it (rowLines).
       return only ? [fix, only].filter(Boolean) : fix;
     }
-    if (only) { return only; }
-    if (translateOffered(row, state)) { return translateButton(row, ctx); }
-    // Fix (UI guide 7.11): a row with only doubtful texts had a warning and no fix while closed.
-    if (row.warnings > 0) { return doubtfulButton(row, ctx); }
-    if (row.listed === "disk_only") {
+    const changeLanguages = function () {
       return kit.button({ label: t("overview.row.change_languages"), icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.op("openLanguages"); } });
+    };
+    // Fix (review): a "Not in project" row with doubtful or untranslated texts showed Check or Translate and no
+    // Change Languages, so nothing on the closed row cleared its status word.
+    if (saysUnlisted(row)) { return translate ? [changeLanguages(), translate] : changeLanguages(); }
+    // Fix (UI guide 7.11): a "May be wrong" row with untranslated texts offered only Translate, which does not
+    // clear its warning. Check {n} comes first, as the status word's fix; Translate stays beside it.
+    if (fixIsDoubtful(row)) {
+      const check = doubtfulButton(row, ctx);
+      return translate ? [check, translate] : check;
     }
+    if (translate) { return translate; }
+    // A neutral disk-only row (nothing to translate or check) still offers the way to add the language.
+    if (row.listed === "disk_only") { return changeLanguages(); }
     return null;
   }
 
@@ -468,7 +716,7 @@
       // "Review" belongs to the Review tab; this opens Problems, so it says what it shows (plan 4.6).
       lines.push(countLine("warnings", tp("overview.row.warnings", row.warnings, { count: kit.number(row.warnings) }),
         // The button is drawn once: on the closed row when it is that row's fix, else here.
-        causeButtons(row, "warning", ctx), fixIsDoubtful(row, state) ? null : doubtfulButton(row, ctx)));
+        causeButtons(row, "warning", ctx), fixIsDoubtful(row) ? null : doubtfulButton(row, ctx)));
     }
     const off = translationOff(row, state);
     if (row.missing > 0) {
@@ -555,7 +803,9 @@
       r.sub,
       r.slot]);
     // The header's Expand All (kit.closedSections) opens a row like a click on its toggle.
-    r.node.saropaSection = { head: r.toggle, closed: function () { return r.toggle.getAttribute("aria-expanded") !== "true"; },
+    // A row the status filter hides does not count as closed: Expand All must not offer or open what is not shown.
+    r.node.saropaSection = { head: r.toggle,
+      closed: function () { return !r.node.hidden && r.toggle.getAttribute("aria-expanded") !== "true"; },
       open: function () { r.setOpen(true); kit.rememberFold(r.foldId, true); } };
     r.menu.attach(r.node);
     r.items = null;
@@ -583,7 +833,7 @@
         r.counts.hidden = !lines.length;
         // The closed row's one fix follows the same inputs, so it is rebuilt with the lines (focus stays otherwise).
         const fix = rowFix(row, state, ctx);
-        // rowFix may give two buttons (Fix {n} and Translate) for a row with both.
+        // rowFix may give two buttons (Fix {n} or Check {n}, then Translate) for a row with both.
         r.fix.replaceChildren.apply(r.fix, !fix ? [] : Array.isArray(fix) ? fix : [fix]);
       }
       // W9: the home's run plan: the texts the next run would translate here (new and changed ones).
@@ -1413,8 +1663,8 @@
 
   /**
    * W9 (UX redesign 7.2): the home's language table, Overview's list moved under the Translate button. The change
-   * since the last check, the head with the count and the sort, the collapsed rows, then Progress over time, closed.
-   * Built once and updated, so rows keep their nodes (and focus) and move when the sort changes.
+   * since the last check, the head with the status filter and the sort, the collapsed rows, then Progress over
+   * time, closed. Built once and updated, so rows keep their nodes (and focus) and move when the sort changes.
    * update(table, confirm) takes the home's HomeTable (translate.ts) and the screen's open question.
    */
   function languageTable(ctx) {
@@ -1427,20 +1677,78 @@
       ctx.op("sort", { by: id });
     } });
     v.sortSynced = false;
+    v.filterId = "all";
+    v.filterSynced = false;
+    // The rows of the last update, so a click on a filter redraws at once, before the extension answers.
+    v.languageRows = [];
+    /** Show one status filter and remember it the way the sort is remembered (panel and extension). */
+    const choose = function (id) {
+      ctx.ui.set(Object.assign({}, ctx.ui.get() || {}, { filter: id }));
+      v.filterId = id;
+      applyFilter();
+      ctx.op("statusFilter", { by: id });
+    };
+    v.filter = kit.chips({ label: t("overview.filter.label"), items: [], selected: "all", onSelect: choose });
+    v.filter.node.classList.add("ov-filter");
+    // A filter with no rows says so and offers the way back. Plain information, never a warning: nothing is wrong.
+    v.emptyText = el("span", {});
+    v.empty = el("p", { class: "ov-filter-empty kit-muted", role: "status", hidden: true }, [v.emptyText,
+      kit.button({ label: t("overview.filter.show_all"), kind: "link", busyOnClick: false, onClick: function () { choose("all"); } })]);
     v.change = el("ul", { class: "ov-change", "aria-label": t("overview.change.aria"), hidden: true });
     v.rows = el("ul", { class: "ov-rows", "aria-label": t("overview.section.languages") });
     v.rowParts = {};
-    v.count = kit.count(null);
+    // The screen's state of the last update, for what a row is saying now (question, shared line).
+    v.state = {};
+    /** True while a row shows a result (with its Undo), an open question or a run. */
+    function rowBusy(row) {
+      const only = v.state.only && v.state.only[row.locale];
+      const part = v.rowParts[row.locale];
+      return Boolean(row.result || row.busy || row.running || (only && (only.busy || only.note))
+        || (v.state.confirm && v.state.confirmFor === "lang:" + row.locale)
+        // An ended run's bar (a failure with its fix) stays in the row's slot until it is closed.
+        || (part && part.runSlot.children.length));
+    }
+    /**
+     * Hide the rows the filter leaves out (hidden, not removed, so each keeps its open state and run slot),
+     * redraw the three counts, and show the empty sentence when the chosen status has no row (also after a
+     * run moved the last one to another status).
+     */
+    function applyFilter() {
+      const counts = { all: v.languageRows.length, problem: 0, untranslated: 0 };
+      let shown = 0;
+      v.languageRows.forEach(function (row) {
+        const status = rowStatus(row);
+        // Other statuses ("May be wrong", "Not in project", OK) have no filter of their own: All only.
+        if (status === "problem" || status === "untranslated") { counts[status] += 1; }
+        // A row still saying something about its own action stays, even after that action changed its status.
+        // Fix: it was hidden with its result line, Undo and run bar.
+        const hide = v.filterId !== "all" && status !== v.filterId && !rowBusy(row);
+        if (!hide) { shown += 1; }
+        if (v.rowParts[row.locale]) { v.rowParts[row.locale].node.hidden = hide; }
+      });
+      v.filter.update(FILTERS.map(function (id) {
+        // The two status chips reuse the rows' own words, so chip and row can never be worded differently.
+        return { id: id, label: t(id === "all" ? "overview.filter.all" : "overview.row.word." + id), count: counts[id] };
+      }), v.filterId);
+      const empty = v.filterId !== "all" && !shown;
+      v.empty.hidden = !empty;
+      // An empty list would still draw its top hairline, so it goes too.
+      v.rows.hidden = empty;
+      v.emptyText.textContent = empty ? t("overview.filter.none." + v.filterId) : "";
+    }
     v.progressHolder = el("div", { class: "ov-progress" });
     v.progressKey = null;
     v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
       class: "ov-progress-section", children: v.progressHolder });
     v.languages = el("section", { class: "ov-languages", "aria-label": t("overview.section.languages") }, [
+      // No count beside the title: the All chip carries it (each fact once).
       el("div", { class: "ov-languages-head" }, [
-        el("h3", { class: "ov-section-title" }, [el("span", { text: t("overview.section.languages") }), v.count.node]),
+        el("h3", { class: "ov-section-title", text: t("overview.section.languages") }),
+        v.filter.node,
         v.sort.node]),
       v.change,
-      v.rows]);
+      v.rows,
+      v.empty]);
     // No box around the two: the list is the section, the chart a closed part below it (one level, plan 5.3).
     v.node = el("div", { class: "ov ov-table" }, [v.languages, v.progressFold.node]);
     /** Redraw from the home's table and the screen's open question. */
@@ -1453,10 +1761,21 @@
           ctx.op("sort", { by: remembered });
         }
       }
+      // The filter follows the sort: the panel's remembered choice is told to the extension once.
+      let filter = table.filter || "all";
+      if (!v.filterSynced) {
+        v.filterSynced = true;
+        const kept = (ctx.ui.get() || {}).filter;
+        if (FILTERS.indexOf(kept) >= 0 && kept !== filter) {
+          // Drawn at once with the remembered choice, so the unfiltered list does not flash first.
+          filter = kept;
+          ctx.op("statusFilter", { by: kept });
+        }
+      }
+      v.filterId = filter;
       // The rows read the question as their own while it is anchored on them ("lang:de"), so their buttons wait.
       const state = Object.assign({}, table, { confirm: confirm || null, placed: true,
         confirmFor: confirm && confirm.anchor ? confirm.anchor : table.confirmFor });
-      v.count.set(table.languages.length);
       v.sort.update(v.sortItems, table.sort);
       drawChange(v.change, table.change);
       const seen = {};
@@ -1469,6 +1788,9 @@
       Object.keys(v.rowParts).forEach(function (locale) {
         if (!seen[locale]) { v.rowParts[locale].menu.destroy(); v.rowParts[locale].node.remove(); delete v.rowParts[locale]; }
       });
+      v.languageRows = table.languages;
+      v.state = state;
+      applyFilter();
       try {
         updateProgress(v, state);
       } catch (err) {
@@ -1478,7 +1800,12 @@
       }
     };
     /** The rows of one language, for a hand-over that lands on it (Translate's focus). */
-    v.rowOf = function (locale) { return v.rowParts[locale] ? v.rowParts[locale].node : null; };
+    v.rowOf = function (locale) {
+      const part = v.rowParts[locale];
+      // A hand-over to a row the filter hides would scroll to nothing, so the filter goes back to All.
+      if (part && part.node.hidden) { choose("all"); }
+      return part ? part.node : null;
+    };
     /** The tab is going away: the menus and the chart let go of their listeners. */
     v.destroy = function () {
       Object.keys(v.rowParts).forEach(function (locale) { v.rowParts[locale].menu.destroy(); });

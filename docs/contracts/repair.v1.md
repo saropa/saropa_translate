@@ -17,8 +17,10 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 |---|---|
 | `schema` | `"repair.v1"` |
 | `repairs` | list |
-| `skipped` | list of `{problem_id, reason_key, reason, key, locale}` |
+| `skipped` | list of `{problem_id, reason_key, reason, resource, key, locale}` |
 | `unreadable` | list of `{locale, resource, file, code, detail, key?}` Additive (absent from older tools, which failed instead): language files that cannot be read, left out while the other languages are worked on; same rows as run-dry.v1 `unreadable`. The command also sends the `languages_skipped` cause |
+| `retranslate` | list of `{resource, key, locale}`. Additive, whole-project preview only (no `--select`); `--locale` narrows it: the texts a Retranslate run (`run --level failed`) would send once the safe fixes in `repairs` are written. Built from the run's own plan (held texts, accepted findings and rule-skipped languages left out; texts with only a suggestion included), so the count shown and the texts sent agree |
+| `retranslate_error` | string. Present instead of `retranslate` when the run's plan could not be built; the retranslation count is then unknown |
 
 ### `repairs[]`
 
@@ -40,7 +42,7 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 | `problem_id` | string | The project-check problem with no repair, or the selected id that matched nothing |
 | `reason_key` | string | Why there is no repair (the list below) |
 | `reason` | string | The same reason as one sentence, in the tool's language |
-| `key`, `locale` | string | The text and language of the row; both absent for `repair.skip.not_found` |
+| `resource`, `key`, `locale` | string | The file, text and language of the row; all absent for `repair.skip.not_found`. `resource` is additive (absent from older tools) |
 
 `reason_key`: `repair.skip.no_safe_fix`, `repair.skip.ambiguous_position`,
 `repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.plural_needs_words` (a plural form

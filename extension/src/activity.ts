@@ -30,6 +30,7 @@ export function checkName(kind: CheckKind, t: Translate): string {
     issues: t("Reported issues"),
     git: t("Changed files in Git"),
     after_run: t("Steps after translation"),
+    app_files: t("App's copies of the translation files"),
   };
   return names[kind];
 }
@@ -45,6 +46,8 @@ export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   git: "finish",
   // The steps after translation are shown on Setup > Languages, so a failed read is fixed there.
   after_run: "languages",
+  // The texts not yet in the app's files are shown in Problems' Repairs card, beside Run Update.
+  app_files: "problems",
 };
 
 /** What the scheduler is asked about running checks. */
