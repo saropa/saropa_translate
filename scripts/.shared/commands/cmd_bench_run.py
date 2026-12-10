@@ -30,7 +30,9 @@ Usage (dry run of the small comparison):
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -133,20 +135,96 @@ def run_meta(args, plan: runner.RunPlan, locale_list: list[str], parallel) -> di
             "ollama_num_parallel": parallel.as_dict(), "wait_gpu_minutes": args.wait_gpu_minutes}
 
 
-def report_progress(executor: runner.Executor) -> None:
+# The line bench.admission writes when it starts or changes a wait for the GPU, and the reasons it names.
+WAIT_PREFIX = "[bench] waiting for the GPU"
+_WAIT_VRAM = re.compile(r"free VRAM (-?\d+) MiB, needs (\d+) \+ (\d+) MiB")
+_WAIT_LOADED = re.compile(r"another client has (.+) loaded")
+_WAIT_LOCK = "is held by another tool"
+MIB_PER_GB = 1024
+
+
+def gpu_holders() -> list | None:
+    """The apps holding graphics memory, largest first ((name, bytes)); None when they cannot be read."""
+    try:
+        from hub.pc_profile.live import real_resources  # noqa: PLC0415 - only a waiting real run reads it
+
+        return real_resources().gpu_apps()
+    except Exception:  # noqa: BLE001 - the wait label then names the numbers without the apps
+        return None
+
+
+def wait_label(message: str, holders=gpu_holders) -> str | None:
+    """The run bar's label for a wait line of bench.admission, with numbers; None for any other line.
+
+    Fix: a compare run waiting for the GPU showed only "Comparing models, 0 of 80", so a run held by a game
+    or another model looked hung. The label says why it waits, with the free and needed memory and the apps
+    holding the card, and changes whenever the wait's reason does (bench.admission logs each change).
+    """
+    if not str(message).startswith(WAIT_PREFIX):
+        return None
+    reason = str(message).split("): ", 1)[1] if "): " in str(message) else str(message)
+    vram = _WAIT_VRAM.search(reason)
+    if vram:
+        free = f"{int(vram.group(1)) / MIB_PER_GB:.1f}"
+        need = f"{(int(vram.group(2)) + int(vram.group(3))) / MIB_PER_GB:.1f}"
+        apps = holders() if holders else None
+        # The three biggest holders are enough to act on; the rest would only lengthen the bar.
+        if apps:
+            names = ", ".join(name for name, _size in sorted(apps, key=lambda a: -int(a[1] or 0))[:3])
+            return t("bench.progress.wait_vram_held", free=free, need=need, apps=names)
+        return t("bench.progress.wait_vram", free=free, need=need)
+    loaded = _WAIT_LOADED.search(reason)
+    if loaded:
+        # The runner names the models as a Python list; the tags alone read better.
+        models = ", ".join(re.findall(r"'([^']+)'", loaded.group(1))) or loaded.group(1)
+        return t("bench.progress.wait_loaded", models=models)
+    if _WAIT_LOCK in reason:
+        return t("bench.progress.wait_lock")
+    # A reason this parser does not know (the runner changed its words) is still shown as it is.
+    return t("bench.progress.wait_other", reason=reason)
+
+
+def wait_logger(log, done=lambda: None, total=lambda: None, holders=gpu_holders):
+    """*log* that also puts a GPU wait's reason on the run bar (contract C-A); other lines pass through."""
+    def logged(message) -> None:
+        """The console line, then the waiting label when the line is a wait."""
+        log(message)
+        label = wait_label(message, holders)
+        if label:
+            progress(label, done=done(), total=total(), step="wait")
+    return logged
+
+
+def report_progress(executor: runner.Executor, holders=gpu_holders) -> None:
     """Make every progress line of *executor* also report done of total to a screen (contract C-A).
 
     The executor already logs one line per finished request, so its log is
-    where the count can be read without changing the runner.
+    where the count can be read without changing the runner. A wait for the
+    GPU (bench.admission writes it to the same log) shows its reason instead.
     """
     log = executor.log
 
     def both(message) -> None:
-        """The usual console line, then the machine-readable count."""
+        """The usual console line, then the machine-readable count or the waiting reason."""
         log(message)
-        progress(t("bench.progress.compare"), done=executor.done, total=executor.total, step="compare")
+        label = wait_label(message, holders)
+        # A wait keeps the count where it was and says why nothing moves.
+        progress(label or t("bench.progress.compare"), done=executor.done, total=executor.total,
+                 step="wait" if label else "compare")
 
     executor.log = both
+
+
+def _mutex(mutex_factory, wait_s: float, holders=gpu_holders):
+    """Take the GPU mutex; while another tool holds it the run bar says so (a factory without ``log`` as before)."""
+    try:
+        accepts_log = "log" in inspect.signature(mutex_factory).parameters
+    except (TypeError, ValueError):
+        accepts_log = False
+    # Test factories take only wait_s; the real GpuMutex also takes the log its waits are written to.
+    if accepts_log:
+        return mutex_factory(wait_s=wait_s, log=wait_logger(print, holders=holders))
+    return mutex_factory(wait_s=wait_s)
 
 
 def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, sampler_factory,
@@ -173,7 +251,7 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
         sys.stdout.flush()
         # Indeterminate: waiting for the GPU and loading a model have no count.
         progress(t("bench.progress.load"), step="load")
-        with mutex_factory(wait_s=wait_s):
+        with _mutex(mutex_factory, wait_s):
             meta["ollama_version"] = client.version().get("version")
             (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
             executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query)
