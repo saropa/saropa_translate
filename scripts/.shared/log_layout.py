@@ -222,6 +222,22 @@ class RunLog:
                     pass
                 self._handle = None
 
+    def release(self) -> None:
+        """Close this process's handle WITHOUT a footer: a started program writes its own output to the file next.
+
+        For a detached server (``ollama serve``) whose output is appended after the header; the list shows it
+        "running" while the starting process lives and "ended" after, since the server's end is never written.
+        """
+        with self._lock:
+            if self._handle is not None:
+                try:
+                    self._handle.close()
+                except OSError:
+                    pass
+                self._handle = None
+        # Closed for this process: later writes (and close) do nothing, so no footer lands mid-output.
+        self._closed = True
+
     def __enter__(self) -> "RunLog":
         """Use as ``with RunLog(...) as log``: an exception is logged with its traceback, then re-raised."""
         return self

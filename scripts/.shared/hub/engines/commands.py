@@ -269,5 +269,6 @@ def detached_starter(argv: list[str], _line: Callable[[str], None]) -> int:
     # Fix: the server inherited this process's environment, which comes from VS Code and can hold a stale
     # OLLAMA_MODELS (an old folder the owner moved away from). Started with it, Ollama reads and writes the old
     # folder again. The saved (registry) OLLAMA_* values are put in first, the same values a fresh login would give.
-    detach.start(argv, active_store.live_ollama_env())
+    # The server's own output goes to a dated hub log (it went nowhere), so a failed start can be read.
+    detach.start(argv, active_store.live_ollama_env(), log=detach.server_log(argv))
     return 0

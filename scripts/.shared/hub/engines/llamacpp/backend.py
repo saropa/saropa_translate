@@ -288,7 +288,20 @@ class LlamaCppBackend:
             raise NotEnoughRam(model, need, reading.free)
 
     def _log_path(self, entry: catalog.Model) -> Path:
-        """The server's log file (one per model, overwritten per start)."""
+        """The server's log file: a new dated hub log per start (``log_layout``), or one per model in a given folder.
+
+        Fix (owner: "log everything to reports dated folder and files"): each start overwrote one file in the
+        llama.cpp folder, so an earlier failed start was lost and the Logs views never listed it. A folder passed in
+        (tests, a caller's own place) keeps the old one-file-per-model name.
+        """
+        if self.log_folder is None:
+            try:
+                import log_layout  # noqa: PLC0415 - scripts/.shared, on sys.path wherever the hub runs
+
+                return log_layout.log_path(log_layout.hub_reports(), f"llama_server_{entry.id}")
+            except OSError:
+                # No dated folder can be made: the old place below still records the start.
+                pass
         folder = self.log_folder or (self.folder / "logs")
         return folder / f"{_SAFE.sub('_', entry.id)}-{LOG_NAME}"
 

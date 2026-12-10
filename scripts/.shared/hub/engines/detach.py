@@ -45,22 +45,63 @@ AFTER = "--after"
 STARTED = "saropa-detach: started"
 
 
+def server_log(argv: list[str], what: str = "ollama_serve", label: str = "Ollama server") -> str | None:
+    """A new dated log for a started program's own output (``log_layout``); its path, or None when unwritable.
+
+    Fix (owner: "there's practically no logging"): ``ollama serve`` wrote to nowhere, so a server that failed to
+    start or crashed left nothing to read. The header names the command; the program's output follows it.
+    """
+    try:
+        import log_layout  # noqa: PLC0415 - in-process callers only; the go-between run with -I never calls this
+
+        run = log_layout.open_log(log_layout.hub_reports(), what, command=argv, label=label)
+        # A log that could not be written is not handed to the program: its output then goes nowhere, as before.
+        if run.broken:
+            return None
+        run.line("starting; the program's own output follows")
+        run.release()
+        return str(run.path)
+    except Exception:  # noqa: BLE001 - a missing log never stops the start it records
+        return None
+
+
+def _output(log: str | None) -> dict:
+    """stdout and stderr for the started program: appended to *log* when given, else discarded."""
+    if not log:
+        return {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    # Append, binary: the header is already there and the program writes bytes in its own encoding.
+    return {"stdout": open(log, "ab"), "stderr": subprocess.STDOUT}  # noqa: SIM115 - closed after the start
+
+
+def _close_output(streams: dict) -> None:
+    """Close this process's copy of the log file; the started program keeps its own handle."""
+    handle = streams.get("stdout")
+    if hasattr(handle, "close"):
+        handle.close()
+
+
 def start(argv: list[str], env: Mapping[str, str] | None, *, os_name: str | None = None,
-          run: Callable | None = None, popen: Callable | None = None) -> None:
+          run: Callable | None = None, popen: Callable | None = None, log: str | None = None) -> None:
     """Start *argv* with *env* so it keeps running; raise OSError when it cannot start.
 
+    *log* is a file (``server_log``) that receives the program's output; None discards it.
     *os_name*, *run* and *popen* are for tests.
     """
-    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
-             "close_fds": True, "env": env}
     if (os_name or os.name) != "nt":
-        # A new session: closing the terminal or stopping this run does not reach it.
-        (popen or subprocess.Popen)(list(argv), start_new_session=True, **quiet)
+        streams = _output(log)
+        try:
+            # A new session: closing the terminal or stopping this run does not reach it.
+            (popen or subprocess.Popen)(list(argv), start_new_session=True, stdin=subprocess.DEVNULL,
+                                        close_fds=True, env=env, **streams)
+        finally:
+            _close_output(streams)
         return
+    # The command alone, as before, when there is no log; with one, the second go-between also gets its path.
+    payload = json.dumps({"argv": list(argv), "log": log} if log else list(argv))
     try:
         # Returns only when both go-betweens have closed the error pipe, so the second one's answer is in.
         done = (run or subprocess.run)(
-            [sys.executable, "-I", os.path.abspath(__file__)], input=json.dumps(list(argv)), text=True,
+            [sys.executable, "-I", os.path.abspath(__file__)], input=payload, text=True,
             encoding="utf-8", errors="replace", stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
             creationflags=GO_BETWEEN_FLAGS, timeout=GO_BETWEEN_TIMEOUT_S, check=False)
     except subprocess.TimeoutExpired as exc:
@@ -107,12 +148,18 @@ def _first(stdin, popen: Callable) -> None:
 
 def _second(parent: int, stdin, popen: Callable, wait: Callable[[int], bool]) -> None:
     """The second go-between: wait for the first to be gone, then start the program."""
-    argv = json.loads(stdin.read())
+    data = json.loads(stdin.read())
+    # A bare list is the command (no log); an object carries the command and the log file for its output.
+    argv, log = (data.get("argv"), data.get("log")) if isinstance(data, dict) else (data, None)
     # Starting while the first one lives would leave the program inside the tree Stop ends.
     if not wait(parent):
         raise OSError("the go-between did not end, so nothing was started")
-    popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-          creationflags=PROGRAM_FLAGS)
+    streams = _output(log)
+    try:
+        popen(argv, stdin=subprocess.DEVNULL, close_fds=True, creationflags=PROGRAM_FLAGS, **streams)
+    finally:
+        # The program holds its own handle to the log; this go-between's copy is not needed.
+        _close_output(streams)
     print(STARTED, file=sys.stderr)
 
 

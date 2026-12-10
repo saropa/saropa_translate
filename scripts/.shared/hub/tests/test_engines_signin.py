@@ -519,6 +519,33 @@ class DetachTests(unittest.TestCase):
         with mock.patch.object(sys, "stderr", io.StringIO()):
             self.assertEqual(detach.main([], io.StringIO('["x"]'), mock.Mock(side_effect=OSError("gone"))), 1)
 
+    def test_server_output_goes_to_a_dated_log(self):
+        """The server log has the layout header; the second go-between appends the program's output to it."""
+        log = detach.server_log(["ollama", "serve"])
+        self.assertIsNotNone(log)
+        self.assertRegex(Path(log).name, r"^\d{8}_\d{6}_ollama_serve(_\d+)?\.log$")
+        # Windows: the path rides with the command to the second go-between.
+        seen = {}
+
+        def run(argv, **kw):
+            seen.update(kw)
+            return subprocess.CompletedProcess(argv, 0, "", detach.STARTED + "\n")
+
+        detach.start(["ollama", "serve"], None, os_name="nt", run=run, log=log)
+        self.assertEqual(json.loads(seen["input"]), {"argv": ["ollama", "serve"], "log": log})
+        # The second go-between hands the program an append handle to that file, merged stderr.
+        popen = mock.Mock()
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            self.assertEqual(detach.main([detach.AFTER, "41"], io.StringIO(seen["input"]), popen,
+                                         lambda _pid: True), 0)
+        kw = popen.call_args.kwargs
+        self.assertEqual(kw["stderr"], subprocess.STDOUT)
+        self.assertEqual(Path(kw["stdout"].name), Path(log))
+        self.assertTrue(kw["stdout"].closed)
+        text = Path(log).read_text(encoding="utf-8")
+        self.assertIn("what: Ollama server", text)
+        self.assertNotIn("--- end ---", text)
+
     def test_elsewhere_a_new_session(self):
         """POSIX: started directly in its own session."""
         popen = mock.Mock()
