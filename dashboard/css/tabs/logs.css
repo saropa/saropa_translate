@@ -1,0 +1,44 @@
+/*
+ * Check > Logs tab styles. Colors only through the tokens in css/tokens.css; no raw color values (a test checks
+ * every file in this folder). Sizes and spacing from the scale tokens (style guide 5.2, 5.3).
+ */
+.logs-tab { display: grid; gap: var(--space-4); }
+/* A slot is only a holder; it must not add its own space or width. */
+.logs-slot { display: grid; gap: var(--space-2); min-width: 0; }
+.logs-slot:empty { display: none; }
+
+/* Flat sections (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
+.logs-card { display: grid; gap: var(--space-2); min-width: 0; }
+.logs-card[hidden] { display: none; }
+.logs-card + .logs-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+.logs-title { margin: 0; font-size: var(--text-body); font-weight: 600; overflow-wrap: anywhere; }
+.logs-viewer-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.logs-help, .logs-path { margin: 0; overflow-wrap: anywhere; }
+.logs-path { font-family: var(--vscode-editor-font-family, monospace); font-size: var(--text-small); }
+.logs-note { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; overflow-wrap: anywhere; }
+
+/* The log text scrolls inside its own area; the page never scrolls sideways. */
+.logs-text {
+  max-width: 100%;
+  max-height: 480px;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  background: var(--screen-code-bg);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.logs-text[hidden] { display: none; }
+.logs-text:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+
+/* A row is one list item that selects its log: the whole row is the click target. */
+.logs-row { padding: 0; }
+.logs-row-btn { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-2); text-align: start; }
+.logs-row-main { display: grid; gap: var(--space-1); flex: 1 1 auto; min-width: 0; }
+/* Rows wrap at 380 px: what ran first, then project, time and size. */
+.logs-row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
+.logs-what { overflow-wrap: anywhere; }
+.logs-time, .logs-row-line .rel-time { font-size: var(--text-small); }
+.logs-row-help { font-size: var(--text-small); overflow-wrap: anywhere; }

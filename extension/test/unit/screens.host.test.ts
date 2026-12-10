@@ -195,8 +195,8 @@ describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
     // Setup 5 (Engine, Languages, Compare Models, Settings, Projects), Translate 3 (Translate, Review, Finish), Check 3
-    // (Problems, Issues, Reports: W9 merged Overview into the Translate home).
-    assert.equal(TABS.length, 11);
+    // (Problems, Issues, Reports: W9 merged Overview into the Translate home), plus Check > Logs (the dated run logs).
+    assert.equal(TABS.length, 12);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));
@@ -292,7 +292,7 @@ describe("screen host", () => {
     assert.equal(init.section, "audit");
     assert.equal(init.active, "problems");
     // W9: Overview left the Check screen; Problems is its first tab.
-    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Issues", "Reports"]);
+    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Issues", "Reports", "Logs"]);
     assert.equal(init.tabs[0].count, 4);
     assert.deepEqual(init.frame.project, { name: "proj", folder: FOLDER });
     assert.equal(init.strings?.["kit.title"], "Saropa Translate");
@@ -583,6 +583,47 @@ describe("screen host", () => {
     const replies = of(p.posted, "serviceReply");
     assert.deepEqual(replies[0], { type: "serviceReply", id: 5, ok: true, result: { echo: { q: 1 } } });
     assert.deepEqual(replies[1], { type: "serviceReply", id: "6", ok: false, error: "lookup is not available yet" });
+  });
+
+  // Owner: "there's practically no logging happening". Dropped messages, dead links and screen script errors each
+  // leave a log line, and a click that found nothing to open says so on the run bar with its fix.
+  it("logs dropped messages and script errors; Open Log of a gone run and a stale link say so on the run bar", async () => {
+    const lines: string[] = [];
+    const r = rig({ log: (line) => lines.push(line) });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "nonsense" });
+    assert.ok(lines.some((l) => l === "screen audit: malformed message dropped (type nonsense)"), lines.join("\n"));
+    await p.send({ type: "op", tab: "translate", op: "x", args: null });
+    assert.ok(lines.some((l) => l.includes("op for tab translate of another screen dropped")));
+    await p.send({ type: "clientError", message: "x is not defined", source: "logs.js", line: 4 });
+    assert.ok(lines.includes("screen audit script error: x is not defined (logs.js:4)"));
+    await p.send({ type: "openLog", runId: "gone" });
+    const bar = of(p.posted, "frame").pop()!.frame.run!;
+    assert.match(bar.summary!, /The log of this run is gone/);
+    assert.deepEqual(bar.fix, { label: "Open Logs", tab: "logs" });
+    assert.ok(lines.some((l) => l.includes("Open Log for run gone")));
+    await p.send({ type: "openRef", ref: "stale" });
+    assert.match(of(p.posted, "frame").pop()!.frame.run!.summary!, /This link is out of date/);
+    assert.deepEqual(r.opened, []);
+  });
+
+  it("caps script error lines per page load and says once that it stopped", async () => {
+    const lines: string[] = [];
+    const r = rig({ log: (line) => lines.push(line) });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    for (let i = 0; i < 60; i += 1) {
+      await p.send({ type: "clientError", message: `e${i}`, source: "", line: null });
+    }
+    assert.equal(lines.filter((l) => l.includes("script error:")).length, 50);
+    assert.equal(lines.filter((l) => l.includes("more script errors")).length, 1);
+    // A new page load starts a new allowance.
+    await p.send({ type: "ready" });
+    await p.send({ type: "clientError", message: "again", source: "", line: null });
+    assert.ok(lines.includes("screen audit script error: again"));
   });
 
   it("refresh forces the tab's checks; a check result redraws the frame", async () => {

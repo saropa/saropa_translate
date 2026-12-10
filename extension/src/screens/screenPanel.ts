@@ -27,7 +27,7 @@ import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
-import { Frame, FromScreen, PauseAt, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
+import { Frame, FromScreen, PauseAt, RunFix, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService, projectKey, writtenLocales } from "./runService";
 import { StatusLevel } from "./status";
@@ -146,7 +146,15 @@ export interface ScreenHostDeps {
   endedJobs?(): JobRow[];
   /** W7: one job control on one job (extension.ts jobCommand), for TabContext.jobAction. Absent: no job buttons. */
   jobAction?(kind: string, jobId: string): Promise<void>;
+  /**
+   * Every reports folder that may hold run logs (extension.ts: logFile.logFolders for the open project), for
+   * TabContext.logFolders and the Logs tab. Absent in tests and older hosts: the Logs tab then lists none.
+   */
+  logFolders?(): string[];
 }
+
+/** Script errors a screen may report per panel load before the rest are dropped (a loop must not flood the log). */
+const MAX_CLIENT_ERRORS = 50;
 
 /** The remembered open (true) or closed (false) sections. */
 export interface FoldStore {
@@ -192,6 +200,16 @@ function stoppedWriting(before: { all: boolean; locales: string[] }, after: { al
   return before.locales.some((tag) => !after?.all && !after?.locales.includes(tag));
 }
 
+/**
+ * What a dropped message was, for its log line: its "type" when it is a short word, else the JavaScript kind. Never
+ * the message itself, which a page script made and may hold anything.
+ */
+function typeOf(raw: unknown): string {
+  const type = raw && typeof raw === "object" ? (raw as Record<string, unknown>).type : undefined;
+  // Only a plain short word is echoed into the log.
+  return typeof type === "string" && /^[A-Za-z]{1,32}$/.test(type) ? `type ${type}` : `kind ${Array.isArray(raw) ? "list" : raw === null ? "null" : typeof raw}`;
+}
+
 /** True for the arguments of `engines ollama start`. */
 function isOllamaStartArgs(args: readonly string[]): boolean {
   return START_OLLAMA_ARGS.every((arg, i) => args[i] === arg);
@@ -232,6 +250,8 @@ export class ScreenHost {
   private readonly writingActions = new Set<TabContext>();
   /** Ended clicks, so a run a controller starts after its click returned holds nothing for good. */
   private readonly endedActions = new WeakSet<TabContext>();
+  /** Script errors logged per screen since its last "ready" (MAX_CLIENT_ERRORS caps them). */
+  private readonly clientErrors = new Map<SectionId, number>();
   readonly confirms: ConfirmStore;
   /** Standing tokens of one-click actions (Allow Changes and its undo); redeemed like a confirm. */
   readonly oneClicks: OneClickStore;
@@ -610,15 +630,27 @@ export class ScreenHost {
 
   // ---- messages from a screen --------------------------------------------------------
 
-  /** One message from a screen's webview. Malformed messages are dropped. */
+  /**
+   * One message from a screen's webview. Malformed messages are dropped, but never silently (owner: "there's
+   * practically no logging happening"): each drop leaves a line in the extension log naming the message type, so a
+   * button that did nothing can be traced. The message itself is not logged: it may hold anything a page script sent.
+   */
   async message(section: SectionId, raw: unknown): Promise<void> {
     const screen = this.screens.get(section);
+    // A message from a panel this host no longer has (closed while the message was in flight).
+    if (!screen) {
+      this.deps.log(`screen ${section}: message dropped, the panel is closed (${typeOf(raw)})`);
+      return;
+    }
     const m = parseFromScreen(raw);
-    if (!screen || !m) {
+    // A shape contract C-B does not allow: a defect in a screen script, or a forged message.
+    if (!m) {
+      this.deps.log(`screen ${section}: malformed message dropped (${typeOf(raw)})`);
       return;
     }
     // A message naming a tab of another screen is not from this screen's own controls.
     if ("tab" in m && sectionOf(m.tab) !== section) {
+      this.deps.log(`screen ${section}: ${m.type} for tab ${m.tab} of another screen dropped`);
       return;
     }
     try {
@@ -639,10 +671,20 @@ export class ScreenHost {
     }
   }
 
+  /**
+   * A click on a link or Open Log that found nothing to open: one line on the screen's run bar (the active tab's), with
+   * the button that clears it when there is one, so the click is never without a visible outcome.
+   */
+  private reportGone(screen: Screen, line: string, fix?: RunFix): void {
+    this.deps.runs.report(screen.active, this.deps.t("Open"), line, null, fix);
+  }
+
   private async dispatch(screen: Screen, m: FromScreen): Promise<void> {
     switch (m.type) {
       case "ready":
         screen.ready = true;
+        // A new page load gets a new allowance of script error lines.
+        this.clientErrors.delete(screen.section);
         this.sendInit(screen);
         this.tabOpened(screen.active);
         return;
@@ -672,14 +714,39 @@ export class ScreenHost {
         const log = this.deps.runs.logOf(m.runId);
         if (log) {
           await this.deps.openFile(log);
+          return;
         }
+        // Fix (owner: "no toasts even pointing to logs, nothing"): a run the service no longer holds (forgotten as
+        // older runs were dropped, or a log never written) opened nothing and said nothing. The click now gets a line
+        // on the screen's run bar with the one place that still lists every log: the Logs tab.
+        this.deps.log(`screen ${screen.section}: Open Log for run ${m.runId}, which has no log any more`);
+        this.reportGone(screen, this.deps.t("The log of this run is gone (removed or moved). Open the Logs tab to see the logs that remain."),
+          { label: this.deps.t("Open Logs"), tab: "logs" });
         return;
       }
       case "openRef": {
         const ref = this.refs.resolve(m.ref);
-        // An unknown token is a forged or stale message; nothing opens.
         if (ref) {
           await this.deps.openFile(ref.file, ref.line);
+          return;
+        }
+        // Fix: an unknown token (the screen was drawn before the extension restarted, or a forged message) opened
+        // nothing with no word. The click now says so on the run bar, and the tab is drawn again with fresh tokens.
+        this.deps.log(`screen ${screen.section}: open link with an unknown token dropped`);
+        this.reportGone(screen, this.deps.t("This link is out of date, so nothing opened. The screen was drawn again; press the link once more."));
+        this.sendTab(screen.active);
+        return;
+      }
+      case "clientError": {
+        // A broken screen script leaves a line in the extension log (never on the screen), capped per page load.
+        const seen = (this.clientErrors.get(screen.section) ?? 0) + 1;
+        this.clientErrors.set(screen.section, seen);
+        if (seen <= MAX_CLIENT_ERRORS) {
+          const where = m.source ? ` (${m.source}${m.line !== null ? `:${m.line}` : ""})` : "";
+          this.deps.log(`screen ${screen.section} script error: ${m.message}${where}`);
+        } else if (seen === MAX_CLIENT_ERRORS + 1) {
+          // Said once, so the log shows the errors went on without holding every one of them.
+          this.deps.log(`screen ${screen.section}: more script errors; the rest of this page load is not logged`);
         }
         return;
       }
@@ -1257,6 +1324,12 @@ export class ScreenHost {
       clicked,
       // A tab's failed action is recorded beside the host's own failures.
       log: (line) => this.deps.log(line),
+      // The reports folders the Logs tab lists; none when the host cannot say (tests, older hosts).
+      logFolders: () => this.deps.logFolders?.() ?? [],
+      // A click that started nothing says why in its own card (the click's anchor), with its fix when one exists.
+      notice: (line, fix) => {
+        this.deps.runs.report(tab, this.deps.t("Action"), line, anchor, fix);
+      },
       ref: (file, line) => this.refs.issue(file, line),
       refresh: () => this.sendTab(tab),
       memory,

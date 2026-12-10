@@ -10,6 +10,7 @@ import { SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId } from "./protocol
 import { TabController } from "./tab";
 import { controller as benchmark } from "./tabs/benchmark";
 import { controller as languages } from "./tabs/languages";
+import { controller as logs } from "./tabs/logs";
 import { controller as engines } from "./tabs/engines";
 import { controller as finish } from "./tabs/finish";
 import { controller as issues } from "./tabs/issues";
@@ -23,7 +24,9 @@ import { controller as translate } from "./tabs/translate";
 /** Every tab controller, in TAB_IDS order. */
 // W9: Overview is not a tab any more. Its controller (tabs/overview.ts) is the shared language table and project
 // check actions that Translate, Problems, Languages and Reports run with their own context.
-export const TABS: readonly TabController[] = [engines, languages, settings, projects, benchmark, translate, review, finish, problems, issues, reports];
+// Logs (the dated run logs, read in place) is the last Check tab.
+export const TABS: readonly TabController[] = [engines, languages, settings, projects, benchmark, translate, review, finish, problems, issues, reports,
+  logs];
 
 /** The controller of a tab. */
 export function controllerOf(tab: TabId): TabController {
@@ -41,7 +44,7 @@ export function tabLabel(tab: TabId, t: Translate): string {
     // W10 (owner decision D4): "Finish" said nothing of the act; the tab commits translation files. The tab id stays
     // "finish" (a contract: links, saved state and the inventory name it).
     translate: t("Translate"), review: t("Review"), finish: t("Commit"),
-    problems: t("Problems"), issues: t("Issues"), reports: t("Reports"),
+    problems: t("Problems"), issues: t("Issues"), reports: t("Reports"), logs: t("Logs"),
   };
   return labels[tab];
 }

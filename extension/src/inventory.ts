@@ -17,8 +17,9 @@
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
 // W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
+// "logs" offers no command-line function: it reads the run logs the other tabs' runs write.
 export const INVENTORY_TABS = ["engines", "languages", "settings", "projects", "problems", "issues", "reports",
-  "translate", "review", "finish", "benchmark"] as const;
+  "translate", "review", "finish", "benchmark", "logs"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
 /**

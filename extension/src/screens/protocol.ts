@@ -20,7 +20,9 @@ import { StatusLevel } from "./status";
  * card is on Problems, its project notes are on Setup > Languages, and Check Every Project is on Reports.
  */
 // W10: Compare Models ("benchmark") moved to the end of Setup, so it follows Projects here too.
-export const TAB_IDS = ["engines", "languages", "settings", "projects", "benchmark", "translate", "review", "finish", "problems", "issues", "reports"] as const;
+// "logs" (owner request: failed work must leave something to inspect) is the last Check tab: every dated run log.
+export const TAB_IDS = ["engines", "languages", "settings", "projects", "benchmark", "translate", "review", "finish", "problems", "issues", "reports",
+  "logs"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -62,8 +64,9 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   // Finish (UI plan 9.1, labeled "Commit" since W10) closes the job: see, compare and commit the translation files a
   // run changed. The id stays "finish": links and saved state name it.
   run: ["translate", "review", "finish"],
-  // W9: Overview left this screen; its language table is the Translate home's.
-  audit: ["problems", "issues", "reports"],
+  // W9: Overview left this screen; its language table is the Translate home's. Logs follows Reports: the run logs
+  // read in place (owner: "those logs should be surfaced in the web views").
+  audit: ["problems", "issues", "reports", "logs"],
 };
 
 /** The screen a tab belongs to. */
@@ -358,7 +361,12 @@ export type FromScreen =
   /** args: only for saropaTranslate.openScreen (see commandArgs); empty for every other command. */
   | { type: "command"; command: string; args: unknown[] }
   /** Additive to C-B: the user opened or closed a section; the extension keeps the choice. */
-  | { type: "fold"; id: string; open: boolean };
+  | { type: "fold"; id: string; open: boolean }
+  /**
+   * Additive to C-B: a script error in the screen itself (window "error" or an unhandled promise rejection), sent so
+   * a broken screen leaves a line in the extension log instead of failing silently. Never shown on the screen.
+   */
+  | { type: "clientError"; message: string; source: string; line: number | null };
 
 /**
  * What Is Running (running.ts), a read-only list a screen may open. Not the target of Show It: a model run refused
@@ -437,6 +445,14 @@ const MAX_ID = 64;
 /** Longest section id kept; a list group's id can carry a language and a project name. */
 const MAX_FOLD_ID = 200;
 
+/** Longest script error message and source kept: enough to find the line, never a page of text in the log. */
+export const MAX_CLIENT_ERROR = 500;
+
+/** A screen-sent text cut to the cap and to one line (a log line must not be split by a sent line end). */
+function oneLine(value: unknown, most: number): string {
+  return (typeof value === "string" ? value : "").replace(/\s+/g, " ").trim().slice(0, most);
+}
+
 /** A short identifier string, else null. */
 function id(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_ID ? value : null;
@@ -505,6 +521,16 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
       // Only a bounded text id and a real boolean are stored.
       return typeof m.id === "string" && m.id.length > 0 && m.id.length <= MAX_FOLD_ID && typeof m.open === "boolean"
         ? { type: "fold", id: m.id, open: m.open } : null;
+    case "clientError": {
+      // A report with no message says nothing worth a log line; the rest is cut, never trusted as markup or a path.
+      const message = oneLine(m.message, MAX_CLIENT_ERROR);
+      if (!message) {
+        return null;
+      }
+      // Only a real, sane line number is kept; anything else is "unknown".
+      const line = typeof m.line === "number" && Number.isInteger(m.line) && m.line >= 0 ? m.line : null;
+      return { type: "clientError", message, source: oneLine(m.source, MAX_CLIENT_ERROR), line };
+    }
     default:
       return null;
   }

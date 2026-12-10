@@ -95,7 +95,7 @@ describe("sections (R36)", () => {
     // so it is last, after Projects. W10 (D4): Finish is named Commit.
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Commit"],
       // W9: no Overview row; its language table is the Translate home's.
-      ["Problems", "Issues", "Reports"], ["Engine", "Languages", "Settings", "Projects", "Compare Models"]]);
+      ["Problems", "Issues", "Reports", "Logs"], ["Engine", "Languages", "Settings", "Projects", "Compare Models"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);
