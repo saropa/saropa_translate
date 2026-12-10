@@ -200,6 +200,12 @@ class ShowTests(_Case):
         data = {"resources": ["junk", {"file_tags": {"pt-BR": "", "zh-TW": "zh_TW", "de": "de"}}]}
         self.assertEqual(projconf._file_spellings(data), {"zh-TW": ["zh_TW"]})
 
+    def test_plural_checks_report_a_language_without_rules(self):
+        """A tag the plural tables do not know is reported unchecked, without raising; prompt wording is not sent."""
+        from hub.cli import projconf
+        self.assertEqual(projconf._plural_checks("xx"), {"plural": False, "ordinal": False})
+        self.assertEqual(projconf._plural_checks("fi"), {"plural": True, "ordinal": True})
+
     def test_detected_view_writes_nothing(self):
         """Nothing saved: the view is what is on disk, and neither folder changes."""
         before = _snapshot(self.project)
@@ -215,6 +221,9 @@ class ShowTests(_Case):
                          {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                           "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de", "pt-BR"]})
         self.assertEqual(doc["names"], {"de": "German", "pt-BR": "Portuguese (Brazil)"})
+        # Setup > Languages: both languages have plural and ordinal rules (pt-BR reads pt), one entry per name.
+        self.assertEqual(doc["plural_checks"], {"de": {"plural": True, "ordinal": True},
+                                                "pt-BR": {"plural": True, "ordinal": True}})
         # The file app_pt_BR.arb holds pt-BR: the extension needs the spelling to commit only written files.
         self.assertEqual(doc["config"]["file_tags"], {"pt-BR": ["pt_BR"]})
         self.assertEqual((doc["detected"]["candidates"], doc["disagreements"], doc["approved"]), ([], [], False))

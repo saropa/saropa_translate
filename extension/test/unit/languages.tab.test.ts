@@ -121,6 +121,24 @@ describe("languages controller", () => {
     assert.equal(s.place.flutter, true);
   });
 
+  // The per-language plural and ordinal checks come from projconf's plural_checks; a tag it leaves out, or an
+  // older tool without the field, claims nothing (null), so the row never shows a guessed check.
+  it("carries each language's plural and ordinal checks, null when the tool did not say", () => {
+    const base = results();
+    const conf = fixture<ProjectConfig>("project-config.ok.json");
+    const checks: Record<string, { plural: boolean; ordinal: boolean }> = { ...conf.plural_checks!, de: { plural: true, ordinal: false } };
+    delete checks.ja;
+    const s = languagesState(fakeCtx({ ...base, projconf: passed("projconf", { ...conf, plural_checks: checks, save_preview: null }) }).ctx);
+    const by = (locale: string) => s.languages.find((r) => r.locale === locale)!;
+    assert.deepEqual(by("fr").checks, { plural: true, ordinal: true });
+    assert.deepEqual(by("de").checks, { plural: true, ordinal: false });
+    assert.equal(by("ja").checks, null);
+    const older = { ...conf, save_preview: null } as ProjectConfig;
+    delete older.plural_checks;
+    const o = languagesState(fakeCtx({ ...base, projconf: passed("projconf", older) }).ctx);
+    assert.ok(o.languages.every((r) => r.checks === null));
+  });
+
   it("adds a language from the tool's list through Overview's change, and refuses one it does not offer", async () => {
     const { ctx, rec } = fakeCtx(results());
     await controller.handle("addLanguage", { locale: "ar" }, ctx);
@@ -478,6 +496,29 @@ describe("languages screen", () => {
     assert.deepEqual(s.primaries().map((b) => b.textContent), ["Translate 48 Texts"]);
     s.primaries()[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "openTranslate", args: null });
+  });
+
+  // Owner ruling: no sentence repeated on every row. Both checks: one green icon whose words are its tooltip.
+  // A missing check is spelled out as muted text with no warning icon (neutral: no button can add a rule).
+  it("a row with both checks shows one green icon; a missing check is muted text, not a warning", () => {
+    const base = stateFor();
+    const languages = base.languages.map((r) => (r.locale === "de" ? { ...r, checks: { plural: true, ordinal: false } }
+      : r.locale === "ja" ? { ...r, checks: null } : r));
+    const s = screen({ ...base, languages });
+    const row = (locale: string) => s.root.findAll((e) => e.getAttribute("class") === "lang-row" && e.dataset?.locale === locale)[0];
+    const fr = row("fr");
+    const ok = fr.findAll((e) => (e.getAttribute("class") || "").includes("kit-status"));
+    assert.equal(ok.length, 1);
+    assert.equal(ok[0].getAttribute("title"), "Plural forms and ordinals (1st, 2nd) are checked");
+    assert.ok(!fr.textContent.includes("not checked"));
+    const de = row("de");
+    assert.ok(de.textContent.includes("Ordinals (1st, 2nd) not checked"));
+    assert.equal(de.findAll((e) => (e.getAttribute("class") || "").includes("kit-status")).length, 0);
+    assert.equal(de.findAll((e) => (e.getAttribute("class") || "").includes("codicon-warning")).length, 0);
+    // No claim either way when the tool did not say.
+    const ja = row("ja");
+    assert.equal(ja.findAll((e) => (e.getAttribute("class") || "").includes("kit-status")).length, 0);
+    assert.ok(!ja.textContent.includes("checked"));
   });
 
   it("the row's remove button sends removeLanguage; the switch sends its one-click token", () => {

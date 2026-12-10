@@ -91,7 +91,6 @@ def report(model: catalog.Model, where: folders.Places, resources, *, quant_sett
     cards = [r for r in resources.free_vram() if r.ok]
     card = max(cards, key=lambda r: r.total or 0, default=None)
     choice = fit.choose(model, ram.total, card.total if card else None)
-    chosen = model.quant(quant_setting) if quant_setting else choice.quant
     exe = files.server_exe(where.program)
     found = build.installed_build(exe, version_runner)
 
@@ -99,16 +98,29 @@ def report(model: catalog.Model, where: folders.Places, resources, *, quant_sett
         """Where this quant is, or would be downloaded."""
         return where.holding(model.hf_repo, quant.quant, quant.download_bytes, resources)
 
+    # Every quant's files, read once: the default rule and the rows both need them.
+    found_files = {q.quant: files.find(folder_of(q), model.hf_repo, q.quant) for q in model.quants}
+    opts = fit.options(model, ram.total, card.total if card else None, ram.free if ram.ok else None,
+                       card.free if card is not None else None,
+                       {name for name, got in found_files.items() if got.complete})
+    # Fix: the default was the best quant for TOTAL memory, which the load then refused for FREE memory.
+    # fit.default (the backend's own rule) offers one that loads now, on disk first.
+    picked = fit.default(opts)
+    chosen = model.quant(quant_setting) if quant_setting else (picked.quant if picked else None)
     folder = folder_of(chosen) if chosen else where.target
     kind, root = _drive(folder, drive_info)
     disk = folders.free_disk(resources, folder)
     quants = []
-    for s, ok in choice.all:
-        got = files.find(folder_of(s.quant), model.hf_repo, s.quant.quant)
-        quants.append({"quant": s.quant.quant, "download_gb": s.quant.download_gb, "fits": ok,
-                       "n_cpu_moe": s.n_cpu_moe, "card_gb": round(s.vram_gb, 1), "ram_need_gb": round(s.ram_need_gb, 1),
-                       "small": s.quant.small, "downloaded": got.complete, "missing": list(got.missing),
-                       "chosen": chosen is not None and s.quant.quant == chosen.quant})
+    for o in opts:
+        got = found_files[o.quant.quant]
+        # The split shown is the live one when free card memory was read, so the numbers match the load.
+        s = o.live or o.plan
+        quants.append({"quant": o.quant.quant, "download_gb": o.quant.download_gb, "fits": o.fits,
+                       "fits_now": o.fits_now, "need_now_gb": round(o.need_now_bytes / GB, 1),
+                       "n_cpu_moe": s.n_cpu_moe, "card_gb": round(s.vram_gb, 1), "ram_need_gb": round(o.plan.ram_need_gb, 1),
+                       "small": o.quant.small, "quality": o.quant.quality, "download_verified": o.quant.download_verified,
+                       "downloaded": got.complete, "missing": list(got.missing),
+                       "chosen": chosen is not None and o.quant.quant == chosen.quant})
     have = files.find(folder, model.hf_repo, chosen.quant) if chosen else None
     # What the download still needs where it would go: nothing once every part is there.
     need = 0

@@ -61,21 +61,22 @@ body.vscode-high-contrast .btn.btn-link { border-color: transparent; }
  * or five boxed buttons and each Review group a blue one, so a list of 50 rows held 200 buttons of the
  * same weight as the one real next step. VS Code's own rows (Settings "Edit in settings.json", the
  * Problems panel's quick fixes) act through text and icons. Same height as a row, not a 26 px control.
+ * .engines-size: a row of the llama.cpp size list (Use This Size is a row action, not a boxed button).
  */
-:is(.kit-row, .kit-group-head, .ov-row) .btn:not(.btn-primary) {
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size) .btn:not(.btn-primary) {
   min-height: var(--row-height);
   padding: 0 4px;
   border-color: transparent;
   background: transparent;
   color: var(--screen-link);
 }
-:is(.kit-row, .kit-group-head, .ov-row) .btn:not(.btn-primary):hover:enabled {
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size) .btn:not(.btn-primary):hover:enabled {
   background: transparent;
   color: var(--screen-link-active);
   text-decoration: underline;
 }
 /* High contrast gives every .btn an edge; a row action stays text, as a link does. */
-body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row) .btn.btn:not(.btn-primary) { border-color: transparent; }
+body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row, .engines-size) .btn.btn:not(.btn-primary) { border-color: transparent; }
 
 /* Toolbar icon look (plan 5.2): icon-only buttons were the filled blue .btn, so every (i) and x read as an
    alert. Native VS Code draws its toolbar icons with no fill: --vscode-icon-foreground, and the toolbar hover

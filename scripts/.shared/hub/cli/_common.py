@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import MutableMapping
+from collections.abc import Iterable, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -150,6 +150,34 @@ def print_json(data: object) -> None:
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
+def print_json_list(head: dict, name: str, items: Iterable[dict]) -> None:
+    """``print_json({**head, name: list(items)})``, byte for byte, without holding the list or the text whole.
+
+    Fix (2026-12-10): ``levels list --format json`` of contacts (744,000 texts) built every row's dict and then
+    one string of the whole document, past 6 GB of memory, and the memory watchdog stopped it. Each item is now
+    made, written and dropped in turn. The layout is json.dumps's own with ``indent=2``: the head's members at
+    one level, the list's items at two (each item's own lines indented by four spaces).
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    # Same switch as print_json: the document is UTF-8 whatever the console's code page.
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8")
+    write = sys.stdout.write
+    write("{\n")
+    for member, value in head.items():
+        # Each head member as json.dumps writes it at depth one: two spaces, its own lines indented the same.
+        write("  " + json.dumps(member, ensure_ascii=False) + ": "
+              + json.dumps(value, indent=2, ensure_ascii=False).replace("\n", "\n  ") + ",\n")
+    write("  " + json.dumps(name, ensure_ascii=False) + ": [")
+    first = True
+    for item in items:
+        # Items are separated by ",", each on new lines at depth two, as json.dumps lays out a list.
+        write(("\n" if first else ",\n") + "    " + json.dumps(item, indent=2, ensure_ascii=False).replace("\n", "\n    "))
+        first = False
+    # An empty list stays "[]" on one line, as json.dumps writes it.
+    write("]\n}\n" if first else "\n  ]\n}\n")
+
+
 def refusal(code: str, model: str, facts: dict) -> None:
     """One refused-load line on stderr when ``SAROPA_PROGRESS=json`` (contract C-A); else nothing.
 
@@ -207,3 +235,14 @@ def progress(label: str, done: int | None = None, total: int | None = None, item
     except (OSError, ValueError):
         # The reader went away (closed pipe or stream): progress never fails the work.
         pass
+
+
+def language_progress(locale: str, done: int, total: int) -> None:
+    """One progress line for a read of a project's language files: "Reading the stored texts", *locale*, done of total.
+
+    Fix (owner report 2026-12-10): Review's long reads gave no sign of life for minutes. The read-only list
+    commands pass this as ``on_file`` to ``audit.levels.collect`` and ``preview``. Without ``SAROPA_PROGRESS``
+    (a person at a console) it prints nothing, like every progress line. The language is in the label, not in
+    ``item``: a run screen counts ``item`` as finished texts of that language.
+    """
+    progress(t("audit.progress.language", locale=locale), done, total, step="read_language")

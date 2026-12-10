@@ -91,6 +91,35 @@ class RoundTripTests(unittest.TestCase):
             vscode_en_json.render(broken, {"status.ready": "x"})
 
 
+class ParserTests(unittest.TestCase):
+    """The position-aware parser (``_jsontext``) after its speed fix (owner report 2026-12-10).
+
+    Strings are now decoded by the json module's ``scanstring`` and whitespace skipped by one regex match,
+    instead of loops per character. Values and every recorded range must stay exactly what they were.
+    """
+
+    def test_escapes_and_ranges_match_json(self):
+        """Each escape form decodes as json.loads does, and key and value ranges cover the literals."""
+        import json  # noqa: PLC0415 - only this test compares against it
+
+        from hub.adapters._jsontext import JsonDoc  # noqa: PLC0415
+
+        # Quotes, backslashes, \u escapes, a surrogate pair, slash, control escapes; CRLF and tabs between.
+        text = '{\r\n\t"a\\"b" : "x\\\\y\\"",\r\n  "\\u00e9": "\\ud83d\\ude00\\/\\n\\t",  "n": [1, -2.5e3, true, null] }'
+        doc = JsonDoc.parse(text.encode("utf-8"), "test")
+        expected = json.loads(text)
+        members = doc.root.members
+        self.assertEqual([m.key for m in members], list(expected))
+        self.assertEqual(members[0].node.value, expected['a"b'])
+        self.assertEqual(members[1].node.value, expected["é"])
+        self.assertEqual([i.value for i in members[2].node.items], expected["n"])
+        for m in members:
+            # A key range is exactly its literal; a value range decodes to the value.
+            self.assertEqual(json.loads(text[m.key_start:m.key_end]), m.key)
+            self.assertEqual(json.loads(text[m.node.start:m.node.end]), expected[m.key])
+        self.assertEqual((doc.root.start, doc.root.end), (0, len(text)))
+
+
 class OneKeyChangeTests(unittest.TestCase):
     """A change alters only the bytes of that value."""
 

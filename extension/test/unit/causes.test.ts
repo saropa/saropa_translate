@@ -35,6 +35,20 @@ describe("failure causes: words and fixes", () => {
     }
   });
 
+  // Owner: "again not useful errors". A memory refusal says needed vs free, the apps to close and the smaller size.
+  it("too little free memory names needed and free, the apps to close, the smaller size, and opens Engine", () => {
+    // The tool sends the apps as a list of {name, bytes} (closing_plan), wider than the declared fact type.
+    const cause = { code: "ram", facts: { model: "Qwen4", quant: "UD-IQ4_XS", need_bytes: 18.3e9, free_bytes: 6.1e9,
+      apps: [{ name: "Google Chrome", bytes: 6e9 }, { name: "Slack", bytes: 4e9 }], smaller: "UD-IQ1_S", smaller_need_bytes: 6.2e9, smaller_download_gb: 21.27 } } as unknown as Cause;
+    const text = causeText(t, cause, "benchmark");
+    assert.match(text.line, /Qwen4 needs 18\.3 GB of free memory; 6\.1 GB is free\./);
+    assert.match(text.fix, /Free 12\.2 GB: close Google Chrome, Slack\./);
+    assert.match(text.fix, /21\.3 GB size on Setup > Engine, which needs 6\.2 GB/);
+    // Style guide 3.3: the file code of a size is never shown.
+    assert.doesNotMatch(`${text.line} ${text.fix}`, /UD-|IQ\d/);
+    assert.equal(text.action?.tab, "engines");
+  });
+
   it("an unknown cause quotes one cleaned line, never a class path", () => {
     const card = causeCard({ t, project: null, ref: () => "r" }, { code: "unknown", facts: { detail: "TypeError: boom" } });
     assert.deepEqual(card, { reason: "Reason: boom." });

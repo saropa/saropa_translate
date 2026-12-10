@@ -39,10 +39,13 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.6.7] - Unreleased
 
-Every run, check, helper job and engine call now writes a dated log you can read on screen, and every failure says why and opens its log. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+Plural and ordinal forms are checked in every supported language, Compare Models starts when the models really fit and names any model that cannot run with its fix, and the larger model offers every size that suits this PC. Every run, check, helper job and engine call now writes a dated log you can read on screen, and every failure says why and opens its log. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
 
 ### Added
 
+- Setup > Engine lists every size of the larger model (Qwen 4) that this PC can hold, each with its download size, the free memory it needs, whether it fits now and whether it is on this PC, with Use This Size and Choose Automatically; sizes too big for this PC are folded away.
+- `translate.py llamacpp quant --set QUANT | --default` chooses the larger model's size from the command line.
+- Setup > Languages marks each language whose plural forms and ordinals (1st, 2nd) are checked with a green check, and names any check the tool skips for a language in plain gray text; `translate.py projconf <folder> show --json` reports the same per language as `plural_checks`.
 - Logs go to dated folders: `reports\YYYYMMDD\YYYYMMDD_HHMMSS_<what>.log` in the project, or in `%LOCALAPPDATA%\saropa-translate\reports` for tool work and protected projects; each log is opened when the work starts and written live, with the command line, all output, the exit code, the cause and the duration.
 - Check > Logs tab: the newest logs (project, tool data folder, and the old tool reports folder) with what ran, the project, the outcome and its cause; the chosen log reads in place, follows a running log every 2 seconds, and opens in the editor or its folder.
 - The browser dashboard has a Logs page with the same list and live reading, and each failed job on Jobs and alerts links to its log.
@@ -52,6 +55,14 @@ Every run, check, helper job and engine call now writes a dated log you can read
 
 ### Fixed
 
+- Finnish, Czech, Slovenian and 16 other languages had no plural rules, so a translated plural or ordinal with missing or wrong forms passed without a word; all 53 supported languages are now checked, and Catalan and Swedish prompts say how ordinals are written (1r, 1:a).
+- Compare Models waited for more graphics memory than a model needs: it now sizes the need from the measured loaded size, the same figure a translation run uses, instead of the model file size.
+- Compare Models no longer skips a model silently: a ticked model that is not on this PC or does not fit the free memory now is named before the run, with Leave Them Out and Open Engine, and a run that skipped a model ends with the reason instead of as done.
+- The default models to compare no longer include a model that is not on this PC; an installed model that fits takes its place.
+- The larger model chose its size by total memory and then refused to start for lack of free memory; it now picks a size that fits the free memory now, one on this PC first.
+- A start refused for too little free memory says how much is needed and free, which apps to close, and the smaller size that fits now, with Choose a Size.
+- Review: the check no longer sits on one step for minutes on a large project. Its six read-only commands run at the same time, the language files are read about three times faster, the kept check results are no longer thrown away when another Python opens them, and the step shows how many language files are read ("Reading the texts to review (40 of 108)"). On contacts: about 1 min 50 s before, 23 s after.
+- `levels list --format json` of a large project without `--review-rows` no longer runs past 6 GB of memory; the list is written as it is made.
 - A run that hung or crashed left no log: the log was written only when the run ended. It is now written from the start, and Open Log works while the run is going.
 - Failed run, failed helper job, setup check and report notices now say the reason and offer Open Log.
 - Start Background Helper said it was running as soon as the process existed; a helper that stops right away is now a failed start with its own last line, exit code and Open Log.
@@ -64,15 +75,21 @@ Every run, check, helper job and engine call now writes a dated log you can read
 
 ### Updated
 
+- Setup > Engine folds older models and models too big for this PC into closed groups, unless an older model is the one that fits.
 - The engine event log moved into the dated reports folder; Audit > Reports lists logs in the dated folders as well as the old flat ones.
 - Every run a person starts is logged, not only failures; automatic reads that end well are not kept.
 
 ### Internal
 
+- Bench and llama.cpp tests for preflight, measured-size admission, skipped-model exit codes, the size options and the memory refusal; a reader of the apps holding system memory (`pc_profile/ram_apps.py`); causes `ram`, `llamacpp_missing` and `llamacpp_no_fit`.
+- `hub.validate.memo`: one record file per fingerprint (`validate_memo-<hash>.sqlite3`), the fingerprint ignores the Python build flags (3.14 and 3.14t share it), and records unopened for 7 days are removed.
+- `_jsontext` parser decodes strings with the json module's `scanstring` and skips whitespace with one regex match; `levels preview` looks up known-bad and accepted findings only where they can matter; `audit.levels.collect` and `preview` take an `on_file` progress hook.
 - `scripts/.shared/log_layout.py` is the one definition of the log layout; `extension/src/logFile.ts` is its twin and a test holds them equal.
 - Editor screens send their script errors to the extension log; the screen host logs every message it drops.
 - The style guide allows the one log channel; a guard test allows exactly one.
 - Tests for live logs, the helper log and early exit, the request log, the event log layout, the helper's logging, retries, the logs views and tab, and the compare wait label.
+
+---
 
 ## [0.6.6] - 2026-12-08
 

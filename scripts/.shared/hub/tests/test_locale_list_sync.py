@@ -180,13 +180,13 @@ class LocaleListSync(unittest.TestCase):
         # The English table keeps the project's wording as written.
         self.assertEqual(languages.name("fa", override="Persian"), "Persian")
 
-    def test_per_locale_validator_tables_fall_back_safely(self):
-        """Review: cldr_plurals and ordinal_forms have no rows for the 19 newer targets (fi, cs,
-        sl ...). Their lookups are partial by design and must answer None (the check is skipped),
-        never raise, for every offered tag, so a Finnish run is not stopped. The script check is
-        called too, so a later partial row there is held to the same rule."""
+    def test_per_locale_validator_tables_never_raise(self):
+        """Every lookup the validator, prompts and Flutter checks make answers for every offered tag,
+        in any spelling, without raising, so no run is stopped by a table. Unknown tags still answer
+        None (the check is skipped), never a guess. The script check is called too, so a later
+        partial row there is held to the same rule."""
         from hub.validate import cldr_plurals, ordinal_forms, script  # noqa: PLC0415 - after isolation
-        for tag in TARGET_LOCALES:
+        for tag in (*TARGET_LOCALES, *(t.replace("-", "_").upper() for t in TARGET_LOCALES)):
             with self.subTest(tag=tag):
                 for ordinal in (False, True):
                     cldr_plurals.categories(tag, ordinal)
@@ -196,8 +196,37 @@ class LocaleListSync(unittest.TestCase):
                 cldr_plurals.flutter_shown(tag, ("=1", "one", "other"), 21)
                 cldr_plurals.flutter_twin_is_exact(tag, "one", frozenset({1}))
                 ordinal_forms.written(tag, "other")
+                cldr_plurals.locale_checks(tag)
                 # A private helper on purpose: it is the one table the script checks read.
                 script._allowed_scripts(tag)
+        # A tag outside the tables gets no check at all rather than another language's rules.
+        self.assertIsNone(cldr_plurals.categories("xx"))
+        self.assertIsNone(cldr_plurals.flutter_category("xx", 1))
+        self.assertEqual(cldr_plurals.locale_checks("xx"), cldr_plurals.LocaleChecks(False, False, False, False))
+
+    def test_every_offered_locale_has_plural_rows(self):
+        """A language cannot be offered without plural data: before 2026-12-10, 19 targets (fi, cs,
+        sl ...) had no rows and their plural and ordinal checks were silently skipped. Each offered
+        tag needs a cardinal row, an ordinal row and a Flutter rule (cldr_plurals.locale_checks)."""
+        from hub.validate import cldr_plurals  # noqa: PLC0415 - after isolation
+        missing = {tag: checks for tag in TARGET_LOCALES
+                   if not ((checks := cldr_plurals.locale_checks(tag)).plural and checks.ordinal and checks.flutter)}
+        self.assertEqual(missing, {}, "add the language to cldr_plurals CARDINAL, ORDINAL and FLUTTER_RULE")
+
+    def test_later_targets_get_their_own_rules(self):
+        """Rows the 2026-12-10 data adds, pinned where a wrong row would pass a broken plural: Czech
+        "few" is required and its fraction-only "many" is not; Latvian 10 and Croatian 25 use their
+        own categories in Flutter; Slovenian 102 is "two"; Romanian 0 is "few"."""
+        from hub.validate import cldr_plurals  # noqa: PLC0415 - after isolation
+        self.assertEqual(cldr_plurals.required("cs", frozenset()), frozenset({"one", "few", "other"}))
+        self.assertEqual(cldr_plurals.required("lt", frozenset()), frozenset({"one", "few", "other"}))
+        self.assertEqual(cldr_plurals.flutter_category("lv", 10), "zero")
+        self.assertEqual(cldr_plurals.flutter_category("hr", 25), "other")
+        self.assertEqual(cldr_plurals.flutter_category("sl", 102), "two")
+        self.assertEqual(cldr_plurals.flutter_category("ro", 0), "few")
+        self.assertEqual(cldr_plurals.categories("sv", ordinal=True), frozenset({"one", "other"}))
+        self.assertEqual(cldr_plurals.locale_checks("fi"), cldr_plurals.LocaleChecks(True, True, True, False))
+        self.assertEqual(cldr_plurals.locale_checks("ca"), cldr_plurals.LocaleChecks(True, True, True, True))
 
     def test_both_prompt_tables_name_the_same_languages(self):
         """The English and Chinese prompt tables must cover the same tags, so a language added
