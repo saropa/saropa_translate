@@ -520,12 +520,17 @@ class Executor:
             restored, findings = self._score(p, p.built, resp)
             self._record(p, p.built, 1, resp, wall, restored, findings)
             hard_ids = [f.id for f in checks.hard(findings)]
+            # The exact-form findings' own sentences, so the retry names the number rule (base.defect_lines).
+            shared = [f.detail for f in checks.hard(findings) if f.id == "icu_exact_form_shared"]
             content = (resp.get("message") or {}).get("content", "") or ""
         else:
             hard_ids = [f["id"] for f in stored.get("findings", []) if f["severity"] == checks.HARD]
+            # A resumed retry reads the same details from the stored first attempt.
+            shared = [f.get("detail", "") for f in stored.get("findings", [])
+                      if f["severity"] == checks.HARD and f["id"] == "icu_exact_form_shared"]
             content = stored.get("content") or ""
         if hard_ids:
-            hints = base.defect_lines(p.built.encoded, content, hard_ids)
+            hints = base.defect_lines(p.built.encoded, content, hard_ids, shared)
             retry = p.candidate.adapter.build(p.candidate.model, p.candidate.options, p.row, p.locale, p.mode,
                                               p.output, num_ctx=self.plan.num_ctx, defect_lines=hints, retry=True)
             try:

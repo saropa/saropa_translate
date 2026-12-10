@@ -46,7 +46,7 @@ import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
   REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows,
   chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows, keepAsIsArgs,
-  ImportOrigin, exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
+  ImportOrigin, exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, levelsUndoArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
   parsePastRedos, parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoReviewArgs, redoRunArgs,
   restorable, restoreArgs, restoreCalls, restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
 } from "./reviewModel";
@@ -223,6 +223,8 @@ export const reviewHooks = {
     fs.writeFileSync(file, body, "utf8");
     return file;
   },
+  /** A new action id for one Approve (32 hex characters, as the tool's own), so its Undo names exactly it. */
+  newActionId: (): string => crypto.randomBytes(16).toString("hex"),
   removeTemp: (file: string): void => {
     try {
       fs.unlinkSync(file);
@@ -794,8 +796,27 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         block: pl(n, t("Locking 1 text"), t("Locking {count} texts", { count: n })),
         unblock: pl(n, t("Unlocking 1 text"), t("Unlocking {count} texts", { count: n })),
         clear: pl(n, t("Showing English for 1 text"), t("Showing English for {count} texts", { count: n })) };
-      const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
-      await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, name!, temp), { writes: levelWrites(a.what, chosen), temp });
+      // Fix (code review): Approve of a "Fails a newer check" text was refused (its hard finding) and recorded no
+      // acceptance, so the text stayed in that group and the Translate home kept counting it. Those texts are now
+      // marked so the approval also accepts what the newer checks report on them.
+      const approving = a.what === "approve";
+      // A set of the very row objects handed to selectionJson, so a large Approve stays one pass.
+      const accepting = new Set<object>(chosen.filter((r) => r.chips.includes("stricter")));
+      const temp = reviewHooks.writeTemp("select.json",
+        selectionJson(chosen, approving ? (i) => accepting.has(i) : undefined));
+      // Approve is reversible (level history and acceptances), so it offers Undo (owner ruling: Undo, not confirm).
+      const actionId = approving ? reviewHooks.newActionId() : undefined;
+      const outcome = await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, name!, temp, actionId),
+        { writes: levelWrites(a.what, chosen), temp });
+      // Only a finished approval has something to take back; a refused one wrote nothing.
+      if (actionId && outcome.ok) {
+        // The Undo shows in the card of the click (style guide 7.14); without one, the row or the action bar.
+        offerReviewUndo(ctx, ctx.anchor ?? (n === 1 ? "row:" + chosen[0].id : "actions"), { run: actionId, project: name!, recheck: ["review"],
+          command: levelsUndoArgs(name!, actionId),
+          text: pl(n, t("Approved 1 text."), t("Approved {count} texts.", { count: n })),
+          done: pl(n, t("Undone: 1 text is no longer approved."), t("Undone: {count} texts are no longer approved.", { count: n })) });
+        ctx.refresh();
+      }
       return;
     }
     case "edit": {
@@ -1853,6 +1874,8 @@ const controls: ControlSpec[] = [
   { fn: "set.value", label: "Edit", gate: "write" },
   // WS27: Keep As Is is set --keep-as-is of the same text (pinned as a flag of set.value).
   { fn: "levels.approve", label: "Approve", gate: "write" },
+  // The Undo line after Approve takes back its level changes and accepted findings (levels undo --action-id).
+  { fn: "levels.undo", label: "Undo", gate: "write" },
   { fn: "levels.block", label: "Lock", gate: "write" },
   { fn: "levels.unblock", label: "Unlock", gate: "write" },
   { fn: "levels.clear", label: "Use English Instead", gate: "delete" },
@@ -1963,11 +1986,28 @@ export const controller: TabController = {
    * Land on one group (Translate's regional Review fix hands over {chip: "english_changed"}), or on the group
    * that holds one language's texts (Overview's Review Waiting Texts hands over {locale}). Selection only:
    * nothing is changed. The value comes from another tab, so only a known chip id or a plain tag is kept.
+   *
+   * {whole: true} (Translate's Review Them beside "N translations fail a newer check") also shows the group whole:
+   * this project, every language and no Narrow the list choice, since the count it was opened from is taken
+   * over all of them.
    */
   focus(args, ctx) {
-    const a = (args || {}) as { chip?: unknown; locale?: unknown };
+    const a = (args || {}) as { chip?: unknown; locale?: unknown; whole?: unknown };
     // A new request replaces a language still waiting for its list.
     delete ctx.memory.focusLocale;
+    if (a.whole === true) {
+      // Fix (code review): a language, every-project scope or narrowing chosen earlier on Review was kept, so the
+      // group could be empty or hold a different number than the Translate home said. All three are reset here.
+      const m = mem(ctx);
+      m.language = "";
+      m.scope = "this";
+      const folder = ctx.project?.folder;
+      // Only a narrowed list is read again (the review check follows the choices); an unnarrowed one is already whole.
+      if (folder && narrowedOn(filtersOf(folder))) {
+        setFilters(folder, NO_FILTERS);
+        ctx.requestCheck("review", "opened on the whole newer-check group");
+      }
+    }
     if (typeof a.chip === "string" && (CHIPS as readonly string[]).includes(a.chip)) {
       requestChip(ctx, a.chip as ChipId);
     } else if (typeof a.locale === "string" && /^[A-Za-z0-9_-]{1,35}$/.test(a.locale)) {

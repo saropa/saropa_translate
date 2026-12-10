@@ -15,7 +15,8 @@
  *   - `redo check <folder> --format json`: the old generator warning (developer functions).
  *
  * The two lists named by Narrow the list's choices (reviewFilters.ts) are read with them: `levels preview
- * --since/--check`, and a second `levels list --has-finding/--source-changed` while one of those is on.
+ * --since/--check`, and a second `levels list --has-finding/--source-changed` while one of those is on. While
+ * --since/--check is on, `levels preview` is also read whole (stricterWhole), for the Translate home's count.
  *
  * It also works out where an export goes (logFile.logRoot): the project's reports\ folder, or the
  * tool's own for a protected project, which is never written.
@@ -23,7 +24,7 @@
 import { isProtectedFolder, logRoot } from "../../logFile";
 import { filtersOf, rememberChecks } from "../../screens/tabs/reviewFilters";
 import { AttentionData, LevelsData, ReviewCheck, attentionArgs, levelsListArgs, oldGeneratorArgs, parseApproval,
-  parseAttention, parseBackups, parseLevels, parseOldGenerator, parsePreview, parsePreviewChecks, previewArgs,
+  PreviewItem, parseAttention, parseBackups, parseLevels, parseOldGenerator, parsePreview, parsePreviewChecks, previewArgs,
   projectsListArgs, restoreListArgs } from "../../screens/tabs/reviewModel";
 import { ProgressEvent } from "../../progressLine";
 import { CheckContext, CheckDefinition, CheckFailed, CliResult } from "../types";
@@ -107,6 +108,10 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
     n: filters.hasFinding || filters.sourceChanged ? ctx.cli(levelsListArgs(folder, filters), merged.sink()) : null,
     p: ctx.cli(projectsListArgs(), merged.sink()),
     s: ctx.cli(previewArgs(folder, filters), merged.sink()),
+    // Fix (code review): the Translate home's "N translations fail a newer check" read the list above, so it
+    // followed Review's --since/--check choices. While one is on, the whole list is read as well, for that count;
+    // without one the list above is already whole and is not read twice.
+    w: filters.since !== null || filters.check !== null ? ctx.cli(previewArgs(folder), merged.sink()) : null,
     b: ctx.cli(restoreListArgs(folder), merged.sink()),
     g: ctx.cli(oldGeneratorArgs(folder), merged.sink()),
   };
@@ -140,12 +145,18 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   const stricter = s.code === 0 || s.code === 1 ? parsePreview(s.json ?? s.stdout) : null;
   // The picker of Narrow the list offers the checks this list named.
   rememberChecks(folder, parsePreviewChecks(s.json ?? s.stdout));
+  // The whole newer-check list, only while Narrow the list cuts the one above; null when it could not be read.
+  let stricterWhole: PreviewItem[] | null | undefined;
+  if (pending.w) {
+    const w = await pending.w;
+    stricterWhole = w.code === 0 || w.code === 1 ? parsePreview(w.json ?? w.stdout) : null;
+  }
   const b = await pending.b;
   const backups = b.code === 0 ? parseBackups(b.json ?? b.stdout) : null;
   const g = await pending.g;
   const oldGenerator = g.code === 0 ? parseOldGenerator(g.json ?? g.stdout) : null;
   return { attention, levels, approval, exportFolder, stricter, backups, oldGenerator,
-    ...(narrowed !== undefined ? { narrowed } : {}) };
+    ...(narrowed !== undefined ? { narrowed } : {}), ...(stricterWhole !== undefined ? { stricterWhole } : {}) };
 }
 
 export const kind: CheckDefinition<ReviewCheck> = {

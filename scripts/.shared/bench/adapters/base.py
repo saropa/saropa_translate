@@ -17,8 +17,10 @@ from dataclasses import dataclass, field
 from bench import codec, icu
 from bench import spans as sp
 # ARB rows read the hub's own request plan (units.plan), so the prompt lists what a translation run asks for.
-from hub.prompts import units
+from hub.prompts import builder, units
 from hub.spans import SpanParseError
+# The hub's exact-form check, for its number-outside fix sentence (icu.OUTSIDE_FIX).
+from hub.validate import icu as hub_icu
 from hub.spans import parse as hub_parse
 from hub.validate import cldr_plurals, ordinal_forms
 
@@ -187,6 +189,10 @@ _ICU_TEXT = {
         "variant": "{label}: {text}",
         # English variant labels are used as they are.
         "labels": {},
+        # A number rule of one planned ARB form (_number_rules); {rule} is the hub's own sentence.
+        "number_rule": 'For the "{selector}" form of {name}:{rule}',
+        # The English text the hub asks for in that form ({n} in place of the digit), after its rule.
+        "number_source": ' English text: "{text}"',
     },
     "zh": {
         "frame": "源文是 ICU MessageFormat 消息：参数名、plural/select 关键字和花括号保持不变，只翻译分支内的文字。",
@@ -202,6 +208,9 @@ _ICU_TEXT = {
         # Chinese names for ordinal_forms' variant labels, so the prompt stays in one language.
         "labels": {"feminine": "阴性", "masculine": "阳性", "plural": "复数", "feminine plural": "阴性复数",
                    "masculine oblique": "阳性间接格", "before a masculine noun": "用于阳性名词前"},
+        # The hub's rule sentences are English; the hub's Chinese template labels its English hint the same way.
+        "number_rule": '（英文说明）For the "{selector}" form of {name}:{rule}',
+        "number_source": ' English text: "{text}"',
     },
 }
 
@@ -273,6 +282,16 @@ def icu_instructions(english: str, locale: str, prompt_language: str = "en",
         for item in (line, written):
             if item and item not in lines:
                 lines.append(item)
+    # Fix (code review): ARB rows listed only the planned selectors and dropped the number rules the hub sends
+    # with them (a form's English with the count in place of the digit and the keep-the-number hint, or the
+    # number-outside hint), so the benchmark failed answers (icu_exact_form_shared) for a rule never stated.
+    if flutter:
+        for name, selector, rule, source in _number_rules(english, locale):
+            item = text["number_rule"].format(selector=selector, name=name, rule=rule)
+            if source is not None:
+                item += text["number_source"].format(text=source)
+            if item not in lines:
+                lines.append(item)
     return [text["frame"], *lines] if lines else [text["keep_all"]]
 
 
@@ -321,6 +340,33 @@ def _flutter_blocks(english: str, locale: str) -> list[tuple[str, str, list[str]
             for blk in _planned_blocks(level)]
 
 
+def _number_rules(english: str, locale: str) -> list[tuple[str, str, str, str | None]]:
+    """``(argument, selector, rule, source)`` for each planned ARB form the hub asks for under a number rule.
+
+    Read from the hub's own request plan (``units.plan``) and its own sentences, never copied: a form asked
+    for from its English with the count in place of the digit carries ``units._with_count_hint`` in its hint
+    (*source* is that English, as the hub sends it); a form beside a count written outside the block carries
+    ``units.NUMBER_OUTSIDE_HINT`` (*source* None: the English text is unchanged). Empty when the English does
+    not parse as an ARB message (``_flutter_blocks`` then says the older rule).
+    """
+    try:
+        level = units.plan(hub_parse(english, "arb"), locale)
+    except SpanParseError:
+        return []
+    out: list[tuple[str, str, str, str | None]] = []
+    for blk in _planned_blocks(level):
+        for branch in blk.branches:
+            hint = branch.level.unit.hint
+            # The hub's keep-the-words-and-count sentence for this form: the unit's text is the rewritten English.
+            count_rule = units._with_count_hint(branch.selector)  # noqa: SLF001 - the hub's one wording of it
+            if count_rule in hint:
+                out.append((blk.block.argument, branch.selector, count_rule, branch.level.unit.text))
+            # The number is written outside the block: only words go in this form.
+            if units.NUMBER_OUTSIDE_HINT in hint:
+                out.append((blk.block.argument, branch.selector, units.NUMBER_OUTSIDE_HINT, None))
+    return out
+
+
 def _planned_blocks(level: units.Level):
     """Every planned block under *level*, each before the blocks inside its branches (source order)."""
     for blk in level.blocks:
@@ -334,8 +380,13 @@ def element_list(encoded: codec.Encoded) -> str:
     return ", ".join(f"{form} ({_times(count)}, {desc})" for form, count, desc in encoded.elements)
 
 
-def defect_lines(encoded: codec.Encoded, answer: str, finding_ids: list[str]) -> list[str]:
-    """Plan 3.6: retry prompts name the exact defect, in the form the model sees."""
+def defect_lines(encoded: codec.Encoded, answer: str, finding_ids: list[str],
+                 exact_shared: list[str] | None = None) -> list[str]:
+    """Plan 3.6: retry prompts name the exact defect, in the form the model sees.
+
+    *exact_shared* holds the details of the answer's ``icu_exact_form_shared`` findings (the hub's own
+    ``icu.exact_form_shared`` sentences, checks._exact_shared), so the retry names the number rule it broke.
+    """
     lines: list[str] = []
     got = Counter()
     for form, count, _desc in encoded.elements:
@@ -355,6 +406,14 @@ def defect_lines(encoded: codec.Encoded, answer: str, finding_ids: list[str]) ->
         lines.append("Keep the ICU message frame exactly: argument names, the plural/select keyword and every "
                      "brace, with the selectors these instructions state. Translate only the text inside "
                      "the branches.")
+    # Fix (code review): the retry said only the frame line, not the number rule the answer broke. The hub's
+    # own words: the number-outside case gets the hub's retry line (prompts.builder.EXACT_SHARED_LINE, keyed by
+    # icu.OUTSIDE_FIX as icu.outside_case reads it); any other case gets the finding's own sentence, which names
+    # the form, the counts it is shown for and what to write instead.
+    for detail in exact_shared or []:
+        line = builder.EXACT_SHARED_LINE if detail.endswith(hub_icu.OUTSIDE_FIX) else f"{detail}."
+        if line not in lines:
+            lines.append(line)
     if ids & {"prompt_leak", "control_token"}:
         lines.append("Return only the translated text, with no notes and no instructions.")
     if "residue" in ids and not lines:

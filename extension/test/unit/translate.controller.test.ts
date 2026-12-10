@@ -1353,9 +1353,21 @@ describe("translate tab: a language handed over from Problems", () => {
     const real = r.host.open.bind(r.host);
     r.host.open = (target, focus) => { opened.push([target, focus]); };
     await r.op("reviewStricter");
-    assert.deepEqual(opened, [["review", { chip: "stricter" }]]);
+    // whole: Review drops an earlier language, scope and narrowing, so it shows what was counted here.
+    assert.deepEqual(opened, [["review", { chip: "stricter", whole: true }]]);
     assert.equal(r.spawn.calls.length, 0, "the click only opens Review");
     r.host.open = real;
+  });
+
+  // Code review fix: the count followed Review's Narrow the list; the whole list read beside it is counted instead.
+  it("translations failing a newer check: counted from the whole list while Review's list is narrowed", async () => {
+    const item = (key: string, locale: string) => ({ project: "", resource: `l/app_${locale}.arb`, key, locale, level: "translated" });
+    const r = await rig({ review: () => ({ ...reviewOf(true), stricter: [item("a", "de")],
+      stricterWhole: [item("a", "de"), item("b", "de"), item("a", "ja")] }) });
+    assert.equal(r.state().stricter, 3);
+    // An unreadable whole list claims nothing, even though the narrowed one has rows.
+    const unread = await rig({ review: () => ({ ...reviewOf(true), stricter: [item("a", "de")], stricterWhole: null }) });
+    assert.equal(unread.state().stricter, 0);
   });
 
   it("translations failing a newer check: none, or a list that could not be read, shows nothing and opens nothing", async () => {

@@ -1121,12 +1121,15 @@ function focusView(ctx: TabContext, rows: LanguageRow[]): TranslateState["focus"
  */
 export function stricterCount(ctx: TabContext): number {
   const data = dataOf(ctx.check<ReviewCheck>("review"));
+  // Fix (code review): `stricter` follows Review's Narrow the list (--since/--check), so the home's number changed
+  // with a choice made on another tab. While one is on, the check also reads the whole list (stricterWhole).
+  const list = data && data.stricterWhole !== undefined ? data.stricterWhole : data?.stricter;
   // Not read yet, or the newer-check list failed (null): nothing is claimed; Review says the list is unreadable.
-  if (!data || !Array.isArray(data.stricter)) {
+  if (!Array.isArray(list)) {
     return 0;
   }
   // One text per string and language, whatever the list repeats (Review merges repeats into one row too).
-  return new Set(data.stricter.map((p) => itemId(p))).size;
+  return new Set(list.map((p) => itemId(p))).size;
 }
 
 /** The whole view model. */
@@ -2402,8 +2405,10 @@ export const controller: TabController = {
     } else if (op === "reviewStricter") {
       // Review Them beside "{n} translations fail a newer check": Review opens on that group, where Redo, Approve and
       // Edit clear each one. Nothing is written or started by this click. Without hand-over the redraw ends it.
+      // whole: Review drops an earlier language filter, every-project scope and narrowing for this hand-over, so the
+      // group shows the same texts the home counted (code review fix: it could open empty or with another number).
       if (stricterCount(ctx) > 0 && ctx.open) {
-        ctx.open("review", { chip: "stricter" });
+        ctx.open("review", { chip: "stricter", whole: true });
       }
       ctx.refresh();
     } else if (op === "regionalTick") {

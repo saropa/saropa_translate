@@ -233,6 +233,60 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("no others: =1, few, many, other.", prompt["content"])
         self.assertEqual([], score_ids(row, "ru", "{n} {n, plural, =1{файл} few{файла} many{файлов} other{файла}}"))
 
+    def test_arb_prompt_states_the_hubs_number_rules(self):
+        """The ARB prompt carries the number rules the hub's plan sends, in the hub's own words (code review fix).
+
+        Russian "=1{1 file}" is asked for as "one" from "{n} file" with the keep-the-number hint; a French
+        "one{(1 file)}" beside a count written outside gets the number-outside hint. Without them the benchmark
+        failed answers (icu_exact_form_shared) for rules its prompt never stated.
+        """
+        from hub.prompts import units  # noqa: PLC0415 - the hub's sentences the prompt must reuse
+        adapter = qwen_chat.QwenChatAdapter()
+
+        def prompt(english: str, locale: str) -> str:
+            """The ARB row's prompt for *locale*."""
+            row = {"english": english, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
+            return adapter.build("m", {}, row, locale, adapter.default_mode, "plain").body["messages"][-1]["content"]
+
+        swapped = prompt("{n, plural, =1{1 file} other{{n} files}}", "ru")
+        self.assertIn('For the "one" form of n:' + units.SINGULAR_WITH_COUNT_HINT + ' English text: "{n} file"', swapped)
+        outside = prompt("{n} {n, plural, one{(1 file)} other{files}}", "fr")
+        self.assertIn('For the "one" form of n:' + units.NUMBER_OUTSIDE_HINT, outside)
+        # A plain row with no such form gets no rule line, and a non-ARB row never does.
+        self.assertNotIn("For the ", prompt("{n, plural, one{# file} other{# files}}", "de"))
+        self.assertEqual([], [x for x in base.icu_instructions("{n, plural, =1{1 file} other{{n} files}}", "ru")
+                              if x.startswith("For the ")])
+        # The Chinese prompts carry the same English rule with the hub's Chinese label for an English note.
+        zh = base.icu_instructions("{n, plural, =1{1 file} other{{n} files}}", "ru", "zh", flutter=True)
+        self.assertTrue(any(x.startswith("（英文说明）") and units.SINGULAR_WITH_COUNT_HINT in x for x in zh), zh)
+
+    def test_exact_shared_retry_names_the_number_rule(self):
+        """The retry after icu_exact_form_shared names the hub's rule: its retry line outside, the finding elsewhere."""
+        from hub.prompts import builder  # noqa: PLC0415
+
+        def shared(english: str, locale: str, answer: str) -> list[str]:
+            """The icu_exact_form_shared details the runner's own scoring gives *answer* on an ARB row."""
+            row = {"english": english, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
+            planned = SimpleNamespace(candidate=SimpleNamespace(adapter=qwen_chat.QwenChatAdapter()), row=row,
+                                      locale=locale, output="plain")
+            built = SimpleNamespace(encoded=codec.encode(english, "raw"))
+            _restored, found = runner.Executor._score(None, planned, built, {"message": {"content": answer}})
+            return [f.detail for f in found if f.id == "icu_exact_form_shared"]
+
+        enc = codec.encode("x", "raw")
+        # The count is written outside the block: the hub's own retry line.
+        outside = shared("{n} {n, plural, one{(1 file)} other{files}}", "fr",
+                         "{n} {n, plural, one{(1 fichier)} other{fichiers}}")
+        self.assertTrue(outside)
+        self.assertIn(builder.EXACT_SHARED_LINE, base.defect_lines(enc, "x", ["icu_exact_form_shared"], outside))
+        # Elsewhere the form must become its keyword: the finding's own sentence says so, not the outside line.
+        inside = shared("{n, plural, =1{one file} other{# files}}", "ru",
+                        "{n, plural, =1{один файл} few{# файла} many{# файлов} other{# файла}}")
+        self.assertTrue(inside)
+        lines = base.defect_lines(enc, "x", ["icu_exact_form_shared"], inside)
+        self.assertIn(f"{inside[0]}.", lines)
+        self.assertNotIn(builder.EXACT_SHARED_LINE, lines)
+
     def test_prompt_unknown_locale_keeps_old_rule(self):
         """With no table entry the prompt still says to keep every selector."""
         text = base.icu_instructions("{n, plural, one{a} other{b}}", "xx")

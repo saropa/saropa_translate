@@ -459,6 +459,29 @@ describe("review tab: other actions", () => {
     assert.deepEqual(asking.runs[0].args.slice(0, 2), ["levels", "block"]);
   });
 
+  // Code review fix: Approve of a "Fails a newer check" text recorded no acceptance, so the text stayed listed.
+  it("Approve accepts the newer-check findings of those texts only, and offers Undo of exactly that action", async () => {
+    const row = m.allRows(reviewData()).find((x) => x.key === "labelOk" && x.locale === "es")!;
+    const other = m.allRows(reviewData()).find((x) => x.id !== row.id && !x.chips.includes("locked"))!;
+    const stricter = [{ project: "", resource: row.resource, key: row.key, locale: row.locale, level: "translated" }];
+    const r = rig({ checks: { review: ok("review", { ...reviewData(), stricter } as m.ReviewCheck) } });
+    reviewHooks.newActionId = () => "ab".repeat(16);
+    await controller.handle("approve", { chip: null, ids: [row.id, other.id] }, r.ctx);
+    const args = r.runs[0].args;
+    assert.deepEqual(args.slice(args.indexOf("--action-id"), args.indexOf("--action-id") + 2), ["--action-id", "ab".repeat(16)]);
+    // Only the newer-check text is marked; the other keeps approve's usual refusal of a hard finding.
+    const sent = JSON.parse([...files.temp.values()][0]) as { key: string; accept_findings?: boolean }[];
+    assert.deepEqual(sent.map((i) => [i.key, i.accept_findings === true]).sort(),
+      [[row.key, true], [other.key, false]].sort());
+    const undo = r.view().undo!;
+    assert.equal(undo.anchor, "actions");
+    assert.equal(undo.line.text, "Approved 2 texts.");
+    await r.clickOneClick("undo:actions");
+    assert.deepEqual(r.runs[r.runs.length - 1].args,
+      ["levels", "undo", "my_app", "--action-id", "ab".repeat(16), "--reason", "Review screen", "--json"]);
+    assert.deepEqual(r.view().undo!.line, { text: "Undone: 2 texts are no longer approved.", tone: "ok", token: null });
+  });
+
   it("Unlock only touches locked texts; Use English always asks", async () => {
     const r = rig();
     await controller.handle("unlock", { chip: "locked", ids: [] }, r.ctx);
@@ -1047,11 +1070,46 @@ describe("review tab: Narrow the list (levels --since, --check, --has-finding, -
     const levels = calls.filter((c) => c[0] === "levels").map((c) => c.join(" "));
     assert.deepEqual(levels, [`levels list ${FOLDER} --format json --review-rows --made-by`,
       `levels list ${FOLDER} --format json --review-rows --made-by --has-finding --source-changed`,
-      `levels preview ${FOLDER} --format json --since 5 --check garbage`]);
+      `levels preview ${FOLDER} --format json --since 5 --check garbage`,
+      // The whole list beside it, for the Translate home's count (code review fix).
+      `levels preview ${FOLDER} --format json`]);
     // The whole list stays whole; the narrowed one is kept apart for the approved and locked groups.
     assert.ok(data.levels && data.narrowed);
     // The picker keeps offering the checks the preview named, plus the chosen one.
     assert.deepEqual(knownChecks(FOLDER), ["garbage", "short_label"]);
+  });
+
+  // Code review fix: the Translate home's count followed Review's --since/--check; it now has a whole list of its own.
+  it("reads the newer-check list whole as well while --since or --check is on, and only then", async () => {
+    setFilters(FOLDER, { ...NO_FILTERS, since: "5" });
+    const whole = { checks: ["garbage"], rows: [{ project: "", resource: "l/app_de.arb", key: "a", locale: "de", level: "translated" }] };
+    const narrowedRun = kindCtx({ "levels preview": { code: 1, json: whole } });
+    const data = await reviewKind.run(narrowedRun.ctx);
+    assert.deepEqual(narrowedRun.calls.filter((c) => c[1] === "preview").map((c) => c.join(" ")),
+      [`levels preview ${FOLDER} --format json --since 5`, `levels preview ${FOLDER} --format json`]);
+    assert.equal(data.stricterWhole?.length, 1);
+    setFilters(FOLDER, { ...NO_FILTERS, hasFinding: true });
+    const plain = kindCtx();
+    const none = await reviewKind.run(plain.ctx);
+    // The other filters never cut the preview, so it is read once and stricterWhole is left out.
+    assert.equal(plain.calls.filter((c) => c[1] === "preview").length, 1);
+    assert.equal(none.stricterWhole, undefined);
+  });
+
+  it("a hand-over with whole drops the language, every-project scope and narrowing chosen earlier", async () => {
+    setFilters(FOLDER, { since: "5", check: null, hasFinding: true, sourceChanged: false });
+    const r = rig({ dev: true });
+    r.ctx.memory.language = "es";
+    r.ctx.memory.scope = "every";
+    controller.focus!({ chip: "stricter", whole: true }, r.ctx);
+    assert.equal(r.ctx.memory.language, "");
+    assert.equal(r.ctx.memory.scope, "this");
+    assert.deepEqual(filtersOf(FOLDER), NO_FILTERS);
+    assert.ok(r.requested.includes("review"));
+    // Without whole (another tab's hand-over), the earlier choices stay.
+    setFilters(FOLDER, { ...NO_FILTERS, since: "5" });
+    controller.focus!({ chip: "stricter" }, r.ctx);
+    assert.equal(filtersOf(FOLDER).since, "5");
   });
 
   it("lists approved and locked texts from the narrowed list only", () => {
