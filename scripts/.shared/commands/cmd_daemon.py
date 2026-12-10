@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import os
 import signal
 import sys
 import time
@@ -38,6 +40,11 @@ from hub.settings import paths  # noqa: E402
 from hub.translate import jobs as run_jobs  # noqa: E402
 
 OK, FAILED, USAGE = 0, 1, 2
+# A poll that raised waits this long before the next, doubling to the most (seconds).
+TICK_PAUSE_FIRST = 5.0
+TICK_PAUSE_MAX = 60.0
+# Set by the extension when it keeps the helper's stdout and stderr in a dated hub log itself.
+HELPER_LOG_ENV = "SAROPA_HELPER_LOG"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -60,9 +67,117 @@ def _stop_on_term(signum, frame) -> None:
     raise KeyboardInterrupt
 
 
+def _configure_logging() -> None:
+    """Send Python logging to stderr at INFO, redacted, once per process.
+
+    Fix (owner: "practically no logging"): the hub's ``logging`` calls (hub/translate/jobs.py and others) had no
+    handler, so everything below WARNING was lost and the rest had no time stamp. The extension pipes the
+    helper's stderr into the hub's dated helper log, so this is where those lines are kept.
+    """
+    from hub.keystore.redaction import install_log_redaction  # noqa: PLC0415 - WS20, loaded on use
+
+    root = logging.getLogger()
+    # A second call (tests, a restart in one process) adds no second handler.
+    if not any(getattr(h, "_saropa_helper", False) for h in root.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        handler._saropa_helper = True  # noqa: SLF001 - marks our own handler
+        root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    # Every handler redacts keys from the message, its arguments and any traceback.
+    install_log_redaction(root)
+
+
+def _helper_log():
+    """A dated hub log for this helper process (``helper_daemon``), when it was not started by the extension.
+
+    The extension keeps the helper's stdout and stderr itself (``SAROPA_HELPER_LOG`` names that file); a helper
+    started in a terminal gets its own file so a crash there is kept too. None when the extension keeps it.
+    """
+    if os.environ.get(HELPER_LOG_ENV, "").strip():
+        return None
+    import log_layout  # noqa: PLC0415 - scripts/.shared is on sys.path (above)
+
+    return log_layout.open_log(log_layout.hub_reports(), "helper_daemon", command=sys.argv, label="Background helper")
+
+
+class _Tee:
+    """A text stream that writes to the console stream and to the helper's own log (a terminal-started helper)."""
+
+    def __init__(self, stream, run_log):
+        """Keep the console stream and the log."""
+        self.stream, self.run_log = stream, run_log
+
+    def write(self, text: str) -> int:
+        """Write to both; the log is redacted by its own writer."""
+        self.run_log.write(text)
+        return self.stream.write(text)
+
+    def flush(self) -> None:
+        """Flush the console stream (the log flushes every write)."""
+        self.stream.flush()
+
+    def __getattr__(self, name):
+        """Everything else (encoding, isatty...) is the console stream's."""
+        return getattr(self.stream, name)
+
+
+def _tick_forever(svc, sleep=time.sleep, poll: float | None = None) -> None:
+    """Poll until Ctrl+C; a failing poll is logged with its traceback, waits a growing pause and goes on.
+
+    Fix: only KeyboardInterrupt was caught here, so one exception in a poll (a damaged settings file, a status
+    write that failed) ended the helper with nothing in its logs and every queued job stopped.
+    """
+    poll = service.POLL_SECONDS if poll is None else poll
+    pause = 0.0
+    while True:
+        try:
+            svc.tick()
+            pause = 0.0
+        except KeyboardInterrupt:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the helper keeps serving; the failure is in both logs
+            # Doubling from 5 s to at most 60 s: a fault that repeats every poll does not fill the log every 2 s.
+            pause = min(TICK_PAUSE_MAX, max(TICK_PAUSE_FIRST, pause * 2))
+            svc.report("error", "tick_error", exc, retry_seconds=pause)
+            sleep(pause)
+            continue
+        sleep(poll)
+
+
 def _serve(root: Path, args) -> int:
-    """Run the daemon until Ctrl+C."""
+    """Run the daemon until Ctrl+C; a failure at startup is logged with its traceback and exits non-zero."""
     signal.signal(signal.SIGTERM, _stop_on_term)
+    _configure_logging()
+    own_log = _helper_log()
+    if own_log is not None:
+        # A terminal-started helper copies its console into its own dated log (the extension keeps its own copy).
+        sys.stdout, sys.stderr = _Tee(sys.stdout, own_log), _Tee(sys.stderr, own_log)
+        _configure_logging_stream()
+    try:
+        code = _serve_logged(root, args)
+    except Exception as exc:  # noqa: BLE001 - a startup crash is written out, never a silent exit
+        from hub.keystore.redaction import format_exception  # noqa: PLC0415
+
+        print(t("daemon.cli.crashed", error=f"{type(exc).__name__}: {exc}"), file=sys.stderr)
+        print(format_exception(exc), file=sys.stderr)
+        if own_log is not None:
+            own_log.close(FAILED, f"{type(exc).__name__}: {exc}")
+        return FAILED
+    if own_log is not None:
+        own_log.close(code)
+    return code
+
+
+def _configure_logging_stream() -> None:
+    """Point our stderr handler at the current ``sys.stderr`` (after it was wrapped for the helper's own log)."""
+    for handler in logging.getLogger().handlers:
+        if getattr(handler, "_saropa_helper", False) and isinstance(handler, logging.StreamHandler):
+            handler.setStream(sys.stderr)
+
+
+def _serve_logged(root: Path, args) -> int:
+    """The body of ``_serve``: build the service, serve, poll until Ctrl+C."""
     clock = daemon_clock.SystemClock()
     keep_awake = signals_windows.Win32KeepAwake() if sys.platform == "win32" else None
     # WS10 run parts: jobs translate through the ladder and write through commit_value.
@@ -83,9 +198,7 @@ def _serve(root: Path, args) -> int:
     if not args.no_browser:
         webbrowser.open(url)
     try:
-        while True:
-            svc.tick()
-            time.sleep(service.POLL_SECONDS)
+        _tick_forever(svc)
     except KeyboardInterrupt:
         print(t("daemon.cli.stopping"))
     finally:

@@ -396,6 +396,16 @@ def find_logs(folders: Iterable[Path | str], limit: int = 50) -> list[Path]:
     return [path for _, path in newest[:limit]]
 
 
+def log_id(path: Path | str) -> str:
+    """A log's id for the Logs views: a short hash of its resolved path; a page sends this, never the path.
+
+    Lower case first: Windows paths compare without case, so one file never gets two ids.
+    """
+    import hashlib  # noqa: PLC0415 - only the Logs views need it
+
+    return hashlib.sha256(str(Path(path).resolve()).lower().encode("utf-8")).hexdigest()[:16]
+
+
 def read_from(path: Path | str, offset: int = 0, most: int = 256 * 1024) -> tuple[str, int]:
     """Text of *path* from byte *offset* (at most *most* bytes) and the next offset, for a live tail."""
     target = Path(path)

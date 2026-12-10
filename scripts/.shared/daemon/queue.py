@@ -80,6 +80,11 @@ class JobEntry:
         fixed: language files the job fixed before translating (duplicate texts;
             ``hub.write.duplicate_keys.fixed_rows`` rows, each with its backup run for Undo), oldest first.
         started_at, updated_at: stamps.
+        cause: the plain text of what last went wrong (the engine's transient cause, or the error that failed the
+            job), or None; shown with the job so a wait or a failure always says why.
+        retry_at: after a transient engine failure, when the job may run again (stamp), else None.
+        retries: transient failures in a row (the back-off doubles with each; a finished text resets it).
+        log: the path of the job's newest run log (``log_layout``), or None before its first run.
     """
 
     job: dict
@@ -95,6 +100,10 @@ class JobEntry:
     fixed: list = field(default_factory=list)
     started_at: str | None = None
     updated_at: str | None = None
+    cause: str | None = None
+    retry_at: str | None = None
+    retries: int = 0
+    log: str | None = None
 
     @property
     def job_id(self) -> str:
@@ -169,6 +178,18 @@ class JobQueue:
             entry.state = rec["state"]
             entry.reason = rec.get("reason")
             entry.run_now = bool(rec.get("run_now", entry.run_now))
+            # A transient yield carries its back-off; any other state change (a run, Run now, pause, cancel, an end)
+            # ends that wait. The cause stays until a newer one replaces it or a text finishes, so a failed or waiting
+            # job keeps saying what went wrong.
+            entry.retry_at = rec.get("retry_at")
+            if "retries" in rec:
+                entry.retries = int(rec.get("retries") or 0)
+            if rec.get("cause"):
+                entry.cause = str(rec["cause"])
+            # The run log rides on the state record that starts a run (no new event: an older helper's journal
+            # loader refuses unknown events, so a downgrade would not open the journal).
+            if rec.get("log"):
+                entry.log = str(rec["log"])
             # The first move to running is the job's start time.
             if entry.state == st.RUNNING and entry.started_at is None:
                 entry.started_at = rec["time"]
@@ -196,6 +217,9 @@ class JobQueue:
             # Only a validated value waits for the batch write.
             if rec["outcome"] == OK:
                 entry.pending.add(sid)
+                # The engine answered again: the transient back-off starts over and its cause no longer applies.
+                entry.retries = 0
+                entry.cause = None
             else:
                 entry.pending.discard(sid)
         elif event == jn.ATTEMPT_FAILED:
@@ -361,6 +385,17 @@ class JobQueue:
 
     # ---- worker hooks --------------------------------------------------
 
+    def retry_waiting(self, now: datetime) -> list[str]:
+        """Ids of queued jobs still inside their transient back-off at *now* (they are not picked yet)."""
+        out = []
+        for job_id in self.order:
+            entry = self.entries[job_id]
+            # Run now skips the back-off: the person asked for a try at once.
+            if entry.state == st.QUEUED and entry.retry_at and not entry.run_now \
+                    and _clock.parse(entry.retry_at) > now:
+                out.append(job_id)
+        return out
+
     def next_job(self, runnable: Iterable[str] | None = None) -> JobEntry | None:
         """The first queued job in run order (optionally only among *runnable* ids)."""
         allowed = None if runnable is None else set(runnable)
@@ -408,7 +443,15 @@ class JobQueue:
                          # (duplicate_keys has the Remove Duplicate Texts fix); empty when none.
                          "skipped": [dict(r) for r in entry.skipped],
                          # Additive: files fixed before translating (duplicate texts), each with its backup run.
-                         "fixed": [dict(r) for r in entry.fixed]})
+                         "fixed": [dict(r) for r in entry.fixed],
+                         # Additive: what last went wrong in plain words (engine cause, failure), or null.
+                         "cause": entry.cause,
+                         # Additive: after a transient engine failure, when the job tries again (stamp), or null.
+                         "retry_at": entry.retry_at,
+                         # Additive: transient failures in a row (the back-off doubles with each).
+                         "retries": entry.retries,
+                         # Additive: the path of the job's newest run log (Open Log), or null before its first run.
+                         "log": entry.log})
         return rows
 
 
