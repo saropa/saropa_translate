@@ -56,6 +56,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 ### Fixed
 
 - Finnish, Czech, Slovenian and 16 other languages had no plural rules, so a translated plural or ordinal with missing or wrong forms passed without a word; all 53 supported languages are now checked, and Catalan and Swedish prompts say how ordinals are written (1r, 1:a).
+- Projects checked before the new plural rules kept their old clean results, so missing forms in those 19 languages were not found until a file changed; the next check reads them again, and Compare Models no longer asks for, or requires, both `=0` and `zero` in a Latvian ARB plural.
 - Compare Models waited for more graphics memory than a model needs: it now sizes the need from the measured loaded size, the same figure a translation run uses, instead of the model file size.
 - Compare Models no longer skips a model silently: a ticked model that is not on this PC or does not fit the free memory now is named before the run, with Leave Them Out and Open Engine, and a run that skipped a model ends with the reason instead of as done.
 - The default models to compare no longer include a model that is not on this PC; an installed model that fits takes its place.

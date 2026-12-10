@@ -234,14 +234,16 @@ def _icu_nodes(nodes: list):
             yield from _icu_nodes(body)
 
 
-def icu_instructions(english: str, locale: str, prompt_language: str = "en") -> list[str]:
+def icu_instructions(english: str, locale: str, prompt_language: str = "en",
+                     flutter: bool = False) -> list[str]:
     """Prompt lines for an ICU message: the frame rule, then the forms each block needs in *locale*.
 
     The one place every adapter gets this wording. The older rule ("keep every
     selector") made the model copy English forms a language does not use and
     leave out forms it needs. It is still used, unchanged, when the locale is
     not in the plural tables or the English does not parse, because no correct
-    list can be built then.
+    list can be built then. *flutter* for ARB rows (``checks.is_arb_row``), where
+    ``=0`` and ``zero`` (likewise 1, 2) are one form and only one may be asked for.
     """
     text = _ICU_TEXT[prompt_language]
     lines: list[str] = []
@@ -256,7 +258,9 @@ def icu_instructions(english: str, locale: str, prompt_language: str = "en") -> 
                 if node.kind == "select":
                     line = text["select"].format(name=node.name, forms=text["sep"].join(selectors))
                 else:
-                    forms = cldr_plurals.listed_forms(locale, selectors, node.kind == "selectordinal")
+                    # Fix: without *flutter*, Latvian ARB prompts asked for "=0" and "zero" both,
+                    # which the hub rejects (icu.selector_overlap).
+                    forms = cldr_plurals.listed_forms(locale, selectors, node.kind == "selectordinal", flutter)
                     # Unknown locale: say what was said before.
                     if forms is None:
                         return [text["keep_all"]]

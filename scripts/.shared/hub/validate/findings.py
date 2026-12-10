@@ -43,7 +43,10 @@ from typing import Literal
 # 11: an ARB "zero", "one" or "two" text that writes its own number in digits
 #    and is shown for other counts of the language (French "one{1 fichier}")
 #    is hard (icu.exact_form_shared)
-VALIDATOR_VERSION: str = "11"
+# 12: plural and ordinal rows for 19 more languages (bg ... ta), so their
+#    missing forms (icu.categories) and ARB exact forms (icu.exact_form_shared)
+#    are judged; before, both were skipped for them
+VALIDATOR_VERSION: str = "12"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -75,9 +78,11 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     **dict.fromkeys((
         "empty", "parity.count", "parity.pair_order", "parity.whitespace_edge",
         "parity.newline_count", "brace.imbalance", "icu.parse", "icu.skeleton",
-        "icu.categories", "icu.hash_count", "icu.keyword_translated",
+        "icu.hash_count", "icu.keyword_translated",
         "residue.mask", "residue.qmark", "leak.prompt", "leak.think_token", "known_bad",
     ), "1"),
+    # Tightened in 12: the 19 later languages have plural rows, so their stored values meet it for the first time.
+    "icu.categories": "12",
     # A shared do-not-translate term was added while the version was 3.
     "dnt.count": "3",
     "script.variant": "3", "invented.phrase": "3",
@@ -86,7 +91,8 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     "icu.selector_overlap": "5",
     # Added in 6: stored values it fails show up in "levels preview" for retranslation.
     # Tightened in 11: literal numbers in "zero", "one" and "two" forms.
-    "icu.exact_form_shared": "11",
+    # Tightened in 12: the 19 later languages have Flutter plural rules.
+    "icu.exact_form_shared": "12",
     # Added in 7 (garble.py): stored values they fail show up in "levels preview" for retranslation.
     "encoding.mojibake": "7", "leak.code": "7",
     # Tightened in 9: a stray "**" is refused even when the English has bold of its own.

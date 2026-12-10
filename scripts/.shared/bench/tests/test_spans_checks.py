@@ -9,8 +9,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _bench_env  # noqa: E402
 
 import unittest  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+from unittest import mock  # noqa: E402
 
-from bench import checks, codec, icu, testset  # noqa: E402
+from bench import checks, codec, icu, locales, runner, testset  # noqa: E402
 from bench import spans as sp  # noqa: E402
 # Adapters and the hub validator: the prompt wording and what both accept are tested together.
 from bench.adapters import base, hy_mt2, index_translate, qwen_chat  # noqa: E402
@@ -148,6 +150,34 @@ class ChecksTest(unittest.TestCase):
                                 (hy_mt2.HyMt2Adapter(), "只写这些形式")):
             body = adapter.build("m", {}, {"english": en, "icu": True}, "ar", adapter.default_mode, "structured").body
             self.assertIn(phrase, body["messages"][-1]["content"], adapter.name)
+
+    def test_arb_row_prompt_and_check_use_flutter_forms(self):
+        """A Latvian ARB row is asked for "=0" without "zero", and that answer passes the run's scoring."""
+        en = "{n, plural, =0{none} one{# file} other{# files}}"
+        # "=0" writes the count because Flutter shows it for 10-20 too.
+        answer = "{n, plural, =0{# x} one{# x} other{# x}}"
+        arb = {"english": en, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
+        other = {"english": en, "icu": True, "source": {"file": "l10n/bundle.l10n.json"}}
+        # Latvian is not a benchmark locale, so the adapters' language names are added for this test only.
+        with mock.patch.dict(locales.ENGLISH_NAMES, {"lv": "Latvian"}), \
+                mock.patch.dict(locales.CHINESE_NAMES, {"lv": "拉脱维亚语"}):
+            for adapter in (qwen_chat.QwenChatAdapter(), index_translate.IndexTranslateAdapter(),
+                            hy_mt2.HyMt2Adapter()):
+                for row, listed, unlisted in ((arb, ("=0", "one", "other"), "zero"),
+                                              (other, ("=0", "zero", "one", "other"), None)):
+                    built = adapter.build("m", {}, row, "lv", adapter.default_mode, "structured")
+                    prompt = built.body["messages"][-1]["content"]
+                    # English prompts join forms with ", ", Chinese ones with the ideographic comma.
+                    self.assertTrue(any(sep.join(listed) in prompt for sep in (", ", "、")), (adapter.name, prompt))
+                    if unlisted:
+                        self.assertNotIn(unlisted, prompt, adapter.name)
+        # The runner's own scoring: only the ARB row accepts the answer without "zero".
+        adapter = qwen_chat.QwenChatAdapter()
+        for row, expected in ((arb, False), (other, True)):
+            planned = SimpleNamespace(candidate=SimpleNamespace(adapter=adapter), row=row, locale="lv", output="plain")
+            built = SimpleNamespace(encoded=codec.encode(en, "raw"))
+            _restored, found = runner.Executor._score(None, planned, built, {"message": {"content": answer}})
+            self.assertEqual("icu_category_missing" in ids(found), expected, row["source"])
 
     def test_prompt_unknown_locale_keeps_old_rule(self):
         """With no table entry the prompt still says to keep every selector."""

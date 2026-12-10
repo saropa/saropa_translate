@@ -483,7 +483,8 @@ class Executor:
         content = (resp.get("message") or {}).get("content", "")
         text, parse_error = p.candidate.adapter.parse(content, p.output)
         restored = codec.decode(text, built.encoded) if text is not None else None
-        findings = checks.check(p.row["english"], restored, p.locale)
+        # ARB rows are judged by Flutter's plural rules, the same ones their prompt was built with.
+        findings = checks.check(p.row["english"], restored, p.locale, flutter=checks.is_arb_row(p.row))
         if parse_error:
             findings.append(checks.Finding("structured_parse", checks.HARD, parse_error))
         if resp.get("done_reason") == "length":

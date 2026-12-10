@@ -40,6 +40,15 @@ Follow-up commit `fix: plural and ordinal rows for the 19 later target languages
 - Strings in `dashboard/strings/languages.en.json` only; other languages are left to the translation run.
 - Tests: hub/tests test_projconf (47, OK); extension languages.tab (38, OK, two new), plus issues.controller, languageTags, overview.controller, overview.kinds, overview.screen, project.settings, strings.keys, style.guards, markers.guards, markers.screen: all pass.
 
+## Review follow-up (2026-12-10)
+
+A code review of the two commits above found three problems, since fixed.
+
+- `VALIDATOR_VERSION` stayed "11", so the incremental check reused clean results made without the new rows. It is now "12", and `HARD_CHECK_VERSIONS` marks `icu.categories` and `icu.exact_form_shared` as 12.
+- The benchmark prompt and checks ignored `listed_forms`' `flutter` flag, so a Latvian ARB row was asked for `=0` and `zero` both. `bench.checks.is_arb_row` now decides it for the adapters, the runner, the speed run and the re-score.
+- The `cldr_plurals` import in `hub/cli/projconf.py` separated a comment from the import it explains; it now has its own comment above.
+- Tests, each file in its own process: bench/tests test_spans_checks (27), test_followups (26), test_rescore (5), test_runner (17), test_speed (14); hub/tests test_ordinal_forms (16), test_validate_garble (30), test_validate_engine_output (24), test_cli_levels_preview (24), test_validate_contract (15), test_validate_locale_script (16), test_projconf (47), test_projconf_varieties (18), test_health (58): all OK. `scripts/build.py check`: PASS.
+
 ## Tests run
 
 Each file in its own process, from `scripts/.shared/hub/tests/`, with a temporary `SAROPA_TRANSLATE_CACHE_DIR` and the owner go-ahead, target and machine-translate variables unset:
