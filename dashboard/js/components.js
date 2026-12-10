@@ -206,12 +206,40 @@
     const tracker = steps(["queued", "running", "finished"].map(function (s) { return t("jobs.step." + s); }));
     const log = activityLog(t("jobs.log"));
     const updated = el("p", { class: "job-updated" });
+    // Why the job failed or waits (daemon job "cause"), and what to do; empty when there is nothing to say.
+    const cause = el("p", { class: "job-cause" });
+    const fix = el("p", { class: "detail" });
+    // The link to the job's run log on the Logs page; only a live page can read logs.
+    const logLink = el("p", { class: "job-log" });
     const node = el("article", { "aria-label": title }, [
       el("div", { class: "job-head" }, [el("h3", { text: title }), badge]),
       line.node,
       el("p", { class: "job-stats" }, [count, elapsed, failedCount]),
+      cause, fix, logLink,
       tracker.node, log.node, updated
     ]);
+
+    /**
+     * The cause line, its fix and the Show Log link (owner: errors were not useful and no log was exposed).
+     * A failed job is red, so it always carries what to do (style guide 7.11); a job waiting to try again
+     * after an engine failure says when, and needs nothing from the person.
+     */
+    function explain() {
+      const failedJob = current.state === "failed";
+      const retrying = Boolean(current.retry_at) && current.state === "queued";
+      if (retrying) {
+        cause.textContent = t("jobs.retry", { time: ui.clock(current.retry_at), cause: current.cause || t("fmt.unknown") });
+      } else {
+        cause.textContent = failedJob && current.cause ? t("jobs.cause", { cause: current.cause }) : "";
+      }
+      fix.textContent = failedJob ? t(live && current.log_id ? "jobs.failed_fix" : "jobs.failed_fix_static") : "";
+      // A log id without a live page (a static report) cannot be read, so no link is drawn.
+      if (live && current.log_id) {
+        logLink.replaceChildren(ui.link(["logs", current.log_id], t("jobs.show_log")));
+      } else {
+        logLink.replaceChildren();
+      }
+    }
 
     /** Redraw the elapsed time only (called once a second on a live page). */
     function tick() {
@@ -248,6 +276,7 @@
       failedCount.textContent = current.failed ? t("jobs.failed_count", { count: current.failed }) : "";
       tracker.set(jobSteps(current));
       updated.textContent = t("fmt.measured_at", { at: current.updated_at });
+      explain();
       tick();
     }
 

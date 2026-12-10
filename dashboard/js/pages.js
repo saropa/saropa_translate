@@ -981,7 +981,9 @@
             requests.load();
           }).catch(function () {
             // The older values stay on screen, with a visible note that they are older.
-            stale.replaceChildren(ui.outcome("warn", t("jobs.refresh_failed")));
+            // Fix (logging task 9): the warning had no fix (style guide 7.11); the sentence under it says what to do.
+            stale.replaceChildren(ui.outcome("warn", t("jobs.refresh_failed")),
+              el("p", { class: "detail", text: t("logs.refresh_fix") }));
           });
         });
       }
@@ -1179,13 +1181,266 @@
     return el("div", null, [table, start, holder]);
   }
 
+  // ---- Logs (owner: "log everything to \reports\ dated folder and files. those logs should be surfaced
+  // in the web views") ----
+
+  // How often an open log that is still running reads its new text.
+  const LOG_TAIL_MS = 2000;
+  // How often the list itself is read again, so a new run's log and a finished run's outcome appear.
+  const LOGS_REFRESH_MS = 5000;
+  // A log's outcome (log_layout.describe) to its status tone: failed red, done green, running blue.
+  // "stopped" was a person's own Stop and "ended" means the process closed without writing a result (a
+  // server log once its starter exits ends this way too), so both are neutral facts, never warnings.
+  const LOG_TONES = { done: "ok", failed: "bad", running: "info", stopped: "muted", ended: "muted",
+    unknown: "muted" };
+  // The filter choices of the list: every log, or only the ones a person is looking for.
+  const LOG_FILTERS = ["failed", "running"];
+
+  /** The word for a log's outcome; an outcome the catalog does not know reads as "no result recorded". */
+  function logOutcome(outcome) {
+    return t("logs.outcome." + (Object.prototype.hasOwnProperty.call(LOG_TONES, outcome) ? outcome : "unknown"));
+  }
+
+  /** The status tone of a log's outcome; anything unrecognized is neutral gray (style guide 5.4). */
+  function logTone(outcome) {
+    return LOG_TONES[outcome] || "muted";
+  }
+
+  /**
+   * The reader of one log, opened in place under its row (task 9: "click to read in place").
+   * It reads the newest part first, then, while the log's outcome is "running", the new text every
+   * LOG_TAIL_MS. Only the listing's id goes to the helper, never a path (logs_view.read refuses any
+   * other id). onInfo receives each answer so the row's badge follows the log's outcome.
+   */
+  function logReader(layer, row, onInfo) {
+    const text = el("pre", { class: "log-text", tabindex: "0", "aria-label": t("logs.text_label", { name: row.name }) });
+    const note = el("div", { class: "action-result" });
+    // Says the top of a long log is not shown; empty (and hidden by CSS) for a log read whole.
+    const cutNote = el("p", { class: "log-path" });
+    const node = el("div", { class: "log-reader" }, [
+      el("p", { class: "log-path", text: t("logs.path", { path: row.path }) }), note, cutNote, text
+    ]);
+    let offset = 0;
+    // True until an answer says the log is no longer running; the first read always happens.
+    let following = true;
+    // One read at a time: a slow answer must not be appended twice by the next tick.
+    let busy = false;
+
+    /** The line above the text: following, the cause of a failure with its fix, or nothing. */
+    function describe(got) {
+      const lines = [];
+      if (got.outcome === "running") {
+        lines.push(ui.outcome("busy", t("logs.following")));
+      } else if (got.outcome === "failed") {
+        // A failed log is red, so its fix is said in the same place (style guide 7.11). The cause is
+        // already on the row just above, so it is not repeated here (one fact once per card).
+        lines.push(el("p", { class: "detail", text: t("logs.failed_fix") }));
+      }
+      if (!text.textContent) {
+        lines.push(el("p", { class: "muted", text: t("logs.empty_file") }));
+      }
+      note.replaceChildren.apply(note, lines);
+    }
+
+    /** Read the text after the current offset and append it; called on open and on every tail tick. */
+    function read() {
+      if (busy || !following) {
+        return Promise.resolve();
+      }
+      busy = true;
+      return layer.view("log", { id: row.id, offset: String(offset) }).then(function (got) {
+        busy = false;
+        // A static report has no logs view; say where logs can be read instead of drawing nothing.
+        if (!got) {
+          following = false;
+          note.replaceChildren(ui.message("empty", t("logs.static")));
+          return;
+        }
+        // The first read shows only the newest part of a long log; say so, so nothing looks lost.
+        if (offset === 0 && got.cut) {
+          cutNote.textContent = t("logs.cut");
+        }
+        // Follow the end only when the reader is already at the end, so scrolling back is not interrupted.
+        const atEnd = text.scrollTop + text.clientHeight >= text.scrollHeight - 4;
+        if (got.text) {
+          // A text node: log text is untrusted and never parsed as markup.
+          text.appendChild(root.document.createTextNode(got.text));
+        }
+        offset = got.offset;
+        following = got.outcome === "running";
+        if (atEnd) {
+          text.scrollTop = text.scrollHeight;
+        }
+        describe(got);
+        onInfo(got);
+      }, function (err) {
+        busy = false;
+        following = false;
+        // A read that failed says why (the helper's problems) and offers the one action that can clear it.
+        const again = ui.button(t("logs.read_again"), function () {
+          following = true;
+          note.replaceChildren(ui.outcome("busy", t("state.loading")));
+          read();
+        }, "secondary");
+        note.replaceChildren.apply(note, [ui.outcome("bad", t("logs.read_failed"))]
+          .concat(refusedLines(err && err.problems)).concat([again]));
+      });
+    }
+
+    read();
+    // The loop ends by itself once the reader is closed or another page replaces this one.
+    parts.every(node, LOG_TAIL_MS, read);
+    return node;
+  }
+
+  /**
+   * One row of the list: the outcome mark and word, what ran, its project, when it started and its size.
+   * The head is a button that opens the reader under the row; update() moves the row to a newer listing.
+   */
+  function logRow(layer, row) {
+    let current = row;
+    const badge = el("span");
+    const what = el("span", { class: "log-what" });
+    const project = el("span", { class: "muted" });
+    const started = el("span", { class: "muted" });
+    const size = el("span", { class: "muted" });
+    const cause = el("p", { class: "log-cause" });
+    // The shared native list-item look (style guide 5.2: a list item is .list-btn), laid out as a row by .log-head.
+    const head = el("button", { type: "button", class: "list-btn", "aria-expanded": "false" },
+      [badge, what, project, started, size]);
+    head.classList.add("log-head");
+    const node = el("li", { class: "log-row" }, [head, cause]);
+    let reader = null;
+
+    /** Put the current listing row into the row's nodes; the outcome may change while a log runs. */
+    function draw() {
+      const tone = logTone(current.outcome);
+      node.className = ["log-row", "tone-" + tone, current.outcome === "running" ? "log-running" : ""].join(" ").trim();
+      badge.className = "badge badge-" + tone;
+      badge.textContent = logOutcome(current.outcome);
+      what.textContent = current.what || current.name;
+      project.textContent = current.project || "";
+      started.textContent = ui.clock(current.at);
+      size.textContent = ui.kb(current.size);
+      // A failed row names its cause right in the list, so the reason is visible without opening it, and
+      // says how to read more (a red row always carries what to do, style guide 7.11).
+      if (current.outcome !== "failed") {
+        cause.textContent = "";
+      } else {
+        cause.textContent = current.cause ? t("logs.cause", { cause: current.cause }) : t("logs.failed_open");
+      }
+    }
+
+    /** Open or close the reader under this row. */
+    function toggle() {
+      if (reader) {
+        reader.remove();
+        reader = null;
+        head.setAttribute("aria-expanded", "false");
+        return;
+      }
+      reader = logReader(layer, current, function (got) {
+        // The reader's answer is newer than the list's, so the row's badge follows it.
+        current = Object.assign({}, current, { outcome: got.outcome, cause: got.cause, size: got.size });
+        draw();
+      });
+      node.appendChild(reader);
+      head.setAttribute("aria-expanded", "true");
+    }
+
+    head.addEventListener("click", toggle);
+    draw();
+    return {
+      node: node, toggle: toggle,
+      update: function (next) { current = next; draw(); }
+    };
+  }
+
+  /**
+   * Logs page: every log of the dated reports folders (the helper's, each run's, the engines'), newest
+   * first; a click reads one in place. Live only: a static report has no log files to read.
+   */
+  function logs(layer, params) {
+    const page = [header(t("page.logs"))];
+    // A static report cannot read files; say where logs can be read rather than showing an empty list.
+    if (!layer.live) {
+      return Promise.resolve(el("div", null, page.concat([ui.message("empty", t("logs.static"))])));
+    }
+    return layer.view("logs").then(function (view) {
+      if (!view) {
+        return el("div", null, page.concat([ui.message("empty", t("logs.static"))]));
+      }
+      const list = el("ul", { class: "log-list", "aria-label": t("page.logs") });
+      const stale = el("div");
+      const rows = new Map();
+      const chosen = { filter: "" };
+      let latest = view;
+
+      /** Draw the newest listing: rows kept by id, so an open reader stays open while the list moves. */
+      function show(next) {
+        latest = next;
+        const wanted = next.logs.filter(function (r) { return !chosen.filter || r.outcome === chosen.filter; });
+        wanted.forEach(function (r) {
+          if (rows.has(r.id)) {
+            rows.get(r.id).update(r);
+          } else {
+            rows.set(r.id, logRow(layer, r));
+          }
+        });
+        if (!next.logs.length) {
+          // Empty: say where logs will appear (task 9), as neutral information.
+          list.replaceChildren(el("li", null, [ui.message("empty", t("logs.none", { folder: next.hub_folder }))]));
+          return;
+        }
+        if (!wanted.length) {
+          // A filter that hides every row says so and names the way out (style guide 4: empty lists).
+          list.replaceChildren(el("li", null, [ui.message("empty", t("logs.none_match"))]));
+          return;
+        }
+        list.replaceChildren.apply(list, wanted.map(function (r) { return rows.get(r.id).node; }));
+      }
+
+      const filter = ui.select(t("logs.filter"), [{ value: "", label: t("filter.all") }].concat(LOG_FILTERS.map(function (f) {
+        return { value: f, label: t("logs.filter." + f) };
+      })), "", function (v) { chosen.filter = v; show(latest); });
+
+      show(view);
+      // A link from a job (#/logs/<id>) opens that log right away.
+      const opened = params && params[0] ? rows.get(params[0]) : null;
+      if (opened) {
+        opened.toggle();
+      }
+      const node = el("div", null, page.concat([
+        el("p", { class: "muted", text: t("logs.intro") }), el("div", { class: "filters" }, [filter]), stale, list
+      ]));
+      parts.every(node, LOGS_REFRESH_MS, function () {
+        return layer.view("logs").then(function (next) {
+          if (!next) {
+            throw new Error("unavailable");
+          }
+          stale.replaceChildren();
+          show(next);
+        }).catch(function () {
+          // The older rows stay, with a note that they are older and what to do about it (style guide 7.11).
+          stale.replaceChildren(ui.outcome("warn", t("logs.refresh_failed")),
+            el("p", { class: "detail", text: t("logs.refresh_fix") }));
+        });
+      });
+      if (params && params[0] && !opened) {
+        // The linked log is no longer among the newest: say so, and the list below is the way on.
+        stale.replaceChildren(ui.message("empty", t("logs.not_listed")));
+      }
+      return node;
+    });
+  }
+
   // Route name to page function; the navigation lists these in this order.
   root.SaropaPages = {
     routes: {
       overview: overview, project: project, language: language, findings: findings, levels: levelsPage,
-      models: models, config: config, jobs: jobs, pc: pc, setup: setup, keyscan: keyscan
+      models: models, config: config, jobs: jobs, pc: pc, setup: setup, keyscan: keyscan, logs: logs
     },
-    nav: ["overview", "findings", "levels", "keyscan", "models", "config", "jobs", "pc", "setup"],
+    nav: ["overview", "findings", "levels", "keyscan", "models", "config", "jobs", "logs", "pc", "setup"],
     // The shell names the current project under its heading with the same rule the filters use.
     current: currentProject,
     globMatch: globMatch

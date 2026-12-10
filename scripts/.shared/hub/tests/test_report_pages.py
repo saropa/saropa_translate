@@ -194,7 +194,9 @@ class DataLayerTests(unittest.TestCase):
         asked = set(re.findall(r'layer\.view\("([a-z]+)"', (DASH / "js" / "pages.js").read_text(encoding="utf-8")))
         self.assertLessEqual(asked, listed)
         views = bundle.build(load("audit_populated.json"))["views"]
-        for name in listed - {"meta", "project", "language"}:
+        # meta, project and language are built from the bundle by data.js; logs and log are live only
+        # (the background helper reads the log files), so a static bundle never holds them.
+        for name in listed - {"meta", "project", "language", "logs", "log"}:
             self.assertIn(name, views)
 
 
