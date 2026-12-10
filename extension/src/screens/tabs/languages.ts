@@ -62,6 +62,11 @@ export interface LanguageListRow {
   complete: number | null;
   /** "both": listed and on disk; "disk_only": a file the project's list leaves out; "list_only": listed, no file yet. */
   listed: "both" | "disk_only" | "list_only";
+  /**
+   * Whether the language's plural and ordinal forms are checked (project-config.v1 `plural_checks`); null when
+   * the tool did not say (an older tool), so the row claims nothing either way.
+   */
+  checks: { plural: boolean; ordinal: boolean } | null;
   /** True while an action on this row runs (a removal). */
   busy: boolean;
   /** The outcome of the row's last action, shown on the row. */
@@ -201,13 +206,24 @@ async function keepDefaults(ctx: TabContext): Promise<void> {
   ctx.refresh();
 }
 
+/**
+ * One language's plural and ordinal checks from the projconf answer. A tag the answer leaves out, or an answer
+ * from a tool older than the field, gives null: the row then shows no claim rather than a guessed one.
+ */
+export function checksOf(config: ProjectConfig | null, locale: string): LanguageListRow["checks"] {
+  const c = config?.plural_checks?.[locale];
+  // Only a well-formed entry counts; anything else is treated as "not said".
+  return c && typeof c.plural === "boolean" && typeof c.ordinal === "boolean" ? { plural: c.plural, ordinal: c.ordinal } : null;
+}
+
 /** The whole view model. Overview's state is built with this tab's context, so its results are this tab's. */
 export function languagesState(ctx: TabContext): LanguagesState {
   const o = overviewState(ctx);
   const config = configOf(ctx);
-  // Overview's rows carry the counts; the page needs only the name, the share and the list state.
+  // Overview's rows carry the counts; the page needs only the name, the share, the list state and the checks.
   const languages: LanguageListRow[] = o.languages.map((r) => ({ locale: r.locale, name: r.name,
-    complete: r.total > 0 ? Math.floor(translatedShare(r)) : null, listed: r.listed, busy: r.busy, result: r.result }));
+    complete: r.total > 0 ? Math.floor(translatedShare(r)) : null, listed: r.listed,
+    checks: checksOf(config, r.locale), busy: r.busy, result: r.result }));
   // A project kind of "flutter" has the text list; an older check without the kind falls back to an ARB file found.
   const found = foundManifestPlace(config);
   const flutter = o.project?.kind === "flutter" || !!found.template;

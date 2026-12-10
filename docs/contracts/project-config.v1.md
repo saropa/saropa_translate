@@ -19,6 +19,7 @@ Exit code: `0`; `1` when a settings file exists and cannot be read (document pri
 | `detected` | object | What is on disk: `locales` (tags), `resources`, `candidates`, `unlisted` |
 | `config` | object | The settings in force: the tool's copy, else the project file, else the detected ones |
 | `names` | object | Tag to English language name, for every tag in this document |
+| `plural_checks` | object | Additive. `{tag: {plural, ordinal}}` for every tag in `names`: true when that language's `plural` (cardinal) or `selectordinal` (ordinal) blocks are checked for the right forms; false when the tool has no rule for it and skips that check. Absent from an older tool |
 | `available` | list | `{locale, name}` of every language that can be added, sorted by name |
 | `disagreements` | list | `{kind, locale}`; kind `on_disk_not_listed`, `listed_not_on_disk` |
 | `approved` | boolean | Writing into this project is approved |
