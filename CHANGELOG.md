@@ -37,6 +37,43 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.6.7] - Unreleased
+
+Every run, check, helper job and engine call now writes a dated log you can read on screen, and every failure says why and opens its log. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+
+### Added
+
+- Logs go to dated folders: `reports\YYYYMMDD\YYYYMMDD_HHMMSS_<what>.log` in the project, or in `%LOCALAPPDATA%\saropa-translate\reports` for tool work and protected projects; each log is opened when the work starts and written live, with the command line, all output, the exit code, the cause and the duration.
+- Check > Logs tab: the newest logs (project, tool data folder, and the old tool reports folder) with what ran, the project, the outcome and its cause; the chosen log reads in place, follows a running log every 2 seconds, and opens in the editor or its folder.
+- The browser dashboard has a Logs page with the same list and live reading, and each failed job on Jobs and alerts links to its log.
+- A Saropa Translate log channel in the Output panel takes the extension's messages and every run's live output.
+- The background helper writes its output to a dated helper log, and each helper job writes its own run log in the project.
+- Ollama requests are logged to a dated request log, and `ollama serve` and `llama-server` output goes to dated logs.
+
+### Fixed
+
+- A run that hung or crashed left no log: the log was written only when the run ended. It is now written from the start, and Open Log works while the run is going.
+- Failed run, failed helper job, setup check and report notices now say the reason and offer Open Log.
+- Start Background Helper said it was running as soon as the process existed; a helper that stops right away is now a failed start with its own last line, exit code and Open Log.
+- The background helper no longer dies or drops errors silently: crashes, loop errors and server errors are logged, and an engine failure makes the job wait and try again instead of failing, with the reason and retry time shown on Translate and in the dashboard.
+- Ollama failures say what was asked, why it failed (with memory numbers and the apps holding the graphics card when known), what to do, and where the request log is.
+- A job refused because the helper was started from an AI agent session now says so and how to start the helper properly.
+- A compare run waiting for the graphics card says why on its run bar.
+- Open Log of a run whose log is gone, an out-of-date file link, and Translate clicks that started nothing now say so in the card instead of doing nothing.
+- The Jobs page's refresh and helper-not-running warnings now say what to do.
+
+### Updated
+
+- The engine event log moved into the dated reports folder; Audit > Reports lists logs in the dated folders as well as the old flat ones.
+- Every run a person starts is logged, not only failures; automatic reads that end well are not kept.
+
+### Internal
+
+- `scripts/.shared/log_layout.py` is the one definition of the log layout; `extension/src/logFile.ts` is its twin and a test holds them equal.
+- Editor screens send their script errors to the extension log; the screen host logs every message it drops.
+- The style guide allows the one log channel; a guard test allows exactly one.
+- Tests for live logs, the helper log and early exit, the request log, the event log layout, the helper's logging, retries, the logs views and tab, and the compare wait label.
+
 ## [0.6.6] - 2026-12-08
 
 Every language in the language table has its flag and name, and the table's columns line up. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-6)
