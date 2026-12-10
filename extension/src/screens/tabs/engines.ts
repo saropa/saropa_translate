@@ -1443,6 +1443,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "llamacpp.install", label: "Install or Update llama.cpp", gate: "download" },
   { fn: "llamacpp.download", label: "Download Larger Model Files", gate: "download" },
   { fn: "llamacpp.folder", label: "Choose llama.cpp and Model Folder", gate: "write" },
+  // The larger model's size picker: stores the size (or the automatic choice); no download, no model run.
+  { fn: "llamacpp.quant", label: "Use This Size", gate: "write" },
   // Copies the installed program into that folder and removes the old copy.
   { fn: "llamacpp.move", label: "Move llama.cpp", gate: "write" },
   { fn: "models.choose", label: "Use for One Language", gate: "write" },

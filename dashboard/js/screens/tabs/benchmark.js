@@ -131,7 +131,8 @@
           el("span", { text: t("benchmark.size." + size) }), function () { ctx.op("size", { value: size }); });
       })]);
     const chosen = state.models.filter(function (m) { return m.selected; });
-    const missing = chosen.filter(function (m) { return m.installed === false; });
+    // Ticked models that cannot run now (extension benchmark.ts blockedRows): not on this PC, or short of free memory.
+    const blocked = state.blocked || [];
     const list = el("fieldset", { class: "bench-set" }, [el("legend", { text: t("benchmark.models.title") }),
       state.modelsListed ? null : el("p", { class: "kit-muted", text: t("benchmark.models.unlisted") }),
       state.models.map(function (m) {
@@ -143,7 +144,10 @@
           // Only a ticked model blocks the run, and only that one has its fix (the Install line below);
           // an unticked one is plain information, so no warning shows without its fix (style guide 7.11).
           m.installed === false ? kit.status({ level: m.selected ? "attention" : "neutral", word: t("benchmark.model.not_installed") }).node : null,
-          m.installed === true ? kit.status({ level: "ok", word: t("benchmark.model.installed") }).node : null
+          // On the PC but short of free memory now (a llama.cpp size): same rule, the ticked one's fix is the line below.
+          m.installed === true && m.fitsNow === false
+            ? kit.status({ level: m.selected ? "attention" : "neutral", word: t("benchmark.model.no_room") }).node : null,
+          m.installed === true && m.fitsNow !== false ? kit.status({ level: "ok", word: t("benchmark.model.installed") }).node : null
         ]);
         return choice("checkbox", "bench-model", "model-" + m.id, m.selected, locked, label,
           function (on) { ctx.op("model", { id: m.id, on: on }); });
@@ -156,13 +160,23 @@
     return el("div", { class: "bench-choices" }, [sizes,
       chosen.length ? el("p", { class: "bench-chosen", text: t("benchmark.models.chosen",
         { models: chosen.map(function (m) { return fullName(m, ctx); }).join("; ") }) }) : null,
-      // The one warning for missing models carries its fix: Engines is where a model is downloaded.
-      missing.length ? el("div", { class: "bench-missing" }, [
-        el("p", {}, [kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node,
-          el("span", { text: missing.map(function (m) { return m.name; }).join("; ") })]),
-        // Fix (UX redesign 5.2): gray, not the blue "action" kind; Run Comparison is the tab's one blue button.
-        kit.button({ label: t("benchmark.model.install"), kind: "secondary", busyOnClick: false,
-          onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } })]) : null,
+      // The one warning for ticked models that cannot run carries its fixes (style guide 7.11): each model says why
+      // (not on this PC, or needs more free memory than is free), Leave Them Out unticks them so the rest can run
+      // now, and Open Engine is where a model is downloaded or a smaller size chosen. Run Comparison waits meanwhile.
+      blocked.length ? el("div", { class: "bench-missing", role: "status" }, [
+        kit.status({ level: "attention", compact: true }).node,
+        el("ul", { class: "bench-blocked" }, blocked.map(function (b) {
+          return el("li", { text: b.why === "missing" ? t("benchmark.blocked.missing", { model: b.name })
+            : b.needGb !== null && b.freeGb !== null
+              ? t("benchmark.blocked.memory", { model: b.name, need: b.needGb.toFixed(1), free: b.freeGb.toFixed(1) })
+              : t("benchmark.blocked.memory_plain", { model: b.name }) });
+        })),
+        el("div", { class: "kit-actions" }, [
+          kit.button({ label: t("benchmark.blocked.leave_out"), kind: "secondary", busyOnClick: false, disabled: locked,
+            onClick: function () { ctx.op("dropBlocked"); } }),
+          // Fix (UX redesign 5.2): gray, not the blue "action" kind; Run Comparison is the tab's one blue button.
+          kit.button({ label: t("benchmark.blocked.open_engine"), kind: "secondary", busyOnClick: false,
+            onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } })])]) : null,
       // No level on the header: the line above is the single warning and holds the fix (one warning level).
       fold("models", t("benchmark.models.change"), [list, tags], { count: chosen.length })]);
   }
@@ -458,12 +472,15 @@
   /** The size, models, count and the two buttons. */
   function drawSetup(state, ctx, locked) {
     const t = ctx.t;
-    const data = [state.size, state.models, state.requests, state.translation, state.selected, locked, Boolean(state.confirm)];
+    const data = [state.size, state.models, state.requests, state.translation, state.selected, state.blocked, locked,
+      Boolean(state.confirm)];
+    // A ticked model that cannot run holds the run; the line above the buttons says which and offers the fixes.
+    const held = Boolean(state.blocked && state.blocked.length);
     redraw("setup", data, function () {
       const count = !state.selected ? t("benchmark.count.none")
         : state.requests === null ? t("benchmark.count.unknown") : t("benchmark.count", { count: kit.number(state.requests) });
       const run = kit.primary(t("benchmark.action.run"), function () { ctx.op("compare"); },
-        { disabled: locked || !state.translation || !state.selected });
+        { disabled: locked || !state.translation || !state.selected || held });
       // The confirmation bar carries the primary action while it is open.
       run.hidden = Boolean(state.confirm);
       // The key lets redraw() put the keyboard back on this button after the card is rebuilt.

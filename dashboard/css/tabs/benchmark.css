@@ -18,6 +18,8 @@
 .kit-card.bench-card { justify-items: stretch; }
 .bench-chosen { margin: 0; overflow-wrap: anywhere; }
 .bench-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+/* The models that cannot run, one per line beside the warning icon, with the two fixes under them. */
+.bench-blocked { margin: 0; padding-left: var(--space-3); flex: 1 1 320px; }
 .bench-fold summary { cursor: pointer; color: var(--screen-link); }
 .bench-fold[open] > summary { margin-bottom: 8px; }
 .bench-tags { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
