@@ -1013,7 +1013,10 @@
       // A host with no starter cannot start it from here: the plain way to start it, not a dead button.
       !h.canStart && h.running === false ? el("p", { class: "kit-muted", text: t("settings.background.no_starter") }) : null,
       h.notice ? el("p", { role: "status", text: h.notice }) : null,
-      start || stop ? el("div", { class: "kit-actions" }, [start, stop]) : null];
+      // A failed start offers its own log beside the buttons (owner: "no toasts even pointing to logs").
+      start || stop || h.noticeLogRef ? el("div", { class: "kit-actions" }, [start, stop,
+        h.noticeLogRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false,
+          onClick: function () { context.openRef(h.noticeLogRef); } }) : null]) : null];
   }
 
   // ------------------------------------------------------------ the open project (first section)

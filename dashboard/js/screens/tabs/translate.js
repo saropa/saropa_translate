@@ -835,19 +835,25 @@
    */
   function alsoRow(job) {
     // The row is the list item itself; with a skipped note both sit in one list item (no list item inside another).
-    const row = el(job.skipped ? "div" : "li", { class: "translate-also-row" }, [
+    // With a note under it (skipped files, or why it waits) the row and its notes share one list item.
+    const row = el(job.skipped || job.why ? "div" : "li", { class: "translate-also-row" }, [
       el("span", { class: "translate-grow", text: job.label }),
       el("span", { class: "kit-muted", text: job.progress }),
       el("span", { class: "kit-muted", text: job.stateWord }),
       el("div", { class: "kit-actions" }, job.actions.map(function (a) {
         return kit.button({ label: a.label, kind: "secondary", onClick: function () { ctx.op("job", { id: job.id, action: a.kind }); } });
-      }))]);
-    if (!job.skipped) { return row; }
+      }).concat(job.logRef ? [kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
+        // The job's own run log, written live by the helper (owner: "nothing for me to inspect").
+        onClick: function () { ctx.openRef(job.logRef); } })] : []))]);
+    // Why the job waits or what last went wrong: plain muted info (it tries again by itself, so nothing to do here).
+    const why = job.why ? el("p", { class: "kit-muted", role: "status", text: job.why }) : null;
+    if (!job.skipped && !why) { return row; }
+    if (!job.skipped) { return el("li", { class: "translate-also-item" }, [row, why]); }
     // One marker for the line (its frame, no badge inside it), the fix in the sentence itself. Attention while a
     // language is left out; ok when the job only fixed duplicate texts (their Undo is on the language's row).
     const note = kit.statusFrame(el("p", { class: "translate-also-skipped", role: "status", text: job.skipped }),
       job.skippedLevel === "ok" ? "ok" : "attention");
-    return el("li", { class: "translate-also-item" }, [row, note]);
+    return el("li", { class: "translate-also-item" }, [row, why, note]);
   }
 
   /**

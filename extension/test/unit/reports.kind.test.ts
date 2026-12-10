@@ -70,6 +70,21 @@ describe("reports check", () => {
     assert.ok(!result.files.some((f) => f.name === "notes.txt"));
   });
 
+  it("lists the logs in dated day folders beside the flat files, with what each says of itself", () => {
+    const fsx: ReportsFs = {
+      ...folder(["report.html"]),
+      dated: () => [{ name: "20261210/20261210_090000_translate_run.log", mtime: Date.UTC(2026, 11, 10) },
+        { name: "20261210/20261210_080000_helper.log", mtime: Date.UTC(2026, 11, 9) }],
+      describe: (file) => ({ path: file, name: path.basename(file), what: file.includes("helper") ? "Background helper" : "Translating",
+        project: null, at: "", size: 1, outcome: file.includes("helper") ? "ended" : "running", code: null, cause: null }),
+    };
+    const result = listFiles(PROJECT, fsx);
+    assert.deepEqual(result.files.map((f) => [f.name, f.label, f.outcome]), [
+      ["20261210/20261210_090000_translate_run.log", "Translating", null],
+      ["20261210/20261210_080000_helper.log", "Background helper", "failed"],
+      ["report.html", null, null]]);
+  });
+
   it("asks the commit check and the README table read only, previewing the opposite change", async () => {
     const { ctx, calls } = context({ "guard status": "guard.installed", "guard remove": "guard.installed",
       coverage_report: "coverage-readme.preview" });

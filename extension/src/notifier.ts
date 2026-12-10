@@ -268,6 +268,8 @@ export interface ToastEvent {
   text: string;
   /** A job event's kind, so the limiter can apply that kind's switch; absent on an alert. */
   job?: JobKind;
+  /** The job's run log (a failed helper job), so its notice can offer Open Log; absent when the helper wrote none. */
+  log?: string;
 }
 
 /** One toast to show (extension.ts maps severity to error, warning or information). */
@@ -275,6 +277,8 @@ export interface Toast {
   severity: Severity;
   text: string;
   count: number;
+  /** The log of the event the toast names (its most severe one), for Open Log; absent when it has none. */
+  log?: string;
 }
 
 export interface LimitOptions {
@@ -434,7 +438,13 @@ export function summarize(batch: readonly ToastEvent[], t: Translate): Toast {
   const top = sorted[0];
   const text = batch.length === 1 ? top.text
     : t("{text} (and {count} more translation updates)", { text: top.text, count: batch.length - 1 });
-  return { severity: top.severity, text, count: batch.length };
+  // The log of the event the text names: Open Log opens what the toast is about.
+  return { severity: top.severity, text, count: batch.length, ...(top.log ? { log: top.log } : {}) };
+}
+
+/** A sentence that ends with its stop, so a following sentence never runs into it. */
+function ended(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /** Percent of a job done, floored (never shows more than is done). */
@@ -481,8 +491,13 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
       out.push({ source: "job", job: "finish", severity: "info", text: t("Translation finished: {project} ({locales}), {done} of {total}.",
         { ...where, done: job.done, total: job.total }) });
     } else if (prev.state !== job.state && job.state === "failed") {
-      out.push({ source: "job", job: "failure", severity: "hard",
-        text: t("Translation failed: {project} ({locales}). Open the report in the browser to see the job.", where) });
+      // Fix (owner: "not useful errors"): the notice said only that it failed and sent the person to a browser page. It
+      // now names the helper's own cause and offers the job's log (daemon/queue.py job "cause" and "log").
+      const cause = typeof job.cause === "string" && job.cause.trim() ? job.cause.trim().split("\n")[0] : "";
+      out.push({ source: "job", job: "failure", severity: "hard", ...(job.log ? { log: job.log } : {}),
+        text: cause
+          ? t("Translation failed: {project} ({locales}): {cause} The log has every step.", { ...where, cause: ended(cause) })
+          : t("Translation failed: {project} ({locales}). The log has every step.", where) });
     } else if (prev.state === QUEUED && job.state === "running") {
       // Queued before, running now: the job started (B30).
       started();

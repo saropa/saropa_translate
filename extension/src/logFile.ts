@@ -17,6 +17,22 @@ export function stripAnsi(text: string): string {
   return text.replace(/\u001b\][^\u0007]*\u0007|\u001b\[[0-?]*[ -/]*[@-~]|\u001b./g, "");
 }
 
+/**
+ * Where modules without the extension object (hover, lookup client) send their diagnostic lines. The extension points
+ * it at its Output panel channel when it starts; before that (and in tests) lines go to the console as before.
+ */
+let diagnosticSink: (line: string) => void = (line) => console.log(`[saropa-translate] ${line}`);
+
+/** Point diagnostic lines at the extension's log channel. */
+export function setDiagnosticSink(sink: (line: string) => void): void {
+  diagnosticSink = sink;
+}
+
+/** One diagnostic line from a module that has no log of its own. */
+export function diagnostic(line: string): void {
+  diagnosticSink(line);
+}
+
 /** Tabs and check kinds that are about the tool or this PC, never about the open project. */
 export const TOOL_LOGS: ReadonlySet<string> = new Set(["projects", "tool", "engines", "settings", "benchmark",
   "prereq", "keys", "pc", "bench"]);
@@ -310,6 +326,17 @@ export function writeLog(root: string, output: string, now: Date, env: Record<st
     throw new Error(log.broken);
   }
   return log.path;
+}
+
+/**
+ * The last line of an output that says something (a notice names it as the reason): blank lines, separators and the
+ * traceback's own frame lines are skipped; keys are removed; at most 300 characters. "" when there is none.
+ */
+export function lastLine(output: string): string {
+  const lines = stripAnsi(output).split(/\r?\n/).map((l) => l.trim())
+    .filter((l) => l && !/^-{3}/.test(l) && !/^Traceback \(most recent call last\)/.test(l) && !/^File "/.test(l) && !/^\^+$/.test(l));
+  const last = lines[lines.length - 1] || "";
+  return redact(last.length > 300 ? `${last.slice(0, 297)}...` : last);
 }
 
 /** One log as a list shows it. */

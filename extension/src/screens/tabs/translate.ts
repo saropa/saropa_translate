@@ -389,6 +389,13 @@ export interface PanelView {
   also: { id: string; label: string; progress: string; state: string; stateWord: string; actions: { kind: string; label: string }[];
     /** What this job did about unreadable files: fixed duplicates, and languages left out with their fix; absent when none. */
     skipped?: string;
+    /**
+     * Why a job waits or what last went wrong (the helper's own cause, and when it tries again by itself); absent when
+     * nothing went wrong. Owner: a waiting job shows its reason on screen, not only "Waiting".
+     */
+    why?: string;
+    /** The token of the job's own run log, for Open Log; absent when the helper wrote none. */
+    logRef?: string;
     /** The note's level: attention while a language is left out, ok when every unreadable file was fixed. */
     skippedLevel?: "ok" | "attention" }[];
 }
@@ -1229,7 +1236,14 @@ function alsoRunning(ctx: TabContext): PanelView["also"] {
     const kinds = JOB_ACTIONS.filter((kind) => jobAllows(kind, job.state));
     // Each language by the name the table shows (Fix, review: the line used tags such as "ar").
     const skipped = jobSkipped(ctx, job, (locale) => languageName(ctx, locale));
+    // The helper's cause (daemon/worker.py): with a retry time it waits and tries again by itself, which needs no act.
+    const cause = typeof job.cause === "string" ? job.cause.replace(/\s+/g, " ").trim() : "";
+    const retry = job.retry_at ? new Date(job.retry_at) : null;
+    const why = !cause ? undefined : retry && !Number.isNaN(retry.getTime())
+      ? ctx.t("Tries again by itself at {time}. Last attempt: {cause}", { cause, time: retry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })
+      : ctx.t("Last attempt: {cause}", { cause });
     return { id: job.job_id,
+      ...(why ? { why } : {}), ...(job.log ? { logRef: ctx.ref(job.log) } : {}),
       label: ctx.t("{project}: {languages}", { project: job.project, languages: job.locales.join(", ") || ctx.t("all languages") }),
       progress: ctx.t("{done} of {total}", { done: n(job.done), total: n(job.total) }),
       state: job.state, stateWord: words[job.state] || job.state, actions: kinds.map((kind) => ({ kind, label: label[kind] })),
