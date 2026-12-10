@@ -49,6 +49,17 @@ A code review of the two commits above found three problems, since fixed.
 - The `cldr_plurals` import in `hub/cli/projconf.py` separated a comment from the import it explains; it now has its own comment above.
 - Tests, each file in its own process: bench/tests test_spans_checks (27), test_followups (26), test_rescore (5), test_runner (17), test_speed (14); hub/tests test_ordinal_forms (16), test_validate_garble (30), test_validate_engine_output (24), test_cli_levels_preview (24), test_validate_contract (15), test_validate_locale_script (16), test_projconf (47), test_projconf_varieties (18), test_health (58): all OK. `scripts/build.py check`: PASS.
 
+## Second review follow-up (2026-12-10)
+
+A second review of the benchmark fix found that the `flutter` flag alone was not enough, and two guards were added.
+
+- ARB prompts dropped `one` beside an English `=1`, though Flutter shows that `=1` text for the whole `one` category (Russian and Ukrainian 21, 31; French, Portuguese, Hindi, Bengali and Persian 0; Filipino 0, 2, 3; Latvian `=0` for 10-20). `bench/adapters/base.icu_instructions` now lists, for ARB rows, the selectors of the hub's own request plan (`hub.prompts.units.plan`), so a spreading `=N` is asked for as its keyword with the number, and kept only when the count is written outside the block.
+- The benchmark checks scored the hub's correct answers as failures: a keyword in place of `=1` was `icu_skeleton`, and an `=1` that writes the count was `icu_pound` or `icu_branch_spans`. ARB rows now use `cldr_plurals.flutter_swapped`, the swap rule moved out of `hub.validate.icu._selectors` so both share it, exempt the count in `=N` branches as the hub does, and report the hub's `icu.exact_form_shared` as `icu_exact_form_shared`, so a fixed-number `=1` fails in the benchmark as in a real check. `bench.report.ICU_IDS` counts both forms.
+- The changelog bullet described a Latvian fix the benchmark cannot reach (`lv` is not a benchmark locale); it now names the supported languages the change affects.
+- `cldr_plurals.CLDR_VERSIONS` records, in one place, the CLDR release of each language's rows (47 for the 19 later targets, 49 for the rest). `test_intl_plural_rules` already compared the Flutter rule copy with the installed intl for every offered locale; it now also compares every cardinal row's categories with the installed intl (0.20.3 on this PC), with "other", the fraction- and million-only categories and Vietnamese `one` (absent from intl) as the stated exceptions.
+- Latvian, Finnish and Czech ARB files were looked for under `D:\src`, read only: none exist (the only `lv`, `fi` and `cs` files are Android build intermediates, not catalogs), so no real-world plural values could be checked.
+- Tests, each file in its own process: bench/tests test_spans_checks (29), test_followups (26), test_rescore (5), test_runner (17); hub/tests test_intl_plural_rules (11), test_validate_icu (31), test_locale_list_sync (17), test_plural_overlap (28), test_plural_number_hardening (46), test_validate_contract (15), test_plural_literal_keyword (15), test_singular_one_source (49): all OK.
+
 ## Tests run
 
 Each file in its own process, from `scripts/.shared/hub/tests/`, with a temporary `SAROPA_TRANSLATE_CACHE_DIR` and the owner go-ahead, target and machine-translate variables unset:
