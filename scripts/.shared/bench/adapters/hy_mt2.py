@@ -25,7 +25,7 @@ longer wording below is this harness's own where marked):
 """
 from __future__ import annotations
 
-from bench import codec, locales
+from bench import checks, codec, locales
 from bench.adapters import base
 
 # Card: default translation instruction, Chinese form; {lang} is a Chinese name.
@@ -62,7 +62,7 @@ class HyMt2Adapter(base.Adapter):
             lines.append("每对 <gN> … </gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
         if row.get("icu"):
             # Lists the target language's plural forms (shared by every adapter).
-            lines += base.icu_instructions(row["english"], locale, "zh")
+            lines += base.icu_instructions(row["english"], locale, "zh", flutter=checks.is_arb_row(row))
         if row["english"][:1].isspace() or row["english"][-1:].isspace():
             lines.append("保留原文开头和结尾的空格。")
         if row.get("context"):

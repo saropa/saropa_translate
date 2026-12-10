@@ -74,8 +74,17 @@ class Finding:
         return {"id": self.id, "severity": self.severity, "detail": self.detail}
 
 
-def check(english: str, translation: str | None, locale: str) -> list[Finding]:
-    """All findings for *translation* of *english* into *locale*."""
+def is_arb_row(row: dict) -> bool:
+    """True when a test-set row came from a Flutter ARB file, whose plurals follow gen-l10n's rules.
+
+    There ``=0``, ``=1`` and ``=2`` are the ``zero``, ``one`` and ``two`` forms, so the prompt
+    must not ask for both and the checks must not require both (the hub rejects the pair).
+    """
+    return str((row.get("source") or {}).get("file", "")).endswith(".arb")
+
+
+def check(english: str, translation: str | None, locale: str, flutter: bool = False) -> list[Finding]:
+    """All findings for *translation* of *english* into *locale*; *flutter* for ARB rows (``is_arb_row``)."""
     if translation is None or not translation.strip():
         # Nothing else is meaningful on an empty answer.
         return [Finding("empty", HARD, "no translation returned")]
@@ -85,7 +94,7 @@ def check(english: str, translation: str | None, locale: str) -> list[Finding]:
     found += _edges(en_spans, tr_spans)
     found += _multiset(en_spans, tr_spans)
     found += _nesting(en_spans, tr_spans)
-    found += _icu(english, translation, en_spans, tr_spans, locale)
+    found += _icu(english, translation, en_spans, tr_spans, locale, flutter)
     found += _residue(english, translation)
     found += _leaks(english, translation)
     found += _control(english, translation)
@@ -144,7 +153,7 @@ def _nesting(en: list[sp.Span], tr: list[sp.Span]) -> list[Finding]:
     return []
 
 
-def _icu(english: str, translation: str, en_spans, tr_spans, locale: str) -> list[Finding]:
+def _icu(english: str, translation: str, en_spans, tr_spans, locale: str, flutter: bool) -> list[Finding]:
     """ICU parse, frame and per-branch spans (plan 3.7 items 1, 3, 4, 6)."""
     en_icu = [s.text for s in en_spans if s.type == "icu"]
     tr_icu = [s.text for s in tr_spans if s.type == "icu"]
@@ -182,7 +191,7 @@ def _icu(english: str, translation: str, en_spans, tr_spans, locale: str) -> lis
         # so the full list is kept when the partners do not account for every block.
         if len(partnered) == len(tr_nodes):
             en_nodes = partnered
-    return out + _compare_complex(en_nodes, tr_nodes, locale)
+    return out + _compare_complex(en_nodes, tr_nodes, locale, flutter)
 
 
 def _pair_key(node) -> tuple[str, str]:
@@ -190,7 +199,7 @@ def _pair_key(node) -> tuple[str, str]:
     return (node.name, node.kind)
 
 
-def _compare_complex(en_list, tr_list, locale: str) -> list[Finding]:
+def _compare_complex(en_list, tr_list, locale: str, flutter: bool) -> list[Finding]:
     """Frame of each plural/select node and the spans of each branch, recursively."""
     # Order may change between languages; names, kinds, offsets and counts may not.
     # The ordering rule is shared with the hub validator, so the two cannot drift.
@@ -208,18 +217,18 @@ def _compare_complex(en_list, tr_list, locale: str) -> list[Finding]:
             if set(en_br) != set(tr_br):
                 out.append(Finding("icu_skeleton", HARD, f"{tr_node.name}: select keywords changed"))
         else:
-            out += _plural_selectors(en_node, en_br, tr_br, locale)
+            out += _plural_selectors(en_node, en_br, tr_br, locale, flutter)
         for selector, tr_body in tr_br.items():
             # An added CLDR category is compared with English 'other' (plan 3.7 item 4).
             en_body = en_br.get(selector, en_br.get("other"))
             if en_body is None:
                 continue
             out += _branch_spans(en_node, selector, en_body, tr_body)
-            out += _compare_complex(icu.complex_nodes(en_body), icu.complex_nodes(tr_body), locale)
+            out += _compare_complex(icu.complex_nodes(en_body), icu.complex_nodes(tr_body), locale, flutter)
     return out
 
 
-def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str) -> list[Finding]:
+def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str, flutter: bool) -> list[Finding]:
     """Explicit =N kept; a needed form that is missing fails; an extra form is only noted."""
     out = []
     en_exact = {s for s in en_br if s.startswith("=")}
@@ -243,7 +252,8 @@ def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str) -> list[Findi
     # Owner ruling: a missing form the language needs fails. "Needed" is the hub
     # validator's rule (=N coverage and million-only categories are exempt).
     explicit = frozenset(int(s[1:]) for s in tr_exact)
-    missing = sorted((cldr_plurals.required(locale, explicit, ordinal) or frozenset()) - named)
+    # Fix: without *flutter*, a Latvian ARB answer with only "=0" failed for lacking "zero", the same form there.
+    missing = sorted((cldr_plurals.required(locale, explicit, ordinal, flutter) or frozenset()) - named)
     if missing:
         out.append(Finding("icu_category_missing", HARD, f"{node.name}: {locale} needs {missing}"))
     return out

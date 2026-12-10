@@ -230,7 +230,9 @@ def summarize_pass(plan: Plan, setting: Setting, repeat: int, results: list, ela
     """(pass record, answer rows); *baseline* maps row id to the text of the one-and-one setting."""
     answers, hard, changed, compared = [], 0, 0, 0
     for row, result in zip(plan.rows, results):
-        findings = checks.check(row["english"], result.value, plan.locale) if result.status == OK else []
+        # ARB rows are judged by Flutter's plural rules; an unanswered row has nothing to check.
+        findings = checks.check(row["english"], result.value, plan.locale,
+                                flutter=checks.is_arb_row(row)) if result.status == OK else []
         broken = len(checks.hard(findings))
         hard += bool(broken)
         # Only texts both settings translated can be compared.

@@ -27,6 +27,7 @@ import json
 import shutil
 from pathlib import Path
 
+from bench import checks
 from hub import validate as hv
 
 # Findings the runner adds from the response itself; the text validators
@@ -45,9 +46,8 @@ def profile_for(source: dict) -> str:
     VS Code / web JSON bundles of the other projects (both of those profiles
     turn on the same span kinds).
     """
-    file = str(source.get("file", ""))
-    # ARB is the only ICU catalog format in the set.
-    if file.endswith(".arb"):
+    # ARB is the only ICU catalog format in the set; the live checks use the same test.
+    if checks.is_arb_row({"source": source}):
         return "arb"
     if source.get("project") == "saropa.com":
         return "html_tm"

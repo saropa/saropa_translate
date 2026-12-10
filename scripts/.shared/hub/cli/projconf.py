@@ -97,8 +97,9 @@ from hub.project_config.schema import AFTER_RUN_KEYS, LANGUAGE_NAMES, MAX_AUDIEN
 from hub.project_config import describe
 from hub.prompts import languages
 from hub.settings import lock, paths, register, registry
-# The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
+# ``show`` reports which plural checks each language gets (Setup > Languages), read from the validator's own tables.
 from hub.validate import cldr_plurals
+# The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
 from hub.variants import settings_rows
 from hub.write import file_undo
 from hub.write.backup import BackupError, default_root
