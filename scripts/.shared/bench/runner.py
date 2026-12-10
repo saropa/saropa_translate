@@ -15,6 +15,13 @@ Phases per candidate, in order:
    slot count (plan 5.7: "3 repeats of a 30-string timing subset;
    throughput at 1, 2 and 4 slots").
 
+Before the first load, ``preflight`` lists every candidate that cannot run
+(not pulled; a ``@llama.cpp`` model its backend refuses), so the command
+stops with the reason instead of skipping it mid-run. The free graphics
+memory a candidate waits for is its measured loaded size when the hub has
+one (``hub.engines.loaded_sizes``, the record a translation run uses), else
+its file size, plus the same 0.5 GiB headroom.
+
 Execution, per candidate: refuse if it is not pulled or another model is
 loaded; load once at the run's num_ctx; require ``size_vram == size``;
 sample GPU memory every second; run; unload with keep_alive 0; confirm the
@@ -243,12 +250,15 @@ class Executor:
 
     def __init__(self, plan: RunPlan, client, out_dir: Path, sampler_factory, clock=time.monotonic,
                  log=_say, wait_s: float = 0.0, memory_query=None, sleep=time.sleep,
-                 poll_s: float = admission.POLL_SECONDS):
+                 poll_s: float = admission.POLL_SECONDS, sizes=None):
         """*client* is an OllamaClient or a test fake; *sampler_factory* returns a GpuSampler-like object.
 
         *wait_s* is how long a candidate waits for a busy GPU before the run
         stops (0: stop at once). *memory_query* returns (used, total) MiB or
         None; None (the default) skips the free-VRAM signal.
+
+        *sizes* is the hub's measured loaded sizes (``hub.engines.loaded_sizes.LoadedSizes``),
+        the same record a translation run checks against; None sizes the need by file size only.
 
         *out_dir* may hold an earlier run of the same plan: what it finished is
         not sent again. Raises ``resume.ResumeError`` when it holds another plan.
@@ -263,6 +273,10 @@ class Executor:
         self.memory_query = memory_query
         self.sleep = sleep
         self.poll_s = poll_s
+        self.sizes = sizes
+        # Candidates that did not run (load failed, spilled to the CPU): the command reports them, so a
+        # comparison that skipped a model never ends as a plain success.
+        self.skipped: list[dict] = []
         # Read (and refuse a mismatch) before touching any file, then remove
         # what will be redone so a rerun never leaves two rows for one request.
         self.state = resume.scan(self.out_dir, plan)
@@ -324,6 +338,51 @@ class Executor:
         if self._timeouts_in_a_row >= MAX_CONSECUTIVE_TIMEOUTS:
             raise RunAborted(f"{self._timeouts_in_a_row} requests in a row timed out ({exc})")
 
+    def preflight(self) -> list[dict]:
+        """Every candidate with work left that cannot run on this PC, before anything is loaded.
+
+        Fix (owner: "I cannot do a model compare"): a model that was not installed was skipped in the
+        middle of the run and the run still ended as done, so the comparison silently lacked it. Each
+        problem is ``{candidate, model, reason, error}``; *error* is the refusal (None for not pulled).
+        A ``@llama.cpp`` model is checked by its backend (program, files, free memory) without starting it.
+        """
+        from hub.engines.ollama import LoadRefused  # noqa: PLC0415 - the llama.cpp refusals share this base
+        problems: list[dict] = []
+        pulled = {m.get("name") for m in self.client.models()}
+        check = getattr(self.client, "check_fits", None)
+        for cand in self.plan.candidates:
+            # A finished candidate is not loaded again, so its fit does not matter now.
+            if not self._pending(cand):
+                continue
+            if cand.split and check is not None:
+                try:
+                    check(cand.model)
+                except LoadRefused as exc:
+                    problems.append({"candidate": cand.id, "model": cand.model, "reason": str(exc), "error": exc})
+                continue
+            if cand.model not in pulled:
+                problems.append({"candidate": cand.id, "model": cand.model, "reason": "not pulled", "error": None})
+        return problems
+
+    def _skip(self, cand: Candidate, record: dict, reason: str, error: Exception | None = None) -> None:
+        """Record a candidate that did not run, in loads.jsonl (by the caller) and for the command's report."""
+        record["skipped"] = reason
+        self.skipped.append({"candidate": cand.id, "model": cand.model, "reason": reason, "error": error})
+
+    def _need_mib(self, cand: Candidate, row: dict) -> tuple[int | None, str]:
+        """The free graphics memory *cand* needs, in MiB, and where the figure comes from.
+
+        Fix: the need was the model FILE size (qwen3.5:9b: 6248 MiB + 512), while the model loads at about
+        5281 MiB, so a run waited 17 minutes at 6100-6460 MiB free and did 0 of 80. A translation run uses
+        the size measured when the model was last fully on the card (``loaded_sizes``); the comparison now
+        reads the same record, and falls back to the file size only when nothing was measured.
+        """
+        if self.sizes is not None:
+            measured = self.sizes.get(cand.model, row.get("digest"), self.plan.num_ctx)
+            if measured:
+                return admission.need_mib_from_size(measured), "measured"
+        return admission.need_mib_from_size(row.get("size")), "file"
+
     def _loaded(self, model: str) -> dict | None:
         """The /api/ps entry for *model*, if loaded."""
         return next((m for m in self.client.ps() if m.get("name") == model or m.get("model") == model), None)
@@ -334,7 +393,8 @@ class Executor:
         record = {"candidate": cand.id, "model": cand.model, "num_ctx": self.plan.num_ctx}
         pulled = {m.get("name"): m for m in self.client.models()}
         if cand.model not in pulled:
-            record["skipped"] = "not pulled (the harness never pulls)"
+            # preflight() normally stops the run before this; kept for a model removed while the run goes.
+            self._skip(cand, record, "not pulled (the harness never pulls)")
             resume.put_load(self.out_dir, record)
             self.log(f"[bench] {cand.id}: {cand.model} is not pulled; skipped")
             return
@@ -348,8 +408,11 @@ class Executor:
         # client is active; never unload someone else's model. Task 3: wait for
         # it (and for enough free VRAM) up to the time limit instead of stopping.
         probes = [admission.other_models_probe(self.client.ps)]
+        admitted_by_measure = False
         if self.memory_query is not None:
-            need = admission.need_mib_from_size(pulled[cand.model].get("size"))
+            need, source = self._need_mib(cand, pulled[cand.model])
+            record["need_mib"], record["need_source"] = need, source
+            admitted_by_measure = source == "measured"
             probes.append(admission.free_vram_probe(self.memory_query, need))
         try:
             record["admission_wait_s"] = admission.wait_until_clear(
@@ -363,8 +426,9 @@ class Executor:
             try:
                 resp = self.client.load(cand.model, self.plan.num_ctx, base.RUN_KEEP_ALIVE)
             except (OllamaError, OllamaTimeout) as exc:
-                # One model that will not load must not take the other candidates with it.
-                record["skipped"] = f"load failed: {exc}"
+                # One model that will not load must not take the other candidates with it; the command
+                # still reports it (self.skipped), so the run does not end as a plain success.
+                self._skip(cand, record, f"load failed: {exc}", exc)
                 self.log(f"[bench] {cand.id}: load failed; skipped ({exc})")
                 return
             record["load_wall_s"] = self.clock() - started
@@ -374,6 +438,13 @@ class Executor:
             record["size_vram"] = entry.get("size_vram")
             record["context_length"] = entry.get("context_length")
             record["fits_gpu"] = bool(entry) and entry.get("size") == entry.get("size_vram")
+            # Keep the measured size for the next check (comparison and translation share the record);
+            # a load admitted by a measured size that then spilled drops it, as a translation run does.
+            if self.sizes is not None and not cand.split:
+                if record["fits_gpu"]:
+                    self.sizes.record(cand.model, record.get("digest"), self.plan.num_ctx, entry)
+                elif admitted_by_measure:
+                    self.sizes.failed(cand.model, record.get("digest"), self.plan.num_ctx)
             if cand.split:
                 # A split model (llama.cpp) is not on the card alone by design; record that and run it.
                 record["fits_gpu"] = False
@@ -381,7 +452,7 @@ class Executor:
             elif not record["fits_gpu"]:
                 # Plan 5.6: otherwise unload and step down; for the benchmark,
                 # the candidate fails the GPU criterion and is not run.
-                record["skipped"] = "size_vram != size (spills to CPU)"
+                self._skip(cand, record, "size_vram != size (spills to CPU)")
                 self.log(f"[bench] {cand.id}: not fully on GPU ({entry}); skipped")
                 return
             for p in self._pending(cand):

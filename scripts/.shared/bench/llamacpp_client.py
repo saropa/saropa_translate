@@ -7,6 +7,7 @@ goes to a ``LlamaCppBackend`` built on first use, every other model to the ``Oll
 * ``models`` lists a llama.cpp model only when its quant's files are all on disk and the installed
   ``llama-server`` is new enough; otherwise the runner skips it as "not pulled", like an Ollama model.
   Its size is left out, so the free-VRAM wait does not ask for the whole download on the card.
+* ``check_fits`` runs every check of a start without starting (the runner's preflight).
 * ``load`` starts the server (fit, split, out-of-memory retry: the backend's own steps); a refusal
   becomes ``OllamaError`` so the runner skips this model and goes on with the others.
 * ``chat`` turns the adapter's Ollama body into the server's /v1/chat/completions body (the
@@ -68,6 +69,15 @@ class RoutingClient:
         if loaded:
             rows.append({"name": loaded, "model": loaded, "size": None, "size_vram": None})
         return rows
+
+    def check_fits(self, model: str) -> None:
+        """Raise the hub's ``LoadRefused`` when a llama.cpp *model* could not start now; starts nothing.
+
+        The runner's preflight calls it, so a missing program, missing files or too little free memory
+        is said before the comparison instead of the model being skipped in it. Ollama models pass.
+        """
+        if is_llamacpp(model):
+            self._llama().check_fits(model)
 
     def load(self, model: str, num_ctx: int, keep_alive: str) -> dict:
         """Start llama-server for a llama.cpp model; Ollama loads the rest."""

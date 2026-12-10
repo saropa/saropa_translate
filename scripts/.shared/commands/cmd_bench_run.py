@@ -149,12 +149,37 @@ def report_progress(executor: runner.Executor) -> None:
     executor.log = both
 
 
+def report_unrunnable(problems: list[dict], before: bool) -> None:
+    """Say which models cannot run and why, as a cause the screen words with its fix, and on stderr.
+
+    *before*: True when the run stopped before its first request (preflight), False when models were
+    skipped during it. The cause goes out for the first model; every model is named on stderr.
+    """
+    first = problems[0]
+    if first["error"] is not None:
+        # A refusal with its own facts (memory needed and free, the smaller size, the program missing).
+        causes.report_handled(first["error"].__cause__ if _wrapped(first["error"]) else first["error"])
+    else:
+        # Not pulled: one cause naming every missing model, so the screen offers Download once.
+        causes.report("not_pulled", model=", ".join(p["model"] for p in problems if p["error"] is None))
+    lead = t("bench.run.cannot_run") if before else t("bench.run.skipped")
+    lines = [f"  {p['candidate']} ({p['model']}): {p['reason']}" for p in problems]
+    sys.stderr.write(f"\n[bench_run] STOPPED: {lead}\n" + "\n".join(lines) + f"\n{t('bench.run.cannot_run_fix')}\n")
+
+
+def _wrapped(exc: BaseException) -> bool:
+    """True when *exc* is the bench client's wrapper of a hub load refusal (llama.cpp start); the refusal has the facts."""
+    inner = exc.__cause__
+    return inner is not None and any(c.__name__ == "LoadRefused" for c in type(inner).__mro__)
+
+
 def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, sampler_factory,
-            memory_query, wait_s: float) -> int:
+            memory_query, wait_s: float, sizes=None) -> int:
     """Show the counts, then run or resume into *out*; every expected stop is a message, not a traceback.
 
     Separate from ``main`` so tests drive it with fakes; ``main`` reaches it
-    only after every real-run gate has passed.
+    only after every real-run gate has passed. *sizes* is the hub's measured
+    loaded sizes (None: file sizes only).
     """
     from bench.gpu import GpuBusy  # noqa: PLC0415 - never loaded by a dry run
     from bench.ollama_client import OllamaError, OllamaTimeout, OllamaUnavailable  # noqa: PLC0415
@@ -176,7 +201,15 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
         with mutex_factory(wait_s=wait_s):
             meta["ollama_version"] = client.version().get("version")
             (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-            executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query)
+            executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query,
+                                       sizes=sizes)
+            # Fix: a model that was not installed (or cannot load) was skipped mid-run and the run still
+            # ended as done; now it is named, with its fix, before any request is sent.
+            problems = executor.preflight()
+            if problems:
+                executor.close()
+                report_unrunnable(problems, before=True)
+                return 3
             report_progress(executor)
             executor.run()
     except resume.ResumeError as exc:
@@ -192,7 +225,13 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
         return 130
     print(f"[bench_run] done: {executor.done} of {executor.total} requests, {executor.failed} failed; "
           f"results in {out}")
-    # Failed or skipped work is still owed, and the same command picks it up.
+    # Fix (exit 0 with models missing): a model skipped during the run (load failed, spilled to the
+    # CPU) makes the comparison incomplete, so it ends with the reason and a non-zero code.
+    if executor.skipped:
+        report_unrunnable(executor.skipped, before=False)
+        sys.stderr.write(f"{resume_hint}\n")
+        return 3
+    # Failed answers are still owed, and the same command picks them up.
     if executor.failed or executor.done < executor.total:
         print(f"[bench_run] {resume_hint}")
     return 0
@@ -248,12 +287,17 @@ def main(argv: list[str] | None = None) -> int:
     from bench.gpu import GpuMutex, GpuSampler, query_memory  # noqa: PLC0415
     from bench.ollama_client import OllamaClient  # noqa: PLC0415
 
+    from hub import settings as hub_settings  # noqa: PLC0415 - the per-machine hub folder
+    from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
+
     client = OllamaClient(port=args.port)
     # A llama.cpp contestant (Q4) runs on the hub's own llama-server; the others stay on Ollama.
     if any(c.split for c in plan.candidates):
         client = llamacpp_client(client)
+    # The measured loaded sizes a translation run checks against: one record, so both admit the same load.
+    sizes = LoadedSizes(hub_settings.paths.hub_root(None))
     return execute(plan, run_meta(args, plan, locale_list, parallel), out, client,
-                   GpuMutex, GpuSampler, query_memory, max(0.0, args.wait_gpu_minutes) * 60)
+                   GpuMutex, GpuSampler, query_memory, max(0.0, args.wait_gpu_minutes) * 60, sizes=sizes)
 
 
 if __name__ == "__main__":
