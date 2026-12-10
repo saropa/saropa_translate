@@ -52,6 +52,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - A Saropa Translate log channel in the Output panel takes the extension's messages and every run's live output.
 - The background helper writes its output to a dated helper log, and each helper job writes its own run log in the project.
 - Ollama requests are logged to a dated request log, and `ollama serve` and `llama-server` output goes to dated logs.
+- After the checking rules change, the Translate home says how many stored translations now fail a newer check, with Review Them, which opens Review on that group; nothing is shown when none do.
 
 ### Fixed
 

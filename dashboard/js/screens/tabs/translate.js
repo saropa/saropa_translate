@@ -414,6 +414,25 @@
     view.summary.hidden = !lines.length;
   }
 
+  /**
+   * The newer-check line: how many stored translations fail a check added or tightened since they were made, and
+   * Review Them, which opens Review on that group (its Redo, Approve and Edit clear each one). A warning with its way
+   * to the fix in the same line (style guide 7.11). None, or a list that could not be read: nothing is drawn.
+   */
+  function drawStricter() {
+    view.stricter.replaceChildren();
+    const count = state.stricter || 0;
+    view.stricter.hidden = !count;
+    // Nothing newly fails: no line at all (owner ruling), not a green "0".
+    if (!count) { return; }
+    view.stricter.appendChild(el("p", { class: "translate-summary-line", role: "status" }, [
+      kit.status({ level: "attention", compact: true }).node,
+      el("span", { class: "translate-grow", text: kit.tp("translate.stricter.line", count) }),
+      // Only opens another tab (style guide 5.2): a link with the arrow, never the tab's blue button.
+      kit.button({ label: t("translate.stricter.review"), icon: "arrow-right", kind: "link", busyOnClick: false,
+        onClick: function () { ctx.op("reviewStricter"); } })]));
+  }
+
   /** True while the project may not be written, so no button that writes it is shown. */
   function writeBlocked() {
     return state.approval === "needed" || state.approval === "read_only";
@@ -1620,6 +1639,7 @@
     view.body.classList.toggle("is-done", state.status === "ready" && state.total === 0);
     drawEngine();
     drawLanguages();
+    drawStricter();
     drawActions();
     drawResult();
     drawPanel();
@@ -1639,7 +1659,7 @@
       ctx = context;
       view = { approvalButton: null, review: null, finish: null, allButton: null, first: null,
         regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [] };
-      ["whole", "failure", "headline", "steps", "summary", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
+      ["whole", "failure", "headline", "steps", "summary", "stricter", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
@@ -1684,7 +1704,7 @@
       // W3: the numbered steps sit directly above the actions, in the button's place (UX redesign 7.2).
       // W7: the run panel leads, so what is translating (or how the last run ended) is the first thing seen.
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.headline, view.steps, view.actions, view.runSlot,
-        view.summary, view.focusNote, view.confirm, view.preview, view.languages, view.regional, view.differences, view.textList, view.engine]);
+        view.summary, view.stricter, view.focusNote, view.confirm, view.preview, view.languages, view.regional, view.differences, view.textList, view.engine]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);

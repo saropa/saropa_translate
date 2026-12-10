@@ -27,6 +27,10 @@
  *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
  *     confirm bars and refusal lines are written here.
  *
+ * After the checking rules change, the home says how many stored translations now fail a check added or tightened
+ * since they were made (the review check's `levels preview` list, stricterCount) and opens Review on that group
+ * ("Fails a newer check"). Nothing is said when none fail or the list could not be read.
+ *
  * The run card narrows one run only by the texts ticked in the preview (run --key), and by the one language
  * another tab handed over (Problems > Translate These). Both live in tab memory, are checked again at the
  * click, and reach the command only through runArgs().
@@ -48,6 +52,8 @@ import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, offeredRun, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
+// The newer-check list the review check already reads (levels preview), counted as Review counts its group.
+import { ReviewCheck, itemId } from "./reviewModel";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
   tableRowRun, appendTargetLine, languageName } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
@@ -361,6 +367,12 @@ export interface TranslateState {
   panel: PanelView;
   /** W9: the language table under the Translate button (Overview's list, its sort, row actions and Progress over time). */
   table: HomeTable;
+  /**
+   * Stored translations that fail a check added or tightened since they were made (the review check's newer-check
+   * list). 0 when none fail, the list could not be read or the review check has not answered yet: the screen then
+   * shows nothing, since there is nothing to do (owner ruling: nothing shown when none newly fail).
+   */
+  stricter: number;
 }
 
 /**
@@ -1102,6 +1114,21 @@ function focusView(ctx: TabContext, rows: LanguageRow[]): TranslateState["focus"
   return held && row ? { locale: held.locale, name: row.name, seq: held.seq } : null;
 }
 
+/**
+ * How many stored translations fail a check added or tightened since they were made: the texts of the review check's
+ * newer-check list (`levels preview`), each counted once, as Review counts its "Fails a newer check" group, so the
+ * number the home says is the number that group shows after the click.
+ */
+export function stricterCount(ctx: TabContext): number {
+  const data = dataOf(ctx.check<ReviewCheck>("review"));
+  // Not read yet, or the newer-check list failed (null): nothing is claimed; Review says the list is unreadable.
+  if (!data || !Array.isArray(data.stricter)) {
+    return 0;
+  }
+  // One text per string and language, whatever the list repeats (Review merges repeats into one row too).
+  return new Set(data.stricter.map((p) => itemId(p))).size;
+}
+
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
   const check = ctx.check<TranslateFacts>("flutter");
@@ -1171,6 +1198,7 @@ export function translateState(ctx: TabContext): TranslateState {
     regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
     panel: panelView(ctx, names),
     table: homeTable(ctx, rows),
+    stricter: stricterCount(ctx),
   };
 }
 
@@ -2371,6 +2399,13 @@ export const controller: TabController = {
         // A stale row (fixed meanwhile) or a host without hand-over: the redraw shows the current counts.
         ctx.refresh();
       }
+    } else if (op === "reviewStricter") {
+      // Review Them beside "{n} translations fail a newer check": Review opens on that group, where Redo, Approve and
+      // Edit clear each one. Nothing is written or started by this click. Without hand-over the redraw ends it.
+      if (stricterCount(ctx) > 0 && ctx.open) {
+        ctx.open("review", { chip: "stricter" });
+      }
+      ctx.refresh();
     } else if (op === "regionalTick") {
       // Ticked is the default, so only the unticked regional languages are remembered.
       const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };
