@@ -17,9 +17,12 @@ sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
+import os  # noqa: E402
 import sqlite3  # noqa: E402
 import tempfile  # noqa: E402
+import time  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from hub.validate import HARD, ValidateContext, memo, validate  # noqa: E402
 
@@ -119,8 +122,46 @@ class MemoTests(unittest.TestCase):
 
     def test_the_shared_record_lives_in_the_isolated_cache_folder(self):
         """Tests never write the real cache: the shared record follows SAROPA_TRANSLATE_CACHE_DIR."""
+        path = memo._cache_path()
         # Both sides resolved: target_paths resolves the folder (a short 8.3 temp name would differ otherwise).
-        self.assertEqual(memo._cache_path().resolve(), (Path(_isolation.CACHE_DIR) / memo.FILE_NAME).resolve())
+        self.assertEqual(path.parent.resolve(), Path(_isolation.CACHE_DIR).resolve())
+        # One file per fingerprint, so two Pythons or two copies of the code never empty each other's record.
+        self.assertEqual(path.name, f"validate_memo-{memo.fingerprint()[:16]}.sqlite3")
+
+    def test_the_build_of_one_python_release_keeps_the_fingerprint(self):
+        """3.14 and 3.14t of one release share a record (owner report 2026-12-10: each emptied the other's)."""
+        memo.fingerprint.cache_clear()
+        try:
+            plain = memo.fingerprint()
+            with mock.patch.object(sys, "version", sys.version + " free-threading build"):
+                memo.fingerprint.cache_clear()
+                self.assertEqual(memo.fingerprint(), plain)
+            # Another release can decide a regex or Unicode question differently: its own record.
+            with mock.patch.object(memo, "_interpreter", lambda: b"cpython 9.9.9 unicode 99"):
+                memo.fingerprint.cache_clear()
+                self.assertNotEqual(memo.fingerprint(), plain)
+        finally:
+            memo.fingerprint.cache_clear()
+
+    def test_prune_removes_only_records_unused_for_a_week(self):
+        """Old records (and their side files) go; the open one and a recently used one stay."""
+        folder = Path(self._tmp.name)
+        keep = folder / "validate_memo-aaaa.sqlite3"
+        recent = folder / "validate_memo-bbbb.sqlite3"
+        old = [folder / "validate_memo-cccc.sqlite3", folder / "validate_memo-cccc.sqlite3-wal",
+               folder / memo.FILE_NAME]
+        other = folder / "mt_cache.sqlite3"
+        for path in [keep, recent, other, *old]:
+            path.write_bytes(b"x")
+        weeks_ago = time.time() - (memo.KEEP_DAYS + 1) * 86400
+        # The open record and an unrelated cache file are old too: neither may be removed.
+        for path in [keep, other, *old]:
+            os.utime(path, (weeks_ago, weeks_ago))
+        memo._prune(keep)
+        self.assertTrue(keep.exists())
+        self.assertTrue(recent.exists())
+        self.assertTrue(other.exists())
+        self.assertFalse(any(path.exists() for path in old))
 
 
 if __name__ == "__main__":

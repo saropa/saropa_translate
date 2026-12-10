@@ -203,11 +203,16 @@ def _caches(args, project: ProjectRef) -> list[oldcache.OldCache]:
         raise _Stop(t("redo.error.old_cache", detail=str(exc)), _common.FAILED) from exc
 
 
-def _found(args, project: ProjectRef, caches) -> list[redo_find.Found]:
-    """Every shipped value with its engine, filtered by the command's options."""
+def _found(args, project: ProjectRef, caches, *, progress: bool = False) -> list[redo_find.Found]:
+    """Every shipped value with its engine, filtered by the command's options.
+
+    *progress*: one progress line per language file read. Only the read-only ``attention`` list asks for
+    it: a redo run's own progress lines count translated texts per language, which these would confuse.
+    """
     try:
         # This run's hub folder, so a text accepted there is not offered as failed.
-        rows = audit_levels.collect(project.root, project.config, hub=_common.hub_root(args))
+        rows = audit_levels.collect(project.root, project.config, hub=_common.hub_root(args),
+                                    on_file=_common.language_progress if progress else None)
     except AuditError as exc:
         raise _Stop(str(exc), _common.FAILED) from exc
     try:
@@ -732,7 +737,8 @@ def _attention(args, root: Path) -> int:
     # W7: a redo cut off before its end is journaled first, so its strings are listed as redone (pending).
     _settle_pending(root, project)
     caches = _caches(args, project)
-    found = _found(args, project, caches)
+    # Review's first step: a long read on a large project, so it says which language it is on.
+    found = _found(args, project, caches, progress=True)
     try:
         pending = journal.pick(journal.entries(root, project.name), decision=journal.PENDING)
         kept = journal.dismissed(root, project.name)
