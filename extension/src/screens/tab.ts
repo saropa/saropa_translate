@@ -15,7 +15,7 @@ import type { GitRun } from "../git/gitCli";
 import { HelperControl } from "../services/helper";
 import { IdleRunsControl } from "../services/idleRuns";
 import { DistributiveOmit, RunInput, RunOutcome, RunWriting, UndoPlan } from "./runService";
-import { RunState, SectionId, TabId } from "./protocol";
+import { RunFix, RunState, SectionId, TabId } from "./protocol";
 import { StatusLevel } from "./status";
 
 /**
@@ -245,6 +245,18 @@ export interface TabContext {
   kept?: KeptStore;
   /** One line for the extension's own log (a failed action and why). Absent in tests that ignore it. */
   log?(line: string): void;
+  /**
+   * Additive (owner: "when translations fail there's nothing for me to inspect"): every reports folder that may hold
+   * run logs, newest layout first (logFile.logFolders: the project's when writable, the tool's data folder, the tool's
+   * old one). The Logs tab lists them. Optional so test contexts and older hosts may leave it out: the tab then lists none.
+   */
+  logFolders?(): string[];
+  /**
+   * Additive: put one line, with an optional fix button, on the run bar in the card of the control being handled
+   * (RunService.report), for a click that started nothing and whose redraw alone would not say why (no silent clicks).
+   * Optional so test contexts and older hosts may leave it out: the tab then only redraws.
+   */
+  notice?(line: string, fix?: RunFix): void;
   /**
    * Additive (settings UI plan step 6, owner ruling O-S1): the value in use of one of this extension's
    * VS Code settings, by key without "saropaTranslate." (the package.json default when nothing is

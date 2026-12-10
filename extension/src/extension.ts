@@ -57,7 +57,7 @@ import { Scheduler, runCheckChild } from "./checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
 import { hoverProviders, kindWords } from "./hover";
-import { LOG_FOLDER, isProtectedFolder, logRoot, writeLog } from "./logFile";
+import { LOG_FOLDER, isProtectedFolder, logFolders, logRoot, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
@@ -327,6 +327,7 @@ class Extension {
     });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
+      logFolders: () => this.logFoldersNow(),
       // Integrator fix: both services were made without their deps. RenderService then answered
       // "not available yet" to every preview, and LookupService guessed the folder from the active
       // editor instead of using this window's project (the same folder the screens show).
@@ -620,6 +621,15 @@ class Extension {
       project: this.projectFolder(), tool, data: this.data(),
       isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()),
     });
+  }
+
+  /** Every reports folder that may hold run logs (the project's when writable, the data folder's, the tool's old one), for Check > Logs. */
+  private logFoldersNow(): string[] {
+    const repo = this.repo();
+    // Same tool folder rule as logRootFor: a bundled tool's old logs sit where an update may remove them.
+    const tool = repo && writableRoot(repo, this.context.extensionPath, this.data(), fs.existsSync);
+    return logFolders({ project: this.projectFolder(), tool, data: this.data(),
+      isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()) });
   }
 
   /**
