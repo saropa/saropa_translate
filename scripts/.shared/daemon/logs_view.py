@@ -78,5 +78,8 @@ def read(where: Iterable[Path | str], wanted: str, offset: int = 0) -> dict | No
             # Read again after the text so the outcome matches what was read (a run that just ended).
             fresh = log_layout.describe(Path(row["path"]))
             fresh["id"] = wanted
-            return {**fresh, "text": text, "offset": after}
+            # cut: a first read (offset 0) of a log longer than one read starts at its newest part
+            # (log_layout.read_from), so the page can say the top of the file is not shown.
+            cut = offset <= 0 and after > READ_BYTES
+            return {**fresh, "text": text, "offset": after, "cut": cut}
     return None

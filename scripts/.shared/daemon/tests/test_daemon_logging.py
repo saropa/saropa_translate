@@ -328,9 +328,24 @@ class LogsViewTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("refused", one["text"])
         self.assertGreater(one["offset"], 0)
+        # A short log is read whole, so the page shows no "newest part only" note.
+        self.assertFalse(one["cut"])
         # Asked again from that offset: nothing new.
         status, tail = self.get(f"/api/view/log?id={row['id']}&offset={one['offset']}")
         self.assertEqual(tail["text"], "")
+
+    def test_long_log_first_read_is_cut(self):
+        """A first read of a log longer than one read starts at its newest part and says so (cut)."""
+        with log_layout.open_log(self.reports, "long_run") as log:
+            # Lines past one read's size, so the top of the file cannot be in the first answer.
+            for n in range(logs_view.READ_BYTES // 40 + 10):
+                log.line(f"line {n:06d} " + "x" * 30)
+        row = next(r for r in logs_view.listing([self.reports]) if r["what"] == "long_run")
+        one = logs_view.read([self.reports], row["id"], 0)
+        self.assertTrue(one["cut"])
+        self.assertNotIn("line 000000 ", one["text"])
+        # A later read from an offset is never a cut first read.
+        self.assertFalse(logs_view.read([self.reports], row["id"], one["offset"])["cut"])
 
     def test_unknown_ids_and_paths_are_refused(self):
         """A path, a guess or a bad offset is never read."""

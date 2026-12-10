@@ -53,7 +53,8 @@ reports folder, the tool's reports folder and each registered project's `reports
 `{folders, hub_folder, logs: [{id, name, what, project, at, size, outcome, code, cause, path}]}`, with
 `outcome` one of `done`, `failed`, `stopped`, `running`, `ended`, `unknown`. `log` answers one log by the
 `id` the listing gave (never a path; an id not in the current listing is 404) from byte `offset`:
-the listing fields plus `text` and the next `offset`, for a live tail. A job row of the `jobs` view
+the listing fields plus `text`, the next `offset`, and `cut` (true when a first read of a long log starts at
+its newest part), for a live tail. The Logs page reads an open running log every 2 s and the list every 5 s. A job row of the `jobs` view
 carries `log_id` when its run wrote a log, so the Jobs page links to it (`#/logs/<id>`).
 
 Actions the live pages send (answered by the daemon or the extension, never by a static report):
