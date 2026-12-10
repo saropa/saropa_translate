@@ -17,10 +17,13 @@ for 13 layers the rule predicts 6.77 GB on the card (0.39 GB over, the safe
 side). For that PC it puts 16 layers on the card, needs 12.0 GB of the 15.0 GB
 of memory, and refuses the next larger quant (UD-Q2_K_XL needs 16.7 GB).
 
-The quant choice uses total memory (what the PC can ever hold: a download
-should not depend on what is open right now). The split at load time uses
-free card memory measured just before the load, so other programs on the
-card push more experts to system memory instead of failing the load.
+``choose`` judges total memory (what the PC can ever hold). ``options``
+adds the verdict for free memory now, and ``default`` picks the quant used
+when the person chose none: one that loads now, on disk first (fix: the
+choice by total memory offered UD-IQ4_XS, whose load then needed 18.3 GB
+free on a PC with 6 GB free). The split at load time uses free card memory
+measured just before the load, so other programs on the card push more
+experts to system memory instead of failing the load.
 """
 from __future__ import annotations
 
@@ -127,3 +130,79 @@ def choose(model: Model, ram_total_bytes: int | None, vram_total_bytes: int | No
 def live_split(model: Model, quant: Quant, free_vram_bytes: int) -> Split:
     """The split for a load now, from free card memory read just before it."""
     return split(model, quant, free_vram_bytes / GB - LIVE_MARGIN_GB)
+
+
+def free_ram_need_bytes(s: Split) -> int:
+    """Free system memory a load of *s* needs now: its memory need without the reserve.
+
+    The reserve (Windows, the editor) is memory other programs already hold, so a live check compares
+    the rest with what is free. One formula for the backend's refusal and the screen's "fits now".
+    """
+    return int((s.ram_need_gb - RAM_RESERVE_GB) * GB)
+
+
+@dataclass(frozen=True)
+class Option:
+    """One quant as the person sees it: does it fit this PC at all, and does it fit right now.
+
+    ``plan`` is the split for the card's total size (what the PC can ever hold); ``live`` is the split
+    for the card's free memory now (None when free card memory is unknown). ``fits`` is the total-memory
+    verdict; ``fits_now`` compares ``need_now_bytes`` with free system memory now (None when unknown).
+    """
+
+    quant: Quant
+    plan: Split
+    fits: bool
+    live: Split | None
+    need_now_bytes: int
+    fits_now: bool | None
+    downloaded: bool = False
+
+
+def options(model: Model, ram_total_bytes: int | None, vram_total_bytes: int | None,
+            ram_free_bytes: int | None = None, vram_free_bytes: int | None = None,
+            downloaded: frozenset[str] | set[str] = frozenset()) -> list[Option]:
+    """Every quant, best first, with both verdicts; empty when the card or memory total is unknown.
+
+    Why: the quant used to be picked from TOTAL memory and then refused against FREE memory, so the
+    default (UD-IQ4_XS, 18.3 GB free needed) could never load on a 27 GB PC with 6 GB free. Both verdicts
+    are now made in one place, so the screen, the download offer and the load agree.
+    """
+    if not vram_total_bytes or not ram_total_bytes:
+        return []
+    card = vram_total_bytes / GB - DESKTOP_RESERVE_GB
+    out: list[Option] = []
+    for quant in model.quants:
+        plan = split(model, quant, card)
+        fits = card_fits(quant, card) and plan.ram_need_gb <= ram_total_bytes / GB
+        # The live split follows free card memory; without a reading the planning split stands in.
+        live = live_split(model, quant, vram_free_bytes) if vram_free_bytes else None
+        need = free_ram_need_bytes(live or plan)
+        # Unknown free memory claims nothing: the load still checks it and refuses when short.
+        now = None if ram_free_bytes is None else bool(fits and ram_free_bytes >= need)
+        out.append(Option(quant, plan, fits, live, need, now, quant.quant in downloaded))
+    return out
+
+
+def default(opts: list[Option]) -> Option | None:
+    """The quant used when the person chose none: one that can load now, on disk first.
+
+    Order: on disk and fits now; fits now (download offered); on disk and fits this PC (the load then
+    says how much memory to free, with the smaller option); fits this PC. None when nothing fits.
+    """
+    for wanted in (lambda o: o.downloaded and o.fits_now, lambda o: o.fits_now,
+                   lambda o: o.downloaded and o.fits, lambda o: o.fits):
+        found = next((o for o in opts if wanted(o)), None)
+        # The first rule with any match wins; the list is best first, so that is the best such quant.
+        if found is not None:
+            return found
+    return None
+
+
+def smaller_that_fits_now(opts: list[Option], than: str) -> Option | None:
+    """The best quant after *than* in the list that fits free memory now, on disk first; None when none does."""
+    names = [o.quant.quant for o in opts]
+    # A quant not in the list has no "smaller": every listed one is a candidate then.
+    start = names.index(than) + 1 if than in names else 0
+    rest = [o for o in opts[start:] if o.fits_now]
+    return next((o for o in rest if o.downloaded), None) or (rest[0] if rest else None)

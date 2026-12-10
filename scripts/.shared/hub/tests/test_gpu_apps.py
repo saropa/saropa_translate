@@ -14,7 +14,7 @@ _SHARED = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
-from hub.pc_profile import gpu_apps  # noqa: E402
+from hub.pc_profile import gpu_apps, ram_apps  # noqa: E402
 
 MIB = gpu_apps.MIB
 
@@ -59,6 +59,28 @@ class ParseTests(unittest.TestCase):
         """No JSON, or no per-process rows, is unknown rather than "no apps"."""
         self.assertIsNone(gpu_apps.parse("Get-CimInstance : Invalid class"))
         self.assertIsNone(gpu_apps.parse(output([], {})))
+
+
+class RamAppsTests(unittest.TestCase):
+    """System-memory holders use the same filters as graphics memory, from each process's private bytes."""
+
+    def ram_output(self, rows, mib):
+        """The system-memory query's JSON: each row carries its private bytes."""
+        return json.dumps({"session": 1, "processes": [{**r, "bytes": mib.get(r["pid"], 0) * MIB} for r in rows]})
+
+    def test_apps_are_grouped_filtered_and_largest_first(self):
+        """Windows and the editor are never named; small holders are left out; one app is one line."""
+        rows = [proc(1, "dwm.exe", path=None), proc(2, "Code.exe"),
+                proc(3, "chrome.exe", description="Google Chrome"),
+                proc(4, "chrome.exe", parent=3, description="Google Chrome"),
+                proc(5, "slack.exe", description="Slack"), proc(6, "tiny.exe", description="Tiny")]
+        found = ram_apps.parse(self.ram_output(rows, {1: 900, 2: 900, 3: 1000, 4: 500, 5: 1200, 6: 20}))
+        self.assertEqual(found, [("Google Chrome", 1500 * MIB), ("Slack", 1200 * MIB)])
+
+    def test_unusable_output_is_unknown(self):
+        """Garbage or an empty table is unknown, so the refusal keeps its general sentence."""
+        self.assertIsNone(ram_apps.parse("Access denied"))
+        self.assertIsNone(ram_apps.parse(json.dumps({"session": 1, "processes": []})))
 
 
 class PlanTests(unittest.TestCase):

@@ -29,6 +29,9 @@ The catalog of why a run or check fails, and what each screen says. Unlike other
 | `not_pulled` | Model not downloaded | {model} is not downloaded. | Download it on Setup > Engine. | Open Engine |
 | `not_resident` | Loaded model spilled off the graphics card | {model} did not fit fully on the graphics card. | Close apps that use the graphics card, such as browsers. | none |
 | `load_failed` | Any other load refusal | Ollama could not load {model}. | Quit Ollama and start it again. | Open Engine |
+| `ram` | llama.cpp model refused: too little free system memory (`NotEnoughRam`; facts `need_bytes`, `free_bytes`, `quant`, `apps` when readable, `smaller`, `smaller_need_bytes`, `smaller_download_gb`, `smaller_downloaded`) | {model} ({quant}) needs {need} GB of free memory; {free} GB is free. | Free {short} GB: close {apps}; or choose the smaller size {smaller}, which needs {smaller_need} GB. | Open Engine (where the size is chosen) |
+| `llamacpp_missing` | llama.cpp is not installed, or older than the model needs (`ServerMissing`) | {model} needs llama.cpp build {min} or newer. | Install or update llama.cpp on Setup > Engine. | Open Engine |
+| `llamacpp_no_fit` | No size of the llama.cpp model fits this PC's card and memory (`NoQuantFits`) | No size of {model} fits this PC. | Choose a model that fits on Setup > Engine. | Open Engine |
 | `no_model` | Planner: no model chosen for a language | No model is chosen for a language. | Choose one on Setup > Engine. | Open Engine |
 
 Run Again: after a run fails with `ollama_not_running` and an engine check begun after that failure finds Ollama running, the blocked card offers Run Again, which opens the run's usual confirmation again. A redo is first previewed again for the texts it has not yet redone, and the question names that count.
