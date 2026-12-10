@@ -45,6 +45,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 - Setup > Engine lists every size of the larger model (Qwen 4) that this PC can hold, each with its download size, the free memory it needs, whether it fits now and whether it is on this PC, with Use This Size and Choose Automatically; sizes too big for this PC are folded away.
 - `translate.py llamacpp quant --set QUANT | --default` chooses the larger model's size from the command line.
+- Setup > Languages marks each language whose plural forms and ordinals (1st, 2nd) are checked with a green check, and names any check the tool skips for a language in plain gray text; `translate.py projconf <folder> show --json` reports the same per language as `plural_checks`.
 
 ### Fixed
 
