@@ -44,7 +44,7 @@ import { causeText } from "./causes";
 import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runEndMs, statusModel, Trend } from "./statusBar";
-import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
+import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, isRepairLog, logFiles, logsNewestFirst, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
   openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
@@ -1321,19 +1321,41 @@ class Extension {
     await vscode.env.openExternal(vscode.Uri.file(folder));
   }
 
-  /** The newest log of the project's and the tool's reports folders, in an editor tab. */
-  private async openLastLog(): Promise<void> {
+  /** Every log of the project's and the tool's reports folders, their date folders included. */
+  private allLogs(): string[] {
     // The project's own reports folder (any project tab's runs log there; W9: "translate" stands for them now that
     // Overview is gone) and the tool's.
-    const files = [...new Set([this.logFolder("translate"), this.logFolder("engines")])].flatMap((folder) => {
+    return [...new Set([this.logFolder("translate"), this.logFolder("engines")])]
+      .flatMap((folder) => logFiles(folder, (dir) => fs.readdirSync(dir)));
+  }
+
+  /** The newest log of a repair run, in an editor tab. */
+  private async openLastRepairLog(): Promise<void> {
+    const log = logsNewestFirst(this.allLogs()).find((file) => {
       try {
-        return fs.readdirSync(folder).map((name) => path.join(folder, name));
+        const handle = fs.openSync(file, "r");
+        try {
+          // The command is on the second line: the first 4 KB hold it, so a large log is never read whole.
+          const head = Buffer.alloc(4096);
+          return isRepairLog(head.toString("utf8", 0, fs.readSync(handle, head, 0, head.length, 0)));
+        } finally {
+          fs.closeSync(handle);
+        }
       } catch {
-        // No reports folder yet: no logs from there.
-        return [];
+        // A log that cannot be read is passed over; an older repair log may still open.
+        return false;
       }
     });
-    const log = newestLog(files);
+    if (!log) {
+      void vscode.window.showInformationMessage(t("No repair log has been written yet."));
+      return;
+    }
+    await this.openFile(log);
+  }
+
+  /** The newest log of the project's and the tool's reports folders, in an editor tab. */
+  private async openLastLog(): Promise<void> {
+    const log = newestLog(this.allLogs());
     if (!log) {
       void vscode.window.showInformationMessage(t("No log has been written yet."));
       return;
@@ -1759,6 +1781,7 @@ class Extension {
     register("saropaTranslate.openDataFolder", () => this.openDataFolder());
     register("saropaTranslate.openReport", () => this.openReport());
     register("saropaTranslate.openLastLog", () => this.openLastLog());
+    register("saropaTranslate.openLastRepairLog", () => this.openLastRepairLog());
     register("saropaTranslate.getStarted", () => this.getStarted());
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
     register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown, from?: unknown) => this.openScreen(target, focus, from));

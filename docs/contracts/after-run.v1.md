@@ -55,6 +55,24 @@ Limits: a step still running after 3 hours is stopped with every process it star
 
 Refusal ids: `after_run.refused.agent`, `no_consent`, `not_enabled`, `changed`, `needs_confirm`, `unknown_step`, `protected`, `busy`, `unreadable`, `damaged_record`, `manual_only`, `not_script`, `not_python`. Each text says what to do.
 
+## `app-files`, `app-files-link SET PATTERN|none|auto` (with `--json`; exit 0, or 1 when refused or unreadable)
+
+Which files the app reads, and whether they hold the same texts as the translation files. Writes nothing to the project.
+
+```json
+{"schema": "app-files.v1", "folder": "...", "error": null,
+ "sets": [{"resource": "app_2", "translation": "lib/l10n/app_{file_tag}.arb"}],
+ "links": [{"resource": "app_2", "app": "assets/l10n/app_{file_tag}.arb", "how": "found", "options": ["..."],
+            "translation": "lib/l10n/app_{file_tag}.arb", "pending": 3, "error": null,
+            "languages": [{"locale": "de", "pending": 3, "app_missing": false, "unreadable": null, "file": null,
+                           "texts": [{"key": "...", "english": "...", "translation": "...", "app": "..."}], "more": 0}]}],
+ "pending": 3}
+```
+
+Detection: a folder in the project (not one the tool writes, not `tmp`/`temp`) whose files are named like a translation set's files for its languages and hold the same text in at least half of the shared texts. `how`: `found` (one such folder, kept), `chosen` (picked with `app-files-link`), `default` (several; the closest is used until one is picked; not kept). `app: null` with `how: chosen` means the owner said the app reads the translation files themselves. Comparison is by text content per language, never by file times; `texts` lists at most 20 per language, `more` counts the rest. A language whose file cannot be read has `unreadable` (the reason) and `file` (that file's project path). A set that cannot be compared at all (unreadable English, settings the adapter refuses) has `error: {detail, file}` on its link (`file` null when unknown), else null; the other sets are still compared.
+
+`app-files-link SET PATTERN` keeps a project-relative pattern containing `{file_tag}` (refused with `after_run.refused.bad_pattern` otherwise, `after_run.refused.unknown_set` for an unknown set, `after_run.refused.own_folder` for a folder that holds translation files); `none` keeps "no copy"; `auto` forgets the choice. Record: `<hub>/after_run/app_files.json` (`app-files-link.v1`, keyed by folder); per-language comparison cache: `<hub>/after_run/app_files_cache.json`.
+
 ## `presets` (always JSON)
 
 `{"schema": "after-run-presets.v1", "presets": [{"id": "saropa_contacts_upload", "name", "suggested", "steps": [...]}]}`.

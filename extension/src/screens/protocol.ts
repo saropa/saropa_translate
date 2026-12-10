@@ -184,6 +184,8 @@ export interface RunState {
   writesTranslations?: boolean;
   /** The steps run ahead of a translation run: nothing that follows a translation run follows this one. */
   beforeTranslation?: boolean;
+  /** One of the project's own steps run by a click (RunRequest.projectStep): nothing follows it either. */
+  projectStep?: boolean;
   /** The ended run says it changed no translation file (wroteNothing.ts): no step after translation follows it. */
   wroteNothing?: boolean;
   /** The run found nothing to do and was taken off the run bar (RunRequest.quietWhen): no notice is shown for it. */
@@ -381,6 +383,9 @@ export const CHOOSE_TOOL_COMMAND = "saropaTranslate.chooseRepoFolder";
 /** The newest log of the project and the tool, in an editor tab (UX redesign W7: on the home's run panel). */
 export const OPEN_LAST_LOG_COMMAND = "saropaTranslate.openLastLog";
 
+/** The newest log of a repair run, in an editor tab (Problems' Repairs needed card). */
+export const OPEN_LAST_REPAIR_LOG_COMMAND = "saropaTranslate.openLastRepairLog";
+
 /**
  * VS Code commands a screen may run by name. Only commands that open something or change nothing in
  * the project; anything else a screen wants goes through an op of its tab, which the controller checks.
@@ -398,6 +403,8 @@ export const SCREEN_COMMANDS: readonly string[] = [
   SHOW_RUNNING_COMMAND,
   // W7: the home's run panel offers Open Last Log (moved from the sidebar's "..." menu); it opens a log, writes nothing.
   OPEN_LAST_LOG_COMMAND,
+  // Open Last Repair Log on Problems: it opens a log, writes nothing.
+  OPEN_LAST_REPAIR_LOG_COMMAND,
   // W10: Choose Tool Folder... on the home's "tool files not found" card (UX redesign 7.2). It writes nothing in the
   // project: VS Code's folder picker, then the extension checks the folder holds the tool and asks before keeping it
   // as the user's tool location (extension.ts chooseRepoFolder). It takes no arguments.

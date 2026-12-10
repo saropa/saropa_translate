@@ -39,10 +39,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.6.7] - Unreleased
 
-Plural and ordinal forms are checked in every supported language, Compare Models starts when the models really fit and names any model that cannot run with its fix, and the larger model offers every size that suits this PC. Every run, check, helper job and engine call now writes a dated log you can read on screen, and every failure says why and opens its log. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+Plural and ordinal forms are checked in every supported language, Compare Models starts when the models really fit and names any model that cannot run with its fix, and the larger model offers every size that suits this PC. Every run, check, helper job and engine call now writes a dated log you can read on screen, and every failure says why and opens its log. The language table stays readable in a narrower window. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
 
 ### Added
 
+- Language table: **All**, **Needs repair** and **Needs translation**, each with its number of languages, show only the rows with that status, plus any row still showing a result, question or run; the choice is remembered like the sort.
+- Repairs needed (Problems): shows how many broken texts can be fixed now, how many need retranslation and how many have a suggested fix to check, each with its own button.
+- **App files not updated** appears with **Run Update** while the app's files lack translated texts, and is checked again after every repair or translation run; with no update step it points to Setup > Languages, and a file that cannot be read is named with **Open File**.
+- **Open Last Repair Log** on Problems opens the newest repair log.
+- The tool finds which files the app actually reads (such as contacts' `assets/l10n`, copied from `lib/l10n`) and keeps that per project; Setup > Languages shows it with a picker when several folders match ("None: the app reads the translation files", "Find Again", **Keep This Folder** for the one shown) and **Choose File…**, which refuses the translation folder itself and asks which set is meant when a file fits more than one.
+- `translate.py after_run <folder> app-files` and `app-files-link SET PATTERN|none|auto`: compare the app's files with the translation files text by text, and pick or forget the app's folder.
 - Setup > Engine lists every size of the larger model (Qwen 4) that this PC can hold, each with its download size, the free memory it needs, whether it fits now and whether it is on this PC, with Use This Size and Choose Automatically; sizes too big for this PC are folded away.
 - `translate.py llamacpp quant --set QUANT | --default` chooses the larger model's size from the command line.
 - Setup > Languages marks each language whose plural forms and ordinals (1st, 2nd) are checked with a green check, and names any check the tool skips for a language in plain gray text; `translate.py projconf <folder> show --json` reports the same per language as `plural_checks`.
@@ -56,6 +62,16 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Fixed
 
+- Language table in a narrower window: the percent was drawn over the "to translate" count, a code such as "pt-BR" ran into the progress bar, a long model name pushed the **...** menu onto its own line, and a row with two long links scrolled the page sideways.
+- Language table: a "May be wrong" language with texts still to translate offered only **Translate**, which does not clear the warning; its row now shows **Check** first, then **Translate**.
+- Language table: a "Not in project" language with doubtful or untranslated texts had no **Change Languages** on its row; it now shows it first.
+- Language table: the row button **Fix N** counted every broken text but only opened Problems; it now reads **View N**.
+- Every repair ends with a result and **Open Log** for that run; a repair that changes nothing says so and why, and a stopped one is reported.
+- Repairs needed no longer writes suggested fixes that need your check; they are written only with **Accept**.
+- **Open last log** now finds logs inside the date folders of `reports`.
+- Review: the check no longer sits on one step for minutes on a large project. Its six read-only commands run at the same time, the language files are read about three times faster, the kept check results are no longer thrown away when another Python opens them, and the step shows how many language files are read ("Reading the texts to review (40 of 108)"). On contacts: about 1 min 50 s before, 23 s after.
+- `levels list --format json` of a large project without `--review-rows` no longer runs past 6 GB of memory; the list is written as it is made.
+- Repairs needed: the "need retranslation" count now comes from the same plan **Retranslate** runs, so it no longer counts held or accepted texts the run skips, and it includes texts with only a suggestion that the run sends; when it cannot be counted the card says so instead of showing another number, and counts read before a repair finished writing are not shown.
 - Finnish, Czech, Slovenian and 16 other languages had no plural rules, so a translated plural or ordinal with missing or wrong forms passed without a word; all 53 supported languages are now checked, and Catalan and Swedish prompts say how ordinals are written (1r, 1:a).
 - Projects checked before the new plural rules kept their old clean results, so missing forms in those 19 languages were not found until a file changed; the next check reads them again. Compare Models now asks a Flutter app plural for the same forms a translation run does and scores it the same way: an `=1` form Flutter also shows for other numbers (Russian and Ukrainian 21, 31; French, Portuguese, Hindi, Bengali and Persian 0; Filipino 0, 2, 3) is asked for as `one` with the number, a fixed-number `=1` answer fails there as in a real check, and a correct `one` answer, or an `=1` that writes the number, no longer fails.
 - Compare Models waited for more graphics memory than a model needs: it now sizes the need from the measured loaded size, the same figure a translation run uses, instead of the model file size.
@@ -63,8 +79,6 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - The default models to compare no longer include a model that is not on this PC; an installed model that fits takes its place.
 - The larger model chose its size by total memory and then refused to start for lack of free memory; it now picks a size that fits the free memory now, one on this PC first.
 - A start refused for too little free memory says how much is needed and free, which apps to close, and the smaller size that fits now, with Choose a Size.
-- Review: the check no longer sits on one step for minutes on a large project. Its six read-only commands run at the same time, the language files are read about three times faster, the kept check results are no longer thrown away when another Python opens them, and the step shows how many language files are read ("Reading the texts to review (40 of 108)"). On contacts: about 1 min 50 s before, 23 s after.
-- `levels list --format json` of a large project without `--review-rows` no longer runs past 6 GB of memory; the list is written as it is made.
 - A run that hung or crashed left no log: the log was written only when the run ended. It is now written from the start, and Open Log works while the run is going.
 - Failed run, failed helper job, setup check and report notices now say the reason and offer Open Log.
 - Start Background Helper said it was running as soon as the process existed; a helper that stops right away is now a failed start with its own last line, exit code and Open Log.
@@ -79,14 +93,16 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Updated
 
+- **App files not updated** now compares the app's files with the translation files text by text instead of guessing from run times: it shows how many texts differ, which languages and texts (expandable), and clears once the texts match; a retranslation that stopped part-way or failed before writing no longer raises or hides it wrongly. Where no copy is found it says so as plain information.
 - Setup > Engine folds older models and models too big for this PC into closed groups, unless an older model is the one that fits.
 - The engine event log moved into the dated reports folder; Audit > Reports lists logs in the dated folders as well as the old flat ones.
 - Every run a person starts is logged, not only failures; automatic reads that end well are not kept.
 
 ### Internal
 
-- Bench and llama.cpp tests for preflight, measured-size admission, skipped-model exit codes, the size options and the memory refusal; a reader of the apps holding system memory (`pc_profile/ram_apps.py`); causes `ram`, `llamacpp_missing` and `llamacpp_no_fit`.
+- A test in `settings.tab.test.ts` fails when a subdivision flag code (such as `es-ct`) has no `SUBDIVISIONS` entry in `settings.js` or no name in `settings.en.json`.
 - `hub.validate.memo`: one record file per fingerprint (`validate_memo-<hash>.sqlite3`), the fingerprint ignores the Python build flags (3.14 and 3.14t share it), and records unopened for 7 days are removed.
+- `hub.after_run.app_files` (detection, record `after_run/app_files.json`, per-language comparison cache `after_run/app_files_cache.json`), `hub.repair.retranslate` (the run's plan for `repair.v1` `retranslate`), new check kind `app_files`; contracts `after-run.v1` and `repair.v1` updated; tests `test_app_files.py`, `test_retranslate_selection.py`.
 - `_jsontext` parser decodes strings with the json module's `scanstring` and skips whitespace with one regex match; `levels preview` looks up known-bad and accepted findings only where they can matter; `audit.levels.collect` and `preview` take an `on_file` progress hook.
 - `scripts/.shared/log_layout.py` is the one definition of the log layout; `extension/src/logFile.ts` is its twin and a test holds them equal.
 - Editor screens send their script errors to the extension log; the screen host logs every message it drops.
@@ -94,6 +110,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - Tests for live logs, the helper log and early exit, the request log, the event log layout, the helper's logging, retries, the logs views and tab, and the compare wait label.
 - `cldr_plurals.CLDR_VERSIONS` records which CLDR release each language's plural rows came from (47 for the 19 later languages, 49 for the rest); `test_intl_plural_rules` also compares every cardinal row with the installed intl; `cldr_plurals.flutter_swapped` is the one `=N`-to-keyword rule the hub validator and the benchmark checks share, and benchmark ARB rows report `icu_exact_form_shared`.
 - The review check reads `levels preview` a second time without `--since`/`--check` while one is on (`stricterWhole`); `ProtectedStore.accept_for_action` and `unaccept_action` record and take back acceptances by action id; `audit.levels.lift_accepted`, `accept_findings` and `undo_action`; a string whose only level record was undone reads as unrecorded again; bench `_number_rules` reads the rules from `units.plan`, and `defect_lines` takes the exact-form findings' details.
+- Bench and llama.cpp tests for preflight, measured-size admission, skipped-model exit codes, the size options and the memory refusal; a reader of the apps holding system memory (`pc_profile/ram_apps.py`); causes `ram`, `llamacpp_missing` and `llamacpp_no_fit`.
 
 ---
 
