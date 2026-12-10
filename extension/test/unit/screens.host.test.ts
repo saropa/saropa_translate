@@ -820,7 +820,8 @@ describe("run service (contract C-C)", () => {
     spawn.last.child.out('{"runs":[]}').close(0);
     assert.equal((await asked).ok, true);
     assert.equal(s.state("setup")!.label, "A");
-    assert.deepEqual([logs.length, checks.length], [0, 0]);
+    // Only the first run's log (a run a person started is always logged); the quiet run leaves none.
+    assert.deepEqual([logs.length, checks.length], [1, 0]);
   });
 
   it("marks a write whose own answer says no translation file changed", async () => {
@@ -879,13 +880,18 @@ describe("run service (contract C-C)", () => {
     assert.deepEqual(states, [undefined, undefined]);
   });
 
-  it("logs only on failure when asked; never writes stdin into the log", async () => {
+  it("an automatic read logs only on failure; a started run always; never writes stdin into the log", async () => {
     const { s, spawn, logs } = service();
-    const ok = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure" });
+    const ok = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure", auto: true });
     assert.equal(spawn.last.child.stdinText, "sk-secret-value");
     spawn.last.child.close(0);
     assert.equal((await ok).log, null);
     assert.equal(logs.length, 0);
+    // Owner ruling "log everything": a run a person started is kept even when it ended well.
+    const clicked = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], log: "onFailure" });
+    spawn.last.child.close(0);
+    assert.ok((await clicked).log);
+    logs.splice(0);
     const bad = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure" });
     spawn.last.child.err("Traceback (most recent call last):\n  File \"x\"\nValueError: no key store\n").close(2);
     const out = await bad;
@@ -895,6 +901,31 @@ describe("run service (contract C-C)", () => {
     assert.ok(logs[0].includes("ValueError: no key store"));
     assert.equal(logs.length, 1);
     assert.ok(!logs[0].includes("sk-secret-value"));
+  });
+
+  it("without an injected writer the log is opened at the start, written live, and ends with its cause", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "st-runlog-"));
+    const channel: string[] = [];
+    const { s, spawn } = service({ writeLog: undefined, logRoot: () => dir, now: () => new Date(),
+      output: (line) => channel.push(line) });
+    const run = s.start({ tab: "translate", label: "Translating", script: "translate", args: ["run", "p"], stdin: "plain-secret", log: "onFailure" });
+    // Open Log works while the run goes: the path is on the state and the file exists before the child ends.
+    const file = s.state("run")!.log!;
+    assert.ok(file && fs.existsSync(file), file);
+    spawn.last.child.err("Loading the model\nplain-secret echoed\n");
+    const during = fs.readFileSync(file, "utf8");
+    assert.ok(during.includes("Loading the model") && during.includes("command: py -3") && !during.includes("plain-secret"), during);
+    spawn.last.child.err("ValueError: the model needs 9.1 GB, 4.2 GB free\n").close(2);
+    const out = await run;
+    assert.equal(out.log, file);
+    const body = fs.readFileSync(file, "utf8");
+    assert.ok(body.includes("ended: exit 2") && body.includes("9.1 GB"), body);
+    // The channel got the lines and the end, never the machine lines or stdin.
+    assert.ok(channel.some((l) => l.includes("Loading the model")) && channel.some((l) => l.includes("ended: exit 2")));
+    assert.ok(!channel.join("\n").includes("plain-secret"));
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it("input sent to the tool is never quoted back on a screen", async () => {
