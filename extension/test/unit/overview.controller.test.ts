@@ -383,6 +383,18 @@ describe("overview actions", () => {
     assert.deepEqual(rec.opened, [{ tab: "problems", focus: { locale: "de", severity: "broken" } }]);
   });
 
+  it("the status filter is remembered; an unknown one shows every row", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    const c = controllerWith(rec);
+    assert.equal((c.state(ctx) as OverviewState).filter, "all");
+    for (const by of ["problem", "untranslated"] as const) {
+      await c.handle("statusFilter", { by }, ctx);
+      assert.equal((c.state(ctx) as OverviewState).filter, by);
+    }
+    await c.handle("statusFilter", { by: "nonsense" }, ctx);
+    assert.equal((c.state(ctx) as OverviewState).filter, "all");
+  });
+
   it("sort is remembered; unknown ops and stale menu choices only redraw", async () => {
     const { ctx, rec } = fakeCtx(results());
     const c = controllerWith(rec);
@@ -514,7 +526,8 @@ describe("overview actions", () => {
     assert.deepEqual(rec.runs[0].args, ["repair", "my_app", "--preview", "--json", "--locale", "de"]);
     assert.ok(!rec.runs[0].ownerGo && !rec.runs[0].writesProject, "the preview reads only");
     assert.equal(rec.confirms.length, 0);
-    assert.deepEqual(JSON.parse(rec.temps[0].text), ["r-cf02e30e93e799a2", "r-bf357e5635fd9ec9", "r-1eedd2bae29ffd39"]);
+    // The third repair of the fixture is a suggestion a person must read first: never written by this click.
+    assert.deepEqual(JSON.parse(rec.temps[0].text), ["r-cf02e30e93e799a2", "r-bf357e5635fd9ec9"]);
     assert.equal(rec.runs[1].args[2], "--apply");
     assert.equal(rec.runs[1].args[4], "TMP\\" + rec.temps[0].name);
     assert.equal(rec.runs[1].writesProject, true);
@@ -544,7 +557,7 @@ describe("overview actions", () => {
     await controllerWith(rec).handle("menu", { locale: "de", item: "repair" }, ctx);
     assert.equal(rec.runs[0].resultInTab, true, "the run bar does not repeat the line");
     const line = overviewState(ctx).languages.find((l) => l.locale === "de")!.result!;
-    assert.equal(line.line, summary);
+    assert.equal(line.line, `${summary} Nothing was changed.`);
     assert.equal(line.action?.label, "Remove Duplicate Texts");
     assert.equal(line.action?.token, "tok:removeDuplicates:de:lib/l10n/app_de.arb");
   });

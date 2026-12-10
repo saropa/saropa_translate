@@ -53,6 +53,7 @@ import * as path from "path";
 
 import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange,
   ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
+import { RepairSplit, applyMayHaveWritten, mayHaveWritten, recordRepairWrite, splitCounts } from "../repairStatus";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
 import { fixedFromRows, fixedLine } from "../duplicates";
@@ -98,6 +99,8 @@ const WRITE_ITEMS: readonly MenuItem[] = ["repair", "retranslate_broken"];
 
 /** The two sort orders of the language list. */
 export type SortOrder = "name" | "complete";
+/** The status filter of the language list: every row, or only those that need repair or need translation. */
+export type StatusFilter = "all" | "problem" | "untranslated";
 
 /** A language at or above this share of translated texts (and not done) is "almost finished". */
 export const ALMOST_DONE_PCT = 90;
@@ -183,6 +186,13 @@ export interface SuggestionCard {
   result: ResultLine | null;
   /** True when the card's button would write a project the tool may not write; the button is left out. */
   blocked: boolean;
+  /** The Repairs card kept for its lines while no finished check says whether texts are still broken. */
+  unchecked?: boolean;
+  /**
+   * The Repairs needed card on Problems: per language, how many broken texts a rule can fix, need a check or need a
+   * new translation (repairStatus.splitCounts). Null or absent while not counted.
+   */
+  split?: Record<string, RepairSplit> | null;
 }
 
 /**
@@ -218,6 +228,8 @@ export interface OverviewState {
   change: { at: string; items: { locale: string; name: string; problems: number; missing: number }[] } | null;
   primary: { kind: "fix_broken" | "translate_missing" | "review_waiting" | "show_warnings" | "commit_check"; count: number } | null;
   sort: SortOrder;
+  /** The status filter of the language list. */
+  filter: StatusFilter;
   languages: LanguageRow[];
   cards: SuggestionCard[];
   history: { name: string; progress: unknown } | null;
@@ -282,6 +294,8 @@ export interface OverviewState {
 /** What the controller remembers (ctx.memory, cleared when another folder becomes the project). */
 interface Memory {
   sort?: SortOrder;
+  /** The chosen status filter, kept like the sort. */
+  filter?: StatusFilter;
   /** The running action's target ("card:finish", "lang:de"), or undefined. */
   busy?: string;
   results?: Record<string, StoredResult>;
@@ -654,7 +668,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     : m.results?.approval || null;
   const base: OverviewState = {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
-    primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
+    primary: null, sort: m.sort || "name", filter: m.filter || "all", languages: [], cards: [], history: null, notes: null, hubRepo: false,
     // Drawn through shownResult: Add to Settings from the file list keeps a backup and its line offers Undo (plan 9.8).
     config: configView(config, null), confirmFor: m.confirmFor || null, result: shownResult(ctx, "general"),
     // Drawn through shownResult: its line can carry the button that clears it (Open Projects).
@@ -974,6 +988,8 @@ export interface LanguageTableView {
   checkedAt: string | null;
   error: OverviewState["error"];
   sort: SortOrder;
+  /** The status filter; the rows are all sent and the screen hides the others, so its counts cover every row. */
+  filter: StatusFilter;
   languages: LanguageRow[];
   history: OverviewState["history"];
   change: OverviewState["change"];
@@ -995,7 +1011,8 @@ export function languageTableView(ctx: TabContext): LanguageTableView {
     logRef: projectResult!.error?.log ? ctx.ref(projectResult!.error.log) : undefined, cause: causeCard(ctx, projectResult!.error?.cause) } : null;
   const rows = rowsNow(ctx);
   const history = dataOf(ctx.check<OverviewHistory>("history"));
-  const base: LanguageTableView = { state: "none", checkedAt: null, error: null, sort: m.sort || "name", languages: [], history: null,
+  const base: LanguageTableView = { state: "none", checkedAt: null, error: null, sort: m.sort || "name", filter: m.filter || "all",
+    languages: [], history: null,
     change: null, confirmFor: m.confirmFor || null, busy: !!m.busy, translation: ctx.translation, approval: approvalState(ctx),
     outdated: outdatedView(ctx) };
   // A failure is shown even with nothing good before it: the home says why the table is empty, with Check Again.
@@ -1109,30 +1126,53 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const check = checkOf(ctx);
     const args = ["repair", projectArg(check, ctx), "--preview", "--json", ...locales.flatMap((l) => ["--locale", l])];
     // resultInTab: this card's result line is the one place the outcome is said (see failedLine).
-    const outcome = await runFor(ctx, target, { label: ctx.t("Looking for safe fixes"), script: "translate", args, log: "onFailure",
+    // Fix: a preview that led to "nothing to do" kept no log, so its result had nothing to open.
+    const outcome = await runFor(ctx, target, { label: ctx.t("Looking for safe fixes"), script: "translate", args, log: "always",
       resultInTab: true });
+    const log = outcome.log ? { ref: ctx.ref(outcome.log) } : {};
+    // Stopped while looking: nothing is written yet, and the line says so (the run bar shows only progress).
+    if (outcome.reason === "cancel") {
+      setResult(ctx, target, { level: "neutral", line: ctx.t("Repair stopped. Nothing was changed."), ...log });
+      return;
+    }
     const preview = outcome.json as RepairPreview | null;
     if (!outcome.ok || !preview || !Array.isArray(preview.repairs)) {
-      setResult(ctx, target, failedLine(ctx, outcome));
+      // Only the preview ran, which writes nothing, so that can be said for certain.
+      setResult(ctx, target, { ...failedLine(ctx, outcome), extra: ctx.t("Nothing was changed.") });
       return;
     }
     // A language whose file cannot be read was left out of the preview (owner report, contacts); the others go on.
     const skipped = skippedNotice(outcome);
-    const ids = preview.repairs.map((r) => r.id);
-    const broken = locales.reduce((sum, l) => sum + (check?.languages.find((x) => x.locale === l)?.broken || 0), 0);
-    const rest = Math.max(0, broken - ids.length);
-    // Retranslating needs the engine; with translation runs off only the safe fixes are offered.
-    const retranslate = then && rest > 0 && ctx.translation
+    // Fix: suggestions a person must read first were written too. Only the fixes that need no check are written
+    // here; a suggestion is written from its own Accept on its row (as Problems' Fix does).
+    const ids = preview.repairs.filter((r) => !r.needs_review).map((r) => r.id);
+    // Fix: the rest was the check's broken total minus the fixes, a guess. It is now counted from the preview.
+    const counts = Object.values(splitCounts(preview));
+    const toCheck = counts.reduce((sum, c) => sum + c.check, 0);
+    // With the run's own list, the retranslate group is exactly what the run sends. Fix: the suggestions were added
+    // to it, although `check` then holds only the suggestions the run does NOT send, so the question named too many.
+    // An older tool sends no list: there the run takes the suggestion texts too. Null: the tool could not list them.
+    const listed = Array.isArray(preview.retranslate);
+    const rest = !listed && preview.retranslate_error ? null
+      : counts.reduce((sum, c) => sum + (c.retranslate ?? 0) + (listed ? 0 : c.check), 0);
+    // Retranslating needs the engine; with translation runs off only the safe fixes are offered. An unknown count
+    // still offers it: the run itself picks the texts.
+    const retranslate = then && (rest === null || rest > 0) && ctx.translation
       ? { args: ["run", projectArg(check, ctx), "--level", "failed", ...locales.flatMap((l) => ["--locale", l])] } : null;
     // Fix (owner report): every chosen language was skipped, so "No safe fixes found" would hide why: the skipped
     // language, its error and its fix button (Remove Duplicate Texts) are the answer.
     if (skipped && !ids.length) {
-      setResult(ctx, target, { level: "problem", line: skipped.line, ...(skipped.fixOf ? { fixOf: skipped.fixOf } : {}) });
+      setResult(ctx, target, { level: "problem", line: skipped.line, extra: ctx.t("Nothing was changed."), ...log,
+        ...(skipped.fixOf ? { fixOf: skipped.fixOf } : {}) });
       return;
     }
     if (!ids.length && !retranslate) {
-      setResult(ctx, target, { level: "attention", line: ctx.t("No safe fixes found for {languages}. Edit them on the Problems tab.",
-        { languages: nameList(ctx, locales) }) });
+      // A no-op says that nothing changed, why, and what to do instead.
+      setResult(ctx, target, { level: "attention", ...log, line: toCheck
+        ? ctx.t("Nothing was changed. Each suggested fix for {languages} needs your check: use Accept on its row in Problems.",
+          { languages: nameList(ctx, locales) })
+        : ctx.t("Nothing was changed. No rule can fix the wrong translations in {languages}. Edit them on the Problems tab.",
+          { languages: nameList(ctx, locales) }) });
       return;
     }
     const pending: Pending = { kind: "repair", target, ids, locales, then: retranslate };
@@ -1144,14 +1184,20 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     if (!ids.length) {
-      ask(ctx, pending, plural(ctx, rest, "Retranslate {count} wrong translation in {languages} with the engine? A backup is kept.",
-        "Retranslate {count} wrong translations in {languages} with the engine? A backup is kept.", { languages: nameList(ctx, locales) }),
-        ctx.t("Retranslate {count} Texts", { count: rest }));
+      // No number is made up when the tool could not count the texts.
+      ask(ctx, pending, rest === null
+        ? ctx.t("Retranslate the wrong translations in {languages} with the engine? A backup is kept.", { languages: nameList(ctx, locales) })
+        : plural(ctx, rest, "Retranslate {count} wrong translation in {languages} with the engine? A backup is kept.",
+          "Retranslate {count} wrong translations in {languages} with the engine? A backup is kept.", { languages: nameList(ctx, locales) }),
+        rest === null ? ctx.t("Retranslate Texts") : ctx.t("Retranslate {count} Texts", { count: rest }));
       return;
     }
     const text = retranslate
-      ? ctx.t("Write {fixes} safe fixes, then retranslate {rest} other wrong translations in {languages} with the engine? A backup is kept.",
-        { fixes: ids.length, rest, languages: nameList(ctx, locales) })
+      ? rest === null
+        ? ctx.t("Write {fixes} safe fixes, then retranslate the other wrong translations in {languages} with the engine? A backup is kept.",
+          { fixes: ids.length, languages: nameList(ctx, locales) })
+        : ctx.t("Write {fixes} safe fixes, then retranslate {rest} other wrong translations in {languages} with the engine? A backup is kept.",
+          { fixes: ids.length, rest, languages: nameList(ctx, locales) })
       : plural(ctx, ids.length, "Write {count} safe fix to {languages}? A backup is kept.",
         "Write {count} safe fixes to {languages}? A backup is kept.", { languages: nameList(ctx, locales) });
     ask(ctx, pending, text, retranslate ? ctx.t("Fix and Retranslate") : ctx.t("Write {count} Fixes", { count: ids.length }));
@@ -1333,7 +1379,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     if (shown.id === "finish" && shown.blocked && refused(ctx, target)) {
       return;
     }
-    if (shown.off) {
+    // "fix": the card's Fix Texts, which writes the rule fixes and runs no model; otherwise the retranslation too.
+    const fixOnly = (args as { act?: unknown } | null)?.act === "fix";
+    // Translation runs being off does not hold a fix by rule.
+    if (shown.off && !(shown.id === "repairs" && fixOnly)) {
       // Neutral for the same reason: no control here can clear it (UI guide 7.11).
       setResult(ctx, target, { level: "neutral", line: ctx.t("Translation runs are off in this build.") });
       return;
@@ -1352,7 +1401,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       // Plain translating hands over to Translate (UI plan 4.6); nothing runs from this card.
       handOver(ctx, locales);
     } else if (shown.id === "repairs") {
-      await previewRepairs(ctx, target, locales, true);
+      await previewRepairs(ctx, target, locales, !fixOnly);
     } else {
       await askCleanup(ctx, target);
     }
@@ -1695,14 +1744,17 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           writesLocales: pending.locales,
           // The result line below says the outcome once, with its button (see failedLine).
           resultInTab: true });
-        // Stopped during the fixes: the retranslation cannot start any more (stepped). The run bar in this card
-        // says Stop; an older result line would read as this click's answer, so it goes, and no fix count from a
-        // run that did not finish is drawn.
+        // The app's own files are now behind these translation files until the project's update step runs. Said before
+        // any early return. Fix: a repair that wrote and was then stopped or failed part-way was never recorded.
+        if (applyMayHaveWritten(outcome)) {
+          recordRepairWrite(ctx, outcome.endedAt);
+        }
+        // Stopped during the fixes: the retranslation cannot start any more (stepped). No fix count from a run that
+        // did not finish is drawn. Fix: the line was removed, so a stopped repair left no outcome and no log.
         if (stoppedIn(ctx)) {
-          const results = { ...(mem(ctx).results || {}) };
-          delete results[pending.target];
-          mem(ctx).results = results;
-          ctx.refresh();
+          setResult(ctx, pending.target, { level: "neutral", line: ctx.t("Repair stopped before it finished. The list shows what is still broken."),
+            ...(outcome.log ? { ref: ctx.ref(outcome.log) } : {}) });
+          ctx.requestCheck("project", "repair stopped");
           return;
         }
         const applied = outcome.json as RepairApply | null;
@@ -1720,7 +1772,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // refused[0] exists only when something was refused, so the reason is read behind that check.
         const refusedArgs = { written, refused,
           reason: refused ? (applied!.refused[0] as unknown as { reason?: string }).reason || "" : "" };
-        const line = refused
+        // Fix: a run that wrote nothing read "0 safe fixes written". A no-op says nothing changed, and why.
+        const nothing = !written && !fixedFromRows((applied as { duplicates_fixed?: unknown } | null)?.duplicates_fixed).length;
+        const line = nothing
+          ? (refused ? ctx.t("Nothing was changed. {refused} refused: {reason}", refusedArgs)
+            : ctx.t("Nothing was changed. The texts no longer need these fixes."))
+          : refused
           ? (written === 1
             ? ctx.t("{written} safe fix written, {refused} refused: {reason}", refusedArgs)
             : ctx.t("{written} safe fixes written, {refused} refused: {reason}", refusedArgs))
@@ -1736,7 +1793,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         const fixedFiles = fixedFromRows((applied as { duplicates_fixed?: unknown } | null)?.duplicates_fixed);
         const fixedText = fixedFiles.map((f) => fixedLine(ctx.t, f, "next")).join(" ");
         const said = [line, fixedText, skippedApply?.line || ""].filter(Boolean).join(" ");
-        setResult(ctx, pending.target, { level: refused ? "problem" : skippedApply ? "attention" : "ok",
+        setResult(ctx, pending.target, { level: refused ? "problem" : skippedApply ? "attention" : nothing ? "neutral" : "ok",
           line: said, ref: outcome.log ? ctx.ref(outcome.log) : undefined,
           // Fix (UI guide 7.11): a partly refused write named a reason and no next act; Problems lists the texts.
           // A skipped language's fix (Remove Duplicate Texts) is the button otherwise: one button per line.
@@ -1769,6 +1826,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           args: pending.then.args, ownerGo: true, repeat, log: "always", resultInTab: true, ownFix: true,
           // The retranslation is a translation run over the repaired languages (its --locale values).
           writesProject: true, writesLocales: "args" });
+        // A retranslation that wrote texts leaves the app behind too. Fix: only a clean success counted, so a stopped,
+        // paused or failed run (count unknown) and one that skipped a language wrote without the warning; and a run
+        // that ended well with no text written (the tool says so: wroteNothing) must not raise it.
+        if (mayHaveWritten(outcome) && !outcome.wroteNothing) {
+          recordRepairWrite(ctx, outcome.endedAt);
+        }
         // The same single result line and in-place Start Ollama as a translation run (modelResult).
         modelResult(ctx, pending.target, outcome, ctx.t("The wrong translations were fixed and retranslated."));
       }
@@ -1878,6 +1941,13 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "sort": {
           const by = (args as { by?: unknown } | null)?.by;
           mem(ctx).sort = by === "complete" ? "complete" : "name";
+          ctx.refresh();
+          return;
+        }
+        case "statusFilter": {
+          const by = (args as { by?: unknown } | null)?.by;
+          // Anything but the two known statuses shows every row, so a bad message never hides the list.
+          mem(ctx).filter = by === "problem" || by === "untranslated" ? by : "all";
           ctx.refresh();
           return;
         }

@@ -90,6 +90,11 @@ interface RunRequestBase {
    */
   beforeTranslation?: boolean;
   /**
+   * One of the project's own steps, run from a screen whose writes are otherwise followed (Problems' Run Update).
+   * Like the steps on Setup > Languages, its end starts neither the automatic commit nor the steps after translation.
+   */
+  projectStep?: boolean;
+  /**
    * True for an answer that says there was nothing to do (run-auto with no step on). Such a run, when it ended well,
    * leaves no trace: the section's earlier run bar comes back (with its Run Again), and no log, project check or
    * notice follows. The screen asks the tool every time, so most of these asks must not look like work.
@@ -241,6 +246,8 @@ export interface RunOutcome {
   json: unknown;
   /** The log file written, or null. */
   log: string | null;
+  /** A run that ended well and says it changed no translation file (wroteNothing.ts); absent otherwise. */
+  wroteNothing?: boolean;
   /** One plain line for the run bar. */
   summary: string;
   /** The id of the run that ran (absent for a start that was refused): a stopped action's summary goes on its bar. */
@@ -1266,6 +1273,10 @@ export class RunService {
     if (request.beforeTranslation) {
       state.beforeTranslation = true;
     }
+    // A project step run by a click: nothing that follows a translation write follows it.
+    if (request.projectStep) {
+      state.projectStep = true;
+    }
     // Carried on the state because the change handler sees only that, never the request.
     if (request.auto) {
       state.auto = true;
@@ -1542,6 +1553,8 @@ export class RunService {
         // A known cause is the message a tab shows; else the tool's own last line.
         const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
         resolve({ ok, code, reason, json, log, summary: state.summary, endedAt: state.endedAt, runId: id, ...(message ? { message } : {}),
+          // For a tab that records what its run changed (repairStatus.ts), the same answer the follow-up steps get.
+          ...(state.wroteNothing ? { wroteNothing: true } : {}),
           ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}), ...(causes.length ? { causes } : {}) });
       };
       const python = this.deps.python();

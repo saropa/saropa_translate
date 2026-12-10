@@ -39,14 +39,39 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.6.7] - Unreleased
 
+The language table stays readable in a narrower window. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+
+### Added
+
+- Language table: **All**, **Needs repair** and **Needs translation**, each with its number of languages, show only the rows with that status, plus any row still showing a result, question or run; the choice is remembered like the sort.
+- Repairs needed (Problems): shows how many broken texts can be fixed now, how many need retranslation and how many have a suggested fix to check, each with its own button.
+- **App files not updated** appears with **Run Update** while the app's files lack translated texts, and is checked again after every repair or translation run; with no update step it points to Setup > Languages, and a file that cannot be read is named with **Open File**.
+- **Open Last Repair Log** on Problems opens the newest repair log.
+- The tool finds which files the app actually reads (such as contacts' `assets/l10n`, copied from `lib/l10n`) and keeps that per project; Setup > Languages shows it with a picker when several folders match ("None: the app reads the translation files", "Find Again", **Keep This Folder** for the one shown) and **Choose File…**, which refuses the translation folder itself and asks which set is meant when a file fits more than one.
+- `translate.py after_run <folder> app-files` and `app-files-link SET PATTERN|none|auto`: compare the app's files with the translation files text by text, and pick or forget the app's folder.
+
 ### Fixed
 
+- Language table in a narrower window: the percent was drawn over the "to translate" count, a code such as "pt-BR" ran into the progress bar, a long model name pushed the **...** menu onto its own line, and a row with two long links scrolled the page sideways.
+- Language table: a "May be wrong" language with texts still to translate offered only **Translate**, which does not clear the warning; its row now shows **Check** first, then **Translate**.
+- Language table: a "Not in project" language with doubtful or untranslated texts had no **Change Languages** on its row; it now shows it first.
+- Language table: the row button **Fix N** counted every broken text but only opened Problems; it now reads **View N**.
+- Every repair ends with a result and **Open Log** for that run; a repair that changes nothing says so and why, and a stopped one is reported.
+- Repairs needed no longer writes suggested fixes that need your check; they are written only with **Accept**.
+- **Open last log** now finds logs inside the date folders of `reports`.
 - Review: the check no longer sits on one step for minutes on a large project. Its six read-only commands run at the same time, the language files are read about three times faster, the kept check results are no longer thrown away when another Python opens them, and the step shows how many language files are read ("Reading the texts to review (40 of 108)"). On contacts: about 1 min 50 s before, 23 s after.
 - `levels list --format json` of a large project without `--review-rows` no longer runs past 6 GB of memory; the list is written as it is made.
+- Repairs needed: the "need retranslation" count now comes from the same plan **Retranslate** runs, so it no longer counts held or accepted texts the run skips, and it includes texts with only a suggestion that the run sends; when it cannot be counted the card says so instead of showing another number, and counts read before a repair finished writing are not shown.
+
+### Updated
+
+- **App files not updated** now compares the app's files with the translation files text by text instead of guessing from run times: it shows how many texts differ, which languages and texts (expandable), and clears once the texts match; a retranslation that stopped part-way or failed before writing no longer raises or hides it wrongly. Where no copy is found it says so as plain information.
 
 ### Internal
 
+- A test in `settings.tab.test.ts` fails when a subdivision flag code (such as `es-ct`) has no `SUBDIVISIONS` entry in `settings.js` or no name in `settings.en.json`.
 - `hub.validate.memo`: one record file per fingerprint (`validate_memo-<hash>.sqlite3`), the fingerprint ignores the Python build flags (3.14 and 3.14t share it), and records unopened for 7 days are removed.
+- `hub.after_run.app_files` (detection, record `after_run/app_files.json`, per-language comparison cache `after_run/app_files_cache.json`), `hub.repair.retranslate` (the run's plan for `repair.v1` `retranslate`), new check kind `app_files`; contracts `after-run.v1` and `repair.v1` updated; tests `test_app_files.py`, `test_retranslate_selection.py`.
 - `_jsontext` parser decodes strings with the json module's `scanstring` and skips whitespace with one regex match; `levels preview` looks up known-bad and accepted findings only where they can matter; `audit.levels.collect` and `preview` take an `on_file` progress hook.
 
 ---

@@ -250,7 +250,8 @@ export const controller: TabController = {
   // The project check for the rows and their share; projconf for the list, the files and the save bar;
   // settings for the catalog text and the project choices; after_run for the steps after translation;
   // prereq first, as on every tab.
-  checks: ["prereq", "project", "projconf", "settings", "after_run"],
+  // app_files for where the app's own copy of the translation files is (the App files picker).
+  checks: ["prereq", "project", "projconf", "settings", "after_run", "app_files"],
   controls: CONTROLS,
   state: (ctx) => languagesState(ctx),
   // The sidebar shows numbers only for Translate, Review, Problems and Issues (UI plan 4.1).

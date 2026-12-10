@@ -64,3 +64,7 @@
    narrow panel. */
 .lang-git-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .lang-git-text { display: grid; gap: 2px; flex: 1 1 240px; min-width: 0; }
+
+/* App files (After translation finishes): each set's copy with its list and how it was decided, on one wrapping line. */
+.lang-app { display: grid; gap: var(--space-2); }
+.lang-app-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }

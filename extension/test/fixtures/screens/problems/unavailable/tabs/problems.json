@@ -42,7 +42,11 @@
     "confirmFor": null,
     "busy": false,
     "approval": "ok_or_unknown",
-    "approvalSwitch": null
+    "approvalSwitch": null,
+    "app": {
+      "update": null,
+      "result": null
+    }
   },
   "unavailable": {
     "title": "No translation files found",

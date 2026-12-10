@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
+import { kind as appFilesKind } from "../../src/checks/kinds/appFiles";
 import { TRANSLATION_FILES } from "../../src/checks/kinds/project";
 import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliLogLine, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
@@ -284,6 +285,8 @@ describe("check scheduler (contract C-C)", () => {
     assert.equal(r.ok, false);
     assert.equal(r.data, null);
     assert.deepEqual(r.lastGood?.data, { broken: 3 });
+    // The good run's start is kept with its data: a reader tells by it whether the run saw a later write.
+    assert.ok(r.lastGood?.startedAt);
     // Not a CheckFailed: its words are code wording, so the screen gets the fixed line.
     assert.deepEqual(r.error, { line: "The check did not finish.", log: "reports/project.log" });
     assert.equal(logs.length, 1);
@@ -632,5 +635,24 @@ describe("check child", () => {
     const r: CliResult = { code: 1, stdout: "", stderr: "", json: null, reason: "exit" };
     assert.equal(cliLogLine("review", ["T\\scripts\\translate.py", "levels", "preview", "D:/src/x", "--format", "json"], r, 2500),
       "check review: levels preview exit 1 in 2.5 s");
+  });
+});
+
+describe("app files check follows the project check", () => {
+  // Fix: a repair or translation run pauses the file watch and asks only for the project check at its end, so the
+  // comparison with the app's files was never read again after the run that changed them.
+  it("runs again after each project check, with no file change", async () => {
+    const project = new ManualKind("project");
+    const appFiles = new ManualKind("app_files", appFilesKind.triggers);
+    const { s } = make([project.def, appFiles.def]);
+    s.request("prereq", "test");
+    await flush();
+    const before = appFiles.runs;
+    // What the run service asks for when a writing run ends.
+    s.request("project", "run ended");
+    await flush();
+    project.resolve();
+    await flush();
+    assert.equal(appFiles.runs, before + 1);
   });
 });

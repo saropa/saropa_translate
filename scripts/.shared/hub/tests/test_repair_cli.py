@@ -132,6 +132,8 @@ class PreviewTests(_Case):
                                    self.pid("f", kinds.PLURAL): fixes.PLURAL_NEEDS_WORDS})
         # Each skipped row names its text, language and the reason's own sentence, for the screen's row.
         self.assertEqual([(s["key"], s["locale"]) for s in doc["skipped"]], [("d", "de"), ("f", "de"), ("f", "de")])
+        # And its file, so a screen counting broken texts tells apart one text ID held by two files.
+        self.assertTrue(all(s["resource"] == self.path for s in doc["skipped"]))
         self.assertTrue(all(s["reason"] == t(s["reason_key"]) != s["reason_key"] for s in doc["skipped"]))
         # Contract order: locale, resource, key.
         self.assertEqual([r["key"] for r in doc["repairs"]], ["a", "b", "c"])
@@ -160,10 +162,15 @@ class PreviewTests(_Case):
         self.assertEqual(doc["skipped"], [])
 
     def test_nothing_to_repair(self):
-        """A clean project gives an empty document and exit 0."""
+        """A clean project gives an empty document and exit 0.
+
+        The whole-project preview also carries ``retranslate`` (the texts a Retranslate run would send), which is
+        empty here because nothing failed.
+        """
         project = wp.make_project(self.tmp, {"e": "Save"}, {"de": {"e": "Speichern"}}, name="clean")
         code, out, _ = wp.run_cli(repair_cli, ["--settings-dir", str(self.hub), str(project.root), "--preview", "--json"])
-        self.assertEqual((code, json.loads(out)), (0, {"schema": "repair.v1", "repairs": [], "skipped": []}))
+        self.assertEqual((code, json.loads(out)),
+                         (0, {"schema": "repair.v1", "repairs": [], "skipped": [], "retranslate": []}))
 
     def test_unreadable_file_is_named_never_nothing_to_fix(self):
         """A language file that does not parse is left out and named in ``unreadable``, never read as "nothing to fix".

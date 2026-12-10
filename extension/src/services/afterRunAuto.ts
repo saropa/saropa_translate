@@ -128,8 +128,9 @@ export class AfterRunAuto {
     // "done" and started the project's own steps.
     // Fix: the steps before a translation run also end "done" here, and started the steps after translation before
     // anything had been translated; their run is marked and passed over.
+    // A project step run by a click (Problems' Run Update) is not a translation write either.
     // Fix: only Translate and Review were followed, so writes from Problems and Overview never reached the steps.
-    if (!folder || run.phase !== "done" || !run.writesTranslations || run.beforeTranslation || !WRITING_TABS.has(run.tab)
+    if (!folder || run.phase !== "done" || !run.writesTranslations || run.beforeTranslation || run.projectStep || !WRITING_TABS.has(run.tab)
       || this.seen.has(run.id)) {
       return;
     }
