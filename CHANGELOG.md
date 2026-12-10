@@ -39,7 +39,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.6.7] - Unreleased
 
-Compare Models starts when the models really fit, names any model that cannot run with its fix, and the larger model offers every size that suits this PC. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+Plural and ordinal forms are checked in every supported language, Compare Models starts when the models really fit and names any model that cannot run with its fix, and the larger model offers every size that suits this PC. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
 
 ### Added
 
@@ -48,6 +48,7 @@ Compare Models starts when the models really fit, names any model that cannot ru
 
 ### Fixed
 
+- Finnish, Czech, Slovenian and 16 other languages had no plural rules, so a translated plural or ordinal with missing or wrong forms passed without a word; all 53 supported languages are now checked, and Catalan and Swedish prompts say how ordinals are written (1r, 1:a).
 - Compare Models waited for more graphics memory than a model needs: it now sizes the need from the measured loaded size, the same figure a translation run uses, instead of the model file size.
 - Compare Models no longer skips a model silently: a ticked model that is not on this PC or does not fit the free memory now is named before the run, with Leave Them Out and Open Engine, and a run that skipped a model ends with the reason instead of as done.
 - The default models to compare no longer include a model that is not on this PC; an installed model that fits takes its place.
