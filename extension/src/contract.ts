@@ -7,7 +7,8 @@
 
 /** View names a page may load (api.py VIEWS, dashboard/js/data.js VIEWS). */
 export const VIEWS = ["meta", "overview", "project", "language", "findings", "levels", "models", "config",
-  "jobs", "pc", "setup", "keyscan"] as const;
+  // "logs" and "log": the browser dashboard's Logs page (list, and one log read from an offset for a live tail).
+  "jobs", "pc", "setup", "keyscan", "logs", "log"] as const;
 
 /** Action kinds and their required fields (api.py ACTIONS). */
 export const ACTIONS: Record<string, readonly string[]> = {
