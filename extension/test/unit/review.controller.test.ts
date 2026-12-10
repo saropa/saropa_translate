@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { kind as reviewKind } from "../../src/checks/kinds/review";
 import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
+import { ProgressEvent } from "../../src/progressLine";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { ReviewView, controller, reviewHooks } from "../../src/screens/tabs/review";
@@ -181,6 +182,36 @@ describe("review check kind", () => {
     // The line a screen draws is plain; the command's own words go to the failure log only.
     await assert.rejects(reviewKind.run(broken.ctx), (err: unknown) => err instanceof CheckFailed
       && err.message === "The list of texts to review could not be read." && /Journal damaged/.test(err.output));
+  });
+
+  it("starts every command at once and merges their language counts into one line", async () => {
+    // Each command answers only when the test says so, so the test can see all six started before any ended.
+    const release: (() => void)[] = [];
+    const sinks: ((e: ProgressEvent) => void)[] = [];
+    const events: ProgressEvent[] = [];
+    const ctx: CheckContext = {
+      project: { name: "my_app", folder: FOLDER }, repo: null, data: "D:\\data", python: ["py"], previous: null,
+      exists: () => false, progress: (e) => events.push(e), exec: () => Promise.reject(new Error("unused")),
+      cli: (args, onProgress) => new Promise((resolve) => {
+        sinks.push(onProgress!);
+        const json = args[1] === "attention" ? fixture("redo-attention.ok.json") : null;
+        release.push(() => resolve({ code: 0, stdout: "", stderr: "", json, reason: "exit" }));
+      }),
+    };
+    const done = reviewKind.run(ctx);
+    // A tick for the launches: none has been answered yet.
+    await Promise.resolve();
+    assert.equal(release.length, 6);
+    // Two reads count their language files; a label-only line of a third adds nothing.
+    sinks[0]({ step: "read_language", label: "Reading the stored de texts", done: 3, total: 10 });
+    sinks[1]({ step: "read_language", label: "Reading the stored fr texts", done: 1, total: 10 });
+    sinks[3]({ step: "x", label: "no count" });
+    sinks[0]({ step: "read_language", label: "Reading the stored ja texts", done: 4, total: 10 });
+    assert.deepEqual(events.map((e) => [e.label, e.done, e.total]), [["Reading the texts to review", undefined, undefined],
+      ["Reading the texts to review", 3, 10], ["Reading the texts to review", 4, 20], ["Reading the texts to review", 5, 20]]);
+    release.forEach((r) => r());
+    const data = await done;
+    assert.equal(data.attention.items.length, 5);
   });
 
   it("runs after every project check, reads the project, and never runs by a button", () => {
