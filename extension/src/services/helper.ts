@@ -9,13 +9,20 @@
  * Why not the run service: a helper never ends by itself, and a run holds its screen's one run slot
  * (and the run bar) until it ends. The helper would block every other run of the screen.
  *
+ * Logging (owner: "nothing for me to inspect"): the helper used to run with its output thrown away and Start reported
+ * success as soon as the process existed, so a helper that died at once left no trace. Its stdout and stderr now go to
+ * a live log in the hub data folder (reports/<day>/<stamp>_helper.log, named to the helper by SAROPA_HELPER_LOG so it
+ * writes no second one), and Start waits a short moment: a helper that ends within it is a failed start with its exit
+ * code, its last line and that log.
+ *
  * No vscode import: spawn, Python, the tool folder and the environment are injected, so the tests run
  * a fake child and no real process is started.
  */
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
-import { childEnvFor } from "../pageGate";
+import { LiveLog, lastLine, openLiveLog } from "../logFile";
+import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, USER_CONFIG_NAMES, childEnvFor } from "../pageGate";
 
 /**
  * What a click on Start or Stop ends with. `why` is a code, not a sentence: the screen turns it into a
@@ -23,8 +30,12 @@ import { childEnvFor } from "../pageGate";
  */
 export interface HelperOutcome {
   ok: boolean;
-  /** Why it did not work; "" when it did. */
-  why: "" | "no_tool" | "not_started" | "elsewhere";
+  /** Why it did not work; "" when it did. "exited": it started and ended at once (detail and log say why). */
+  why: "" | "no_tool" | "not_started" | "elsewhere" | "exited";
+  /** For a failed start: the system's or the helper's own last line, with its exit code when it had one. */
+  detail?: string;
+  /** The helper's log file, when one was written. */
+  log?: string;
 }
 
 /** What the Translate tab may ask of the helper's starter (TabContext.helper). */
@@ -49,6 +60,23 @@ export interface HelperServiceDeps {
   log?: (line: string) => void;
   /** Stops a child and what it started (runService.killTree); replaceable so tests kill nothing. */
   kill?: (child: ChildProcess) => void;
+  /** The folder whose reports/ takes the helper's log (the hub data folder); absent: no log (tests). */
+  logRoot?(): string;
+  /** How long Start waits for a helper that dies at once (milliseconds); 3000 by default. */
+  settleMs?: number;
+}
+
+/** The environment variable naming the helper's log file (cmd_daemon.HELPER_LOG_ENV): the helper writes no second one. */
+export const HELPER_LOG_ENV = "SAROPA_HELPER_LOG";
+
+/** The agent markers present in an environment, by name (the helper's jobs are refused while any is set). */
+export function agentMarkers(env: Record<string, string | undefined>): string[] {
+  return Object.keys(env).filter((k) => {
+    const name = k.toUpperCase();
+    // The person's own Claude Code settings are not agent markers (pageGate USER_CONFIG_NAMES).
+    return env[k] !== undefined && !USER_CONFIG_NAMES.includes(name)
+      && (AGENT_MARKER_NAMES.includes(name) || AGENT_MARKER_PREFIXES.some((p) => name.startsWith(p)));
+  });
 }
 
 /** The arguments after translate.py. --no-browser: the screen is the helper's front door, not a web page. */
@@ -91,34 +119,83 @@ export class HelperService implements HelperControl {
     }
     const { file, args } = helperCommand(repo, this.deps.python());
     // The go-ahead is removed from the helper's own environment: a click on Start is not a model run.
-    const env = { ...childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args),
+    const env: Record<string, string | undefined> = { ...childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args),
       PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
+    // The agent gate is not weakened here: a helper started with an agent marker set has its jobs refused. That is
+    // said in the log now (the helper's refusal names the variable too), so a refused job is never a mystery.
+    const markers = agentMarkers(env);
+    if (markers.length) {
+      this.deps.log?.(`helper starts with agent marker(s) ${markers.join(", ")} set: its translation jobs will be refused`
+        + " as an agent session. Start VS Code from the Start menu or a desktop shortcut, not from an agent's terminal.");
+    }
+    let log: LiveLog | null = null;
+    const root = this.deps.logRoot?.();
+    if (root) {
+      try {
+        log = openLiveLog(root, { what: "Background helper", file: "helper", command: [file, ...args].join(" "), cwd: repo },
+          new Date(), env);
+        env[HELPER_LOG_ENV] = log.path;
+      } catch (err) {
+        // The helper still starts; the channel says why it has no log.
+        this.deps.log?.(`helper log could not be opened: ${String((err as Error)?.message || err)}`);
+      }
+    }
+    const settle = this.deps.settleMs ?? 3000;
     const pending = new Promise<HelperOutcome>((resolve) => {
       let child: ChildProcess;
+      // The newest text the helper printed, for the reason of a start that ended at once.
+      let tail = "";
+      const take = (chunk: unknown) => {
+        const text = String(chunk);
+        log?.write(text);
+        tail = (tail + text).slice(-4096);
+      };
       try {
-        child = (this.deps.spawn ?? nodeSpawn)(file, args, { cwd: repo, env, windowsHide: true, stdio: "ignore" });
+        // Fix: stdio was "ignore", so whatever the helper printed (a traceback, a refusal) was lost.
+        child = (this.deps.spawn ?? nodeSpawn)(file, args, { cwd: repo, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       } catch (err) {
-        this.deps.log?.(`helper start failed: ${(err as Error).message}`);
-        resolve({ ok: false, why: "not_started" });
+        const detail = String((err as Error)?.message || err);
+        this.deps.log?.(`helper start failed: ${detail}`);
+        log?.close({ reason: "spawn", code: null, cause: detail });
+        resolve({ ok: false, why: "not_started", detail, ...(log ? { log: log.path } : {}) });
         return;
       }
+      child.stdout?.on("data", take);
+      child.stderr?.on("data", take);
+      let settled = false;
+      // Only the first answer counts: an exit after the settle time is the helper stopping, not a failed start.
+      const answer = (outcome: HelperOutcome) => {
+        if (!settled) {
+          settled = true;
+          resolve(outcome);
+        }
+      };
       // "spawn" fires once the process exists; "error" fires first when Python is missing.
       child.once("spawn", () => {
         this.child = child;
-        resolve({ ok: true, why: "" });
+        this.deps.log?.(`helper started (process ${child.pid ?? "?"})${log ? `, log: ${log.path}` : ""}`);
+        // Fix: Start said "running" the moment the process existed, even when it died a second later. A helper still
+        // up after the settle time has started; one that ends before it answers below with its own reason.
+        setTimeout(() => answer({ ok: true, why: "" }), settle);
       });
       child.once("error", (err) => {
         this.deps.log?.(`helper start failed: ${err.message}`);
         this.child = null;
-        resolve({ ok: false, why: "not_started" });
+        log?.close({ reason: "spawn", code: null, cause: err.message });
+        answer({ ok: false, why: "not_started", detail: err.message, ...(log ? { log: log.path } : {}) });
       });
       // The helper ending (stopped, or refused because another one holds the lock) frees the slot, so the
       // next click starts it again; the card reads the helper's real state from its status check.
       child.once("exit", (code) => {
-        this.deps.log?.(`helper ended with code ${code}`);
+        const last = lastLine(tail);
+        this.deps.log?.(`helper ended with code ${code}${last ? `: ${last}` : ""}`);
+        log?.close({ reason: "exit", code: typeof code === "number" ? code : null, cause: code === 0 ? "" : last });
         if (this.child === child) {
           this.child = null;
         }
+        // Ended inside the settle time: the start failed, and the helper's own last line says why.
+        answer({ ok: false, why: "exited", detail: last ? `${last} (exit code ${code ?? "none"})` : `exit code ${code ?? "none"}`,
+          ...(log ? { log: log.path } : {}) });
       });
     });
     // Cleared whichever way the start ends, so the next click after a failure tries again.

@@ -12,6 +12,7 @@
  */
 import { REAL_TIMERS, Timers } from "./checks/watch";
 import { LookupContext, LookupReply, LookupValue, MAX_KEY, sharedClient, vscodeContext } from "./services/lookup";
+import { diagnostic } from "./logFile";
 import { Translate } from "./types";
 
 /** Something extension.ts disposes on deactivation. */
@@ -271,7 +272,8 @@ export function hoverProviders(): HoverRegistration[] {
     context: (file) => vscodeContext(file),
     lookup: (context, id) => client.lookup(context, id),
     timers: REAL_TIMERS,
-    log: (line) => console.log(`[saropa-translate] ${line}`),
+    // The extension's Output panel channel (logFile.diagnostic), not the developer console nobody sees.
+    log: (line) => diagnostic(line),
   };
   const selector = HOVER_LANGUAGES.map((language) => ({ language, scheme: "file" }));
   const registration = vscode.languages.registerHoverProvider(selector, {

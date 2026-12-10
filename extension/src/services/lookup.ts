@@ -12,6 +12,7 @@
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { diagnostic } from "../logFile";
 
 import { Timers, REAL_TIMERS } from "../checks/watch";
 import { pythonCommand } from "../fallback";
@@ -220,7 +221,8 @@ export function sharedClient(): LookupClient {
   shared = shared || new LookupClient({
     // VS Code's display language as the language of the tool's messages (settings UI plan 4.6 item 2).
     spawn: nodeSpawn, env: () => withDisplayLanguage(process.env, displayLanguage()), timers: REAL_TIMERS, timeoutMs: LOOKUP_TIMEOUT_MS,
-    log: (line) => console.log(`[saropa-translate] ${line}`),
+    // The extension's Output panel channel (logFile.diagnostic), not the developer console nobody sees.
+    log: (line) => diagnostic(line),
   });
   return shared;
 }

@@ -56,6 +56,14 @@ export interface JobRow {
    * with its backup run for Undo (hub.write.duplicate_keys.fixed_rows). Absent from an older helper.
    */
   fixed?: { file: string; locale: string; collapsed: string[]; removed: string[]; meta_removed?: string[]; backup_run: string | null }[];
+  /** Why the job failed or waits to try again (daemon/worker.py); absent from an older helper or when nothing went wrong. */
+  cause?: string | null;
+  /** When a job that hit an engine failure tries again by itself (ISO time); absent when it does not wait. */
+  retry_at?: string | null;
+  /** How many times it has tried again. */
+  retries?: number;
+  /** The job's own run log (<project>/reports/<day>/<stamp>_helper_translate.log); absent from an older helper. */
+  log?: string | null;
 }
 
 /** One alert row of jobs.v1. */
