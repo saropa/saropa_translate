@@ -64,5 +64,14 @@
   "after_run.preset.contacts.code2": "another upload holds the lock",
   "after_run.preset.contacts.code3": "setup missing or refused (secrets, aws tool or password)",
   "after_run.preset.contacts.code4": "a value failed the check",
-  "after_run.preset.contacts.code130": "interrupted"
+  "after_run.preset.contacts.code130": "interrupted",
+  "after_run.app_files.help": "compare the translation files with the app's own copies of them, per language (reads only)",
+  "after_run.app_files_link.help": "keep which folder holds the app's copy of one set of translation files (a path with {tag}, none, or auto to find it again)",
+  "after_run.opt.resource": "the translation files' name, as the project's settings list it",
+  "after_run.opt.app_pattern": "the app copy's file path with {tag}, inside the project; none when the app has no copy; auto to find it again",
+  "after_run.refused.unknown_set": "The project's settings list no translation files named \"{name}\". Refresh the page.",
+  "after_run.refused.bad_pattern": "{path} is not a folder inside this project with {tag} in the file name. Choose one of the folders offered.",
+  "after_run.refused.own_folder": "{folder} holds the translation files. Choose the folder that holds the app's own copy.",
+  "after_run.app_files.line": "{name}: {count} texts are not in the app's files yet ({app}).",
+  "after_run.app_files.none": "No copy of the translation files was found: the app reads them as they are."
 }

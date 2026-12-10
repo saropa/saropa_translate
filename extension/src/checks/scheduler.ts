@@ -500,7 +500,8 @@ export class Scheduler {
         const line = err instanceof CheckFailed ? raw : "The check did not finish.";
         const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);
         const log = this.deps.failureLog?.(kind, `${line}\n\n${output}`);
-        const good = previous?.ok ? { at: previous.at, data: previous.data } : previous?.lastGood || null;
+        // The start time goes with the data: a reader must know whether the run saw something that happened since.
+        const good = previous?.ok ? { at: previous.at, startedAt: previous.startedAt, data: previous.data } : previous?.lastGood || null;
         result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
           error: { line, ...(log ? { log } : {}), ...(cause ? { cause } : {}) } };
         // A failure that still produced something (settings notes beside a load error) keeps it, so a
