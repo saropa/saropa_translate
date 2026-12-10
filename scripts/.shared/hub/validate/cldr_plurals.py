@@ -17,7 +17,9 @@ checked against CLDR 38.1 in Windows 11's ``icu.dll`` (ICU 68.2,
 0.20.3 (``FLUTTER_RULE`` below). The three agree on every category of those
 19 languages. CLDR 49 itself is not on the PC, so a 48/49 change for them
 (as Vietnamese had) is not reflected; ``hub/tests/test_intl_plural_rules.py``
-still compares the Flutter rules with the installed intl.
+still compares the Flutter rules and the cardinal rows with the installed
+intl. ``CLDR_VERSIONS`` records, per locale, which CLDR release its rows
+came from (the one place to read or update it).
 
 Only category names matter to the validator: which branches a translated
 ``plural`` (cardinal) or ``selectordinal`` (ordinal) must have. The rules
@@ -192,6 +194,22 @@ ORDINAL: dict[str, frozenset[str]] = {
     "sv": _cats("one other"),
     "ta": _cats("other"),
 }
+
+
+# Which CLDR release each locale's rows (CARDINAL, ORDINAL and the tables below) were read from. The older
+# rows are CLDR 49's plurals.xml and ordinals.xml; the 19 later targets are CLDR 47, as compiled into the
+# ICU 77.1 of Node.js 25.2.1 (see the module text). Kept here, once, so a guard or a person can tell which
+# rows to re-read when a newer CLDR changes a language; test_intl_plural_rules names it when intl disagrees.
+CLDR_RELEASE = "49"
+LATER_CLDR_RELEASE = "47"
+LATER_TARGETS: frozenset[str] = _cats("bg ca cs da el et fi hr hu lt lv ms nb ro sk sl sr sv ta")
+CLDR_VERSIONS: dict[str, str] = {tag: LATER_CLDR_RELEASE if tag in LATER_TARGETS else CLDR_RELEASE
+                                 for tag in CARDINAL}
+
+
+def cldr_version(locale: str) -> str | None:
+    """The CLDR release *locale*'s plural rows came from ("49", "47"), or None for a locale without rows."""
+    return _lookup(CLDR_VERSIONS, locale)
 
 
 # Integers each finite category covers, from the ``@integer`` samples of the
@@ -517,6 +535,25 @@ def flutter_keyword_spread(locale: str, selectors: tuple[str, ...]) -> dict[str,
         if shown in KEYWORD_COUNTS and KEYWORD_COUNTS[shown] != n:
             out.setdefault(shown, []).append(n)
     return {selector: tuple(counts) for selector, counts in out.items()}
+
+
+def flutter_swapped(locale: str, english: Sequence[str], translated: Sequence[str]) -> frozenset[str]:
+    """English ``=N`` selectors an ARB translation rightly wrote as their keyword (Russian ``=1`` as ``one``).
+
+    Flutter shows such an ``=N`` text for other counts of the language too
+    (``flutter_exact_spread``), so the request asks for the keyword with the
+    number in its place; that keyword then stands for the ``=N``, which is not
+    a lost frame selector. Each ``=N`` is judged by the language alone, beside
+    ``other`` only: judged among every English selector, an English ``=0``
+    took the count 0, French ``=1`` then looked exact, and a correct
+    ``=0{...} one{{n} chose}`` failed. The one rule the hub validator
+    (``icu._selectors``) and the benchmark checks share, so the two cannot drift.
+    """
+    translated = list(translated)
+    # Only an "=N" missing from the translation whose keyword twin is there, and which spreads, is a swap.
+    return frozenset(s for s in set(english) - set(translated)
+                     if s.startswith("=") and FLUTTER_TWINS.get(s) in translated
+                     and flutter_exact_spread(locale, (s, "other")).get(s))
 
 
 def flutter_twin_is_exact(locale: str, name: str, explicit: frozenset[int]) -> bool:

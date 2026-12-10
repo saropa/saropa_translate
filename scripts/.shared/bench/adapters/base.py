@@ -16,6 +16,10 @@ from dataclasses import dataclass, field
 
 from bench import codec, icu
 from bench import spans as sp
+# ARB rows read the hub's own request plan (units.plan), so the prompt lists what a translation run asks for.
+from hub.prompts import units
+from hub.spans import SpanParseError
+from hub.spans import parse as hub_parse
 from hub.validate import cldr_plurals, ordinal_forms
 
 # Plan 5.6: num_ctx is sent on every request, always; default 2048.
@@ -242,38 +246,87 @@ def icu_instructions(english: str, locale: str, prompt_language: str = "en",
     selector") made the model copy English forms a language does not use and
     leave out forms it needs. It is still used, unchanged, when the locale is
     not in the plural tables or the English does not parse, because no correct
-    list can be built then. *flutter* for ARB rows (``checks.is_arb_row``), where
-    ``=0`` and ``zero`` (likewise 1, 2) are one form and only one may be asked for.
+    list can be built then. *flutter* for ARB rows (``checks.is_arb_row``): their
+    forms are the hub's request plan (``_flutter_blocks``), since gen-l10n makes
+    ``=0``, ``=1`` and ``=2`` the ``zero``, ``one`` and ``two`` forms.
     """
     text = _ICU_TEXT[prompt_language]
     lines: list[str] = []
+    # Both readers give (argument, kind, selectors to ask for) per block, nested blocks included.
+    blocks = _flutter_blocks(english, locale) if flutter else _plain_blocks(english, locale)
+    # The English does not parse: no correct list can be built, so the older rule is said.
+    if blocks is None:
+        return [text["keep_all"]]
+    for name, kind, forms in blocks:
+        # Unknown locale: say what was said before (select keys are frame and need no table).
+        if kind != "select" and cldr_plurals.categories(locale, kind == "selectordinal") is None:
+            return [text["keep_all"]]
+        # Set only for a selectordinal block whose locale has written forms.
+        written = None
+        if kind == "select":
+            line = text["select"].format(name=name, forms=text["sep"].join(forms))
+        else:
+            line = text["plural"].format(kind=kind, name=name, forms=text["sep"].join(forms))
+            if kind == "selectordinal":
+                written = _written_line(name, locale, forms, text)
+        # Repeated blocks need their rule only once; the written forms follow their block's rule.
+        for item in (line, written):
+            if item and item not in lines:
+                lines.append(item)
+    return [text["frame"], *lines] if lines else [text["keep_all"]]
+
+
+def _plain_blocks(english: str, locale: str) -> list[tuple[str, str, list[str]]] | None:
+    """(argument, kind, forms) for each block of a non-ARB row: English ``=N`` kept, the locale's categories added.
+
+    None when the English does not parse. An unknown locale keeps the English
+    selectors here; ``icu_instructions`` then says the older rule.
+    """
+    out: list[tuple[str, str, list[str]]] = []
     try:
         for span in sp.tokenize(english):
             if span.type != "icu":
                 continue
             for node in _icu_nodes(icu.parse(span.text)):
                 selectors = [s for s, _body in node.branches]
-                # Set only for a selectordinal block whose locale has written forms.
-                written = None
+                # Select keys are frame: every one is asked for, none added (plan 3.7 item 6).
                 if node.kind == "select":
-                    line = text["select"].format(name=node.name, forms=text["sep"].join(selectors))
-                else:
-                    # Fix: without *flutter*, Latvian ARB prompts asked for "=0" and "zero" both,
-                    # which the hub rejects (icu.selector_overlap).
-                    forms = cldr_plurals.listed_forms(locale, selectors, node.kind == "selectordinal", flutter)
-                    # Unknown locale: say what was said before.
-                    if forms is None:
-                        return [text["keep_all"]]
-                    line = text["plural"].format(kind=node.kind, name=node.name, forms=text["sep"].join(forms))
-                    if node.kind == "selectordinal":
-                        written = _written_line(node.name, locale, forms, text)
-                # Repeated blocks need their rule only once; the written forms follow their block's rule.
-                for item in (line, written):
-                    if item and item not in lines:
-                        lines.append(item)
+                    out.append((node.name, node.kind, selectors))
+                    continue
+                forms = cldr_plurals.listed_forms(locale, selectors, node.kind == "selectordinal")
+                out.append((node.name, node.kind, forms if forms is not None else selectors))
     except icu.IcuError:
-        return [text["keep_all"]]
-    return [text["frame"], *lines] if lines else [text["keep_all"]]
+        return None
+    return out
+
+
+def _flutter_blocks(english: str, locale: str) -> list[tuple[str, str, list[str]]] | None:
+    """(argument, kind, forms) for each block of an ARB row: exactly the selectors the hub asks a model for.
+
+    Fix (review): ARB rows used ``listed_forms(..., flutter=True)``, which only
+    drops the keyword twin of an English ``=N``. But Flutter shows an ``=1``
+    text for the whole ``one`` category (Russian: 21, 31; French: 0; Latvian
+    ``=0`` for 10-20), so the hub asks for the keyword with the number in place
+    of such an ``=N`` (``hub.prompts.units._selectors``, via
+    ``cldr_plurals.flutter_exact_spread``) and keeps it only when the count is
+    written outside the block. Reading the hub's own plan here is the single
+    source: the benchmark prompt cannot drift from a translation run's request.
+    None when the English does not parse as an ARB message.
+    """
+    try:
+        level = units.plan(hub_parse(english, "arb"), locale)
+    except SpanParseError:
+        return None
+    return [(blk.block.argument, blk.block.icu_type, [br.selector for br in blk.branches])
+            for blk in _planned_blocks(level)]
+
+
+def _planned_blocks(level: units.Level):
+    """Every planned block under *level*, each before the blocks inside its branches (source order)."""
+    for blk in level.blocks:
+        yield blk
+        for branch in blk.branches:
+            yield from _planned_blocks(branch.level)
 
 
 def element_list(encoded: codec.Encoded) -> str:
@@ -295,8 +348,9 @@ def defect_lines(encoded: codec.Encoded, answer: str, finding_ids: list[str]) ->
         lines.append("Keep the leading and trailing spaces of the English text exactly.")
     if "newline_count" in ids:
         lines.append("Keep the same number of line breaks as the English text.")
+    # Every ICU defect, the ARB exact-form one (checks._exact_shared) included, gets the frame line.
     if ids & {"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid",
-              "icu_category_missing", "icu_pound"}:
+              "icu_category_missing", "icu_pound", "icu_exact_form_shared"}:
         # Not "every selector": the instructions list the forms this language needs.
         lines.append("Keep the ICU message frame exactly: argument names, the plural/select keyword and every "
                      "brace, with the selectors these instructions state. Translate only the text inside "

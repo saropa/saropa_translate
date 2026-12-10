@@ -137,10 +137,8 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
         # selectors, an English "=0" took the count 0, French "=1" then looked exact, and the hand-corrected
         # "=0{...} one{{n} chose}" failed as a lost selector. With "=0" kept, that "one" is shown for 1
         # alone, so it stands for "=1" without loss. This also covers an English "=1" beside "one".
-        swapped = {s for s in set(en_exact) - set(tr_exact)
-                   if cldr_plurals.FLUTTER_TWINS.get(s) in tr_sel
-                   and cldr_plurals.flutter_exact_spread(ctx.locale, (s, "other")).get(s)}
-        en_exact = sorted(set(en_exact) - swapped)
+        # The rule lives in cldr_plurals.flutter_swapped, shared with the benchmark checks (bench.checks).
+        en_exact = sorted(set(en_exact) - cldr_plurals.flutter_swapped(ctx.locale, en_exact, tr_sel))
     # Explicit selectors are frame, kept byte for byte (plan 3.7 item 2).
     if en_exact != tr_exact:
         out.append(finding("icu.skeleton", f"{en.argument}: explicit selectors {en_exact} became {tr_exact}",

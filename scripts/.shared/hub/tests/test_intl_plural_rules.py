@@ -55,6 +55,10 @@ WIDE_SAMPLES: tuple[int, ...] = tuple(sorted({
     *random.Random(20261203).sample(range(2001, 10**12), 3000),
 }))
 
+# Row categories intl never gives a whole count, known and documented at cldr_plurals.FLUTTER_RULE: intl
+# gives Vietnamese no "one" (its default rule), while CLDR 49 has one = 0, 1.
+INTL_LACKS: dict[str, set[str]] = {"vi": {"one"}}
+
 # Dart's PluralCase names to the CLDR category names the tool uses.
 _CASES = {"ZERO": "zero", "ONE": "one", "TWO": "two", "FEW": "few", "MANY": "many", "OTHER": "other"}
 
@@ -180,6 +184,16 @@ class CopySelfTests(unittest.TestCase):
         """A language with CLDR categories but no Flutter rule would get no exact-form check at all."""
         self.assertEqual(set(cldr_plurals.FLUTTER_RULE), set(cldr_plurals.CARDINAL))
 
+    def test_cldr_versions_cover_every_row(self):
+        """Each cardinal row names the CLDR release it came from: 47 for exactly the 19 later targets, else 49."""
+        self.assertEqual(set(cldr_plurals.CLDR_VERSIONS), set(cldr_plurals.CARDINAL))
+        # A misspelled tag in LATER_TARGETS would silently mark a row 49.
+        self.assertLessEqual(cldr_plurals.LATER_TARGETS, set(cldr_plurals.CARDINAL))
+        self.assertEqual(len(cldr_plurals.LATER_TARGETS), 19)
+        self.assertEqual(cldr_plurals.cldr_version("lv"), "47")
+        self.assertEqual(cldr_plurals.cldr_version("pt-BR"), "49")
+        self.assertIsNone(cldr_plurals.cldr_version("xx"))
+
     def test_runtime_samples_reach_every_category(self):
         """Every category a locale's rule gives some count also turns up among FLUTTER_SAMPLES.
 
@@ -236,6 +250,25 @@ class InstalledIntlTests(unittest.TestCase):
                 # The first few differences say which counts to look at in plural_rules.dart.
                 self.assertEqual(wrong[:5], [], f"{tag}: (count, tool copy, intl) differ in {len(wrong)} counts; "
                                                 f"update cldr_plurals.FLUTTER_RULE / flutter_category from {self.path}")
+
+    def test_cardinal_rows_match_installed_intl(self):
+        """Each offered locale's CARDINAL row (CLDR 47 or 49) against the categories the installed intl gives.
+
+        The test above compares the Flutter rule copy; nothing compared the category rows the validator and
+        the prompts require, which were read from another CLDR release than intl's. A category intl gives
+        a whole count must be in the row, and every required row category must be one intl reaches, except
+        the fraction- and million-only ones (OPTIONAL_CARDINAL) and INTL_LACKS. A failure names the row's
+        CLDR release (cldr_plurals.CLDR_VERSIONS), so the person knows which data to re-read.
+        """
+        for tag, row in cldr_plurals.CARDINAL.items():
+            with self.subTest(locale=tag, cldr=cldr_plurals.cldr_version(tag), file=str(self.path)):
+                intl = {intl_category(self.rules, self.table, tag, n) for n in WIDE_SAMPLES}
+                optional = cldr_plurals.OPTIONAL_CARDINAL.get(tag, frozenset())
+                where = f"{tag}: CLDR {cldr_plurals.cldr_version(tag)} row {sorted(row)}, intl {sorted(intl)}"
+                self.assertLessEqual(intl, set(row), where)
+                # "other" is in every row because ICU requires it, though whole counts never reach it in
+                # Polish, Russian and Ukrainian (fractions only), so it is not compared.
+                self.assertEqual(set(row) - optional - intl - {"other"}, INTL_LACKS.get(tag, set()), where)
 
     def test_installed_rules_keep_to_the_sampled_counts(self):
         """The installed intl's own categories are all reached among FLUTTER_SAMPLES, per locale."""

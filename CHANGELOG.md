@@ -56,7 +56,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 ### Fixed
 
 - Finnish, Czech, Slovenian and 16 other languages had no plural rules, so a translated plural or ordinal with missing or wrong forms passed without a word; all 53 supported languages are now checked, and Catalan and Swedish prompts say how ordinals are written (1r, 1:a).
-- Projects checked before the new plural rules kept their old clean results, so missing forms in those 19 languages were not found until a file changed; the next check reads them again, and Compare Models no longer asks for, or requires, both `=0` and `zero` in a Latvian ARB plural.
+- Projects checked before the new plural rules kept their old clean results, so missing forms in those 19 languages were not found until a file changed; the next check reads them again. Compare Models now asks a Flutter app plural for the same forms a translation run does and scores it the same way: an `=1` form Flutter also shows for other numbers (Russian and Ukrainian 21, 31; French, Portuguese, Hindi, Bengali and Persian 0; Filipino 0, 2, 3) is asked for as `one` with the number, a fixed-number `=1` answer fails there as in a real check, and a correct `one` answer, or an `=1` that writes the number, no longer fails.
 - Compare Models waited for more graphics memory than a model needs: it now sizes the need from the measured loaded size, the same figure a translation run uses, instead of the model file size.
 - Compare Models no longer skips a model silently: a ticked model that is not on this PC or does not fit the free memory now is named before the run, with Leave Them Out and Open Engine, and a run that skipped a model ends with the reason instead of as done.
 - The default models to compare no longer include a model that is not on this PC; an installed model that fits takes its place.
@@ -89,6 +89,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - Editor screens send their script errors to the extension log; the screen host logs every message it drops.
 - The style guide allows the one log channel; a guard test allows exactly one.
 - Tests for live logs, the helper log and early exit, the request log, the event log layout, the helper's logging, retries, the logs views and tab, and the compare wait label.
+- `cldr_plurals.CLDR_VERSIONS` records which CLDR release each language's plural rows came from (47 for the 19 later languages, 49 for the rest); `test_intl_plural_rules` also compares every cardinal row with the installed intl; `cldr_plurals.flutter_swapped` is the one `=N`-to-keyword rule the hub validator and the benchmark checks share, and benchmark ARB rows report `icu_exact_form_shared`.
 
 ---
 
