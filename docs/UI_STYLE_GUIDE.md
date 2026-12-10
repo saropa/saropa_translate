@@ -49,8 +49,11 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    Refresh icon and an Expand All icon (hidden when nothing is closed).
 5. **No pop-up dialogs.** Confirmations are inline bars. The only exception is VS Code's own file or folder
    picker, opened by a button that says it picks one.
-6. **No terminals, output panels or extra bottom tabs.** Logs go to
-   `reports\<date_time>_saropa_translate.log`; the screen shows the summary, the path and **Open Log**.
+6. **No terminals or extra bottom tabs.** Logs go to `reports\YYYYMMDD\YYYYMMDD_HHMMSS_<what>.log` (the project's,
+   or the hub data folder's for tool work and protected projects), opened when the work starts and written live; the
+   screen shows the summary and **Open Log**, and Check > Logs lists them. One Output panel log channel, "Saropa
+   Translate", takes the extension's diagnostics and every run's live output (owner ruling: "No output window"); it
+   is never opened by itself and never replaces Open Log on a screen.
 7. **No mockups.** Screens are built in the extension and judged from real screenshots.
 8. **Developer functions** show only with the Setup gear option "Show tool developer functions".
 9. **Settings is tool-wide**: the open project's assistant choices first, then background runs, then one

@@ -109,9 +109,50 @@ function selectionOf(ctx: TabContext): Selection {
   return (memory.selection = memory.selection || blank());
 }
 
-/** The contestants that will run: the ticked ones, else the size's defaults, in table order. */
-export function chosenModels(sel: Selection): string[] {
-  const ids = sel.models ?? DEFAULT_CANDIDATES[sel.size];
+/** What this PC says about one contestant: on the PC or not, and whether it fits the free memory now (null: unknown). */
+export interface Readiness {
+  tag: string;
+  installed: boolean | null;
+  fitsNow: boolean | null;
+}
+
+/** True when nothing says the contestant cannot run now (unknown claims nothing, so it counts). */
+function runnable(r: Readiness | undefined): boolean {
+  return !r || (r.installed !== false && r.fitsNow !== false);
+}
+
+/**
+ * The contestants a size compares when nothing is ticked. Fix (owner: "I cannot do a model compare"): the
+ * default pair was A and B whatever this PC holds, and B (Index-Translate) was not installed, so the run skipped
+ * it. Defaults that cannot run are left out and replaced by contestants that are on this PC and fit now: another
+ * model first (a comparison of two models), then a second setting of the same model. Without readings (the engine
+ * check not done yet) the size's own defaults stand.
+ */
+export function defaultCandidates(size: BenchSize, ready?: ReadonlyMap<string, Readiness>): string[] {
+  const base = [...DEFAULT_CANDIDATES[size]];
+  if (!ready || !ready.size) {
+    return base;
+  }
+  const out = base.filter((id) => ready.has(id) && runnable(ready.get(id)));
+  const sure = (id: string) => !out.includes(id) && ready.get(id)?.installed === true && runnable(ready.get(id));
+  const tags = () => new Set(out.map((id) => ready.get(id)?.tag));
+  // Another model first, then another setting of a model already chosen, until the size's count is reached.
+  for (const pass of [true, false]) {
+    for (const id of CANDIDATE_IDS) {
+      if (out.length >= base.length) {
+        break;
+      }
+      if (sure(id) && (!pass || !tags().has(ready.get(id)?.tag))) {
+        out.push(id);
+      }
+    }
+  }
+  return out;
+}
+
+/** The contestants that will run: the ticked ones, else the size's defaults for this PC, in table order. */
+export function chosenModels(sel: Selection, ready?: ReadonlyMap<string, Readiness>): string[] {
+  const ids = sel.models ?? defaultCandidates(sel.size, ready);
   return CANDIDATE_IDS.filter((id) => ids.includes(id));
 }
 
@@ -119,8 +160,8 @@ export function chosenModels(sel: Selection): string[] {
  * The `bench_run` arguments of these choices, without --dry-run, --out or the run flag, so the preview
  * and the real run cannot differ. Developer choices count only while developer functions are shown.
  */
-export function benchArgs(sel: Selection, dev: boolean): string[] {
-  const args = ["bench_run", "--size", sel.size, "--candidates", chosenModels(sel).join(",")];
+export function benchArgs(sel: Selection, dev: boolean, ready?: ReadonlyMap<string, Readiness>): string[] {
+  const args = ["bench_run", "--size", sel.size, "--candidates", chosenModels(sel, ready).join(",")];
   if (!dev) {
     return args;
   }
@@ -142,7 +183,7 @@ export function benchArgs(sel: Selection, dev: boolean): string[] {
   if (sel.set) {
     args.push("--set", sel.set);
   }
-  const combos = chosenModels(sel).filter((id) => sel.fullCombo[id]).map((id) => `${id}=${sel.fullCombo[id]}`);
+  const combos = chosenModels(sel, ready).filter((id) => sel.fullCombo[id]).map((id) => `${id}=${sel.fullCombo[id]}`);
   if (combos.length) {
     args.push("--full-combo", combos.join(","));
   }
@@ -153,12 +194,13 @@ export function benchArgs(sel: Selection, dev: boolean): string[] {
  * The request count of these choices known without running anything: the sum of the preview counts
  * for standard choices, else the count of the last preview of exactly these choices, else null.
  */
-export function knownRequests(sel: Selection, dev: boolean, data: BenchData, counted?: Memory["counted"]): number | null {
-  const args = benchArgs(sel, dev);
+export function knownRequests(sel: Selection, dev: boolean, data: BenchData, counted?: Memory["counted"],
+                              ready?: ReadonlyMap<string, Readiness>): number | null {
+  const args = benchArgs(sel, dev, ready);
   if (counted && counted.signature === JSON.stringify(args)) {
     return counted.total;
   }
-  const ids = chosenModels(sel);
+  const ids = chosenModels(sel, ready);
   // Languages, ways of asking and the test set change the count; the stored counts are for the standard.
   const changed = dev && (sel.languages.length || sel.lists.modes.length || sel.lists.outputs.length || sel.lists.phases.length
     || sel.set || ids.some((id) => sel.fullCombo[id]) || (sel.picks.slots && sel.picks.slots !== "1"));
@@ -169,30 +211,80 @@ export function knownRequests(sel: Selection, dev: boolean, data: BenchData, cou
   return ids.reduce((sum, id) => sum + plan.counts[id], 0);
 }
 
-/** What the installed-engine check knows about a model tag, or null. */
-function installedOf(ctx: TabContext, tag: string): { installed: boolean | null; bytes: number | null } {
+/** What the engine check knows about a model tag: on this PC, its size, and whether it fits the free memory now. */
+interface Installed {
+  installed: boolean | null;
+  bytes: number | null;
+  /** False only when the tool says it cannot load now (a llama.cpp size short of free memory); null otherwise. */
+  fitsNow: boolean | null;
+  /** The free memory it needs and the free memory now, GB, when it does not fit now. */
+  needGb: number | null;
+  freeGb: number | null;
+}
+
+/** What the installed-engine check knows about a model tag, or nulls. */
+function installedOf(ctx: TabContext, tag: string): Installed {
   const engines = ctx.check<{ models?: { tag?: string; installed?: boolean | null; installed_size_bytes?: number | null;
     download_bytes?: number | null; size_gb?: number }[]; llamacpp?: CliLlama | null }>("engines");
   const llama = engines?.data?.llamacpp;
   // A model the hub runs through its own llama.cpp server: ready once llama.cpp and the chosen quant's files are there.
   if (llama && llama.model === tag) {
     const quant = llama.quants.find((q) => q.chosen);
-    return { installed: llama.next === "ready", bytes: quant ? quant.download_gb * 1e9 : null };
+    // The load's own memory check (fits_now): a size short of free memory is said before the run, not skipped in it.
+    const fitsNow = quant?.fits_now === false ? false : quant?.fits_now === true ? true : null;
+    return { installed: llama.next === "ready", bytes: quant ? quant.download_gb * 1e9 : null, fitsNow,
+      needGb: fitsNow === false ? quant?.need_now_gb ?? null : null, freeGb: fitsNow === false ? llama.ram.free_gb : null };
   }
   const row = engines?.data?.models?.find((m) => m.tag === tag);
   const bytes = row ? row.installed_size_bytes ?? row.download_bytes ?? (row.size_gb ? row.size_gb * 1e9 : null) : null;
-  return { installed: row?.installed ?? null, bytes: bytes ?? null };
+  // An Ollama model waits for free graphics memory during the run, so nothing is claimed about "now" here.
+  return { installed: row?.installed ?? null, bytes: bytes ?? null, fitsNow: null, needGb: null, freeGb: null };
+}
+
+/** Each contestant's tag and readiness on this PC, for the default pair and the blocked line; empty before any check. */
+function readyOf(ctx: TabContext, data: BenchData, size: BenchSize): Map<string, Readiness> {
+  const plan: BenchPlan | null = data.plans[size] || data.plans.small || data.plans.full;
+  const out = new Map<string, Readiness>();
+  // Without the engine check nothing is known, and the size's own defaults stand.
+  if (!plan || !ctx.check("engines")?.data) {
+    return out;
+  }
+  for (const id of CANDIDATE_IDS) {
+    const tag = plan.tags[id];
+    if (tag && plan.counts[id] !== undefined) {
+      const r = installedOf(ctx, tag);
+      out.set(id, { tag, installed: r.installed, fitsNow: r.fitsNow });
+    }
+  }
+  return out;
+}
+
+/** The readiness of the current size's contestants (data from the bench check). */
+function readyNow(ctx: TabContext, data: BenchData): Map<string, Readiness> {
+  return readyOf(ctx, data, selectionOf(ctx).size);
 }
 
 /** The contestant rows of the screen. */
-function modelRows(ctx: TabContext, data: BenchData, sel: Selection): object[] {
+function modelRows(ctx: TabContext, data: BenchData, sel: Selection): (object & { id: string; name: string; selected: boolean } & Installed)[] {
   const plan: BenchPlan | null = data.plans[sel.size] || data.plans.small || data.plans.full;
-  const chosen = chosenModels(sel);
+  const chosen = chosenModels(sel, readyNow(ctx, data));
   return CANDIDATE_IDS.filter((id) => !plan || plan.counts[id] !== undefined).map((id) => {
     const tag = plan?.tags[id] || "";
     return { id, name: tag ? modelName(tag) : id, tag, selected: chosen.includes(id), requests: plan?.counts[id] ?? null,
       ...installedOf(ctx, tag) };
   });
+}
+
+/**
+ * The ticked contestants that cannot run now, each with why: not on this PC (fix: Download on Setup > Engine), or a
+ * size that does not fit the free memory now (fix: a smaller size on Setup > Engine, or closing apps). Run Comparison
+ * is held while any is ticked, and the line that names them carries both fixes (style guide 7.11).
+ */
+function blockedRows(ctx: TabContext, data: BenchData, sel: Selection): { id: string; name: string; why: "missing" | "memory";
+  needGb: number | null; freeGb: number | null }[] {
+  return modelRows(ctx, data, sel).filter((m) => m.selected && (m.installed === false || m.fitsNow === false))
+    .map((m) => ({ id: m.id, name: m.name, why: m.installed === false ? "missing" as const : "memory" as const,
+      needGb: m.needGb, freeGb: m.freeGb }));
 }
 
 /** The results folder shown: the chosen one, else the newest with numbers, else the newest. */
@@ -301,7 +393,7 @@ function devView(ctx: TabContext, data: BenchData, sel: Selection): object | nul
       [k, { values: DEV_PICKS[k].values, chosen: sel.picks[k] || DEV_PICKS[k].values[0] }])),
     // Sets go to the screen by file name; the path stays here.
     sets: { values: data.sets.map((f) => path.basename(f)), chosen: sel.set ? path.basename(sel.set) : "" },
-    fullCombo: chosenModels(sel).map((id) => ({ id, chosen: sel.fullCombo[id] || "" })),
+    fullCombo: chosenModels(sel, readyNow(ctx, data)).map((id) => ({ id, chosen: sel.fullCombo[id] || "" })),
     combos: DEV_LISTS.modes.values.flatMap((m) => DEV_LISTS.outputs.values.map((o) => `${m}:${o}`)),
   };
 }
@@ -328,6 +420,7 @@ function view(ctx: TabContext): object {
     return { status: "failed", failure };
   }
   const run = shownRun(ctx, data);
+  const ready = readyNow(ctx, data);
   return {
     status: "ready",
     // A failed recheck keeps the last good results on screen, marked with their own time.
@@ -338,8 +431,10 @@ function view(ctx: TabContext): object {
     sizes: SIZES,
     models: modelRows(ctx, data, sel),
     modelsListed: !!(data.plans.small || data.plans.full),
-    selected: chosenModels(sel).length,
-    requests: knownRequests(sel, ctx.dev, data, memory.counted),
+    selected: chosenModels(sel, ready).length,
+    // Ticked models that cannot run now: the setup card names them with their fixes and holds Run Comparison.
+    blocked: blockedRows(ctx, data, sel),
+    requests: knownRequests(sel, ctx.dev, data, memory.counted, ready),
     dev: devView(ctx, data, sel),
     speed: speedView(ctx, data),
     // The "Try a Model" card (benchmarkTrial.ts): the sample trial and the project preview of one model.
@@ -373,7 +468,11 @@ function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, 
   if (op === "size" && (SIZES as readonly string[]).includes(value)) {
     sel.size = value as BenchSize;
   } else if (op === "model" && (CANDIDATE_IDS as readonly string[]).includes(id)) {
-    sel.models = toggle(chosenModels(sel), id);
+    sel.models = toggle(chosenModels(sel, readyNow(ctx, data)), id);
+  } else if (op === "dropBlocked") {
+    // "Leave Them Out": untick every model that cannot run now, so the rest can be compared at once.
+    const blocked = new Set(blockedRows(ctx, data, sel).map((b) => b.id));
+    sel.models = chosenModels(sel, readyNow(ctx, data)).filter((m) => !blocked.has(m));
   } else if (op === "devList" && Object.prototype.hasOwnProperty.call(DEV_LISTS, key)
     && (DEV_LISTS[key as ListKey].values as readonly string[]).includes(value)) {
     sel.lists[key as ListKey] = toggle(sel.lists[key as ListKey], value);
@@ -395,19 +494,20 @@ function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, 
 }
 
 /** The plain names of the chosen models, once each, for a sentence. */
-function chosenNames(data: BenchData, sel: Selection): string {
+function chosenNames(ctx: TabContext, data: BenchData, sel: Selection): string {
   const plan = data.plans[sel.size] || data.plans.small || data.plans.full;
-  return [...new Set(chosenModels(sel).map((id) => (plan?.tags[id] ? modelName(plan.tags[id]) : id)))].join(", ");
+  return [...new Set(chosenModels(sel, readyNow(ctx, data)).map((id) => (plan?.tags[id] ? modelName(plan.tags[id]) : id)))].join(", ");
 }
 
 /**
  * Run the preview of the current choices and return its total, or null (with the reason on screen).
  * Its full list goes to the log, which the run bar offers to open.
  */
-async function preview(ctx: TabContext, files: BenchFiles): Promise<number | null> {
+async function preview(ctx: TabContext, files: BenchFiles, data: BenchData): Promise<number | null> {
   const sel = selectionOf(ctx);
-  const args = benchArgs(sel, ctx.dev);
-  if (!chosenModels(sel).length) {
+  const ready = readyNow(ctx, data);
+  const args = benchArgs(sel, ctx.dev, ready);
+  if (!chosenModels(sel, ready).length) {
     say(ctx, { level: "attention", key: "benchmark.note.no_models" });
     return null;
   }
@@ -578,14 +678,14 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         say(ctx, null);
         return;
       }
-      if (op === "size" || op === "model" || op.startsWith("dev")) {
+      if (op === "size" || op === "model" || op === "dropBlocked" || op.startsWith("dev")) {
         choose(ctx, data, op, a);
         say(ctx, null);
         return;
       }
       if (op === "preview") {
         memory.note = null;
-        const total = await preview(ctx, files);
+        const total = await preview(ctx, files, data);
         if (total !== null) {
           say(ctx, { level: "ok", key: "benchmark.note.previewed", params: { count: total } });
         }
@@ -600,17 +700,24 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         }
         memory.note = null;
         const sel = selectionOf(ctx);
-        const exact = benchArgs(sel, ctx.dev);
-        const total = await preview(ctx, files);
+        // The screen holds the button while a ticked model cannot run; a click that arrives anyway starts nothing
+        // and the setup card already names the models with their fixes.
+        if (blockedRows(ctx, data, sel).length) {
+          ctx.refresh();
+          return;
+        }
+        const ready = readyNow(ctx, data);
+        const exact = benchArgs(sel, ctx.dev, ready);
+        const total = await preview(ctx, files, data);
         // No count, no question: nothing can be started without the number having been shown.
         if (total === null) {
           return;
         }
         ctx.askConfirm({
           text: ctx.t("Send {count} requests to models on this PC? Models: {models}. A failed answer is asked once more.",
-            { count: total, models: chosenNames(data, sel) }),
+            { count: total, models: chosenNames(ctx, data, sel) }),
           action: ctx.t("Send {count} Requests", { count: total }),
-          data: { kind: "compare", args: exact, models: chosenModels(sel).length } satisfies Pending,
+          data: { kind: "compare", args: exact, models: chosenModels(sel, ready).length } satisfies Pending,
         });
         return;
       }
@@ -641,7 +748,9 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     // click, so the card says that now.
     repeat(request, ctx) {
       const pending = request.data as Pending | SpeedPending | TrialPending;
-      if (pending.kind === "compare" && JSON.stringify(benchArgs(selectionOf(ctx), ctx.dev)) !== JSON.stringify(pending.args)) {
+      const known = dataOf(ctx);
+      const args = benchArgs(selectionOf(ctx), ctx.dev, known ? readyNow(ctx, known) : undefined);
+      if (pending.kind === "compare" && JSON.stringify(args) !== JSON.stringify(pending.args)) {
         say(ctx, { level: "attention", key: "benchmark.note.changed" });
         return;
       }
@@ -682,7 +791,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         return;
       }
       // The count shown was for these arguments; different choices need a new count.
-      if (JSON.stringify(benchArgs(selectionOf(ctx), ctx.dev)) !== JSON.stringify(pending.args) || !ctx.translation) {
+      if (JSON.stringify(benchArgs(selectionOf(ctx), ctx.dev, readyNow(ctx, data))) !== JSON.stringify(pending.args)
+        || !ctx.translation) {
         say(ctx, { level: "attention", key: "benchmark.note.changed" });
         return;
       }

@@ -14,7 +14,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { isProtectedFolder, LOG_FOLDER } from "../../logFile";
+import { LOG_SUFFIX, LogInfo, describeLog, isProtectedFolder, LOG_FOLDER } from "../../logFile";
 import { gateArgs, gateOptionsOf, parseGate } from "../../screens/tabs/gateOptions";
 import { CheckContext, CheckDefinition, CliResult, CoverageReadme, GuardStatus, ReportFile, ReportsData } from "../types";
 
@@ -39,6 +39,13 @@ export interface ReportsFs {
   /** The first part of a file as text, or "" when it cannot be read. */
   head(file: string): string;
   isProtected(folder: string, tool: string | null, python: string[]): boolean;
+  /**
+   * The logs in the folder's dated day folders (reports/YYYYMMDD/*.log, the layout of log_layout.py), each with its
+   * name relative to the folder ("20261210/..._translate_run.log"); absent in tests that list a flat folder only.
+   */
+  dated?(folder: string): { name: string; mtime: number }[];
+  /** What a new-format log says about itself (logFile.describeLog); absent: the old head reading applies. */
+  describe?(file: string): LogInfo;
 }
 
 /** The real file system. */
@@ -68,6 +75,29 @@ export const REAL_FS: ReportsFs = {
     }
   },
   isProtected: (folder, tool, python) => isProtectedFolder(folder, tool, python),
+  dated: (folder) => {
+    const out: { name: string; mtime: number }[] = [];
+    let days: fs.Dirent[] = [];
+    try {
+      days = fs.readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && /^\d{8}$/.test(e.name));
+    } catch {
+      // No reports folder yet: no dated logs.
+      return out;
+    }
+    for (const day of days) {
+      try {
+        for (const name of fs.readdirSync(path.join(folder, day.name))) {
+          if (name.endsWith(LOG_SUFFIX)) {
+            out.push({ name: `${day.name}/${name}`, mtime: fs.statSync(path.join(folder, day.name, name)).mtimeMs });
+          }
+        }
+      } catch {
+        // A day folder removed while listing gives nothing.
+      }
+    }
+    return out;
+  },
+  describe: (file) => describeLog(file),
 };
 
 /**
@@ -89,16 +119,26 @@ export function readLogHead(text: string): { label: string | null; outcome: Repo
   return { label: lines[0] || null, outcome };
 }
 
+/** The label and outcome of a dated log (its header and footer); a log still being written says neither yet. */
+function datedHead(info: LogInfo): { label: string | null; outcome: ReportFile["outcome"] } {
+  const outcome = info.outcome === "done" || info.outcome === "failed" || info.outcome === "stopped" ? info.outcome
+    // A log whose process is gone without a footer ended without a result: a failure for this list.
+    : info.outcome === "ended" ? "failed" : null;
+  return { label: info.what || null, outcome };
+}
+
 /** The report and log files of a folder, newest first, and how many there are in all. */
 export function listFiles(folder: string, fsx: ReportsFs): { files: ReportFile[]; total: number } {
-  const ours = fsx.list(folder)
-    .filter((f) => Object.prototype.hasOwnProperty.call(REPORT_TYPES, f.name) || LOG_NAME.test(f.name))
+  // Fix: logs moved into dated day folders (reports/YYYYMMDD/), which the flat listing never opened; both are listed.
+  const ours = [...fsx.list(folder)
+    .filter((f) => Object.prototype.hasOwnProperty.call(REPORT_TYPES, f.name) || LOG_NAME.test(f.name)), ...(fsx.dated?.(folder) || [])]
     .sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name));
   // Only the listed logs are opened, so a folder with thousands of old logs stays cheap.
   const files = ours.slice(0, MAX_FILES).map((f): ReportFile => {
     const full = path.join(folder, f.name);
     const type = REPORT_TYPES[f.name] || "log";
-    const head = type === "log" ? readLogHead(fsx.head(full)) : { label: null, outcome: null };
+    const head = type !== "log" ? { label: null, outcome: null }
+      : f.name.includes("/") && fsx.describe ? datedHead(fsx.describe(full)) : readLogHead(fsx.head(full));
     return { name: f.name, path: full, type, at: new Date(f.mtime).toISOString(), ...head };
   });
   return { files, total: ours.length };

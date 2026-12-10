@@ -406,6 +406,31 @@ def parallel_requests() -> int:
     return max(1, min(4, n))
 
 
+def _serve_output(ollama_bin: str) -> dict[str, object]:
+    """stdout/stderr for ``ollama serve``: a new dated hub log (``log_layout``), or DEVNULL when none can open."""
+    try:
+        import log_layout  # scripts/.shared, beside the hub package on sys.path
+
+        run = log_layout.open_log(log_layout.hub_reports(), "ollama_serve", command=[ollama_bin, "serve"],
+                                  label="Ollama server")
+        # A log that could not be written gets no output: the start still happens, as before.
+        if not run.broken:
+            run.line("starting; the program's own output follows")
+            run.release()
+            # Binary append after the header; the caller closes its copy once the server started.
+            return {"stdout": open(run.path, "ab"), "stderr": subprocess.STDOUT}  # noqa: SIM115
+    except Exception:  # noqa: BLE001 - outside the hub layout the output is discarded as before
+        pass
+    return {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+
+
+def _close_serve_output(kw: dict[str, object]) -> None:
+    """Close this process's copy of the server log; the started server keeps its own handle."""
+    handle = kw.get("stdout")
+    if hasattr(handle, "close"):
+        handle.close()
+
+
 def _daemon_popen_kwargs(ollama_bin: str) -> dict[str, object]:
     """Popen options for a started ``ollama serve``: detached, quiet, with the saved OLLAMA_* values."""
     env = os.environ.copy()
@@ -420,8 +445,9 @@ def _daemon_popen_kwargs(ollama_bin: str) -> dict[str, object]:
     # Set after the saved values, so the parallel count this engine needs is never overridden by a saved one.
     env["OLLAMA_NUM_PARALLEL"] = str(parallel_requests())
     kw: dict[str, object] = {
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.DEVNULL,
+        # Fix (owner: "practically no logging"): the server's output went to DEVNULL, so a start that failed or a
+        # server that crashed left nothing to read. It now goes to a dated hub log (discarded only when none opens).
+        **_serve_output(ollama_bin),
         "stdin": subprocess.DEVNULL,
         "env": env,
     }
@@ -1028,13 +1054,17 @@ def restart_ollama(*, log=print) -> bool:
     sweep_orphan_model_hosts(log=log)
 
     for attempt in range(2):
+        kw = _daemon_popen_kwargs(ollama)
         try:
             proc = subprocess.Popen(  # noqa: S603
-                [ollama, "serve"], **_daemon_popen_kwargs(ollama),
+                [ollama, "serve"], **kw,
             )
         except Exception as exc:  # noqa: BLE001
             log(f"    [stall] `ollama serve` failed: {exc}")
             return False
+        finally:
+            # The server holds its own handle to the log file.
+            _close_serve_output(kw)
 
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
@@ -1148,12 +1178,16 @@ def _ensure_ready() -> tuple[bool, str]:
 
     if not _endpoint_up():
         sys.stderr.write("[Ollama/Qwen] daemon not running — starting...\n")
+        kw = _daemon_popen_kwargs(ollama)
         try:
             proc = subprocess.Popen(  # noqa: S603
-                [ollama, "serve"], **_daemon_popen_kwargs(ollama),
+                [ollama, "serve"], **kw,
             )
         except Exception as exc:  # noqa: BLE001
             return False, f"`ollama serve` failed: {exc}"
+        finally:
+            # The server holds its own handle to the log file.
+            _close_serve_output(kw)
 
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:

@@ -7,6 +7,20 @@ needs the owner's permission); only the category names are copied here.
 The WS03 plan's "Open items found" lists every difference from the earlier
 benchmark table (``scripts/.shared/bench/icu.py``), which WS15 task 5 uses.
 
+The 19 later targets (bg, ca, cs, da, el, et, fi, hr, hu, lt, lv, ms, nb,
+ro, sk, sl, sr, sv, ta) were added on 2026-12-10 from the CLDR data already
+on the owner's PC, nothing downloaded: CLDR 47 as compiled into Node.js
+25.2.1's ICU 77.1 (``Intl.PluralRules(...).resolvedOptions().pluralCategories``
+and ``select`` for counts 0-1000 and whole millions, cardinal and ordinal),
+checked against CLDR 38.1 in Windows 11's ``icu.dll`` (ICU 68.2,
+``uplrules_openForType``) and, for cardinals, the rules of package:intl
+0.20.3 (``FLUTTER_RULE`` below). The three agree on every category of those
+19 languages. CLDR 49 itself is not on the PC, so a 48/49 change for them
+(as Vietnamese had) is not reflected; ``hub/tests/test_intl_plural_rules.py``
+still compares the Flutter rules and the cardinal rows with the installed
+intl. ``CLDR_VERSIONS`` records, per locale, which CLDR release its rows
+came from (the one place to read or update it).
+
 Only category names matter to the validator: which branches a translated
 ``plural`` (cardinal) or ``selectordinal`` (ordinal) must have. The rules
 that map numbers to categories are runtime behavior and stay in ICU.
@@ -19,6 +33,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 # Tag folding and the language reduction live in one place (WS27 Design 11).
 from hub.locale_tags import fold, language_of
@@ -76,8 +91,9 @@ def _cats(names: str) -> frozenset[str]:
     return frozenset(names.split())
 
 
-# Cardinal categories (``plural``) for the 24 target locales, plus English
+# Cardinal categories (``plural``) for every target language, plus English
 # for reference and pt-PT, which CLDR lists separately from pt.
+# hub/tests/test_locale_list_sync.py fails when an offered locale has no row.
 CARDINAL: dict[str, frozenset[str]] = {
     "ar": _cats("zero one two few many other"),
     "bn": _cats("one other"),
@@ -106,6 +122,27 @@ CARDINAL: dict[str, frozenset[str]] = {
     # CLDR 49 added "one" for Vietnamese (CLDR 48 had only "other").
     "vi": _cats("one other"),
     "zh": _cats("other"),
+    # The 19 later targets (source: module text). cs, sk and lt "many" is
+    # for fractions only; ca "many" for whole millions (OPTIONAL_CARDINAL).
+    "bg": _cats("one other"),
+    "ca": _cats("one many other"),
+    "cs": _cats("one few many other"),
+    "da": _cats("one other"),
+    "el": _cats("one other"),
+    "et": _cats("one other"),
+    "fi": _cats("one other"),
+    "hr": _cats("one few other"),
+    "hu": _cats("one other"),
+    "lt": _cats("one few many other"),
+    "lv": _cats("zero one other"),
+    "ms": _cats("other"),
+    "nb": _cats("one other"),
+    "ro": _cats("one few other"),
+    "sk": _cats("one few many other"),
+    "sl": _cats("one two few other"),
+    "sr": _cats("one few other"),
+    "sv": _cats("one other"),
+    "ta": _cats("one other"),
 }
 
 # Ordinal categories (``selectordinal``) for the same locales. CLDR 49 has
@@ -136,7 +173,43 @@ ORDINAL: dict[str, frozenset[str]] = {
     "ur": _cats("other"),
     "vi": _cats("one other"),
     "zh": _cats("other"),
+    # The 19 later targets (source: module text; CLDR 47 and 38.1 agree).
+    "bg": _cats("other"),
+    "ca": _cats("one two few other"),
+    "cs": _cats("other"),
+    "da": _cats("other"),
+    "el": _cats("other"),
+    "et": _cats("other"),
+    "fi": _cats("other"),
+    "hr": _cats("other"),
+    "hu": _cats("one other"),
+    "lt": _cats("other"),
+    "lv": _cats("other"),
+    "ms": _cats("one other"),
+    "nb": _cats("other"),
+    "ro": _cats("one other"),
+    "sk": _cats("other"),
+    "sl": _cats("other"),
+    "sr": _cats("other"),
+    "sv": _cats("one other"),
+    "ta": _cats("other"),
 }
+
+
+# Which CLDR release each locale's rows (CARDINAL, ORDINAL and the tables below) were read from. The older
+# rows are CLDR 49's plurals.xml and ordinals.xml; the 19 later targets are CLDR 47, as compiled into the
+# ICU 77.1 of Node.js 25.2.1 (see the module text). Kept here, once, so a guard or a person can tell which
+# rows to re-read when a newer CLDR changes a language; test_intl_plural_rules names it when intl disagrees.
+CLDR_RELEASE = "49"
+LATER_CLDR_RELEASE = "47"
+LATER_TARGETS: frozenset[str] = _cats("bg ca cs da el et fi hr hu lt lv ms nb ro sk sl sr sv ta")
+CLDR_VERSIONS: dict[str, str] = {tag: LATER_CLDR_RELEASE if tag in LATER_TARGETS else CLDR_RELEASE
+                                 for tag in CARDINAL}
+
+
+def cldr_version(locale: str) -> str | None:
+    """The CLDR release *locale*'s plural rows came from ("49", "47"), or None for a locale without rows."""
+    return _lookup(CLDR_VERSIONS, locale)
 
 
 # Integers each finite category covers, from the ``@integer`` samples of the
@@ -153,12 +226,22 @@ CARDINAL_COVER: dict[str, dict[str, frozenset[int]]] = {
     "it": {"one": frozenset({1})}, "nl": {"one": frozenset({1})}, "pl": {"one": frozenset({1})},
     "pt": {"one": frozenset({0, 1})}, "pt-PT": {"one": frozenset({1})}, "sw": {"one": frozenset({1})},
     "tr": {"one": frozenset({1})}, "ur": {"one": frozenset({1})}, "vi": {"one": frozenset({0, 1})},
+    # The later targets: every finite integer category (source: module text).
+    "bg": {"one": frozenset({1})}, "ca": {"one": frozenset({1})},
+    "cs": {"one": frozenset({1}), "few": frozenset({2, 3, 4})}, "da": {"one": frozenset({1})},
+    "el": {"one": frozenset({1})}, "et": {"one": frozenset({1})}, "fi": {"one": frozenset({1})},
+    "hu": {"one": frozenset({1})}, "nb": {"one": frozenset({1})}, "ro": {"one": frozenset({1})},
+    "sk": {"one": frozenset({1}), "few": frozenset({2, 3, 4})}, "sv": {"one": frozenset({1})},
+    "ta": {"one": frozenset({1})},
 }
 ORDINAL_COVER: dict[str, dict[str, frozenset[int]]] = {
     "bn": {"two": frozenset({2, 3}), "few": frozenset({4}), "many": frozenset({6})},
     "fil": {"one": frozenset({1})}, "fr": {"one": frozenset({1})},
     "hi": {"one": frozenset({1}), "two": frozenset({2, 3}), "few": frozenset({4}), "many": frozenset({6})},
     "it": {"many": frozenset({8, 11, 80, 800})}, "vi": {"one": frozenset({1})},
+    # The later targets (source: module text).
+    "ca": {"one": frozenset({1, 3}), "two": frozenset({2}), "few": frozenset({4})},
+    "hu": {"one": frozenset({1, 5})}, "ms": {"one": frozenset({1})}, "ro": {"one": frozenset({1})},
 }
 
 # Cardinal categories that ICU reaches only for multiples of a million and
@@ -169,6 +252,11 @@ ORDINAL_COVER: dict[str, dict[str, frozenset[int]]] = {
 OPTIONAL_CARDINAL: dict[str, frozenset[str]] = {
     "es": frozenset({"many"}), "fr": frozenset({"many"}), "it": frozenset({"many"}),
     "pt": frozenset({"many"}), "pt-PT": frozenset({"many"}),
+    # Catalan "many" is the same whole-millions rule as Spanish.
+    "ca": frozenset({"many"}),
+    # Czech, Slovak and Lithuanian "many" is for fractions only ("1,5 souboru"): no whole count
+    # ever uses it, so a UI plural without it is complete and must not be failed.
+    "cs": frozenset({"many"}), "sk": frozenset({"many"}), "lt": frozenset({"many"}),
 }
 
 
@@ -205,6 +293,27 @@ CARDINAL_EXAMPLES: dict[str, dict[str, str]] = {
     "uk": {"one": "1, 21, 31, 41, 51", "few": "2~4, 22~24, 32~34", "many": "0, 5~19, 100, 1000"},
     "ur": {"one": "1", "other": "0, 2~16, 100, 1000"},
     "vi": {"one": "0, 1", "other": "2~17, 100, 1000"},
+    # The later targets. Not copied from CLDR's sample lists (not on the PC): each number was
+    # checked with Node.js ICU 77.1 (CLDR 47) ``select`` and the FLUTTER_RULE copy on 2026-12-10.
+    "bg": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "ca": {"one": "1", "many": "1000000", "other": "0, 2~16, 100, 1000"},
+    "cs": {"one": "1", "few": "2~4", "other": "0, 5~19, 100, 1000"},
+    "da": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "el": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "et": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "fi": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "hr": {"one": "1, 21, 31, 41, 51", "few": "2~4, 22~24, 32~34", "other": "0, 5~19, 100, 1000"},
+    "hu": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "lt": {"one": "1, 21, 31, 41, 51", "few": "2~9, 22~29, 102", "other": "0, 10~20, 30, 40, 50"},
+    "lv": {"zero": "0, 10~20, 30, 40, 50", "one": "1, 21, 31, 41, 51", "other": "2~9, 22~29, 102"},
+    "nb": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "ro": {"one": "1", "few": "0, 2~16, 101, 1001", "other": "20~35, 100, 1000"},
+    "sk": {"one": "1", "few": "2~4", "other": "0, 5~19, 100, 1000"},
+    "sl": {"one": "1, 101, 201, 301", "two": "2, 102, 202, 302", "few": "3, 4, 103, 104, 203, 204",
+           "other": "0, 5~19, 100, 1000"},
+    "sr": {"one": "1, 21, 31, 41, 51", "few": "2~4, 22~24, 32~34", "other": "0, 5~19, 100, 1000"},
+    "sv": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "ta": {"one": "1", "other": "0, 2~16, 100, 1000"},
 }
 ORDINAL_EXAMPLES: dict[str, dict[str, str]] = {
     "bn": {"one": "1, 5, 7~10", "two": "2, 3", "few": "4", "many": "6", "other": "0, 11~24, 100"},
@@ -215,6 +324,12 @@ ORDINAL_EXAMPLES: dict[str, dict[str, str]] = {
     "it": {"many": "8, 11, 80, 800", "other": "0~7, 9, 10, 12~17, 100"},
     "uk": {"few": "3, 23, 33, 43", "other": "0~2, 4~16, 100"},
     "vi": {"one": "1", "other": "0, 2~16, 100"},
+    # The later targets with more than "other" (checked as CARDINAL_EXAMPLES' later rows).
+    "ca": {"one": "1, 3", "two": "2", "few": "4", "other": "0, 5~19, 100"},
+    "hu": {"one": "1, 5", "other": "0, 2~4, 6~17, 100"},
+    "ms": {"one": "1", "other": "0, 2~16, 100"},
+    "ro": {"one": "1", "other": "0, 2~16, 100"},
+    "sv": {"one": "1, 2, 21, 22, 31, 32, 41, 42", "other": "0, 3~17, 100"},
 }
 
 
@@ -257,7 +372,11 @@ FLUTTER_TWINS: dict[str, str] = {"=0": "zero", "=1": "one", "=2": "two"}
 # other; every other category -> itself, other.
 #
 # The rule each target locale gets in intl, for whole numbers (the only
-# counts UI strings show). Mostly CLDR's, with one difference that matters:
+# counts UI strings show). The rule names: "one_1" is intl's _af_, _ast_ and
+# _da_ rules (one is exactly 1 for whole numbers); "cs" is _cs_rule (cs, sk);
+# "bs" is _bs_rule (hr, sr); "lt", "lv", "ro" (_mo_rule) and "sl" are the
+# rules of the same names; the 19 later targets were read from intl 0.20.3
+# on 2026-12-10 (intl 0.18.1 maps them to the same rules). Mostly CLDR's, with one difference that matters:
 # intl gives Vietnamese no "one" at all (``_default_rule``), while CLDR 49
 # has one = 0, 1 (CARDINAL above). Lookup as ``_lookup`` (exact tag, then
 # language), which matches intl's own (``pt_PT`` has its rule, ``pt_BR`` falls
@@ -272,6 +391,10 @@ FLUTTER_RULE: dict[str, str] = {
     "ja": "other", "ko": "other", "nl": "one_1", "pl": "pl", "pt": "one_0_1_many", "pt-PT": "one_1_many",
     "ru": "ru", "sw": "one_1", "th": "other", "tr": "one_1", "uk": "ru", "ur": "one_1", "vi": "other",
     "zh": "other",
+    # The 19 later targets (intl 0.20.3 pluralRules map; module text).
+    "bg": "one_1", "ca": "one_1_many", "cs": "cs", "da": "one_1", "el": "one_1", "et": "one_1",
+    "fi": "one_1", "hr": "bs", "hu": "one_1", "lt": "lt", "lv": "lv", "ms": "other", "nb": "one_1",
+    "ro": "ro", "sk": "cs", "sl": "sl", "sr": "bs", "sv": "one_1", "ta": "one_1",
 }
 # Counts tried when asking which text Flutter shows. Every rule above repeats
 # every 100 (or is about 0, 1 and 2), so 0-120 reaches each case; a million
@@ -313,12 +436,36 @@ def flutter_category(locale: str, n: int) -> str | None:
         if 3 <= n % 100 <= 10:
             return "few"
         return "many" if 11 <= n % 100 <= 99 else "other"
+    if rule == "cs":
+        # intl _cs_rule (Czech, Slovak): its "many" needs visible fraction digits, so whole numbers never get it.
+        return "one" if n == 1 else "few" if n in (2, 3, 4) else "other"
+    if rule == "sl":
+        # intl _sl_rule: by the last two digits, so 101 is "one" and 102 "two".
+        return {1: "one", 2: "two", 3: "few", 4: "few"}.get(n % 100, "other")
+    if rule == "ro":
+        # intl _mo_rule: 0 and every number ending in 01-19 (other than 1 itself) are "few".
+        return "one" if n == 1 else "few" if n == 0 or 1 <= n % 100 <= 19 else "other"
+    teen = 11 <= n % 100 <= 19
+    if rule == "lt":
+        # intl _lt_rule: 1, 21 ... "one"; 2-9, 22-29 ... "few"; teens and tens "other"
+        # ("many" needs a fraction, so whole numbers never get it).
+        return "other" if teen else "one" if n % 10 == 1 else "few" if n % 10 != 0 else "other"
+    if rule == "lv":
+        # intl _lv_rule: tens and teens are "zero", 1, 21, 31 ... "one".
+        return "zero" if n % 10 == 0 or teen else "one" if n % 10 == 1 else "other"
     few = n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+    one = n % 10 == 1 and n % 100 != 11
+    if rule == "bs":
+        # intl _bs_rule (Croatian, Serbian): Russian's one and few, but everything else is "other", not "many".
+        return "one" if one else "few" if few else "other"
     if rule == "pl":
         # intl _pl_rule: whole numbers other than 1 and the "few" ones are "many".
         return "one" if n == 1 else "few" if few else "many"
-    # "ru" (Russian and Ukrainian): 1, 21, 31 ... but not 11.
-    return "one" if n % 10 == 1 and n % 100 != 11 else "few" if few else "many"
+    # Fix: "ru" used to be the silent fallback for any unknown rule name. Only "ru" (Russian and
+    # Ukrainian: 1, 21, 31 ... but not 11) reaches here now; a misspelled rule fails loudly.
+    if rule != "ru":
+        raise ValueError(f"cldr_plurals.FLUTTER_RULE names an unknown rule {rule!r} for {locale!r}")
+    return "one" if one else "few" if few else "many"
 
 
 def flutter_arguments(selectors: Sequence[str]) -> dict[str, str]:
@@ -390,6 +537,25 @@ def flutter_keyword_spread(locale: str, selectors: tuple[str, ...]) -> dict[str,
     return {selector: tuple(counts) for selector, counts in out.items()}
 
 
+def flutter_swapped(locale: str, english: Sequence[str], translated: Sequence[str]) -> frozenset[str]:
+    """English ``=N`` selectors an ARB translation rightly wrote as their keyword (Russian ``=1`` as ``one``).
+
+    Flutter shows such an ``=N`` text for other counts of the language too
+    (``flutter_exact_spread``), so the request asks for the keyword with the
+    number in its place; that keyword then stands for the ``=N``, which is not
+    a lost frame selector. Each ``=N`` is judged by the language alone, beside
+    ``other`` only: judged among every English selector, an English ``=0``
+    took the count 0, French ``=1`` then looked exact, and a correct
+    ``=0{...} one{{n} chose}`` failed. The one rule the hub validator
+    (``icu._selectors``) and the benchmark checks share, so the two cannot drift.
+    """
+    translated = list(translated)
+    # Only an "=N" missing from the translation whose keyword twin is there, and which spreads, is a swap.
+    return frozenset(s for s in set(english) - set(translated)
+                     if s.startswith("=") and FLUTTER_TWINS.get(s) in translated
+                     and flutter_exact_spread(locale, (s, "other")).get(s))
+
+
 def flutter_twin_is_exact(locale: str, name: str, explicit: frozenset[int]) -> bool:
     """True when, in Flutter, the keyword form *name* is shown only for counts the block's ``=N`` forms name.
 
@@ -434,15 +600,19 @@ def required(locale: str, explicit: frozenset[int], ordinal: bool = False,
 ORDER = ("zero", "one", "two", "few", "many", "other")
 
 
-def listed_forms(locale: str, english: list[str], ordinal: bool = False) -> list[str] | None:
+def listed_forms(locale: str, english: list[str], ordinal: bool = False,
+                 flutter: bool = False) -> list[str] | None:
     """Selectors a translated plural block should have: English ``=N`` ones, then each needed category.
 
     For prompts, so the model is told the target language's forms instead of
     copying the English ones. None when the locale is not in the table (the
-    caller then keeps its "every selector" wording).
+    caller then keeps its "every selector" wording). *flutter* as in
+    ``required``: needed since Latvian, whose "zero" category (0, 10-20, 30 ...)
+    is not covered by ``=0``, so outside Flutter both are listed, while
+    gen-l10n keeps only one of ``=0`` and ``zero`` in a block.
     """
     exact = [s for s in english if s.startswith("=")]
-    needed = required(locale, frozenset(int(s[1:]) for s in exact if s[1:].isdigit()), ordinal)
+    needed = required(locale, frozenset(int(s[1:]) for s in exact if s[1:].isdigit()), ordinal, flutter)
     if needed is None:
         return None
     return exact + [c for c in ORDER if c in needed]
@@ -457,3 +627,39 @@ def categories(locale: str, ordinal: bool = False) -> frozenset[str] | None:
     category check instead of guessing for a locale it cannot judge.
     """
     return _lookup(ORDINAL if ordinal else CARDINAL, locale)
+
+
+@dataclass(frozen=True)
+class LocaleChecks:
+    """Which plural checks the hub runs for one locale, read from the tables in this module.
+
+    Fields:
+        plural: ``plural`` blocks are checked for the locale's cardinal categories (CARDINAL row).
+        ordinal: ``selectordinal`` blocks are checked for its ordinal categories (ORDINAL row).
+        flutter: ARB plurals get the Flutter run-time checks (doubled ``=1``/``one``, exact-form
+            spread), which need the locale's intl rule (FLUTTER_RULE row).
+        ordinal_wording: prompts say how ordinals are written (``ordinal_forms.WRITTEN`` row).
+            Prompt wording only, not a check; reported so a screen can say why it is absent.
+    """
+
+    plural: bool
+    ordinal: bool
+    flutter: bool
+    ordinal_wording: bool
+
+
+def locale_checks(locale: str) -> LocaleChecks:
+    """The plural checks *locale* gets (``pt-BR`` reads ``pt``), derived from the tables themselves.
+
+    The one place a screen (Setup > Languages) or a test asks "is this language validated?": a
+    False field means that check is skipped for the locale, since every check answers None and
+    checks nothing for a locale without a row. Never raises, for any tag.
+    """
+    # Imported here: ordinal_forms imports this module, so a top-level import would be circular.
+    from . import ordinal_forms  # noqa: PLC0415
+    return LocaleChecks(
+        plural=categories(locale) is not None,
+        ordinal=categories(locale, ordinal=True) is not None,
+        flutter=_lookup(FLUTTER_RULE, locale) is not None,
+        ordinal_wording=_lookup(ordinal_forms.WRITTEN, locale) is not None,
+    )

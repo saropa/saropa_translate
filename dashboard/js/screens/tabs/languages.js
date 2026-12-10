@@ -3,7 +3,7 @@
  *
  * Parts, in order:
  *   1. Headline: "{project}: translated into {k} languages", with Translate {n} Texts (opens Translate).
- *   2. Languages: one row per language (flag, name, code, share translated, remove x), Add a Language,
+ *   2. Languages: one row per language (flag, name, code, share translated, plural checks, remove x), Add a Language,
  *      and the Save to Project bar. Removing runs on its click and the row offers Undo (plan 9.8).
  *   3. Changes to this project's files: a native switch, Allowed / Not allowed, "Every change keeps a backup."
  *   4. Translation files: a fold, open only when no file was found. Choose File, the found candidates, the
@@ -110,7 +110,25 @@
     ]);
   }
 
-  /** One language row: flag, name, code, the share translated or the row's state, and its action. */
+  /**
+   * The row's plural checks, compact (owner ruling: no sentence repeated on every row). A language with both
+   * checks gets one green check icon, its words in the tooltip and for screen readers. A missing check is
+   * spelled out in muted text with no warning icon: no button can add a rule for a language, so it is neutral
+   * info (style guide 7.11). Nothing is drawn when the tool did not say (an older tool).
+   */
+  function checksMark(row) {
+    const c = row.checks;
+    if (!c) { return null; }
+    if (c.plural && c.ordinal) {
+      return kit.status({ level: "ok", word: t("languages.row.checks.all"), compact: true }).node;
+    }
+    // One sentence per case, so no line is built from fragments (style guide 3.4).
+    const key = !c.plural && !c.ordinal ? "languages.row.checks.none"
+      : !c.plural ? "languages.row.checks.no_plural" : "languages.row.checks.no_ordinal";
+    return el("span", { class: "kit-muted lang-checks", title: t("languages.row.checks.why"), text: t(key) });
+  }
+
+  /** One language row: flag, name, code, the share translated or the row's state, the checks, and its action. */
   function languageRow(row, state, ctx) {
     const p = parts();
     const target = "lang:" + row.locale;
@@ -127,7 +145,7 @@
     if (row.busy && action) { action.disabled = true; }
     return el("li", { class: "lang-row", dataset: { locale: row.locale } }, [
       el("div", { class: "lang-row-main" }, [kit.flag(row.locale, { name: row.name }), el("span", { class: "lang-name", text: row.name }),
-        el("code", { class: "lang-code", text: row.locale }), el("span", { class: "kit-muted lang-share", text: what }), action]),
+        el("code", { class: "lang-code", text: row.locale }), el("span", { class: "kit-muted lang-share", text: what }), checksMark(row), action]),
       p.confirmFor(state, target, ctx),
       p.resultLine(row.result, target, ctx),
       // A removal's progress or failure shows on its own row.

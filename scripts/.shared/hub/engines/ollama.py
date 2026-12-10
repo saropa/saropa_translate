@@ -52,8 +52,12 @@ ladder parks that text and the run goes on (W2); any other 5xx is
 """
 from __future__ import annotations
 
+import atexit
 import http.client
 import json
+import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -310,6 +314,94 @@ def _require_options(body: Mapping) -> None:
         raise ValueError("every Ollama request sets keep_alive (plan 5.6)")
 
 
+# --- The request log: one line per request this process sends (owner: "log everything") ---
+# Opened at the first request, so a process that never talks to Ollama leaves no empty file.
+_REQUEST_LOG = None
+_REQUEST_LOG_LOCK = threading.Lock()
+
+
+def request_log():
+    """This process's Ollama request log (``<hub reports>/<day>/<stamp>_ollama_requests.log``); None if unwritable."""
+    global _REQUEST_LOG
+    with _REQUEST_LOG_LOCK:
+        if _REQUEST_LOG is None:
+            try:
+                import log_layout  # noqa: PLC0415 - scripts/.shared is on sys.path wherever the hub runs
+
+                _REQUEST_LOG = log_layout.open_log(log_layout.hub_reports(), "ollama_requests",
+                                                   command=sys.argv, label="Ollama requests")
+                # Closed with its footer when the process ends, so the list shows it done instead of "ended"
+                # (and a test's temporary folder can be removed: an open file cannot be deleted on Windows).
+                atexit.register(reset_request_log)
+            except Exception:  # noqa: BLE001 - a log that cannot be opened never stops the request it records
+                return None
+        return _REQUEST_LOG
+
+
+def request_log_path() -> str:
+    """The request log's path for an error message, or "" when there is none."""
+    log = request_log()
+    # A log that could not be written is not named: the person would open an empty or missing file.
+    return str(log.path) if log is not None and not log.broken else ""
+
+
+def reset_request_log() -> None:
+    """Close and forget the request log (tests; a new one opens at the next request)."""
+    global _REQUEST_LOG
+    with _REQUEST_LOG_LOCK:
+        if _REQUEST_LOG is not None:
+            _REQUEST_LOG.close(0)
+        _REQUEST_LOG = None
+
+
+def log_request(method: str, url: str, model: str | None, status: object, seconds: float, size: int,
+                refused: str = "") -> None:
+    """One line: method, URL, model, HTTP status (or "none"), duration, answer bytes and the refusal, if any."""
+    log = request_log()
+    if log is None:
+        return
+    # The URL is the fixed loopback host and an API path: it never carries a key. The line is redacted anyway.
+    line = f"{method} {url} model={model or '-'} status={status} {seconds:.2f} s {size} bytes"
+    log.line(line + (f" refused: {refused}" if refused else ""))
+
+
+def _log_note() -> str:
+    """The sentence naming the request log for an error message; empty when no log could be written."""
+    path = request_log_path()
+    return f" Request log: {path}." if path else ""
+
+
+def explain_unavailable(exc: OllamaUnavailable, method: str, url: str, model: str | None, limit: float,
+                        elapsed: float) -> OllamaUnavailable:
+    """*exc* reworded: what was asked, the exact cause with numbers, what to do, and the request log.
+
+    Fix: a failed request said only "timeout" or "server_down" on the job, so the owner had nothing to act on.
+    The timeout flag and the cause chain stay, so ``hub.causes`` and ``blobs.probe_ollama`` read it as before.
+    """
+    from .blobs import _is_refusal  # noqa: PLC0415 - the one rule for "nothing listens on the port"
+
+    asked = f"{method} {url}" + (f" (model {model})" if model else "")
+    where = urllib.parse.urlsplit(url).netloc or HOST
+    if exc.timeout:
+        cause = f"no answer within the {limit:.0f} s limit (gave up after {elapsed:.1f} s)"
+        todo = ("Ollama is running but did not answer in time, often because the model is still loading or does not "
+                "fit in free graphics memory. Close programs that use the graphics card, or raise the engine timeout "
+                "in Setup; the job tries again by itself")
+    elif "closed the stream" in str(exc):
+        # The server answered, then went away mid-answer: not a refused connection.
+        cause = f"Ollama closed the answer stream before the answer was done, after {elapsed:.1f} s"
+        todo = ("Ollama stopped mid-answer, often because it ran out of memory or was restarted. Close programs that "
+                "use the graphics card; the job tries again by itself")
+    elif _is_refusal(exc):
+        cause = f"connection refused at {where} after {elapsed:.1f} s (nothing is listening on that port)"
+        todo = ("Ollama is not running. Start Ollama from the Start menu (or Start Ollama on the Engines screen); "
+                "the job tries again by itself")
+    else:
+        cause = f"no connection to {where} after {elapsed:.1f} s ({exc})"
+        todo = "Check that Ollama is running and answering on that port; the job tries again by itself"
+    return OllamaUnavailable(f"Ollama request failed: {asked}: {cause}. {todo}.{_log_note()}", timeout=exc.timeout)
+
+
 class OllamaReader:
     """What a status check may ask a running Ollama: its version, what is installed and what is loaded.
 
@@ -369,10 +461,24 @@ class OllamaClient:
         # Rechecked per request: an agent variable that appears mid-run stops the next call.
         self.go_ahead.check()
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-        status, raw = self._transport(method, self.base + path, data, timeout or self.timeout)
+        url, limit = self.base + path, timeout or self.timeout
+        model = body.get("model") if isinstance(body, Mapping) else None
+        started = time.monotonic()
+        try:
+            status, raw = self._transport(method, url, data, limit)
+        except OllamaUnavailable as exc:
+            elapsed = time.monotonic() - started
+            # Logged with the transport's own words, then raised with what was asked, the numbers and the fix.
+            log_request(method, url, model, "none", elapsed, 0, str(exc))
+            raise explain_unavailable(exc, method, url, model, limit, elapsed) from exc
         text = raw.decode("utf-8", "replace") if raw else ""
+        log_request(method, url, model, status, time.monotonic() - started, len(raw or b""),
+                    text[:300] if status >= 400 else "")
         if status >= 400:
-            raise OllamaError(status, f"{method} {path}: HTTP {status}: {text[:500]}")
+            # Ollama's own error body stays first (hub.causes and the runaway check read it); the model and the
+            # request log follow so the message says what was asked and where the record is.
+            raise OllamaError(status, f"{method} {path}: HTTP {status}: {text[:500]}"
+                                      f"{f' (model {model})' if model else ''}.{_log_note()}")
         try:
             return json.loads(text or "{}")
         except ValueError as exc:
@@ -481,9 +587,28 @@ class OllamaClient:
         _require_options(body)
         self.go_ahead.check()
         data = json.dumps({**dict(body), "stream": True}, ensure_ascii=False).encode("utf-8")
+        url, model, started = self.base + "/api/chat", body.get("model"), time.monotonic()
+        try:
+            return self._chat_stream(url, data, model, float(stall_seconds), max_chars, started)
+        except OllamaUnavailable as exc:
+            elapsed = time.monotonic() - started
+            log_request("POST", url, model, "none", elapsed, 0, str(exc))
+            # Same wording as a plain request: what was asked, the numbers, the fix and the log.
+            raise explain_unavailable(exc, "POST", url, model, self.timeout, elapsed) from exc
+        except OllamaError as exc:
+            log_request("POST", url, model, exc.status, time.monotonic() - started, 0, str(exc)[:300])
+            raise
+        except Stalled as exc:
+            # A stall parks one text; logged so a run of stalls is visible in the request log.
+            log_request("POST", url, model, 200, time.monotonic() - started, 0, f"stalled: {exc}")
+            raise
+
+    def _chat_stream(self, url: str, data: bytes, model: str | None, stall_seconds: float,
+                     max_chars: int | None, started: float) -> dict:
+        """The body of ``chat_stream``: read the streamed answer; a finished answer is logged here."""
         content: list[str] = []
         size = 0
-        lines = self._stream(self.base + "/api/chat", data, self.timeout, float(stall_seconds))
+        lines = self._stream(url, data, self.timeout, stall_seconds)
         try:
             for raw in lines:
                 if not raw.strip():
@@ -498,9 +623,11 @@ class OllamaClient:
                 content.append(piece)
                 size += len(piece)
                 if chunk.get("done"):
+                    log_request("POST", url, model, 200, time.monotonic() - started, size)
                     return {**chunk, "message": {"role": "assistant", "content": "".join(content)}}
                 if max_chars is not None and size > max_chars:
                     # Plan 6.7: stop a runaway now instead of at num_predict.
+                    log_request("POST", url, model, 200, time.monotonic() - started, size, "runaway answer cut")
                     return {"message": {"role": "assistant", "content": "".join(content)},
                             "done_reason": RUNAWAY_DONE}
         finally:
@@ -570,6 +697,8 @@ class OllamaBackend:
         # Models whose measured size was dropped by a load that still succeeded; the run says so.
         self.dropped: list[str] = []
         self._digests: dict[str, str | None] = {}
+        # Bytes of graphics memory each prepared model needs, for the memory numbers in a failure's message.
+        self._needs: dict[str, int] = {}
 
     def model_digest(self, model: str) -> str | None:
         """The model's digest from /api/tags, cached for the run."""
@@ -595,6 +724,8 @@ class OllamaBackend:
         digest = self.model_digest(model) if self.sizes is not None else None
         measured = self.sizes.get(model, digest, num_ctx) if self.sizes is not None else None
         asked_ctx, admitted_by_measure = num_ctx, False
+        # Kept for a later failure's message: the same need the VRAM gate below uses.
+        self._needs[model] = (measured or size) + VRAM_HEADROOM
         # A copy already fully on the card holds the memory itself: measuring free VRAM then
         # refused a model that needed no new room.
         if self.resources is not None and not self._already_loaded(model):
@@ -652,6 +783,36 @@ class OllamaBackend:
         if refused is not None:
             raise refused
 
+    def _memory_note(self, model: str) -> str:
+        """The memory numbers behind a failed request: free graphics memory, the model's need, the apps holding it.
+
+        Read from the live readers this backend already has (no request to Ollama: it just failed). Empty when
+        there are no readers (tests of other parts) or nothing could be read; a reading never raises from here.
+        """
+        if self.resources is None:
+            return ""
+        parts: list[str] = []
+        try:
+            known = [r for r in self.resources.free_vram() if r.ok]
+            if known:
+                parts.append("free graphics memory now: " + ", ".join(
+                    f"{r.free / GIB:.1f} GB on {r.target}" for r in known))
+        except Exception:  # noqa: BLE001 - a failed reading leaves the note shorter, never hides the real error
+            pass
+        # The need worked out when the model was loaded (measured size, else file size, plus the headroom).
+        need = self._needs.get(model)
+        if need:
+            parts.append(f"{model} needs about {need / GIB:.1f} GB")
+        try:
+            apps = read_gpu_apps(self.resources)
+            if apps:
+                top = sorted(apps, key=lambda a: -int(a[1] or 0))[:3]
+                parts.append("graphics memory held by " + ", ".join(f"{name} ({size / GIB:.1f} GB)"
+                                                                    for name, size in top))
+        except Exception:  # noqa: BLE001 - same rule as above
+            pass
+        return f" Memory: {'; '.join(parts)}." if parts else ""
+
     def complete(self, call: ModelCall) -> ModelReply:
         """One chat request; connection failures and timeouts are ``Transient``."""
         body = chat_body(call, self.think_off)
@@ -661,7 +822,10 @@ class OllamaBackend:
             else:
                 resp = self.client.chat(body)
         except OllamaUnavailable as exc:
-            raise Transient("timeout" if exc.timeout else "server_down") from exc
+            # The code stays for the ladder; the detail (the client's full sentence and the memory now) is what the
+            # job and its log show. Fix: only the bare code reached the owner.
+            raise Transient("timeout" if exc.timeout else "server_down",
+                            f"{exc}{self._memory_note(call.model)}") from exc
         except OllamaError as exc:
             # Fix (W2): Ollama answers a runaway text with a 500 ("prediction aborted, token repeat limit
             # reached"). Read as a server fault it stopped the whole run (a Redo of 7,219 texts ended at
@@ -673,7 +837,8 @@ class OllamaBackend:
             # Any other server error mid-run (often memory) is transient; a 4xx is a real error.
             if exc.status >= 500:
                 self.last_error = str(exc)
-                raise Transient(REASON_SERVER_ERROR) from exc
+                raise Transient(REASON_SERVER_ERROR, f"Ollama answered with a server error: {exc}"
+                                                     f"{self._memory_note(call.model)}") from exc
             raise
         # An answer came: the server's words for an earlier 5xx that the ladder sent again and got past no
         # longer describe the server, so a later stop (timeout, server down) is not named after them.

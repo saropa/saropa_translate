@@ -35,6 +35,7 @@ from __future__ import annotations
 import hmac
 import html
 import json
+import logging
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -61,6 +62,8 @@ JSON_TYPE = "application/json; charset=utf-8"
 HTML_TYPE = "text/html; charset=utf-8"
 # Where the page script goes: just before the first script tag (data.js reads the token at boot).
 _SCRIPT_ANCHOR = '<script src="js/i18n.js"'
+# Unexpected failures go here when the service gave no recorder (stderr, kept in the helper log).
+_log = logging.getLogger("saropa.daemon.server")
 
 
 class ActionError(Exception):
@@ -169,26 +172,50 @@ def _cookie_value(header: str | None) -> str | None:
 class App:
     """The request handler, independent of sockets."""
 
-    def __init__(self, backend: Backend, session: Session, port: int, *, dashboard: Path = DASHBOARD):
-        """*port* is the bound port, used by the Host check."""
+    def __init__(self, backend: Backend, session: Session, port: int, *, dashboard: Path = DASHBOARD,
+                 on_error: Callable[[str, str, str, BaseException], None] | None = None):
+        """*port* is the bound port, used by the Host check.
+
+        *on_error(method, path, reference, exc)* records an unexpected failure (the service writes it to the
+        daemon log and stderr); without it the failure still goes to Python logging.
+        """
         self.backend = backend
         self.session = session
         self.port = port
         self.dashboard = Path(dashboard)
+        self.on_error = on_error
 
     # ---- entry ---------------------------------------------------------
 
     def handle(self, req: Request) -> Response:
-        """Answer *req*; never raises (an unexpected error is a 500 without details)."""
+        """Answer *req*; never raises (an unexpected error is a 500 whose details are in the helper log)."""
         try:
             resp = self._route(req)
-        except Exception:  # noqa: BLE001 - the server must answer; details stay in the daemon log
-            resp = _error(500, "", api.ERR_UNAVAILABLE, ["internal error"])
+        except Exception as exc:  # noqa: BLE001 - the server must answer; details go to the helper log
+            # Fix: the failure was swallowed with no log at all. It is recorded with the method, the path (no query:
+            # /open carries a one-time code) and a short reference the answer repeats, never the token or the body.
+            reference = secrets.token_hex(4)
+            self._record_error(req, reference, exc)
+            resp = _error(500, "", api.ERR_UNAVAILABLE,
+                          [f"internal error (reference {reference}); the details are in the background helper's log"])
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
         resp.headers.setdefault("Content-Security-Policy",
                                 "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return resp
+
+    def _record_error(self, req: Request, reference: str, exc: BaseException) -> None:
+        """Write one unexpected failure to the helper's logs; a failing logger never breaks the answer."""
+        path = urlsplit(req.target).path
+        try:
+            if self.on_error is not None:
+                self.on_error(req.method, path, reference, exc)
+            else:
+                from hub.keystore.redaction import format_exception  # noqa: PLC0415 - WS20 redaction
+                _log.error("request %s %s failed (reference %s):\n%s", req.method, path, reference,
+                           format_exception(exc))
+        except Exception:  # noqa: BLE001 - the answer is still sent when the log cannot be written
+            pass
 
     def _host_ok(self, host: str | None) -> bool:
         """True for this server's own loopback names (DNS rebinding defense)."""
@@ -279,7 +306,29 @@ class App:
         if name not in api.VIEWS:
             return _error(404, "", api.ERR_NOT_FOUND, [f"unknown view {name!r}"])
         params = {k: v[0] for k, v in query.items() if v}
+        # The Logs views come from the log folders, not from the report bundle.
+        if name in (api.VIEW_LOGS, api.VIEW_LOG):
+            return self._logs_view(name, params)
         return _json(200, resolve_view(self.backend.bundle(), name, params))
+
+    def _logs_view(self, name: str, params: Mapping) -> Response:
+        """``logs`` (the listing) or ``log`` (one log's text by listing id, from a byte offset)."""
+        reader = getattr(self.backend, "logs" if name == api.VIEW_LOGS else "log", None)
+        # A backend without logs (an older or test backend) says so instead of failing.
+        if reader is None:
+            return _error(404, "", api.ERR_UNAVAILABLE, ["this helper does not list logs"])
+        if name == api.VIEW_LOGS:
+            return _json(200, reader())
+        wanted = str(params.get("id") or "")
+        try:
+            offset = max(0, int(params.get("offset") or 0))
+        except ValueError:
+            return _error(400, "", api.ERR_INVALID, ["offset must be a whole number"])
+        found = reader(wanted, offset)
+        # An id the listing does not hold now (a path, a stale id, a guess) is never read.
+        if found is None:
+            return _error(404, "", api.ERR_NOT_FOUND, ["no log with that id; open the Logs page again"])
+        return _json(200, found)
 
     def _action(self, req: Request) -> Response:
         """Check and dispatch one action; the answer body is the result itself (as data.js expects)."""

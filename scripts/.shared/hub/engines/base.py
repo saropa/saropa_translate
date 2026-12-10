@@ -157,10 +157,15 @@ class ModelReply:
 class Transient(Exception):
     """The model could not answer now (timeout, server down, yield); not an attempt (C7, plan 3.9)."""
 
-    def __init__(self, reason: str) -> None:
-        """Keep the reason for the result and the daemon log."""
+    def __init__(self, reason: str, detail: str = "") -> None:
+        """Keep the reason code for the result and *detail*, the plain cause, for the job's status and log.
+
+        Fix: only the code ("timeout", "server_down") reached the job, so a failed run said nothing a
+        person could act on. *detail* carries what was attempted, the exact cause and what to do.
+        """
         super().__init__(reason)
         self.reason = reason
+        self.detail = detail
 
 
 # done_reason of a reply the backend cut at ModelCall.max_chars.

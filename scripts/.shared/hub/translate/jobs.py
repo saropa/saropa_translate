@@ -282,7 +282,9 @@ class JobRunner:
         if result.status == eb.TRANSIENT:
             # A transient result is not kept: the string is asked again later.
             state.sent.pop(pos, None)
-            return worker.Outcome(worker.OUT_TRANSIENT, None, result.reason)
+            # The plain cause (what was asked, what failed, what to do) when the engine gave one; the bare code
+            # ("timeout") otherwise. The worker keeps it on the job, so the status and the job's log show it.
+            return worker.Outcome(worker.OUT_TRANSIENT, None, (result.meta or {}).get("detail") or result.reason)
         ParkingLot.for_project(state.project.root).park(
             StringId(work.ref.path, work.key, work.locale), work.request.english, result.reason or "parked",
             result.findings, attempts=result.attempts, model=sent.request.model,

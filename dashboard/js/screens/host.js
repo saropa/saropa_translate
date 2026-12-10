@@ -11,7 +11,8 @@
  *   activate {tab}.
  * Screen to extension: ready, switchTab {tab}, refresh, stop {runId}, openLog {runId},
  *   openRef {ref}, op {tab, op, args}, confirm {tab, confirmId}, cancelConfirm {tab, confirmId},
- *   service {id, name, request}, command {command}, fold {id, open}.
+ *   service {id, name, request}, command {command}, fold {id, open}, clientError {message, source, line}
+ *   (a script error of this page, for the extension log only).
  *
  * A tab is mounted the first time it is shown, then only updated: update() gets the tab's whole view
  * model each time, and the tab moves what changed (kit components have update()). The screen never
@@ -28,10 +29,18 @@
   const kit = root.SaropaKit;
   // The ids contract C-B allows; anything else is a defect in a tab and is dropped with a warning.
   // W9: no "overview": its parts are drawn by Translate, Problems, Setup > Languages and Reports.
-  const TAB_IDS = ["engines", "languages", "settings", "projects", "problems", "issues", "reports", "translate", "review", "finish", "benchmark"];
+  // "logs": Check > Logs, the dated run logs read in place.
+  const TAB_IDS = ["engines", "languages", "settings", "projects", "problems", "issues", "reports", "logs", "translate", "review", "finish", "benchmark"];
   const SECTION_IDS = ["setup", "audit", "run"];
-  // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only).
-  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "pause", "keepGoing", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];
+  // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only). "clientError"
+  // carries a script error of this page to the extension log (never shown on the screen).
+  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "pause", "keepGoing", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold",
+    "clientError"];
+  // Script errors sent per page load; a loop that throws on every frame must not flood the extension log.
+  const MAX_CLIENT_ERRORS = 20;
+  // Longest message and source sent (protocol.ts MAX_CLIENT_ERROR cuts there too).
+  const MAX_ERROR_TEXT = 500;
+  let clientErrors = 0;
   // Messages that name a tab must name an allowed one.
   const TABBED = ["switchTab", "op", "confirm", "cancelConfirm"];
 
@@ -434,6 +443,37 @@
     }, function () { /* No font: the stand-in shapes stay. */ });
   }
 
+  /**
+   * Send one script error of this page to the extension log (owner: failures must leave something to inspect; a
+   * broken screen used to fail with nothing outside the webview developer tools). Capped per page load and cut to
+   * MAX_ERROR_TEXT; a failure to send is ignored, since reporting must never throw a second error.
+   */
+  function reportError(message, source, line) {
+    // Past the cap the rest of this page load is not sent; the extension logs that it stopped.
+    if (clientErrors >= MAX_CLIENT_ERRORS) { return; }
+    clientErrors += 1;
+    try {
+      send({ type: "clientError", message: String(message || "unknown error").slice(0, MAX_ERROR_TEXT),
+        source: String(source || "").slice(0, MAX_ERROR_TEXT), line: typeof line === "number" ? line : null });
+    } catch (err) {
+      // Nothing more can be done here; the console still shows the original error.
+    }
+  }
+
+  /** Listen for uncaught script errors and unhandled promise rejections of this page, and report each. */
+  function watchErrors() {
+    root.addEventListener("error", function (event) {
+      // An ErrorEvent names its message, file and line; a failed resource load has none of them and is skipped.
+      if (!event || (!event.message && !event.error)) { return; }
+      reportError(event.message || (event.error && event.error.message), event.filename, event.lineno);
+    });
+    root.addEventListener("unhandledrejection", function (event) {
+      const reason = event && event.reason;
+      // A rejection may carry an Error or any value; its message or its text is what the log needs.
+      reportError("unhandled rejection: " + (reason && reason.message ? reason.message : String(reason)), "", null);
+    });
+  }
+
   /** Start: listen, then say ready once every tab script has registered. */
   function boot() {
     // Until init arrives the page shows skeleton rows, never a blank page (style guide 1.2, item 4).
@@ -447,6 +487,9 @@
   }
 
   root.SaropaScreen = { register: register, send: send, TAB_IDS: TAB_IDS.slice(), SECTION_IDS: SECTION_IDS.slice() };
+
+  // Listening starts now, not at boot: an error in a tab script that loads after this one is reported too.
+  if (typeof root.addEventListener === "function") { watchErrors(); }
 
   // The tab scripts load after this one; ready waits until all of them have run.
   if (root.document.readyState === "loading") {

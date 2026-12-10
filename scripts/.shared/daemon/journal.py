@@ -37,7 +37,7 @@ from . import clock as _clock
 
 # Events, one place for the writer (queue.py, worker.py) and the reader.
 JOB_ADDED = "job_added"          # {job}
-JOB_STATE = "job_state"          # {job_id, state, reason}
+JOB_STATE = "job_state"          # {job_id, state, reason, cause?, retry_at?, retries?, log?}
 JOB_PRIORITY = "job_priority"    # {job_id, priority}
 JOB_ORDER = "job_order"          # {order: [job_id, ...]}
 JOB_TOTAL = "job_total"          # {job_id, total}

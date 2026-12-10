@@ -46,6 +46,7 @@
     "locales_from_defaults": false
   },
   "names": {},
+  "plural_checks": {},
   "available": [
     {
       "locale": "ar",

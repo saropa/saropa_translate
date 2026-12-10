@@ -27,6 +27,10 @@
  *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
  *     confirm bars and refusal lines are written here.
  *
+ * After the checking rules change, the home says how many stored translations now fail a check added or tightened
+ * since they were made (the review check's `levels preview` list, stricterCount) and opens Review on that group
+ * ("Fails a newer check"). Nothing is said when none fail or the list could not be read.
+ *
  * The run card narrows one run only by the texts ticked in the preview (run --key), and by the one language
  * another tab handed over (Problems > Translate These). Both live in tab memory, are checked again at the
  * click, and reach the command only through runArgs().
@@ -48,6 +52,8 @@ import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, offeredRun, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
+// The newer-check list the review check already reads (levels preview), counted as Review counts its group.
+import { ReviewCheck, itemId } from "./reviewModel";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
   tableRowRun, appendTargetLine, languageName } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
@@ -361,6 +367,12 @@ export interface TranslateState {
   panel: PanelView;
   /** W9: the language table under the Translate button (Overview's list, its sort, row actions and Progress over time). */
   table: HomeTable;
+  /**
+   * Stored translations that fail a check added or tightened since they were made (the review check's newer-check
+   * list). 0 when none fail, the list could not be read or the review check has not answered yet: the screen then
+   * shows nothing, since there is nothing to do (owner ruling: nothing shown when none newly fail).
+   */
+  stricter: number;
 }
 
 /**
@@ -389,6 +401,13 @@ export interface PanelView {
   also: { id: string; label: string; progress: string; state: string; stateWord: string; actions: { kind: string; label: string }[];
     /** What this job did about unreadable files: fixed duplicates, and languages left out with their fix; absent when none. */
     skipped?: string;
+    /**
+     * Why a job waits or what last went wrong (the helper's own cause, and when it tries again by itself); absent when
+     * nothing went wrong. Owner: a waiting job shows its reason on screen, not only "Waiting".
+     */
+    why?: string;
+    /** The token of the job's own run log, for Open Log; absent when the helper wrote none. */
+    logRef?: string;
     /** The note's level: attention while a language is left out, ok when every unreadable file was fixed. */
     skippedLevel?: "ok" | "attention" }[];
 }
@@ -1095,6 +1114,21 @@ function focusView(ctx: TabContext, rows: LanguageRow[]): TranslateState["focus"
   return held && row ? { locale: held.locale, name: row.name, seq: held.seq } : null;
 }
 
+/**
+ * How many stored translations fail a check added or tightened since they were made: the texts of the review check's
+ * newer-check list (`levels preview`), each counted once, as Review counts its "Fails a newer check" group, so the
+ * number the home says is the number that group shows after the click.
+ */
+export function stricterCount(ctx: TabContext): number {
+  const data = dataOf(ctx.check<ReviewCheck>("review"));
+  // Not read yet, or the newer-check list failed (null): nothing is claimed; Review says the list is unreadable.
+  if (!data || !Array.isArray(data.stricter)) {
+    return 0;
+  }
+  // One text per string and language, whatever the list repeats (Review merges repeats into one row too).
+  return new Set(data.stricter.map((p) => itemId(p))).size;
+}
+
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
   const check = ctx.check<TranslateFacts>("flutter");
@@ -1164,6 +1198,7 @@ export function translateState(ctx: TabContext): TranslateState {
     regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
     panel: panelView(ctx, names),
     table: homeTable(ctx, rows),
+    stricter: stricterCount(ctx),
   };
 }
 
@@ -1229,7 +1264,14 @@ function alsoRunning(ctx: TabContext): PanelView["also"] {
     const kinds = JOB_ACTIONS.filter((kind) => jobAllows(kind, job.state));
     // Each language by the name the table shows (Fix, review: the line used tags such as "ar").
     const skipped = jobSkipped(ctx, job, (locale) => languageName(ctx, locale));
+    // The helper's cause (daemon/worker.py): with a retry time it waits and tries again by itself, which needs no act.
+    const cause = typeof job.cause === "string" ? job.cause.replace(/\s+/g, " ").trim() : "";
+    const retry = job.retry_at ? new Date(job.retry_at) : null;
+    const why = !cause ? undefined : retry && !Number.isNaN(retry.getTime())
+      ? ctx.t("Tries again by itself at {time}. Last attempt: {cause}", { cause, time: retry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })
+      : ctx.t("Last attempt: {cause}", { cause });
     return { id: job.job_id,
+      ...(why ? { why } : {}), ...(job.log ? { logRef: ctx.ref(job.log) } : {}),
       label: ctx.t("{project}: {languages}", { project: job.project, languages: job.locales.join(", ") || ctx.t("all languages") }),
       progress: ctx.t("{done} of {total}", { done: n(job.done), total: n(job.total) }),
       state: job.state, stateWord: words[job.state] || job.state, actions: kinds.map((kind) => ({ kind, label: label[kind] })),
@@ -1418,6 +1460,8 @@ function askTranslate(ctx: TabContext): void {
   const question = translateQuestion(ctx);
   // A stale click still gets a visible redraw (for the approval, the redraw is what shows the Allow Changes line).
   if (!question) {
+    // The redraw shows the step that blocks the run with its fix; the log says the click was answered that way.
+    ctx.log?.("translate: Translate clicked while no run can start; the blocking step is drawn again");
     ctx.refresh();
     return;
   }
@@ -1575,6 +1619,8 @@ function askOnly(ctx: TabContext, locale: unknown): void {
 function rowRefused(ctx: TabContext, locale: unknown): void {
   const why = typeof locale === "string" ? onlyRefusal(ctx, locale) : null;
   if (typeof locale !== "string" || !why) {
+    // No reason to show on the row: the redraw is the answer; the log keeps that the click started nothing.
+    ctx.log?.(`translate: Translate Only clicked for ${typeof locale === "string" ? JSON.stringify(locale.slice(0, 40)) : "no language"}; nothing started`);
     ctx.refresh();
     return;
   }
@@ -1949,6 +1995,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // Regional writes and the text list come from the count's own facts, so they need a count. A translation run does
   // not (owner ruling, contacts report): without facts it names the project as the project check registered it.
   if (!facts && data.kind !== "translate") {
+    // Fix (owner: silent failures): this click started nothing and the redraw said nothing. It now says why in the
+    // clicked card, with what to do, and leaves a line in the extension log.
+    ctx.log?.(`translate: ${data.kind} clicked before the text count was ready; nothing started`);
+    ctx.notice?.(ctx.t("The text count is not ready yet, so nothing started. Wait for the check to finish, then press the button again."));
     ctx.refresh();
     return;
   }
@@ -1990,6 +2040,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // redraw then shows that limit's step with its fix.
     const now = translatePick(ctx);
     if (!now) {
+      // The redraw shows the limit's step with its fix (see above); the log records that the click stopped there.
+      ctx.log?.("translate: Translate clicked while a limit refuses the run; the blocking step is drawn again");
       ctx.refresh();
       return;
     }
@@ -2013,6 +2065,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     const ticked = regionalTicked(ctx);
     // The click was for the languages ticked when its token was issued; a tick changed since writes nothing.
     if (!ticked.length || ticked.join() !== data.ticked.join()) {
+      // Fix (owner: silent failures): the click wrote nothing and the redraw did not say why.
+      ctx.log?.("translate: regional write clicked after the ticked languages changed; nothing written");
+      // Nothing ticked and a changed tick have different fixes, so each says its own.
+      ctx.notice?.(ticked.length
+        ? ctx.t("The ticked languages changed since the button was drawn, so nothing was written. Press the button again to write the ones ticked now.")
+        : ctx.t("No language is ticked, so nothing was written. Tick at least one language, then press the button again."));
       ctx.refresh();
       return;
     }
@@ -2027,6 +2085,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     const place = manifestPlace(ctx);
     // The click was for the folder and file the button showed; a choice changed since then writes nothing.
     if (place.folder !== data.folder || place.template !== data.template) {
+      // Fix (owner: silent failures): the click wrote nothing and the redraw did not say why.
+      ctx.log?.("translate: text list update clicked after its folder or file changed; nothing written");
+      ctx.notice?.(ctx.t("The folder or file changed since the button was drawn, so nothing was written. Press the button again."));
       ctx.refresh();
       return;
     }
@@ -2338,6 +2399,13 @@ export const controller: TabController = {
         // A stale row (fixed meanwhile) or a host without hand-over: the redraw shows the current counts.
         ctx.refresh();
       }
+    } else if (op === "reviewStricter") {
+      // Review Them beside "{n} translations fail a newer check": Review opens on that group, where Redo, Approve and
+      // Edit clear each one. Nothing is written or started by this click. Without hand-over the redraw ends it.
+      if (stricterCount(ctx) > 0 && ctx.open) {
+        ctx.open("review", { chip: "stricter" });
+      }
+      ctx.refresh();
     } else if (op === "regionalTick") {
       // Ticked is the default, so only the unticked regional languages are remembered.
       const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };

@@ -83,29 +83,41 @@ describe("benchmark screen", () => {
   });
 
   // Style guide 7.11: no warning without its fix in the same card.
-  it("a missing model has its fix button beside the warning, which opens Engines", () => {
+  it("a ticked model that cannot run is named with why, Leave Them Out and Open Engine, and Run waits", () => {
     const state = fixture("attention");
-    // Tick the model that is not installed: only a chosen model blocks the run.
-    state.models.forEach((m: { installed: boolean | null; selected: boolean }) => { if (m.installed === false) { m.selected = true; } });
+    // Tick the model that is not installed: only a chosen model blocks the run. The extension lists it in blocked.
+    const missing = state.models.find((m: { installed: boolean | null }) => m.installed === false);
+    missing.selected = true;
+    state.blocked = [{ id: missing.id, name: missing.name, why: "missing", needGb: null, freeGb: null },
+      { id: "Q", name: "Qwen 4", why: "memory", needGb: 18.3, freeGb: 6.1 }];
     const s = show(state);
-    const fix = s.buttons("Install in Engine");
-    assert.equal(fix.length, 1);
-    fix[0].click();
+    // Fix: the run used to start and skip the model silently; now each one is named with its reason.
+    assert.match(s.screen.textContent, new RegExp(`${missing.name} is not on this PC`));
+    assert.match(s.screen.textContent, /Qwen 4 needs about 18\.3 GB of free memory; 6\.1 GB is free now/);
+    assert.equal(s.buttons("Run Comparison")[0].disabled, true);
+    s.buttons("Leave Them Out")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "dropBlocked", args: null });
+    s.buttons("Open Engine")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "engines" });
   });
 
   it("a model that is not installed and not ticked shows a neutral pill and no fix button", () => {
     const s = show(fixture("attention"));
-    assert.equal(s.buttons("Install in Engine").length, 0);
+    assert.equal(s.buttons("Leave Them Out").length, 0);
     const pills = s.screen.findAll((e) => e.classList.contains("kit-status") && e.textContent === "Not installed");
     assert.ok(pills.length > 0);
     assert.ok(pills.every((p) => p.classList.contains("level-neutral")));
   });
 
-  it("no Install in Engine button appears when every chosen model is installed", () => {
+  it("an installed model short of free memory says so; ticked it is a warning, unticked it is neutral", () => {
     const state = fixture("attention");
-    state.models.forEach((m: { installed: boolean | null }) => { if (m.installed === false) { m.installed = true; } });
-    assert.equal(show(state).buttons("Install in Engine").length, 0);
+    state.models.forEach((m: { installed: boolean | null; fitsNow?: boolean; selected: boolean }, i: number) => {
+      m.installed = true; m.fitsNow = false; m.selected = i === 0; });
+    const s = show(state);
+    const pills = s.screen.findAll((e) => e.classList.contains("kit-status") && e.textContent === "Needs more free memory");
+    assert.equal(pills.length, state.models.length);
+    // Only the ticked one blocks the run, so only it is a warning (its fix is the blocked line).
+    assert.equal(pills.filter((p) => p.classList.contains("level-attention")).length, 1);
   });
 
   it("not complete results come with their fix; unrated meaning with sheets says fill in, then offers Write Report", () => {

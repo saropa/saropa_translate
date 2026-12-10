@@ -195,8 +195,8 @@ describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
     // Setup 5 (Engine, Languages, Compare Models, Settings, Projects), Translate 3 (Translate, Review, Finish), Check 3
-    // (Problems, Issues, Reports: W9 merged Overview into the Translate home).
-    assert.equal(TABS.length, 11);
+    // (Problems, Issues, Reports: W9 merged Overview into the Translate home), plus Check > Logs (the dated run logs).
+    assert.equal(TABS.length, 12);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));
@@ -292,7 +292,7 @@ describe("screen host", () => {
     assert.equal(init.section, "audit");
     assert.equal(init.active, "problems");
     // W9: Overview left the Check screen; Problems is its first tab.
-    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Issues", "Reports"]);
+    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Issues", "Reports", "Logs"]);
     assert.equal(init.tabs[0].count, 4);
     assert.deepEqual(init.frame.project, { name: "proj", folder: FOLDER });
     assert.equal(init.strings?.["kit.title"], "Saropa Translate");
@@ -585,6 +585,47 @@ describe("screen host", () => {
     assert.deepEqual(replies[1], { type: "serviceReply", id: "6", ok: false, error: "lookup is not available yet" });
   });
 
+  // Owner: "there's practically no logging happening". Dropped messages, dead links and screen script errors each
+  // leave a log line, and a click that found nothing to open says so on the run bar with its fix.
+  it("logs dropped messages and script errors; Open Log of a gone run and a stale link say so on the run bar", async () => {
+    const lines: string[] = [];
+    const r = rig({ log: (line) => lines.push(line) });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "nonsense" });
+    assert.ok(lines.some((l) => l === "screen audit: malformed message dropped (type nonsense)"), lines.join("\n"));
+    await p.send({ type: "op", tab: "translate", op: "x", args: null });
+    assert.ok(lines.some((l) => l.includes("op for tab translate of another screen dropped")));
+    await p.send({ type: "clientError", message: "x is not defined", source: "logs.js", line: 4 });
+    assert.ok(lines.includes("screen audit script error: x is not defined (logs.js:4)"));
+    await p.send({ type: "openLog", runId: "gone" });
+    const bar = of(p.posted, "frame").pop()!.frame.run!;
+    assert.match(bar.summary!, /The log of this run is gone/);
+    assert.deepEqual(bar.fix, { label: "Open Logs", tab: "logs" });
+    assert.ok(lines.some((l) => l.includes("Open Log for run gone")));
+    await p.send({ type: "openRef", ref: "stale" });
+    assert.match(of(p.posted, "frame").pop()!.frame.run!.summary!, /This link is out of date/);
+    assert.deepEqual(r.opened, []);
+  });
+
+  it("caps script error lines per page load and says once that it stopped", async () => {
+    const lines: string[] = [];
+    const r = rig({ log: (line) => lines.push(line) });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    for (let i = 0; i < 60; i += 1) {
+      await p.send({ type: "clientError", message: `e${i}`, source: "", line: null });
+    }
+    assert.equal(lines.filter((l) => l.includes("script error:")).length, 50);
+    assert.equal(lines.filter((l) => l.includes("more script errors")).length, 1);
+    // A new page load starts a new allowance.
+    await p.send({ type: "ready" });
+    await p.send({ type: "clientError", message: "again", source: "", line: null });
+    assert.ok(lines.includes("screen audit script error: again"));
+  });
+
   it("refresh forces the tab's checks; a check result redraws the frame", async () => {
     const r = rig();
     r.host.open("problems");
@@ -779,7 +820,8 @@ describe("run service (contract C-C)", () => {
     spawn.last.child.out('{"runs":[]}').close(0);
     assert.equal((await asked).ok, true);
     assert.equal(s.state("setup")!.label, "A");
-    assert.deepEqual([logs.length, checks.length], [0, 0]);
+    // Only the first run's log (a run a person started is always logged); the quiet run leaves none.
+    assert.deepEqual([logs.length, checks.length], [1, 0]);
   });
 
   it("marks a write whose own answer says no translation file changed", async () => {
@@ -839,13 +881,18 @@ describe("run service (contract C-C)", () => {
     assert.deepEqual(states, [undefined, undefined]);
   });
 
-  it("logs only on failure when asked; never writes stdin into the log", async () => {
+  it("an automatic read logs only on failure; a started run always; never writes stdin into the log", async () => {
     const { s, spawn, logs } = service();
-    const ok = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure" });
+    const ok = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure", auto: true });
     assert.equal(spawn.last.child.stdinText, "sk-secret-value");
     spawn.last.child.close(0);
     assert.equal((await ok).log, null);
     assert.equal(logs.length, 0);
+    // Owner ruling "log everything": a run a person started is kept even when it ended well.
+    const clicked = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], log: "onFailure" });
+    spawn.last.child.close(0);
+    assert.ok((await clicked).log);
+    logs.splice(0);
     const bad = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure" });
     spawn.last.child.err("Traceback (most recent call last):\n  File \"x\"\nValueError: no key store\n").close(2);
     const out = await bad;
@@ -855,6 +902,31 @@ describe("run service (contract C-C)", () => {
     assert.ok(logs[0].includes("ValueError: no key store"));
     assert.equal(logs.length, 1);
     assert.ok(!logs[0].includes("sk-secret-value"));
+  });
+
+  it("without an injected writer the log is opened at the start, written live, and ends with its cause", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "st-runlog-"));
+    const channel: string[] = [];
+    const { s, spawn } = service({ writeLog: undefined, logRoot: () => dir, now: () => new Date(),
+      output: (line) => channel.push(line) });
+    const run = s.start({ tab: "translate", label: "Translating", script: "translate", args: ["run", "p"], stdin: "plain-secret", log: "onFailure" });
+    // Open Log works while the run goes: the path is on the state and the file exists before the child ends.
+    const file = s.state("run")!.log!;
+    assert.ok(file && fs.existsSync(file), file);
+    spawn.last.child.err("Loading the model\nplain-secret echoed\n");
+    const during = fs.readFileSync(file, "utf8");
+    assert.ok(during.includes("Loading the model") && during.includes("command: py -3") && !during.includes("plain-secret"), during);
+    spawn.last.child.err("ValueError: the model needs 9.1 GB, 4.2 GB free\n").close(2);
+    const out = await run;
+    assert.equal(out.log, file);
+    const body = fs.readFileSync(file, "utf8");
+    assert.ok(body.includes("ended: exit 2") && body.includes("9.1 GB"), body);
+    // The channel got the lines and the end, never the machine lines or stdin.
+    assert.ok(channel.some((l) => l.includes("Loading the model")) && channel.some((l) => l.includes("ended: exit 2")));
+    assert.ok(!channel.join("\n").includes("plain-secret"));
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it("input sent to the tool is never quoted back on a screen", async () => {

@@ -30,7 +30,9 @@ Usage (dry run of the small comparison):
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -133,28 +135,129 @@ def run_meta(args, plan: runner.RunPlan, locale_list: list[str], parallel) -> di
             "ollama_num_parallel": parallel.as_dict(), "wait_gpu_minutes": args.wait_gpu_minutes}
 
 
-def report_progress(executor: runner.Executor) -> None:
+# The line bench.admission writes when it starts or changes a wait for the GPU, and the reasons it names.
+WAIT_PREFIX = "[bench] waiting for the GPU"
+_WAIT_VRAM = re.compile(r"free VRAM (-?\d+) MiB, needs (\d+) \+ (\d+) MiB")
+_WAIT_LOADED = re.compile(r"another client has (.+) loaded")
+_WAIT_LOCK = "is held by another tool"
+MIB_PER_GB = 1024
+
+
+def gpu_holders() -> list | None:
+    """The apps holding graphics memory, largest first ((name, bytes)); None when they cannot be read."""
+    try:
+        from hub.pc_profile.live import real_resources  # noqa: PLC0415 - only a waiting real run reads it
+
+        return real_resources().gpu_apps()
+    except Exception:  # noqa: BLE001 - the wait label then names the numbers without the apps
+        return None
+
+
+def wait_label(message: str, holders=gpu_holders) -> str | None:
+    """The run bar's label for a wait line of bench.admission, with numbers; None for any other line.
+
+    Fix: a compare run waiting for the GPU showed only "Comparing models, 0 of 80", so a run held by a game
+    or another model looked hung. The label says why it waits, with the free and needed memory and the apps
+    holding the card, and changes whenever the wait's reason does (bench.admission logs each change).
+    """
+    if not str(message).startswith(WAIT_PREFIX):
+        return None
+    reason = str(message).split("): ", 1)[1] if "): " in str(message) else str(message)
+    vram = _WAIT_VRAM.search(reason)
+    if vram:
+        free = f"{int(vram.group(1)) / MIB_PER_GB:.1f}"
+        need = f"{(int(vram.group(2)) + int(vram.group(3))) / MIB_PER_GB:.1f}"
+        apps = holders() if holders else None
+        # The three biggest holders are enough to act on; the rest would only lengthen the bar.
+        if apps:
+            names = ", ".join(name for name, _size in sorted(apps, key=lambda a: -int(a[1] or 0))[:3])
+            return t("bench.progress.wait_vram_held", free=free, need=need, apps=names)
+        return t("bench.progress.wait_vram", free=free, need=need)
+    loaded = _WAIT_LOADED.search(reason)
+    if loaded:
+        # The runner names the models as a Python list; the tags alone read better.
+        models = ", ".join(re.findall(r"'([^']+)'", loaded.group(1))) or loaded.group(1)
+        return t("bench.progress.wait_loaded", models=models)
+    if _WAIT_LOCK in reason:
+        return t("bench.progress.wait_lock")
+    # A reason this parser does not know (the runner changed its words) is still shown as it is.
+    return t("bench.progress.wait_other", reason=reason)
+
+
+def wait_logger(log, done=lambda: None, total=lambda: None, holders=gpu_holders):
+    """*log* that also puts a GPU wait's reason on the run bar (contract C-A); other lines pass through."""
+    def logged(message) -> None:
+        """The console line, then the waiting label when the line is a wait."""
+        log(message)
+        label = wait_label(message, holders)
+        if label:
+            progress(label, done=done(), total=total(), step="wait")
+    return logged
+
+
+def report_progress(executor: runner.Executor, holders=gpu_holders) -> None:
     """Make every progress line of *executor* also report done of total to a screen (contract C-A).
 
     The executor already logs one line per finished request, so its log is
-    where the count can be read without changing the runner.
+    where the count can be read without changing the runner. A wait for the
+    GPU (bench.admission writes it to the same log) shows its reason instead.
     """
     log = executor.log
 
     def both(message) -> None:
-        """The usual console line, then the machine-readable count."""
+        """The usual console line, then the machine-readable count or the waiting reason."""
         log(message)
-        progress(t("bench.progress.compare"), done=executor.done, total=executor.total, step="compare")
+        label = wait_label(message, holders)
+        # A wait keeps the count where it was and says why nothing moves.
+        progress(label or t("bench.progress.compare"), done=executor.done, total=executor.total,
+                 step="wait" if label else "compare")
 
     executor.log = both
 
 
+def _mutex(mutex_factory, wait_s: float, holders=gpu_holders):
+    """Take the GPU mutex; while another tool holds it the run bar says so (a factory without ``log`` as before)."""
+    try:
+        accepts_log = "log" in inspect.signature(mutex_factory).parameters
+    except (TypeError, ValueError):
+        accepts_log = False
+    # Test factories take only wait_s; the real GpuMutex also takes the log its waits are written to.
+    if accepts_log:
+        return mutex_factory(wait_s=wait_s, log=wait_logger(print, holders=holders))
+    return mutex_factory(wait_s=wait_s)
+
+
+def report_unrunnable(problems: list[dict], before: bool) -> None:
+    """Say which models cannot run and why, as a cause the screen words with its fix, and on stderr.
+
+    *before*: True when the run stopped before its first request (preflight), False when models were
+    skipped during it. The cause goes out for the first model; every model is named on stderr.
+    """
+    first = problems[0]
+    if first["error"] is not None:
+        # A refusal with its own facts (memory needed and free, the smaller size, the program missing).
+        causes.report_handled(first["error"].__cause__ if _wrapped(first["error"]) else first["error"])
+    else:
+        # Not pulled: one cause naming every missing model, so the screen offers Download once.
+        causes.report("not_pulled", model=", ".join(p["model"] for p in problems if p["error"] is None))
+    lead = t("bench.run.cannot_run") if before else t("bench.run.skipped")
+    lines = [f"  {p['candidate']} ({p['model']}): {p['reason']}" for p in problems]
+    sys.stderr.write(f"\n[bench_run] STOPPED: {lead}\n" + "\n".join(lines) + f"\n{t('bench.run.cannot_run_fix')}\n")
+
+
+def _wrapped(exc: BaseException) -> bool:
+    """True when *exc* is the bench client's wrapper of a hub load refusal (llama.cpp start); the refusal has the facts."""
+    inner = exc.__cause__
+    return inner is not None and any(c.__name__ == "LoadRefused" for c in type(inner).__mro__)
+
+
 def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, sampler_factory,
-            memory_query, wait_s: float) -> int:
+            memory_query, wait_s: float, sizes=None) -> int:
     """Show the counts, then run or resume into *out*; every expected stop is a message, not a traceback.
 
     Separate from ``main`` so tests drive it with fakes; ``main`` reaches it
-    only after every real-run gate has passed.
+    only after every real-run gate has passed. *sizes* is the hub's measured
+    loaded sizes (None: file sizes only).
     """
     from bench.gpu import GpuBusy  # noqa: PLC0415 - never loaded by a dry run
     from bench.ollama_client import OllamaError, OllamaTimeout, OllamaUnavailable  # noqa: PLC0415
@@ -173,10 +276,18 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
         sys.stdout.flush()
         # Indeterminate: waiting for the GPU and loading a model have no count.
         progress(t("bench.progress.load"), step="load")
-        with mutex_factory(wait_s=wait_s):
+        with _mutex(mutex_factory, wait_s):
             meta["ollama_version"] = client.version().get("version")
             (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-            executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query)
+            executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query,
+                                       sizes=sizes)
+            # Fix: a model that was not installed (or cannot load) was skipped mid-run and the run still
+            # ended as done; now it is named, with its fix, before any request is sent.
+            problems = executor.preflight()
+            if problems:
+                executor.close()
+                report_unrunnable(problems, before=True)
+                return 3
             report_progress(executor)
             executor.run()
     except resume.ResumeError as exc:
@@ -192,7 +303,13 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
         return 130
     print(f"[bench_run] done: {executor.done} of {executor.total} requests, {executor.failed} failed; "
           f"results in {out}")
-    # Failed or skipped work is still owed, and the same command picks it up.
+    # Fix (exit 0 with models missing): a model skipped during the run (load failed, spilled to the
+    # CPU) makes the comparison incomplete, so it ends with the reason and a non-zero code.
+    if executor.skipped:
+        report_unrunnable(executor.skipped, before=False)
+        sys.stderr.write(f"{resume_hint}\n")
+        return 3
+    # Failed answers are still owed, and the same command picks them up.
     if executor.failed or executor.done < executor.total:
         print(f"[bench_run] {resume_hint}")
     return 0
@@ -248,12 +365,17 @@ def main(argv: list[str] | None = None) -> int:
     from bench.gpu import GpuMutex, GpuSampler, query_memory  # noqa: PLC0415
     from bench.ollama_client import OllamaClient  # noqa: PLC0415
 
+    from hub import settings as hub_settings  # noqa: PLC0415 - the per-machine hub folder
+    from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
+
     client = OllamaClient(port=args.port)
     # A llama.cpp contestant (Q4) runs on the hub's own llama-server; the others stay on Ollama.
     if any(c.split for c in plan.candidates):
         client = llamacpp_client(client)
+    # The measured loaded sizes a translation run checks against: one record, so both admit the same load.
+    sizes = LoadedSizes(hub_settings.paths.hub_root(None))
     return execute(plan, run_meta(args, plan, locale_list, parallel), out, client,
-                   GpuMutex, GpuSampler, query_memory, max(0.0, args.wait_gpu_minutes) * 60)
+                   GpuMutex, GpuSampler, query_memory, max(0.0, args.wait_gpu_minutes) * 60, sizes=sizes)
 
 
 if __name__ == "__main__":

@@ -52,7 +52,8 @@ class ProtectedOutputTests(unittest.TestCase):
         """SAROPA_TRANSLATE_LOG_DIR pointing into the project is not obeyed."""
         with mock.patch.dict("os.environ", {eventlog.LOG_DIR_ENV: str(self.lints / "reports")}):
             written = eventlog.write("engines.status", {}, now=datetime(2026, 11, 29, 14, 0).astimezone())
-        self.assertEqual(written.parent, self.tool)
+        # The dated layout puts the day's file in a day folder under the redirected reports folder.
+        self.assertEqual(written.parent.parent, self.tool)
         self.assertEqual(list(self.lints.iterdir()), [])
 
     def test_audit_out_is_redirected(self):

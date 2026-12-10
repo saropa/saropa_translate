@@ -37,7 +37,7 @@ import * as path from "path";
 
 import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, causeText, cleanDetail, pickCause } from "../causes";
 import { CheckKind, Disposable } from "../checks/types";
-import { writeLog } from "../logFile";
+import { LiveLog, LogHeader, openLiveLog, slug, writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
 import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
@@ -289,8 +289,19 @@ export interface RunServiceDeps {
   /** The run bar of a screen changed. */
   onChange(section: SectionId, run: RunState): void;
   spawn?: (file: string, args: string[], options: SpawnOptions) => ChildProcess;
-  /** Write a log and return its path (logFile.writeLog by default). */
+  /**
+   * Write a whole log at the end and return its path. Tests inject it to see what a log holds; when it is given the run
+   * is logged at its end in the old one-file way. Absent (the real extension): the run's log is opened live when the
+   * child starts (openLog), so a run that hangs or crashes still leaves everything it printed.
+   */
   writeLog?: (root: string, text: string, now: Date, env: Record<string, string | undefined>) => string;
+  /** Open the live log of a run (logFile.openLiveLog by default); used when writeLog is not injected. */
+  openLog?: (root: string, header: LogHeader, now: Date, env: Record<string, string | undefined>, extra: (text: string) => string) => LiveLog;
+  /**
+   * Every line a run prints, for the extension's output channel (owner: "No output window"). Absent in tests. The
+   * screen still never shows the raw output; this is the person's own window onto it.
+   */
+  output?(line: string): void;
   /** True in fixture mode: every start is refused, because screenshots must never run anything. */
   disabled?: () => boolean;
   /**
@@ -651,6 +662,24 @@ export function killTree(child: ChildProcess, spawn: RunServiceDeps["spawn"]): v
 export interface StepItem {
   id: string;
   name: string;
+}
+
+/**
+ * Cut chunks of a stream into whole lines for `each` (the output channel takes lines, a child sends arbitrary chunks).
+ * A partial line waits for its end; a very long one is passed on in pieces so nothing is held without bound.
+ */
+export function lineSplitter(each: (line: string) => void): (chunk: string) => void {
+  let partial = "";
+  return (chunk) => {
+    const parts = (partial + chunk).split(/\r?\n/);
+    partial = parts.pop() ?? "";
+    if (partial.length > 8192) {
+      parts.push(partial);
+      partial = "";
+    }
+    // Blank lines carry nothing in the channel.
+    parts.filter((line) => line.trim()).forEach(each);
+  };
 }
 
 /** Parse stdout as one JSON document; the last line is tried too, for a child that prints a note first. */
@@ -1408,6 +1437,9 @@ export class RunService {
     // The newest MAX_KEEP characters of each stream, joined once when the run ends (see TailBuffer).
     const outTail = new TailBuffer(MAX_KEEP);
     const errTail = new TailBuffer(MAX_KEEP);
+    // The run's live log (opened just before the child starts) and, when it could not be opened, the system's reason.
+    let liveLog: LiveLog | null = null;
+    let logBroken = "";
     return new Promise<RunOutcome>((resolve) => {
       let settled = false;
       let timer: NodeJS.Timeout | undefined;
@@ -1443,18 +1475,6 @@ export class RunService {
         // The log holds everything the screen does not show; stdin is never in it.
         // Nothing to do and it ended well: nothing of this run is kept or announced (quietWhen).
         const quiet = ok && !!request.quietWhen?.(json);
-        let log: string | null = null;
-        if (!quiet && (request.log === "always" || !ok)) {
-          const body = [`${request.label}`, `${request.script} ${request.args.join(" ")}`, `started ${started.toISOString()}`,
-            `ended ${reason} ${code ?? ""}`, "", "--- output ---", stdout, "", "--- messages ---", stderr, spawnError].join("\n");
-          try {
-            log = (this.deps.writeLog ?? writeLog)(this.deps.logRoot(request.tab), body, started, this.deps.env());
-          } catch {
-            // The summary still reaches the screen; a log that could not be written is said there.
-            log = null;
-          }
-        }
-        live.log = log;
         const refusals = ok ? [] : progress.refusals();
         // Only a failure carries a message: a success's stderr lines are notes, not reasons.
         // Text sent to stdin (a service key) is cut from anything quoted, even if the tool echoes it.
@@ -1464,6 +1484,43 @@ export class RunService {
         const causes = progress.causes().map((c) => (typeof c.facts.detail === "string"
           ? { code: c.code, facts: { ...c.facts, detail: hush(c.facts.detail) } } : c));
         const cause = this.cause(request.tab, reason, code, causes, refusals, line, own);
+        let log: string | null = null;
+        // Owner ruling "log everything": every run a person started is kept, and every failure; a read the screen made by
+        // itself (auto) that ended well is dropped, or the folder would fill with routine checks nobody asked about.
+        const keep = !quiet && (request.log === "always" || !ok || !request.auto);
+        if (liveLog) {
+          // The live log already holds the whole output; only the end is added, or the file goes when it is not kept.
+          if (keep) {
+            if (spawnError) {
+              liveLog.write(`\n${spawnError}\n`);
+            }
+            liveLog.close({ reason, code, cause: cause ? `${cause.line} ${cause.fix}` : line || own });
+            log = liveLog.broken ? null : liveLog.path;
+          } else {
+            liveLog.discard();
+          }
+        } else if (keep && this.deps.writeLog) {
+          const body = [`${request.label}`, `${request.script} ${request.args.join(" ")}`, `started ${started.toISOString()}`,
+            `ended ${reason} ${code ?? ""}`, "", "--- output ---", stdout, "", "--- messages ---", stderr, spawnError].join("\n");
+          try {
+            log = this.deps.writeLog(this.deps.logRoot(request.tab), body, started, this.deps.env());
+          } catch {
+            // The summary still reaches the screen; a log that could not be written is said there.
+            log = null;
+          }
+        } else if (keep && !logBroken) {
+          // The live log could not be opened at the start (logBroken says why); one last try with the whole output.
+          try {
+            log = writeLog(this.deps.logRoot(request.tab), [request.label, stdout, stderr, spawnError].join("\n"), started,
+              this.deps.env(), slug(`${request.script}_${request.args[0] || ""}`), { reason, code });
+          } catch (err) {
+            logBroken = String((err as Error)?.message || err);
+          }
+        }
+        live.log = log;
+        // The output channel gets the end with its cause and where the whole log is.
+        this.deps.output?.(`[${request.label}] ended: ${reason} ${code ?? ""}${cause ? ` - ${cause.line} ${cause.fix}` : line ? ` - ${line}` : ""}`
+          + `${log ? ` (log: ${log})` : ""}`);
         // A stopped translation that reported its texts says how far it got and what to do, so a card that shows
         // only the run bar's line is not left with a bare "Stopped." (the Translate tab draws its own counts and
         // hides this line, resultInTab).
@@ -1498,7 +1555,12 @@ export class RunService {
           live.paused = this.pausedRecord(live, request, endedAt);
           this.keepPaused(live);
         }
-        state.summary = log === null && !quiet && (request.log === "always" || !ok) ? `${summary} ${t("The log file could not be written.")}` : summary;
+        // A log that should exist but could not be written is said with the system's reason (disk full, no right to
+        // write), so the person knows why Open Log is missing.
+        const unwritten = (liveLog?.broken || logBroken || "").split("\n")[0];
+        state.summary = log === null && keep
+          ? `${summary} ${unwritten ? t("The log file could not be written: {reason}", { reason: unwritten }) : t("The log file could not be written.")}`
+          : summary;
         state.log = log || undefined;
         // Fix (review): resume() drops the paused record before the child starts, so a Resume whose child
         // could not start at all (Python missing or moved) lost the paused run and its Resume for good.
@@ -1566,6 +1628,34 @@ export class RunService {
         ...childEnvFor(this.deps.env(), !!request.ownerGo, !!request.click, request.script === "translate" ? request.args : []),
         [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1",
       };
+      // Text sent to stdin (a service key) never reaches the log, even when the tool echoes it.
+      const hushed = (text: string) => (request.stdin ? text.split(request.stdin).join("[removed]") : text);
+      // Owner ruling: the log is opened when the work STARTS and written live, so a stuck or crashed run has one.
+      // Injected writeLog (tests) keeps the old write-at-the-end path.
+      if (!this.deps.writeLog) {
+        try {
+          liveLog = (this.deps.openLog ?? openLiveLog)(this.deps.logRoot(request.tab), {
+            what: request.label, file: `${request.script}_${request.args[0] || "run"}`, project: live.project,
+            // The command line only, never the environment.
+            command: [...python, script, ...args].join(" "), cwd: repo,
+          }, started, this.deps.env(), hushed);
+          // The path is known now: Open Log works while the run is still going (a run that seems stuck).
+          live.log = liveLog.path;
+          state.log = liveLog.path;
+        } catch (err) {
+          // The run still goes; its end says why there is no log (state.summary).
+          logBroken = String((err as Error)?.message || err);
+        }
+      }
+      // One line per printed line to the output channel, with the run's label so parallel runs can be told apart.
+      // The machine lines (progress, cause, refusal) drive the screen and are left out of the channel.
+      const outputLine = this.deps.output;
+      const toChannel = outputLine ? lineSplitter((text) => {
+        if (!/^saropa-(progress|cause|refusal):/.test(text.trim())) {
+          outputLine(`[${request.label}] ${hushed(text)}`);
+        }
+      }) : null;
+      outputLine?.(`[${request.label}] started: ${request.script} ${hushed(request.args.join(" "))}`);
       try {
         child = (this.deps.spawn ?? nodeSpawn)(python[0], [...python.slice(1), script, ...args], {
           cwd: repo, env, windowsHide: true, stdio: [request.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
@@ -1587,10 +1677,17 @@ export class RunService {
       child.stdout?.setEncoding("utf8");
       child.stderr?.setEncoding("utf8");
       // Only the tail is kept, collected without copying it on every chunk.
-      child.stdout?.on("data", (chunk: string) => outTail.push(chunk));
+      child.stdout?.on("data", (chunk: string) => {
+        outTail.push(chunk);
+        // Live: the log and the output channel get every chunk as it arrives.
+        liveLog?.write(String(chunk));
+        toChannel?.(String(chunk));
+      });
       child.stderr?.on("data", (chunk: string) => {
         errTail.push(String(chunk));
         progress.push(String(chunk));
+        liveLog?.write(String(chunk));
+        toChannel?.(String(chunk));
       });
       child.on("error", (err) => finish(null, err.message));
       child.on("close", (code) => finish(typeof code === "number" ? code : null));

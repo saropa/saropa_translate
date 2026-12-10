@@ -9,17 +9,19 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { OWNER_GO_ENV } from "../../src/pageGate";
-import { HelperService } from "../../src/services/helper";
+import { HELPER_LOG_ENV, HelperService, HelperServiceDeps, agentMarkers } from "../../src/services/helper";
 import { FakeChild, FakeSpawn, flush } from "./fakeChild";
 
 /** A starter over a fake spawn, with the kill recorded instead of done. */
-function rig(repo: string | null = path.resolve("T")) {
+function rig(repo: string | null = path.resolve("T"), over: Partial<HelperServiceDeps> = {}) {
   const spawn = new FakeSpawn();
   const killed: unknown[] = [];
   const service = new HelperService({
     repo: () => repo, python: () => ["py", "-3"], spawn: spawn.spawn,
     // The go-ahead is set in the inherited environment on purpose: the starter has to remove it.
     env: () => ({ [OWNER_GO_ENV]: "leaked", PATH: "p" }), kill: (child) => { killed.push(child); },
+    // No wait for an early exit: each test emits what it needs at once.
+    settleMs: 0, ...over,
   });
   return { service, spawn, killed };
 }
@@ -91,7 +93,42 @@ describe("HelperService", () => {
     const r = rig();
     const started = r.service.start();
     (r.spawn.last.child as FakeChild).emit("error", new Error("ENOENT"));
-    assert.deepEqual(await started, { ok: false, why: "not_started" });
+    assert.deepEqual(await started, { ok: false, why: "not_started", detail: "ENOENT" });
     assert.equal(r.service.owned(), false);
+  });
+
+  it("a helper that ends at once is a failed start with its last line and its log", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "st-helper-"));
+    const lines: string[] = [];
+    const r = rig(path.resolve("T"), { settleMs: 1000, logRoot: () => dir, log: (l) => lines.push(l) });
+    const started = r.service.start();
+    const child = r.spawn.last.child;
+    // The helper is told where its output is kept, so it writes no second log.
+    const file = (r.spawn.last.options.env as Record<string, string>)[HELPER_LOG_ENV];
+    assert.ok(file && fs.existsSync(file), file);
+    child.emit("spawn");
+    child.err("Traceback (most recent call last):\nOSError: port 8765 is in use by another program\n");
+    child.emit("exit", 1);
+    const out = await started;
+    assert.deepEqual([out.ok, out.why, out.log], [false, "exited", file]);
+    assert.ok(out.detail!.includes("port 8765 is in use") && out.detail!.includes("exit code 1"), out.detail);
+    const body = fs.readFileSync(file, "utf8");
+    assert.ok(body.includes("OSError: port 8765") && body.includes("ended: exit 1"), body);
+    assert.ok(lines.some((l) => l.includes("helper ended with code 1")));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("names the agent markers that will make the helper's jobs refused, without removing them", async () => {
+    assert.deepEqual(agentMarkers({ CLAUDE_AGENT_SDK_VERSION: "1", PATH: "p", CLAUDE_CODE_TMPDIR: "x" }), ["CLAUDE_AGENT_SDK_VERSION"]);
+    const lines: string[] = [];
+    const r = rig(path.resolve("T"), { env: () => ({ CLAUDE_AGENT_SDK_VERSION: "1" }), log: (l) => lines.push(l) });
+    const started = r.service.start();
+    r.spawn.last.child.emit("spawn");
+    await started;
+    // The gate is not weakened: the marker still reaches the helper, and the log says what it will do.
+    assert.equal((r.spawn.last.options.env as Record<string, string>).CLAUDE_AGENT_SDK_VERSION, "1");
+    assert.ok(lines.some((l) => l.includes("CLAUDE_AGENT_SDK_VERSION") && l.includes("refused")));
   });
 });

@@ -194,6 +194,25 @@ def _check_agent(owner: Mapping, agent_level: str | None) -> list[str]:
     return problems
 
 
+def agent_refusal(names: Iterable[str], *, helper: bool = True) -> str:
+    """The plain refusal of a job made in an AI agent session: which variable, and what to do instead.
+
+    *helper*: the record was made by the background helper (a dashboard or extension click), so the helper's
+    own environment carries the variable; otherwise the job was queued from a terminal that does. The extension
+    twin is ``pageGate.ts``.
+    """
+    found = sorted({str(n) for n in names}) or ["an agent variable"]
+    # At most three names: an agent session can set twenty, and the sentence must stay readable.
+    shown = ", ".join(found[:3]) + (f" and {len(found) - 3} more" if len(found) > 3 else "")
+    # One variable "is set"; several "are set".
+    listed = f"{shown} {'is' if len(found) == 1 else 'are'} set"
+    if helper:
+        return (f"Refused: the background helper was started from an AI agent session ({listed}). "
+                "Start the helper from VS Code yourself: Translate tab > Start Background Helper.")
+    return (f"Refused: the job was queued from an AI agent session ({listed}). "
+            "Queue it from VS Code or from your own terminal instead.")
+
+
 def check_owner(owner: object, *, agent_level: str | None = None) -> list[str]:
     """Every reason *owner* is not a valid owner record (empty when it is).
 
@@ -221,7 +240,9 @@ def check_owner(owner: object, *, agent_level: str | None = None) -> list[str]:
     if not isinstance(agent_env, list):
         problems.append("owner.agent_env: must list the agent variables found (empty when none)")
     elif agent_env:
-        problems.append("owner.agent_env: created in an agent session; agents need \"run it\" (D1)")
+        # Fix (owner: "not useful errors"): the refusal named a field and a ruling; it now names the variable and
+        # says what to do. The gate itself is unchanged: any agent variable refuses the job.
+        problems.append(agent_refusal(agent_env, helper=surface in TOKEN_SURFACES))
     # An API request without a checked token could come from any local page.
     if surface in TOKEN_SURFACES and owner.get("session_verified") is not True:
         problems.append("owner.session_verified: the session token was not checked (D27)")

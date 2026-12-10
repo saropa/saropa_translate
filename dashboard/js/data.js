@@ -24,8 +24,10 @@
   const BUNDLE_ID = "saropa-report-data";
   const STRINGS_ID = "saropa-strings";
   // View names a page may ask for; one list, so a typo fails loudly instead of showing nothing.
+  // "logs" and "log" are live only (the helper reads the log files); a static report has neither, and its
+  // bundle answers them with null, which the Logs page shows as "open the live dashboard".
   const VIEWS = ["meta", "overview", "project", "language", "findings", "levels", "models", "config",
-    "jobs", "pc", "setup", "keyscan"];
+    "jobs", "pc", "setup", "keyscan", "logs", "log"];
 
   /** Answer one view request from a report-data.v1 bundle (shared by the bundle transports). */
   function resolveView(bundle, name, params) {

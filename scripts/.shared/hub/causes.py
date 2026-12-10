@@ -44,6 +44,10 @@ CODES: tuple[str, ...] = (
     # Ollama refused a model that needs a newer Ollama (is_version_refusal below); updating Ollama clears it.
     "ollama_too_old",
     "out_of_memory", "vram", "vram_unknown", "not_pulled", "not_resident", "load_failed", "no_model",
+    # A llama.cpp model refused before its start (hub.engines.llamacpp.backend): too little free system memory
+    # (with the smaller size that fits and the apps to close), llama.cpp missing or too old, or no size fits
+    # this PC. Before, all three read as load_failed, whose words blame Ollama and say to restart it.
+    "ram", "llamacpp_missing", "llamacpp_no_fit",
     # Permission to run or to write.
     "owner_go_missing", "agent_session", "changes_not_allowed", "project_not_registered", "project_protected",
     "engine_not_allowed",
@@ -95,6 +99,7 @@ CODES: tuple[str, ...] = (
 _BY_CLASS: dict[str, str] = {
     "ModelNotPulled": "not_pulled", "NotResident": "not_resident", "VramUnknown": "vram_unknown",
     "NotEnoughVram": "vram", "LoadRefused": "load_failed",
+    "NotEnoughRam": "ram", "ServerMissing": "llamacpp_missing", "NoQuantFits": "llamacpp_no_fit",
     "NoGoAhead": "owner_go_missing",
     # The benchmark client names a slow answer with its own class.
     "OllamaTimeout": "ollama_timeout",
@@ -291,7 +296,8 @@ def _facts(code: str, exc: BaseException) -> dict:
         module = str(getattr(exc, "name", "") or "")
         if module:
             facts["module"] = module.split(".")[0]
-    if code in ("vram", "vram_unknown", "not_pulled", "not_resident", "load_failed"):
+    if code in ("vram", "vram_unknown", "not_pulled", "not_resident", "load_failed", "ram", "llamacpp_missing",
+                "llamacpp_no_fit"):
         facts["model"] = str(getattr(exc, "model", "") or "")
         # The same numbers a refusal line carries.
         if hasattr(exc, "facts"):
