@@ -129,7 +129,9 @@ def link_target(path: Path) -> Path | None:
         text = os.readlink(path)
     except OSError:
         return None
-    # Junctions read back as \\?\D:\folder, which the screens and comparisons should not see.
+    # Junctions read back with a long-path prefix ahead of the drive letter, which the screens and
+    # comparisons should not see. (Worded without a sample path: the packaging check refuses any
+    # drive path in a shipped file, and a literal example here failed it.)
     for prefix in ("\\\\?\\", "\\??\\"):
         if text.startswith(prefix):
             text = text[len(prefix):]
