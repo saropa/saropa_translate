@@ -7,8 +7,12 @@
  */
 import { Cause } from "../progressLine";
 
-/** Causes of a run that ended well and wrote nothing (hub.causes: every text held back, or every write refused). */
-const NOTHING_WRITTEN = new Set(["all_held", "writes_refused"]);
+/**
+ * Causes of a run that ended well and wrote nothing (hub.causes: every text held back, or every write refused).
+ * Exported for the run service: a resumed run's last part can say this while earlier parts wrote, so the finish
+ * notification never repeats it (RunState.endNotice); its counts are in Show Details instead.
+ */
+export const NOTHING_WRITTEN: ReadonlySet<string> =new Set(["all_held", "writes_refused"]);
 
 /** What a finished run left behind. */
 export interface Ended {

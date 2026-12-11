@@ -6,8 +6,8 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { CheckKind } from "../../src/checks/types";
-import { barCells, checkRows, helperRows, parseProcesses, percentOf, processRows, runRows, sidebarRuns, summaryLine, words } from "../../src/running";
-import { RunState } from "../../src/screens/protocol";
+import { barCells, checkRows, helperRows, parseProcesses, percentOf, processRows, runBadge, runRows, runWorkMs, sidebarRuns, summaryLine, viewBadge, words } from "../../src/running";
+import { RunState, SHOW_RUN_COMMAND } from "../../src/screens/protocol";
 import { StatusDoc } from "../../src/types";
 import { t } from "./helpers";
 
@@ -40,6 +40,10 @@ describe("the window's checks and runs", () => {
     assert.equal(rows[1].label, "Paused: Translate · 0:05");
     assert.equal(rows[1].model, false);
     assert.equal(rows[0].id, "run:translate:r");
+    // Second review fix: a translation's pick selects its sidebar row (the page draws no run); a run of another
+    // screen (Problems' Translate Again, still drawn there) opens its tab.
+    assert.deepEqual(rows[0].open, { command: SHOW_RUN_COMMAND, args: ["r"] });
+    assert.deepEqual(runRows([run({ tab: "problems", pausable: true })], "", f)[0].open, { tab: "problems" });
   });
 });
 
@@ -54,7 +58,9 @@ describe("the sidebar's run rows (W4)", () => {
       languages: 3, speed: { texts: 10, words: 212, ms: 60_000 } })], null, f, endMs, end);
     assert.deepEqual([row.label, row.description, row.pace], ["Translating Urdu", "German · 340 of 1204", "212 words a minute · ends about 9:40 PM"]);
     assert.deepEqual([row.source, row.phase, row.runId, row.tab, row.pausable, row.multiLanguage], ["window", "running", "r", "translate", true, true]);
-    assert.match(row.tooltip, /Click to open the run\./);
+    // Second review fix: the page draws no run, so the tooltip names what the click opens.
+    assert.match(row.tooltip, /Click to open the Translate page\./);
+    assert.match(sidebarRuns([run({ tab: "problems", phase: "paused" })], null, f, endMs, end)[0].tooltip, /Click to open the run\./);
     // Not measured yet: "Measuring speed...", never a guess (the page's run bar said the same before it moved here).
     assert.equal(sidebarRuns([run({ pausable: true, done: 0, total: 9 })], null, f, () => null, end)[0].pace, "Measuring speed...");
   });
@@ -97,6 +103,67 @@ describe("the sidebar's run rows (W4)", () => {
     assert.deepEqual(row.bar, { cells: "███████░░░", percent: "75%" });
     assert.equal(row.note, "Texts already written are kept. Resume goes on with the rest.");
     assert.equal(row.noteFix, undefined);
+  });
+
+  // Review fix: a run paused in this session has its last part between startedAt and endedAt; priorMs alone lost it.
+  it("a run paused this session counts its last part; one reloaded from its kept record counts nothing twice", () => {
+    // Resumed after 10:00 of work, ran 14:40:30 to 14:40:50, then paused: 10:20 of work.
+    const session = run({ phase: "paused", priorMs: 10 * 60_000, endedAt: "2026-12-04T14:40:50Z" });
+    assert.equal(sidebarRuns([session], null, f, endMs, end)[0].times, "Elapsed 10:20");
+    assert.equal(runWorkMs(session, NOW), 620_000, "paused time up to now never counts");
+    assert.equal(runRows([session], "", f)[0].label, "Paused: Translate · 10:20");
+    // runService.pausedLive: start and end are the pause moment, the whole working time is in priorMs.
+    const reloaded = run({ phase: "paused", priorMs: 10 * 60_000, startedAt: "2026-12-04T14:00:00Z", endedAt: "2026-12-04T14:00:00Z" });
+    assert.equal(sidebarRuns([reloaded], null, f, endMs, end)[0].times, "Elapsed 10:00");
+    // A running run counts up to now; a run with no start states no time.
+    assert.equal(runWorkMs(run({ priorMs: 1000 }), NOW), 31_000);
+    assert.equal(runWorkMs(run({ startedAt: "" }), NOW), null);
+  });
+
+  // Review fix: the page's "Now:" line moved nowhere with the panel; it is a child row of the running run.
+  it("a running run names the text just translated, with its language when the step names one; a paused run does not", () => {
+    const [row] = sidebarRuns([run({ pausable: true, step: "Translating: German", text: "appTitle", textLanguage: "German" })], null, f, endMs, end);
+    assert.equal(row.now, "Now: German, appTitle");
+    assert.equal(sidebarRuns([run({ pausable: true, step: "Translating", text: "appTitle" })], null, f, endMs, end)[0].now, "Now: appTitle");
+    // Second review fix: the language is the text's own (textLanguage), not the step's, which a later line moved on.
+    assert.equal(sidebarRuns([run({ pausable: true, step: "Translating: Japanese", text: "appTitle", textLanguage: "German" })],
+      null, f, endMs, end)[0].now, "Now: German, appTitle");
+    assert.equal(sidebarRuns([run({ pausable: true })], null, f, endMs, end)[0].now, undefined, "nothing finished yet: no row");
+    assert.equal(sidebarRuns([run({ phase: "paused", text: "appTitle" })], null, f, endMs, end)[0].now, undefined);
+  });
+
+  // Review fix: the one-decimal percent went through toFixed, which always wrote a period.
+  it("the percent's decimal mark follows the display language", () => {
+    const german = { ...f, number: (n: number) => n.toLocaleString("de-DE") };
+    assert.equal(sidebarRuns([run({ pausable: true, done: 995, total: 1000 })], null, german, endMs, end)[0].bar?.percent, "99,5%");
+    assert.equal(sidebarRuns([run({ pausable: true, done: 340, total: 1000 })], null, german, endMs, end)[0].bar?.percent, "34%");
+  });
+
+  // Owner request: the activity-bar icon shows how far a translation is while the sidebar is closed.
+  it("the run badge is the whole percent with task, percent and count; it says Paused, and is unset below 1% or without a total", () => {
+    const going = runBadge(run({ label: "Translating Urdu", done: 375, total: 1000 }), f);
+    assert.deepEqual(going, { value: 37, tooltip: "Translating Urdu: 37% done (375 of 1000)" });
+    // percentOf already floors to one decimal near the end; the badge never reads 100 while a text is left.
+    assert.equal(runBadge(run({ done: 999, total: 1000 }), f)?.value, 99);
+    assert.equal(runBadge(run({ done: 10, total: 10 }), f)?.value, 100);
+    assert.deepEqual(runBadge(run({ label: "Translating Urdu", phase: "paused", done: 500, total: 1000 }), f),
+      { value: 50, tooltip: "Paused: Translating Urdu, 50% done (500 of 1000)" });
+    // VS Code draws no badge for 0, so it stays unset; no total (model loading) is no badge either.
+    assert.equal(runBadge(run({ done: 5, total: 1000 }), f), undefined);
+    assert.equal(runBadge(run({}), f), undefined);
+    // The view's badge: the first window run with one; a helper job never; none once no run goes or waits.
+    const rows = sidebarRuns([run({ pausable: true, done: 400, total: 1000 })], null, f, endMs, end);
+    assert.equal(viewBadge(rows)?.value, 40);
+    // Second review fix: a running run wins over a paused one listed first; a paused run's badge shows alone.
+    const both = sidebarRuns([run({ id: "p", phase: "paused", done: 800, total: 1000 }), run({ id: "g", pausable: true, done: 400, total: 1000 })],
+      null, f, endMs, end);
+    assert.equal(viewBadge(both)?.value, 40);
+    assert.equal(viewBadge(both.slice(0, 1))?.value, 80);
+    assert.equal(viewBadge([]), undefined);
+    assert.equal(viewBadge(sidebarRuns([run({ id: "d", phase: "done", done: 1000, total: 1000 })], null, f, endMs, end)), undefined);
+    const helper = { schema: "jobs.v1", generated_at: "", daemon: {} as never, alerts: [],
+      jobs: [{ job_id: "a", project: "p", locales: ["fr"], state: "running", done: 50, failed: 0, total: 100 }] } as StatusDoc;
+    assert.equal(viewBadge(sidebarRuns([], helper, f, endMs, end)), undefined);
   });
 
   // UX redesign W6, moved with the paused bar: a refused Resume says why, with the button that clears it (style guide 7.11).

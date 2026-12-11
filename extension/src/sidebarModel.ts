@@ -5,7 +5,8 @@
  * for attention, and only five entries have one (Translate, Review, Commit, Problems, Issues), each always in the
  * same unit, named in its tooltip. Two exceptions (owner decision D8 and 7.1): a run row shows its progress words, and
  * a blocked Translate row says its first step in a few words. Status is shown by the matching colored codicon
- * (screens/status.ts) with the word in the tooltip. The Check section carries one badge, the problem count. Each
+ * (screens/status.ts) with the word in the tooltip. The Check section carries the problem-count badge; the Translate
+ * section carries a run's percent badge only while a translation goes or waits paused. Each
  * section's title bar has a gear (its options, shown as checkboxes) and an overflow menu.
  *
  * Fix (UX redesign 3.1): the blue "next step" dot was a third signal beside the status icon and the count; it is
@@ -15,8 +16,8 @@
  * against each other.
  */
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
-import { SidebarRun } from "./running";
-import { GEAR_OPTIONS, RETIRED_TABS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
+import { SidebarRun, viewBadge } from "./running";
+import { GEAR_OPTIONS, RETIRED_TABS, RUN_VIEW, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
 import { TabGate } from "./screens/tab";
 import { Translate } from "./types";
@@ -47,7 +48,8 @@ export interface Section {
  */
 export function sections(t: Translate): Section[] {
   return [
-    { id: "run", view: "saropaTranslate.run", title: t("Translate"), entries: [
+    // The view id is protocol's RUN_VIEW, so the focus command of Show It and Resume names the same view.
+    { id: "run", view: RUN_VIEW, title: t("Translate"), entries: [
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
       // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). Its number is the
@@ -82,11 +84,16 @@ export function sections(t: Translate): Section[] {
 
 /**
  * The kinds of child row under a run row, in display order: the progress bar and percent, the start and elapsed
- * times, the pace (speed and expected end, or "Measuring speed..."), and a paused run's note. The run panel moved
- * from the Translate home into the sidebar (owner request: always in view, and no layout shift on the page), so the
- * facts it showed are these rows.
+ * times, the pace (speed and expected end, or "Measuring speed..."), the text just translated ("Now: German,
+ * appTitle"), a paused run's note, and the button row of a refused Resume's fix. The run panel moved from the Translate
+ * home into the sidebar (owner request: always in view, and no layout shift on the page), so the facts it showed are
+ * these rows.
+ *
+ * Fix (review): the refusal's fix was the note row's description, which a narrow sidebar clips after the long note, so
+ * the one way to clear the refusal could be out of sight. It is now its own row ("noteFix") named for the button.
+ * Fix (review): the panel's "Now:" line (run.text) was shown nowhere after the move; "now" is its row.
  */
-export const RUN_DETAIL_KINDS = ["bar", "times", "pace", "note"] as const;
+export const RUN_DETAIL_KINDS = ["bar", "times", "pace", "now", "note", "noteFix"] as const;
 export type RunDetailKind = typeof RUN_DETAIL_KINDS[number];
 
 /**
@@ -96,6 +103,18 @@ export type RunDetailKind = typeof RUN_DETAIL_KINDS[number];
 export interface RunNode {
   kind: "run" | RunDetailKind;
   run: SidebarRun;
+}
+
+/**
+ * The run row to reveal and select (Sidebar.revealRun): the window run named by `runId`, else the window run under
+ * way (Show It of a refused Resume names no run: the one in the way is the running one), else a paused window run.
+ * Helper jobs are never picked: the commands that show a run act on this window's runs. Returns the very object of
+ * `nodes`, since TreeView.reveal finds a row by identity. Null with no window run row.
+ */
+export function pickRunNode<T extends { run: SidebarRun }>(nodes: readonly T[], runId?: string): T | null {
+  const own = nodes.filter((n) => n.run.source === "window");
+  // A named run that is no longer drawn falls back to the others, so the click still lands on a run.
+  return (runId ? own.find((n) => n.run.runId === runId) : undefined) ?? own.find((n) => n.run.phase === "running") ?? own[0] ?? null;
 }
 
 /** The child rows a run row has now: only the kinds whose fact the run carries, so no row is ever blank. */
@@ -140,7 +159,10 @@ export function runContext(run: SidebarRun): string {
 /** The context value of the Translate row while nothing blocks a run: its inline play icon (owner decision D5). */
 export const TRANSLATE_READY_CONTEXT = "saropaTranslateReady";
 
-/** The one view that carries a badge (the problem count). */
+/**
+ * The view that carries the problem-count badge. The Translate view (protocol RUN_VIEW) has the other badge, a running
+ * or paused translation's percent (running.ts runBadge).
+ */
 export const BADGE_VIEW = "saropaTranslate.audit";
 
 /**
@@ -153,6 +175,19 @@ export function badgeFor(count: number | null, enabled: boolean, t: Translate): 
   }
   // "1 problems" would be wrong English, so one problem has its own text.
   return { value: count, tooltip: count === 1 ? t("1 problem in this project") : t("{count} problems in this project", { count }) };
+}
+
+/**
+ * The badges of the Check and Translate views. VS Code adds the numeric view badges of one view container on its
+ * activity-bar icon, so a 37% run beside 162 problems read as 199. While a run's percent badge is set, the Check
+ * view's problem-count badge is therefore cleared (the count stays on the Problems row inside the view), and it comes
+ * back as soon as the run badge clears. `problems` is the problem count with the badge option already applied.
+ */
+export function sidebarBadges(problems: number | null, runs: readonly SidebarRun[], t: Translate):
+  { check: { value: number; tooltip: string } | undefined; run: { value: number; tooltip: string } | undefined } {
+  const run = viewBadge(runs);
+  // One number on the icon: the run's percent while it goes or waits, else the problem count.
+  return { check: run ? undefined : badgeFor(problems, true, t), run };
 }
 
 // ---- what the entries show -------------------------------------------------------
@@ -577,7 +612,9 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
       option("audit.warningsAsProblems", t("Count warnings as problems")),
     ],
     run: [
-      option("run.notifyOnEnd", t("Notify when a run ends while its screen is hidden")),
+      // Fix (review): the same switch also governs the translation finish notification (notifier.runFinishedNotice), so
+      // the label names both; it said only "while its screen is hidden", which a finish notice shown anyway contradicted.
+      option("run.notifyOnEnd", t("Notify when a translation finishes or a run ends while its screen is hidden")),
       option("run.confirmWrites", t("Ask before every file change")),
       // Idle runs work now (plan 9.2): a plain switch, off by default; Settings shows what stops them and the fix.
       option("run.backgroundWhenIdle", t("Translate in the background when the PC is idle")),

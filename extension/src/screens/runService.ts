@@ -35,7 +35,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, causeText, cleanDetail, pickCause } from "../causes";
+import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, TALLY_CODE, causeText, cleanDetail, pickCause } from "../causes";
 import { CheckKind, Disposable } from "../checks/types";
 import { LiveLog, LogHeader, openLiveLog, slug, writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
@@ -43,8 +43,8 @@ import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf
 import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
-import { wroteNothing } from "./wroteNothing";
-import { PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf } from "./protocol";
+import { NOTHING_WRITTEN, wroteNothing } from "./wroteNothing";
+import { LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
 import type { KeptStore } from "./tab";
 
 /**
@@ -361,6 +361,8 @@ export interface PausedRun {
   files?: string[];
   /** W7: texts finished per language over every part so far (RunState.perLocale), so the panel counts on after Resume. */
   perLocale?: Record<string, { done: number; at: string }>;
+  /** Texts written, held and failed per language over every part so far (RunState.tally), so the finish counts them all. */
+  tally?: Record<string, LanguageTally>;
   /** W7: the backup run id of every part so far (RunState.parts), so Undo This Run also takes back the paused parts. */
   parts?: string[];
 }
@@ -562,6 +564,10 @@ export function readPaused(value: unknown): PausedRun | null {
   if (r.perLocale !== undefined && !validPerLocale(r.perLocale)) {
     delete (r as Partial<PausedRun>).perLocale;
   }
+  // Likewise the per-language outcome counts: a damaged one is dropped alone (the finish then counts the later parts).
+  if (r.tally !== undefined && !validTally(r.tally)) {
+    delete (r as Partial<PausedRun>).tally;
+  }
   // Only a real translation run is ever resumed from a kept entry, whatever the entry says.
   if (!isPausable({ script: "translate", args: r.args })) {
     return null;
@@ -576,6 +582,52 @@ function validPerLocale(value: unknown): value is Record<string, { done: number;
     const e = v as { done?: unknown; at?: unknown } | null;
     return !!e && typeof e.done === "number" && Number.isFinite(e.done) && e.done >= 0 && typeof e.at === "string";
   });
+}
+
+/** True for outcome counts as RunState.tally holds them: a code to three whole, non-negative counts. */
+function validTally(value: unknown): value is Record<string, LanguageTally> {
+  const count = (x: unknown) => typeof x === "number" && Number.isInteger(x) && x >= 0;
+  return !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value as Record<string, unknown>).every((v) => {
+    const e = v as Partial<LanguageTally> | null;
+    return !!e && count(e.written) && count(e.held) && count(e.failed);
+  });
+}
+
+/**
+ * The per-language counts of every part so far plus this part's run_tally lines (TALLY_CODE), as a new object; the
+ * base is never changed. A line without a language code is skipped, and a count that is missing or not a whole
+ * non-negative number counts as 0, so a damaged line cannot make a total wrong by more than its own part.
+ * Undefined when neither has any language, so a run that reported nothing keeps no empty record.
+ */
+export function addTally(base: Readonly<Record<string, LanguageTally>> | undefined,
+                         causes: readonly Cause[]): Record<string, LanguageTally> | undefined {
+  const out: Record<string, LanguageTally> = {};
+  // Copies, so the paused record's object is never changed under it.
+  for (const [locale, t] of Object.entries(base ?? {})) {
+    out[locale] = { ...t };
+  }
+  const count = (x: unknown) => (typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : 0);
+  for (const c of causes) {
+    const locale = c.facts.locale;
+    // Only this code carries counts; a line without its language cannot be placed.
+    if (c.code !== TALLY_CODE || typeof locale !== "string" || !locale) {
+      continue;
+    }
+    const was = out[locale] ?? { written: 0, held: 0, failed: 0 };
+    out[locale] = { written: was.written + count(c.facts.written), held: was.held + count(c.facts.held),
+      failed: was.failed + count(c.facts.failed) };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Two per-language counts added together (earlier parts plus this part's live counts), as a new object; undefined
+ * when neither has a language. Used while a part runs, when its counts come one progress line at a time.
+ */
+export function mergeTally(a: Readonly<Record<string, LanguageTally>> | undefined,
+                           b: Readonly<Record<string, LanguageTally>> | undefined): Record<string, LanguageTally> | undefined {
+  // b as run_tally-shaped lines, so the adding and its checks live in addTally alone.
+  return addTally(a, Object.entries(b ?? {}).map(([locale, c]) => ({ code: TALLY_CODE, facts: { locale, ...c } })));
 }
 
 /**
@@ -1023,7 +1075,9 @@ export class RunService {
       endedAt: rec.pausedAt, done: rec.done, total: rec.total, percent: percentOf(rec), words: rec.words,
       priorMs: rec.activeMs, pausable: true, ...(rec.speed ? { speed: rec.speed } : {}), ...(rec.anchor ? { anchor: rec.anchor } : {}),
       // W7: the panel's per-language counts and the parts Undo This Run restores carry over the pause.
-      ...(rec.perLocale ? { perLocale: rec.perLocale } : {}), ...(rec.parts?.length ? { parts: [...rec.parts] } : {}) };
+      ...(rec.perLocale ? { perLocale: rec.perLocale } : {}), ...(rec.parts?.length ? { parts: [...rec.parts] } : {}),
+      // The earlier parts' written, held and failed counts, so the finish after Resume counts every part.
+      ...(rec.tally ? { tally: rec.tally } : {}) };
     return { state, section: sectionOf(rec.tab), log: null, cancel: () => undefined, paused: rec, project: rec.project };
   }
 
@@ -1041,7 +1095,9 @@ export class RunService {
       ...(request.writesProject && Array.isArray(request.writesLocales) && isRedoRun(request) ? { locales: [...request.writesLocales] } : {}),
       ...(request.files?.length ? { files: [...request.files] } : {}),
       // W7: per-language counts and every part's backup run, so the panel and Undo This Run survive a restart.
-      ...(s.perLocale ? { perLocale: { ...s.perLocale } } : {}), ...(s.parts?.length ? { parts: [...s.parts] } : {}) };
+      ...(s.perLocale ? { perLocale: { ...s.perLocale } } : {}), ...(s.parts?.length ? { parts: [...s.parts] } : {}),
+      // Every part's outcome counts so far, kept across a restart like the per-language progress above.
+      ...(s.tally ? { tally: addTally(s.tally, []) } : {}) };
   }
 
   /**
@@ -1274,6 +1330,8 @@ export class RunService {
     }
     // A resumed run counts on from where it paused: its done, total, words and working time.
     const base = { done: from?.done ?? 0, words: from?.words ?? 0 };
+    // The earlier parts' outcome counts, kept apart so this part's live counts and its end lines are added to them once.
+    const baseTally = from?.tally;
     if (from) {
       state.priorMs = from.activeMs;
       state.done = from.done;
@@ -1289,6 +1347,10 @@ export class RunService {
       }
       if (from.parts?.length) {
         state.parts = [...from.parts];
+      }
+      // The earlier parts' outcome counts; this part's are added as its texts finish and corrected at its end.
+      if (from.tally) {
+        state.tally = addTally(from.tally, []);
       }
     }
     // The automatic commit and the steps after translation must not follow the steps before a run.
@@ -1331,6 +1393,9 @@ export class RunService {
     let lastSent = 0;
     // W7: the newest `done` of this part's progress, so each finished text counts once for its language.
     let lastDone = 0;
+    // This part's outcome counts per language, from the progress lines' `outcome` (review fix: a part the editor cut
+    // off never sends its run_tally lines, so its written texts were missing from the finish count).
+    let partTally: Record<string, LanguageTally> | undefined;
     // The tool's step id under way (contract C-A): a stopped translation says how far its "translate" step got.
     let stepId = "";
     // True while the translate step's newest count is "no texts at all" (a held text released later raises it).
@@ -1354,9 +1419,24 @@ export class RunService {
         if (event.item && event.done !== undefined && event.done > lastDone) {
           const was = state.perLocale?.[event.item]?.done ?? 0;
           state.perLocale = { ...(state.perLocale ?? {}), [event.item]: { done: was + event.done - lastDone, at: this.deps.now().toISOString() } };
+          // The finished text's outcome counts at once, so the run's tally (and a record kept when the editor closes)
+          // holds every text written so far. The run_tally lines at the part's end replace these counts (below).
+          if (event.outcome) {
+            const had = partTally?.[event.item] ?? { written: 0, held: 0, failed: 0 };
+            partTally = { ...(partTally ?? {}), [event.item]: { ...had, [event.outcome]: had[event.outcome] + 1 } };
+            state.tally = mergeTally(baseTally, partTally);
+          }
           state.locale = event.item;
           if (event.key) {
             state.text = event.key;
+            // Fix (review): the sidebar's "Now:" row took the language from state.step, which every progress line
+            // rewrites, while the text changes only when a text finishes, so the row could pair a text with the next
+            // language. The language name is kept from this same line, beside the text it belongs to.
+            if (item) {
+              state.textLanguage = item;
+            } else {
+              delete state.textLanguage;
+            }
           }
         }
         if (event.run && !(state.parts ?? []).includes(event.run)) {
@@ -1473,6 +1553,15 @@ export class RunService {
         const causes = progress.causes().map((c) => (typeof c.facts.detail === "string"
           ? { code: c.code, facts: { ...c.facts, detail: hush(c.facts.detail) } } : c));
         const cause = this.cause(request.tab, reason, code, causes, refusals, line, own);
+        // This part's per-language counts join the earlier parts'. The run_tally lines (sent at a finish or a pause)
+        // are the tool's own end count, so they replace the live counts when present; without them (a failure, a part
+        // the editor cut off) the live counts from the progress lines stand. Before the paused record is made below,
+        // so a Resume carries them on.
+        const tallyLines = causes.filter((c) => c.code === TALLY_CODE);
+        const tally = tallyLines.length ? addTally(baseTally, tallyLines) : mergeTally(baseTally, partTally);
+        if (tally) {
+          state.tally = tally;
+        }
         let log: string | null = null;
         // Owner ruling "log everything": every run a person started is kept, and every failure; a read the screen made by
         // itself (auto) that ended well is dropped, or the folder would fill with routine checks nobody asked about.
@@ -1529,6 +1618,10 @@ export class RunService {
           state.fix = cause.action;
         }
         state.phase = reason === "cancel" ? "stopped" : reason === "paused" ? "paused" : ok ? "done" : "failed";
+        // A translation run's own notice, for the finish notification to add after its count (RunState.endNotice).
+        if (ok && pausable && cause && !NOTHING_WRITTEN.has(cause.code)) {
+          state.endNotice = `${cause.line} ${cause.fix}`;
+        }
         // A run that ended well and did nothing must not wear the green of finished work (NOTHING_DONE_CODES).
         if (ok && cause && NOTHING_DONE_CODES.has(cause.code)) {
           state.nothingDone = true;
@@ -1815,7 +1908,9 @@ export class RunService {
     // the meaning check) is shown on its own tab. Fix: every pausable run named the home, which shows only the
     // Translate screen's runs, so Show It of a Problems run opened a tab without it.
     if (running) {
-      return { code: "model_busy", facts: { tab: panelTab(running) } };
+      // Fix (review): a translation run or redo is shown by the sidebar, not on the page (sidebarRun), so its Show It
+      // focuses the sidebar's run rows instead of opening a page that draws nothing of the run.
+      return { code: "model_busy", facts: { tab: panelTab(running), ...(sidebarRun(running) ? { sidebar: 1 } : {}) } };
     }
     return this.deps.helperTranslating?.() ? { code: "model_busy", facts: { by: "helper" } } : null;
   }

@@ -84,6 +84,35 @@ export function panelTab(run: { tab: TabId; pausable?: boolean }): TabId {
   return run.pausable && sectionOf(run.tab) === "run" ? "translate" : run.tab;
 }
 
+/**
+ * True for a run the sidebar's Translate section shows while it goes or waits paused: a translation run or a redo of
+ * the Translate screen (the panelTab rule). The page draws no bar for such a run (frame.js inSidebar), so a click that
+ * should show it focuses the sidebar view (RUN_VIEW_FOCUS_COMMAND) rather than opening a page that does not draw it.
+ */
+export function sidebarRun(run: { tab: TabId; pausable?: boolean }): boolean {
+  return !!run.pausable && sectionOf(run.tab) === "run";
+}
+
+/** The sidebar's Translate view (package.json views), whose run rows show a running or paused translation. */
+export const RUN_VIEW = "saropaTranslate.run";
+
+/**
+ * Focus the sidebar's Translate view: the command VS Code makes for every contributed view (`<view id>.focus`). It
+ * shows the sidebar with the run rows in view and writes nothing. Review fix: Resume from the Command Palette or the
+ * status menu, the status bar's click on a running or paused run, and Show It opened the Translate page, which no
+ * longer draws a translation run once the run panel moved to the sidebar, so those clicks showed nothing of the run.
+ */
+export const RUN_VIEW_FOCUS_COMMAND = `${RUN_VIEW}.focus`;
+
+/**
+ * Show a run in the sidebar (extension.ts showRun): reveal, select and focus its run row in the Translate view, the run
+ * under way first when no run id is given; with no run row, only the view is focused. It writes nothing. Fix (second
+ * review): Show It on a paused run's row only focused the view the click came from, so nothing visibly happened;
+ * selecting the running run's row puts the run in the way in sight. Show It, Resume, the status bar and What Is
+ * Running all use it, so each click lands on the run itself.
+ */
+export const SHOW_RUN_COMMAND = "saropaTranslate.showRun";
+
 /** True for a known tab id (messages from the webview are untrusted). */
 export function isTabId(value: unknown): value is TabId {
   return typeof value === "string" && (TAB_IDS as readonly string[]).includes(value);
@@ -110,6 +139,13 @@ export interface RunFix {
   token?: string;
   /** Why the last click on this button started nothing, shown under it. */
   note?: string;
+}
+
+/** One language's outcome counts in a translation run or redo (RunState.tally): written, held back, failed. */
+export interface LanguageTally {
+  written: number;
+  held: number;
+  failed: number;
 }
 
 /** The run bar's model (plan 7: the only place progress appears). */
@@ -148,10 +184,23 @@ export interface RunState {
    * newest of them finished (ISO), from the progress lines' `item`. Absent for a run whose lines name no language.
    */
   perLocale?: Record<string, { done: number; at: string }>;
+  /**
+   * Texts written, held back by a check and failed at the write, per language code, over every part of a resumed run
+   * (the tool's run_tally lines at a finish or a pause; runService addTally). The finish notification counts the
+   * written texts from it, and its Show Details lists it. Absent until a part reports counts (a running run, a failed
+   * run, an older tool).
+   */
+  tally?: Record<string, LanguageTally>;
   /** W7: the language code of the newest finished text, so the panel can name the language under way. */
   locale?: string;
   /** W7: the ID of the newest finished text, for the panel's "Now:" line. */
   text?: string;
+  /**
+   * The display name of the language of `text`, taken from the same progress line, so the sidebar's "Now:" row never
+   * pairs a text with a language read from a later line (`step` is rewritten by every line). Absent when that line
+   * named no language.
+   */
+  textLanguage?: string;
   /**
    * W7: the backup run id of every part of a translation run or redo (a resumed run has one per part), from the
    * progress lines' `run`, so Undo This Run restores all of them. Absent until the tool names one.
@@ -216,6 +265,13 @@ export interface RunState {
    * extension: the host replaces it with a token before the frame is sent.
    */
   fix?: RunFix;
+  /**
+   * A translation run that ended well with a notice of its own (causes.NOTICE_CODES: languages skipped, plural texts
+   * held), worded as "what happened. What to do."; its button, when one helps, is `fix`. The finish notification adds
+   * it after its count (review fix: it used to drop the notice and its fix). The nothing-written notices are left out:
+   * the finish counts say that per language. Absent otherwise.
+   */
+  endNotice?: string;
   /** The tab's own card draws that button (RunRequest.ownFix). */
   ownFix?: boolean;
   /** The run ended well and did none of its work (causes.NOTHING_DONE_CODES): the bar is attention, not green. */
@@ -402,6 +458,9 @@ export const SCREEN_COMMANDS: readonly string[] = [
   // project: VS Code's folder picker, then the extension checks the folder holds the tool and asks before keeping it
   // as the user's tool location (extension.ts chooseRepoFolder). It takes no arguments.
   CHOOSE_TOOL_COMMAND,
+  // Show It of a Resume or start refused by this window's translation run: it selects that run's row in the sidebar
+  // (where its progress, Pause and Stop are) and writes nothing. It takes no arguments from a screen.
+  SHOW_RUN_COMMAND,
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

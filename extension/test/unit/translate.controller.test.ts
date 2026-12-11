@@ -22,7 +22,7 @@ import { clearUndo, undoLine } from "../../src/screens/undo";
 import { TabContext } from "../../src/screens/tab";
 import { JobRow } from "../../src/types";
 import { HELPER_ARGS, HelperControl, helperCommand } from "../../src/services/helper";
-import { ToScreen } from "../../src/screens/protocol";
+import { SHOW_RUN_COMMAND, ToScreen } from "../../src/screens/protocol";
 import { FakeChild, FakeSpawn, FakeTimers, flush } from "./fakeChild";
 import { t } from "./helpers";
 
@@ -98,6 +98,8 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   const posted: ToScreen[] = [];
   // The screens opened, in order, so a test sees which screen a command brought up.
   const created: string[] = [];
+  // The VS Code commands the host ran (executeCommand), in order.
+  const commands: string[] = [];
   let send: (raw: unknown) => void = () => undefined;
   let n = 0;
   // Every check gets its own time, as two real checks never share one.
@@ -152,7 +154,9 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     services: new ServiceRouter({ render: { request: () => Promise.resolve(null), dispose: () => undefined },
       lookup: { request: () => Promise.resolve(null), dispose: () => undefined } }),
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: opts.translation ?? true,
-    options: () => opts.options ?? {}, strings: () => ({}), lang: "en", openFile: () => undefined, executeCommand: () => undefined,
+    // The commands the host runs are recorded, so a test can see Resume focus the sidebar's run view.
+    options: () => opts.options ?? {}, strings: () => ({}), lang: "en", openFile: () => undefined,
+    executeCommand: (command: string) => { commands.push(command); },
     newId: () => `i${++n}`, fixtures: null, log: () => undefined,
     helper: opts.helper, pickFile: opts.pickFile as never,
   });
@@ -172,7 +176,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   const update = () => message({ type: "confirm", tab: "translate", confirmId: state().manifestUpdate!.token });
   // Create Regional English / Varieties is one click too (plan 6b and 9.8): its token is the act.
   const regional = () => message({ type: "confirm", tab: "translate", confirmId: state().regionalWrite!.token });
-  return { host, spawn, befores, posted, message, state, op, confirm, update, regional, current, scheduler, runs, created };
+  return { host, spawn, befores, posted, message, state, op, confirm, update, regional, current, scheduler, runs, created, commands };
 }
 
 describe("translate and the project's write approval", () => {
@@ -681,6 +685,14 @@ describe("translate tab runs", () => {
     const run = r.runs.state("run")!;
     assert.deepEqual(Object.fromEntries(Object.entries(run.perLocale!).map(([k, v]) => [k, v.done])), { de: 1, ja: 1 });
     assert.deepEqual([run.locale, run.text, run.parts], ["ja", "bye", ["b1", "b2"]]);
+    // Second review fix: the "Now:" language is kept from the line that finished the text, so a later line that only
+    // moves the step to the next language (done unchanged) does not pair "bye" with German.
+    const named = r.runs.state("run")!.textLanguage;
+    assert.ok(named && named !== "German", `the finished text's language: ${named}`);
+    call.child.stderr.emit("data", line(2, "de", "next", "b2"));
+    const after = r.runs.state("run")!;
+    assert.deepEqual([after.text, after.textLanguage], ["bye", named]);
+    assert.match(after.step || "", /German|de$/, "the step moved on");
     // No Undo while the run goes: it may still write.
     assert.equal(r.state().panel.undo, null);
     r.current.facts = () => facts([["de", "missing", 2]]);
@@ -949,12 +961,17 @@ describe("translate tab runs", () => {
     assert.ok(r.spawn.last.args.includes("fr"));
     assert.deepEqual(r.host.pausedRuns().map((x) => x.label), ["Translating de"], "the other stays paused");
     assert.ok(r.created.includes("audit"), "the resumed run's screen opened");
+    // Problems' run is shown on its own tab, so the sidebar's run view is not focused for it.
+    assert.ok(!r.commands.includes(SHOW_RUN_COMMAND));
     // One waiting: no pick is asked for.
     r.spawn.last.child.close(0);
     await flush(80);
     let asked = false;
     assert.equal(await r.host.resumeRun(undefined, async (runs) => { asked = true; return runs[0]; }), "resumed");
     assert.equal(asked, false);
+    // Review fix: the Translate screen's run is drawn by the sidebar, not the page, so Resume focuses the sidebar's
+    // run view and the resumed run is in sight.
+    assert.deepEqual(r.commands.filter((c) => c === SHOW_RUN_COMMAND), [SHOW_RUN_COMMAND]);
     r.host.stopRun();
     await flush(80);
   });

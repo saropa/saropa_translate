@@ -199,7 +199,7 @@ def refusal(code: str, model: str, facts: dict) -> None:
 
 def progress(label: str, done: int | None = None, total: int | None = None, item: str | None = None,
              step: str = "", words: int | None = None, languages: int | None = None, key: str | None = None,
-             run: str | None = None) -> None:
+             run: str | None = None, outcome: str | None = None) -> None:
     """One progress line on stderr when ``SAROPA_PROGRESS=json`` (contract C-A); else nothing.
 
     stderr, so the ``--json`` document stays the only thing on stdout.
@@ -214,6 +214,11 @@ def progress(label: str, done: int | None = None, total: int | None = None, item
     so the run panel shows the current text ("Now: appTitle").
     *run* (additive, W7) is the backup run id of this run (or of this resumed
     part), so the screen's Undo This Run can restore every part of the run.
+    *outcome* (additive) is what became of the unit just finished in a
+    translation run: ``written``, ``held`` or ``failed`` (left out for an
+    unchanged or unsent text). The screen counts these as they come, so a
+    part the editor cut off still counts what it wrote (``run_tally`` at the
+    end of a part only reaches a screen that is still reading).
     """
     # Read at call time: the variable belongs to this run, not to the import.
     if os.environ.get(PROGRESS_ENV) != PROGRESS_MODE:
@@ -221,7 +226,7 @@ def progress(label: str, done: int | None = None, total: int | None = None, item
     record: dict[str, object] = {"v": PROGRESS_VERSION, "step": step, "label": label}
     # Unknown counts are left out, never sent as 0: 0 of 0 would draw a false bar.
     for name, value in (("done", done), ("total", total), ("item", item), ("words", words), ("languages", languages),
-                        ("key", key), ("run", run)):
+                        ("key", key), ("run", run), ("outcome", outcome)):
         if value is not None:
             record[name] = value
     # ASCII escapes: a child's stderr on Windows can use a code page that cannot

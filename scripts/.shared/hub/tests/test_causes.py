@@ -274,6 +274,95 @@ class RunReportsTests(unittest.TestCase):
         self.assertEqual((records[-1]["code"], records[-1]["count"]), ("all_held", 2))
 
 
+class RunTallyTests(unittest.TestCase):
+    """run_tally: the per-language written, held and failed counts a finished or paused run sends."""
+
+    def setUp(self):
+        """A temp project with two missing German texts (as RunReportsTests)."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.project = wp.make_project(Path(self._tmp.name), ENGLISH, {"de": {}})
+        self.settings = es.resolve({})
+        self.plan = runner.plan_run(self.project, locales=["de"], settings=self.settings, model_for=lambda _l: MODEL)
+
+    def run_with(self, backend, should_pause=None):
+        """The exit code and cause records of one run."""
+        out: list[int] = []
+        records = captured(lambda: out.append(run_cli.run_models(self.plan, self.settings, backend, "run-tally",
+                                                                 should_pause)))
+        return out[0], records
+
+    @staticmethod
+    def tallies(records):
+        """The run_tally records, as (locale, written, held, failed)."""
+        return [(r["locale"], r["written"], r["held"], r["failed"]) for r in records if r["code"] == "run_tally"]
+
+    def test_finished_run_sends_its_written_count(self):
+        """Both texts written: one German line with written 2, the screen's source for "2 texts translated"."""
+        code, records = self.run_with(FakeBackend())
+        self.assertEqual(code, run_cli.EXIT_OK)
+        self.assertEqual(self.tallies(records), [("de", 2, 0, 0)])
+
+    def test_all_held_counts_held_and_keeps_the_notice_last(self):
+        """Every answer held back: written 0, held 2, and all_held is still the last cause line (the run's notice)."""
+        code, records = self.run_with(FakeBackend(["empty"]))
+        self.assertEqual(code, run_cli.EXIT_OK)
+        self.assertEqual(self.tallies(records), [("de", 0, 2, 0)])
+        self.assertEqual(records[-1]["code"], "all_held")
+
+    def test_paused_part_sends_its_own_counts_before_the_pause(self):
+        """A pause after the first answer: that part's written count comes before run_paused, for Resume to add to."""
+        backend = FakeBackend()
+        code, records = self.run_with(backend, lambda: len(backend.calls) >= 1)
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        codes = [r["code"] for r in records]
+        self.assertEqual(codes[-2:], ["run_tally", "run_paused"])
+        tally = self.tallies(records)
+        self.assertEqual(len(tally), 1)
+        # The written count matches what the pause line says was kept.
+        self.assertEqual(tally[0][1], records[-1]["written"])
+        self.assertGreaterEqual(tally[0][1], 1)
+
+    def test_failed_run_sends_no_tally(self):
+        """A run stopped by its own failure says how far it got in its cause; no run_tally line follows it."""
+        with mock.patch.object(causes, "ollama_installed", return_value=True):
+            code, records = self.run_with(FakeBackend(["ok", "down"]))
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertEqual(self.tallies(records), [])
+
+    def test_each_finished_text_sends_its_outcome_on_its_progress_line(self):
+        """Review fix: a part the editor cuts off sends no run_tally, so every text's progress line names its outcome.
+
+        Written texts and held answers each send their own outcome with their language, so a screen that stops
+        reading mid-run still counts what was written.
+        """
+        def outcomes(backend):
+            """The (item, outcome) pairs of a run's progress lines that carry an outcome."""
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}), \
+                    contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                run_cli.run_models(self.plan, self.settings, backend, "run-outcome")
+            prefix = "saropa-progress:"
+            sent = [json.loads(line[len(prefix):]) for line in err.getvalue().splitlines() if line.startswith(prefix)]
+            return [(p.get("item"), p["outcome"]) for p in sent if "outcome" in p]
+
+        self.assertEqual(outcomes(FakeBackend()), [("de", "written"), ("de", "written")])
+        self._tmp.cleanup()
+        self.setUp()
+        self.assertEqual(outcomes(FakeBackend(["empty"])), [("de", "held"), ("de", "held")])
+
+    def test_unchanged_and_unsent_texts_are_not_counted(self):
+        """Only written, held and refused outcomes count; a language with none of them sends no line at all."""
+        de, fr = type("Item", (), {"locale": "de"})(), type("Item", (), {"locale": "fr"})()
+        report = runner.RunReport("r", [(de, runner.UNCHANGED, None), (de, runner.NOT_SENT, None),
+                                        (fr, runner.WRITTEN, None), (fr, runner.REFUSED, "x"), (fr, runner.PARKED, None)])
+        counted: dict[str, dict[str, int]] = {}
+        run_cli._tally_outcomes(counted, report)
+        self.assertEqual(counted, {"fr": {"written": 1, "held": 1, "failed": 1}})
+        records = captured(lambda: run_cli._report_tally(counted))
+        self.assertEqual(self.tallies(records), [("fr", 1, 1, 1)])
+
+
 def _server_error(_call):
     """A scripted 500 answer, as the Ollama backend raises it."""
     from hub.engines.base import Transient

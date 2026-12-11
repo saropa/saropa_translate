@@ -65,7 +65,7 @@
   "command.openLastLog": "Open last log",
   "config.setup.onlyAttention": "The Setup screen shows only what needs attention.",
   "config.audit.warningsAsProblems": "Count warnings as problems in the sidebar and status bar.",
-  "config.run.notifyOnEnd": "Show a notification when a run ends while its screen is hidden.",
+  "config.run.notifyOnEnd": "Show a notification when a translation run or redo finishes with texts translated (with Open Review and Show Details), and when any other run ends while its screen is hidden. A failed run is always told.",
   "config.run.backgroundWhenIdle": "Translate the missing texts of included projects in the background while the PC is idle. The background helper starts with VS Code while this is on. One choice for every window; workspace settings cannot change it.",
   "config.notifyNewProblems": "Show a notification when more texts are found translated wrongly while no Saropa screen is visible.",
   "command.getStarted": "Get Started",

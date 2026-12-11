@@ -35,9 +35,17 @@ Every rule below can be checked by looking at a screen, reading the strings or r
      window's runs and the background helper's jobs): the task name, its progress in words ("German · 340 of
      1,204"), and child rows stacked for the narrow sidebar: a text bar with the percent, "Started 9:18 AM ·
      Elapsed 3:14", the pace ("Measuring speed..." until measured, then "212 words a minute · ends about 9:40
-     PM", "Pausing..." once asked) and, when paused, what is kept or why Resume was refused with its fix. Inline
+     PM", "Pausing..." once asked), the text just translated ("Now: German, appTitle") and, when paused, what is
+     kept or why Resume was refused, with that refusal's fix on its own row named for the button (never a
+     description beside the long note, which a narrow sidebar clips). Inline
      Pause, Pause After This Language, Keep Going, Stop and Resume icons act on that run. With no run, a neutral
      "No translation running" line holds the spot.
+   - two view badges, both plain information (never a warning, so no fix is attached): the problem count on
+     Check, and while this window's translation runs or is paused, its whole percent done on Translate (VS Code
+     also shows it on the Saropa Translate activity-bar icon). The run badge's tooltip names the task, the percent
+     and the count ("Paused: ..." when paused); it is unset below 1% (VS Code draws no 0) and clears when the run
+     ends. VS Code adds the view badges of one container on the icon, so while the run badge shows, Check's badge
+     is cleared (the Problems row keeps its count) and it returns when the run badge clears.
 
    No other sentences or paths, and no next-step dot: the home says the next step. The Translate row's play
    icon shows only when nothing blocks; it starts the same run as the home's button and opens the home.
@@ -265,7 +273,20 @@ except a spinner. Under reduce motion nothing moves.
 5. **No silent network calls.** Anything that goes online says so on its button or option.
 6. **Notifications** only for something new and serious while no Saropa screen is visible, or a run ending
    while its screen is hidden; one at a time, with **Open**. "Do not show again" only on harmless notices.
-   The store rating request is the one exception, with its own buttons.
+   The store rating request is the one exception, with its own buttons. A translation run or Redo of this window
+   that finished and wrote is the other: since no page draws the run, it always says "Translation finished: 340
+   texts translated." with **Open Review**, **Show Details** and **Do not show again** (neutral info, once per run,
+   never for a pause, a stop, a failure or a helper job; off with the run-end option, whose label names it). A run
+   that ended with a notice of its own (languages skipped, plural texts held) has that notice after the count, with
+   its button first (or Open Translate when its button cannot go in a notification). The count is the texts written
+   over every part of a resumed run (each text's outcome as it finishes, corrected by the tool's `run_tally` lines),
+   never the texts processed. Show Details opens a native Quick Pick, not a modal, with one row per language: "N
+   translated, N held back, N failed". A row about held or failed texts has the warning icon on its label and its fix
+   in its detail line. Held texts open the Problems page for that language. Failed texts open the run's log, which
+   holds their reasons; with no log, the fix is to translate the language again on Translate. A language with both
+   gets one row per fix, and a row with every text written opens Review. It replaces the run-ending notice for that
+   run; a finished run that wrote nothing gets the run-ending notice instead. The finish notice is shown beside the one-at-a-time
+   queue, like the rating request, so it never holds back a failure's notice.
 7. **Status bar**: at most one item, only while something runs or needs attention. While a run goes the item
    always shows its words, with the expected end once measured ("Translating 340 of 1,204 · ends about 9:40 PM"),
    also with a Saropa screen open; its click opens the run.
@@ -288,8 +309,12 @@ except a spinner. Under reduce motion nothing moves.
     ("Allowing...") at the click.
 13. **One model run at a time.** While a model run goes in this window (any screen) or the background helper
     translates the open project, a second model run is refused, not queued, on the clicked card's own line:
-    "A translation is running." with **Show It**, which opens where the run is shown: the Translate home's run
-    panel for a translation, a Redo or a background helper job (never What Is Running), else the run's own tab.
+    "A translation is running." with **Show It**, which goes where the run is shown: for this window's translation
+    or Redo, its own row in the sidebar's Translate section is revealed and selected (on every tab, and from a
+    paused run's row too), the Translate home for a background helper job (never What Is Running), else the run's
+    own tab. Resume from the Command Palette or status menu, the status bar's click on a running or paused
+    translation, and its pick in What Is Running select that run's sidebar row the same way. The run row's own click
+    opens the Translate page, and its tooltip says so.
 14. **Progress, results and errors open where the click was.** The run bar, question, result line, error and Undo of
     a button show in that button's own card or step, directly under it: never at the top of the screen, in a banner or
     in another block. A card keeps its slot while the screen redraws; a card that left the screen hands its line to the

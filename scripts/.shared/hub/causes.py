@@ -81,6 +81,9 @@ CODES: tuple[str, ...] = (
     "run_stopped", "values_restored", "writes_refused", "all_held", "canceled",
     # The owner paused the run (run --pause-file); the rest waits for a resume.
     "run_paused",
+    # One language's counts of a run that finished or paused (hub.cli.run._report_tally): texts written, held back,
+    # failed. Never a cause of failure; the finish notification counts the written texts from it.
+    "run_tally",
     # Texts not sent again: the same request already put a fixed number in a plural form shown for other
     # numbers (hub.translate.runner.held_reason). A notice on a run that ended well.
     "plural_number_held",

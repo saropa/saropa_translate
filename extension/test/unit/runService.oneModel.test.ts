@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 
 import { causeText } from "../../src/causes";
 import { helperJobOn } from "../../src/running";
-import { RunState, SCREEN_COMMANDS, SHOW_RUNNING_COMMAND } from "../../src/screens/protocol";
+import { SHOW_RUN_COMMAND, RunState, SCREEN_COMMANDS, SHOW_RUNNING_COMMAND } from "../../src/screens/protocol";
 import { PAUSED_KEY, PausedRun, RunRequest, RunService, RunServiceDeps, isModelRun, pausedKey } from "../../src/screens/runService";
 import { KeptStore } from "../../src/screens/tab";
 import { StatusDoc } from "../../src/types";
@@ -91,15 +91,19 @@ describe("one model run at a time (W6)", () => {
     assert.equal(outcome.ok, false);
     assert.equal(outcome.reason, "busy");
     assert.equal(outcome.cause?.code, "model_busy");
-    assert.deepEqual(outcome.cause?.action, { label: "Show It", tab: "translate" });
+    // Review fix: the running translation is shown by the sidebar's Translate section (not on the page), so Show It
+    // focuses that view rather than opening the Translate page.
+    assert.deepEqual(outcome.cause?.action, { label: "Show It", command: SHOW_RUN_COMMAND });
     assert.equal(outcome.summary, "A translation is running. Pause or stop it, or wait for it to end. Then try again.");
     // Compare Models draws no refusal of its own: the line and Show It are on its run bar, in the clicked card.
     const bar = s.state("setup")!;
     assert.equal(bar.phase, "failed");
     assert.equal(bar.summary, outcome.summary);
-    assert.deepEqual(bar.fix, { label: "Show It", tab: "translate" });
+    assert.deepEqual(bar.fix, { label: "Show It", command: SHOW_RUN_COMMAND });
     assert.equal(bar.anchor, "bench");
-    assert.ok(changes.some((c) => c.section === "setup" && c.run.fix?.tab === "translate"));
+    assert.ok(changes.some((c) => c.section === "setup" && c.run.fix?.command === SHOW_RUN_COMMAND));
+    // The screens may run that command (the protocol's allowed list), or the button's click would be dropped as forged.
+    assert.ok(SCREEN_COMMANDS.includes(SHOW_RUN_COMMAND));
   });
 
   it("a tab that draws its own refusal (ownRefusal, ownFix) gets the cause in the outcome and nothing on the run bar", async () => {
@@ -194,6 +198,16 @@ describe("one model run at a time (W6)", () => {
     const there = causeText(t, { code: "model_busy", facts: { tab: "translate" } }, "review");
     assert.deepEqual(there.action, { label: "Show It", tab: "translate" });
     assert.ok(there.fix.length > 0, "the fix sentence is never empty");
+  });
+
+  // Review fix: a run the sidebar shows (facts.sidebar) is drawn on no page, so Show It focuses the sidebar's run view,
+  // and is kept even on the Translate tab, which no longer shows the run.
+  it("Show It of a run the sidebar shows focuses the sidebar's run view, on every tab", () => {
+    const here = causeText(t, { code: "model_busy", facts: { tab: "translate", sidebar: 1 } }, "translate");
+    assert.deepEqual(here.action, { label: "Show It", command: SHOW_RUN_COMMAND });
+    const there = causeText(t, { code: "model_busy", facts: { tab: "translate", sidebar: 1 } }, "review");
+    assert.deepEqual(there.action, { label: "Show It", command: SHOW_RUN_COMMAND });
+    assert.equal(SHOW_RUN_COMMAND, "saropaTranslate.showRun");
   });
 });
 

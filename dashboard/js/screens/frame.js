@@ -722,7 +722,9 @@
     function paintRun(run) {
       // Fix: a run whose tab shows the result (or that is gone) skips the words below, so the screen
       // reader line (and a copy of the page) kept saying "Started: ..." long after the run had ended.
-      if (lastPhase && lastPhase.endsWith(":running") && (!run || (run.inTab && run.phase !== "running"))) {
+      // A paused phase is cleared the same way, so "Paused: ..." does not linger once the run is gone.
+      if (lastPhase && (lastPhase.endsWith(":running") || lastPhase.endsWith(":paused"))
+        && (!run || (run.inTab && run.phase !== "running" && run.phase !== "paused"))) {
         live.textContent = "";
         lastPhase = null;
       }
@@ -730,6 +732,20 @@
       // spinner is the click's visible outcome, and the tab's line is the one place its result is said.
       // A paused run is drawn by the paused bar (frame.paused), never twice.
       // A panel run under way is drawn by the sidebar (inSidebar), never on the page.
+      // Fix (review): the early return below skipped the phase announcement, so a screen reader never heard that a
+      // translation started once its bar moved to the sidebar. The start is announced (and lastPhase kept, so it is
+      // said once and the run's end is announced by the usual path) before the page skips drawing the bar.
+      if (run && inSidebar(run) && run.phase === "running" && lastPhase !== run.id + ":" + run.phase) {
+        live.textContent = t("kit.run.started", { label: run.label || "" });
+        lastPhase = run.id + ":" + run.phase;
+      }
+      // Fix (second review): lastPhase stayed "<id>:running" through a pause (a paused run returns early below), so a
+      // Resume (same id, running again) looked unchanged and was never announced. The pause is recorded, and said
+      // once, so the next "running" of the same run counts as a new phase.
+      if (run && run.phase === "paused" && lastPhase !== run.id + ":paused") {
+        live.textContent = t("kit.run.paused", { label: run.label || "" });
+        lastPhase = run.id + ":paused";
+      }
       if (!run || dismissed === run.id || run.phase === "paused" || (run.inTab && run.phase !== "running") || inSidebar(run)) {
         paintLone(run);
         runBox.hidden = true;

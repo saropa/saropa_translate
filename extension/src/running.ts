@@ -14,7 +14,7 @@
 import { CHECK_TAB, activityLine, checkActivity, since, spent } from "./activity";
 import { CheckKind } from "./checks/types";
 import { ProgressEvent } from "./progressLine";
-import { RunState, TabId, panelTab } from "./screens/protocol";
+import { RunState, SHOW_RUN_COMMAND, TabId, panelTab, sidebarRun } from "./screens/protocol";
 import { JobRow, StatusDoc, Translate } from "./types";
 
 /** One row of the list. */
@@ -36,7 +36,7 @@ export interface RunningRow {
   /** True for a model or a translation at work: the top line counts these. */
   model?: boolean;
   /** What a pick does: open a tab, or run a command. Absent: the pick only refreshes the list. */
-  open?: { tab: TabId } | { command: string };
+  open?: { tab: TabId } | { command: string; args?: string[] };
 }
 
 /** What the list needs from the check scheduler. */
@@ -75,13 +75,40 @@ export function checkRows(source: CheckSource, project: string, f: Format): Runn
   });
 }
 
+/**
+ * Working time of a run in milliseconds, the same sum as the dashboard's kit.runWorkMs: the earlier parts of a resumed
+ * run (priorMs) plus this part, up to its end (endedAt) or now while it runs. Paused time never counts. Null when the
+ * run has no readable start.
+ *
+ * Fix (review): a paused run used priorMs alone, so a run paused in this session (whose priorMs holds only the parts
+ * before its last Resume, and whose last part lies between startedAt and endedAt) lost that last part. A paused run
+ * reloaded from its kept record (runService.pausedLive) has startedAt equal to endedAt and its whole working time in
+ * priorMs, so the same sum adds nothing twice.
+ */
+export function runWorkMs(run: RunState, nowMs: number): number | null {
+  const from = run.startedAt ? Date.parse(run.startedAt) : NaN;
+  // No start known: no working time can be stated (never a 0:00 that reads as "just started").
+  if (Number.isNaN(from)) {
+    return null;
+  }
+  // A run under way counts up to now.
+  if (run.phase === "running") {
+    return (run.priorMs || 0) + Math.max(0, nowMs - from);
+  }
+  const ended = run.endedAt ? Date.parse(run.endedAt) : NaN;
+  // A stopped run without a readable end keeps only its earlier parts: counting up to now would add paused time.
+  if (Number.isNaN(ended)) {
+    return run.priorMs ?? null;
+  }
+  return (run.priorMs || 0) + Math.max(0, ended - from);
+}
+
 /** This window's runs that are under way or paused; ended runs are history, not "running". */
 export function runRows(runs: readonly (RunState | null | undefined)[], project: string, f: Format): RunningRow[] {
   return runs.filter((r): r is RunState => !!r && (r.phase === "running" || r.phase === "paused")).map((run) => {
     const counted = run.done !== undefined && run.total !== undefined;
-    const part = since(run.startedAt, f.nowMs);
-    // A paused run spends no time; a running one counts its earlier parts too, as the run bar does.
-    const ms = run.phase === "paused" ? run.priorMs ?? null : part === null ? null : (run.priorMs || 0) + part;
+    // A paused run spends no time; both count every earlier part, the last part before a pause included (runWorkMs).
+    const ms = runWorkMs(run, f.nowMs);
     const what = { label: run.step || run.label, ...(counted ? { done: run.done, total: run.total } : {}) };
     const line = activityLine(what, ms, false, f.t, f.number);
     return { group: "window", id: `run:${run.tab}:${run.id}`, icon: run.phase === "paused" ? "debug-pause" : "loading~spin",
@@ -91,8 +118,10 @@ export function runRows(runs: readonly (RunState | null | undefined)[], project:
         .filter(Boolean).join(" · "),
       // Only a pausable run is a real translation that uses a model; previews and repairs do not.
       model: run.phase === "running" && !!run.pausable,
-      // W7: a translation or redo is shown by the home's run panel, whichever tab started it.
-      open: { tab: panelTab(run) } };
+      // Fix (second review): a translation or redo is shown by the sidebar's run rows, not by any page, so its pick
+      // selects that run's row (SHOW_RUN_COMMAND with its id); it opened the Translate page, which draws nothing of
+      // the run. Any other run is shown on its own tab.
+      open: sidebarRun(run) ? { command: SHOW_RUN_COMMAND, args: [run.id] } : { tab: panelTab(run) } };
   });
 }
 
@@ -129,9 +158,15 @@ export interface SidebarRun {
    */
   times?: string;
   /**
+   * The "Now:" child row of a running window run: the ID of the newest finished text, with its language when the step
+   * names one ("Now: German, appTitle"), so the run shows it is alive as the page's run panel did. Absent before the
+   * first text finishes and on a paused run.
+   */
+  now?: string;
+  /**
    * The note child row of a paused window run: why the last Resume did not start, else that written texts are kept.
-   * `noteFix` is the button of a refused Resume (Show It): the row's description names it and its click runs it, so
-   * the refusal carries its fix in the same place (style guide 7.11).
+   * `noteFix` is the button of a refused Resume (Show It): a child row of its own right under the note, labeled with
+   * the button's name, whose click runs it, so the refusal carries its fix in the same place (style guide 7.11).
    */
   note?: string;
   noteFix?: { label: string; tab?: TabId; command?: string };
@@ -151,6 +186,49 @@ export interface SidebarRun {
   multiLanguage?: boolean;
   /** A helper job: the id its Pause, Resume and Stop act on. */
   jobId?: string;
+  /**
+   * The activity-bar badge of a window run (runBadge): the whole percent done and a tooltip naming the task, the
+   * percent and the count. Absent below 1% (VS Code draws no badge for 0) and while no total is known.
+   */
+  badge?: { value: number; tooltip: string };
+}
+
+/**
+ * The activity-bar badge of one window run: the whole percent done, so the Saropa Translate icon shows how far the run
+ * is while the sidebar is closed (owner request). Plain information, not a warning: no fix is needed (style guide
+ * 7.11). The tooltip says the task, the percent and the count, and says "Paused" for a paused run, since a badge alone
+ * cannot tell a run that waits from one that goes. Undefined without a percent, or below 1%: VS Code draws no badge
+ * for 0, and the value is rounded down so it never reads 100 while a text is left.
+ */
+export function runBadge(run: { label: string; phase: string; done?: number; total?: number }, f: Format):
+  { value: number; tooltip: string } | undefined {
+  const percent = percentOf(run.done, run.total);
+  // No total yet (the model is loading): no badge rather than a guessed number.
+  if (percent === null) {
+    return undefined;
+  }
+  const value = Math.floor(percent);
+  // 0 is not drawn by VS Code; leaving it unset keeps the badge state honest (nothing shown, nothing claimed).
+  if (value < 1) {
+    return undefined;
+  }
+  const words = { task: run.label || f.t("Translating"), percent: f.t("{percent}%", { percent: f.number(percent) }),
+    counts: doneOf(run.done, run.total, f) };
+  // One whole sentence per state, so each stays translatable.
+  return { value, tooltip: run.phase === "paused" ? f.t("Paused: {task}, {percent} done ({counts})", words)
+    : f.t("{task}: {percent} done ({counts})", words) };
+}
+
+/**
+ * The one badge the Translate view shows: a running window run's, else a paused one's, else none. A helper job is left out: it may be
+ * another project's, and its progress is on its own row. Undefined when no window run goes or waits paused, so the
+ * badge clears as soon as the run ends.
+ */
+export function viewBadge(runs: readonly SidebarRun[]): { value: number; tooltip: string } | undefined {
+  const own = runs.filter((r) => r.source === "window" && r.badge);
+  // Fix (second review): a paused run listed first won over a running one, so the icon showed a waiting run's percent
+  // while another moved. The run under way comes first; a paused run's badge shows only when none is running.
+  return (own.find((r) => r.phase === "running") ?? own[0])?.badge;
 }
 
 /** "340 of 1,204", or "" when the run has not counted yet. */
@@ -195,9 +273,11 @@ export function barCells(percent: number | null, cells = BAR_CELLS): string | nu
 function barRow(done: number | undefined, total: number | undefined, f: Format): SidebarRun["bar"] {
   const percent = percentOf(done, total);
   const cells = barCells(percent);
-  // The percent is formatted as text here: one decimal only between 99 and 100 (percentOf already decided which).
+  // One decimal only between 99 and 100: percentOf already floored the value to it, so the display language's number
+  // format shows exactly that figure. Fix (review): the decimal went through toFixed(1), which always wrote a period
+  // ("99.5%"), so a German or French sidebar read the wrong decimal mark; f.number writes "99,5" there.
   return cells === null || percent === null ? undefined
-    : { cells, percent: f.t("{percent}%", { percent: Number.isInteger(percent) ? f.number(percent) : percent.toFixed(1) }) };
+    : { cells, percent: f.t("{percent}%", { percent: f.number(percent) }) };
 }
 
 /**
@@ -205,9 +285,8 @@ function barRow(done: number | undefined, total: number | undefined, f: Format):
  * parts of a resumed run included. Paused: the working time alone, since the start of a part that ended means nothing.
  */
 function timesLine(run: RunState, f: Format): string | undefined {
-  const part = since(run.startedAt, f.nowMs);
-  // A paused run spends no time; a running one counts its earlier parts too, as the run bar did.
-  const ms = run.phase === "paused" ? run.priorMs ?? null : part === null ? null : (run.priorMs || 0) + part;
+  // A paused run spends no time; both count every earlier part, the last part before a pause included (runWorkMs).
+  const ms = runWorkMs(run, f.nowMs);
   const elapsed = ms === null ? "" : f.t("Elapsed {time}", { time: spent(ms) });
   const start = run.phase === "running" ? started(run.startedAt, f) : "";
   return [start, elapsed].filter(Boolean).join(" · ") || undefined;
@@ -291,21 +370,36 @@ export function sidebarRuns(runs: readonly (RunState | null | undefined)[], doc:
     const waiting = running && !pausing && !!run.pauseAfterLanguage;
     const bar = barRow(run.done, run.total, f);
     const times = timesLine(run, f);
+    // Fix (review): the panel's "Now:" line moved nowhere with the panel. It shows only while the run goes and a text
+    // has finished: a paused run is not working on any text.
+    // Fix (review): the language is the one stored with the text from the same progress line (textLanguage), not the
+    // step's, which every line rewrites and could name the next language before its first text finished.
+    const language = run.textLanguage;
+    const now = running && run.text
+      ? (language ? t("Now: {language}, {text}", { language, text: run.text }) : t("Now: {text}", { text: run.text }))
+      : undefined;
     // A paused run says why its last Resume did not start (with that refusal's button), else that nothing is lost.
     const note = run.phase === "paused" ? run.notice || t("Texts already written are kept. Resume goes on with the rest.") : undefined;
     const fix = run.phase === "paused" && run.notice && run.noticeFix ? run.noticeFix : null;
+    // The activity-bar badge of this run (runBadge); the sidebar shows the first one on its Translate view.
+    const badge = runBadge(run, f);
     rows.push({ id: `run:${run.id}`, source: "window", phase: run.phase as "running" | "paused",
       // The task's own name while it goes ("Translating Urdu", "Redoing 6 texts"); "Paused" names the state once stopped.
       label: running ? run.label || t("Translating") : t("Paused"), description,
-      ...(pace ? { pace } : {}), ...(bar ? { bar } : {}), ...(times ? { times } : {}), ...(note ? { note } : {}),
+      ...(pace ? { pace } : {}), ...(bar ? { bar } : {}), ...(times ? { times } : {}), ...(now ? { now } : {}), ...(note ? { note } : {}),
       // Only a tab or command fix can run from a tree row; a token fix acts on a screen card and has no place here.
       ...(fix && (fix.tab || fix.command) ? { noteFix: { label: fix.label, ...(fix.tab ? { tab: fix.tab } : {}),
         ...(fix.command ? { command: fix.command } : {}) } } : {}),
-      ...(pausing ? { pausing } : {}), ...(waiting ? { waiting } : {}),
+      ...(pausing ? { pausing } : {}), ...(waiting ? { waiting } : {}), ...(badge ? { badge } : {}),
       // The run's own name first, then what the row stands for and the way to it.
       tooltip: [run.label, run.step && run.step !== run.label ? run.step : "", counts ? t("{counts} texts", { counts }) : "",
-        pace || "", started(run.startedAt, f), t("Click to open the run.")].filter(Boolean).join("\n"),
-      // W7: the click opens the home's run panel for a translation or redo, whichever tab started it.
+        // Fix (second review): "Click to open the run." was untrue for a translation or redo, whose page draws no
+        // run any more; the click opens the Translate page (its language table marks the language under way). Any
+        // other paused run's own tab still draws it.
+        pace || "", started(run.startedAt, f), sidebarRun(run) ? t("Click to open the Translate page.") : t("Click to open the run.")]
+        .filter(Boolean).join("\n"),
+      // The click opens the Translate page for a translation or redo, whichever tab started it (the run itself is this
+      // row); any other run's own tab, which still draws it.
       runId: run.id, tab: panelTab(run), pausable: !!run.pausable,
       // Pause After This Language only while another language follows and no pause was asked yet.
       ...((run.languages ?? 0) > 1 && running && !pausing && !waiting ? { multiLanguage: true } : {}) });

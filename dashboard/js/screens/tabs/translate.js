@@ -546,6 +546,20 @@
   }
 
 
+  /**
+   * True while the frame's run is a translation run or redo under way (running and pausable): the run frame.js leaves
+   * to the sidebar (its inSidebar), so the page draws no bar for it.
+   *
+   * Fix (review): the pointer to the sidebar keyed on state.running, the languages of a run started from this page.
+   * After a Resume, or a redo started from Review, that list is empty, so the line said "Another run is under way on
+   * this screen." while no bar showed on the screen. The frame's own run is the one fact both sides agree on.
+   */
+  function sidebarRunning() {
+    const frame = ctx.frame();
+    const run = frame && frame.run;
+    return Boolean(run && run.phase === "running" && run.pausable);
+  }
+
   /** True while a paused translation run of this screen waits for Resume. */
   function paused() {
     const frame = ctx.frame();
@@ -585,12 +599,18 @@
     const start = state.translateStart;
     if (!blocked && start) { line = start.note || line + " " + t("translate.go.undo"); }
     // The run's progress and controls moved from this page to the sidebar (owner request: always in view, no layout
-    // shift), so while a translation goes or waits paused the line under the button says where they are. It replaces
+    // shift), so while a translation goes or waits paused the line under the button says where they are. It changes
     // the line's text only, so the page keeps its layout.
-    if (busy() && state.running) {
-      line = t("translate.go.in_sidebar");
-    } else if (paused() && !busy()) {
-      line = t("translate.go.paused_in_sidebar");
+    const where = sidebarRunning() ? t("translate.go.in_sidebar") : paused() && !busy() ? t("translate.go.paused_in_sidebar") : "";
+    if (where) {
+      // Fix (review): the pointer replaced the whole line, so a Translate button disabled for another reason (the
+      // translation is off, an engine problem, nothing chosen) lost the sentence that says why and what to do. The
+      // reason stays and the pointer follows it. "Another run is under way" is the one reason the pointer replaces:
+      // that run is the one the sidebar shows, and the pointer says where.
+      // Fix (second review): a click that started nothing (start.note, the host's sentence) was overwritten by the
+      // pointer while a run was paused, so that click had no visible outcome. Its note stays and the pointer follows.
+      const said = blocked && blocked !== "translate.go.busy" ? t(blocked) : !blocked && start && start.note ? start.note : "";
+      line = said ? said + " " + where : where;
     }
     view.goLine.textContent = line;
     // The line under the button says what a click would do, so it goes with the button.

@@ -262,6 +262,59 @@ describe("translate screen states", () => {
     assert.match(l.panel.textContent, /A translation is paused\. Resume and Stop are in the sidebar, under Translate\./);
   });
 
+  // Review fix: the pointer replaced the line, so a Translate button disabled for another reason lost its reason.
+  it("a paused run's pointer follows the reason a disabled Translate button gives; it does not replace it", () => {
+    const l = show("ready", { selected: { texts: 0, languages: 0 } });
+    const paused = { id: "p1", tab: "translate", label: "Translating", phase: "paused", startedAt: "2026-12-03T10:00:00Z",
+      endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true };
+    l.send({ type: "frame", frame: { ...json(path.join(STATES, "ready", "frame.json")), tabs: [], paused } });
+    assert.match(l.panel.textContent,
+      /Nothing is left to translate in the chosen languages\. A translation is paused\. Resume and Stop are in the sidebar, under Translate\./);
+  });
+
+  // Second review fix: a click that started nothing kept no outcome while a run was paused (the pointer replaced it).
+  it("a click that started nothing keeps its note while a run is paused, with the pointer after it", () => {
+    const l = show("ready", { translateStart: { note: "Nothing started: the texts changed. Press Translate again." } });
+    const paused = { id: "p1", tab: "translate", label: "Translating", phase: "paused", startedAt: "2026-12-03T10:00:00Z",
+      endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true };
+    l.send({ type: "frame", frame: { ...json(path.join(STATES, "ready", "frame.json")), tabs: [], paused } });
+    assert.match(l.panel.textContent,
+      /Nothing started: the texts changed\. Press Translate again\. A translation is paused\. Resume and Stop are in the sidebar, under Translate\./);
+  });
+
+  // Second review fix: lastPhase stayed "<id>:running" through a pause, so a Resume (same id) was never announced.
+  it("a pause and the Resume of the same run are each announced to a screen reader", () => {
+    const l = show("running");
+    const base = { ...json(path.join(STATES, "running", "frame.json")), tabs: [] };
+    const live = () => l.win.document.body.querySelectorAll(".sr-only").filter((el: FakeElement) => el.getAttribute("aria-live") === "polite")
+      .map((el: FakeElement) => el.textContent);
+    l.send({ type: "frame", frame: { ...base, run: { ...base.run, phase: "paused" }, paused: { ...base.run, phase: "paused" } } });
+    assert.ok(live().includes("Paused: Translating 114 texts"), live().join(" | "));
+    l.send({ type: "frame", frame: { ...base } });
+    assert.ok(live().includes("Started: Translating 114 texts"), live().join(" | "));
+  });
+
+  // Review fix: after a Resume, or a redo started from Review, the tab's list of running languages is empty. The line
+  // said "Another run is under way on this screen." while the page drew no bar; it keys on the frame's run now.
+  it("a resumed translation run (no running languages on the tab) still points to the sidebar", () => {
+    const l = show("running", { running: null });
+    assert.match(l.panel.textContent, /Progress, Pause and Stop are in the sidebar, under Translate\./);
+    assert.doesNotMatch(l.panel.textContent, /Another run is under way on this screen\./);
+    // A run the page itself draws (not pausable: a preview) keeps the busy reason.
+    const other = show("running", { running: null });
+    const run = { ...json(path.join(STATES, "running", "frame.json")).run, pausable: false };
+    other.send({ type: "frame", frame: { ...json(path.join(STATES, "running", "frame.json")), tabs: [], run } });
+    assert.match(other.panel.textContent, /Another run is under way on this screen\./);
+  });
+
+  // Review fix: the early return for a run drawn by the sidebar skipped the screen reader's "started" announcement.
+  it("a translation run the sidebar shows is still announced to a screen reader once it starts", () => {
+    const l = show("running");
+    const live = l.win.document.body.querySelectorAll(".sr-only").filter((el: FakeElement) => el.getAttribute("role") === "status"
+      && el.getAttribute("aria-live") === "polite");
+    assert.ok(live.some((el: FakeElement) => el.textContent === "Started: Translating 114 texts"));
+  });
+
   it("with no model chosen the step offers Use {model} in place, and Other Models opens Engine", () => {
     const steps = [{ id: "ollama_installed", state: "done" }, { id: "ollama_running", state: "done" },
       { id: "model_chosen", state: "blocked", model: "Qwen 3.5 9B", fix: { act: "use", token: "use", model: "Qwen 3.5 9B" }, more: { act: "others" } }];
