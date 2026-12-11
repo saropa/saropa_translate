@@ -14,7 +14,8 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { HelperControl, HelperOutcome } from "../../src/services/helper";
-import { ANSWER_LIMIT_MS, IdleRuns, QUEUE_IDLE, REQUEUE_MS, cancelJob, openIdleJobIds, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
+import { TIMEOUT_PROBLEM } from "../../src/daemonClient";
+import { ANSWER_LIMIT_MS, BUSY_LIMIT_MS, IDLE_BUSY, IdleRuns, QUEUE_IDLE,REQUEUE_MS, cancelJob, openIdleJobIds, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
 import { Action, HubError, JobRow, StatusDoc } from "../../src/types";
 import { FIXTURES } from "./helpers";
 
@@ -133,6 +134,69 @@ describe("IdleRuns", () => {
     await r.service.retry();
     await r.service.tick(doc());
     assert.equal(r.service.view().phase, "ready");
+  });
+
+  it("a request that times out waits REQUEUE_MS before asking again, and the helper does not read as gone", async () => {
+    const r = rig({ answer: () => { throw new HubError("offline", "offline", [TIMEOUT_PROBLEM]); } });
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "starting");
+    r.state.now = REQUEUE_MS - 1;
+    await r.service.tick(doc());
+    assert.equal(r.state.sent.length, 1);
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "no_answer"]);
+    r.state.now = REQUEUE_MS;
+    await r.service.tick(doc());
+    assert.equal(r.state.sent.length, 2);
+  });
+
+  it("'already checking' is no error: starting until an answer comes, asked again at the next poll", async () => {
+    let busy = true;
+    const r = rig({ answer: () => {
+      if (busy) { throw new HubError("http-409", "refused", [IDLE_BUSY]); }
+      return { queued: [{ project: "p" }], skipped: [] };
+    } });
+    // Longer than the answer limit: a helper that says it is busy has answered.
+    for (const now of [0, ANSWER_LIMIT_MS, 2 * ANSWER_LIMIT_MS]) {
+      r.state.now = now;
+      await r.service.tick(doc());
+      assert.deepEqual([r.service.view().phase, r.service.view().why, r.service.view().problems], ["starting", "", []]);
+    }
+    assert.equal(r.state.sent.length, 3);
+    busy = false;
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "ready");
+  });
+
+  it("'already checking' keeps a ready state ready and waits REQUEUE_MS", async () => {
+    let busy = false;
+    const r = rig({ answer: () => {
+      if (busy) { throw new HubError("http-409", "refused", [IDLE_BUSY]); }
+      return { queued: [{ project: "p" }], skipped: [] };
+    } });
+    await r.service.tick(doc());
+    busy = true;
+    r.state.now = REQUEUE_MS;
+    await r.service.tick(doc());
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "ready");
+    assert.equal(r.state.sent.length, 2);
+  });
+
+  it("a helper that stays busy past the limit reads failed, with its fix", async () => {
+    const r = rig({ answer: () => { throw new HubError("http-409", "refused", [IDLE_BUSY]); } });
+    await r.service.tick(doc());
+    r.state.now = BUSY_LIMIT_MS;
+    await r.service.tick(doc());
+    r.state.now = BUSY_LIMIT_MS + ANSWER_LIMIT_MS;
+    await r.service.tick(doc());
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "no_answer"]);
+  });
+
+  it("the busy words match the helper's", () => {
+    const python = fs.readFileSync(path.join(FIXTURES, "..", "..", "..", "scripts", ".shared", "daemon", "hub_backend.py"), "utf8");
+    const parts = /^IDLE_BUSY = \(([\s\S]*?)\)$/m.exec(python);
+    assert.ok(parts, "IDLE_BUSY not found in hub_backend.py");
+    assert.equal([...parts[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]).join(""), IDLE_BUSY);
   });
 
   it("the idle switch is a user setting, so no workspace can make windows disagree", () => {

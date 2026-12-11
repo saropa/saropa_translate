@@ -38,6 +38,11 @@ from .server import ActionError
 # Fields of the page's level filters (hub.report.levels.FILTER_FIELDS).
 _FILTER_TO_AUDIT = {"resource": "resources", "key": "keys", "locale": "locales", "level": "levels"}
 
+# The refusal of a ``jobs.queue_idle`` that arrives while a check runs. The extension knows it by these exact
+# words (idleRuns.ts IDLE_BUSY) and shows no error; an older extension shows them, so they are a plain sentence.
+IDLE_BUSY = ("The background helper is already checking the projects for idle runs. "
+             "Nothing to do: that check queues the jobs.")
+
 
 def _agent_env() -> list[str]:
     """Agent variables in the daemon's own environment (``target_paths``' one list, via the engine gate)."""
@@ -65,7 +70,8 @@ class HubBackend:
         self.agent_env = agent_env
         # The service's conditional cancel; it alone holds the readings the condition needs.
         self.cancel_stuck = cancel_stuck
-        # Two windows may ask for idle jobs at once (the server is threaded); one ask at a time.
+        # Two windows may ask for idle jobs at once (the server is threaded); one check at a time, and an ask
+        # that finds one running is refused at once (``_jobs``), never queued behind it.
         self._idle_lock = threading.Lock()
 
     # ---- pages ---------------------------------------------------------
@@ -429,8 +435,17 @@ class HubBackend:
             job = api.job_from_queue_action(action, self._owner(), self.clock.now())
             return {"job_id": self.queue.add(job).job_id}
         if kind == "jobs.queue_idle":
-            with self._idle_lock:
+            # Fix (memory leak): this waited for the lock, so every ask made while a check ran (each takes tens of
+            # seconds) parked one more server thread, even after its client gave up; the helper reached hundreds of
+            # threads and gigabytes of memory. A check already under way is answered at once instead: it queues
+            # whatever this ask would have queued.
+            if not self._idle_lock.acquire(blocking=False):
+                raise ActionError(api.ERR_REFUSED, [IDLE_BUSY])
+            try:
                 return self._queue_idle()
+            finally:
+                # Released on a refusal or a failure too, or every later ask would read busy for good.
+                self._idle_lock.release()
         if kind == "jobs.cancel_idle":
             # Under the same lock, so an ask in flight cannot add a job right after the switch went off.
             with self._idle_lock:
@@ -459,6 +474,12 @@ class HubBackend:
         click's owner record like ``jobs.queue``, so a helper started from an agent session refuses it
         (``schema.check_owner``). The answer lists every project's outcome so the screen can name the fix.
         """
+        owner = self._owner()
+        # Fix: an agent-started helper read every project (tens of seconds, much memory) and only then refused,
+        # when the first job was built. The same gate runs first, so the same record is refused before any work.
+        problems = schema.check_owner(owner)
+        if problems:
+            raise schema.JobRefused(problems)
         projects = self._projects()
         # Jobs of projects the owner has since left out go first, so they do not count as already queued.
         idle_jobs.cancel(self.queue, idle_jobs.uncovered(list(self.queue.entries.values()), projects))
@@ -472,8 +493,8 @@ class HubBackend:
                 # The job ended since the snapshot was read: nothing left to place.
                 continue
         decided = idle_jobs.plan(projects, self._idle_rows, idle_jobs.open_projects(entries),
-                                 self._owner(), self.clock.now())
-        queued = [{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
+                                 owner, self.clock.now())
+        queued =[{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
                    "job_id": self.queue.add(job).job_id} for job in decided.jobs]
         return {"queued": queued, "skipped": decided.skipped}
 
