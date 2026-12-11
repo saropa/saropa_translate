@@ -150,6 +150,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - The extension has ESLint with type-aware rules (`extension/eslint.config.mjs`, `npm run lint`), so lint problems show in the VS Code Problems panel; existing findings are not yet fixed.
 - `test_cli_levels` no longer fails by test order: its fake adapter replaces only `audit.levels`'s lookup, so a write-path module first imported during a test cannot keep the fake.
 - Two extension tests that stopped packaging pass again: the multi-step guard no longer reads a callback parameter as the screen action of the same name, and the screen host test's fake scheduler has `blockedBy`.
+- Packaging no longer refuses the install file over an example Windows path in a code comment of the Saropa Log Capture integration.
 
 ---
 
