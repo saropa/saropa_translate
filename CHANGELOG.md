@@ -51,7 +51,7 @@ Screens are easier to read, errors say what to do and link the files they name, 
 
 ### Fixed
 
-- Answers that said a word twice in a row ("Zufällig zufällig") or looped the same words were written to the translation files; the checks `loop.echo` and `loop.run` now refuse them (validator version 14), and a retry tells the model to write each word once. Texts already written are not changed; `levels preview` lists them.
+- Answers that said a word twice in a row ("Zufällig zufällig") or looped the same words were written to the translation files; the checks `loop.echo` and `loop.run` now refuse them (validator version 14), and a retry tells the model to write each word once. English that repeats a word itself ("Knock knock!" as "Toc, toc, toc !") is not refused. Texts already written are not changed; `levels preview` lists them.
 - Make Default and Go Back on Setup > Engine now hold their own Stop guard, so a Stop during the save never starts the follow-up step of turning the llama.cpp model off.
 - A project cleanup that its commit check needs can now run before the commit: set the step's "When it runs by itself" to "Before a commit" on Setup > Languages. It runs right after translations are written, the automatic commit waits for it, and a failed cleanup stops the commit. The Saropa Contacts ready-made step uses this; a step added earlier keeps "After translations are written" until changed.
 - Choosing another default model on Setup > Engine (including Undo and Go Back) now takes effect while the larger llama.cpp model is in use; if that model cannot be turned off, the same card says why and offers Try Again and the log.

@@ -76,6 +76,16 @@ class RunTests(unittest.TestCase):
         self.assertEqual(ids("Version", "版本版本版本", "zh"), [("loop.repeat", "soft")])
         self.assertNotIn(("loop.run", "hard"), ids("Code", "123 123 123", "de"))
 
+    def test_english_that_repeats_may_be_sounded_out_one_copy_longer(self):
+        """jupiter-tablet talkKnockKnock: "Toc, toc, toc !" for "Knock knock!" is correct; a longer loop is not."""
+        # Only the soft note remains (it never blocks a write); nothing hard.
+        self.assertFalse([i for i in ids("Knock knock!", "Toc, toc, toc !", "fr") if i[1] == "hard"])
+        # Two echoed copies of the English's own repeat stay clean too.
+        self.assertEqual(ids("Knock knock!", "Toc toc", "fr"), [])
+        # Past one extra copy it is a loop again, and English that does not repeat gets no allowance.
+        self.assertEqual(ids("Knock knock!", "Toc, toc, toc, toc, toc", "fr"), [("loop.run", "hard")])
+        self.assertEqual(ids("Knock!", "Toc, toc, toc", "fr"), [("loop.run", "hard")])
+
     def test_run_span(self):
         """The span helper finds the whole stretch and none in a clean text."""
         self.assertIsNotNone(loops.run_span("Yes", "Да, да, да"))
