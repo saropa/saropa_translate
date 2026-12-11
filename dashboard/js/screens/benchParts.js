@@ -1,0 +1,182 @@
+/*
+ * Parts shared by Setup > Compare Models (tabs/benchmark.js) and the Speed test section of Setup > Engine
+ * (tabs/engines.js): a language's name, a date, the labelled checkbox and pick list, and the speed test itself
+ * (extension side: screens/tabs/benchmarkSpeed.ts). Kept once, so both screens spell and behave the same.
+ *
+ * Text goes in with textContent only (kit.el). Loaded after kit.js and before the two tabs.
+ */
+(function (root) {
+  "use strict";
+
+  const kit = root.SaropaKit;
+  const el = kit.el;
+
+  /** The reader's language, for names, dates and numbers. */
+  function readerLanguage() {
+    return root.document.documentElement.getAttribute("lang") || "en";
+  }
+
+  /** A language's name in the reader's language; the code when the platform has none. */
+  function languageName(code) {
+    try {
+      const names = new Intl.DisplayNames([readerLanguage()], { type: "language" });
+      return names.of(code) || code;
+    } catch (_err) {
+      return code;
+    }
+  }
+
+  /** A date ("2026-11-29" or a start time) for a list or a line. */
+  function day(value, ctx) {
+    if (!value) { return ctx.t("kit.unknown"); }
+    // A bare date is read as local noon, so no time zone moves it to the day before.
+    const ms = Date.parse(String(value).length === 10 ? value + "T12:00:00" : value);
+    if (Number.isNaN(ms)) { return ctx.t("kit.unknown"); }
+    return new Date(ms).toLocaleDateString(readerLanguage(), { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  /** A labelled checkbox or radio button that reports its new value. `key` lets a redraw keep the keyboard on it. */
+  function choice(type, name, key, checked, locked, label, onChange) {
+    const input = el("input", { type: type, name: name, dataset: { key: key } });
+    input.checked = checked;
+    input.disabled = locked;
+    input.addEventListener("change", function () { onChange(input.checked); });
+    return el("label", { class: "bench-choice" }, [input, label]);
+  }
+
+  /** A labelled pick list. options: [[value, text]]. */
+  function pick(key, label, options, chosen, locked, onChange) {
+    const select = el("select", { class: "bench-select", dataset: { key: key }, "aria-label": label },
+      options.map(function (o) { return el("option", { value: o[0], selected: o[0] === chosen, text: o[1] }); }));
+    select.value = chosen;
+    select.disabled = locked;
+    select.addEventListener("change", function () { onChange(select.value); });
+    return el("label", { class: "bench-pick" }, [el("span", { text: label }), select]);
+  }
+
+  /** One setting's result per row. */
+  function speedTable(result, ctx) {
+    const t = ctx.t;
+    const head = ["slots", "batch", "rate", "failed", "changed", "wrong"].map(function (k) {
+      return el("th", { scope: "col", text: t("benchmark.speed.col." + k) });
+    });
+    const rows = result.rows.map(function (r) {
+      return el("tr", { class: r.setting === result.best ? "bench-best" : null }, [
+        kit.number(r.slots), kit.number(r.batch),
+        r.strings_per_min === null ? t("kit.not_tested") : kit.number(Math.round(r.strings_per_min)),
+        kit.number(r.parked + r.hard + r.transient),
+        t("benchmark.speed.of", { part: kit.number(r.changed), total: kit.number(r.compared) }),
+        r.wrong === null ? t("benchmark.speed.unrated") : t("benchmark.speed.of", { part: kit.number(r.wrong), total: kit.number(r.judged) })
+      ].map(function (v) { return el("td", { text: String(v) }); }));
+    });
+    return el("div", { class: "bench-table-box" },
+      el("table", { class: "bench-table" }, [el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows)]));
+  }
+
+  /** The verdict and the next action of the newest speed test. */
+  function speedResult(result, ctx, locked) {
+    const t = ctx.t;
+    // Its numbers could not be read: the sentence names the button that makes new ones, and the log is one click away.
+    if (result.error) {
+      return [kit.failure({ line: t("benchmark.speed.unreadable"), fix: t("benchmark.speed.unreadable_fix"),
+        log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null })];
+    }
+    const best = result.rows.filter(function (r) { return r.setting === result.best; })[0];
+    let verdict = t("benchmark.speed.best.none");
+    if (best) {
+      verdict = best.slots === 1 && best.batch === 1 ? t("benchmark.speed.best.same")
+        : t("benchmark.speed.best.other", { slots: kit.number(best.slots), batch: kit.number(best.batch),
+          // Two decimals: a gain of 1.4 times must not read as 1.
+          times: new Intl.NumberFormat(readerLanguage(), { maximumFractionDigits: 2 }).format(best.speedup || 0) });
+    }
+    const act = function (op) {
+      const button = kit.button({ label: t("benchmark.speed.action." + op), kind: "secondary", disabled: locked,
+        onClick: function () { ctx.op(op); } });
+      button.dataset.key = op;
+      return button;
+    };
+    const open = function (ref, key) {
+      return ref ? kit.button({ label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
+    };
+    const rated = result.rows.some(function (r) { return r.wrong !== null; });
+    return [
+      el("h3", { class: "bench-heading", text: t("benchmark.speed.results",
+        { date: day(result.started, ctx), language: languageName(result.locale), count: kit.number(result.strings) }) }),
+      el("p", { class: "bench-count", text: verdict }),
+      result.complete ? null : el("p", { class: "kit-muted", text: t("benchmark.speed.partial") }),
+      el("p", { class: "kit-muted", text: t(rated ? "benchmark.speed.next.rated" : "benchmark.speed.next.rate") }),
+      speedTable(result, ctx),
+      el("div", { class: "kit-actions bench-tools" }, [act("speedSheets"), open(result.sheetRef, "benchmark.open.sheet"),
+        act("speedReport"), open(result.reportRef, "benchmark.open.report")])
+    ];
+  }
+
+  /** The line a click leaves in the section, with its fix button where one clears it. */
+  function speedNote(note, ctx, locked) {
+    const params = Object.assign({}, note.params || {});
+    if (typeof params.count === "number") { params.count = kit.number(params.count); }
+    // A neutral note is plain text: no icon and no frame (style guide 7.11).
+    const mark = note.level === "neutral" ? null : note.level;
+    return el("div", { class: "bench-line", role: "status" }, [
+      mark ? kit.status({ level: mark, compact: true }).node : null,
+      el("span", { text: ctx.t(note.key, params) }),
+      note.fix ? kit.button({ label: ctx.t("benchmark.speed.action." + note.fix), kind: "secondary", disabled: locked,
+        busyOnClick: false, onClick: function () { ctx.op(note.fix); } }) : null]);
+  }
+
+  /**
+   * The body of the Speed test section. `section` is the extension's speedSection: still reading, unreadable (with
+   * Try Again), or the choices, the two buttons, the note, the run bar's place and the last result.
+   */
+  function speed(section, ctx, locked) {
+    const t = ctx.t;
+    // What the last click led to, also while there is nothing else to draw.
+    const left = section.note ? speedNote(section.note, ctx, false) : null;
+    if (section.state === "checking") {
+      return [left, el("p", { class: "kit-muted", text: t("benchmark.speed.checking") })];
+    }
+    if (section.state === "failed") {
+      return [left, kit.failure({ line: t("benchmark.speed.not_read"), fix: t("benchmark.speed.not_read_fix"),
+        onOpenLog: section.logRef ? function () { ctx.openRef(section.logRef); } : null,
+        retry: { label: t("benchmark.speed.action.speedCheck"), onClick: function () { ctx.op("speedCheck"); } } })];
+    }
+    const view = section.view;
+    const group = function (key) {
+      return el("fieldset", { class: "bench-set bench-set-row" }, [el("legend", { text: t("benchmark.speed." + key) }),
+        view.lists[key].values.map(function (v) {
+          return choice("checkbox", "bench-speed-" + key, "speed-" + key + "-" + v, view.lists[key].chosen.indexOf(v) >= 0,
+            locked, el("span", { text: v }), function (on) { ctx.op("speedList", { key: key, value: v, on: on }); });
+        })]);
+    };
+    const select = function (key, label, list, text) {
+      return pick("speed-" + key, t(label), list.values.map(function (v) { return [v, text(v)]; }), list.chosen, locked,
+        function (value) { ctx.op("speedPick", { key: key, value: value }); });
+    };
+    // Gray: the Engine page's one blue button belongs to its setup steps (style guide 5.1).
+    const run = kit.button({ label: t("benchmark.speed.action.speedRun"), kind: "secondary", busyOnClick: false,
+      disabled: locked || !section.translation || !view.ready, onClick: function () { ctx.op("speedRun"); } });
+    run.dataset.key = "speed-run";
+    const preview = kit.button({ label: t("benchmark.speed.action.speedPreview"), kind: "secondary", busyOnClick: false,
+      disabled: locked || !view.ready, onClick: function () { ctx.op("speedPreview"); } });
+    preview.dataset.key = "speed-preview";
+    return [el("div", { class: "bench-stack" }, [
+      el("p", { class: "kit-muted", text: t("benchmark.speed.intro") }),
+      group("slots"), group("batches"),
+      el("div", { class: "bench-picks" }, [
+        select("locale", "benchmark.speed.locale", view.languages, languageName),
+        select("size", "benchmark.speed.size", view.picks.size, function (v) { return t("benchmark.speed.size." + v); }),
+        select("repeats", "benchmark.speed.repeats", view.picks.repeats, function (v) { return v; })
+      ]),
+      view.ready ? null : el("p", { class: "kit-muted", text: t("benchmark.speed.note.pick") }),
+      // A build flag nothing here can change, so it is plain information.
+      section.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
+      el("div", { class: "kit-actions" }, [run, preview]),
+      // The note sits under the buttons that caused it; its fix button is in the same place.
+      view.note ? speedNote(view.note, ctx, locked) : null,
+      kit.runSlot("speed"),
+      view.result ? speedResult(view.result, ctx, locked) : el("p", { class: "kit-muted", text: t("benchmark.speed.none") })
+    ])];
+  }
+
+  root.SaropaBench = { languageName: languageName, day: day, choice: choice, pick: pick, speed: speed };
+})(typeof window !== "undefined" ? window : globalThis);

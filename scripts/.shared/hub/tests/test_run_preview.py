@@ -221,7 +221,7 @@ class CliTests(_Case):
         self.assertEqual((doc["schema"], doc["counts"]), ("run-preview.v1", {"ok": 2, "held": 0}))
         self.assertTrue(doc["preview"].startswith("preview-"))
         # Kept in the tool's data folder; the project is exactly as it was.
-        self.assertTrue(preview.path_for(self.hub, self.project.name).is_file())
+        self.assertTrue(preview.path_for(self.hub, self.project.name, MODEL).is_file())
         self.assertEqual(tree(self.project.root), before)
         # Another id is refused: a screen never accepts a preview it did not show.
         code, _out, err = self.cli("--accept-preview", "preview-other", "--json")
@@ -233,12 +233,45 @@ class CliTests(_Case):
         self.assertEqual(accepted["counts"]["written"], 2)
         self.assertEqual(wp.locale_values(self.project, "de")["a"], "Openë {0}")
         # Accepted once: the kept preview is gone, so the same answers cannot be written twice.
-        self.assertFalse(preview.path_for(self.hub, self.project.name).exists())
+        self.assertFalse(preview.path_for(self.hub, self.project.name, MODEL).exists())
         code, _out, _err = wp.run_cli(restore_cli, ["--settings-dir", str(self.hub), self.project.name, "--run",
                                                     accepted["backup_run"], "--apply", "--backup-root",
                                                     str(self.backups)])
         self.assertEqual(code, 0)
         self.assertEqual(wp.locale_values(self.project, "de"), {"b": "Speichern"})
+
+    def test_one_preview_per_model_each_can_be_accepted(self):
+        """Fix: one file per project meant comparing two models left only the second one's answers acceptable."""
+        wp.approve(self.hub, self.project)
+        _report, kept = self.keep(["ok"], keys=["a"])
+        preview.save(self.hub, preview.document(self.project.name, "preview-first", kept, None), "model-a:1b")
+        preview.save(self.hub, preview.document(self.project.name, "preview-second", kept, None), "hf.co/x/model-b:Q4")
+        self.assertEqual(preview.load(self.hub, self.project.name, "preview-first")["slot"], "model-a:1b")
+        code, _out, _err = self.cli("--accept-preview", "preview-first", "--json")
+        self.assertEqual(code, run_cli.EXIT_OK)
+        # Only the accepted one is gone; the other model's answers are still kept.
+        self.assertFalse(preview.path_for(self.hub, self.project.name, "model-a:1b").exists())
+        self.assertTrue(preview.path_for(self.hub, self.project.name, "hf.co/x/model-b:Q4").is_file())
+        # A newer preview of the same model replaces its older one.
+        preview.save(self.hub, preview.document(self.project.name, "preview-third", kept, None), "hf.co/x/model-b:Q4")
+        with self.assertRaises(preview.PreviewError):
+            preview.load(self.hub, self.project.name, "preview-second")
+
+    def test_accept_that_writes_nothing_keeps_the_preview(self):
+        """Fix: accepting a second model's answers for the same texts wrote nothing and still removed them."""
+        wp.approve(self.hub, self.project)
+        _report, kept = self.keep(["ok"], keys=["a"])
+        preview.save(self.hub, preview.document(self.project.name, "preview-first", kept, None), "model-a:1b")
+        preview.save(self.hub, preview.document(self.project.name, "preview-second", kept, None), "model-b:1b")
+        self.assertEqual(self.cli("--accept-preview", "preview-first", "--json")[0], run_cli.EXIT_OK)
+        before = tree(self.project.root)
+        # The first accept changed the text the second preview was made against, so every row of it is stale.
+        code, out, _err = self.cli("--accept-preview", "preview-second", "--json")
+        self.assertEqual(code, run_cli.EXIT_OK)
+        counts = json.loads(out)["counts"]
+        self.assertEqual((counts["written"], counts["stale"]), (0, 1))
+        self.assertEqual(tree(self.project.root), before)
+        self.assertEqual(preview.load(self.hub, self.project.name, "preview-second")["slot"], "model-b:1b")
 
     def test_accept_refused_without_approval(self):
         """Accepting writes into the project, so it needs the approval every write needs."""

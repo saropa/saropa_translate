@@ -33,11 +33,14 @@ import { StartOllamaData, canStartOllama, startOllama, startOllamaKey } from "..
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
 import { stepped } from "../steps";
+import { RunOutcome } from "../runService";
 import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
-import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
+import { realFiles } from "../../checks/kinds/bench";
+import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedNothingRun, speedSection } from "./benchmarkSpeed";
+import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -289,6 +292,33 @@ export interface DefaultChange {
   dismiss: ViewAction;
 }
 
+/** The cards a default change can be clicked in: every download card, and the follow-up section (Go Back). */
+const DEFAULT_CARDS = [...DOWNLOAD_CARDS, "follow"] as const;
+export type DefaultCard = typeof DEFAULT_CARDS[number];
+
+/**
+ * A default that was saved while the llama.cpp model could not be turned off, so translations still use that model.
+ * Drawn in the card the click was made in: what failed, why, Try Again and the log.
+ */
+export interface LlamaKept {
+  anchor: DefaultCard;
+  /** Plain version of the model that was saved as the default. */
+  version: string;
+  /** Why turning the larger model off failed, in the tool's words. */
+  reason: string;
+  /** Token behind Open Log, or null when no log was written. */
+  logRef: string | null;
+  retry: ViewAction;
+}
+
+/** What the controller remembers of that failure; `change` becomes the Make Default notice once Try Again works. */
+interface LlamaKeptMemory {
+  anchor: DefaultCard;
+  reason: string;
+  log: string | null;
+  change: DefaultChangeMemory;
+}
+
 /** What the controller remembers of a Make Default click (tags and versions; only text reaches the screen). */
 interface DefaultChangeMemory {
   version: string;
@@ -357,6 +387,8 @@ export interface EnginesView {
   program: ProgramView | null;
   /** The Start Ollama at sign-in card (enginesSignin.ts); null with a tool that reports no sign-in facts. */
   signin: SigninView | null;
+  /** The closed Speed test section; set by the controller (benchmarkSpeed.ts speedSection). */
+  speed?: ReturnType<typeof speedSection>;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
   defaultChange: DefaultChange | null;
   /**
@@ -368,6 +400,8 @@ export interface EnginesView {
   showFolders: number;
   /** A download Ollama refused as too old, with the newer-Ollama lookup's result, or null (filled by the controller). */
   tooOld: OllamaTooOld | null;
+  /** A saved default that translations do not use yet (the llama.cpp model could not be turned off), else null. */
+  llamaKept?: LlamaKept | null;
 }
 
 // ---- reading the checks --------------------------------------------------------------------------
@@ -971,6 +1005,8 @@ type Pending =
   | { kind: "keyDelete"; engine: string }
   // The sign-in switch (enginesSignin.ts).
   | SigninPending
+  // The speed test's two questions (benchmarkSpeed.ts).
+  | SpeedPending
   // A widening switch of the settings part (enginesSettings.ts), saved from its confirm click.
   | SettingPending;
 
@@ -1226,17 +1262,88 @@ async function applyDefault(ctx: TabContext, tag: string): Promise<void> {
   const prev = engineData(ctx)?.cli.default;
   const previousTag = prev && prev.tag && prev.tag.toLowerCase() !== row.tag.toLowerCase() ? prev.tag : null;
   const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
-  // A notice from an earlier change must not stand while this one saves.
+  // Read before the run: the status may be read again while the default saves.
+  const llamaInUse = !!llamaStatus(ctx)?.in_use;
+  // A notice or failure from an earlier change must not stand while this one saves.
   delete ctx.memory[DEFAULT_CHANGE];
+  delete ctx.memory[LLAMA_KEPT];
   ctx.refresh();
   const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: row.version }), script: "translate",
     args: ["engines", "make-default", row.tag, "--format", "json"], log: "always" });
-  // Only a saved change says "Default is now X"; a failure is already on the run bar and leaves no Undo.
-  if (outcome.ok) {
-    ctx.memory[DEFAULT_CHANGE] = { version: row.version, previousTag, previousVersion, tag: row.tag } satisfies DefaultChangeMemory;
+  // Fix: with the llama.cpp model in use the saved default was ignored by every translation.
+  await finishDefaultChange(ctx, outcome, llamaInUse, { version: row.version, previousTag, previousVersion, tag: row.tag });
+  ctx.requestCheck("engines", "makeDefault");
+  ctx.refresh();
+}
+
+/**
+ * The end of every default change on this tab (Make Default, its Undo, Go Back): turn off a llama.cpp model that
+ * would outrank the new default, then say what the default is now, or why translations still use the larger model.
+ * A failed save is already on the run bar and leaves neither.
+ */
+async function finishDefaultChange(ctx: TabContext, saved: RunOutcome, llamaInUse: boolean,
+  change: DefaultChangeMemory): Promise<void> {
+  // The card is read before the second run, from the click that started this change.
+  const anchor = defaultCard(ctx.anchor);
+  const released = await releaseLlamaModel(ctx, saved, llamaInUse, true);
+  // Nothing was saved: no success line, no Undo.
+  if (!saved.ok) {
+    return;
+  }
+  // Saved but still outranked: "Default is now X" would be untrue, so the card says what happened instead.
+  if (!released.ok) {
+    ctx.memory[LLAMA_KEPT] = { anchor, reason: released.message || released.summary, log: released.log, change } satisfies LlamaKeptMemory;
+    return;
+  }
+  ctx.memory[DEFAULT_CHANGE] = change;
+}
+
+/** Try Again of that failure: only the second half runs again, since the default is already saved. */
+async function retryLlamaRelease(ctx: TabContext): Promise<void> {
+  const m = ctx.memory[LLAMA_KEPT] as LlamaKeptMemory | undefined;
+  // Nothing remembered (a stale click): the redraw is the click's visible outcome.
+  if (!m) {
+    ctx.refresh();
+    return;
+  }
+  delete ctx.memory[LLAMA_KEPT];
+  ctx.refresh();
+  // The remembered default counts as saved, so the shared step goes straight to turning the larger model off.
+  const saved: RunOutcome = { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "" };
+  const released = await releaseLlamaModel(ctx, saved, true, true);
+  // A second failure brings the same block back with the new reason and log, in the same card.
+  if (released.ok) {
+    ctx.memory[DEFAULT_CHANGE] = m.change;
+  } else {
+    ctx.memory[LLAMA_KEPT] = { ...m, reason: released.message || released.summary, log: released.log } satisfies LlamaKeptMemory;
   }
   ctx.requestCheck("engines", "makeDefault");
   ctx.refresh();
+}
+
+/** A card name from the click as one that can hold the failure; anything else is the model table, always there. */
+function defaultCard(value: unknown): DefaultCard {
+  return (DEFAULT_CARDS as readonly unknown[]).includes(value) ? value as DefaultCard : "table";
+}
+
+/** The view of the remembered failure, or null; it ends once the status says no llama.cpp model is in use. */
+function llamaKeptView(ctx: TabContext, view: EnginesView): LlamaKept | null {
+  const m = ctx.memory[LLAMA_KEPT] as LlamaKeptMemory | undefined;
+  if (!m) {
+    return null;
+  }
+  const status = llamaStatus(ctx);
+  // Turned off since (Stop Using, another screen, the command line): nothing is wrong any more.
+  if (status && !status.in_use) {
+    delete ctx.memory[LLAMA_KEPT];
+    return null;
+  }
+  // A card that left the screen (the upgrade offer once taken) must not take the warning and its fix with it.
+  const gone = (m.anchor === "upgrade" && !view.upgrade) || (m.anchor === LLAMA_OLLAMA_ANCHOR && !view.llamacpp?.ollama)
+    || (m.anchor === "follow" && !view.followUps);
+  const anchor: DefaultCard = gone ? "table" : m.anchor;
+  return { anchor, version: m.change.version, reason: m.reason, logRef: m.log ? ctx.ref(m.log) : null,
+    retry: { op: "retryLlamaRelease", args: { card: anchor }, label: "engines.action.try_again", gate: "write" } };
 }
 
 /**
@@ -1258,15 +1365,17 @@ async function applyGoBack(ctx: TabContext): Promise<void> {
   const prev = cli?.default;
   const previousTag = prev && prev.tag && prev.tag.toLowerCase() !== target.toLowerCase() ? prev.tag : null;
   const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
-  // A notice from an earlier change must not stand while this one saves.
+  // Read before the run: the status may be read again while the default saves.
+  const llamaInUse = !!llamaStatus(ctx)?.in_use;
+  const version = versionLabel(ctx, target);
+  // A notice or failure from an earlier change must not stand while this one saves.
   delete ctx.memory[DEFAULT_CHANGE];
+  delete ctx.memory[LLAMA_KEPT];
   ctx.refresh();
   const outcome = await ctx.run({ label: ctx.t("Going back to the previous model"), script: "translate",
     args: ["engines", "go-back", "--format", "json"], log: "always" });
-  // Only a saved change offers Undo; a failure is already on the run bar.
-  if (outcome.ok) {
-    ctx.memory[DEFAULT_CHANGE] = { version: versionLabel(ctx, target), previousTag, previousVersion, tag: target } satisfies DefaultChangeMemory;
-  }
+  // Go Back changes the default too, so a llama.cpp model in use would outrank it the same way.
+  await finishDefaultChange(ctx, outcome, llamaInUse, { version, previousTag, previousVersion, tag: target });
   ctx.requestCheck("engines", "goBack");
   ctx.refresh();
 }
@@ -1435,6 +1544,10 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
   { fn: "engines.online", label: "Check Again", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
+  // The closed Speed test section (benchmarkSpeed.ts).
+  { fn: "bench_speed.dry_run", label: "Preview Speed Test", gate: "read" },
+  { fn: "bench_speed.real", label: "Run Speed Test", gate: "model" },
+  { fn: "bench_speed.report", label: "Write Speed Report", gate: "write" },
   { fn: "engines.make_default", label: "Use This Model", gate: "write" },
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
   { fn: "engines.remove", label: "Remove From This PC", gate: "delete" },
@@ -1475,6 +1588,8 @@ const LICENSES = "engines.licenses";
 const TOO_OLD = "engines.ollamaTooOld";
 /** The memory key of the last one-click Make Default (its notice and Undo). */
 const DEFAULT_CHANGE = "engines.defaultChange";
+/** The memory key of a saved default the llama.cpp model still outranks (its error and Try Again). */
+const LLAMA_KEPT = "engines.llamaKept";
 
 /** The memory key of the last Set Model Folder result line (shown on the NLLB row). */
 const NLLB_NOTE = "engines.nllbNote";
@@ -1533,8 +1648,9 @@ export const controller: TabController = {
   id: "engines",
   section: "setup",
   // The prerequisite first (plan 4A.2); the project check feeds the flowchart's translation-files node;
-  // the settings check feeds the settings beside the models (settings UI plan 4.4).
-  checks: ["prereq", "engines", "keys", "project", "settings"],
+  // the settings check feeds the settings beside the models (settings UI plan 4.4), and the bench check the
+  // closed Speed test section.
+  checks: ["prereq", "engines", "keys", "project", "settings", "bench"],
   controls: CONTROLS,
 
   state(ctx) {
@@ -1571,10 +1687,14 @@ export const controller: TabController = {
         ? { ...row, fix: row.fix ? inLlamaCard(row.fix) : row.fix, actions: row.actions.map(inLlamaCard) } : row));
     }
     view.signin = signinCard(ctx);
+    // The closed Speed test section (benchmarkSpeed.ts).
+    view.speed = speedSection(ctx);
     // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
     view.showFolders = typeof ctx.memory[SHOW_FOLDERS] === "number" ? ctx.memory[SHOW_FOLDERS] as number : 0;
     // A download Ollama refused as too old: its card says so with the lookup's result and its fix.
     view.tooOld = tooOldView(ctx, !!view.upgrade, !!view.llamacpp?.ollama);
+    // A saved default the llama.cpp model still outranks: the clicked card says so, with Try Again.
+    view.llamaKept = llamaKeptView(ctx, view);
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -1607,6 +1727,10 @@ export const controller: TabController = {
    * the button the person clicked (never in a banner at the top of the screen).
    */
   anchor(op, args, ctx) {
+    // The Speed test section holds all of its own buttons, questions and run bars.
+    if (op.startsWith("speed")) {
+      return "speed";
+    }
     // The llama.cpp card owns its confirmation, run bar and result.
     if (LLAMA_OPS.includes(op)) {
       return LLAMA_ANCHOR;
@@ -1621,6 +1745,9 @@ export const controller: TabController = {
         // Update Ollama drawn in a refused download's card names that card, so its question and run bar open
         // there; any other Ollama step (and any card name a download cannot have) belongs to the Ollama step.
         return (DOWNLOAD_CARDS as readonly unknown[]).includes(str(args, "card")) ? downloadCard(str(args, "card")) : "ollama";
+      case "retryLlamaRelease":
+        // Try Again sits in the card that shows the failure, so its run bar opens there.
+        return defaultCard(str(args, "card"));
       case "tooOldLook":
         // Look Again sits in the refused download's card; its lookup reports there.
         return downloadCard(str(args, "card"));
@@ -1701,6 +1828,17 @@ export const controller: TabController = {
     // not take the op cannot be told from one that ran, so one stepped context covers the whole click: a Stop
     // in one part's run starts nothing in a later part (steps.ts). No handler keeps ctx past the click.
     ctx = stepped(ctx);
+    if (op.startsWith("speed")) {
+      const data = speedData(ctx);
+      // "speedCheck" is Try Again of an unreadable section; any other click without data reads it too.
+      if (!data || op === "speedCheck") {
+        ctx.requestCheck("bench", op);
+        ctx.refresh();
+        return;
+      }
+      await speedHandle(op, args, ctx, data, realFiles);
+      return;
+    }
     // Not Now: the card goes away for this suggestion; its row offers it again (plan 8).
     if (op === "notNow") {
       const tag = str(args, "tag");
@@ -1742,6 +1880,11 @@ export const controller: TabController = {
       } else {
         ctx.refresh();
       }
+      return;
+    }
+    // Try Again after the llama.cpp model could not be turned off.
+    if (op === "retryLlamaRelease") {
+      await retryLlamaRelease(ctx);
       return;
     }
     // Dismiss clears the notice and its Undo; nothing else changes.
@@ -1847,6 +1990,10 @@ export const controller: TabController = {
       repeatBlobs(pending, ctx);
       return;
     }
+    // A speed test whose choices changed since the blocked run is said in its section instead of asked again.
+    if (pending.kind === "speed" && speedChanged(pending, ctx)) {
+      return;
+    }
     ctx.askConfirm(request);
   },
   async confirm(_confirmId, ctx) {
@@ -1870,6 +2017,16 @@ export const controller: TabController = {
     // The program-folder card's Move Ollama and Finish Recovery confirmations (enginesProgram.ts).
     if (isProgramPending(pending)) {
       await runProgramPending(pending, ctx);
+      return;
+    }
+    // The speed test's run and its judging-sheet replacement (benchmarkSpeed.ts).
+    if (pending.kind === "speed" || pending.kind === "speedSheets") {
+      const data = speedData(ctx);
+      if (data) {
+        await speedConfirm(pending, ctx, data, realFiles, () => new Date());
+      } else {
+        speedNothingRun(ctx);
+      }
       return;
     }
     // The llama.cpp card's Install and Download confirmations (enginesLlamacpp.ts).

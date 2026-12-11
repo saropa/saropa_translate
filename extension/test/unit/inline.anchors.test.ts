@@ -33,14 +33,17 @@ function at(c: TabController, op: string, args: unknown = null, memory: Record<s
 }
 
 describe("every tab anchors its controls to their own card", () => {
-  it("Benchmark: the setup card holds Compare and Preview, the results card holds the tools", () => {
+  it("Benchmark: Compare, each model's row, the request count and the result tools name their own card", () => {
     assert.equal(at(benchmark, "compare"), "setup");
-    assert.equal(at(benchmark, "preview"), "setup");
+    assert.equal(at(benchmark, "download", { id: "B" }), "model-B");
+    assert.equal(at(benchmark, "preview"), "count");
     for (const op of ["sheets", "report", "rescore", "send"]) {
-      assert.equal(at(benchmark, op), "results", op);
+      assert.equal(at(benchmark, op), "tools", op);
     }
-    // Choosing a size or a model starts nothing, so it names no card.
-    assert.equal(at(benchmark, "size", { value: "full" }), null);
+    assert.equal(at(benchmark, "useDefault", { at: "trial-A" }), "trial-A");
+    assert.equal(at(benchmark, "useDefault", { at: "elsewhere" }), "results");
+    // Choosing the size or a model starts nothing, so it names no card.
+    assert.equal(at(benchmark, "full", { on: true }), null);
   });
 
   it("Translate: translate, regional, text list and approval each name their card", () => {

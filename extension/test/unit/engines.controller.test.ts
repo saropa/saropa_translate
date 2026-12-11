@@ -593,6 +593,57 @@ describe("engines actions", () => {
     assert.equal((controller.state(f.ctx) as EnginesView).defaultChange, null);
   });
 
+  /** A context whose engine status says the llama.cpp model is in use; *results* answers each run in turn. */
+  function withLlama(state: string, results: Partial<RunOutcome>[] = []) {
+    const c = context(state);
+    const held = c.checks.get("engines")!;
+    c.checks.set("engines", { ...held, data: { ...(held.data as EnginesData),
+      llamacpp: { in_use: "big@llama.cpp", next: "ready", quants: [] } } as unknown as EnginesData });
+    const run = c.ctx.run;
+    c.ctx.run = async (request) => ({ ...(await run(request)), ...results[c.runs.length - 1] });
+    return c;
+  }
+  const CLEAR = ["settings", "set", "shared", "shared.engine.model", "null"];
+
+  // Fix: the engine model setting wins over the default, so the llama.cpp model kept translating.
+  it("every default change turns off a llama.cpp model in use, after the new default is saved", async () => {
+    const cases: [string, string, unknown, string][] = [
+      ["trial", "makeDefault", { tag: "qwen3.5:9b" }, "make-default"],
+      ["trial", "undoDefault", { tag: "qwen3.5:9b" }, "make-default"],
+      ["changed", "goBack", null, "go-back"],
+    ];
+    for (const [state, op, args, command] of cases) {
+      const c = withLlama(state);
+      await controller.handle(op, args, c.ctx);
+      assert.equal(c.runs[0].args[1], command, op);
+      assert.deepEqual(c.runs.slice(1).map((r) => r.args), [CLEAR], op);
+    }
+  });
+
+  it("a refused default leaves the llama.cpp model in use", async () => {
+    const c = withLlama("trial", [{ ok: false, code: 1, summary: "failed" }]);
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    assert.equal(c.runs.length, 1);
+  });
+
+  it("a llama.cpp model that cannot be turned off is said in the clicked card, with Try Again and the log", async () => {
+    const c = withLlama("trial", [{}, { ok: false, code: 1, summary: "failed", message: "The file is locked.", log: "x.log" }]);
+    c.ctx.anchor = "models";
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    const v = controller.state(c.ctx) as EnginesView;
+    assert.equal(v.defaultChange, null, "no success line");
+    assert.equal(v.llamaKept?.anchor, "models");
+    assert.equal(v.llamaKept?.reason, "The file is locked.");
+    assert.equal(v.llamaKept?.logRef, "ref:x.log");
+    assert.equal(controller.anchor!(v.llamaKept!.retry.op, v.llamaKept!.retry.args, c.ctx), "models");
+    // Try Again runs only the second half, then says the default changed.
+    await controller.handle(v.llamaKept!.retry.op, v.llamaKept!.retry.args, c.ctx);
+    assert.deepEqual(c.runs.slice(2).map((r) => r.args), [CLEAR]);
+    const after = controller.state(c.ctx) as EnginesView;
+    assert.equal(after.llamaKept, null);
+    assert.equal(after.defaultChange?.version, "Qwen 3.5, 9B");
+  });
+
   it("make default of a model the status does not list runs nothing and still redraws", async () => {
     const c = context("trial");
     await controller.handle("makeDefault", { tag: "no-such:1b" }, c.ctx);

@@ -33,6 +33,7 @@
 import { CliLlama, EnginesData } from "../../checks/kinds/engines";
 import { StatusLevel } from "../status";
 import { ConfirmRequest, TabContext } from "../tab";
+import { RunOutcome } from "../runService";
 
 /** The card's anchor: its run bar, confirmation and results render here. */
 export const LLAMA_ANCHOR = "llamacpp";
@@ -53,6 +54,25 @@ export function isLlamaTag(tag: string): boolean {
 /** The command that makes *model* the engine's model, or goes back to the model table's choice for null. */
 export function llamaUseArgs(model: string | null): string[] {
   return ["settings", "set", "shared", MODEL_PATH, JSON.stringify(model)];
+}
+
+/**
+ * The second half of making an Ollama model the default, shared by Setup > Engine and Compare Models. The engine's
+ * model setting wins over the default (model_for), so with a llama.cpp model in use a saved default changed nothing
+ * while the screen said it had: the setting is cleared too.
+ *
+ * *saved* is how the default's own run ended; *wasInUse* is read before that run, since the status may be read again
+ * meanwhile. Returns *saved* when there is nothing to clear (no llama.cpp model in use, or nothing was saved), else
+ * how clearing ended. *resultInTab* is for a caller that words a failure in its own card.
+ */
+export async function releaseLlamaModel(ctx: TabContext, saved: RunOutcome, wasInUse: boolean,
+  resultInTab = false): Promise<RunOutcome> {
+  // A refused save changed nothing, so the llama.cpp model stays; without one in use there is nothing in the way.
+  if (!saved.ok || !wasInUse) {
+    return saved;
+  }
+  return ctx.run({ label: ctx.t("Going back to the model table's choice"), script: "translate", args: llamaUseArgs(null),
+    log: "always", resultInTab });
 }
 
 /** A button: its op, its string key and its words; `args` when the op takes some, `gate` for what the click does. */
@@ -655,21 +675,29 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   };
 }
 
-/** The confirmation of Install or Download, naming what will be downloaded and where (style guide 7.3 and 7.4). */
-function confirmRequest(ctx: TabContext, act: "install" | "download"): ConfirmRequest | null {
+/** How the last llama.cpp step of this tab ended, or null; Compare Models draws a failure in the model's row. */
+export function llamaOutcome(ctx: TabContext): LlamaOutcome | null {
+  return mem(ctx).outcome || null;
+}
+
+/**
+ * The confirmation of Install or Download, naming what will be downloaded and where (style guide 7.3 and 7.4).
+ * *anchor* is the card it is asked in (Compare Models asks in the model's row).
+ */
+export function llamaConfirm(ctx: TabContext, act: "install" | "download", anchor: string = LLAMA_ANCHOR): ConfirmRequest | null {
   const s = llamaStatus(ctx);
   const q = s?.quants.find((r) => r.chosen);
   if (!s || !q) {
     return null;
   }
   if (act === "install") {
-    return { anchor: LLAMA_ANCHOR, action: ctx.t("Install llama.cpp"),
+    return { anchor, action: ctx.t("Install llama.cpp"),
       text: ctx.t("Download the latest llama.cpp release for this graphics card from GitHub and install it for this tool. Nothing else on this PC changes."),
       data: { kind: "llamacpp", act, quant: null } satisfies LlamaPending };
   }
   // The folder is under the closed Advanced section, so the question names it before anything is downloaded.
   const size = gb(q.download_gb);
-  return { anchor: LLAMA_ANCHOR, action: ctx.t("Download Model"),
+  return { anchor, action: ctx.t("Download Model"),
     text: s.folder
       ? ctx.t("Download {size} of model files from Hugging Face to {folder}. A stopped download continues where it stopped.",
         { size, folder: s.folder })
@@ -851,7 +879,7 @@ export async function handleLlamaOp(op: string, args: unknown, ctx: TabContext):
   }
   const wanted = op === "llamaInstall" && (s.next === "install" || s.next === "upgrade") ? "install"
     : op === "llamaDownload" && s.next === "download" && s.disk.enough !== false ? "download" : null;
-  const request = wanted ? confirmRequest(ctx, wanted) : null;
+  const request = wanted ? llamaConfirm(ctx, wanted) : null;
   if (request) {
     ctx.askConfirm(request);
   }

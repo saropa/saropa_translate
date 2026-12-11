@@ -1,5 +1,5 @@
 /*
- * Build flags. Owner ruling: translation features are ON. A click on Translate, Redo or Run Comparison
+ * Build flags. Owner ruling: translation features are ON. A click on Translate, Redo or Compare
  * starts a real model run, and only that click hands the owner go-ahead to that one child process.
  * Agents never click or run one: tests use fakes.
  *

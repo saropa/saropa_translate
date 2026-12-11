@@ -1,31 +1,28 @@
 /*
- * Setup > Compare Models tab styles (was Run > Benchmark). Colors only through the tokens in css/tokens.css; no raw color values
- * (a test checks every file in this folder). Spacing on the 4 px grid; one column at 380 px.
+ * Setup > Compare Models tab styles, and the parts it shares with the Speed test section of Setup > Engine
+ * (benchParts.js). Colors only through the tokens in css/tokens.css; no raw color values (a test checks every
+ * file in this folder). Spacing on the 4 px grid; one column at 380 px.
  */
 
 /* A closed or empty place takes no room. */
 .bench-tab [hidden] { display: none; }
 .bench-slot:empty { display: none; }
-/* Fix: the "Last good check" line touched the failure card above and the card below. */
+/* The "Last good check" line must not touch the failure card above or the card below. */
 .bench-slot > p.kit-muted { margin: 8px 0 16px; }
 
-.bench-card { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
-.bench-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
-
-/* Size, the chosen models, then the folded list, one under the other. */
-.bench-choices { display: flex; flex-direction: column; gap: 8px; }
-/* The kit card shrinks its children to their content; the chart needs the full width. */
+.bench-card, .bench-stack { display: flex; flex-direction: column; gap: 12px; }
+.bench-card { margin-bottom: 16px; }
+.bench-card p, .bench-stack p, .bench-part p { margin: 0; }
+/* The kit card shrinks its children to their content; the tables need the full width. */
 .kit-card.bench-card { justify-items: stretch; }
-.bench-chosen { margin: 0; overflow-wrap: anywhere; }
-.bench-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
-/* The models that cannot run, one per line beside the warning icon, with the two fixes under them. */
-.bench-blocked { margin: 0; padding-left: var(--space-3); flex: 1 1 320px; }
-/* A section header looks like every other screen's (it was link-colored here, so it read as a link). */
-.bench-fold summary { cursor: pointer; }
-/* What a section holds is indented under its header, so it is seen to belong to it. */
-.bench-fold > .kit-fold-body { padding-left: var(--space-4); }
-.bench-tags { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
-.bench-tags li { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.bench-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
+.bench-heading { margin: 0; font-size: var(--text-body); font-weight: 600; }
+/* The results are parted from the choices by one hairline. */
+.bench-tab > .bench-results { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+
+/* A sentence with the button that goes with it. */
+.bench-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+
 .bench-set { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .bench-set legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
 .bench-set-row { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
@@ -35,20 +32,18 @@
 .bench-choice input:focus-visible,
 .bench-select:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
 
-.bench-model-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.bench-model-name { font-weight: 600; }
-.bench-variant { color: var(--screen-muted); }
-.bench-tag { color: var(--screen-muted); font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
-.bench-count { margin: 0; font-weight: 600; }
-
-.bench-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
-/* The four top-level parts are parted by one hairline each. The kit's rule needs two cards side by side, and the
-   confirmation slot stands between the first two, so they ran together. */
-.bench-tab > .bench-results { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
-/* A card's headline is a finding inside the section, so it is not larger than the section's own title. */
-.bench-card .kit-headline-title { font-size: var(--text-body); }
-.bench-best-step { display: flex; flex-direction: column; gap: var(--space-2); }
-.bench-best-step > p { margin: 0; }
+/* The models: one row each, name, size and state in columns that line up across the two groups. */
+.bench-group { display: flex; flex-direction: column; gap: 4px; }
+.bench-group-title { margin: 0; font-size: var(--text-body); font-weight: 600; color: var(--screen-muted); text-transform: uppercase; }
+.bench-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bench-model { display: flex; flex-direction: column; gap: 4px; }
+.bench-model-cells { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.bench-model-name { min-width: 12em; font-weight: 600; }
+.bench-model-size { min-width: 5em; text-align: right; font-variant-numeric: tabular-nums; }
+/* A model without a checkbox starts where the checkboxes' labels do. */
+.bench-model-missing { padding-left: 21px; }
+/* The line under a model that cannot run yet is indented under its name. */
+.bench-model > .bench-line { padding-left: 21px; }
 
 .bench-picks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .bench-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -61,66 +56,27 @@
   font: inherit;
   max-width: 100%;
 }
-.bench-lang { display: inline-flex; align-items: center; gap: 4px; }
+.bench-lang { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.bench-count { font-weight: 600; }
 /* The fastest setting that lost no quality. */
 .bench-best td { font-weight: 600; }
-.bench-dev summary { cursor: pointer; font-weight: 600; }
-.bench-dev[open] { display: flex; }
-/* Closed, the developer card is one line; the card's flex gap must not open it. */
-.bench-dev:not([open]) { display: block; }
 
-/* The chart: one block per model, two bars from a common zero. */
-.bench-chart { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.bench-result { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
-.bench-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.bench-result-name { margin: 0; font-size: var(--text-body); font-weight: 600; }
-.bench-bar-row { display: grid; grid-template-columns: 10em 1fr 6em; align-items: center; gap: 8px; }
-.bench-bar { height: 8px; background: var(--screen-hover); border: 1px solid var(--screen-contrast); border-radius: 4px; overflow: hidden; }
-.bench-bar-fill { display: block; height: 100%; transition: width 600ms ease-out; }
-.bench-bar-fill.is-broken { background: var(--state-bad); }
-.bench-bar-fill.is-good { background: var(--state-ok); }
-.bench-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
-.bench-meta { margin: 0; }
-.bench-why ul { margin: 4px 0 0; padding-left: 20px; }
-
-/* A wide table scrolls inside its own box, never the page. */
-.bench-table-box { overflow-x: auto; margin-top: 8px; }
+/* A wide table scrolls inside its own box, never the page; long texts wrap inside their cell. */
+.bench-table-box { overflow-x: auto; }
 .bench-table { border-collapse: collapse; }
-.bench-table th, .bench-table td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--screen-border); }
-
-.bench-tools { flex-wrap: wrap; }
-
-/*
- * The "Try a Model" card (work item 16). It shipped with no rules of its own, so its two parts and the
- * preview table ran together in one loose column. Each part ("On 20 sample texts", "On this project's
- * texts") is a flat sub-section parted by one hairline, as the Settings editor parts its groups.
- */
-.bench-trial-part {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--screen-border);
-  /* Indented under "Try a model", so its two headings do not read as sections of the same rank. */
-  margin-left: var(--space-4);
-}
-/* The actions sit under their own line, not stretched across the card. */
-.bench-trial-part > .kit-actions { margin: 0; }
-/* The preview: its count line, the table, then the step that writes it, one under the other. */
-.bench-preview { display: flex; flex-direction: column; gap: var(--space-2); }
-/* Long English and translations wrap inside their cell; the table fills the card and scrolls in its box. */
+.bench-table th, .bench-table td { text-align: left; vertical-align: top; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--screen-border); }
 .bench-preview .bench-table { width: 100%; }
-.bench-preview .bench-table td { vertical-align: top; overflow-wrap: anywhere; }
-/* The language column stays one line wide, so the two text columns get the room. */
-.bench-preview .bench-table td:first-child { white-space: nowrap; }
+.bench-preview .bench-table td { overflow-wrap: anywhere; }
 
-@media (max-width: 600px) {
-  /* The bar takes its own line under its name and value. */
-  .bench-bar-row { grid-template-columns: 1fr auto; }
-  .bench-bar { grid-column: 1 / -1; grid-row: 2; }
-}
+/* A verdict, its reasons and what to do, one under the other in their table cell. */
+.bench-quality { display: flex; flex-direction: column; gap: 4px; }
 
-@media (prefers-reduced-motion: reduce) {
-  .bench-bar-fill { transition: none; }
-}
-body.vscode-reduce-motion .bench-bar-fill { transition: none; }
+/* Each model's translations of this project: one flat block, parted from the next by a hairline. */
+.bench-preview { display: flex; flex-direction: column; gap: var(--space-2); }
+.bench-preview + .bench-preview { padding-top: var(--space-3); border-top: 1px solid var(--screen-border); }
+
+/* Advanced: flat parts under their own headings, one hairline between them. */
+.bench-advanced > .kit-fold-body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3) 0 0 var(--space-4); }
+.bench-part { display: flex; flex-direction: column; gap: var(--space-2); }
+.bench-part + .bench-part { padding-top: var(--space-3); border-top: 1px solid var(--screen-border); }
+.bench-tools { flex-wrap: wrap; }

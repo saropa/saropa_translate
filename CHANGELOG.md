@@ -43,6 +43,9 @@ Screens are easier to read, errors say what to do and link the files they name, 
 
 ### Fixed
 
+- Choosing another default model on Setup > Engine (including Undo and Go Back) now takes effect while the larger llama.cpp model is in use; if that model cannot be turned off, the same card says why and offers Try Again and the log.
+- **Setup > Compare Models** is rebuilt around one question, which model should translate: pick the 40 sample texts or this project's texts and one language, and press **Compare**. Each model is listed once with its size, as downloaded or not; only a downloaded model that can run can be ticked, the others offer **Download** or say what to do (a memory shortfall is temporary: close other apps, then **Check Again**). Fixed: a model that was not downloaded showed no size, stayed ticked and was treated as runnable.
+- On **Setup > Compare Models**, **Use This Model** now works for every model it is offered on (also in place of a llama.cpp model), is not offered for a model that cannot run, and shows beside it whether the model passed the quality checks; a model too big for the graphics card says so and cannot be ticked; a model that fails during a project comparison stays visible with the reason; translations that could not be written are kept, and another model's wait until you press **Undo**; opening from Engine keeps the other models ticked; and a speed test that cannot start says that nothing was run.
 - The translation history stays in git when a project's `.gitignore` excludes `.saropa/`, `.saropa/*` or `.saropa/**`, and **Commit** also lists the history files removed from the old `.saropa-translate/` folder.
 - A step or setting that fails without a reason from the tool now says what did not happen and what to do, and a missing Python package is named in plain words with a **Copy Command** button.
 - Paths in status bar and sidebar tooltips are links, a chosen model or work folder has an **Open Folder** button, drive roots, one-name Flutter text folders and folder names ending in a parenthesis link correctly, and messages name buttons and screens as they are labeled now.
@@ -68,6 +71,7 @@ Screens are easier to read, errors say what to do and link the files they name, 
 
 ### Updated
 
+- Everything else on **Setup > Compare Models** (setting variants, the full-size test, the request preview, trying one model against the one in use, earlier results, judging sheets, reports and developer choices) is in one closed **Advanced** section, and the speed test moved to a closed **Speed test** section on **Setup > Engine**, starting in German like the comparison. Comparing on a project's texts translates its first 20 texts with each ticked model, and each result has its own **Use These Translations** with **Undo**.
 - The VS Code extension no longer updates itself: the **Update Extension** button, sidebar row and command are removed, so Saropa Translate never builds, packages or installs itself.
 
 ### Internal
