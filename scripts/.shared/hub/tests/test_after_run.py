@@ -546,6 +546,24 @@ class ProjectScriptTests(_Base):
         self.assertEqual(doc["runs"][2]["result"], "Passed")
         self.assertEqual(doc["skipped"], [])
 
+    def test_before_commit_phases(self):
+        """before_commit runs alone ahead of a commit; written runs it first, then after and checks; after skips it."""
+        self.settings([{"name": "After", "command": HELLO}, {"name": "Clean", "command": HELLO, "when": "before_commit"},
+                       {"name": "Check", "command": HELLO, "when": "check"}])
+        self.enable("After", "Clean", "Check", auto=True)
+        for when, names in (("before_commit", ["Clean"]), ("written", ["Clean", "After", "Check"]),
+                            ("after", ["After", "Check"])):
+            code, doc, _ = self.cli("run-auto", "--when", when, "--json")
+            self.assertEqual((code, [r["name"] for r in doc["runs"]]), (0, names), when)
+
+    def test_failed_before_commit_step_stops_the_rest(self):
+        """A failed cleanup stops the later steps: an upload must not read files it did not finish."""
+        self.settings([{"name": "Upload", "command": HELLO},
+                       {"name": "Clean", "command": _exit_with(1), "when": "before_commit"}])
+        self.enable("Upload", "Clean", auto=True)
+        code, doc, _ = self.cli("run-auto", "--when", "written", "--json")
+        self.assertEqual((code, [s["name"] for s in doc["skipped"]]), (1, ["Upload"]))
+
     def test_failed_after_step_skips_the_checks(self):
         """A failed after step stops the checks too: they would look at what it did not finish."""
         self.settings([{"name": "After", "command": _exit_with(1)}, {"name": "Check", "command": HELLO, "when": "check"}])
@@ -596,6 +614,8 @@ class ProjconfAndPresetTests(_Base):
         self.assertTrue(found[0]["suggested"])
         cfg = project_config.parse(_config(found[0]["steps"]), "fixture")
         self.assertEqual([s.irreversible for s in cfg.after_run], [False, True])
+        # The cleanup Contacts' commit check needs runs before the commit; the upload stays after it.
+        self.assertEqual([s.when for s in cfg.after_run], ["before_commit", "after"])
         # Project scripts, not commands: the settings name the script only, and the Python is chosen per PC.
         self.assertEqual([s.command for s in cfg.after_run], [None, None])
         self.assertEqual([s.script for s in cfg.after_run],

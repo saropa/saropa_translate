@@ -599,7 +599,7 @@
     const requires = input(d.requires, 40);
     requires.setAttribute("placeholder", t("languages.after.requires_hint"));
     const cwd = input(d.cwd, 500);
-    const when = el("select", { class: "lang-select" }, ["after", "before", "check", "manual"].map(function (w) {
+    const when = el("select", { class: "lang-select" }, ["after", "before_commit", "before", "check", "manual"].map(function (w) {
       return el("option", { value: w, text: t("languages.after.when_pick." + w) });
     }));
     when.value = d.when || "after";

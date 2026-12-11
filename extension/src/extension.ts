@@ -370,6 +370,8 @@ class Extension {
       // Fix: between two writes of one click (a list of rows) no run is under way, yet the files are not all written.
       writing: () => this.screens.writingAction()
         || SECTION_IDS.some((s) => { const r = this.runs.state(s); return r?.phase === "running" && !!r.writesTranslations; }),
+      // The project's before-commit steps (its own cleanup) run first. Read late: afterRun is made just below.
+      preparing: (folder) => this.afterRun.preparing(folder),
       // Review's newer-check list narrowed by version or check cannot speak for every held text.
       narrowed: (folder) => previewFilterArgs(filtersOf(folder)).length > 0,
       // Finish redraws with the new commit or refusal, whichever screen is open.
@@ -387,6 +389,8 @@ class Extension {
       acting: () => this.screens.writingAction(),
       // Languages shows the waiting step or the last automatic run's outcome.
       changed: () => this.screens.sendTab("languages"),
+      // The before-commit steps ended: the automatic commit goes on, or stops with the failed step's reason.
+      prepared: (folder, failure) => this.autoCommit.prepared(folder, failure),
     });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,

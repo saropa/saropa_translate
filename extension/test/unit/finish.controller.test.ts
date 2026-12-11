@@ -376,7 +376,7 @@ describe("finish tab", () => {
 describe("automatic commit after review", () => {
   /** The automatic commit over a repository, with a Review answer the test sets. */
   async function auto(dir: string, settings: { commitAfterReview: boolean; pushAfterCommit?: boolean },
-                      extra: { writing?: () => boolean; narrowed?: (folder: string) => boolean } = {}) {
+                      extra: { writing?: () => boolean; narrowed?: (folder: string) => boolean; preparing?: (folder: string) => boolean } = {}) {
     const kept = store();
     kept.set(keptKey("settings", dir), settings);
     let reviewResult: CheckResult<ReviewCheck> | null = null;
@@ -403,6 +403,29 @@ describe("automatic commit after review", () => {
     await x.a.attempt();
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
     assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
+  });
+
+  // The project's own cleanup must run before its commit check sees the files.
+  it("waits for the steps before the commit; a failed one stops the commit and says which", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    let owed = true;
+    const x = await auto(dir, { commitAfterReview: true }, { preparing: () => owed });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start", "held while the cleanup is owed");
+    owed = false;
+    x.a.prepared(dir, "Clean: Failed");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    const failed = (x.kept.get(keptKey("pending", dir)) as { failed: { message: string; step?: boolean } }).failed;
+    assert.deepEqual([failed.message, failed.step], ["Clean: Failed", true]);
+    // The next write's cleanup goes well: its commit is made.
+    x.a.runChanged(ended("r2", "2026-12-04T10:02:00.000Z"));
+    x.setReview(review({}), "2026-12-04T10:03:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
   });
 
   it("does nothing for a project that did not turn it on", async () => {

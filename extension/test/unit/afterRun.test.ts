@@ -42,7 +42,10 @@ function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}, list: "her
     steps, applied: false, refused: [] }, presets: [] };
   // "here": the step list was read; "none": never read.
   const result = list === "none" ? null : { kind: "after_run", at: "x", ok: true, data, lastGood: null };
+  // What the before-commit steps reported: null for "went well", else the failure's words.
+  const prepared: (string | null)[] = [];
   const service = new AfterRunAuto({
+    prepared: (_folder, failure) => { prepared.push(failure ?? null); },
     t, kept, folder: () => FOLDER,
     check: <T>(kind: CheckKind) => (kind === "after_run" ? result as CheckResult<T> | null : null),
     start: async (request) => {
@@ -54,8 +57,13 @@ function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}, list: "her
     },
     acting: () => host.acting, requestCheck: () => undefined, now: () => new Date("2026-12-04T15:00:00Z"), log: () => undefined, changed: () => undefined,
   });
-  return { kept, started, service, host };
+  return { kept, started, service, host, prepared };
 }
+
+/** The args of the run before a commit, and of the run after a write with no automatic commit. */
+const BEFORE_COMMIT = ["after_run", FOLDER, "run-auto", "--when", "before_commit", "--json"];
+const WRITTEN = ["after_run", FOLDER, "run-auto", "--when", "written", "--json"];
+const AFTER = ["after_run", FOLDER, "run-auto", "--json"];
 
 /** A translation run that ended. */
 function ended(id: string, over: Partial<RunState> = {}): RunState {
@@ -95,7 +103,7 @@ describe("after-run steps: the automatic runner", () => {
     r.service.runChanged(ended("r1"));
     await settle();
     assert.equal(r.started.length, 1);
-    assert.deepEqual(r.started[0].args, ["after_run", FOLDER, "run-auto", "--json"]);
+    assert.deepEqual(r.started[0].args, WRITTEN, "the cleanup a commit needs runs too, ahead of a commit by hand");
     assert.equal(r.started[0].click, false);
     assert.ok(!r.started[0].ownerGo);
     assert.equal(r.started[0].tab, "languages");
@@ -176,11 +184,11 @@ describe("after-run steps: the automatic runner", () => {
     r.kept.set(keptKey("settings", FOLDER), { commitAfterReview: true, pushAfterCommit: false });
     r.service.runChanged(ended("r1"));
     await settle();
-    assert.equal(r.started.length, 0);
+    assert.deepEqual(r.started.map((x) => x.args), [BEFORE_COMMIT], "only the steps before the commit run now");
     assert.ok(r.kept.get(afterRunKey("waiting", FOLDER)));
     r.service.gitStepEnded(FOLDER, "failed", "hook said no");
     await settle();
-    assert.equal(r.started.length, 0);
+    assert.equal(r.started.length, 1);
     assert.deepEqual(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.lines, ["hook said no"]);
     assert.equal(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.outcome, "git_failed");
   });
@@ -192,10 +200,40 @@ describe("after-run steps: the automatic runner", () => {
     assert.equal(r.started.length, 0, "no translation run was waiting");
     r.kept.set(keptKey("settings", FOLDER), { commitAfterReview: true, pushAfterCommit: false });
     r.service.runChanged(ended("r1"));
+    await settle();
     r.service.gitStepEnded(FOLDER, "nothing");
     await settle();
-    assert.equal(r.started.length, 1);
+    assert.deepEqual(r.started.map((x) => x.args), [BEFORE_COMMIT, AFTER]);
     assert.equal(r.kept.get(afterRunKey("waiting", FOLDER)), undefined);
+  });
+
+  // Fix: the project's cleanup could only run after the Git step, so its commit check refused the commit first.
+  it("holds the commit until the steps before it have run, also when other work puts them off", async () => {
+    const r = rig([step()]);
+    r.kept.set(keptKey("settings", FOLDER), { commitAfterReview: true, pushAfterCommit: false });
+    r.host.next.push({ ok: false, code: null, reason: "busy", json: null });
+    r.service.runChanged(ended("r1"));
+    assert.equal(r.service.preparing(FOLDER), true, "held at once, before anything is awaited");
+    await settle();
+    assert.equal(r.service.preparing(FOLDER), true, "Setup was taken: still owed");
+    assert.deepEqual(r.prepared, []);
+    r.service.startPutOff();
+    await settle();
+    assert.equal(r.service.preparing(FOLDER), false);
+    assert.deepEqual(r.prepared, [null]);
+    assert.deepEqual(r.started.map((x) => x.args), [BEFORE_COMMIT, BEFORE_COMMIT]);
+  });
+
+  it("a failed step before the commit reports its words and stops the steps after it", async () => {
+    const r = rig([step()], { ok: false, code: 1, json: { schema: "after-run-result.v1", project: "my_app", refused: [], skipped: [],
+      runs: [{ name: "Clean", status: "failed", exit_code: 1, result: "Failed", started: "s", finished: "f", seconds: 1, log: "c.log" }] } });
+    r.kept.set(keptKey("settings", FOLDER), { commitAfterReview: true, pushAfterCommit: false });
+    r.service.runChanged(ended("r1"));
+    await settle();
+    assert.deepEqual(r.prepared, ["Clean: Failed"]);
+    assert.equal(r.service.preparing(FOLDER), false);
+    assert.equal(r.kept.get(afterRunKey("waiting", FOLDER)), undefined, "nothing waits to run after a commit");
+    assert.equal(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.outcome, "failed");
   });
 
   // Finish review: a read-only run of Translate or Review (reading a backup) must not start the project's steps.
@@ -213,6 +251,9 @@ describe("after-run steps: the automatic runner", () => {
     r.kept.set(keptKey("settings", FOLDER), { commitAfterReview: true, pushAfterCommit: false });
     r.kept.set(keptKey("pending", FOLDER), { endedAt: "2026-12-04T14:59:00Z" });
     r.service.runChanged(ended("r1"));
+    await settle();
+    // The run before the commit is not what is counted here.
+    r.started.length = 0;
     const check = { kind: "git", at: "x", ok: true, data: null, lastGood: null } as unknown as CheckResult;
     r.service.checkDone(check);
     await settle();

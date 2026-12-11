@@ -2,6 +2,8 @@
  * The automatic commit after review (UI plan 9.1; owner ruling: a per-project setup choice, Off by default).
  *
  * When the open project turned on "After review, commit the translation files":
+ *   0. the project's before-commit steps (its own cleanup, services/afterRunAuto.ts) run right after the write;
+ *      the commit waits for them, and is not made when one fails;
  *   1. a run that wrote translation files and ended well (Translate, a Review redo, or a write from the
  *      Problems or Overview screen) marks the project "pending", with the languages it wrote;
  *   2. each time Review's check finishes after that run, the changed translation files are read from Git,
@@ -45,8 +47,11 @@ export interface Pending {
    * (Narrow the List), so it cannot speak for every text and the commit waits until the list is whole again.
    */
   waiting?: { count: number; tags: string[]; narrowed?: boolean };
-  /** The automatic commit was refused (git's message); not retried until the next run or a click. */
-  failed?: { message: string; at: string };
+  /**
+   * The automatic commit was refused (git's message), or a step before it failed (`step`, with the step's result);
+   * not retried until the next run or a click.
+   */
+  failed?: { message: string; at: string; step?: true };
 }
 
 /** The saved pending record, or null. */
@@ -155,6 +160,8 @@ export interface AutoCommitDeps {
    * otherwise take files the run is still writing. Absent: nothing is known to run (tests).
    */
   writing?(): boolean;
+  /** True while the project's before-commit steps are owed or running: the commit waits for them. Absent: none. */
+  preparing?(folder: string): boolean;
   /**
    * True when Review's newer-check list of this folder is narrowed (reviewFilters: --since or --check), so held
    * texts outside the narrowed list are missing from it. Absent: never narrowed.
@@ -219,6 +226,27 @@ export class AutoCommit {
     }
   }
 
+  /**
+   * The project's before-commit steps ended. With `failure` the waiting commit is stopped and the reason kept for
+   * Finish: the files were not made ready, so committing them would put what the cleanup removes into history.
+   * Without one, the commit is tried now.
+   */
+  prepared(folder: string, failure?: string): void {
+    if (failure === undefined) {
+      void this.attempt();
+      return;
+    }
+    const key = keptKey("pending", folder);
+    const pending = readPending(this.deps.kept.get(key));
+    // No commit was waiting (the choice was turned off meanwhile): the Languages card still shows the failure.
+    if (!pending) {
+      return;
+    }
+    this.deps.kept.set(key, { ...pending, failed: { message: failure, at: this.deps.now().toISOString(), step: true } } satisfies Pending);
+    this.deps.log(`finish: not committed, a step before the commit failed: ${failure}`);
+    this.deps.changed();
+  }
+
   /** Try the commit once; every refusal and failure is recorded, never thrown. */
   async attempt(): Promise<void> {
     const folder = this.deps.folder();
@@ -235,6 +263,10 @@ export class AutoCommit {
     const pending = readPending(this.deps.kept.get(pendingKey));
     // Nothing waits, or the last try was refused: only a new run or a click tries again.
     if (!pending || pending.failed) {
+      return;
+    }
+    // The project's cleanup has not run on these files yet; prepared() tries again when it has.
+    if (this.deps.preparing?.(folder)) {
       return;
     }
     // The choice may have been turned off since the run ended.

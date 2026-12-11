@@ -835,6 +835,7 @@
   "Run {step} now? It runs: {command}": "Run {step} now? It runs: {command}",
   "Run {step} with the Python at {path}?": "Run {step} with the Python at {path}?",
   "Running the steps after translation": "Running the steps after translation",
+  "Running the steps before the commit": "Running the steps before the commit",
   "Running the steps before translation": "Running the steps before translation",
   "Running {step}": "Running {step}",
   "Runs are off while the screens show sample data.": "Runs are off while the screens show sample data.",

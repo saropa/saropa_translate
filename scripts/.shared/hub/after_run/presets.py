@@ -6,8 +6,9 @@ like any hand-written step, and it still runs only after the owner enables it
 on this PC. Nothing here runs anything.
 
 The Contacts steps follow Saropa Contacts' own ``scripts/l10n/README.md``
-(plan 9.6): ``regen_l10n.py`` first, because publish reads ``assets/l10n/``
-and does not copy from ``lib/l10n/``; then the publish, which uploads. The
+(plan 9.6): ``regen_l10n.py`` first, before any commit, because the project's
+commit check needs its cleanup and publish reads ``assets/l10n/`` and does
+not copy from ``lib/l10n/``; then the publish, which uploads. The
 publish's note states what the step card must say (uploads without asking,
 deletes server files of removed languages, commits locally even after a
 failed upload); its exit codes are the README's.
@@ -64,6 +65,10 @@ def _contacts_steps() -> list[dict]:
         {"name": t("after_run.preset.contacts.regen.name"),
          # Inside the project, forward slashes: the step runs wherever Contacts is checked out, on any PC.
          "script": "scripts/l10n/regen_l10n.py",
+         # Before the commit: Contacts' pre-commit check refuses the files until this cleanup has run (it removes
+         # looped machine output and fixes placeholders). Fix: as an "after" step it ran only after the commit,
+         # which the check had already refused, so it never ran at all.
+         "when": "before_commit",
          "note": t("after_run.preset.contacts.regen.note")},
         {"name": t("after_run.preset.contacts.publish.name"),
          "script": "scripts/l10n/setup_arb_translate.py", "args": ["--run-mode", "publish"],

@@ -719,6 +719,7 @@
   "Run {step} now? It runs: {command}": "هل تريد تشغيل {step} الآن؟ يعمل كالتالي: {command}",
   "Run {step} with the Python at {path}?": "هل تريد تشغيل {step} باستخدام Python في {path}؟",
   "Running the steps after translation": "تنفيذ الخطوات بعد الترجمة",
+  "Running the steps before the commit": "تنفيذ الخطوات قبل الإيداع",
   "Running the steps before translation": "تنفيذ الخطوات قبل الترجمة",
   "Running {step}": "جاري تشغيل {step}",
   "Runs are off while the screens show sample data.": "تعمل عمليات التشغيل خارج الشاشة بينما تعرض الشاشات بيانات عينة.",

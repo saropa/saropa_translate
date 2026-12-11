@@ -113,6 +113,11 @@
   function autoLine(state, ctx) {
     const a = state.auto;
     if (!a) { return null; }
+    if (a.failed && a.failedStep) {
+      // The step before the commit failed: its log and Run Now are on its card in Setup > Languages.
+      return [noteLine("attention", t("finish.auto.step_failed", { message: a.failed }), languagesButton(ctx, "finish.auto.open_steps")),
+        el("p", { class: "kit-muted", text: t("finish.auto.step_failed_fix") })];
+    }
     if (a.failed) {
       // The fix is the Commit button of this card (or whatever Git says to do first).
       return [noteLine("attention", t("finish.auto.failed", { message: a.failed })),
