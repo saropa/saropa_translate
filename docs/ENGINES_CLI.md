@@ -243,6 +243,56 @@ existing install behaves live (which uninstaller is registered, files left in th
 `unins000.dat` land in `{app}` (Inno default, not set in the script); that later silent updates keep the new folder
 (rests on Inno's `UsePreviousAppDir` default); the space the installer's own temp files take on the system drive.
 
+## `ollama-data` (Windows, schema `engines-ollama-data.v1`)
+
+```jsonc
+{"schema": "engines-ollama-data.v1", "state": "sizes", "folder": "C:\\Users\\x\\AppData\\Local\\Ollama", "exists": true,
+ "total_bytes": 506000000, "total": "506 MB", "logs": "505 MB", "downloads": "0 B", "cleanable": "505 MB", "cleanable_bytes": 505000000,
+ "files": [{"path": "...\\server-1.log", "rel": "server-1.log", "bytes": 249189710, "size": "249 MB", "kind": "old_log|log|download|other",
+            "in_use": false, "cleanable": true}], "large_in_use": [], "error": null, "summary": "..."}
+{"schema": "engines-ollama-data.v1", "state": "cleaned", "freed_bytes": 505000000, "freed": "505 MB", "deleted": ["..."], "kept": ["..."], "summary": "..."}
+{"schema": "engines-ollama-data.v1", "state": "failed", "code": "not_started|kept|quit|unreadable", "summary": "..."}
+```
+
+No flag: sizes of `%LOCALAPPDATA%\Ollama`, read through the junction after a move (read only; the status's
+`ollama_data.sizes` carries the same). `--clean` deletes for good, by exact name: `server-N.log`, `app-N.log`,
+`upgrade-N.log`, `updates_v2\...\OllamaSetup*.exe`, and `server.log`, `app.log`, `upgrade.log` when no program holds
+them. A held file is kept and named with its size. The database, settings, models and any other file are never touched.
+`--clean --dry-run` changes nothing. `--clean --current-logs` closes Ollama first so the current log goes too, then
+starts it (owner go-ahead; refused while a translation runs or a model is loaded). `large_in_use` lists held current
+logs of 100 MB or more.
+
+## `ollama-data-move` (Windows, schema `engines-ollama-data-move.v1`)
+
+```jsonc
+{"schema": "engines-ollama-data-move.v1", "state": "idle", "windows": true, "folder": "...\\AppData\\Local\\Ollama",
+ "linked_to": "D:\\OllamaData|null", "target_missing": false, "unfinished": null, "copies": [{"path": "...", "bytes": 1, "size": "1 B"}], "summary": "..."}
+{"schema": "engines-ollama-data-move.v1", "state": "ready", "source": "...", "target": "D:\\OllamaData", "size": "506 MB", "summary": "..."}
+{"schema": "engines-ollama-data-move.v1", "state": "moved", "source": "...", "target": "...", "backup": "...\\Ollama.before-move-20261211-101500", "summary": "..."}
+{"schema": "engines-ollama-data-move.v1", "state": "undone", "source": "...", "target": "...", "left": "D:\\OllamaData|null", "from_backup": false, "summary": "..."}
+{"schema": "engines-ollama-data-move.v1", "state": "recovered", "recovered": "move_rolled_back|undo_finished|undo_rolled_back", "summary": "..."}
+{"schema": "engines-ollama-data-move.v1", "state": "copy_deleted", "deleted": "...", "freed_bytes": 1, "summary": "..."}
+{"schema": "engines-ollama-data-move.v1", "state": "refused", "code": "target_not_empty", "detail": "...", "summary": "..."}
+{"schema": "engines-ollama-data-move.v1", "state": "failed", "code": "quit|copy|verify|link|start|recover|delete|unreadable", "recovered": true|false|null, "summary": "..."}
+```
+
+Ollama has no setting for where its logs and update downloads go (both come from `%LOCALAPPDATA%`), and moving only
+`updates_v2` breaks its updater (it renames the installer into the parent folder, which cannot cross drives). So the
+whole `%LOCALAPPDATA%\Ollama` folder moves and an NTFS junction stays at the old path.
+
+`--to FOLDER` (owner go-ahead): the folder must be empty or new, on a local fixed NTFS drive, outside the source, with
+the folder's size plus 200 MB free; no translation running and no model loaded. Then: quit Ollama, copy, compare file
+count and sizes, rename the original to `Ollama.before-move-<time>`, create the junction, start Ollama and wait for it
+to answer. Any failure puts the original back and starts Ollama. `--undo` (owner go-ahead) copies the files back from
+the destination, checks them, replaces the junction and restarts; when the destination cannot be found it restores the
+backup. `--recover` (owner go-ahead) repairs a run that was stopped part way, from the journal in
+`<hub>/models/ollama_data/`. `--delete-copy FOLDER` deletes a backup, or the destination copy an undo left; only
+folders the tool recorded, never the one in use. `--dry-run` with `--to`, `--undo` or `--recover` changes nothing.
+Deleting never follows a junction. Exit 2 for a refusal or a missing go-ahead, 1 for a failure.
+
+Unverified (not observed on a machine): a live move, undo and cleanup against a real Ollama; what Ollama's uninstaller
+does to the junction's target (it deletes `%LOCALAPPDATA%\Ollama`).
+
 ## `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
 
 ```jsonc

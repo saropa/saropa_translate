@@ -1411,6 +1411,83 @@
       el("p", { class: "kit-muted", text: ctx.t("engines.program.intro") }), card];
   }
 
+  /** A button of the logs-and-downloads card: a one-click token (acts on this click) or an op that asks first. */
+  function dataButton(ctx, b) {
+    const label = ctx.t(b.label, b.params || {});
+    if (b.token) { return kit.fixButton({ label: label, token: b.token }, ctx); }
+    return kit.button({ label: label, kind: "secondary", busyOnClick: false, onClick: function () { ctx.op(b.op, b.args || null); } });
+  }
+
+  /**
+   * Ollama's logs and downloads (extension/src/screens/tabs/enginesData.ts): sizes and the files behind them, Clean Up,
+   * old copies, and Move Ollama Logs and Downloads with Undo Move. One card; every warning in it has its fix button or
+   * a sentence saying what to do. The confirmation and run bars open in its slot. Every path is linked by the kit.
+   */
+  function dataPart(ctx, d, asked) {
+    const path = function (text) { return el("code", { class: "engines-blobs-path", text: text }); };
+    const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
+    // Buttons step aside while the card asks a question or works, so nothing can be started twice.
+    const free = !asked && !d.busy;
+    const row = function (buttons) {
+      const shown = buttons.filter(Boolean);
+      return free && shown.length ? el("div", { class: "kit-actions" }, shown.map(function (b) { return dataButton(ctx, b); })) : null;
+    };
+    const children = [el("p", {}, [path(d.folder), d.exists ? el("span", { text: " \u00b7 " + d.total }) : null])];
+    if (d.exists) {
+      children.push(el("p", { text: ctx.t("engines.data.parts", { logs: d.logs, downloads: d.downloads }) }));
+    } else if (!d.unfinished && !d.missing && !d.readError) {
+      children.push(muted(ctx.t("engines.data.none")));
+    }
+    // Moved: plain information, where the files really are.
+    if (d.linkedTo) {
+      children.push(el("p", { class: "kit-muted" }, [el("span", { text: ctx.t("engines.data.moved_to") + " " }), path(d.linkedTo)]));
+    }
+    if (d.files.length) {
+      children.push(el("details", { class: "engines-blobs-why" }, [el("summary", { text: ctx.t("engines.data.files") }),
+        el("ul", { class: "engines-blobs-list" }, d.files.map(function (f) {
+          return el("li", { class: "engines-blobs-file" }, [path(f.path),
+            el("span", { text: " " + (f.inUse ? ctx.t("engines.data.file_in_use", { size: f.size }) : f.size) })]);
+        }))]));
+    }
+    if (d.unfinished) {
+      children.push(el("p", { role: "alert", text: ctx.t("engines.data.unfinished") }), row([d.unfinished.button]));
+    }
+    if (d.missing) {
+      // With no backup no button can bring the files back: the sentence says what to do.
+      children.push(el("p", { role: "alert", text: ctx.t(d.missing.button ? "engines.data.missing_backup" : "engines.data.missing", { folder: d.missing.target }) }),
+        row([d.missing.button]));
+    }
+    if (d.readError) {
+      children.push(el("p", { role: "alert", text: ctx.t("engines.data.read_error", { error: d.readError }) }));
+    }
+    if (d.busy) {
+      children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.data.busy." + d.busy) })]));
+    }
+    if (d.outcome) {
+      children.push(el("p", { role: d.outcome.ok ? "status" : "alert" }, [el("span", { text: d.outcome.text }),
+        d.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(d.outcome.logRef); } }) : null]));
+      // Undo Move and Finish Recovery already stand in the card, so a fix never repeats them.
+      children.push(row(d.outcome.fixes));
+    }
+    // A large log Ollama holds: information with the one way to clear it.
+    if (d.bigLog) {
+      children.push(el("p", {}, [path(d.bigLog.path), el("span", { text: " " + ctx.t("engines.data.big_log", { size: d.bigLog.size }) })]),
+        row([d.bigLog.button]));
+    }
+    d.copies.forEach(function (c) {
+      children.push(el("p", {}, [el("span", { text: ctx.t("engines.data.copy") + " " }), path(c.path), el("span", { text: " \u00b7 " + c.size })]),
+        row([c.button]));
+    });
+    children.push(row([d.clean, d.move, d.undo]));
+    // What the move does with the original, said before the click.
+    if (free && d.move) { children.push(muted(ctx.t("engines.data.move_hint"))); }
+    children.push(slot("ollamaData"));
+    const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.data.section") }, children.filter(Boolean));
+    const card = d.level === "attention" ? kit.statusFrame(box, d.level) : box;
+    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.data.section") }), card];
+  }
+
   /**
    * One closed section of the tab: a kit fold with lines below its header that keep the fix of a warning
    * inside it in view while it is closed (style guide 7.11 without opening anything on a warning).
@@ -1541,9 +1618,37 @@
     });
   }
 
-  /** The fixes of "Folders and disk": program move, unused files, low disk and the online lookup. */
+  /** The fix of the logs-and-downloads card while "Folders and disk" is closed: its first warning and that fix. */
+  function dataFixes(ctx, d) {
+    if (!d || !warns(d.level)) { return []; }
+    let text = "";
+    let b = null;
+    if (d.unfinished) {
+      text = ctx.t("engines.data.unfinished");
+      b = d.unfinished.button;
+    } else if (d.missing) {
+      b = d.missing.button;
+      text = ctx.t(b ? "engines.data.missing_backup" : "engines.data.missing", { folder: d.missing.target });
+    } else if (d.readError) {
+      text = ctx.t("engines.data.read_error", { error: d.readError });
+    } else if (d.outcome) {
+      text = d.outcome.text;
+      b = d.outcome.fixes[0] || null;
+    }
+    return [{ level: d.level, text: text, key: [text, b], control: !b ? null : function (open) {
+      // A one-click button keeps its own token, so the click counts as the person's; the section opens to show it run.
+      if (b.token) {
+        const button = dataButton(ctx, b);
+        button.addEventListener("click", open);
+        return button;
+      }
+      return closedButton(ctx.t(b.label, b.params || {}), "secondary", function () { ctx.op(b.op, b.args || null); })(open);
+    } }];
+  }
+
+  /** The fixes of "Folders and disk": logs and downloads, program move, unused files, low disk and the online lookup. */
   function folderFixes(ctx, view) {
-    const out = [];
+    const out = dataFixes(ctx, view.ollamaData);
     const p = view.program;
     if (p && warns(p.level)) {
       const refused = p.check && !p.check.ok ? p.check : null;
@@ -1585,7 +1690,7 @@
   }
 
   /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
-  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders", speed: "speed" };
+  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", ollamaData: "folders", about: "folders", speed: "speed" };
 
   function create() {
     const parts = {};
@@ -1857,7 +1962,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "signin", "llamacpp", "speed"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "ollamaData", "signin", "llamacpp", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -1995,6 +2100,9 @@
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
       redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
         function (d) { return programPart(ctx, d.program, d.asked); });
+      // Ollama's logs and downloads; the confirmation anchor is in the key, as the program card's.
+      redraw("ollamaData", view.ollamaData ? { data: view.ollamaData, asked: asked === "ollamaData" } : null,
+        function (d) { return dataPart(ctx, d.data, d.asked); });
       redraw("signin", view.signin ? { signin: view.signin, asked: asked === "signin" } : null,
         function (d) { return signinPart(ctx, d.signin, d.asked); });
       // The model list's background facts, under their own plain heading (no section inside a section).
@@ -2077,7 +2185,7 @@
         ["enginesTop", "engines-list", "keysNote", "hiddenEngines", "settingSwitches"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
         parts["engines-list"].appendChild(engines.node);
         // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
-        ["diskFolder", "program", "blobs", "aboutHead", "licenses", "list", "online"].forEach(function (name) { sections.folders.body.appendChild(part(name)); });
+        ["diskFolder", "ollamaData", "program", "blobs", "aboutHead", "licenses", "list", "online"].forEach(function (name) { sections.folders.body.appendChild(part(name)); });
         // The list parts hold a list made once and are shown or hidden by draw(); every other part starts hidden.
         const lists = ["engines-list", "models-list", "models-folded"];
         Object.keys(parts).forEach(function (name) { if (lists.indexOf(name) < 0) { parts[name].hidden = true; } });

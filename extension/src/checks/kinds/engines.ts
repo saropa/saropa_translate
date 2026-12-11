@@ -126,12 +126,40 @@ export interface CliStatus {
   ollama_install?: { executable: string | null; install_dir: string | null };
   /** The Ollama program folder card: Windows or not, and a move that stopped part way (absent from an older tool). */
   program_move?: { windows: boolean; unfinished: { old_dir: string; target: string; state: string } | null };
+  /** The Ollama logs and downloads card: sizes, a moved folder and old copies (absent from an older tool). */
+  ollama_data?: CliOllamaData;
   /** What starts Ollama when this user signs in (absent from an older tool). */
   signin?: CliSignin;
   engines?: CliEngineRow[];
   lines: string[];
   /** Models short of graphics memory now; absent from an older tool. */
   memory?: CliMemoryRow[];
+}
+
+/** One log or downloaded file of Ollama's data folder. */
+export interface CliOllamaFile {
+  path: string; bytes: number; size: string; in_use: boolean;
+}
+
+/** Ollama's data folder as `engines status` measured it (hub.cli._engines_data.overview). */
+export interface CliOllamaData {
+  windows: boolean;
+  /** %LOCALAPPDATA%\Ollama, or null off Windows. */
+  folder: string | null;
+  /** Where the folder points after a move, or null. */
+  linked_to: string | null;
+  target_missing: boolean;
+  /** The record of a move or undo that stopped part way. */
+  unfinished: { op: "move" | "undo"; source: string; target: string } | null;
+  /** Old copies a move or undo left behind. */
+  copies: { path: string; bytes: number; size: string }[];
+  sizes: {
+    exists: boolean; error: string | null;
+    total: string; logs: string; downloads: string; cleanable: string; cleanable_bytes: number;
+    files: CliOllamaFile[];
+    /** Large current logs a program holds. */
+    large_in_use: CliOllamaFile[];
+  } | null;
 }
 
 /** The sign-in facts of `engines status` (hub.engines.signin). */
