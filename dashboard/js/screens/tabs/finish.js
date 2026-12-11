@@ -167,7 +167,7 @@
   /** Where to name the translation files when none is known: the file in force, which a tool-held copy overrides. */
   function noneLine(s) {
     if (s.inHub) { return t("finish.patterns.none_copy"); }
-    return t("finish.patterns.none_detail", { file: s.name || ".saropa-translate/config.yaml" });
+    return t("finish.patterns.none_detail", { file: s.name || ".saropa/translate/config.yaml" });
   }
 
   /**

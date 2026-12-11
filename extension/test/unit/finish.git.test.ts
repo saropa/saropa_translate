@@ -31,18 +31,18 @@ describe("finish: which files are listed", () => {
   });
 
   it("history files are levels.jsonl and provenance/*.jsonl only", () => {
-    assert.ok(isHistoryFile(".saropa-translate/levels.jsonl"));
-    assert.ok(isHistoryFile(".saropa-translate/provenance/fr.jsonl"));
-    assert.ok(!isHistoryFile(".saropa-translate/config.yaml"));
-    assert.ok(!isHistoryFile(".saropa-translate/provenance/x/fr.jsonl"));
+    assert.ok(isHistoryFile(".saropa/translate/levels.jsonl"));
+    assert.ok(isHistoryFile(".saropa/translate/provenance/fr.jsonl"));
+    assert.ok(!isHistoryFile(".saropa/translate/config.yaml"));
+    assert.ok(!isHistoryFile(".saropa/translate/provenance/x/fr.jsonl"));
   });
 
   it("lists changed translation files and history files apart; never the source or other files", () => {
     const f = classify([{ path: "lib/l10n/app_fr.arb", change: "modified" }, { path: "lib/l10n/app_en.arb", change: "modified" },
-      { path: "lib/main.dart", change: "modified" }, { path: ".saropa-translate/levels.jsonl", change: "modified" },
+      { path: "lib/main.dart", change: "modified" }, { path: ".saropa/translate/levels.jsonl", change: "modified" },
       { path: "lib/l10n/app_de.arb", change: "untracked" }], RESOURCES);
     assert.deepEqual(f.translation.map((x) => [x.path, x.tag]), [["lib/l10n/app_de.arb", "de"], ["lib/l10n/app_fr.arb", "fr"]]);
-    assert.deepEqual(f.history.map((x) => x.path), [".saropa-translate/levels.jsonl"]);
+    assert.deepEqual(f.history.map((x) => x.path), [".saropa/translate/levels.jsonl"]);
   });
 
   it("saropa.com: each language's made-by file is listed with its language file; other TM files are not", () => {

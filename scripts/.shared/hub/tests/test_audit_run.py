@@ -225,7 +225,7 @@ class CliAuditTests(unittest.TestCase):
             self.assertIn("2 new hard finding(s)", err)
             entry = {"resource": "lib/l10n/app_de.arb", "key": "greeting", "locale": "de",
                      "check_id": "parity.count", "value_hash": value_hash("Hallo")}
-            baseline = project / ".saropa-translate" / "baseline.json"
+            baseline = project / ".saropa/translate" / "baseline.json"
             baseline.write_text(json.dumps({"schema": "baseline.v1", "entries": [entry]}), encoding="utf-8")
             code, _, err = run_cli("--settings-dir", str(self.root), "audit", str(project), "--stdout",
                                    "--fail-on", "new")
@@ -248,8 +248,8 @@ class CliAuditTests(unittest.TestCase):
     def test_invalid_config_exits_1(self):
         """A project whose config breaks the schema is reported with its problems."""
         bad = self.root / "bad"
-        (bad / ".saropa-translate").mkdir(parents=True)
-        (bad / ".saropa-translate" / "config.json").write_text('{"schema": "x"}', encoding="utf-8")
+        (bad / ".saropa/translate").mkdir(parents=True)
+        (bad / ".saropa/translate" / "config.json").write_text('{"schema": "x"}', encoding="utf-8")
         code, _, err = run_cli("--settings-dir", str(self.root), "audit", str(bad))
         self.assertEqual(code, 1)
         self.assertIn("schema: must be", err)

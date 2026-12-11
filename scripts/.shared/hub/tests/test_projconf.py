@@ -30,7 +30,7 @@ from hub.project_config.schema import LANGUAGE_NAMES  # noqa: E402
 from hub.settings import paths, register, registry  # noqa: E402
 
 FIXTURES = _hub_env.REPO / "extension" / "test" / "fixtures" / "screens"
-SETTINGS = ".saropa-translate/config.yaml"
+SETTINGS = ".saropa/translate/config.yaml"
 
 
 def _write(path: Path, data: object) -> None:

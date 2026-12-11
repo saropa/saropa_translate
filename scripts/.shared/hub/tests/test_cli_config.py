@@ -78,7 +78,7 @@ class ValidConfigTests(unittest.TestCase):
             folder = Path(tmp) / "proj" / project_config.CONFIG_DIR
             folder.mkdir(parents=True)
             shutil.copy(CONFIGS / "valid_minimal.json", folder / "config.yaml")
-            cfg = project_config.load(folder.parent)
+            cfg = project_config.load(folder.parents[1])
         self.assertEqual(cfg.name, "proj")
 
 
@@ -144,7 +144,7 @@ class InvalidConfigTests(unittest.TestCase):
         """YAML that is not JSON gives a message about the YAML reader, not a bare parse error."""
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / project_config.CONFIG_DIR
-            folder.mkdir()
+            folder.mkdir(parents=True)
             shutil.copy(CONFIGS / "invalid_yaml.yaml", folder / "config.yaml")
             with self.assertRaises(ConfigError) as caught:
                 project_config.load(Path(tmp))
@@ -152,7 +152,7 @@ class InvalidConfigTests(unittest.TestCase):
         self.assertNotIn(tmp, str(caught.exception))
 
     def test_missing_config(self):
-        """A folder without .saropa-translate/config.* is refused with the expected names."""
+        """A folder without .saropa/translate/config.* is refused with the expected names."""
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ConfigError) as caught:
             project_config.load(Path(tmp))
         self.assertIn("config.yaml", str(caught.exception))

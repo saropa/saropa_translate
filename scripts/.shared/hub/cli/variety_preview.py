@@ -11,7 +11,7 @@ Read only. It builds exactly the plan ``variants`` applies
 (``generate.plan_varieties``, the same glossary merge), so the preview is
 what a run writes, and it never calls ``commit_value``, ``apply_plan``,
 ``apply_varieties``, ``create_missing``, the adapt pass or any engine. It
-writes no project file and nothing under ``.saropa-translate/``; it needs
+writes no project file and nothing under ``.saropa/translate/``; it needs
 no go-ahead and no Allow Changes. Each row's ``refusal`` comes from
 ``commit.blocking_findings``, which judges a text as ``commit_value``
 would and writes nothing.

@@ -1,6 +1,6 @@
 {
   "audit.help": "Audit one project's catalogs (read only) and write an audit file.",
-  "audit.opt.project": "Registered project name, or a folder that holds .saropa-translate/.",
+  "audit.opt.project": "Registered project name, or a folder that holds .saropa/translate/.",
   "audit.opt.out": "Write the audit JSON to this file instead of the hub audits folder.",
   "audit.opt.stdout": "Print the audit JSON instead of writing a file.",
   "audit.opt.doctor": "Add the configuration check findings.",
@@ -10,7 +10,7 @@
   "audit.summary.locale": "  {locale}: {present} of {total} present, {missing} missing, {findings} finding(s)",
   "audit.summary.fallback": "  {locale}: {count} left in English (recorded fallback, not counted as present)",
   "audit.written": "Audit written: {file}",
-  "audit.opt.fail_on": "new: exit 1 when a hard finding is not in the project's baseline (.saropa-translate/baseline.json).",
+  "audit.opt.fail_on": "new: exit 1 when a hard finding is not in the project's baseline (.saropa/translate/baseline.json).",
   "audit.new_finding": "new: {resource} {name} [{locale}] {check}: {detail}",
   "audit.new_count": "{count} new hard finding(s) not in the baseline.",
   "audit.progress.read": "Reading the languages",

@@ -173,7 +173,7 @@ class SavedSettingsTests(_Temp):
         super().setUp()
         self.hub = self.tmp / "hub"
         self.root = _extension(self.tmp / "ext")
-        _write(self.root / ".saropa-translate/config.yaml",
+        _write(self.root / ".saropa/translate/config.yaml",
                {"schema": "project-config.v1", "name": "ext", "locales": ["de", "pt-BR"],
                 "resources": [{"name": "bundle", "adapter": "vscode_l10n_bundle", "source": "l10n/bundle.l10n.json",
                                "pattern": "l10n/bundle.l10n.{file_tag}.json", "file_tags": {"pt-BR": "pt-br"}}]})

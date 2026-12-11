@@ -17,7 +17,7 @@ function view(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     status: "ok", checkedAt: "2026-12-04T10:00:00Z", error: null, lastGood: false, branch: "main",
     files: [{ path: "lib/l10n/app_fr.arb", change: "modified", language: "French", ticked: true }],
-    history: [{ path: ".saropa-translate/levels.jsonl", change: "modified", language: null, ticked: false }],
+    history: [{ path: ".saropa/translate/levels.jsonl", change: "modified", language: null, ticked: false }],
     message: "Update translations: French", busy: null, note: null, last: null, push: null,
     settings: { commitAfterReview: false, pushAfterCommit: false, canSave: true }, auto: null,
     guard: { state: "absent", refused: [], preview: { action: "install", file: ".git/hooks/pre-commit", lines: ["# saropa-translate-check"],
@@ -76,10 +76,10 @@ describe("finish screen", () => {
   it("names the settings file in force, opens a damaged one, and waits after writing ends", () => {
     const empty = { files: [], history: [] };
     const bad = { patterns: "unreadable", patternsError: { line: "bad file", logRef: null } };
-    const file = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa-translate/config.json", inHub: false, ref: "r1" } }));
-    assert.match(file.screen.textContent, /Repair \.saropa-translate\/config\.json and save it; saving checks it again/);
+    const file = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa/translate/config.json", inHub: false, ref: "r1" } }));
+    assert.match(file.screen.textContent, /Repair \.saropa\/translate\/config\.json and save it; saving checks it again/);
     assert.equal(file.buttons("Open Settings File").length, 1);
-    const copy = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa-translate/config.yaml", inHub: true, copyDamaged: true, ref: "r2" } }));
+    const copy = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa/translate/config.yaml", inHub: true, copyDamaged: true, ref: "r2" } }));
     assert.match(copy.screen.textContent, /Repair the tool's own copy/);
     assert.equal(copy.buttons("Open Settings File").length, 0);
     copy.buttons("Open Tool's Copy")[0].click();
@@ -167,7 +167,7 @@ describe("finish screen", () => {
 
   // W10 (UX redesign 3.4): with only history files ticked, Commit was blue and Push was blue too.
   it("Push is not blue while a history file is ticked to commit; Commit keeps the one primary", () => {
-    const d = show(view({ files: [], history: [{ path: ".saropa-translate/levels.jsonl", change: "modified", language: null, ticked: true }],
+    const d = show(view({ files: [], history: [{ path: ".saropa/translate/levels.jsonl", change: "modified", language: null, ticked: true }],
       push: { target: "origin/main", ahead: 1 },
       last: { sha: "abc1234", message: "m", files: 1, at: "2026-12-04T10:00:00Z", auto: false, pushed: false, pushError: null, canUndo: true } }));
     assert.deepEqual(d.primaries().map((b) => b.textContent), ["Commit 1 Translation File"]);

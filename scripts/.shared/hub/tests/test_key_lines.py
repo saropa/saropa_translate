@@ -191,7 +191,7 @@ class GateLineTests(_Temp):
         cfg = {"schema": "project-config.v1", "name": "ext", "locales": ["de"],
                "resources": [{"name": "reg", "adapter": "ts_registry", "registries": "src/strings-*.ts",
                               "pattern": "l10n/bundle.l10n.{file_tag}.json"}]}
-        self.write(".saropa-translate/config.json", json.dumps(cfg))
+        self.write(".saropa/translate/config.json", json.dumps(cfg))
         project = ProjectRef.load(root, "ext", backup_root=root.parent / "backups")
         repeated: list = []
         bl.scan(project, duplicates=repeated)
