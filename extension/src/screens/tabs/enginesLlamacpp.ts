@@ -33,6 +33,7 @@
 import { CliLlama, EnginesData } from "../../checks/kinds/engines";
 import { StatusLevel } from "../status";
 import { ConfirmRequest, TabContext } from "../tab";
+import { RunOutcome } from "../runService";
 
 /** The card's anchor: its run bar, confirmation and results render here. */
 export const LLAMA_ANCHOR = "llamacpp";
@@ -53,6 +54,25 @@ export function isLlamaTag(tag: string): boolean {
 /** The command that makes *model* the engine's model, or goes back to the model table's choice for null. */
 export function llamaUseArgs(model: string | null): string[] {
   return ["settings", "set", "shared", MODEL_PATH, JSON.stringify(model)];
+}
+
+/**
+ * The second half of making an Ollama model the default, shared by Setup > Engine and Compare Models. The engine's
+ * model setting wins over the default (model_for), so with a llama.cpp model in use a saved default changed nothing
+ * while the screen said it had: the setting is cleared too.
+ *
+ * *saved* is how the default's own run ended; *wasInUse* is read before that run, since the status may be read again
+ * meanwhile. Returns *saved* when there is nothing to clear (no llama.cpp model in use, or nothing was saved), else
+ * how clearing ended. *resultInTab* is for a caller that words a failure in its own card.
+ */
+export async function releaseLlamaModel(ctx: TabContext, saved: RunOutcome, wasInUse: boolean,
+  resultInTab = false): Promise<RunOutcome> {
+  // A refused save changed nothing, so the llama.cpp model stays; without one in use there is nothing in the way.
+  if (!saved.ok || !wasInUse) {
+    return saved;
+  }
+  return ctx.run({ label: ctx.t("Going back to the model table's choice"), script: "translate", args: llamaUseArgs(null),
+    log: "always", resultInTab });
 }
 
 /** A button: its op, its string key and its words; `args` when the op takes some, `gate` for what the click does. */

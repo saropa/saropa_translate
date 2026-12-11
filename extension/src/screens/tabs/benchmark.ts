@@ -37,7 +37,7 @@ import { DownloadPending, Facts, Note, chosenModels, downloadRequest, enginesDat
   readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
 import { ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
   projectName, quickView, resultCard, trialAnchor, trialChoose, trialConfirm, trialHandle } from "./benchmarkTrial";
-import { isLlamaPending, isLlamaTag, llamaUseArgs, runLlamaPending } from "./enginesLlamacpp";
+import { isLlamaPending, isLlamaTag, llamaUseArgs, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
 
 /** The developer choices, each with the flag it becomes and the values offered (the first is the standard). */
 export const DEV_LISTS = {
@@ -515,11 +515,10 @@ async function useModel(ctx: TabContext, data: BenchData, a: Record<string, unkn
   let outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: name }), script: "translate",
     // A llama.cpp model is chosen through the engine's model setting, as its Engine card does.
     args: isLlamaTag(tag) ? llamaUseArgs(tag) : ["engines", "make-default", tag, "--format", "json"], log: "always" });
-  // Fix: the engine's model setting wins over the default, so with a llama.cpp model in use the new default changed
-  // nothing while the screen said it had. The setting is cleared too.
-  if (outcome.ok && llamaInUse && !isLlamaTag(tag)) {
-    outcome = await ctx.run({ label: ctx.t("Going back to the model table's choice"), script: "translate",
-      args: llamaUseArgs(null), log: "always" });
+  // An Ollama model also has to take over from a llama.cpp one (releaseLlamaModel); choosing a llama.cpp model has
+  // just written that setting itself, so it is not cleared.
+  if (!isLlamaTag(tag)) {
+    outcome = await releaseLlamaModel(ctx, outcome, llamaInUse);
   }
   // Engines reads the new choice (and offers Undo there); this button goes once it has.
   ctx.requestCheck("engines", "makeDefault");
