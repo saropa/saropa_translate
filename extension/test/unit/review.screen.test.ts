@@ -589,7 +589,7 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     assert.ok(note.classList.contains("level-ok"));
     // Every string the bar names is in the catalog.
     const catalog = strings();
-    for (const key of ["review.row.glossary", "review.bar.info", "review.bar.copy", "review.glossary.title", "review.glossary.term",
+    for (const key of ["review.row.glossary", "review.bar.copy", "review.glossary.title", "review.glossary.term",
       "review.glossary.translation", "review.glossary.save"]) {
       assert.ok(catalog[key], key);
     }

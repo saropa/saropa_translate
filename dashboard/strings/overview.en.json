@@ -224,7 +224,6 @@
   "overview.progress.metric.missing": "Missing texts",
   "overview.progress.col.count": "Texts",
   "overview.progress.total": "texts",
-  "overview.settings.info": "What {name} does",
   "overview.settings.saving": "Saving…",
   "overview.settings.varieties_default": "Nothing ticked: the tool's default name is used.",
   "overview.settings.none": "None yet.",

@@ -194,8 +194,13 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
      the place it names, or a step that only opens another tab or editor (Translate These, Fix {n} Texts in
      Problems). A navigation link carries the `arrow-right` icon and runs nothing on click
      (`busyOnClick: false`); it is never the tab's blue button, which acts on the tab's own list.
-   - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", (i), x, Refresh,
+   - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", x, Refresh,
      Expand All. Never a filled square.
+   - Explanation of a setting (`kit.explain`): a link toggle with a chevron and the word **Explain**, opening
+     the paragraph inline. **No (i) icon** for something that expands, and no tooltip or label built as a
+     sentence around a setting's name; the name reaches a screen reader through `aria-describedby`.
+   - A choice with nothing to choose from is not drawn (no title, empty list or empty drop-down): one muted
+     sentence says what happens, and what to do if anything can change it.
 
 Toggles and lists are not buttons: a filter chip or segment is `.pick` (plain text when off; VS Code's
 option fill and edge when on); a list item is `.list-btn` (hover and selection fill). Text boxes and
