@@ -616,8 +616,7 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
       // the label names both; it said only "while its screen is hidden", which a finish notice shown anyway contradicted.
       option("run.notifyOnEnd", t("Notify when a translation finishes or a run ends while its screen is hidden")),
       option("run.confirmWrites", t("Ask before every file change")),
-      // Idle runs work now (plan 9.2): a plain switch, off by default; Settings shows what stops them and the fix.
-      option("run.backgroundWhenIdle", t("Translate in the background when the PC is idle")),
+      // Background work is turned on in one place, the switch on Setup > Settings, so the gear has no copy of it.
     ],
   };
 }

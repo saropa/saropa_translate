@@ -58,6 +58,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 - Review is easier to read: buttons and menu entries say what they act on, the Redo model and filters have their own section, backup texts no longer show as warnings, failures offer Open Log or a fix button, and a failed plural preview can be tried again.
 - The background helper no longer grows to gigabytes of memory while "Translate when the PC is idle" is on: it runs one project check at a time and answers other requests at once, VS Code waits longer for that check and does not repeat it every few seconds, and a helper that must refuse it does so before reading any project.
 - **Check > Problems** and **Check > Issues** are clearer: the problem list has its own title, buttons name what they do (**Start Step 2**, **Fix 3 Issues Automatically**, **Translate 12 Texts**, **Show 1 Hidden Known Problem**, **Hide Current Problems**), file paths open the file, repeated and jargon wording is rewritten, and filters and chart notes no longer appear when there is nothing to show.
+- **Background and idle runs** says in one live line whether the background helper is running: **Translate when the PC is idle** is now the one place background work is turned on (no Start button or sidebar option), the helper starts and restarts by itself with a **Try Again** button only when that fails, job actions start it when they need it, a helper that was killed shows as stopped within seconds, and warnings name their fix instead of pointing to "the fix below".
 
 ### Updated
 

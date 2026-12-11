@@ -46,6 +46,8 @@ export interface HelperControl {
   stop(): Promise<HelperOutcome>;
   /** True while the helper this window started is still alive. */
   owned(): boolean;
+  /** True while a start is under way (asked for, not yet answered). */
+  starting?(): boolean;
   /** The log file of the helper this window last started; null when it started none or wrote no log. */
   logFile?(): string | null;
 }
@@ -99,7 +101,7 @@ export class HelperService implements HelperControl {
    * The start in flight. Fix (review): `child` is set only on "spawn", so a second click before that
    * event started a second helper whose handle was lost; the second click now shares the first's answer.
    */
-  private starting: Promise<HelperOutcome> | null = null;
+  private pending: Promise<HelperOutcome> | null = null;
 
   /** The last start's log file, kept so a screen can name it when a request to the helper fails. */
   private lastLog: string | null = null;
@@ -110,17 +112,22 @@ export class HelperService implements HelperControl {
     return this.child !== null;
   }
 
+  starting(): boolean {
+    return this.pending !== null;
+  }
+
   logFile(): string | null {
     return this.lastLog;
   }
 
   start(): Promise<HelperOutcome> {
-    // A second click while it is up changes nothing, and says so instead of starting a second copy.
+    // A start under way is shared, also after its process exists, so a second caller hears how it ends.
+    if (this.pending) {
+      return this.pending;
+    }
+    // Already up: nothing to do, never a second copy.
     if (this.child) {
       return Promise.resolve({ ok: true, why: "" });
-    }
-    if (this.starting) {
-      return this.starting;
     }
     const repo = this.deps.repo();
     if (!repo) {
@@ -210,8 +217,8 @@ export class HelperService implements HelperControl {
       });
     });
     // Cleared whichever way the start ends, so the next click after a failure tries again.
-    this.starting = pending;
-    void pending.finally(() => { this.starting = null; });
+    this.pending = pending;
+    void pending.finally(() => { this.pending = null; });
     return pending;
   }
 

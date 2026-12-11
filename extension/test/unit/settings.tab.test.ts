@@ -12,7 +12,8 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { IdleRunsControl, IdleRunsView } from "../../src/services/idleRuns";
-import { HelperControl, HelperOutcome } from "../../src/services/helper";
+import { HelperControl } from "../../src/services/helper";
+import { HelperState, HelperStatus } from "../../src/services/helperMonitor";
 import { runPc } from "../../src/checks/kinds/pc";
 import { CatalogRow, runSettings } from "../../src/checks/kinds/settings";
 import { CheckContext, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
@@ -56,6 +57,8 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   project?: { name: string; folder: string };
   /** The helper starter the host provides; absent: no starter. */
   helper?: HelperControl;
+  /** What the status poll says about the helper; stopped unless a test says otherwise. */
+  helperState?: HelperState;
   /** Idle runs' state and fix (plan 9.2); absent: an older host. */
   idleRuns?: IdleRunsControl } = {}) {
   const results = { settings: good("settings", settingsData()), pc: good("pc", pcData()), ...options.results };
@@ -69,7 +72,12 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   const oneClicks: Record<string, unknown> = {};
   const staleKeys = new Set<string>();
   const busyKeys = new Set<string>();
+  // The monitor as the host provides it; "stopped" calls are counted.
+  const live = { stops: 0, polls: 0 };
+  const helperStatus: HelperStatus = { state: () => options.helperState ?? "stopped", doc: () => null,
+    stopped: () => { live.stops += 1; }, poll: () => { live.polls += 1; } };
   const ctx = {
+    helperStatus,
     t, tab: "settings", helper: options.helper, idleRuns: options.idleRuns, project: options.project ?? null, dev: !!options.dev, translation: true, option: () => false,
     check: (kind: CheckKind) => results[kind] || null,
     requestCheck: (kind: CheckKind) => { requested.push(kind); },
@@ -108,57 +116,64 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     data = null;
   };
   const state = () => controller.state(ctx) as Any;
-  return { ctx, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys, written, picks,
+  return { ctx, live, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys, written, picks,
     op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
 }
 
-describe("settings: background helper fix", () => {
-  /** A starter that records calls and answers with the given outcome. */
-  const fake = (first: HelperOutcome = { ok: true, why: "" }) => {
+describe("settings: the background helper's one line", () => {
+  /** A starter that records calls; `mine` says whether this window started the running helper. */
+  const fake = (mine = false) => {
     const calls: string[] = [];
     const control: HelperControl = {
-      start: () => { calls.push("start"); return Promise.resolve(first); },
+      start: () => { calls.push("start"); return Promise.resolve({ ok: true, why: "" }); },
       stop: () => { calls.push("stop"); return Promise.resolve({ ok: true, why: "" }); },
-      owned: () => false,
+      owned: () => mine,
     };
     return { control, calls };
   };
+  const cardOf = (l: ReturnType<typeof screen>) =>
+    l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
+  const buttonsOf = (card: FakeElement) => card.findAll((e) => e.tagName === "button").map((b) => b.textContent);
 
-  it("Start and Stop reach the starter and re-check the PC, for everyone (Background and idle runs, item 6b)", async () => {
-    const h = fake();
-    const r = rig({ helper: h.control });
-    await r.op("helperStart");
-    await r.op("helperStop");
-    assert.deepEqual(h.calls, ["start", "stop"]);
-    assert.ok(r.requested.includes("pc"));
-    assert.deepEqual([r.state().background.busy, r.state().background.notice], [false, ""]);
-    assert.equal(controller.anchor!("helperStart", null, r.ctx), "section:background");
-  });
-
-  it("a failed start puts a plain reason in the state; no starter says so too", async () => {
-    const r = rig({ helper: fake({ ok: false, why: "not_started" }).control });
-    await r.op("helperStart");
-    assert.match(r.state().background.notice, /could not be started/);
-    const none = rig();
-    await none.op("helperStart");
-    assert.match(none.state().background.notice, /cannot be started from here/);
-  });
-
-  it("the card stands above the app-wide fold: stopped is neutral with a gray Start, running is green", () => {
-    const stopped = good("pc", { ...pcData(), helper: { running: false, status: null } });
-    const r = rig({ helper: fake().control, results: { pc: stopped } });
-    const l = screen(r.state());
-    const card = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
+  it("switch off and stopped: one neutral line, no Start button anywhere, no warning", () => {
+    const l = screen(rig({ helper: fake().control }).state());
+    const card = cardOf(l);
     assert.ok(card.hasAttribute("open"));
     const appwide = l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
     assert.equal(appwide.contains(card), false);
-    assert.ok(card.textContent.includes("The background helper is not running."));
-    // Off is neutral (style guide 5.4): no warning or problem level on the card.
+    assert.ok(card.textContent.includes("Background helper stopped. It starts when Translate when the PC is idle is turned on."));
     assert.equal(card.classList.contains("level-attention") || card.classList.contains("level-problem"), false);
-    const start = card.findAll((e) => e.tagName === "button" && e.textContent === "Start Background Helper")[0];
-    assert.ok(start.classList.contains("btn-secondary"));
-    start.fire("click");
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "helperStart", args: null });
+    assert.equal(l.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Start Background Helper")).length, 0);
+  });
+
+  it("the stale PC check no longer decides: it says running, the poll says stopped, the card says stopped only", () => {
+    // pcData() carries a running helper, as a check made hours ago would.
+    const text = cardOf(screen(rig({ helper: fake().control, helperState: "stopped" }).state())).textContent;
+    assert.ok(text.includes("Background helper stopped."));
+    assert.ok(!text.includes("Background helper running"));
+    assert.ok(!text.includes("Started outside this window"));
+  });
+
+  it("switch off and running: Stop only for this window's own helper", async () => {
+    const mine = fake(true);
+    const r = rig({ helper: mine.control, helperState: "running" });
+    const l = screen(r.state());
+    assert.ok(cardOf(l).textContent.includes("Background helper running."));
+    assert.ok(buttonsOf(cardOf(l)).includes("Stop Background Helper"));
+    await r.op("helperStop");
+    assert.deepEqual(mine.calls, ["stop"]);
+    assert.deepEqual([r.live.stops, r.live.polls], [1, 1]);
+    assert.equal(controller.anchor!("helperStop", null, r.ctx), "section:background");
+    const other = screen(rig({ helper: fake().control, helperState: "running" }).state());
+    assert.ok(!buttonsOf(cardOf(other)).includes("Stop Background Helper"));
+  });
+
+  it("every state shows exactly one line about the helper", () => {
+    for (const helperState of ["checking", "starting", "running", "no_answer", "stopped"] as const) {
+      const card = cardOf(screen(rig({ helper: fake().control, helperState }).state()));
+      const lines = card.findAll((e) => e.tagName === "p" && e.getAttribute("role") === "status" && /ackground helper/.test(e.textContent));
+      assert.equal(lines.length, 1, helperState);
+    }
   });
 });
 
@@ -1430,67 +1445,82 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
       busy: false, ...view }), retry: async () => { fake.retries += 1; } };
     return fake;
   };
+  /** This window's own helper (or not), with an optional log file. */
+  const helperOf = (mine: boolean, log: string | null = null): HelperControl => ({ owned: () => mine, logFile: () => log,
+    start: () => Promise.resolve({ ok: true, why: "" }), stop: () => Promise.resolve({ ok: true, why: "" }) });
+  const cardOf = (l: ReturnType<typeof screen>) =>
+    l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
+  const buttons = (l: ReturnType<typeof screen>, label: string) =>
+    cardOf(l).findAll((e) => e.tagName === "button" && e.textContent.includes(label)).length;
+  const draw = (view: Partial<IdleRunsView>, helperState: HelperState, mine = false, log: string | null = null) =>
+    screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view), helperState, helper: helperOf(mine, log) }).state());
 
   it("off and starting are neutral, blocked is yellow with its reason, ready is green", () => {
-    const level = (view: Partial<IdleRunsView>) => (rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view) }).state() as Any).settings.idleSwitch;
-    assert.equal(level({ on: false, phase: "off" }).level, null);
-    assert.equal(level({ phase: "starting" }).level, null);
-    assert.deepEqual([level({ phase: "blocked", why: "helper_down" }).level, level({ phase: "blocked", why: "helper_down" }).reasons],
-      ["attention", ["idle_blocked"]]);
-    assert.equal(level({ phase: "ready" }).level, "ok");
+    const level = (view: Partial<IdleRunsView>, helperState: HelperState) =>
+      (rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view), helperState }).state() as Any).settings.idleSwitch;
+    assert.equal(level({ on: false, phase: "off" }, "stopped").level, null);
+    assert.equal(level({ phase: "starting" }, "starting").level, null);
+    const down = level({ phase: "blocked", why: "helper_down" }, "stopped");
+    assert.deepEqual([down.level, down.reasons], ["attention", ["idle_blocked"]]);
+    assert.equal(level({ phase: "ready" }, "running").level, "ok");
     // An older host cannot say whether idle runs work: neutral, never green.
     assert.equal((rig({ vscode: vscodeDefaults() }).state() as Any).settings.idleSwitch.level, null);
   });
 
-  it("the switch, its status and the helper stand on the Background and idle runs card, not in the group (plan 4.3)", () => {
+  it("the switch and the helper's line stand on the Background and idle runs card, not in the group (plan 4.3)", () => {
     const state = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "helper_down" }) }).state() as Any;
     assert.ok(!groupOf(state, "schedule").rows.some((r: Any) => r.id === "A20"));
     assert.ok(!groupOf(state, "schedule").reasons.includes("idle_blocked"));
     const l = screen(state);
-    const card = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
-    assert.equal(card.findAll((e) => e.getAttribute("data-row") === "A20").length, 1);
+    assert.equal(cardOf(l).findAll((e) => e.getAttribute("data-row") === "A20").length, 1);
     assert.equal(l.root.findAll((e) => e.getAttribute("data-row") === "A20").length, 1);
-    assert.ok(card.textContent.includes("the background helper is not running"));
-    // One Start for one cause: the idle fix, not a second one in the helper part.
-    assert.equal(card.findAll((e) => e.tagName === "button" && e.textContent.includes("Start Background Helper")).length, 1);
   });
 
-  it("a blocked card shows the reason and Start Background Helper, whose click asks the service again", async () => {
+  it("a helper that died says so with Try Again, and the header names the problem and the act", async () => {
     const idle = idleWith({ phase: "blocked", why: "helper_down" });
-    const r = rig({ vscode: vscodeDefaults(), idleRuns: idle });
+    const r = rig({ vscode: vscodeDefaults(), idleRuns: idle, helperState: "stopped", helper: helperOf(false, "D:\\hub\\helper.log") });
     const l = screen(r.state());
-    assert.ok(l.root.textContent.includes("the background helper is not running"));
-    l.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Start Background Helper"))[0].click();
+    const text = cardOf(l).textContent;
+    assert.ok(text.includes("Background helper stopped unexpectedly. It is started again by itself, or press Try Again to start it now."));
+    assert.ok(text.includes("Background helper stopped unexpectedly. Try Again."));
+    assert.ok(!text.includes("fix below"));
+    assert.deepEqual([buttons(l, "Try Again"), buttons(l, "Start Background Helper"), buttons(l, "Open Log")], [1, 0, 1]);
+    cardOf(l).findAll((e) => e.tagName === "button" && e.textContent.includes("Try Again"))[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "idleRetry", args: null });
     await r.op("idleRetry", {});
     assert.equal(idle.retries, 1);
   });
 
-  it("a refusal names the request and the log, with Restart Background Helper and Open Log", () => {
-    const refused = { phase: "blocked" as const, why: "refused" as const, problems: ["bad"],
-      request: "POST http://127.0.0.1:1/api/action (jobs.queue_idle)" };
-    const own = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ ...refused, owned: true, log: "D:\\hub\\helper.log" }) }).state());
-    const text = own.root.textContent;
-    assert.ok(text.includes("Request: POST http://127.0.0.1:1/api/action (jobs.queue_idle)"));
-    assert.ok(text.includes("The helper's answer: bad"));
-    assert.ok(text.includes("Helper log: D:\\hub\\helper.log"));
-    // Counted on the Background and idle runs card only: other sections have log buttons of their own.
-    const buttons = (l: ReturnType<typeof screen>, label: string) => l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0]
-      .findAll((e) => e.tagName === "button" && e.textContent.includes(label)).length;
-    assert.deepEqual([buttons(own, "Restart Background Helper"), buttons(own, "Open Log"), buttons(own, "Check Again")], [1, 1, 0]);
-    // A helper started elsewhere cannot be restarted here: the card says where to stop it and names the logs folder.
-    const other = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ ...refused, owned: false, log: null, logFolder: "D:\\hub\\reports" }) }).state());
-    assert.ok(other.root.textContent.includes("Stop it in the terminal or VS Code window that started it"));
-    assert.ok(other.root.textContent.includes("Helper logs are in D:\\hub\\reports"));
-    assert.equal(buttons(other, "Restart Background Helper"), 0);
+  it("a failed automatic start gives the plain reason and Try Again", () => {
+    const l = draw({ phase: "blocked", why: "not_started" }, "stopped");
+    assert.ok(cardOf(l).textContent.includes("Background helper did not start. Check that Python is installed, then press Try Again."));
+    assert.equal(buttons(l, "Try Again"), 1);
   });
 
-  it("no project can run: each project's reason names where its fix is, with Check Again", () => {
-    const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_projects",
-      skipped: [{ project: "app_one", why: "not_included" }] }) }).state());
+  it("a working helper says running with what waits, and offers no button", () => {
+    const l = draw({ phase: "ready", waiting: 2 }, "running", true);
+    assert.ok(cardOf(l).textContent.includes("Background helper running. 2 translation jobs wait for the PC to be idle."));
+    assert.deepEqual([buttons(l, "Try Again"), buttons(l, "Stop Background Helper"), buttons(l, "Start Background Helper")], [0, 0, 0]);
+  });
+
+  it("a refusal shows no raw error, only plain words, Try Again and the log", () => {
+    const refused = { phase: "blocked" as const, why: "refused" as const, problems: ["body is not JSON"],
+      request: "POST http://127.0.0.1:1/api/action (jobs.queue_idle)", logFolder: "D:\\hub\\reports" };
+    const own = draw(refused, "running", true, "D:\\hub\\helper.log");
+    const text = cardOf(own).textContent;
+    assert.ok(!text.includes("body is not JSON") && !text.includes("127.0.0.1"), text);
+    assert.deepEqual([buttons(own, "Try Again"), buttons(own, "Open Log")], [1, 1]);
+    // A helper started elsewhere cannot be restarted here: the line says what to close, with the logs folder.
+    const other = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(refused), helperState: "running", helper: helperOf(false) }).state());
+    assert.ok(cardOf(other).textContent.includes("Close the VS Code window or terminal that started it."));
+    assert.equal(buttons(other, "Try Again"), 0);
+  });
+
+  it("no project can run: each project's reason names where its fix is, with Open Projects and Check Again", () => {
+    const l = draw({ phase: "blocked", why: "no_projects", skipped: [{ project: "app_one", why: "not_included" }] }, "running");
     // The fix of a project that is off is on Setup > Projects (UI plan 4.3b), the one place it is turned on.
     assert.ok(l.root.textContent.includes("app_one: off in background runs. Turn it on in Setup > Projects."));
-    assert.equal(l.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Check Again")).length, 1);
+    assert.deepEqual([buttons(l, "Open Projects"), buttons(l, "Check Again")], [1, 1]);
   });
 });
 
@@ -1528,7 +1558,7 @@ describe("settings screen: search, Needs attention, (i) and switches", () => {
     assert.ok(row.textContent.includes("Needs attention"));
     // The setup list's header says what to do, so a closed one never warns without its fix.
     const setup = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "setup")!;
-    assert.ok(setup.textContent.includes("Use the fix on each item inside."));
+    assert.match(setup.textContent, /Press Download Model, 6\.6 GB\./);
   });
 
   it("a failed check still shows its card with Open Log at the top", () => {
@@ -1540,7 +1570,7 @@ describe("settings screen: search, Needs attention, (i) and switches", () => {
     assert.equal(box.findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
     // The red section header points at that card.
     const facts = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "pc")!;
-    assert.ok(facts.textContent.includes("This check failed. See the card at the top."));
+    assert.ok(facts.textContent.includes("This check failed. It runs again by itself."));
   });
 
   it("Needs attention leaves only what needs attention, and clearing it puts the folds back", () => {
@@ -2207,11 +2237,24 @@ describe("settings tab: every warning names its fix (7.11)", () => {
   const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8")) as Record<string, string>;
   // Reasons that raise a yellow or red group level. "no_language" and "helper_stopped" are gone (item 6b):
   // B2 is not drawn, and the helper's state is the Background and idle runs card's, with its button.
-  // "idle_blocked" (plan 9.2) points at the idle card's own fix below the switch.
-  for (const code of ["paused", "override", "refused", "unattended", "idle_blocked"]) {
+  for (const code of ["paused", "override", "refused", "unattended", "alerts_off", "not_allowed_here"]) {
     it(`reason note "${code}" says what to do`, () => {
       const note = strings[`settings.reason_note.${code}`];
-      assert.match(note, /\b(Use|Add|Remove|Pick|Change)\b/, note);
+      assert.match(note, /\b(Press|Add|Remove|pick|Change|Turn on)\b/, note);
+    });
+  }
+  // Fix (owner: "use the fix below" never said what the fix was): no note only points at one.
+  it("no string points at a fix instead of naming it", () => {
+    for (const [key, text] of Object.entries(strings)) {
+      assert.doesNotMatch(text, /fix below|use the fix|the fix (on|under|named)|marked below|named below/i, key);
+    }
+  });
+  // The idle card's header names the problem and the act for every warning line.
+  for (const code of ["no_tool", "start_failed", "stopped_unexpected", "silent_own", "silent_other", "outdated_own",
+    "outdated_other", "refused_own", "refused_other", "no_projects"]) {
+    it(`helper warning "${code}" has a line and a header that say what to do`, () => {
+      assert.match(strings[`settings.helper.${code}`], /\b(Press|press|Close)\b/);
+      assert.match(strings[`settings.helper_head.${code}`], /(Try Again|Change Tool Location|Open Projects|Close)/);
     });
   }
   it("the override warning has a sentence for the case with no command to copy", () => {
@@ -2261,7 +2304,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.ok(appwide.classList.contains("level-attention") || appwide.classList.contains("level-problem"));
     assert.match(appwide.textContent, /\d+ sections? needs? attention/);
     // The fold's header says what to do while it is closed (UI guide 7.11).
-    assert.match(appwide.textContent, /Open this to use the fix/);
+    assert.match(appwide.textContent, /Setup check: .*Press Download Model, 6\.6 GB\./);
   });
 
   it("an allowed project shows no approval control here: the switch is on Setup > Languages (item 6b)", () => {
@@ -2284,7 +2327,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     const l = screen(r.state());
     const section = sectionNode(l, "project");
     assert.equal(section.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
-    assert.ok(section.textContent.includes("Changes not allowed. Use Allow Changes below."));
+    assert.ok(section.textContent.includes("Changes not allowed. Press Allow Changes."));
     await r.clickOneClick("approval");
     assert.deepEqual(r.runs.at(-1)!.args, ["projects", "approve", "old_site", "--yes"]);
     assert.equal(r.state().settings.project.approval.allowed, true);
@@ -2487,9 +2530,9 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     const state = calm(rig({ project: MY_APP, results: { pc: noSetup() } }).state());
     const group = state.settings.catalog.find((g: Any) => g.id === "languages");
     group.level = "attention";
-    group.reasons = ["no_language"];
+    group.reasons = ["paused"];
     const l = screen(state);
-    assert.ok(head(appwide(l)).textContent.includes(`needs attention: ${group.label}.`), head(appwide(l)).textContent);
+    assert.ok(head(appwide(l)).textContent.includes(`needs attention. ${group.label}: Automatic actions are paused.`), head(appwide(l)).textContent);
     head(appwide(l)).fire("click");
     // The open fold has no frame of its own, so the one-marker rule leaves the section's marker drawn.
     assert.equal(appwide(l).classList.contains("kit-framed"), false, appwide(l).className);
@@ -2535,8 +2578,8 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
       lastGood: { at: "b", data: settingsData() }, error: { line: "No check.", log: "L" } } as Any;
     const onlyFailed = screen(rig({ results: { settings: failed, pc: noSetup() } }).state());
     const words = head(appwide(onlyFailed)).textContent;
-    assert.ok(words.includes("This check failed. See the card at the top."), words);
-    assert.doesNotMatch(words, /Open this/);
+    assert.ok(words.includes("This check failed. It runs again by itself."), words);
+    assert.doesNotMatch(words, /needs? attention\./);
     // With setup items open too, only the section that holds a fix is counted.
     const both = screen(rig({ results: { settings: failed } }).state());
     assert.match(head(appwide(both)).textContent, /1 section needs attention/);
@@ -2546,7 +2589,7 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     const l = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: null }) } }).state());
     const setup = section(l, "setup");
     assert.ok(setup.classList.contains("level-attention"), setup.className);
-    assert.ok(setup.textContent.includes("Use Re-check inside."));
+    assert.ok(setup.textContent.includes("Press Re-check."));
     setup.findAll((e) => e.tagName === "button" && e.textContent === "Re-check")[0].dispatch("click");
     assert.equal(l.posted.filter((m) => m.type === "op").at(-1).op, "recheck");
   });
