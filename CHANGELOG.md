@@ -54,6 +54,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 - **Translate** screen and its language list: parts have titles (**Run settings**, **Progress by language**), labels name what they act on (**View 3 Errors**, **Check 2 Warnings**, **Export German Report**, **Include All Languages**), the preview opens under its button, status marks no longer read "Not tested" where nothing is tested, and the languages are no longer listed twice.
 - A setting's explanation now opens from an **Explain** toggle instead of an (i) icon with a garbled tooltip, and on **Setup > Engine** a model with no smaller backup on this PC says in one sentence that the run stops if it will not load.
 - Review is easier to read: buttons and menu entries say what they act on, the Redo model and filters have their own section, backup texts no longer show as warnings, failures offer Open Log or a fix button, and a failed plural preview can be tried again.
+- The background helper no longer grows to gigabytes of memory while "Translate when the PC is idle" is on: it runs one project check at a time and answers other requests at once, VS Code waits longer for that check and does not repeat it every few seconds, and a helper that must refuse it does so before reading any project.
 
 ### Updated
 

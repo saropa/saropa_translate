@@ -18,6 +18,8 @@ export interface HttpCall {
   url: string;
   headers: Record<string, string>;
   body?: string;
+  /** Set only for a request the helper needs longer than TIMEOUT_MS to answer. */
+  timeoutMs?: number;
 }
 export interface HttpAnswer {
   status: number;
@@ -27,6 +29,13 @@ export type HttpRequest = (call: HttpCall) => Promise<HttpAnswer>;
 
 /** Seconds before a request is given up (a loopback answer is fast; a hang means the daemon is stuck). */
 export const TIMEOUT_MS = 5000;
+/**
+ * The limit for jobs.queue_idle, which reads every project before it answers (over 20 seconds measured). Fix:
+ * under TIMEOUT_MS it was always given up while the helper went on working, so its answer never arrived.
+ */
+export const QUEUE_IDLE_TIMEOUT_MS = 60 * 1000;
+/** The problem text of a request that was given up; idle runs tell it apart from a helper that is gone. */
+export const TIMEOUT_PROBLEM = "timeout";
 /** Largest answer body read; a live bundle view is far smaller (the server caps request bodies at 1 MB). */
 export const MAX_ANSWER_BYTES = 16 * 1024 * 1024;
 /** The only host a session may name (daemon/server.py LOOPBACK). */
@@ -69,7 +78,7 @@ export const nodeRequest: HttpRequest = (call) => new Promise((resolve, reject) 
   // refused every action. The length is in bytes, not characters, so non-ASCII text is not cut short.
   const headers = call.body === undefined ? call.headers
     : { ...call.headers, "Content-Length": String(Buffer.byteLength(call.body)) };
-  const req = http.request(call.url, { method: call.method, headers, timeout: TIMEOUT_MS }, (res) => {
+  const req = http.request(call.url, { method: call.method, headers, timeout: call.timeoutMs ?? TIMEOUT_MS }, (res) => {
     const chunks: Buffer[] = [];
     let size = 0;
     res.on("data", (chunk: Buffer) => {
@@ -83,7 +92,7 @@ export const nodeRequest: HttpRequest = (call) => new Promise((resolve, reject) 
     });
     res.on("end", () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") }));
   });
-  req.on("timeout", () => req.destroy(new Error("timeout")));
+  req.on("timeout", () => req.destroy(new Error(TIMEOUT_PROBLEM)));
   req.on("error", reject);
   if (call.body !== undefined) {
     req.write(call.body);
@@ -123,7 +132,10 @@ export class DaemonClient {
   /** POST /api/action with one action body; the answer is the result itself (server.py _action). */
   act(action: Action): Promise<unknown> {
     // The action's kind goes along, so a failure can name the request that failed.
-    return this.call("POST", "/api/action", JSON.stringify(action), String(action.kind));
+    const kind = String(action.kind);
+    // Only the idle check is slow by design; every other action keeps the short limit.
+    return this.call("POST", "/api/action", JSON.stringify(action), kind,
+      kind === "jobs.queue_idle" ? QUEUE_IDLE_TIMEOUT_MS : undefined);
   }
 
   /** POST /api/open_code: a one-time link that opens the live dashboard in a browser (no token in it). */
@@ -138,7 +150,7 @@ export class DaemonClient {
   }
 
   /** One request; a refused answer rejects with the daemon's envelope code and problems. */
-  private async call(method: "GET" | "POST", route: string, body?: string, kind = ""): Promise<unknown> {
+  private async call(method: "GET" | "POST", route: string, body?: string, kind = "", timeoutMs?: number): Promise<unknown> {
     const session = this.session();
     // No session file: no daemon is running for this user.
     if (!session) {
@@ -150,7 +162,7 @@ export class DaemonClient {
     }
     let answer: HttpAnswer;
     try {
-      answer = await this.request({ method, url: session.url + route, headers, body });
+      answer = await this.request({ method, url: session.url + route, headers, body, timeoutMs });
     } catch (err) {
       // Connection refused or timed out: a stale session file from a daemon that stopped.
       throw new HubError("offline", "offline", [String((err as Error)?.message || err)]);

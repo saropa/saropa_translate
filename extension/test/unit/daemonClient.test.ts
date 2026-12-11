@@ -4,7 +4,7 @@ import * as http from "http";
 import { AddressInfo } from "net";
 import { describe, it } from "node:test";
 
-import { DaemonClient, HttpCall, HttpRequest, checkSession, readSession } from "../../src/daemonClient";
+import { DaemonClient, HttpCall, HttpRequest, QUEUE_IDLE_TIMEOUT_MS, checkSession, readSession } from "../../src/daemonClient";
 import { HubError, Session } from "../../src/types";
 
 const SESSION: Session = { schema: "daemon-session.v1", url: "http://127.0.0.1:41234", port: 41234, token: "tok-fake" };
@@ -72,6 +72,14 @@ describe("requests", () => {
     assert.equal(f.calls[0].headers["X-Saropa-Session"], "tok-fake");
     assert.equal(f.calls[0].headers.Host, "127.0.0.1:41234");
     assert.ok(!f.calls[0].url.includes("tok-fake"));
+  });
+
+  it("only the idle check gets the long limit", async () => {
+    const f = fake(() => ({ status: 200, body: {} }));
+    const c = new DaemonClient(() => SESSION, f.request);
+    await c.act({ kind: "jobs.queue_idle" });
+    await c.act({ kind: "jobs.pause", job_id: "j" });
+    assert.deepEqual(f.calls.map((x) => x.timeoutMs), [QUEUE_IDLE_TIMEOUT_MS, undefined]);
   });
 
   it("views, strings and actions use the WS11 routes", async () => {
