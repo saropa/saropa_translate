@@ -19,11 +19,16 @@
 .is-card + .is-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
 .is-card[hidden] { display: none; }
 .is-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--text-body); font-weight: 600; }
-.is-subtitle { margin: 0; font-size: var(--text-body); font-weight: 600; }
+/* A part inside one open issue (Examples, Note, History): smaller and muted, so it does not read as a section of
+   the tab like "Issues" or "Report an Issue". */
+.is-subtitle { margin: 0; color: var(--screen-muted); font-size: var(--text-small); font-weight: 600; }
 .is-part { display: grid; gap: 4px; min-width: 0; }
 
 /* The filter row: language, kind, search and Clear Filters; one column at narrow widths. */
 .is-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The chips and the filter row together; hidden when there is no issue to filter. */
+.is-filters { display: grid; gap: 12px; min-width: 0; }
+.is-filters[hidden] { display: none; }
 .is-input {
   box-sizing: border-box;
   min-height: 26px;
@@ -109,7 +114,7 @@
 .is-trend-opened { fill: var(--screen-fg); }
 .is-trend-fixed { fill: var(--screen-muted); }
 .is-trend-base { stroke: var(--screen-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.is-trend-words, .is-trend-none { margin: 0; color: var(--screen-muted); overflow-wrap: anywhere; }
+.is-trend-words { margin: 0; color: var(--screen-muted); overflow-wrap: anywhere; }
 
 /* The form: one column of labeled fields. */
 .is-fields { display: grid; gap: 8px; min-width: 0; }

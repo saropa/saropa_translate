@@ -163,6 +163,14 @@
     return node;
   }
 
+  /**
+   * True for a bare internal code (a rule ID such as "avoid_hardcoded_strings"): one word joined by _ or . with no
+   * space. The "Found" line shows the tool's sentences only; a code tells the reader nothing.
+   */
+  function isCode(detail) {
+    return /^[a-z0-9]+([_.:-][a-z0-9]+)+$/i.test(String(detail));
+  }
+
   /** The tab implementation registered with the host. */
   function create() {
     let ctx = null;
@@ -356,6 +364,11 @@
       parts.filters = kit.filterChips({ items: [], onRemove: removeFilter });
       parts.lines = el("div", { class: "pr-lines" });
       parts.actions = el("div", { class: "pr-actions-bar kit-actions" });
+      // Fix: the action buttons, chips and search floated between the cards with no title saying what they act
+      // on. This heading starts the section they belong to.
+      parts.listTitle = el("h3", { class: "pr-section-title", text: t("problems.list.title"), hidden: true });
+      // The known problems' own show or hide link (drawKnown), under the filters.
+      parts.known = el("div", { class: "pr-known", hidden: true });
       // The action bar's run bar, question and result line (export, import, fix many, remove many, hide known) appear
       // here. Fix: this slot used to move into the top block, so Export for AI's progress and errors showed at the top
       // of the screen. It now stays directly under the action bar (style guide 7.14).
@@ -369,8 +382,8 @@
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.totalsSlot, parts.notice, parts.confirm, parts.plurals, parts.repairs, parts.actions,
-        parts.actionsSlot, parts.toolbar, parts.filters.node, parts.listHead, parts.lines, parts.missing, parts.bad]);
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.totalsSlot, parts.notice, parts.confirm, parts.plurals, parts.repairs,
+        parts.listTitle, parts.actions, parts.actionsSlot, parts.toolbar, parts.filters.node, parts.known, parts.listHead, parts.lines, parts.missing, parts.bad]);
       parts.list = null;
       rebuildList();
       kit.append(holder, [parts.outdated, parts.state, parts.body]);
@@ -432,7 +445,6 @@
       if (id === "kind") { view.kind = null; }
       if (id === "severity") { view.severity = null; }
       if (id === "search") { view.search = ""; parts.search.value = ""; }
-      if (id === "known") { view.showKnown = !view.showKnown; remember(); }
       if (id === "fix") { view.fix = null; }
       if (id === "step") { view.step = null; }
       draw();
@@ -441,7 +453,7 @@
     /**
      * "Clear Filters": everything shows again. Fix: when only the known filter hid the rows, the button reset filters
      * that were not on and the list stayed empty (a dead button). With nothing else left to show, the known problems
-     * are shown too, as the chip's own x would.
+     * are shown too, as their own link would.
      */
     function clearFilters() {
       view.severity = null;
@@ -555,6 +567,7 @@
       drawBad();
       drawChips();
       drawFilters();
+      drawKnown();
       drawListHead(status);
       drawLines();
       loadEverything();
@@ -567,6 +580,9 @@
       parts.tools.hidden = clean;
       parts.filters.node.hidden = clean || parts.filters.node.hidden;
       parts.list.node.hidden = clean;
+      // The section's title and the known link leave with the list they belong to.
+      parts.listTitle.hidden = clean;
+      parts.known.hidden = clean || !state.known;
       // A clean result has no missing texts either; drawList() shows the Missing view again when needed.
       parts.missing.hidden = true;
       if (!clean) {
@@ -729,7 +745,7 @@
         const run = function () { ctx.op("fix", { ids: step.ids, from: "block" }); };
         // While rows are being written the button is off: the run bar says why and offers Stop.
         const opts = { icon: "wrench", disabled: Boolean(off) || Boolean((state.busy || []).length), title: off || t("problems.button.fix_tip") };
-        const label = lead ? tp("problems.primary.fix_rule", n) : t("problems.step.start");
+        const label = lead ? tp("problems.primary.fix_rule", n) : startLabel(path, step);
         // An open confirmation owns the primary (item 8): the step button turns gray meanwhile.
         return lead && mayLead() ? kit.primary(label, run, opts) : kit.button(Object.assign({ label: label, onClick: run }, opts));
       }
@@ -739,7 +755,7 @@
         walk = { level: path.level, step: step.id, index: 0, anchors: [] };
         draw();
       };
-      const label = !lead ? t("problems.step.start") : step.id === "check" ? tp("problems.primary.check_plurals", n)
+      const label = !lead ? startLabel(path, step) : step.id === "check" ? tp("problems.primary.check_plurals", n)
         : step.id === "hand" ? tp("problems.step.hand_first", n) : tp("problems.step.check_texts", n);
       const opts = { icon: lead ? "eye" : null, busyOnClick: false,
         // Many Start buttons: each names its step to a screen reader.
@@ -748,7 +764,12 @@
       return lead && mayLead() ? kit.primary(label, open, opts) : kit.button(Object.assign({ label: label, onClick: open }, opts));
     }
 
-    /** One line of the step list: number, name, count, and Now, Done or its gray Start. */
+    /** A later step's button: "Start Step 2". Fix: a bare "Start" did not say what it starts. */
+    function startLabel(path, step) {
+      return t("problems.step.start", { step: kit.number(path.steps.indexOf(step) + 1) });
+    }
+
+    /** One line of the step list: number, name, count, and Now, Done or its gray Start Step button. */
     function stepLine(path, step, index, current) {
       const hint = path.level === "broken" ? t("problems.step." + step.id + "_hint") : "";
       const tail = step.texts === 0
@@ -1080,7 +1101,8 @@
       if (totals.missing && blockKind !== "missing") {
         // The line's next step: Translate opens the Translate tab, where the owner picks languages and runs.
         lines.push(el("p", { class: "pr-total" }, [el("span", { text: tp("problems.totals.missing", totals.missing, { count: kit.number(totals.missing) }) }),
-          kit.button({ label: t("problems.missing.translate"), icon: "play", busyOnClick: false,
+          // Fix: a boxed button with a play icon, as if a run started here. It only opens the Translate page.
+          kit.button({ label: t("problems.missing.translate"), icon: "arrow-right", kind: "link", busyOnClick: false,
             onClick: function () { ctx.command("saropaTranslate.openScreen", "translate"); } })]));
       }
       if (totals.unused && blockKind !== "unused") {
@@ -1104,8 +1126,9 @@
     }
 
     /**
-     * The list header (plan 4.7b): with a chip chosen, what is shown in its own words and count; and when the groups
-     * of that kind add up to more than its total (a text with two problems is in two groups), one line saying so.
+     * The list header (plan 4.7b): when the groups of a kind add up to more than its total (a text with two problems
+     * is in two groups), one line saying so. Fix: it also said "Showing: May be wrong · 4 texts", the very words and
+     * number of the pressed chip just above.
      */
     function drawListHead(status) {
       parts.listHead.replaceChildren();
@@ -1113,10 +1136,6 @@
       const totals = state.totals || {};
       const chip = { broken: totals.broken, warning: totals.warnings, missing: totals.missing, unused: totals.unused };
       const lines = [];
-      if (view.severity && typeof chip[view.severity] === "number") {
-        lines.push(el("p", { class: "pr-list-line", text: tp("problems.list_head." + view.severity, chip[view.severity],
-          { count: kit.number(chip[view.severity]) }) }));
-      }
       // The groups of each severity, without the kinds the total does not hold, against that severity's total.
       const over = ["broken", "warning"].filter(function (sev) {
         if (view.severity && view.severity !== sev) { return false; }
@@ -1473,19 +1492,25 @@
       if (view.fix) { items.push({ id: "fix", label: t(view.fix === "none" ? "problems.filter.no_fix" : "problems.filter.check") }); }
       // The step shown as a list (Show as List), removable like every other filter.
       if (view.step) { items.push({ id: "step", label: t("problems.filter.step", { step: stepName(view.step.level, view.step.id) }) }); }
-      if (state.known) {
-        items.push({ id: "known", label: view.showKnown ? tp("problems.filter.known_shown", state.known) : tp("problems.filter.known_hidden", state.known) });
-      }
       parts.filters.update(items);
-      // Fix (item 3): the known chip's x read "Remove the filter 3 known problems hidden", which does not say that the
-      // click shows them (or leaves them out again). Its name and tooltip now say the act with a verb. The known chip
-      // is always the last one drawn.
-      if (state.known) {
-        const removes = parts.filters.node.querySelectorAll(".kit-filter-remove");
-        const x = removes[removes.length - 1];
-        const name = t(view.showKnown ? "problems.filter.known_leave_out" : "problems.filter.known_show");
-        if (x) { x.setAttribute("aria-label", name); x.setAttribute("title", name); }
-      }
+    }
+
+    /**
+     * The problems marked as known, left out of the list or shown in it: one link that says what the click does.
+     * Fix: they were a filter chip ("3 known problems hidden") whose x was the way to SHOW them, which read as
+     * "remove", and a state that hides rows looked like a filter the reader had set.
+     */
+    function drawKnown() {
+      parts.known.replaceChildren();
+      parts.known.hidden = !state.known;
+      if (!state.known) { return; }
+      parts.known.appendChild(kit.button({ label: tp(view.showKnown ? "problems.known.leave_out" : "problems.known.show", state.known,
+        { count: kit.number(state.known) }), kind: "link", icon: view.showKnown ? "eye-closed" : "eye", busyOnClick: false,
+        onClick: function () {
+          view.showKnown = !view.showKnown;
+          remember();
+          draw();
+        } }));
     }
 
     /**
@@ -2143,10 +2168,16 @@
         // English-only project: no Remove button (nothing but the English file holds the text), so say the next step.
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.english_only") }));
       }
-      // Where the text sits and what the check found there: "Plural forms broken" alone did not say where.
+      // Each button names its row to a screen reader: many rows carry the same visible words.
+      const named = function (action) {
+        return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
+      };
+      // Where the text sits: "Plural forms broken" alone did not say where. Fix: the place was dead text, with an
+      // Open File button further down; the place itself opens the file now.
       if (row.file) {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.file") }),
-          el("code", { class: "pr-text pr-file-place", text: row.file.label })]));
+          mark(kit.button({ label: row.file.label, ariaLabel: named("file"), kind: "link", icon: "arrow-right", busyOnClick: false,
+            onClick: function () { ctx.openRef(row.file.ref); } }), "file")]));
       }
       // A row known only from the full problem list has no places of use, so no Open in Code: the card says where to
       // look instead (plain information, not a warning; Open File below still opens its translation file).
@@ -2157,14 +2188,10 @@
         // Why this text is held, in the screen's own words (detail is the tool's stable code, not a sentence).
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.why") }),
           el("span", { class: "pr-text kit-muted", text: heldWhy(row) })]));
-      } else if (row.file && row.detail) {
+      } else if (row.file && row.detail && !isCode(row.detail)) {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.found") }),
           el("span", { class: "pr-text kit-muted", lang: "en", text: row.detail })]));
       }
-      // Each button names its row to a screen reader: many rows carry the same visible words.
-      const named = function (action) {
-        return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
-      };
       // The compact line already carries the first action (item 31): its card does not repeat that button.
       const buttons = ROW_BUTTONS.filter(function (a) { return rowOffers(row, a) && a !== (opts && opts.skip); }).map(function (action) {
         // Fix says what it is before the click (R-P11): by fixed rules, no new translation, a backup and Undo.
@@ -2181,12 +2208,6 @@
       if (row.actions.indexOf("where") >= 0) {
         buttons.push(mark(kit.button({ label: t("problems.button.where"), ariaLabel: named("where"), kind: "secondary", icon: "go-to-file",
           busyOnClick: false, onClick: function () { rowAction(row, "where"); } }), "where"));
-      }
-      // The translation file at the text's line, for an edit by hand.
-      // A row whose first place already is this line (a plural overlap) has Open in Code for it: no second button.
-      if (row.file && !(row.where || []).some(function (w) { return w.label === row.file.label; })) {
-        buttons.push(mark(kit.button({ label: t("problems.button.file"), ariaLabel: named("file"), kind: "secondary", icon: "file",
-          busyOnClick: false, onClick: function () { ctx.openRef(row.file.ref); } }), "file"));
       }
       const items = menuItems(row);
       const menu = menus[row.id] || (menus[row.id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(row) }), items: items,
@@ -2667,9 +2688,11 @@
         // rows have no Edit and It's Fine pair, so the line shows only where the rows offer what it names.
         items.push(el("p", { class: "kit-muted", text: t("problems.primary.none") }));
       }
-      // Hide Known Problems is a quiet secondary choice beside the primary (plan 7.5).
+      // Hiding today's problems is a quiet secondary choice beside the primary (plan 7.5). Fix: it was named "Hide
+      // Known Problems" while nothing was known yet; the label names what it hides and the tooltip what follows.
       if (state.canHideKnown) {
-        items.push(kit.button({ label: t("problems.action.hide_known"), icon: "eye-closed", onClick: function () { ctx.op("hideKnown"); } }));
+        items.push(kit.button({ label: t("problems.action.hide_known"), title: t("problems.action.hide_known_tip"), icon: "eye-closed",
+          onClick: function () { ctx.op("hideKnown"); } }));
       }
       // Item 31: a filtered view selects every row on every page in one click; the bulk buttons then name that number.
       if (filtered() && parts.list.total() > 0) {

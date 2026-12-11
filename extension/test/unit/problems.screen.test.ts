@@ -113,7 +113,8 @@ describe("Problems screen: the list", () => {
     s.show(base);
     const found = row(s.panel(), target.id);
     assert.ok(found.textContent.includes("lib/l10n/app_de.arb:12"));
-    buttons(found, "Open File")[0].click();
+    // The place itself is the link that opens the file.
+    buttons(found, "lib/l10n/app_de.arb:12")[0].click();
     assert.ok(s.posted.some((m) => JSON.stringify(m).includes("T1")));
   });
 
@@ -203,9 +204,9 @@ describe("Problems screen: the list", () => {
     openGroups(s.panel());
     const ids = rowIds(s.panel());
     assert.equal(ids[0], "p-d68b22b2b420118f");
-    // The known problem is hidden by default and its filter chip says so.
+    // The known problem is hidden by default and a link offers to show it.
     assert.ok(!ids.includes("p-2de8a0a9b0ded8bb"));
-    assert.ok(text.includes("1 known problem hidden"));
+    assert.ok(text.includes("Show 1 Hidden Known Problem"));
     // The safe fix is shown under the translation, with the changed part marked.
     const fix = row(s.panel(), "p-d68b22b2b420118f");
     assert.ok(fix.textContent.includes("{count} Kontakte"));
@@ -348,7 +349,8 @@ describe("Problems screen: the list", () => {
     s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0].click();
     const head = s.panel().findAll((el) => el.classList.contains("pr-list-head"))[0].textContent;
     // Item 16: "Not required; check them after the broken ones" is said once, by the totals line, not again here.
-    assert.ok(head.includes("Showing: May be wrong · 4 texts."));
+    // The pressed chip already says the kind and its count; the header does not say them again.
+    assert.ok(!head.includes("Showing:"));
     assert.ok(!head.includes("Not required"));
     assert.ok(head.includes("Some texts have more than one problem, so the groups add up to more than 4."));
     // The totals do not change with the chip.
@@ -358,13 +360,13 @@ describe("Problems screen: the list", () => {
     assert.deepEqual(s.posted.filter((x) => x.type === "command").pop(), { type: "command", command: "saropaTranslate.openScreen", args: "translate" });
   });
 
-  it("removing the known filter chip shows the known problems", () => {
+  it("the known problems link shows them, then offers to hide them again", () => {
     const s = screen();
     s.show(model());
-    const remove = s.panel().findAll((el) => el.classList.contains("kit-filter-remove") && (el.getAttribute("aria-label") || "") === "Show Known Problems")[0];
-    remove.click();
+    buttons(s.panel(), "Show 1 Hidden Known Problem")[0].click();
     openGroups(s.panel());
     assert.ok(rowIds(s.panel()).includes("p-2de8a0a9b0ded8bb"));
+    assert.equal(buttons(s.panel(), "Hide 1 Known Problem Again").length, 1);
   });
 
   it("a focus request selects the row, filters to its language and says when the row is gone", () => {
@@ -523,7 +525,7 @@ describe("Problems screen: other states", () => {
     const s = screen();
     s.show(model());
     const b = buttons(s.panel(), "Remove 2 Bad Translations")[0];
-    assert.ok(s.panel().textContent.includes("Of 4,200 translations the old tool saved, some fail the checks."));
+    assert.ok(s.panel().textContent.includes("2 of 4,200 saved translations, kept for reuse, fail the checks."));
     b.click();
     assert.equal(s.ops().pop()!.op, "forgetBad");
   });
@@ -554,8 +556,8 @@ describe("Problems screen: guided path and critical block", () => {
     const steps = b.findAll((el) => el.classList.contains("pr-step")).map((el) => el.textContent);
     assert.equal(steps.length, 3);
     assert.ok(steps[0].startsWith("1Fix by rule (no checking needed)1") && steps[0].includes("Now"));
-    assert.ok(steps[1].includes("Check suggested plural words") && steps[1].includes("Start"));
-    assert.ok(steps[2].includes("Write the rest by hand7") && steps[2].includes("Start"));
+    assert.ok(steps[1].includes("Check suggested plural words") && steps[1].includes("Start Step 2"));
+    assert.ok(steps[2].includes("Write the rest by hand7") && steps[2].includes("Start Step 3"));
     assert.ok(text.includes("After step 1: 8 left (1 to check, 7 by hand)."));
     // One marker: the block's edge and one error icon; no "Problem" pill in it.
     assert.ok(b.classList.contains("level-problem"));
@@ -568,7 +570,7 @@ describe("Problems screen: guided path and critical block", () => {
     const s = screen();
     s.show(model());
     const steps = block(s.panel())!.findAll((el) => el.classList.contains("pr-step"));
-    buttons(steps[1], "Start")[0].click();
+    buttons(steps[1], "Start Step 2")[0].click();
     const b = block(s.panel())!;
     assert.ok(b.textContent.includes("Check suggested plural words: 1 of 1"));
     assert.ok(b.textContent.includes("step 1 of 3 · 0 of 9 fixed · 9 left"));
@@ -582,7 +584,7 @@ describe("Problems screen: guided path and critical block", () => {
     accept.click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"], row: "p-7690cf30b2fb2895" } });
     // Close goes back to the steps.
-    buttons(b, "Close")[0].click();
+    buttons(b, "Back to Steps")[0].click();
     assert.ok(block(s.panel())!.textContent.includes("After step 1"));
   });
 
@@ -592,7 +594,7 @@ describe("Problems screen: guided path and critical block", () => {
     const s = screen();
     const m = model();
     s.show(m);
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start")[0].click();
+    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start Step 2")[0].click();
     assert.ok(block(s.panel())!.textContent.includes("Check suggested plural words: 1 of 1"), "the walk is open");
     s.show({ ...m, undos: [{ id: "undo-1", tone: "ok", text: "Text written. A backup is kept.", subject: "b in German", anchor: "row:left-the-list" }] });
     const bar = s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "actions")[0];
@@ -606,7 +608,7 @@ describe("Problems screen: guided path and critical block", () => {
     const s = screen();
     const m = model();
     s.show(m);
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[2], "Start")[0].click();
+    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[2], "Start Step 3")[0].click();
     // It's Fine acts on its click; Edit would leave a form open, which keeps the row's card on screen.
     const fine = buttons(block(s.panel())!, "It's Fine")[0];
     const id = fine.dataset.row!;
@@ -637,7 +639,7 @@ describe("Problems screen: guided path and critical block", () => {
     const s = screen();
     s.show(model());
     const steps = block(s.panel())!.findAll((el) => el.classList.contains("pr-step"));
-    buttons(steps[2], "Start")[0].click();
+    buttons(steps[2], "Start Step 3")[0].click();
     let b = block(s.panel())!;
     assert.ok(b.textContent.includes("Write the rest by hand: 1 of 7"));
     assert.ok(b.textContent.includes("Why"));
@@ -655,7 +657,7 @@ describe("Problems screen: guided path and critical block", () => {
   it("Show as List ticks the step's rows, so the bulk bar names the number", () => {
     const s = screen();
     s.show(model());
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start")[0].click();
+    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start Step 2")[0].click();
     buttons(block(s.panel())!, "Show as List")[0].click();
     openGroups(s.panel());
     assert.deepEqual(rowIds(s.panel()), ["p-7690cf30b2fb2895"]);
@@ -663,7 +665,7 @@ describe("Problems screen: guided path and critical block", () => {
     assert.equal(buttons(s.panel(), "Accept 1 Ticked").length, 1);
   });
 
-  it("another chip shrinks the block to one line with its button; the list header says what is shown", () => {
+  it("another chip shrinks the block to one line with its button; the list header does not repeat the chip", () => {
     const s = screen();
     s.show(model());
     s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0].click();
@@ -671,7 +673,7 @@ describe("Problems screen: guided path and critical block", () => {
     assert.ok(b.textContent.includes("9 broken texts must be fixed · step 1 of 3 · 0 of 9 fixed · 9 left"));
     assert.equal(b.findAll((el) => el.classList.contains("pr-step")).length, 0);
     assert.deepEqual(primaries(s.panel()), ["Fix 1 Text by Rule"]);
-    assert.ok(s.panel().findAll((el) => el.classList.contains("pr-list-head"))[0].textContent.includes("Showing: May be wrong"));
+    assert.ok(!s.panel().findAll((el) => el.classList.contains("pr-list-head"))[0].textContent.includes("Showing:"));
   });
 
   it("nothing broken: the warnings path in the warning level, with its own steps", () => {
@@ -684,7 +686,7 @@ describe("Problems screen: guided path and critical block", () => {
     assert.ok(b.classList.contains("level-attention"));
     assert.ok(b.textContent.includes("Nothing is broken. 3 texts may be wrong"));
     assert.ok(b.textContent.includes("1 of 4 checked · 3 left"));
-    assert.ok(b.textContent.includes("Other doubts"));
+    assert.ok(b.textContent.includes("Other warnings"));
     assert.deepEqual(primaries(s.panel()), ["Check 2 Texts"]);
   });
 
@@ -1178,7 +1180,7 @@ describe("Problems screen: the Missing view", () => {
     openGroups(s.panel());
     assert.ok(!rowIds(s.panel()).some((id) => missingIds.includes(id)));
     const text = s.panel().textContent;
-    assert.ok(text.includes("Translate each language below, then check again to see what is left."));
+    assert.ok(text.includes("Translate each language below, then refresh this list to see what is left."));
     // One line per language with missing texts, its exact count from the check.
     const langs = m.languages.filter((l) => l.missing > 0);
     for (const l of langs) {
@@ -1188,8 +1190,8 @@ describe("Problems screen: the Missing view", () => {
     const first = missingLine(s.panel(), langs[0].locale);
     buttons(first, "Translate These")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "translateMissing", args: { locale: langs[0].locale } });
-    // Read List Again asks for a new check; it is gray, never a second blue button (item 8).
-    const again = buttons(s.panel(), "Read List Again")[0];
+    // Refresh List asks for a new check; it is gray, never a second blue button (item 8).
+    const again = buttons(s.panel(), "Refresh List")[0];
     assert.ok(again.classList.contains("btn-secondary"));
     // The language line has the gray not-translated look, never the yellow attention frame (item 20).
     assert.ok(!first.classList.contains("level-attention"));
@@ -1291,7 +1293,7 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
     buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference")[0].click();
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
     assert.ok(r.textContent.includes("Allowed differences in length"));
-    assert.ok(r.textContent.includes("until it is saved to the project"));
+    assert.ok(r.textContent.includes("until you save it to the project"));
     // The (i) button opens the catalog's explanation inline and says so to a screen reader.
     const info = r.findAll((el) => el.tagName === "button" && el.classList.contains("set-info"))[0];
     assert.equal(info.getAttribute("aria-expanded"), "false");
@@ -1388,7 +1390,7 @@ describe("Problems screen: doubled plural forms", () => {
   it("says what to do with texts no button can fix, as plain information without a button", () => {
     const scr = screen();
     scr.show({ ...model(), plurals: { texts: 0, left: 2, readOnly: false, files: [] } });
-    assert.match(scr.panel().textContent, /2 texts with two forms in one slot have no safe automatic fix/);
+    assert.match(scr.panel().textContent, /2 more texts need a fix by hand/);
     assert.equal(buttons(scr.panel(), "Fix 0 Plural Texts").length, 0);
     assert.equal(scr.panel().querySelectorAll(".kit-framed").filter((n) => n.classList.contains("pr-plurals")).length, 0, "no attention border without a button that clears it");
   });
@@ -1424,7 +1426,7 @@ describe("Problems screen: texts not sent again (owner-approved feature)", () =>
     assert.match(found.textContent, /lib\/l10n\/app_ru\.arb:12/);
     assert.match(found.textContent, /Qwen 3\.5 9B put a fixed number into a plural form/);
     assert.equal(buttons(found, "Edit").length, 1);
-    assert.equal(buttons(found, "Open File").length, 1);
+    assert.equal(buttons(found, "lib/l10n/app_ru.arb:12").length, 1);
     buttons(found, "Translate Again")[0].click();
     // The click only asks the extension, which shows the inline confirmation; nothing runs from the screen.
     assert.deepEqual(scr.ops().pop(), { type: "op", tab: "problems", op: "retry", args: { id: held.id } });
@@ -1541,7 +1543,7 @@ describe("Problems screen: walk fixes", () => {
     // Show as List ticks the step's rows: every ticked suggestion is drawn open with its before and after.
     const t = screen();
     t.show(model());
-    buttons(block(t.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start")[0].click();
+    buttons(block(t.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start Step 2")[0].click();
     buttons(block(t.panel())!, "Show as List")[0].click();
     openGroups(t.panel());
     // The row that slid out of the list when the walk-through took it may still be leaving; the drawn one is checked.
@@ -1561,7 +1563,7 @@ describe("Problems screen: walk fixes", () => {
     assert.deepEqual(primaries(s.panel()), ["Fix 1 Text by Rule"]);
   });
 
-  it("item 3: Clear Filters shows the known problems when only they are hidden; the known x says its act", () => {
+  it("item 3: Clear Filters shows the known problems when only they are hidden; the known link says its act", () => {
     const s = screen();
     const m = model();
     m.rows = m.rows.filter((r) => r.known);
@@ -1571,12 +1573,11 @@ describe("Problems screen: walk fixes", () => {
     m.totals = { ...m.totals, warnings: 0, missing: 0, unused: 0 };
     m.languages = m.languages.map((l) => ({ ...l, missing: 0 }));
     s.show(m);
-    const x = s.panel().findAll((el) => el.classList.contains("kit-filter-remove"))[0];
-    assert.equal(x.getAttribute("aria-label"), "Show Known Problems");
+    assert.equal(buttons(s.panel(), "Show 1 Hidden Known Problem").length, 1);
     buttons(s.panel(), "Clear Filters")[0].click();
     openGroups(s.panel());
     assert.deepEqual(rowIds(s.panel()), ["p-2de8a0a9b0ded8bb"]);
-    assert.equal(s.panel().findAll((el) => el.classList.contains("kit-filter-remove"))[0].getAttribute("aria-label"), "Leave Out Known Problems");
+    assert.equal(buttons(s.panel(), "Hide 1 Known Problem Again").length, 1);
   });
 
   it("item 4: held, code-only or maybe-used rows alone get their own headline, never 'Some texts are unused'", () => {
@@ -1634,14 +1635,14 @@ describe("Problems screen: walk fixes", () => {
     m.rows.push(second);
     m.path = { ...m.path!, steps: m.path!.steps.map((st) => (st.id === "hand" ? { ...st, texts: 1, ids: [first.id, second.id] } : st)) };
     s.show(m);
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[2], "Start")[0].click();
+    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[2], "Start Step 3")[0].click();
     const b = block(s.panel())!;
     assert.equal(b.findAll((el) => el.classList.contains("pr-row")).length, 2);
     assert.ok(b.textContent.includes("Edit opens the text to write it again."));
     assert.ok(!b.textContent.includes("It's Fine keeps"));
   });
 
-  it("item 8: an open confirmation grays the block's button; Save on Languages is gray beside the block", () => {
+  it("item 8: an open confirmation grays the block's button; Open Languages to Save is gray beside the block", () => {
     const s = screen();
     s.show(model(), { id: "c1", text: "Remove the German text? A backup is kept.", action: "Remove Translation" });
     assert.deepEqual(primaries(s.panel()), ["Remove Translation"]);
@@ -1649,7 +1650,7 @@ describe("Problems screen: walk fixes", () => {
     const m = model();
     m.notes = { "p-49665fd5d8e4caa7": "Allowed for this text." };
     s.show(m);
-    const save = buttons(row(s.panel(), "p-49665fd5d8e4caa7"), "Save on Languages")[0];
+    const save = buttons(row(s.panel(), "p-49665fd5d8e4caa7"), "Open Languages to Save")[0];
     assert.ok(save.classList.contains("btn-secondary"));
   });
 
