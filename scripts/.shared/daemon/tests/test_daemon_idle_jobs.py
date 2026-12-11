@@ -158,6 +158,50 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, api.ERR_REFUSED)
         self.assertEqual(len(self.queue.entries), 0)
 
+    def test_helper_started_by_an_agent_refuses_before_reading_projects(self):
+        """Fix: the refusal came only after every project was read."""
+        read, refused = [], []
+        self.backend.agent_env = lambda: ["CLAUDE_AGENT_SDK_VERSION"]
+        self.backend._projects = lambda: read.append(1) or []
+        self.backend.on_refused = lambda kind, problems: refused.append((kind, problems))
+        with self.assertRaises(server.ActionError) as ctx:
+            self.backend.act({"kind": "jobs.queue_idle"})
+        self.assertEqual(read, [])
+        # Same words and same log entry as the gate gave before.
+        self.assertEqual(ctx.exception.problems, [schema.agent_refusal(["CLAUDE_AGENT_SDK_VERSION"])])
+        self.assertEqual([kind for kind, _ in refused], ["jobs.queue_idle"])
+
+    def test_ask_during_a_check_is_refused_at_once(self):
+        """Fix: later asks waited for the lock, one parked server thread each (the memory leak)."""
+        inner = []
+
+        def rows(_entry):
+            """Ask again from inside the running check; a blocking lock would hang here."""
+            try:
+                self.backend.act({"kind": "jobs.queue_idle"})
+            except server.ActionError as exc:
+                inner.append((exc.code, exc.problems))
+            return [Row("fr", "missing")]
+
+        self.backend._idle_rows = rows
+        first = self.backend.act({"kind": "jobs.queue_idle"})
+        self.assertEqual(inner, [(api.ERR_REFUSED, [hb.IDLE_BUSY])])
+        self.assertEqual(len(first["queued"]), 1)
+        # The lock is free again afterwards.
+        self.backend._idle_rows = lambda e: [Row("fr", "missing")]
+        self.assertEqual(self.backend.act({"kind": "jobs.queue_idle"})["queued"], [])
+
+    def test_a_failed_check_frees_the_lock(self):
+        """A check that raised must not leave every later ask reading busy."""
+        def broken():
+            """An unreadable registry."""
+            raise ValueError("broken")
+
+        self.backend._projects = broken
+        with self.assertRaises(server.ActionError):
+            self.backend.act({"kind": "jobs.queue_idle"})
+        self.assertFalse(self.backend._idle_lock.locked())
+
 
 class SwitchJobTests(unittest.TestCase):
     """A job the idle switch queued lives only while the owner's choices still cover it."""
