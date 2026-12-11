@@ -22,10 +22,12 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import _daemon_env as env  # noqa: E402
 
 import inspect  # noqa: E402
+import io  # noqa: E402
 import json  # noqa: E402
 import unittest  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from datetime import timedelta  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 from unittest import mock  # noqa: E402
 
 from daemon import api, levels_jobs, schema, server  # noqa: E402
@@ -118,17 +120,15 @@ class AppTests(unittest.TestCase):
         self.assertEqual(big.status, 413)
 
     def test_unreadable_action_names_the_request_and_is_logged(self):
-        """The old answer was the bare "body is not JSON"; a chunked body is now refused by its real reason."""
-        base = {"host": HOST, "content-type": "application/json", api.TOKEN_HEADER.lower(): "tok-123"}
-        for headers, status, word in (({"transfer-encoding": "chunked"}, 411, "Content-Length"),
-                                      ({}, 400, "(0 bytes) is not valid JSON")):
-            with self.subTest(status=status), self.assertLogs("saropa.daemon.server", "WARNING") as logged:
-                resp = self.app.handle(server.Request("POST", "/api/action", {**base, **headers}, b""))
-                problem = json.loads(resp.body)["error"]["problems"][0]
-                self.assertEqual(resp.status, status)
-                self.assertIn("POST /api/action", problem)
-                self.assertIn(word, problem)
-                self.assertIn(problem, logged.output[0])
+        """The old answer was the bare "body is not JSON"; it now names the request and size, and is logged."""
+        headers = {"host": HOST, "content-type": "application/json", api.TOKEN_HEADER.lower(): "tok-123"}
+        with self.assertLogs("saropa.daemon.server", "WARNING") as logged:
+            resp = self.app.handle(server.Request("POST", "/api/action", headers, b""))
+        problem = json.loads(resp.body)["error"]["problems"][0]
+        self.assertEqual(resp.status, 400)
+        self.assertIn("POST /api/action", problem)
+        self.assertIn("(0 bytes) is not valid JSON", problem)
+        self.assertIn(problem, logged.output[0])
         self.assertEqual(self.backend.actions, [])
 
     def test_host_check_blocks_rebinding(self):
@@ -184,6 +184,91 @@ class AppTests(unittest.TestCase):
         resp = self.req("GET", "/api/status")
         self.assertEqual(resp.status, 500)
         self.assertNotIn(b"secret", resp.body)
+
+
+class RequestBodyTests(unittest.TestCase):
+    """The HTTP shell reading raw bytes: chunked bodies (extension builds up to 0.6.6) and Content-Length.
+
+    The handler is fed from memory, because ``_hub_env`` blocks sockets.
+    """
+
+    # Byte for byte what Node 25 sends for write() + end() with no Content-Length (the 0.6.6 client).
+    NODE_BODY = '{"kind":"jobs.pause","job_id":"j-é"}'.encode("utf-8")
+    NODE_CHUNKS = b"25\r\n" + NODE_BODY + b"\r\n0\r\n\r\n"
+
+    def setUp(self):
+        """A real app behind the handler, with a recording backend."""
+        self.backend = FakeBackend()
+        self.app = server.App(self.backend, server.Session(env.fake_clock(), token="tok-123"), PORT)
+
+    def send(self, payload, *, token="tok-123", framing=("Transfer-Encoding: chunked",)):
+        """Run one raw POST /api/action through the handler; returns (status, answer document)."""
+        head = ["POST /api/action HTTP/1.1", f"X-Saropa-Session: {token}", f"Host: {HOST}",
+                "Content-Type: application/json", "Connection: keep-alive", *framing]
+        handler = object.__new__(server._Handler)   # no socket: the streams are set by hand
+        handler.rfile = io.BytesIO("\r\n".join(head).encode("ascii") + b"\r\n\r\n" + payload)
+        handler.wfile = io.BytesIO()
+        handler.server = SimpleNamespace(app=self.app)
+        handler.client_address = ("127.0.0.1", 0)
+        handler.handle_one_request()
+        answer_head, _, answer = handler.wfile.getvalue().partition(b"\r\n\r\n")
+        return int(answer_head.split()[1]), json.loads(answer)
+
+    def test_node_chunked_request_reaches_the_backend(self):
+        status, answer = self.send(self.NODE_CHUNKS)
+        self.assertEqual((status, answer), (200, {"affected": 2}))
+        self.assertEqual(self.backend.actions, [{"kind": "jobs.pause", "job_id": "j-é"}])
+
+    def test_several_chunks_with_extensions_and_trailers_are_joined(self):
+        body = self.NODE_BODY
+        payload = (b"A;name=value\r\n" + body[:10] + b"\r\n" + b"%X\r\n" % (len(body) - 10) + body[10:]
+                   + b"\r\n0\r\nX-Trailer: 1\r\n\r\n")
+        self.assertEqual(self.send(payload)[0], 200)
+        self.assertEqual(self.backend.actions, [json.loads(body)])
+
+    def test_content_length_request_still_works(self):
+        length = (f"Content-Length: {len(self.NODE_BODY)}",)
+        self.assertEqual(self.send(self.NODE_BODY, framing=length)[0], 200)
+
+    def test_chunked_needs_the_token_too(self):
+        self.assertEqual(self.send(self.NODE_CHUNKS, token="wrong")[0], 403)
+        self.assertEqual(self.backend.actions, [])
+
+    def test_malformed_chunking_is_refused_with_its_reason_and_logged(self):
+        for payload, word in ((b"zz\r\n{}\r\n0\r\n\r\n", "hexadecimal"),
+                              (b"-1\r\n{}\r\n0\r\n\r\n", "hexadecimal"),
+                              (b"0x2\r\n{}\r\n0\r\n\r\n", "hexadecimal"),
+                              (b"9\r\n{}", "ended inside a chunk"),
+                              (b"1\r\n{}\r\n0\r\n\r\n", "not followed by CRLF"),
+                              (b"2\n{}\n0\n\n", "does not end with CRLF"),
+                              (b"2\r\n{}\r\n", "does not end with CRLF"),       # no last chunk
+                              (b"0\r\n", "does not end with CRLF"),             # no final empty line
+                              (b"1;" + b"x" * server.MAX_CHUNK_LINE + b"\r\n", "too long"),
+                              (b"0\r\n" + b"X: 1\r\n" * (server.MAX_TRAILERS + 1) + b"\r\n", "too many trailer")):
+            with self.subTest(payload=payload[:20]), self.assertLogs("saropa.daemon.server", "WARNING") as logged:
+                status, answer = self.send(payload)
+                self.assertEqual(status, 400)
+                self.assertIn(word, answer["error"]["problems"][0])
+                self.assertIn(word, logged.output[0])
+        self.assertEqual(self.backend.actions, [])
+
+    def test_chunked_has_the_same_size_limit(self):
+        half = server.MAX_BODY // 2 + 1
+        chunk = b"%x\r\n" % half + b"x" * half + b"\r\n"
+        # One oversized announcement, and two chunks that only exceed the limit together.
+        for payload in (b"%x\r\n" % (server.MAX_BODY + 1), b"f" * 100 + b"\r\n", chunk + chunk + b"0\r\n\r\n"):
+            with self.subTest(size=len(payload)), self.assertLogs("saropa.daemon.server", "WARNING"):
+                self.assertEqual(self.send(payload)[0], 413)
+        with self.assertLogs("saropa.daemon.server", "WARNING"):
+            self.assertEqual(self.send(b"", framing=(f"Content-Length: {server.MAX_BODY + 1}",))[0], 413)
+        self.assertEqual(self.backend.actions, [])
+
+    def test_other_framings_are_refused(self):
+        for framing, status in ((("Transfer-Encoding: gzip, chunked",), 501),
+                                (("Transfer-Encoding: chunked", "Content-Length: 2"), 400)):
+            with self.subTest(framing=framing), self.assertLogs("saropa.daemon.server", "WARNING"):
+                self.assertEqual(self.send(self.NODE_CHUNKS, framing=framing)[0], status)
+        self.assertEqual(self.backend.actions, [])
 
 
 class LoopbackTests(unittest.TestCase):
