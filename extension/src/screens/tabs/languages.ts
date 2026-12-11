@@ -140,6 +140,31 @@ export interface LanguagesState {
   hubRepo: OverviewState["hubRepo"];
   notesResult: OverviewState["notesResult"];
   manifestText: OverviewState["manifestText"];
+  /**
+   * saropa.com's page texts (one translation set over every page of the site): the folder of its English page
+   * files, the pages read and the distinct texts over them. Null for every other project.
+   */
+  pageTexts: PageTextsView | null;
+  /** Names kept in English (the project's do-not-translate list); null until the settings are read. */
+  dnt: DntView | null;
+}
+
+/** saropa.com's page texts, as the Translation files part names them. */
+export interface PageTextsView {
+  folder: string;
+  pages: number;
+  texts: number;
+}
+
+/**
+ * Names kept in English (owner decision 3, saropa.com support): the project's do-not-translate list, edited here.
+ * Each change writes the tool's copy of the settings; the Save to Project bar then offers the write.
+ */
+export interface DntView {
+  terms: string[];
+  /** The last add or remove: a refusal, or a removal with Undo (re-adds the name). */
+  note: { level: "ok" | "problem"; line: string; undo: string | null } | null;
+  busy: boolean;
 }
 
 /** Every control this tab offers, by inventory id (owner rule R34). */
@@ -159,6 +184,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "after_run", label: "After translation finishes", gate: "write" },
   // W9: Overview's parts drawn on this page: the list itself, the settings notes and their literal-text fix.
   { fn: "projconf.show", label: "Project languages", gate: "auto" },
+  // Owner decision 3 (saropa.com support): the names kept in English are edited here, by projconf.change with the
+  // ops add-dnt and remove-dnt, so they are covered by the projconf.change row above.
   { fn: "doctor", label: "Project settings notes", gate: "auto" },
   { fn: "projconf.manifest_text", label: "Fix Literal Text", gate: "write" },
 ];
@@ -207,6 +234,70 @@ async function keepDefaults(ctx: TabContext): Promise<void> {
 }
 
 /**
+ * saropa.com's page texts from the projconf answer: the first detected set that names its English by a glob of page
+ * files. Null for any other project, and from a tool older than the counts.
+ */
+export function pageTextsOf(config: ProjectConfig | null): PageTextsView | null {
+  const set = config?.detected?.resources?.find((r) => typeof r.catalogs === "string" && typeof r.pages === "number");
+  // Only a set the tool counted is drawn: a line without its numbers would say nothing.
+  if (!set || typeof set.catalogs !== "string" || typeof set.pages !== "number" || typeof set.texts !== "number") {
+    return null;
+  }
+  // The folder of the page files, without the glob's file part ("…/catalogs/*.en.json" -> "…/catalogs").
+  const cut = set.catalogs.lastIndexOf("/");
+  return { folder: cut > 0 ? set.catalogs.slice(0, cut) : set.catalogs, pages: set.pages, texts: set.texts };
+}
+
+/** The names-kept-in-English card's view: the list from the settings in force, and the last change's line. */
+function dntOf(ctx: TabContext, config: ProjectConfig | null): DntView | null {
+  // Before the settings are read (or when they cannot be) there is no list to edit.
+  if (!config || config.error) {
+    return null;
+  }
+  return { terms: [...(config.config?.dnt_terms ?? [])],
+    note: (ctx.memory.dntNote as DntView["note"] | undefined) || null, busy: ctx.memory.dntBusy === true };
+}
+
+/**
+ * Add or remove one name kept in English (`projconf change --op add-dnt | remove-dnt`). Like a language change it
+ * writes only the tool's copy of the settings; the Save to Project bar then offers the write. An add shows in the list
+ * itself, so only a refusal gets a line (style guide 7.12); a removal says so with Undo, which adds the name back.
+ */
+async function changeDnt(ctx: TabContext, op: "add-dnt" | "remove-dnt", term: unknown): Promise<void> {
+  const folder = ctx.project?.folder;
+  const value = typeof term === "string" ? term.trim() : "";
+  ctx.memory.dntNote = null;
+  // An empty name, or a click with no open project, changes nothing; the line says why, so the click is never silent.
+  if (!folder || !value) {
+    ctx.memory.dntNote = { level: "problem", line: ctx.t("Type a name first, then press Add Name."), undo: null };
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.dntBusy = true;
+  ctx.refresh();
+  const label = op === "add-dnt" ? ctx.t("Keeping {name} in English", { name: value })
+    : ctx.t("Translating {name} again", { name: value });
+  const out = await ctx.run({ label, script: "translate",
+    args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure", resultInTab: true });
+  ctx.memory.dntBusy = false;
+  const refused = (out.json as ProjectConfigChange | null)?.refused;
+  if (out.reason === "cancel") {
+    // Stopped by the person: the run bar says so; no line repeats it.
+    ctx.memory.dntNote = null;
+  } else if (refused && refused.length) {
+    ctx.memory.dntNote = { level: "problem", line: refused[0].reason, undo: null };
+  } else if (!out.ok) {
+    ctx.memory.dntNote = { level: "problem", line: out.summary || ctx.t("The name could not be changed. Open the log, then try again."), undo: null };
+  } else if (op === "remove-dnt") {
+    // A removal leaves no row to show it, so the line says it and offers the way back.
+    ctx.memory.dntNote = { level: "ok", line: ctx.t("{name} is translated again. Save to the project to keep it.", { name: value }), undo: value };
+  }
+  // The list and the save bar follow the change.
+  ctx.requestCheck("projconf", "names kept in English");
+  ctx.refresh();
+}
+
+/**
  * One language's plural and ordinal checks from the projconf answer. A tag the answer leaves out, or an answer
  * from a tool older than the field, gives null: the row then shows no claim rather than a guessed one.
  */
@@ -248,6 +339,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     afterRun: afterRunView(ctx, !!o.config?.save?.fields.some((f) => f === "after_run" || f.startsWith("after_run"))),
     // W9: Overview's notes, built with this tab's context, so their results are this tab's.
     notes: o.notes, hubRepo: o.hubRepo, notesResult: o.notesResult, manifestText: o.manifestText,
+    // saropa.com support: the page texts line in the files part and the names kept in English.
+    pageTexts: pageTextsOf(config), dnt: dntOf(ctx, config),
   };
 }
 
@@ -307,6 +400,10 @@ export const controller: TabController = {
       case "manifestTemplate":
       case "manifestReset":
         return "files";
+      case "addDnt":
+      case "removeDnt":
+        // The names card holds the field, the rows and their result line.
+        return "dnt";
       case "save":
         return "save";
       case "approveProject":
@@ -425,6 +522,11 @@ export const controller: TabController = {
       }
       case "keepDefaults":
         await keepDefaults(ctx);
+        return;
+      case "addDnt":
+      case "removeDnt":
+        // Names kept in English (owner decision 3): one name per click, in the tool's copy of the settings.
+        await changeDnt(ctx, op === "addDnt" ? "add-dnt" : "remove-dnt", (args as { term?: unknown } | null)?.term);
         return;
       case "openTranslate":
         // The headline's Translate {n} Texts opens the Translate home (UX redesign 7.6, W10 checked): the run starts

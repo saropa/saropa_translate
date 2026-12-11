@@ -58,6 +58,14 @@ export interface GitData {
 /** The tool's own folder in a project (project.ts CONFIG_DIR; repeated here to keep this module free of it). */
 export const HISTORY_DIR = ".saropa-translate";
 
+/**
+ * The made-by file beside each saropa.com language file (`de.prov.json` beside `de.json`), the one suffix the tool's
+ * `hub.adapters.html_tm.PROV_SUFFIX` writes. The tool writes a record there for every value it writes, so the file
+ * changes with its language file and is committed with it.
+ */
+export const MADE_BY_SUFFIX = ".prov.json";
+const JSON_SUFFIX = ".json";
+
 /** A file the Finish tab lists, with the language its name holds (translation files only). */
 export interface FinishFile extends GitEntry {
   /** The language tag from the file name ({file_tag}), as written there; null for a history file. */
@@ -119,7 +127,20 @@ export function translationPatterns(config: ProjectConfig): FilePattern[] {
   const tags = [...(config.config?.locales ?? []), ...(config.detected?.locales ?? []),
     ...(config.detected?.resources ?? []).flatMap((r) => r.locales ?? []), ...Object.keys(config.names ?? {}),
     ...Object.keys(config.config?.language_names ?? {}), ...Object.keys(spelled), ...Object.values(spelled).flat()];
-  return all.map((r) => ({ source: r.source, pattern: r.pattern, tags }));
+  return all.flatMap((r) => [{ source: r.source, pattern: r.pattern, tags }, ...madeByPatterns(r, tags)]);
+}
+
+/**
+ * The made-by file pattern of a page-texts set (saropa.com: `tm/{file_tag}.prov.json` beside `tm/{file_tag}.json`),
+ * or none. Owner decision: the tool's Commit tab commits the site's translation files, and the made-by record the
+ * tool writes beside each value must go in the same commit, or the site's upgrade step would not see the tool's mark.
+ */
+function madeByPatterns(r: FilePattern, tags: readonly string[]): FilePattern[] {
+  // Only page texts keep a made-by file, and only a pattern ending in .json has one beside it.
+  if (!r.catalogs || !r.pattern.endsWith(JSON_SUFFIX) || r.pattern.endsWith(MADE_BY_SUFFIX)) {
+    return [];
+  }
+  return [{ source: r.source, pattern: r.pattern.slice(0, -JSON_SUFFIX.length) + MADE_BY_SUFFIX, tags }];
 }
 
 /**

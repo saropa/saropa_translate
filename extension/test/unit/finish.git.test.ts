@@ -13,9 +13,9 @@ import * as path from "path";
 import { after, describe, it } from "node:test";
 
 import { runGit } from "../../src/checks/kinds/git";
-import { CheckContext } from "../../src/checks/types";
+import { CheckContext, ProjectConfig } from "../../src/checks/types";
 import { classify, commitFiles, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
-  undoCommit } from "../../src/git/finishModel";
+  translationPatterns, undoCommit } from "../../src/git/finishModel";
 import { GitRun } from "../../src/git/gitCli";
 import { RESOURCES, cleanRepos, git, run, tempDir, tempRepo, write } from "./finishRepo";
 
@@ -43,6 +43,24 @@ describe("finish: which files are listed", () => {
       { path: "lib/l10n/app_de.arb", change: "untracked" }], RESOURCES);
     assert.deepEqual(f.translation.map((x) => [x.path, x.tag]), [["lib/l10n/app_de.arb", "de"], ["lib/l10n/app_fr.arb", "fr"]]);
     assert.deepEqual(f.history.map((x) => x.path), [".saropa-translate/levels.jsonl"]);
+  });
+
+  it("saropa.com: each language's made-by file is listed with its language file; other TM files are not", () => {
+    // The page-texts set as projconf sends it: English by a glob (no source file), one TM file per language.
+    const config = { config: { locales: ["de", "pt-BR"], resources: [{ source: "", pattern: "i18n/tm/{file_tag}.json",
+      catalogs: "i18n/catalogs/*.en.json" }] }, detected: { locales: [], resources: [] }, names: {} } as unknown as ProjectConfig;
+    const patterns = translationPatterns(config);
+    assert.deepEqual(patterns.map((p) => p.pattern), ["i18n/tm/{file_tag}.json", "i18n/tm/{file_tag}.prov.json"]);
+    const f = classify([{ path: "i18n/tm/de.json", change: "modified" }, { path: "i18n/tm/de.prov.json", change: "modified" },
+      { path: "i18n/tm/pt-BR.prov.json", change: "modified" }, { path: "i18n/tm/de.errors.json", change: "modified" },
+      { path: "i18n/tm/integrity_baseline.json", change: "modified" }, { path: "i18n/catalogs/about.en.json", change: "modified" }],
+    patterns);
+    assert.deepEqual(f.translation.map((x) => [x.path, x.tag]),
+      [["i18n/tm/de.json", "de"], ["i18n/tm/de.prov.json", "de"], ["i18n/tm/pt-BR.prov.json", "pt-BR"]]);
+    // A set without page texts gets no made-by pattern.
+    const plain = translationPatterns({ config: { locales: ["fr"], resources: [{ source: "en.json", pattern: "{file_tag}.json" }] },
+      detected: { locales: [], resources: [] }, names: {} } as unknown as ProjectConfig);
+    assert.deepEqual(plain.map((p) => p.pattern), ["{file_tag}.json"]);
   });
 
   it("reads porcelain v2: branch, upstream, ahead, changes and renames, inside the project folder only", () => {
