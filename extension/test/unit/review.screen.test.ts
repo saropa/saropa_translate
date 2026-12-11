@@ -100,7 +100,7 @@ describe("review screen", () => {
     const s = load();
     s.tab(viewOf(READY));
     const chips = byClass(s.screen, "kit-chip");
-    // Plan 4.5: the empty "Fails a newer check" chip waits behind the Show Other Groups (0) toggle.
+    // Plan 4.5: the empty "Fails a newer check" chip waits behind the Show Empty Groups toggle.
     assert.deepEqual(chips.map((c) => c.textContent), ["Held back1", "English changed1", "Made by an old engine2", "Redone, not accepted1",
       "Approved2", "Locked1"]);
     assert.equal(chips[2].getAttribute("aria-pressed"), "true");
@@ -115,10 +115,10 @@ describe("review screen", () => {
   it("the empty chips open from one toggle, and chips carry no color (plan 4.5, 5.7)", () => {
     const s = load();
     s.tab(viewOf(READY));
-    const toggle = buttons(s.screen, "Show Other Groups (0)")[0];
+    const toggle = buttons(s.screen, "Show Empty Groups")[0];
     toggle.click();
     assert.ok(byClass(s.screen, "kit-chip").some((c) => c.textContent === "Fails a newer check0"));
-    assert.equal(buttons(s.screen, "Hide Other Groups").length, 1);
+    assert.equal(buttons(s.screen, "Hide Empty Groups").length, 1);
     // No chip is status-framed: the headline carries the level once.
     assert.equal(byClass(s.screen, "kit-chip").filter((c) => c.classList.contains("kit-framed")).length, 0);
   });
@@ -345,8 +345,8 @@ describe("review screen", () => {
     box.checked = true;
     box.dispatch("change");
     assert.equal(primaries(s.screen)[0].textContent, "Redo 1 Text");
-    assert.equal(buttons(s.screen, "Approve 1").length, 1);
-    buttons(s.screen, "Keep 1")[0].click();
+    assert.equal(buttons(s.screen, "Approve 1 Text").length, 1);
+    buttons(s.screen, "Keep 1 Text")[0].click();
     const op = s.ops().pop()!;
     assert.equal(op.op, "keep");
     assert.equal((op.args as { ids: string[] }).ids.length, 1);
@@ -412,6 +412,35 @@ describe("review screen", () => {
     // The Approved chip is shown so earlier decisions can be looked at and undone, but nothing is a to-do.
     assert.equal(primaries(s.screen).length, 0);
     assert.equal(buttons(s.screen, "Lock 2 Texts").length, 1);
+  });
+});
+
+describe("review screen: labels name their object", () => {
+  it("a row's menu says what each entry acts on, and an inline button says what it does", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    openGroups(s.screen);
+    const holder = byClass(s.screen, "review-row").find((r) => shown(r))!;
+    holder.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
+    const items = s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item")).map((el) => el.textContent);
+    assert.ok(items.includes("Approve This Translation"), items.join());
+    // Keep is an inline button of this row, so the menu does not list it a second time.
+    assert.ok(!items.includes("Keep This Translation"), items.join());
+    assert.equal(buttons(holder, "Keep")[0].getAttribute("title"), "Leave this translation as it is and take it off this list");
+  });
+
+  it("the model and redo filters sit in Settings for Redo, not in Narrow the list", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    assert.equal(byClass(byClass(s.screen, "review-redo")[0], "review-model-name").length, 1);
+    assert.equal(byClass(byClass(s.screen, "review-narrow")[0], "review-model-name").length, 0);
+  });
+
+  it("Held back says what to do once, in the headline", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    byClass(s.screen, "kit-chip")[0].click();
+    assert.ok(!shown(byClass(s.screen, "review-chip-hint")[0]));
   });
 });
 
@@ -499,16 +528,16 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     assert.deepEqual(asked.pop()!.args, { run: "r1" });
   });
 
-  it("backup texts nothing can put back are gray facts; only the ones a control can clear stay warnings", () => {
+  it("no backup text is a warning: putting one back is a choice", () => {
     const s = load();
     const item = (id: string, status: string) => ({ id, key: id, locale: "de", status, current: "x", before: "y" });
     s.tab({ ...(viewOf(READY) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false, refused: null, error: null,
       items: [item("a", "changed"), item("b", "gone"), item("c", "bad_backup"), item("d", "protected"), item("e", "ready")] } });
     const list = byClass(s.screen, "review-restore-list")[0];
-    // Three gray facts, no red problem; the person's text (tick box) and the ready text (button) keep yellow.
-    assert.equal(levelsIn(list, "neutral").length, 3);
+    // Every one is a gray fact: no red problem, no yellow warning.
+    assert.equal(levelsIn(list, "neutral").length, 5);
     assert.equal(levelsIn(list, "problem").length, 0);
-    assert.equal(levelsIn(list, "attention").length, 2);
+    assert.equal(levelsIn(list, "attention").length, 0);
   });
 
   it("a refused restore says where Allow Changes is", () => {
@@ -560,6 +589,8 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     assert.ok(bar.textContent.includes("This project's glossary, kept by the tool"));
     assert.ok(bar.textContent.includes("until it is saved to the project"));
     const info = bar.findAll((el) => el.classList.contains("set-info"))[0];
+    // The tooltip says what the button does, not a sentence built around the setting's name.
+    assert.equal(info.getAttribute("title"), "Show or hide the explanation");
     info.click();
     assert.equal(info.getAttribute("aria-expanded"), "true");
     const boxes = bar.findAll((el) => el.tagName === "input");

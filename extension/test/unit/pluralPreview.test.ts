@@ -193,7 +193,7 @@ describe("plural preview on the screen", () => {
     assert.equal(rows(node)[5][3], "Fine");
     // Missing and broken rows are marked as problems (red), the fine one is not.
     assert.equal(node.querySelectorAll(".pp-form.is-problem").length, 5);
-    assert.equal(node.querySelectorAll(".pp-status")[0].textContent, "5 forms need a fix before they ship.");
+    assert.equal(node.querySelectorAll(".pp-status")[0].textContent, "5 forms need a fix before they ship. Edit the translation; this preview follows as you type.");
     assert.ok(node.textContent.includes("Forms this language needs are missing."));
     assert.equal(node.querySelectorAll(".pp-text")[0].getAttribute("lang"), "ar");
   });
@@ -233,7 +233,7 @@ describe("plural preview on the screen", () => {
     preview.update({ value: "w", delay: 0 });
     calls[1].reject(new Error("render is not available yet"));
     await flush();
-    assert.equal(node.querySelectorAll(".pp-status")[0].textContent, "The preview is not available right now. Try again in a moment.");
+    assert.equal(node.querySelectorAll(".pp-status")[0].textContent, "The preview did not answer. Press Try Preview Again; the text can still be saved.");
     // The last good rows stay below the line.
     assert.equal(rows(node).length, 1);
   });
@@ -244,7 +244,7 @@ describe("plural preview on the screen", () => {
     calls[0].resolve({ id: 1, ok: false, error: { reason_key: "render.error.english_unreadable", line: "x" } });
     await flush();
     assert.equal((preview.node as FakeElement).querySelectorAll(".pp-status")[0].textContent,
-      "The English text is damaged, so there is nothing to compare with.");
+      "The English text is damaged, so there is no preview. Fix it in the English translation file.");
   });
 
   it("destroy stops a pending update and leaves no timer", () => {
