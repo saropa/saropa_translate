@@ -52,7 +52,9 @@
 
 /* ------------------------------------------------------------------ the setup flowchart */
 
-/* Three steps in a row with arrows between them; they stack under 600 px (style guide 5.3). */
+/* Three numbered steps in a row; they stack under 600 px (style guide 5.3). Nothing is drawn between them:
+   Fix (owner: it "reads as a collapsible control but does nothing"), the chevron that joined the steps sat
+   right before the model name and looked like an expander. The step numbers carry the order. */
 .engines-flow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -64,29 +66,14 @@
 }
 
 .engines-node {
-  position: relative;
   display: grid;
   align-content: start;
   gap: 8px;
   min-width: 0;
-  /* Flat columns joined by arrows (style guide 5.3): the boxed step cards were cards inside a card. */
+  /* Flat columns (style guide 5.3): the boxed step cards were cards inside a card. */
   padding: 0;
   counter-increment: engines-step;
   animation: kit-enter 250ms ease-out;
-}
-
-/* The arrow to the next step: a plain chevron drawn with borders, in the muted text color. */
-.engines-node:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: -17px;
-  width: 10px;
-  height: 10px;
-  /* Full text color, not muted: the arrows carry the "then" of the chain and must read at a glance. */
-  border-top: 2px solid var(--screen-fg);
-  border-right: 2px solid var(--screen-fg);
-  transform: translateY(-50%) rotate(45deg);
 }
 
 /* A step waiting for a broken one before it is dimmed, and keeps its words readable. */
@@ -154,20 +141,18 @@
 /* A node with something to do takes the whole row, so its command and buttons have room. */
 .engines-node.has-step { grid-column: 1 / -1; }
 
-/* Arrows assume equal nodes in a row; with a full-row node they are left out (the numbers keep order). */
-.engines-flow.has-steps .engines-node::after { display: none; }
-
-/* The step number in front of the title, so the order reads without the arrows. */
+/* The step number in front of the title: it is what says the order of the steps. */
 .engines-node-title::before {
   content: counter(engines-step) ". ";
   color: var(--screen-muted);
 }
 
-/* The version is the node's most important fact (owner ruling), so it is the largest text in it. */
+/* The Ollama version or model name. Fix (owner: "a completely different font size"): it was the 16 px
+   title size, which belongs to the tab's one headline; it is body text like the rest of its card. */
 .engines-node-version {
   margin: 0;
-  font-size: var(--text-title);
-  font-weight: 600;
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
 }
 
 .engines-node-detail {
@@ -399,31 +384,16 @@ a.btn.btn-primary.engines-primary-link:hover {
 /* ------------------------------------------------------------------ narrow screens */
 
 @media (max-width: 900px) {
-  /* Two steps per line; the arrow of the second points down to the next line. */
+  /* Two steps per line. */
   .engines-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .engines-model, .engines-model.is-way { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
   .engines-model-name { grid-column: 1 / -1; }
 }
 
 @media (max-width: 600px) {
-  /* One step per line, arrows pointing down (no horizontal scroll at 380 px). */
+  /* One step per line (no horizontal scroll at 380 px). */
   .engines-flow { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .engines-node:not(:last-child)::after {
-    top: auto;
-    right: auto;
-    bottom: -14px;
-    left: 50%;
-    transform: translateX(-50%) rotate(135deg);
-  }
   .engines-model, .engines-model.is-way { grid-template-columns: minmax(0, 1fr) auto; }
-}
-
-@media (min-width: 901px) {
-  .engines-node:nth-child(4n)::after { display: none; }
-}
-
-@media (max-width: 900px) and (min-width: 601px) {
-  .engines-node:nth-child(2n)::after { display: none; }
 }
 
 /* Under reduce motion the steps appear at once (style guide 6.1). */

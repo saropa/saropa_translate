@@ -172,9 +172,10 @@ tr.row-clean td:first-child {
   padding: 4px 12px 4px 0;
 }
 
+/* Fix: the value was the 16 px title size, larger than the words around it; semibold alone sets it apart. */
 .tile-value {
   color: var(--color-text);
-  font-size: var(--text-title);
+  font-size: var(--text-body);
   font-weight: 600;
 }
 
