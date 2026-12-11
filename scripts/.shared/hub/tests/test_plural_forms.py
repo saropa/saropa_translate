@@ -25,7 +25,7 @@ import write_project as wp  # noqa: E402
 from hub.cli import plural_forms as cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.settings import register  # noqa: E402
-from hub.validate import cldr_plurals  # noqa: E402
+from hub.validate import HARD, ValidateContext, cldr_plurals, validate  # noqa: E402
 from hub.write import file_undo  # noqa: E402
 from hub.write import plural_forms as engine  # noqa: E402
 from hub.write.commit import ProjectRef  # noqa: E402
@@ -159,6 +159,68 @@ class CutTests(unittest.TestCase):
                          '"\\u0041 \\ud83d\\ude00 {n, plural, =1{\\"a\\"} other{\\/c}}"')
 
 
+ONE_DAY = "{n, plural, =1{1 day} other{{n} days}}"
+
+
+def split(value: str, locale: str = "hi", english: str = ONE_DAY) -> str:
+    """*value* after the fix when the English is known."""
+    return engine.cut(value, engine.extra_ranges(value, locale, english))
+
+
+def hard(value: str, locale: str, english: str = ONE_DAY) -> list[str]:
+    """Hard check ids of *value* as an ARB translation of *english*."""
+    found = validate(english, value, ValidateContext(locale=locale, profile="arb"))
+    return [f.check_id for f in found if f.severity == HARD]
+
+
+class ZeroSplitTests(unittest.TestCase):
+    """Where "one" is 0 and 1 and worded unlike "=1", "one" becomes "=0" so both texts are right."""
+
+    def test_one_with_the_count_is_renamed(self):
+        """The contacts shape: the plural-worded "one" serves 0, "=1" serves 1; the result passes every check."""
+        for locale in ("hi", "bn", "fr", "fa", "pt"):
+            with self.subTest(locale=locale):
+                value = "{n, plural, =1{1 d} one{{n} dd} other{{n} dd}}"
+                after = split(value, locale)
+                self.assertEqual(after, "{n, plural, =1{1 d} =0{{n} dd} other{{n} dd}}")
+                self.assertEqual(hard(after, locale), [])
+                selectors = ["=1", "=0", "other"]
+                self.assertEqual([cldr_plurals.flutter_shown(locale, selectors, n) for n in (0, 1, 2)],
+                                 ["=0", "=1", "other"])
+
+    def test_one_without_the_count_gets_the_other_text(self):
+        """A "one" that names no number or a fixed one is wrong for 0, so 0 shows the "other" text."""
+        for one in ("a day", "1 day"):
+            with self.subTest(one=one):
+                value = "{n, plural, =1{x} one{" + one + "} other{{n} \"dd\"}}"
+                self.assertEqual(split(value), "{n, plural, =1{x} =0{{n} \"dd\"} other{{n} \"dd\"}}")
+
+    def test_inserted_text_is_escaped_in_the_file(self):
+        """Copied text with a quote and a line break is written as JSON needs it."""
+        literal = json.dumps("{n, plural, =1{x} one{y} other{{n} \"d\"\n}}")
+        ranges = engine.extra_ranges(json.loads(literal), "hi", ONE_DAY)
+        self.assertEqual(json.loads(engine.cut_literal(literal, ranges)),
+                         "{n, plural, =1{x} =0{{n} \"d\"\n} other{{n} \"d\"\n}}")
+
+    def test_left_where_naming_zero_cannot_help(self):
+        """Wider languages, an "=1" copied from "other", and English without "=1" or with its own "=0"."""
+        value = "{n, plural, =1{1 d} one{{n} dd} other{{n} dd}}"
+        copy = "{n, plural, =1{{n} dd} one{{n} d} other{{n} dd}}"
+        for text, locale, english in (
+                (value, "ru", ONE_DAY), (value, "fil", ONE_DAY), (copy, "hi", ONE_DAY),
+                (value, "hi", "{n, plural, one{1 day} other{{n} days}}"),
+                (value, "hi", "{n, plural, =0{none} =1{1 day} other{{n} days}}"), (value, "hi", None)):
+            with self.subTest(text=text, locale=locale, english=english):
+                self.assertEqual(engine.extra_ranges(text, locale, english), [])
+                self.assertTrue(engine.left_for_hand(text, locale, english=english))
+
+    def test_added_zero_is_allowed_only_where_one_is_zero_and_one(self):
+        """The validator accepts the added "=0" for Hindi and refuses it for German."""
+        value = "{n, plural, =0{{n} dd} =1{1 d} other{{n} dd}}"
+        self.assertEqual(hard(value, "hi"), [])
+        self.assertIn("icu.skeleton", hard(value, "de"))
+
+
 GERMAN_PATH = "lib/l10n/app_de.arb"
 ENGLISH = {"k": "{n, plural, =1{a} one{b} other{c}}", "s": "Save"}
 # A hand-formatted file: BOM, CRLF, tabs, odd spacing, an escape and metadata.
@@ -224,6 +286,22 @@ class CommandTests(_Case):
                          (0, 1, [{"resource": GERMAN_PATH, "locale": "de", "texts": 1, "values": [change], "more": 0}],
                           0, []))
         self.assertEqual((self.german.read_bytes(), self.english.read_bytes()), (GERMAN, english))
+
+    def test_apply_reads_the_english_and_names_zero(self):
+        """End to end: the French file's differently worded pair is fixed from what the English file holds."""
+        self.english.write_bytes(wp.dump({"k": ONE_DAY, "s": "Save"}))
+        self.german.unlink()
+        french = self.german.with_name("app_fr.arb")
+        french.write_bytes(wp.dump({"@@locale": "fr", "k": "{n, plural, =1{1 jour} one{{n} jours} other{{n} jours}}"}))
+        config_path = Path(self.project.root) / ".saropa/translate" / "config.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        config["locales"] = ["fr"]
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+        register.set_approval(self.hub, self.project.name, True)
+        code, doc = self.run_cli("--apply")
+        self.assertEqual((code, doc["texts"]), (0, 1))
+        self.assertEqual(json.loads(french.read_text(encoding="utf-8-sig"))["k"],
+                         "{n, plural, =1{1 jour} =0{{n} jours} other{{n} jours}}")
 
     def test_console_preview_shows_before_and_after(self):
         """Without --json the change is printed in full, before and after."""

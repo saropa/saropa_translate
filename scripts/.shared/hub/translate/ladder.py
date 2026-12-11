@@ -7,8 +7,9 @@ answer that passes:
 1. the configured mode and prompt;
 2. the same mode again, the prompt naming the exact defect, temperature raised;
 3. the alternate mode for the failing span kinds (raw to tag, tag to raw);
-4. a sentence split for a unit longer than ``split_chars``: each sentence
-   climbs steps 1-3, then the joined unit is checked again;
+4. a split: at the line breaks when an answer lost or changed them (any
+   length), else at sentence gaps for a unit longer than ``split_chars``;
+   each part climbs steps 1-3, then the joined unit is checked again;
 5. park: status ``parked``, the reason and findings kept, no value.
 
 The assembled string is then validated as a whole (C2) and checked against
@@ -72,9 +73,12 @@ from hub.prompts import encode as enc
 from hub.prompts import modes as md
 from hub.spans import IcuBlock, Parsed
 from hub.validate import HARD, Finding, ValidateContext, finding, validate
+from hub.validate.format import has_words
 from hub.validate.icu import outside_case
 
 DEFAULT_RETRY_TEMPERATURE = 0.3
+# The checks whose failure means the model could not keep the line breaks.
+_BREAK_CHECKS = frozenset({"parity.newline_count", "newline.escaped"})
 DEFAULT_SPLIT_CHARS = 200
 DEFAULT_KEEP_ALIVE = "10m"
 # num_ctx grows in these steps when a prompt does not fit (plan 5.6).
@@ -233,7 +237,9 @@ class LadderEngine:
             # The rejected answer goes with the park (meta "answer"), so a held text can offer it as a starting
             # point for a hand edit (Audit > Problems, Write by Hand); it is never written as a translation.
             return self._result(None, findings, tally, PARKED, REASON_FINDINGS, started, 5, answer=value)
-        if _english_copy(req.english, value) and not req.identical_ok:
+        # Fix: a text of placeholders and punctuation only is never sent to the model, so its value is the
+        # English; it parked as an English copy and stayed missing on every run.
+        if _english_copy(req.english, value) and not req.identical_ok and has_words(req.english, ctx.profile):
             return self._result(None, findings, tally, PARKED, builder.ENGLISH_COPY, started, 5)
         return self._result(value, findings, tally, OK, None, started, tally.step)
 
@@ -359,7 +365,7 @@ class LadderEngine:
               tally: _Tally, *, allow_split: bool = True, part: bool = False) -> _Outcome:
         """Steps 1-4 for one unit; returns the passing outcome or the last failing one.
 
-        *part* marks a sentence of a split unit: like an ICU branch (a unit
+        *part* marks a line or sentence of a split unit: like an ICU branch (a unit
         with a path), it is one part of the whole message, which its prompt
         then shows as reference (``TranslateRequest.show_whole``).
         """
@@ -378,6 +384,7 @@ class LadderEngine:
         if second.passed:
             return second
         last = second
+        tried = [first, second]
         alt = modes.alternate_for(first.failing_kinds() | second.failing_kinds())
         # Step 3 only when an alternate exists for a failing kind.
         if alt is not None:
@@ -386,24 +393,31 @@ class LadderEngine:
             if third.passed:
                 return third
             last = third
-        if allow_split and len(unit.text) > self.split_chars:
+            tried.append(third)
+        if not allow_split:
+            return last
+        # Fix: paragraphs the model folded into one parked the text on every run, since the sentence split
+        # keeps the breaks inside a part. Split at the breaks themselves, however short the text is.
+        lost_breaks = any(f.check_id in _BREAK_CHECKS for o in tried for f in o.findings)
+        split = units.split_lines(unit) if lost_breaks else None
+        by_line = split is not None
+        if split is None and len(unit.text) > self.split_chars:
             split = units.split_sentences(unit)
-            if split is not None:
-                tally.step = max(tally.step, 4)
-                parts: list[str] = []
-                for items in split.parts:
-                    part_unit = units.Unit(unit.path, items, "", "", unit.hint)
-                    # Each sentence is a part of the whole message (part=True), so its prompt can show it.
-                    piece = self._unit(req, part_unit, modes, ctx, tally, allow_split=False, part=True)
-                    if not piece.passed:
-                        return piece
-                    parts.append(piece.text)
-                joined = split.join(parts)
-                whole = self._check(unit.text, joined, None, ctx, req.identical_ok, [], _masks(unit.items))
-                if whole.passed:
-                    return whole
-                last = whole
-        return last
+        # Nothing to cut: the last answer's failure stands.
+        if split is None:
+            return last
+        tally.step = max(tally.step, 4)
+        parts: list[str] = []
+        for items in split.parts:
+            part_unit = units.Unit(unit.path, items, "", "", unit.hint)
+            # Each piece is a part of the whole message (part=True), so its prompt can show it. A long line
+            # may still be split into sentences; a sentence is never split again.
+            piece = self._unit(req, part_unit, modes, ctx, tally, allow_split=by_line, part=True)
+            if not piece.passed:
+                return piece
+            parts.append(piece.text)
+        # Passing or not, the joined text's own check is what the caller reads.
+        return self._check(unit.text, split.join(parts), None, ctx, req.identical_ok, [], _masks(unit.items))
 
     def _call(self, req: TranslateRequest, items, unit_text: str, hint: str, modes: md.ModeConfig,
               ctx: ValidateContext, tally: _Tally, defects: Sequence[str], *, retry: bool,

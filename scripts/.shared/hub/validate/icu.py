@@ -5,7 +5,10 @@ translated block against its English block:
 
 * ``icu.skeleton``: the number of blocks, argument names, ``plural`` /
   ``select`` / ``selectordinal`` keyword, ``offset:N``, the ``=N``
-  selectors and the select keys English has are kept byte for byte.
+  selectors and the select keys English has are kept byte for byte. Two ARB
+  exceptions: an ``=N`` written as its keyword (``cldr_plurals.flutter_swapped``),
+  and an ``=0`` added beside ``=1`` where ``one`` serves 0 and 1
+  (``cldr_plurals.flutter_zero_one``).
 * ``icu.keyword_translated``: a translated keyword (``seleccione``,
   ``plurale``, ``jamak``), a plural category name that is not a CLDR name,
   or a select key English does not have. A hard reject, never a repair
@@ -139,6 +142,12 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
         # alone, so it stands for "=1" without loss. This also covers an English "=1" beside "one".
         # The rule lives in cldr_plurals.flutter_swapped, shared with the benchmark checks (bench.checks).
         en_exact = sorted(set(en_exact) - cldr_plurals.flutter_swapped(ctx.locale, en_exact, tr_sel))
+        # Fix: where the language's "one" is 0 and 1, the only way to keep an English "=1" text for 1 alone is
+        # to name 0 as well, yet the added "=0" failed as a changed selector. It is allowed beside the "=1"
+        # both sides have; its body is checked against English "other", which English shows for 0.
+        if ("=0" not in en_sel and "=1" in en_sel and "=1" in tr_exact
+                and cldr_plurals.flutter_zero_one(ctx.locale)):
+            tr_exact = [s for s in tr_exact if s != "=0"]
     # Explicit selectors are frame, kept byte for byte (plan 3.7 item 2).
     if en_exact != tr_exact:
         out.append(finding("icu.skeleton", f"{en.argument}: explicit selectors {en_exact} became {tr_exact}",
@@ -149,7 +158,8 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
     if bad:
         out.append(finding("icu.keyword_translated", f"{en.argument}: {bad} are not CLDR plural categories",
                            span_kind="icu", branch=path))
-    explicit = frozenset(int(s[1:]) for s in tr_exact)
+    # Read from the translation itself, so an allowed added "=0" still counts as covering 0.
+    explicit = frozenset(int(s[1:]) for s in tr_sel if s.startswith("="))
     required = cldr_plurals.required(ctx.locale, explicit, ordinal=en.icu_type == "selectordinal",
                                      flutter=ctx.profile in FLUTTER_PROFILES)
     # Unknown locale: the table cannot say what is required, so nothing is.

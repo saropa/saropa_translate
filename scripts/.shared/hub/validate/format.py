@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from hub.locale_tags import language_of
+from hub.spans import IcuBlock, Run, SpanParseError, parse
 
 from .findings import Finding, ValidateContext, finding
 
@@ -46,6 +47,33 @@ def braces(english: str, value: str) -> list[Finding]:
     if want == got:
         return []
     return [finding("brace.imbalance", f"net braces: English {want:+d}, value {got:+d}", expected=want, actual=got)]
+
+
+# A letter or digit in any script: a text run without one has nothing to translate.
+_WORD_CHAR = re.compile(r"\w")
+
+
+def has_words(english: str, profile: str) -> bool:
+    """True when *english* has anything to translate: a letter or digit outside its protected spans.
+
+    "{symbol} {code}" or "{count} - {name}" has none, so its right translation
+    is itself and the English-copy rule must not refuse it. ICU branch bodies
+    count. Do-not-translate terms count as words: a brand name equal to the
+    English stays the project's ``identical_allowed`` decision. A text that
+    does not parse counts as having words, so nothing is let through on a guess.
+    """
+    try:
+        pending = [parse(english, profile)]
+    except SpanParseError:
+        return True
+    while pending:
+        for item in pending.pop().items:
+            if isinstance(item, IcuBlock):
+                pending += [b.body for b in item.branches]
+            # Text runs, and brand names, which the parser protects as spans although they are words.
+            elif (isinstance(item, Run) or item.kind == "dnt") and _WORD_CHAR.search(item.text):
+                return True
+    return False
 
 
 # A backslash followed by "n" that is not itself an escaped backslash ("\\n").

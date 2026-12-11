@@ -575,6 +575,17 @@ def flutter_twin_is_exact(locale: str, name: str, explicit: frozenset[int]) -> b
     return all(n in explicit for n in FLUTTER_SAMPLES if flutter_category(locale, n) == name)
 
 
+def flutter_zero_one(locale: str) -> bool:
+    """True when, in Flutter, the ``one`` text serves exactly 0 and 1 (French, Portuguese, Hindi, Bengali, Persian).
+
+    In these languages an ``=0`` beside ``=1`` names every count ``one`` serves,
+    so each of the two texts is shown for its own number alone. False where
+    ``one`` serves further counts (Russian 21, Filipino 2) or does not serve 0.
+    """
+    # Both halves: "one" reaches 0, and nothing beyond 0 and 1.
+    return flutter_category(locale, 0) == "one" and flutter_twin_is_exact(locale, "one", frozenset({0, 1}))
+
+
 def required(locale: str, explicit: frozenset[int], ordinal: bool = False,
              flutter: bool = False) -> frozenset[str] | None:
     """Categories a translated block must have, given the integers its ``=N`` selectors cover.
