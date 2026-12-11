@@ -112,6 +112,11 @@ export interface CliStatus {
   };
   hub_runner: { engine_setting: string | null; selection: string | null; model: string | null };
   models: CliModelRow[];
+  /**
+   * Every Ollama version of the model list with its download state and size, listed in `models` or not (Setup >
+   * Compare Models reads it). `installed` is null when it could not be read. Absent from an older tool.
+   */
+  catalog?: { tag: string; installed: boolean | null; installed_size_bytes: number | null; download_bytes: number | null }[];
   rollback: { available: boolean; previous: { version?: string; auto?: boolean } | null; previous_installed: boolean | null };
   removable: { tag: string; frees_bytes: number | null; frees_text: string | null; ends_rollback: boolean }[];
   trials: Record<string, { old?: { tag: string; passed: number; total: number }; new?: { tag: string; passed: number; total: number };

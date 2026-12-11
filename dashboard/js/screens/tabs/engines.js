@@ -1556,7 +1556,7 @@
   }
 
   /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
-  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders" };
+  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders", speed: "speed" };
 
   function create() {
     const parts = {};
@@ -1787,6 +1787,26 @@
       sections.folders.update({ level: warnLevel(folders), count: null, note: diskNote(ctx, view.blobs), fixes: folders });
     }
 
+    /** True while a run of this screen is under way. */
+    function running(ctx) {
+      const frame = ctx.frame && ctx.frame();
+      return Boolean(frame && frame.run && frame.run.phase === "running");
+    }
+
+    /**
+     * The Speed test section (benchParts.js). Its choices are locked while a question is open or a run works,
+     * so the counted requests are the ones sent.
+     */
+    function drawSpeed(ctx, view) {
+      const locked = Boolean(view.confirm) || running(ctx);
+      sections.speed.node.hidden = !view.speed;
+      redraw("speed", view.speed ? { speed: view.speed, locked: locked } : null, function (d) {
+        return root.SaropaBench.speed(d.speed, ctx, d.locked);
+      });
+      // No level on the header: the section has no standing warning; a failure inside carries its own Try Again.
+      sections.speed.update({ level: null, count: null, note: "", fixes: [] });
+    }
+
     /** Draw the whole view by parts. */
     function draw(state, ctx) {
       // While a confirmation is open its action is the one primary button (style guide: one per tab),
@@ -1808,7 +1828,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "signin", "llamacpp"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "signin", "llamacpp", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -1972,6 +1992,7 @@
       });
       if (picker) { drawPicker(ctx); }
       updateSections(ctx, view, shownEngines);
+      drawSpeed(ctx, view);
       // A question inside a closed section opens it: the click that asked is answered in view.
       if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
       // A refused download of a table row or of the larger model's card opens the closed Models section, so its fix is in view.
@@ -2009,14 +2030,17 @@
         sections.signin = section("signin", ctx.t("engines.signin.title"));
         sections.online = section("online", ctx.t("engines.engines.title"));
         sections.folders = section("folders", ctx.t("engines.folders.title"));
+        // The speed test, closed: an occasional measurement, not a setup step.
+        sections.speed = section("speed", ctx.t("benchmark.speed.title"));
         // The headline and steps first, then what the person was just offered or told, then the closed sections.
         ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
-        ["models", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
+        ["models", "signin", "online", "speed", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
         // The usable models, then the larger model under its own title, then the closed groups.
         ["tableTop", "machine", "models-list", "llamacpp", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
         parts["models-list"].appendChild(models.node);
         parts["models-folded"].appendChild(foldedModels.node);
         sections.signin.body.appendChild(part("signin"));
+        sections.speed.body.appendChild(part("speed"));
         ["enginesTop", "engines-list", "keysNote", "hiddenEngines", "settingSwitches"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
         parts["engines-list"].appendChild(engines.node);
         // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
@@ -2051,8 +2075,10 @@
         draw(view, ctx);
       },
       /** The first-check words follow the frame's progress while nothing is drawn yet. */
-      frame: function (frameState) {
-        if (first) { first.update(frameState && frameState.rechecking); }
+      frame: function (frameState, ctx) {
+        if (first) { first.update(frameState && frameState.rechecking); return; }
+        // A run starting or ending locks or unlocks the speed test's choices without waiting for a new state.
+        if (lastView && lastView.status !== "unavailable" && ctx) { drawSpeed(ctx, lastView); }
       },
       destroy: function () {
         Object.keys(menus).forEach(function (k) { menus[k].destroy(); });

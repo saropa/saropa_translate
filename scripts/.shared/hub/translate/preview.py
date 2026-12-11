@@ -1,6 +1,6 @@
 """The kept answers of a preview run, and accepting them (UI plan 4.8; owner ruling in section 10).
 
-"Try on This Project's Texts" on Setup > Compare Models runs the model on the
+Setup > Compare Models with "This project's texts" runs each ticked model on the
 first texts of a project and shows the translations. The owner ruled that it
 writes nothing to the project until the person accepts them. So:
 
@@ -12,7 +12,8 @@ writes nothing to the project until the person accepts them. So:
   before its first write, so ``restore <project> --run ID --apply`` (the
   screens' shared Undo) takes the accepted texts back.
 
-One preview per project is kept: a new preview replaces the older one, and an
+One preview per project and model is kept: a new preview replaces that model's
+older one (so several models can be compared and any of them accepted), and an
 accepted preview is removed, so the same answers are never written twice.
 
 An answer is written only while what it was made against still holds: the
@@ -35,7 +36,7 @@ from hub.write.commit import CHANGED_SINCE_PLAN, ProjectRef, RefusedWrite, commi
 from . import runner
 # The preview file itself is kept by preview_store, which never imports the adapters (hub source scan, plan
 # 3.9: a module that knows catalog formats must not write files). Re-exported so callers keep using preview.X.
-from .preview_store import FOLDER, VERSION, PreviewError, discard, load, path_for, save  # noqa: F401
+from .preview_store import FOLDER, VERSION, PreviewError, discard, folder_for, load, path_for, save  # noqa: F401
 
 # The JSON schema names of the preview document and of the accept result (docs/contracts/run-preview.v1.md).
 PREVIEW_SCHEMA = "run-preview.v1"
@@ -185,4 +186,4 @@ def _accept_rows(project: ProjectRef, data: dict, run_id: str, result: AcceptRes
 
 
 __all__ = ["ACCEPT_SCHEMA", "AcceptInterrupted", "AcceptResult", "BackupError", "PREVIEW_SCHEMA", "PreviewError", "STALE", "accept",
-           "discard", "document", "load", "path_for", "save"]
+           "discard", "document", "folder_for", "load", "path_for", "save"]

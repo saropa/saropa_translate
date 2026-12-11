@@ -1,0 +1,227 @@
+/*
+ * The model list of Setup > Compare Models: each model once, by its plain name, with its size, whether it is
+ * really on this PC, whether it can run now, and its download.
+ *
+ * Fix (owner: the screen was unusable): a model the engine status had no row for counted as "unknown", showed no
+ * size, stayed ticked and was treated as runnable. Download state now comes from the status's model rows and its
+ * `catalog` (every listed version, downloaded or not); only a model that is known to be on this PC and able to
+ * run can be ticked.
+ *
+ * Downloads use the existing flows (`engines pull`, and the llama.cpp card's own steps), asked and shown in the
+ * model's own row.
+ *
+ * No vscode import.
+ */
+import { BenchData, BenchSize, CANDIDATE_IDS, MODELS, listedModel } from "../../checks/kinds/bench";
+import { EnginesData } from "../../checks/kinds/engines";
+import { CheckResult } from "../../checks/types";
+import { ConfirmRequest, TabContext } from "../tab";
+import { isLlamaTag, llamaConfirm, llamaOutcome } from "./enginesLlamacpp";
+
+/** The line a click leaves in its card: a catalog key of benchmark.en.json with its values. */
+export interface Note {
+  // "neutral" is plain information nothing on screen can clear (style guide 7.11): no icon, no frame.
+  level: "ok" | "neutral" | "attention" | "problem";
+  key: string;
+  params?: Record<string, string | number>;
+  /** The card it is drawn in: the one whose button caused it (style guide 7.14). */
+  card: string;
+  /** "engines" or "languages": the line's button opens that tab, where the fix is. */
+  fix?: "engines" | "languages";
+}
+
+/** Show one line in a card (or clear it) and redraw. */
+export function say(ctx: TabContext, note: Note | null): void {
+  (ctx.memory as { note?: Note | null }).note = note;
+  ctx.refresh();
+}
+
+/** What this PC says about one model. */
+export interface Facts {
+  tag: string;
+  /** "unknown" only when neither Ollama nor the tool could say; the screen then offers Check Again. */
+  state: "downloaded" | "not_downloaded" | "unknown";
+  /** Size on disk, or the size of the download; null when the tool gave none. */
+  bytes: number | null;
+  inUse: boolean;
+  /** Why a downloaded model cannot run now; null when it can. */
+  blocked: null | { why: "memory"; needGb: number | null; freeGb: number | null } | { why: "program"; update: boolean };
+  /**
+   * What a model that is not downloaded offers: its download, llama.cpp first (the program that runs it), or why
+   * this PC cannot get it. Null when downloaded or unknown.
+   */
+  get: null | "download" | "program" | "no_fit" | "no_disk";
+}
+
+/** The engine status: this check's data, or the last good one beside a failure. */
+export function enginesData(ctx: TabContext): EnginesData | null {
+  const result = ctx.check<EnginesData>("engines") as CheckResult<EnginesData> | null;
+  return result ? (result.ok ? result.data : result.lastGood?.data || null) : null;
+}
+
+/** The tag translations use now: the llama.cpp model while the engine setting names it, else the default. */
+export function inUseTag(data: EnginesData | null): string | null {
+  const llama = data?.llamacpp;
+  return llama?.in_use === true ? llama.model : data?.cli?.default?.tag || null;
+}
+
+/** Everything the screen shows about one model tag. */
+export function factsOf(data: EnginesData | null, tag: string): Facts {
+  const use = inUseTag(data);
+  // Ollama treats tags without case, so they are compared that way everywhere.
+  const same = (other: string | null | undefined) => !!other && other.toLowerCase() === tag.toLowerCase();
+  const facts: Facts = { tag, state: "unknown", bytes: null, inUse: same(use), blocked: null, get: null };
+  const llama = data?.llamacpp;
+  // A model the tool runs through its own llama.cpp server: the llama.cpp status knows it, Ollama does not.
+  if (isLlamaTag(tag)) {
+    if (!llama || llama.model !== tag) {
+      return facts;
+    }
+    const quant = llama.quants.find((q) => q.chosen);
+    facts.bytes = quant ? quant.download_gb * 1e9 : null;
+    const ready = llama.next === "ready";
+    if (ready || quant?.downloaded === true) {
+      facts.state = "downloaded";
+      if (!ready) {
+        // The files are here but the program that runs them is missing or too old.
+        facts.blocked = { why: "program", update: llama.next === "upgrade" };
+      } else if (quant?.fits_now === false) {
+        // The load's own memory check, said before a run instead of the run skipping the model.
+        facts.blocked = { why: "memory", needGb: quant.need_now_gb ?? null, freeGb: llama.ram?.free_gb ?? null };
+      }
+      return facts;
+    }
+    facts.state = "not_downloaded";
+    facts.get = llama.next === "no_fit" ? "no_fit" : llama.next === "install" || llama.next === "upgrade" ? "program"
+      : llama.disk?.enough === false ? "no_disk" : "download";
+    return facts;
+  }
+  const row = data?.cli?.models?.find((m) => same(m.tag));
+  const listed = data?.cli?.catalog?.find((m) => same(m.tag));
+  const installed = row?.installed ?? listed?.installed ?? null;
+  facts.bytes = row?.installed_size_bytes ?? listed?.installed_size_bytes ?? row?.download_bytes ?? listed?.download_bytes ?? null;
+  if (installed === true) {
+    facts.state = "downloaded";
+  } else if (installed === false) {
+    facts.state = "not_downloaded";
+    facts.get = "download";
+  }
+  return facts;
+}
+
+/** True when a comparison can use the model now: on this PC and nothing holds it. */
+export function runnable(f: Facts | undefined): boolean {
+  return !!f && f.state === "downloaded" && !f.blocked;
+}
+
+/** Each contestant's tag, from the preview of the chosen size (else whichever preview was read). */
+export function tagsOf(data: BenchData, size: BenchSize): Record<string, string> {
+  return (data.plans[size] || data.plans.small || data.plans.full)?.tags || {};
+}
+
+/** Each contestant's facts; empty before the engine check answered, so nothing is ticked on a guess. */
+export function readyOf(ctx: TabContext, data: BenchData, size: BenchSize): Map<string, Facts> {
+  const engines = enginesData(ctx);
+  const tags = tagsOf(data, size);
+  const out = new Map<string, Facts>();
+  for (const id of CANDIDATE_IDS) {
+    if (engines && tags[id]) {
+      out.set(id, factsOf(engines, tags[id]));
+    }
+  }
+  return out;
+}
+
+/**
+ * The contestants that will run: the ticked ones, else every listed model with its usual settings. Only models
+ * that are on this PC and can run now are ever included, ticked before or not.
+ */
+export function chosenModels(ticked: readonly string[] | null, ready: ReadonlyMap<string, Facts>): string[] {
+  const wanted = ticked ?? MODELS.map((m) => m.id);
+  return CANDIDATE_IDS.filter((id) => wanted.includes(id) && runnable(ready.get(id)));
+}
+
+/** One model as the screen draws it. */
+export interface ModelView extends Facts {
+  id: string;
+  /** The plain name; a variant is named by the screen from its id. */
+  name: string;
+  older: boolean;
+  kind: "general" | "translation";
+  /** True for a setting variant, listed under Advanced. */
+  variant: boolean;
+  /** A variant that needs its own download (a larger build), rather than using its model's files. */
+  ownFiles: boolean;
+  selected: boolean;
+  /** What the last llama.cpp step of this row said when it failed, with its log. */
+  failed: { text: string; logRef: string | null } | null;
+}
+
+/** The listed models and their variants, each with its facts. */
+export function modelViews(ctx: TabContext, data: BenchData, size: BenchSize, chosen: readonly string[]): ModelView[] {
+  const engines = enginesData(ctx);
+  const tags = tagsOf(data, size);
+  const llama = llamaOutcome(ctx);
+  return CANDIDATE_IDS.filter((id) => tags[id] && listedModel(id)).map((id) => {
+    const model = listedModel(id)!;
+    const facts = factsOf(engines, tags[id]);
+    // A variant with other files than its model (a larger build) is downloaded on its own.
+    const ownFiles = model.id !== id && tags[id] !== tags[model.id];
+    return {
+      ...facts, id, name: model.name, older: !!model.older, kind: model.kind, variant: model.id !== id,
+      // "In use now" is said once, on the model's own row, not again on a setting of the same files.
+      inUse: facts.inUse && (model.id === id || ownFiles),
+      ownFiles, selected: chosen.includes(id),
+      failed: isLlamaTag(tags[id]) && llama && !llama.ok ? { text: llama.text, logRef: llama.logRef } : null,
+    };
+  });
+}
+
+/** What a download's confirm click carries back. */
+export interface DownloadPending {
+  kind: "modelDownload";
+  tag: string;
+  name: string;
+}
+
+/** The card id of a model's row: its question and progress open there. */
+export const modelCard = (id: string): string => `model-${id}`;
+
+/**
+ * The inline question of a row's download (or of installing llama.cpp for it), or null when that row offers
+ * neither now. The screen's id is untrusted, so only what the facts offer is asked.
+ */
+export function downloadRequest(ctx: TabContext, data: BenchData, size: BenchSize, id: unknown): ConfirmRequest | null {
+  const view = modelViews(ctx, data, size, []).find((m) => m.id === id);
+  if (!view) {
+    return null;
+  }
+  const anchor = modelCard(view.id);
+  // llama.cpp models use the Engine page's own two steps, asked in this row.
+  if (isLlamaTag(view.tag)) {
+    const program = view.get === "program" || view.blocked?.why === "program";
+    const act = program ? "install" : view.get === "download" ? "download" : null;
+    return act ? llamaConfirm(ctx, act, anchor) : null;
+  }
+  if (view.get !== "download") {
+    return null;
+  }
+  const gb = view.bytes ? (view.bytes / 1e9).toFixed(1) : null;
+  return {
+    anchor,
+    text: gb ? ctx.t("Download {model}, {size} GB, to this PC so it can be compared?", { model: view.name, size: gb })
+      : ctx.t("Download {model} to this PC so it can be compared?", { model: view.name }),
+    action: ctx.t("Download"),
+    data: { kind: "modelDownload", tag: view.tag, name: view.name } satisfies DownloadPending,
+  };
+}
+
+/** The confirmed download of an Ollama model; its progress and any failure show in the model's row. */
+export async function runDownload(pending: DownloadPending, ctx: TabContext): Promise<void> {
+  say(ctx, null);
+  await ctx.run({ label: ctx.t("Downloading {version}", { version: pending.name }), script: "translate",
+    args: ["engines", "pull", pending.tag, "--format", "jsonl"], ownerGo: true, repeat: "confirm", log: "always" });
+  // The row moves under Downloaded once the status is read again; a failure stays on the run bar in the row.
+  ctx.requestCheck("engines", "download");
+  ctx.refresh();
+}

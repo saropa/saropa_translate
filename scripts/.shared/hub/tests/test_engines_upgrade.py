@@ -208,6 +208,17 @@ class StatusTests(unittest.TestCase):
         """English lines regardless of the machine's locale."""
         configure(locale="en")
 
+    def test_catalog_says_download_state_and_size_of_every_listed_version(self):
+        """Fix: a model that is not installed and not newer had no row, so screens called it unknown with no size."""
+        built = status(installed=("qwen3.5:9b",))
+        rows = {r["tag"]: r for r in built["catalog"]}
+        self.assertEqual((rows["translategemma:4b"]["installed"], rows["translategemma:4b"]["download_bytes"]),
+                         (False, 3_300_000_000))
+        self.assertTrue(rows["qwen3.5:9b"]["installed"])
+        # Neither Ollama nor the model folder answered: unknown, never "not downloaded".
+        unknown = status(installed=(), state="not_running", disk=None)
+        self.assertTrue(all(r["installed"] is None for r in unknown["catalog"]))
+
     def test_old_with_replacement_installed(self):
         """The owner's PC today: qwen3:8b is old, qwen3.5:9b is installed and fits."""
         s = status()

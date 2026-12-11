@@ -188,8 +188,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Translate's run card narrows one run by the ticked texts of the preview (--key). The small batch and the
   // model for one run left Translate (UI plan 4.8): the run uses the one model setting of Setup > Engine.
   // Audit > Problems sends one held text once more (Translate Again: --resource and --key for exactly that text).
-  // Compare Models' "Try on This Project's Texts" (UI plan 4.8, owner ruling: preview only) runs --preview on the first
-  // --limit texts with the chosen --model, then --accept-preview writes them with a backup for the shared Undo.
+  // Compare Models with "This project's texts" (owner ruling: preview only) runs --preview on the first --limit
+  // texts with each ticked --model, then --accept-preview writes one result with a backup for the shared Undo.
   control("run.real", "translate", { also: ["problems", "benchmark"], note: "a real run: only the user's click gives the go-ahead",
     flags: [{ flag: "--key", by: "screens/tabs/translate.ts" },
       { flag: "--preview", by: "screens/tabs/benchmarkTrial.ts" },
@@ -284,10 +284,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("bench_blind_export", "benchmark"),
   control("bench_report", "benchmark"),
   control("bench_rescore", "benchmark"),
-  // The speed settings card: requests at once against texts per request.
-  control("bench_speed.dry_run", "benchmark"),
-  control("bench_speed.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
-  control("bench_speed.report", "benchmark"),
+  // Setup > Engine's closed "Speed test" section: requests at once against texts per request.
+  control("bench_speed.dry_run", "engines"),
+  control("bench_speed.real", "engines", { note: "a real run: only the user's click gives the go-ahead" }),
+  control("bench_speed.report", "engines"),
   control("models.quality_import", "benchmark"),
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----
@@ -345,11 +345,12 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("engines.status", "engines", { also: ["translate"] }),
   // Goes to the network for version numbers only: by itself at most once a day (setup.onlineModelCheck).
   auto("engines.online", "engines"),
-  // W3: the Translate tab's blocked steps offer Download {model}, {size} in place.
-  control("engines.pull", "engines", { also: ["translate"] }),
-  // UI plan 4.8 (work item 16): the trial moved to Setup > Compare Models; Engine's upgrade card opens it there.
+  // W3: the Translate tab's blocked steps offer Download {model}, {size} in place; Compare Models offers Download
+  // in the row of a model that is not on this PC.
+  control("engines.pull", "engines", { also: ["translate", "benchmark"] }),
+  // The trial is under Advanced on Setup > Compare Models; Engine's upgrade card opens it there.
   control("engines.trial", "benchmark"),
-  // Also the forward step of Compare Models' results, "Use {model} as Default" (UI plan 4.8).
+  // Also the forward step of Compare Models' results, "Use This Model".
   // W3: the Translate tab's blocked steps offer Use {model} and Use {model} Instead in place.
   control("engines.make_default", "engines", { also: ["benchmark", "translate"] }),
   control("engines.go_back", "engines"),
@@ -371,9 +372,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Model and Stop Using on the same card save the engine setting (settings.set). Choose Folder… and Use Default
   // Folder run `llamacpp folder`; Move llama.cpp and Remove Old Copy run `llamacpp move`.
   auto("llamacpp.status", "engines", { by: "checks/kinds/engines.ts" }),
-  control("llamacpp.install", "engines"),
+  // Install and Download are also offered in the model's row on Setup > Compare Models.
+  control("llamacpp.install", "engines", { also: ["benchmark"] }),
   control("llamacpp.move", "engines"),
-  control("llamacpp.download", "engines", { flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),
+  control("llamacpp.download", "engines", { also: ["benchmark"], flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),
   control("llamacpp.folder", "engines", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
     { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),
   // The size picker on the same card: Use This Size runs `llamacpp quant --set`, Choose Automatically `--default`.
