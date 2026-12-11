@@ -64,6 +64,9 @@
 .pr-lines p { margin: 0; }
 .pr-pending { display: flex; align-items: center; gap: 6px; }
 
+/* The list's section: a hairline and a body-size semibold title, the same level as the plural and missing cards. */
+.pr-section-title { margin: 0; padding-top: var(--space-4); border-top: 1px solid var(--screen-border); font-size: var(--text-body); font-weight: 600; }
+.pr-section-title[hidden], .pr-known[hidden] { display: none; }
 .pr-actions-bar { flex-wrap: wrap; align-items: center; margin-top: 0; }
 .pr-actions-bar:empty { display: none; }
 .pr-actions-bar p { margin: 0; }
@@ -85,7 +88,8 @@
 .pr-row { display: grid; gap: 6px; min-width: 0; }
 .pr-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .pr-lang { font-weight: 600; }
-.pr-code, .pr-file { font-size: var(--text-label); }
+/* Secondary text size: the 11 px label size is for tabs and count badges only (style guide 5.2). */
+.pr-code, .pr-file { font-size: var(--text-small); }
 .pr-id {
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: var(--text-small);
