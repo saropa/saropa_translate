@@ -244,7 +244,6 @@
   "problems.button.acceptHeld": "Accept as Is",
   "problems.action.allow_diff": "Allow This Difference",
   "problems.action.glossary": "Add to Glossary",
-  "problems.bar.info": "What {name} means",
   "problems.bar.copy": "The tool keeps this until it is saved to the project.",
   "problems.allow.title_parity": "Allowed differences in length",
   "problems.allow.title_identical": "Allowed to match English",
