@@ -11,11 +11,11 @@
  *   {n} Texts for a group that waits, plan 4.5 and 5.7; when two or more groups wait, a numbered list of
  *   steps, one per group with its fix and Show) or the first-check skeleton, the failure card or
  *   the not-available card; the approval line when writes to the project are not approved; a notice
- *   line; the inline confirmation bar; "Narrow the list" (its filters plus the redo's model, made-by and
- *   found-in pickers, plan 4.5); the chips that hold texts, with counts and no color (empty ones behind
- *   one "Show Other Groups (0)" toggle); the bulk buttons for ticked rows; the list grouped by language,
- *   every group a closed summary row with its own fix ("Redo 54 French Texts", "Approve 54 French
- *   Texts", plan 5.3); the other actions in a closed section.
+ *   line; the inline confirmation bar; "Narrow the list" (the list's filters); the chips that hold texts,
+ *   with counts and no color (empty ones behind one "Show Empty Groups" toggle); the bulk buttons for
+ *   ticked rows; the list grouped by language, every group a closed summary row with its own fix ("Redo 54
+ *   French Texts", "Approve 54 French Texts", plan 5.3); "Settings for Redo" (the redo's model, made-by and
+ *   found-in pickers) and the other actions, each a closed section.
  *
  * One marker per fact (plan 5.4, 5.7): the level is the headline's edge and badge only. Chips, groups and
  * rows carry no color, pill or status word, and a text whose maker is unknown says nothing about it.
@@ -76,6 +76,10 @@
     if (!m) {
       return "";
     }
+    // Fix: a text left in English read "Made by nobody (left in English)"; nobody made it, so it says only that.
+    if (m.engine === "english") {
+      return t("review.made.english");
+    }
     if (m.kind === "qwen_unknown") {
       return t("review.made.by", { who: t("review.made.qwen_unknown") });
     }
@@ -127,10 +131,8 @@
     let model = null;
     // Row ids whose maker is shown once on their group instead of on the row (rebuilt on every list draw).
     let madeShared = {};
-    // True while the empty chips are shown (the "Show Other Groups (0)" toggle); off on every opening.
+    // True while the empty chips are shown (the "Show Empty Groups" toggle); off on every opening.
     let showEmpty = false;
-    // True while "Narrow the list" has its own filters to show (set by drawNarrow, read by drawModels).
-    let narrowOn = false;
     // The redo's optional filters: the old model that made the texts ("" for any) and where their old
     // text was found ("" for anywhere). Both only narrow the texts already chosen.
     let oldModel = "";
@@ -256,10 +258,14 @@
       p.oldSelect.addEventListener("change", function () { oldModel = p.oldSelect.value; });
       p.sourceSelect = el("select", { class: "review-model-select review-source-select" });
       p.sourceSelect.addEventListener("change", function () { source = p.sourceSelect.value; });
-      p.narrowBox = el("div", { class: "review-narrow", hidden: true }, [
+      p.narrowBox = el("div", { class: "review-narrow-row", hidden: true }, [
         el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.made_by") }), p.oldSelect]),
         el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.found_in") }), p.sourceSelect])]);
-      // Made after the model and redo pickers: "Narrow the list" holds them too (plan 4.5).
+      // Fix: the model and the two redo filters sat inside "Narrow the list", although none of them narrows the
+      // list: they only change what the Redo button does. They have their own titled section now.
+      p.redoFold = kit.fold({ id: "review.redo", title: t("review.redo_options.title"), class: "review-redo", children: [
+        el("p", { class: "kit-muted", text: t("review.redo_options.hint") }), p.modelBox, p.narrowBox] });
+      p.redoFold.node.hidden = true;
       buildNarrow();
       p.primary = kit.primary("", function () { primaryClick(); });
       // The headline's own row for the primary button, and the slot its run bar and question appear in,
@@ -304,9 +310,12 @@
       p.exportBtn = kit.button({ label: t("review.more.export"), kind: "secondary", busyOnClick: false, icon: "export",
         onClick: function () { act("export"); } });
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
+      // What the two file buttons do, since "Import" and "Export" alone do not say what goes where.
+      p.moreHint = el("p", { class: "kit-muted", text: t("review.more.hint") });
       // The rarer actions below the list are secondary: one closed section.
-      p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
-      kit.append(p.body, [p.narrow.node, p.chipRow, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
+      p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.moreHint, p.more, p.moreSlot] });
+      kit.append(p.body, [p.narrow.node, p.chipRow, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node,
+        p.redoFold.node, p.moreFold.node]);
       kit.append(p.holder, [p.top, p.scopeBox, p.languageBox, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body, p.restore, p.past]);
       node.appendChild(p.holder);
     }
@@ -379,6 +388,12 @@
       ctx.op("pastOpen", { run: p.pastRun.value, decision: p.pastDecision.value });
     }
 
+    /** Open Log beside a failed read, so the reason can be seen in full. */
+    function logButton(ref) {
+      return kit.button({ label: t("review.notice.log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(ref); } });
+    }
+
     /** The earlier redos with their filters, drawn from the view model. */
     function drawPast() {
       const r = state && state.status === "ready" ? state.past : null;
@@ -405,8 +420,10 @@
         // even though the filters are unchanged (askPast skips a repeat of the same question otherwise).
         // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
         p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "secondary", busyOnClick: false, onClick: function () { askPast(true); } }));
+        if (r.logRef) { p.pastStatus.appendChild(logButton(r.logRef)); }
       }
-      else if (r.entries && !r.entries.length) { say("ok", t("review.past.empty")); }
+      // An empty answer is a plain fact, not a green success.
+      else if (r.entries && !r.entries.length) { say("neutral", t("review.past.empty")); }
       p.pastList.replaceChildren();
       (r.entries || []).forEach(function (e) {
         const where = t("review.restore.where", { language: languageName(e.locale), key: e.key });
@@ -452,15 +469,19 @@
       return item.status === "ready" || (restoreProtected && item.status === "protected");
     }
 
-    /** One backup text's level, shared by its row and the section header's one marker. */
+    /**
+     * One backup text's mark: green when it already matches, else gray. Fix: "Can restore" and "A person's
+     * text" were yellow warnings, so an untouched backup looked like something had gone wrong. Putting a text
+     * back is a choice, not a problem to clear (style guide 7.11: nothing to fix means no warning).
+     */
     function restoreLevel(item) {
-      if (restorable(item)) { return "attention"; }
-      if (item.status === "same") { return "ok"; }
-      // A person's text stays a warning while the card's tick box can clear it (the box is the fix).
-      if (item.status === "protected") { return "attention"; }
-      // Changed since, no longer there, damaged backup: nothing on screen can put these back, so they are
-      // gray facts (style guide 7.11), not red problems with no fix.
-      return "neutral";
+      return item.status === "same" ? "ok" : "neutral";
+    }
+
+    /** The backup's file names for its menu entry: base names only (full paths filled the picker), two at most. */
+    function backupFiles(list) {
+      const names = String(list || "").split(", ").map(function (f) { return f.split(/[\\/]/).pop(); });
+      return names.length > 2 ? t("review.restore.more_files", { first: names[0], count: kit.number(names.length - 1) }) : names.join(", ");
     }
 
     /** The backups, the preview of the picked one and the button naming how many texts it puts back. */
@@ -470,16 +491,14 @@
       if (!r) {
         return;
       }
-      // The header says when the preview failed or the project refuses the write. Otherwise it carries
-      // the worst listed text's status: one marker for the group (owner ruling), so the rows below it
-      // are drawn plain instead of each repeating the same yellow border and badge.
-      const worst = kit.worstWarning((r.items || []).map(restoreLevel));
-      p.restoreFold.update({ count: r.runs.length, level: r.error ? "problem" : r.refused ? "attention" : worst });
+      // The header is marked only when the preview failed or the project refuses the write, so a closed
+      // section never hides either.
+      p.restoreFold.update({ count: r.runs.length, level: r.error ? "problem" : r.refused ? "attention" : null });
       readPreview();
       p.restoreRun.replaceChildren();
       r.runs.forEach(function (run) {
         p.restoreRun.appendChild(el("option", { value: run.run, selected: run.run === r.run,
-          text: t("review.restore.option", { when: when(run.savedAt), files: run.files }) }));
+          text: t("review.restore.option", { when: when(run.savedAt), files: backupFiles(run.files) }) }));
       });
       p.restoreRun.value = r.run;
       p.restoreProtected.checked = restoreProtected;
@@ -497,8 +516,9 @@
           restoreAsked = r.run;
           ctx.op("restoreOpen", { run: r.run });
         } }));
+        if (r.logRef) { p.restoreStatus.appendChild(logButton(r.logRef)); }
       } else if (r.items && !r.items.length) {
-        say("ok", t("review.restore.empty"));
+        say("neutral", t("review.restore.empty"));
       } else if (r.refused) {
         say("attention", t("review.restore.refused"));
         // Plan 6 (style guide 7.11): the refusal carries its fix in this card, Allow Changes, blue without
@@ -604,9 +624,9 @@
       }
       const nodes = [];
       if (state.failure) {
-        // "The list below" is only said when there is one.
+        // The card only says what to do: the "Last good check" line under it already says the list is old.
         nodes.push(kit.failure(Object.assign(kit.causeProps(state.failure, ctx, { line: state.failure.line,
-          fix: t(state.status === "ready" ? "review.failed.fix" : "review.failed.fix_none") }), { log: state.failure.log,
+          fix: t("review.failed.fix") }), { log: state.failure.log,
           // The check can be run again from the card itself, not only from the header's refresh icon.
           retry: { label: t("kit.failure.retry"), onClick: function () { ctx.send({ type: "refresh" }); } },
           onOpenLog: state.failure.logRef ? function () { ctx.openRef(state.failure.logRef); } : null })));
@@ -688,27 +708,34 @@
       p.nCheck = el("select", { class: "review-narrow-select", "aria-label": t("review.narrow.check") });
       p.nCheck.addEventListener("change", function () { send("check", p.nCheck.value); });
       p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "secondary", busyOnClick: false, onClick: function () { send("clear", true); } });
-      // The list's own filters, in one part that hides when the view has none (every project).
-      p.narrowFilters = el("div", { class: "review-narrow-filters" }, [
-        el("p", { class: "kit-muted", text: t("review.narrow.body") }),
+      // Each row of filters is captioned with the groups it acts on. Fix: one sentence ("Approved and locked
+      // texts follow the first two. The newer-check group follows the last two.") made the reader count
+      // controls to understand it.
+      const filters = el("div", { class: "review-narrow-filters" }, [
+        el("p", { class: "kit-muted", text: t("review.narrow.accepted_caption") }),
         el("div", { class: "review-narrow-row" }, [p.nFinding.node, p.nChanged.node]),
+        el("p", { class: "kit-muted", text: t("review.narrow.stricter_caption") }),
         el("div", { class: "review-narrow-row" }, [
           el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.since") }), p.nSince]),
           el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.check") }), p.nCheck])]),
         p.nClear]);
-      // Plan 4.5: the redo's Model and "Old text found in" pickers moved here from the row above the list,
-      // which no longer stands between the chips and the groups.
-      p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), class: "review-narrow", children: [
-        p.narrowFilters, el("div", { class: "review-narrow-row" }, [p.modelBox, p.narrowBox])] });
+      p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), class: "review-narrow", children: [filters] });
       p.narrow.node.hidden = true;
+    }
+
+    /** A check's name for the picker: what it looks for, then its ID so two checks of one kind stay apart. */
+    function checkLabel(id) {
+      const preview = root.SaropaPluralPreview;
+      const key = preview ? preview.problemKey({ check_id: id }) : null;
+      // Only a check with its own plain line is named; the two catch-all lines would say nothing.
+      return key && key.indexOf("pluralPreview.problem.other_") !== 0 && i18n.has(key)
+        ? t("review.narrow.check.named", { problem: t(key), id: id }) : id;
     }
 
     /** Show the choices made; hidden for every project (it lists by level only). */
     function drawNarrow() {
       const n = state.narrow;
-      narrowOn = Boolean(state.status === "ready" && n && state.scope !== "every");
-      p.narrowFilters.hidden = !narrowOn;
-      // The part also shows for the redo pickers alone; drawModels settles that once the chip is known.
+      const narrowOn = Boolean(state.status === "ready" && n && state.scope !== "every");
       p.narrow.node.hidden = !narrowOn;
       if (!narrowOn) { return; }
       p.nFinding.box.checked = Boolean(n.hasFinding);
@@ -716,7 +743,7 @@
       // A box being typed in keeps its text; the change event sends it.
       if (root.document.activeElement !== p.nSince) { p.nSince.value = n.since; }
       p.nCheck.replaceChildren.apply(p.nCheck, [el("option", { value: "", text: t("review.narrow.check.any") })].concat(
-        n.checks.map(function (id) { return el("option", { value: id, text: id }); })));
+        n.checks.map(function (id) { return el("option", { value: id, text: checkLabel(id) }); })));
       p.nCheck.value = n.check;
       p.nClear.hidden = !n.on;
       // A narrowed list must show itself: the part opens, so the chips below are not read as the whole list.
@@ -735,8 +762,15 @@
       p.generator.hidden = !files;
       p.generator.replaceChildren();
       if (files) {
-        // Developer information with nothing to click: a plain muted line, not a warning with no fix.
-        kit.append(p.generator, [el("span", { class: "review-notice-text kit-muted", text: t("review.generator", { files: files.join(", ") }) })]);
+        // Developer information, not a warning: a plain muted line. Each file it names opens on click
+        // (fix: the paths were plain text, so the reader had to go and find them).
+        const refs = state.oldGeneratorRefs || [];
+        kit.append(p.generator, [el("span", { class: "review-notice-text kit-muted", text: t("review.generator") })].concat(
+          files.map(function (file, i) {
+            return refs[i] ? kit.button({ label: file, kind: "link", icon: "arrow-right", busyOnClick: false,
+              onClick: function () { ctx.openRef(refs[i]); } })
+              : el("code", { class: "kit-path", text: file });
+          })));
       }
       p.loading.hidden = !(ready && state.everyLoading);
       p.loading.replaceChildren();
@@ -837,7 +871,7 @@
     /**
      * The chips with their counts, the one on screen pressed. Plan 4.5 and 5.7: a chip is a filter, not a
      * status, so it has no color; only chips that hold texts show, plus the one on screen (a pressed chip
-     * must stay visible). The rest sit behind the "Show Other Groups (0)" toggle.
+     * must stay visible). The rest sit behind the "Show Empty Groups" toggle.
      */
     function drawChips() {
       const empty = state.chips.filter(function (c) { return !c.count && c.id !== chip; });
@@ -904,8 +938,8 @@
       // Nothing to choose here: a redo always uses the one model setting, so no model is sent.
       model = null;
       drawRedoFilters(show);
-      // "Narrow the list" shows for its own filters or for the redo pickers it now holds (plan 4.5).
-      p.narrow.node.hidden = !(narrowOn || show);
+      // The section exists only where the primary button redoes.
+      p.redoFold.node.hidden = !show;
     }
 
     /**
@@ -949,6 +983,10 @@
       }
       p.headActions.hidden = !inHead || p.primary.hidden;
       p.hint.textContent = t("review.hint." + chip);
+      // Fix: on Held back the headline already says a check stopped them and what to do, so the hint under
+      // the chips said the same two sentences again.
+      const held = (state.chips.find(function (c) { return c.id === "held_back"; }) || {}).count || 0;
+      p.hint.hidden = chip === "held_back" && Boolean(p.headline) && held > 0;
       p.stricterUnknown.hidden = !(chip === "stricter" && state.stricterUnknown);
       if (spec) {
         p.primary.querySelectorAll(".btn-label")[0].textContent = spec.label;
@@ -984,8 +1022,10 @@
       p.allEnglish.querySelectorAll(".btn-label")[0].textContent = tp("review.more.all_english", whole || 0);
       p.allApprove.querySelectorAll(".btn-label")[0].textContent = tp("review.more.all_approve", whole || 0);
       const offered = [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn].filter(function (b) { return !b.hidden; }).length;
-      p.moreFold.update({ count: offered });
+      // No count on the header: "More actions 2" read as two texts waiting, not two buttons.
       p.moreFold.node.hidden = !offered;
+      // The file sentence is only true where the file buttons are offered.
+      p.moreHint.hidden = p.importBtn.hidden;
       // Every change of the group on screen comes through here (chip click, Show link, new state), so the
       // headline's steps follow it from one place.
       drawSteps();
@@ -1145,10 +1185,15 @@
           onClick: one("redo", redoExtra()) }));
       }
       const locked = row.chips.indexOf("locked") >= 0;
-      // Every row carries the same words, so each button's spoken name adds the row's English.
+      // Every row carries the same words, so each button's spoken name adds the row's English, and its
+      // tooltip says what the one word does ("Keep" and "Approve" are not the same act).
       inline.forEach(function (button) {
         const word = button.querySelectorAll(".btn-label")[0].textContent;
         button.setAttribute("aria-label", t("review.row.aria", { action: word, text: row.english }));
+        const name = ["keep", "edit", "redo", "queue", "keep_new", "restore", "lock", "unlock"].filter(function (key) {
+          return t("review.row." + key) === word;
+        })[0];
+        if (name) { button.setAttribute("title", t("review.tip." + name)); }
       });
       // An action with its own inline button is not listed in the menu again (the same words twice per row).
       const inlineWords = inline.map(function (button) { return button.querySelectorAll(".btn-label")[0].textContent; });
@@ -1329,7 +1374,8 @@
       kit.append(holder, [head, english, texts, el("p", { class: "review-id", text: row.key }),
         editing && editing.id === row.id ? null : rowActions(row, holder), bar,
         note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
-          // The change waits in the tool's copy until saved: the button that saves is in the line.
+          // The change waits in the tool's copy until saved. This button only opens the screen that saves, so its
+          // label says that (fix: it was labeled "Save to Project" and saved nothing).
           // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
           kit.button({ label: t("review.note.save"), kind: "secondary", busyOnClick: false,
             // W9: the Save to Project bar is on Setup > Languages (Overview's place is gone), on another screen.
