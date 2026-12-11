@@ -132,7 +132,7 @@
         "place": "settings",
         "developer": false,
         "label": "Languages and words",
-        "about": "Choose which languages every project is translated into. Words listed here stay in English, and the glossary fixes how chosen terms are translated."
+        "about": "Choose the languages a new project starts with. Words listed here stay in English, and the glossary fixes how chosen terms are translated. A project's own languages are chosen on Setup > Languages."
       },
       {
         "id": "schedule",

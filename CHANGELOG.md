@@ -93,6 +93,7 @@ Screens are easier to read, errors say what to do and link the files they name, 
 - The write path's judgment is one function, `commit.judge`, shared by the holding audit and the commit, and `holding.v1`, the staged-answer database (`translate/holding_store.py`, `translate/holding.py`), is covered by `test_holding_store.py`, `test_holding_flow.py` and `test_cli_holding.py`.
 - `publish.py` and `build.py` say before the tests how many workers run, and when low memory, a worker limit or a process using a full CPU core will slow them, name the cause with its fix (which program to close, the `Stop-Process` command); a reduced run repeats it in the final summary. Nothing is closed automatically.
 - `npm run lint` in `extension/` reports no findings: the `no-base-to-string` and `no-useless-assignment` rules are off, `require("vscode")` is allowed, and the remaining findings are fixed with no change in behavior.
+- The extension's `settings.ok.json` fixture carries the catalog's current Languages and words group text again, so `test_fixture_rows_match_the_catalog` passes; the fixture, not the catalog, was stale.
 
 ---
 
