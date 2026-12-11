@@ -391,7 +391,7 @@ class VarietySkipTests(unittest.TestCase):
     def with_varieties(project, block, **extra):
         """*project* reloaded with ``varieties`` *block* (None removes it) and *extra* config keys."""
         from hub.write.commit import ProjectRef  # noqa: PLC0415
-        path = Path(project.root) / ".saropa-translate" / "config.json"
+        path = Path(project.root) / ".saropa/translate" / "config.json"
         cfg = json.loads(path.read_text(encoding="utf-8"))
         cfg.pop("varieties", None)
         if block is not None:

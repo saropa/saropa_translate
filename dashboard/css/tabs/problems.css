@@ -167,7 +167,7 @@
   background: var(--screen-card);
 }
 .pr-picker-title { margin: 0; font-weight: 600; }
-/* The inline bars of Allow This Difference and Add to Glossary: a title with its (i), one-line boxes. */
+/* The inline bars of Allow This Difference and Add to Glossary: a title with its Explain toggle, one-line boxes. */
 .pr-bar-head { display: flex; align-items: center; gap: 4px; }
 .pr-bar-field { display: grid; gap: 2px; }
 .pr-bar-input { width: 100%; max-width: 60ch; }

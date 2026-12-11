@@ -24,6 +24,7 @@ import { registeredName } from "../../project";
 import { Cause } from "../../progressLine";
 import { checkCause } from "../scheduler";
 import { CheckContext, CheckDefinition, CliResult } from "../types";
+import { PROJECT_FOLDER } from "../../projectFolder";
 
 /** Texts kept per language for the preview; the screen shows at most this many in all. */
 export const PREVIEW_PER_LANGUAGE = 20;
@@ -572,6 +573,6 @@ export const kind: CheckDefinition<TranslateFacts> = {
   kind: "flutter",
   run: (ctx) => runTranslateFacts(ctx, readText),
   // After a project check (it saves the project the commands above need) and when its inputs change.
-  triggers: { files: ["pubspec.yaml", "l10n.yaml", "**/*.arb", ".saropa-translate/**"], after: ["project"] },
+  triggers: { files: ["pubspec.yaml", "l10n.yaml", "**/*.arb", `${PROJECT_FOLDER}/**`], after: ["project"] },
   needsFolder: true,
 };

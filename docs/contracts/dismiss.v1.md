@@ -9,6 +9,6 @@ Read by Audit > Problems for the suspicious short label warnings. `accept` needs
 ```
 
 `items` are the texts changed by this call. `stored` is `project`
-(`.saropa-translate/protected.jsonl`) or `tool` (the tool's data folder, for a read-only project).
+(`.saropa/translate/protected.jsonl`) or `tool` (the tool's data folder, for a read-only project).
 A dismissal holds for the exact translated text; a changed text warns again. Exit codes: 0 done,
 1 unreadable project or store, 2 usage.

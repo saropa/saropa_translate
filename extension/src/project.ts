@@ -13,11 +13,10 @@ import * as path from "path";
 
 import { TRANSLATION_FILES } from "./checks/kinds/project";
 import { IGNORED_FOLDERS, matchesAny } from "./checks/watch";
+import { OLD_PROJECT_FOLDER, PROJECT_SUBFOLDER, SHARED_FOLDER } from "./projectFolder";
 
 /** The hub's registry file names, in the order hub/settings/paths.py REGISTRY_FILES reads them. */
 export const REGISTRY_FILES = ["registry.yaml", "registry.json"];
-/** The folder that marks a project the hub already knows how to read. */
-export const CONFIG_DIR = ".saropa-translate";
 
 /**
  * The project folder, or null when no folder is open. Never a question (owner bug: the extension
@@ -65,7 +64,10 @@ export function hasTranslationFiles(folder: string, list: (dir: string) => DirEn
         }
         continue;
       }
-      if (entry.name === CONFIG_DIR) {
+      // The tool's folder marks a project it already knows: in its place inside the shared folder (which is
+      // hidden, so it is looked into here), or in the old place the tool has not moved yet.
+      if (entry.name === OLD_PROJECT_FOLDER || (entry.name === SHARED_FOLDER
+        && (list(path.join(at.dir, entry.name)) || []).some((e) => e.dir && e.name === PROJECT_SUBFOLDER))) {
         return true;
       }
       // Hidden and generated folders hold no translation files of the project.

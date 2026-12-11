@@ -76,8 +76,8 @@ def site_project(tmp: Path) -> ProjectRef:
     """The synthetic site with the settings detection proposes, saved as the project's own file."""
     root = make_site(tmp)
     cfg = detect.build_config("site", detect.detect(root), root)
-    state = root / ".saropa-translate"
-    state.mkdir()
+    state = root / ".saropa/translate"
+    state.mkdir(parents=True)
     (state / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     return ProjectRef.load(root, "site", backup_root=Path(tmp) / "backups")
 

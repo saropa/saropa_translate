@@ -30,9 +30,10 @@
  *
  * Warnings on this page and their fix, in the same part (style guide 7.11):
  *   - no languages yet: Add a Language (the list's blue button);
- *   - the list is the default languages, not yet the project's own: neutral info with Keep (UI plan 9.5);
- *   - changes not allowed: the switch itself;
- *   - no translation file found: Choose File… (the fold opens by itself);
+ *   - the last check failed: Try Again (and Open Log) in the failure card at the top;
+ *   - the list is the default languages, not yet the project's own: neutral info with Keep This List (UI plan 9.5);
+ *   - changes not allowed: the switch itself, with the sentence saying to turn it on;
+ *   - no translation file found: Choose English File… (the fold opens by itself);
  *   - two English file sets: Use This File; a file left out: Add to Settings;
  *   - unsaved list changes: Save to Project, or Allow Changes inside the bar (Overview's save bar);
  *   - Python or the tool missing: the card's own button (Open Folder or Open Settings);
@@ -94,6 +95,11 @@
       action: action });
   }
 
+  /** A subsection's title inside a section: smaller than the section's own, so it reads as part of it. */
+  function subheading(key) {
+    return el("h3", { class: "lang-sub", text: t(key) });
+  }
+
   /** The headline: the project and its language count; Translate {n} Texts when texts wait. */
   function headline(state, ctx) {
     const count = state.languages.length;
@@ -108,7 +114,9 @@
       ? (asking ? kit.button({ label: label, kind: "secondary", icon: "globe", onClick: open })
         : kit.primary(label, open, { icon: "globe" })) : null;
     return el("div", { class: "kit-card lang-headline" }, [
-      el("h2", { class: "kit-headline-title" }, [el("span", { text: tp("languages.headline", count, { project: name, count: kit.number(count) }) })]),
+      // Fix: with no language the headline read "translated into 0 languages"; it says none is chosen instead.
+      el("h2", { class: "kit-headline-title" }, [el("span", { text: count
+        ? tp("languages.headline", count, { project: name, count: kit.number(count) }) : t("languages.headline_none", { project: name }) })]),
       go ? el("div", { class: "kit-actions" }, go) : null
     ]);
   }
@@ -164,10 +172,11 @@
     if (!state.fromDefaults && !state.defaultsNote) { return null; }
     const n = state.defaultsNote;
     return el("div", { class: "lang-defaults" }, [
-      state.fromDefaults ? el("p", { class: "set-row lang-background" }, [el("span", { text: t("languages.defaults.line") }),
-        kit.button({ label: t("languages.defaults.keep"), kind: "secondary", disabled: Boolean(state.busy),
-          onClick: function () { ctx.op("keepDefaults"); } })]) : null,
-      state.fromDefaults ? el("p", { class: "kit-muted", text: t("languages.defaults.about") }) : null,
+      // Fix: "From your default languages" and a second paragraph said the same fact twice, and "Keep" named
+      // nothing. One sentence, and the button names what it keeps.
+      state.fromDefaults ? el("p", { class: "kit-muted", text: t("languages.defaults.line") }) : null,
+      state.fromDefaults ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.defaults.keep"), kind: "secondary",
+        disabled: Boolean(state.busy), onClick: function () { ctx.op("keepDefaults"); } })) : null,
       n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line })]) : null
     ]);
   }
@@ -179,9 +188,12 @@
     // With no language yet, Add is the next step and the tab's one primary (the headline has none then).
     // Not while an inline question is open: its bar's action is the primary then (one blue button per tab).
     const add = state.config ? p.addLanguage(state, ctx, rows.length === 0 && !state.confirm) : null;
-    return card(t("languages.list.title"), rows.length ? null : "attention", [
+    // Fix (7.11): before the settings were read the card warned "No language is chosen" with no Add button.
+    // It warns only when Add is there to clear it; until then it says the list is not read, as plain text.
+    const empty = state.config ? t("languages.list.none") : t("languages.list.unread");
+    return card(t("languages.list.title"), rows.length || !add ? null : "attention", [
       rows.length ? el("ul", { class: "lang-list" }, rows.map(function (r) { return languageRow(r, state, ctx); }))
-        : el("p", { text: t("languages.list.none") }),
+        : el("p", { text: empty }),
       defaultsLine(state, ctx),
       add,
       state.resultAt === "list" ? p.resultLine(state.result, "general", ctx) : null,
@@ -215,19 +227,22 @@
         el("span", { text: readOnly ? t("languages.changes.read_only") : allowed ? t("languages.changes.on") : t("languages.changes.off") }),
         readOnly ? null : el("span", { class: "set-setting-control" }, node)]),
       el("p", { class: "kit-muted", text: t("languages.changes.backup") }),
+      // The warning's fix in words beside its switch (7.11): "Not allowed" alone did not say what to do.
+      state.approval === "needed" && !allowed ? el("p", { text: t("languages.changes.turn_on") }) : null,
       p.resultLine(state.approvalResult, "approval", ctx),
       kit.runSlot("approval")
     ]);
   }
 
-  /** One text list place row: the path chosen or found, and Change… (VS Code's picker). */
-  function placeRow(label, chosen, found, op, state, ctx) {
+  /** One text list place row: the path chosen or found, and its Change button (VS Code's picker), named by `change`. */
+  function placeRow(label, chosen, found, op, change, state, ctx) {
     const value = chosen || found;
     return el("p", { class: "set-row lang-place" }, [el("span", { text: label }),
       el("code", { class: "kit-path", text: value || t("languages.files.not_found") }),
       // Said only for a path the tool found itself, so a chosen path never reads as automatic.
       !chosen && found ? el("span", { class: "kit-muted", text: t("languages.files.found") }) : null,
-      state.place.canPick ? kit.button({ label: t("languages.files.change"), disabled: Boolean(state.busy),
+      // Two buttons both reading "Change…" did not say what each changes.
+      state.place.canPick ? kit.button({ label: t(change), disabled: Boolean(state.busy),
         onClick: function () { ctx.op(op); } }) : null]);
   }
 
@@ -299,9 +314,10 @@
         p.unlistedBlock(state, ctx),
         // The Flutter text list's place (UI plan 4.4c): shown with its path, found or chosen.
         pl.flutter ? el("div", { class: "lang-places" }, [
+          subheading("languages.files.list_title"),
           el("p", { class: "kit-muted", text: t("languages.files.list_about") }),
-          placeRow(t("languages.files.folder"), pl.chosen.folder, pl.found.folder, "manifestFolder", state, ctx),
-          placeRow(t("languages.files.template"), pl.chosen.template, pl.found.template, "manifestTemplate", state, ctx),
+          placeRow(t("languages.files.folder"), pl.chosen.folder, pl.found.folder, "manifestFolder", "languages.files.change_folder", state, ctx),
+          placeRow(t("languages.files.template"), pl.chosen.template, pl.found.template, "manifestTemplate", "languages.files.change_file", state, ctx),
           chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.auto"), disabled: Boolean(state.busy),
             onClick: function () { ctx.op("manifestReset"); } })) : null,
           state.placeNote ? el("p", { role: "status", text: state.placeNote }) : null
@@ -539,11 +555,14 @@
           : l.outcome === "not_started" ? t("languages.after.auto_not_started") : t("languages.after.auto_failed");
     // Each failure names its fix: Finish for the Git step; Run Now on the step (below) for the rest.
     const fix = l.outcome === "git_failed" ? openFinish() : null;
+    // Fix: the sentence said "Open the log" when there was no log, and a refused run had no fix at all.
+    const next = l.outcome === "failed" || l.outcome === "not_started" ? (log ? "languages.after.auto_fix" : "languages.after.auto_fix_no_log")
+      : l.outcome === "refused" ? "languages.after.auto_refused_fix" : null;
     return el("div", { class: "lang-defaults" }, [
       el("p", { class: "lang-note", role: "status" }, [kit.status({ level: l.outcome === "done" ? "ok" : "attention", compact: true }).node,
         el("span", { text: head }), " ", kit.relTime(l.at), fix, log]),
       l.lines.map(function (line) { return el("p", { class: "kit-muted", text: line }); }),
-      l.outcome === "failed" || l.outcome === "not_started" ? el("p", { class: "kit-muted", text: t("languages.after.auto_fix") }) : null
+      next ? el("p", { class: "kit-muted", text: t(next) }) : null
     ]);
   }
 
@@ -671,6 +690,8 @@
       }).concat([kit.button({ label: t("languages.app.which_cancel"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.op("afterAppFilesSetCancel"); } })]))]) : null;
     return el("div", { class: "lang-app" }, [
+      // Its own subheading: these lists are about the app's files, not about the steps below.
+      subheading("languages.app.title"),
       v.none ? el("p", { class: "kit-muted", text: t("languages.app.none") }) : null,
       rows,
       which,
@@ -691,7 +712,8 @@
     const recheck = el("div", { class: "kit-actions" }, kit.button({ label: t("languages.after.recheck"), kind: "secondary",
       onClick: function () { ctx.op("afterRecheck"); } }));
     const failed = a.state === "failed" || a.error ? kit.failure({ line: (a.error && a.error.line) || t("languages.after.failed"),
-      fix: t("languages.after.failed_fix"), retry: { label: t("languages.after.recheck"), onClick: function () { ctx.op("afterRecheck"); } },
+      // No log to open when the read left none, so the sentence must not point at one.
+      fix: t(a.error && a.error.logRef ? "languages.after.failed_fix" : "languages.after.failed_fix_no_log"), retry: { label: t("languages.after.recheck"), onClick: function () { ctx.op("afterRecheck"); } },
       onOpenLog: a.error && a.error.logRef ? function () { ctx.openRef(a.error.logRef); } : null }) : null;
     const warn = Boolean(failed) || Boolean(a.listError) || Boolean(a.auto.last && ["failed", "refused", "git_failed", "not_started"].indexOf(a.auto.last.outcome) >= 0)
       || a.steps.some(function (s) { return s.changed || (s.python && !s.python.ok); });
@@ -699,6 +721,8 @@
     return card(t("languages.after.title"), warn ? "attention" : null, [
       el("p", { class: "kit-muted", text: t("languages.after.about") }),
       appFilesPart(state, ctx),
+      // Fix: the step list, the "Add" buttons and the app's files ran together with no titles.
+      subheading("languages.after.steps_title"),
       failed,
       a.listError ? [afterNote({ level: "attention", line: a.listError.reason }, ctx),
         a.listError.detail ? el("p", { class: "kit-muted", text: a.listError.detail }) : null, recheck] : null,
@@ -708,7 +732,10 @@
       // Neutral: Save to Project (the save bar in Languages above) puts a step change into the project's own settings.
       a.unsaved ? el("p", { class: "kit-muted", text: t("languages.after.unsaved") }) : null,
       a.logFolder ? el("p", { class: "kit-muted" }, [t(a.approved ? "languages.after.logs" : "languages.after.logs_tool"), " ",
-        el("code", { class: "kit-path", text: a.logFolder })]) : null,
+        el("code", { class: "kit-path", text: a.logFolder }),
+        // Fix: the folder was text only; this opens it where this window can.
+        a.canOpenLogs ? [" ", kit.button({ label: t("languages.after.open_logs"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
+          onClick: function () { ctx.op("afterOpenLogs"); } })] : null]) : null,
       presets.length ? el("div", { class: "kit-actions" }, presets.map(function (p) {
         return kit.button({ label: t("languages.after.add_preset", { name: p.name }), kind: "secondary",
           title: p.suggested ? t("languages.after.suggested") : undefined, onClick: function () { ctx.op("afterAddPreset", { id: p.id }); } });
@@ -721,6 +748,19 @@
     ]);
   }
 
+  /**
+   * A failed check, with what failed, Open Log and Try Again. `kept` says whether an older list is shown under it.
+   * Fix: it was one muted line with no reason, no log and nothing to click.
+   */
+  function failedCard(state, ctx, kept) {
+    const error = state.error || {};
+    const words = kit.causeProps(error, ctx, { line: t(kept ? "languages.failed" : "languages.failed_none"), fix: t("languages.failed_fix") });
+    // The tool's own reason, when no known cause already words the failure.
+    return kit.failure(Object.assign(words, { reason: words.reason || (error.cause ? null : error.line || null), log: error.log,
+      onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
+      retry: { label: t("languages.try_again"), onClick: function () { ctx.send({ type: "refresh" }); } } }));
+  }
+
   /** The whole page for one state. */
   function draw(state, ctx) {
     if (state.view === "first_check") {
@@ -729,11 +769,14 @@
     if (state.view === "unavailable") {
       return [unavailableCard(state, ctx)];
     }
+    const failed = state.view === "failed" && Boolean(state.error);
+    // A first check that failed has no list: a headline or card saying "no language" would be false.
+    const unread = failed && !state.languages.length;
     return [
-      headline(state, ctx),
-      // A failed check keeps the last good list; the line says the list may be old.
-      state.view === "failed" && state.error ? el("p", { class: "kit-muted", role: "status", text: t("languages.failed") }) : null,
-      languagesPart(state, ctx),
+      unread ? null : headline(state, ctx),
+      // A failed check keeps the last good list under its card, which says the list may be old.
+      failed ? failedCard(state, ctx, !unread) : null,
+      unread ? null : languagesPart(state, ctx),
       changesPart(state, ctx),
       filesPart(state, ctx),
       dntPart(state, ctx),

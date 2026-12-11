@@ -29,7 +29,7 @@ from hub.memory._common import StringId  # noqa: E402
 from hub.memory.levels import LevelStore  # noqa: E402
 from hub.settings import paths, register  # noqa: E402
 
-SETTINGS = ".saropa-translate/config.yaml"
+SETTINGS = ".saropa/translate/config.yaml"
 RESOURCE = {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb", "pattern": "lib/l10n/app_{file_tag}.arb",
             "file_tags": {"pt-PT": "pt_PT"}}
 

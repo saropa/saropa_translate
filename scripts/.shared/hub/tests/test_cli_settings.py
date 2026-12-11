@@ -102,8 +102,8 @@ class ViewTests(_Hub):
     def test_project_problems_are_config_findings(self):
         """A missing folder and a broken config show up per project, not as a crash."""
         broken = self.root / "broken"
-        (broken / ".saropa-translate").mkdir(parents=True)
-        (broken / ".saropa-translate" / "config.json").write_text("{}", encoding="utf-8")
+        (broken / ".saropa/translate").mkdir(parents=True)
+        (broken / ".saropa/translate" / "config.json").write_text("{}", encoding="utf-8")
         registry = {"schema": "registry.v1", "projects": {
             "gone": {"path": str(self.root / "nope")}, "broken": {"path": str(broken)}}}
         (self.root / "registry.json").write_text(json.dumps(registry), encoding="utf-8")

@@ -152,7 +152,7 @@ class ActTests(_Hub):
         self.assertEqual(self.de()["a"], "{0} öffnen")
         sid = StringId(DE, "a", "de")
         self.assertIsNone(ProtectedStore.for_project(self.project.root).protection(sid))
-        record = json.loads((self.project.root / ".saropa-translate" / "provenance" / "de.jsonl")
+        record = json.loads((self.project.root / ".saropa/translate" / "provenance" / "de.jsonl")
                             .read_text(encoding="utf-8").splitlines()[-1])
         self.assertEqual((record["actor"], record["tier"]), ("agent", "llm_api"))
         log = (self.root / "agents" / "log.jsonl").read_text(encoding="utf-8")

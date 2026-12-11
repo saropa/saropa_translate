@@ -344,11 +344,9 @@ class RequiredFilesTests(unittest.TestCase):
     def test_prepublish_runs_the_one_copy_script(self):
         """vsce runs vscode:prepublish before packaging; it must call the changelog copy script."""
         manifest = json.loads((cmd_package.EXTENSION / "package.json").read_text(encoding="utf-8"))
-        # The source stamp runs after it: the extension compares that stamp to offer Update Extension.
-        self.assertEqual(manifest["scripts"]["vscode:prepublish"], "node tools/changelog.js && node tools/stamp.js")
+        self.assertEqual(manifest["scripts"]["vscode:prepublish"], "node tools/changelog.js")
         lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("!CHANGELOG.md", lines)
-        self.assertIn("!out/src/buildStamp.json", lines)
 
 
 class OutputLocationTests(unittest.TestCase):

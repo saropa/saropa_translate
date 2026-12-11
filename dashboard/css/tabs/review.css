@@ -199,7 +199,7 @@
   outline-offset: -1px;
 }
 
-/* The Add to Glossary bar in a row: a title with its (i), two one-line boxes (settings UI plan 4.5).
+/* The Add to Glossary bar in a row: a title with its Explain toggle, two one-line boxes (settings UI plan 4.5).
    No box around it: the row is already the container (style guide 5.3). */
 .review-bar-head { display: flex; align-items: center; gap: var(--space-1); }
 .review-bar-title { font-weight: 600; }

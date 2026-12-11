@@ -67,7 +67,7 @@ class _Project(unittest.TestCase):
         self.config = {"schema": project_config.SCHEMA, "locales": ["de", "fr"], "resources": [
             {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
              "pattern": "lib/l10n/app_{file_tag}.arb"}]}
-        self.write(".saropa-translate/config.yaml", json.dumps(self.config))
+        self.write(".saropa/translate/config.yaml", json.dumps(self.config))
 
     def write(self, rel: str, text: str) -> Path:
         """One project file."""
@@ -84,8 +84,8 @@ class _Project(unittest.TestCase):
         if config_in_hub:
             kept = self.hub / "project_configs" / "my_app.json"
             kept.parent.mkdir()
-            (self.root / ".saropa-translate" / "config.yaml").replace(kept)
-            (self.root / ".saropa-translate").rmdir()
+            (self.root / ".saropa/translate" / "config.yaml").replace(kept)
+            (self.root / ".saropa/translate").rmdir()
 
     def check(self, module, *argv: str) -> tuple[int, str, str]:
         """Run *module* on this project and this tool data folder."""

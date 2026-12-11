@@ -13,11 +13,10 @@ import * as path from "path";
 import type { CheckResult, ProjectConfig, SettingsProblem } from "./checks/types";
 import { samePath } from "./project";
 import type { Translate } from "./types";
+import { PROJECT_FOLDER } from "./projectFolder";
 
 /** The project's settings files, the first that exists being the one read (schema.CONFIG_NAMES). */
 const SETTINGS_FILES = ["config.yaml", "config.json"];
-/** The folder of a project that holds them (schema.CONFIG_DIR). */
-const SETTINGS_FOLDER = ".saropa-translate";
 
 /** The editor's diagnostics, at most one at a time. */
 export interface MarkPort {
@@ -81,7 +80,7 @@ export class SettingsMarks {
     if (this.copy && samePath(this.copy, file)) {
       return true;
     }
-    return !watching && SETTINGS_FILES.some((name) => samePath(path.join(folder, SETTINGS_FOLDER, name), file));
+    return !watching && SETTINGS_FILES.some((name) => samePath(path.join(folder, PROJECT_FOLDER, name), file));
   }
 
   /** Another folder is the project: its mark and copy are not the new one's. */

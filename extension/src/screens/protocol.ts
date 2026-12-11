@@ -12,7 +12,6 @@
  *
  * No vscode import: the host logic and its tests use these types without VS Code.
  */
-import { OPEN_UPDATE_LOG_COMMAND, UPDATE_COMMAND } from "../selfUpdate";
 import { StatusLevel } from "./status";
 
 /**
@@ -321,11 +320,6 @@ export interface Frame {
    * the window is current.
    */
   outdated?: { text: string; fix: RunFix };
-  /**
-   * Additive: the extension's source differs from the installed copy, or an update runs, failed or waits for a
-   * reload (selfUpdate.ts). The header draws the sentence with its buttons. Absent when there is nothing to say.
-   */
-  update?: { tone: "attention" | "busy" | "problem" | "ok"; text: string; buttons: { label: string; command: string }[] };
   run: RunState | null;
   /**
    * Additive: the screen's paused translation run (phase "paused"), drawn as its own bar with Resume and
@@ -477,10 +471,6 @@ export const SCREEN_COMMANDS: readonly string[] = [
   // Show It of a Resume or start refused by this window's translation run: it selects that run's row in the sidebar
   // (where its progress, Pause and Stop are) and writes nothing. It takes no arguments from a screen.
   SHOW_RUN_COMMAND,
-  // The self-update card (selfUpdate.ts): Update Extension / Try Again rebuilds this extension from the saved tool
-  // folder, and Open Log shows that run's log. Neither takes arguments or touches the project.
-  UPDATE_COMMAND,
-  OPEN_UPDATE_LOG_COMMAND,
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

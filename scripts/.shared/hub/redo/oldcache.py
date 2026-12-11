@@ -28,6 +28,8 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hub.project_folder import OLD_PROJECT_FOLDER, SHARED_FOLDER
+
 STRINGS_FILE = "mt_strings.json"
 PROVENANCE_FILE = "mt_provenance.json"
 # Keyspaces in the order mt_fallback.cache_lookup_any probes them.
@@ -40,7 +42,7 @@ _ENGINE_OF_PROVENANCE = {"qwen": "qwen", "nllb": "nllb", "google": "google", "en
 QWEN_VERSION_UNKNOWN = "qwen_version_unknown"
 # Folders never searched for caches: build output, dependencies, version control.
 _SKIP_DIRS = frozenset({".git", "node_modules", ".dart_tool", "build", "dist", "out", ".venv", "venv",
-                        "__pycache__", "worktrees", ".saropa-translate"})
+                        "__pycache__", "worktrees", SHARED_FOLDER, OLD_PROJECT_FOLDER})
 # How deep below the project root a cache folder may sit (i18n/.cache under
 # extension/scripts/ is four levels down in saropa_lints).
 MAX_DEPTH = 6
