@@ -173,6 +173,28 @@ describe("engines screen: each fact once", () => {
   });
 });
 
+describe("engines screen: a model's \"...\" menu", () => {
+  // Owner report: the menu said "Use for One Language" and "Copy Download Command" without saying of which model,
+  // and its button floated apart from the model.
+  it("sits on the model's title line, and every item names the model", () => {
+    const l = showing("current");
+    const row = byClass(l.screen, "engines-model").find((m) => m.textContent.includes("qwen3.5:9b"))!;
+    const title = byClass(row, "engines-model-name")[0];
+    const button = byClass(title, "kit-menu-button")[0];
+    assert.ok(button, "the button is inside the title line");
+    const name = title.findAll((el) => el.tagName === "strong")[0].textContent;
+    assert.equal(button.getAttribute("aria-label"), "More actions for " + name);
+    button.click();
+    const items = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
+    assert.ok(items.length > 0);
+    for (const item of items) {
+      assert.ok(item.includes(name), item);
+    }
+    assert.ok(items.includes("Use " + name + " for One Language…"), items.join(" | "));
+    assert.ok(items.includes("Copy Download Command for " + name), items.join(" | "));
+  });
+});
+
 describe("engines screen: per-step check time", () => {
   /** The current fixture with the Files step's own fields patched; returns that step's card. */
   function card(patch: Record<string, unknown>, extra: Record<string, unknown> = {}, id = "files") {

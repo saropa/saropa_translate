@@ -858,14 +858,16 @@
       // The toggle names the row it opens, for a screen reader that lands on it alone.
       r.toggle.setAttribute("aria-label", t("overview.row.toggle", { language: row.name }));
       // The menu is rebuilt only when what applies changed, so an open menu is not closed for nothing.
-      const items = JSON.stringify([row.menu, row.off, state.busy, state.outdated || null]);
+      // The name is part of the key: the items say it, and a settings change can alter it.
+      const items = JSON.stringify([row.name, row.menu, row.off, state.busy, state.outdated || null]);
       if (items !== r.items) {
         r.items = items;
         r.menu.button.setAttribute("aria-label", t("overview.row.menu", { language: row.name }));
         r.menu.button.setAttribute("title", t("overview.row.menu", { language: row.name }));
         r.menu.update(MENU_ITEMS.map(function (id) {
           // Change Languages applies to every row; the rest only where the controller says so.
-          return { id: id, label: t("overview.menu." + id), icon: MENU_ICONS[id], hidden: id !== "change_languages" && row.menu.indexOf(id) < 0,
+          // Each label names its object, the row's language: "Export Report" alone did not say of what.
+          return { id: id, label: t("overview.menu." + id, { language: row.name }), icon: MENU_ICONS[id], hidden: id !== "change_languages" && row.menu.indexOf(id) < 0,
             // A run under way on this screen would refuse a second one; the item waits instead. Write Safe
             // Fixes runs repair --apply, which an outdated window may not (item 28).
             disabled: (Boolean(state.busy) && MENU_NAVIGATION.indexOf(id) < 0) || (id === "repair" && Boolean(state.outdated)) };

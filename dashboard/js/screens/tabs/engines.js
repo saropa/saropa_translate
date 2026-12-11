@@ -48,6 +48,16 @@
     return ctx.t(action.label, action.params || {});
   }
 
+  /**
+   * The label of an action inside a model's "..." menu, where it must name the model. Only Download differs: the
+   * row's own button says "Download" beside the name, the menu item says which model.
+   */
+  function menuLabel(ctx, action) {
+    if (action.op !== "download") { return actionLabel(ctx, action); }
+    // The size is added only when the model list knows it.
+    return ctx.t(action.params && action.params.size ? "engines.action.download_size" : "engines.action.download", action.params || {});
+  }
+
   /** A button for an action: primary when it is the tab's one primary step, else secondary or a link. */
   function actionButton(ctx, view, action, kind) {
     const isPrimary = same(action, view.primary);
@@ -759,18 +769,21 @@
   }
 
   /**
-   * One model row's content (a table row that stacks under 600 px). *inCard*: the row is the Ollama way of the larger
-   * model's card, which already says the name and license, so both are left out and nothing is dimmed.
+   * One model row's content (a table row that stacks under 600 px). *wayHead*: set when the row is the Ollama way of
+   * the larger model's card, which already says the name and license, so both are left out and nothing is dimmed;
+   * it is that way's title line, where the row's "..." button goes.
    */
-  function modelContent(ctx, m, menuFor, inCard) {
+  function modelContent(ctx, m, menuFor, wayHead) {
+    const inCard = Boolean(wayHead);
+    // The row's title line (name, tag, chip); the card's way has its own, so none is made there.
+    const title = inCard ? null : el("div", { class: "engines-model-name" });
     const tags = [];
     // Each card states its status once: a role chip only when the row has no status badge saying it.
     // (The suggested row always has one, so it needs no chip at all.)
     if (!m.word && m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
     // A too-big model gets no chip: its graphics card column says "too big", and the row is dimmed.
     const box = el("div", { class: kit.names("engines-model", inCard ? "is-way" : m.role === "too_big" && "is-dim") }, [
-      inCard ? null : el("div", { class: "engines-model-name" }, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
-        tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]),
+      title,
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.on_pc") }), el("span", { text: onPc(ctx, m) })]),
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
       measure(ctx, m.brokenPct, "engines.table.broken"),
@@ -783,13 +796,19 @@
       // Fallbacks and main memory for an installed model (settings UI plan 4.4).
       modelSettings(ctx, m)
     ]);
-    // Where the menu's Copy Download Command says what it did.
+    if (title) {
+      kit.append(title, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
+        tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]);
+    }
+    // Where the menu's copy item says what it did.
     const note = el("div", { class: "engines-copy-note", role: "status", hidden: true });
     box.appendChild(note);
     const menu = menuFor(m);
     if (menu) {
       menu.route.note = note;
-      box.appendChild(menu.button);
+      // Fix: the "..." button was the row's last grid cell, so after the full-width settings it landed on a line of
+      // its own, apart from its model. It sits on the model's title line now.
+      (title || wayHead).appendChild(menu.button);
       menu.attach(box);
     }
     return box;
@@ -1222,7 +1241,7 @@
           way.pick && !locked ? el("div", { class: "kit-actions" }, [llamaButton(ctx, way.pick)]) : null];
         if (way.id === "ollama") {
           // The row's own warning and fix are in the default view (on either way), so neither is repeated here.
-          kids.push(modelContent(ctx, Object.assign({}, whole.row, { fix: null, fixText: null }), whole.menuFor, true),
+          kids.push(modelContent(ctx, Object.assign({}, whole.row, { fix: null, fixText: null }), whole.menuFor, head),
             ollamaUp ? null : slot("llamacppOllama"));
         }
         out.push(el("div", { class: "engines-way", dataset: { way: way.id } }, kids.filter(Boolean)));
@@ -1605,11 +1624,12 @@
       if (target === top) { top.hidden = false; }
     }
 
-    /** The row menu of a model: what applies to it, plus Copy Download Command (kit context menu). */
+    /** The row menu of a model: what applies to it, plus copying its download command (kit context menu). */
     function menuFor(ctx) {
       return function (m) {
-        const items = m.actions.map(function (a, i) { return { id: String(i), label: actionLabel(ctx, a), icon: a.gate === "download" ? "cloud-download" : null }; });
-        items.push({ id: "copy", label: ctx.t("engines.action.copy_command"), icon: "copy" });
+        const items = m.actions.map(function (a, i) { return { id: String(i), label: menuLabel(ctx, a), icon: a.gate === "download" ? "cloud-download" : null }; });
+        // Every item names the model: read away from its row, "Copy Download Command" did not say of what.
+        items.push({ id: "copy", label: ctx.t("engines.menu.copy_command", { version: m.version }), icon: "copy" });
         let menu = menus[m.tag];
         // One menu per model, made once; kit.menu takes onSelect at creation, so it routes to the newest handler.
         if (!menu) {
@@ -1626,7 +1646,7 @@
           if (id === "copy") { copyWithNote(ctx, menu.route.note, m.command); return; }
           const action = m.actions[Number(id)];
           if (!action) { return; }
-          // "Use for One Language" opens the inline language picker instead of asking a question.
+          // The one-language item opens the inline language picker instead of asking a question.
           if (action.op === "useForLanguage") { openPicker(ctx, m); return; }
           ctx.op(action.op, action.args || null);
         };
