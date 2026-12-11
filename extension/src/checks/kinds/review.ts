@@ -28,6 +28,7 @@ import { AttentionData, LevelsData, ReviewCheck, attentionArgs, levelsListArgs, 
   projectsListArgs, restoreListArgs } from "../../screens/tabs/reviewModel";
 import { ProgressEvent } from "../../progressLine";
 import { CheckContext, CheckDefinition, CheckFailed, CliResult } from "../types";
+import { PROJECT_FOLDER } from "../../projectFolder";
 
 /** A cached list older than this is read again when the tab opens (redo decisions live in the tool's data). */
 const MAX_AGE_MS = 5 * 60 * 1000;
@@ -177,7 +178,7 @@ export const kind: CheckDefinition<ReviewCheck> = {
     // English-changed and old-engine detection follow every project check (plan 4A.1).
     after: ["project"],
     // Level changes are recorded in the project's own history file.
-    files: [".saropa-translate/levels.jsonl"],
+    files: [`${PROJECT_FOLDER}/levels.jsonl`],
     maxAgeMs: MAX_AGE_MS,
   },
 };

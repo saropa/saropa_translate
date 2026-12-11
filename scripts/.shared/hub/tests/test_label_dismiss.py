@@ -115,7 +115,7 @@ class LabelDismissTests(unittest.TestCase):
         self.approve()
         one = self.dismiss("accept", "ok")
         self.assertEqual((one["count"], one["stored"]), (1, "project"))
-        self.assertTrue((self.project / ".saropa-translate/protected.jsonl").is_file())
+        self.assertTrue((self.project / ".saropa/translate/protected.jsonl").is_file())
         self.assertEqual(self.counts(self.check()), (1, 1, 1))
         # All: only what is still warned is recorded again.
         self.assertEqual(self.dismiss("accept")["count"], 1)

@@ -7,7 +7,7 @@ request and, when allowed, writes it atomically to the hub settings files
 and appends a history record (who, when, old, new, reason).
 
 Where project settings come from: the project's own
-``.saropa-translate/config.yaml`` (read only), overlaid with the hub-side
+``.saropa/translate/config.yaml`` (read only), overlaid with the hub-side
 file ``settings/projects/<name>.json``. Writes go to that hub-side file
 only, and only for a project whose migration the owner approved
 (``migration_approved`` in the registry, ruling D30). For any other project

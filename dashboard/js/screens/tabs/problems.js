@@ -1886,13 +1886,14 @@
         if (action === "fix") { add("fix", "wrench", t("problems.action.fix")); }
         if (action === "edit") { add("edit", "edit", t("problems.action.edit")); }
         if (action === "fine") { add("fine", "check", t("problems.action.fine")); }
-        if (action === "keepText") { add("keepText", "lock", t("problems.action.keep_text")); }
-        if (action === "keepWord") { add("keepWord", "lock", t("problems.action.keep_word")); }
+        // The items below that only this menu offers use menu strings, which name what they act on.
+        if (action === "keepText") { add("keepText", "lock", t("problems.menu.keep_text")); }
+        if (action === "keepWord") { add("keepWord", "lock", t("problems.menu.keep_word")); }
         if (action === "allowDiff") { add("allowDiff", "pass", t("problems.action.allow_diff")); }
-        if (action === "glossary") { add("glossary", "book", t("problems.action.glossary")); }
-        if (action === "remove") { add("remove", "trash", t("problems.action.remove")); }
+        if (action === "glossary") { add("glossary", "book", t("problems.menu.glossary")); }
+        if (action === "remove") { add("remove", "trash", t("problems.menu.remove")); }
         if (action === "removeUnused") { add("removeUnused", "trash", t("problems.action.remove_unused")); }
-        if (action === "meaning") { add("meaning", "beaker", t("problems.action.meaning")); }
+        if (action === "meaning") { add("meaning", "beaker", t("problems.menu.meaning")); }
         if (action === "where") {
           // The first place is the link on the row; only the further places are listed in the menu.
           row.where.forEach(function (w, i) { if (i > 0) { add("where:" + i, "go-to-file", t("problems.action.open_place", { place: w.label })); } });
@@ -2362,7 +2363,7 @@
       // A compact missing row has no room for a button: its translation file is in the menu.
       if (row.file) { items.unshift({ id: "file", icon: "file", label: t("problems.action.open_place", { place: row.file.label }) }); }
       if (row.actions.indexOf("where") >= 0 && row.where[0]) {
-        items.unshift({ id: "where", icon: "go-to-file", label: t("problems.button.where") });
+        items.unshift({ id: "where", icon: "go-to-file", label: t("problems.menu.where") });
       }
       return items;
     }

@@ -555,7 +555,7 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     openGroups(s.screen);
     const holder = byClass(s.screen, "review-row").find((r) => shown(r))!;
     holder.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
-    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add to Glossary")[0].click();
+    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add This Text to the Glossary…")[0].click();
     const bar = byClass(s.screen, "review-bar")[0];
     assert.ok(bar.textContent.includes("This project's glossary, kept by the tool"));
     assert.ok(bar.textContent.includes("until it is saved to the project"));

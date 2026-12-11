@@ -67,7 +67,7 @@ class Project:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / name
         shutil.copytree(FIXTURES / name, self.root)
-        self.resources = json.loads((self.root / ".saropa-translate/config.json").read_text(encoding="utf-8"))["resources"]
+        self.resources = json.loads((self.root / ".saropa/translate/config.json").read_text(encoding="utf-8"))["resources"]
         self.cfg = self.resources[0]
 
     def scan(self):
@@ -394,9 +394,9 @@ class OnePlanTests(unittest.TestCase):
         backups = Path(p.tmp.name) / "backups"
         ref = ProjectRef.load(p.root, project, backups)
         # The test's own resources are the settings the write path resolves against.
-        config = json.loads((p.root / ".saropa-translate/config.json").read_text(encoding="utf-8"))
+        config = json.loads((p.root / ".saropa/translate/config.json").read_text(encoding="utf-8"))
         config["resources"] = self.resources
-        (p.root / ".saropa-translate/config.json").write_text(json.dumps(config), encoding="utf-8")
+        (p.root / ".saropa/translate/config.json").write_text(json.dumps(config), encoding="utf-8")
         ref = ProjectRef.load(p.root, project, backups)
         out = apply_removal(preview, project=project, target=TARGET_APPROVED, confirmed_by="cli",
                             writer=c6_writer(ref, run_id, "removed as unused by the key scan"))

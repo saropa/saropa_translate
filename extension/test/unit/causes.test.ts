@@ -84,7 +84,7 @@ describe("failure causes: words and fixes", () => {
 
   // Owner bug report: a resource the settings do not list said "Press the button again", which can never fix it.
   it("an unlisted resource names the settings file as the fix, never pressing again", () => {
-    const cause: Cause = { code: "resource_unknown", facts: { resource: "lib/l10n/app_en.arb", file: ".saropa-translate/config.json" } };
+    const cause: Cause = { code: "resource_unknown", facts: { resource: "lib/l10n/app_en.arb", file: ".saropa/translate/config.json" } };
     const text = causeText(t, cause, "problems");
     assert.match(text.line, /lib\/l10n\/app_en\.arb/);
     assert.doesNotMatch(text.fix, /Press the button/);
@@ -95,7 +95,7 @@ describe("failure causes: words and fixes", () => {
     const bare = causeText(t, { code: "resource_unknown", facts: {} }, "problems");
     assert.doesNotMatch(bare.line, /\{resource\}/);
     assert.equal(bare.fix, text.fix);
-    assert.equal(text.action?.file, ".saropa-translate/config.json");
+    assert.equal(text.action?.file, ".saropa/translate/config.json");
     // With no settings file known, the Settings tab is still a button.
     assert.equal(causeText(t, { code: "resource_unknown", facts: {} }, "problems").action?.tab, "settings");
   });
@@ -113,20 +113,20 @@ describe("failure causes: words and fixes", () => {
   });
 
   it("clashing resources name the settings change and open that file", () => {
-    const text = causeText(t, { code: "resource_clash", facts: { detail: "Two", file: ".saropa-translate/config.json" } }, "problems");
+    const text = causeText(t, { code: "resource_clash", facts: { detail: "Two", file: ".saropa/translate/config.json" } }, "problems");
     assert.match(text.fix, /translation settings file/);
-    assert.equal(text.action?.file, ".saropa-translate/config.json");
+    assert.equal(text.action?.file, ".saropa/translate/config.json");
     assert.equal(causeText(t, { code: "resource_clash", facts: {} }, "problems").action?.tab, "settings");
   });
 
   // Review finding 8. Before: unused_list_old with Check Again, which can never clear it. After: the settings fix.
   it("texts only an unscanned resource lists name that resource and open the settings, never Check Again", () => {
     const text = causeText(t, { code: "resource_not_scanned", facts: { resource: "web", keys: "webOnly",
-      file: ".saropa-translate/config.json" } }, "problems");
+      file: ".saropa/translate/config.json" } }, "problems");
     assert.match(text.line, /web is never checked for unused texts/);
     // The fix names the setting exactly as the settings file spells it, and where it is.
     assert.match(text.fix, /Turn on key_scan\.enabled for it in the project's translation settings file/);
-    assert.equal(text.action?.file, ".saropa-translate/config.json");
+    assert.equal(text.action?.file, ".saropa/translate/config.json");
     assert.notEqual(text.action?.label, "Check Again");
     assert.equal(causeText(t, { code: "resource_not_scanned", facts: {} }, "problems").action?.tab, "settings");
   });
