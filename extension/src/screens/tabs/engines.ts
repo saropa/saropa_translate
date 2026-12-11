@@ -1256,6 +1256,9 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
  * or run, so no owner go-ahead applies.
  */
 async function applyDefault(ctx: TabContext, tag: string): Promise<void> {
+  // Fix: this action starts two runs (the save, then turning a llama.cpp model off), so it must hold its own
+  // stepped context: a Stop on the first run then starts nothing after it, whoever calls this function.
+  ctx = stepped(ctx);
   const row = rowOf(ctx, tag);
   // A tag the status does not list is not a model on screen; the click still ends in a redraw.
   if (!row) {
@@ -1358,6 +1361,9 @@ function llamaKeptView(ctx: TabContext, view: EnginesView): LlamaKept | null {
  * click, and the same notice as Make Default offers Undo back to the default it replaced.
  */
 async function applyGoBack(ctx: TabContext): Promise<void> {
+  // Fix: same two-run chain as applyDefault (save, then release the llama.cpp model); the multi-step guard
+  // requires the stepped context here so a Stop between the runs is honored by construction.
+  ctx = stepped(ctx);
   const cli = engineData(ctx)?.cli;
   // The tag Go Back returns to, from the status the button was drawn from; without one there is nothing to do.
   const target = cli?.rollback?.available ? cli.rollback.previous?.version || null : null;
