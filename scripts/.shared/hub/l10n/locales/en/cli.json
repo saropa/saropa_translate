@@ -2,7 +2,7 @@
   "cli.description": "Saropa Translate hub. Without a command, prints read-only status.",
   "cli.opt.settings_dir": "Per-machine hub folder (default: SAROPA_TRANSLATE_SETTINGS_DIR, then %LOCALAPPDATA%\\saropa-translate).",
   "cli.opt.ui_locale": "Language of these messages, for example fr (default: the ui_locale setting, then the system).",
-  "cli.error.no_project": "No registered project or project folder named {project}. A project folder holds .saropa-translate/config.yaml.",
+  "cli.error.no_project": "No registered project or project folder named {project}. A project folder holds .saropa/translate/config.yaml.",
   "cli.status.help": "Show registered projects and the last audit. Changes nothing.",
   "cli.status.title": "Saropa Translate status (read only)",
   "cli.status.settings_folder": "Hub folder: {folder}",

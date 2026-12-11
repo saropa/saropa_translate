@@ -2,7 +2,7 @@
 
 ``health`` registers the open folder and keeps its settings in
 ``<data>/project_configs/<name>.json``; the project gets no
-``.saropa-translate/`` of its own. The screens then pass that folder to
+``.saropa/translate/`` of its own. The screens then pass that folder to
 commands such as ``redo attention``, which used to refuse it.
 """
 from __future__ import annotations

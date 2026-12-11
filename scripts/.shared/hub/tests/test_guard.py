@@ -264,7 +264,7 @@ class RefusalTests(_Base):
 
     def test_no_settings_in_the_project(self):
         """Without settings in the project the check could never pass, so it is not installed."""
-        shutil.rmtree(self.root / ".saropa-translate")
+        shutil.rmtree(self.root / ".saropa/translate")
         code, doc, _ = self.guard("install")
         self.assertEqual((code, self.keys(doc)), (1, ["guard.refused.no_settings"]))
         self.assertFalse(self.hook.exists())

@@ -2,7 +2,7 @@
 
 ``add PATH [PATH ...] [--name NAME]`` registers each folder in the
 per-machine registry and, when the project has no
-``.saropa-translate/config.yaml`` yet, keeps the settings it detects from the
+``.saropa/translate/config.yaml`` yet, keeps the settings it detects from the
 catalogs (``hub.project_config.detect``) in the tool's data folder: a project
 is never approved when it is registered, so nothing is written into it
 (``--hub-config`` is accepted and is now the only behavior; ``projconf save
@@ -216,7 +216,7 @@ def run(args) -> int:
             return _common.USAGE
         ok = True
         for folder in args.folders:
-            # Fix: add wrote a detected .saropa-translate/config.yaml into the project, which is never
+            # Fix: add wrote a detected .saropa/translate/config.yaml into the project, which is never
             # approved at registration (D30). Detected settings now always stay in the tool's data
             # folder (--hub-config is the only behavior); Save to Project (projconf save --apply)
             # writes them into an approved project.

@@ -41,7 +41,7 @@ ENGLISH = PROJECT["english"]
 
 def set_variants(project: ProjectRef, block: dict) -> ProjectRef:
     """The project reloaded with *block* as its ``english_variants`` config."""
-    path = Path(project.root) / ".saropa-translate" / "config.json"
+    path = Path(project.root) / ".saropa/translate" / "config.json"
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg["english_variants"] = block
     path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -373,7 +373,7 @@ PT_ENGLISH = {"a": "Open the file of the user", "b": "Open", "c": "Saropa", "d":
 def _configure(project: ProjectRef, *, base: str | None = "pt-BR", fallback: str | None = None,
                extra: dict | None = None) -> ProjectRef:
     """*project* reloaded with ``varieties.pt`` (explicit *base* activates WS27) and the resource fallback."""
-    path = Path(project.root) / ".saropa-translate" / "config.json"
+    path = Path(project.root) / ".saropa/translate" / "config.json"
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg.pop("varieties", None)
     # No base: no block at all, which is today's (inactive) state.
@@ -636,7 +636,7 @@ class VarietyTests(unittest.TestCase):
 
     def test_brand_base_copied_in_full_file(self):
         """A base equal to the English (allowed for the bare tag) is copied, not left missing."""
-        path = Path(self.project.root) / ".saropa-translate" / "config.json"
+        path = Path(self.project.root) / ".saropa/translate" / "config.json"
         cfg = json.loads(path.read_text(encoding="utf-8"))
         cfg["identical_allowed"] = [{"key": "c", "locales": ["pt"]}]
         path.write_text(json.dumps(cfg), encoding="utf-8")

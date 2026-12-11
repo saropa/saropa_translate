@@ -10,7 +10,7 @@ WS23, `settings` the settings UI plan (`plans/history/2026.11/2026.11.30/setting
 setting, keyed by `hub/settings/catalog.py`). WS21 owns this layout, the loader (`scripts/.shared/hub/l10n/`) and the non-English files
 written by its translation run.
 
-A new area file also needs a resource entry in this repository's `.saropa-translate/config.yaml` (copy
+A new area file also needs a resource entry in this repository's `.saropa/translate/config.yaml` (copy
 an existing `hub_<area>` entry), so `audit saropa_translate` covers it; `test_l10n_config.py` fails
 until it is there. UI text must not bypass these files: `test_l10n_hardcoded.py` fails on raw text
 at a print, help or message call (see `scripts/.shared/hub/l10n/hardcoded.py`).

@@ -215,7 +215,7 @@ class CarriedStampTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         project = wp.make_project(self.tmp, {"b": "Save"}, {"pt": {"b": "Salvar"}, "pt-PT": {}})
-        path = Path(project.root) / ".saropa-translate" / "config.json"
+        path = Path(project.root) / ".saropa/translate" / "config.json"
         cfg = json.loads(path.read_text(encoding="utf-8"))
         cfg["varieties"] = {"pt": {"base": "pt-BR"}}
         path.write_text(json.dumps(cfg), encoding="utf-8")

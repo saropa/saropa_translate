@@ -44,7 +44,7 @@ gets ``unknown`` and ``""``. Off by default: it reads every history file.
 
 Every action prints the affected count first. Without ``--apply`` it is a
 dry run and writes nothing. ``--apply`` writes through WS09 (level history
-in ``<project>/.saropa-translate/levels.jsonl``; ``clear`` removes values
+in ``<project>/.saropa/translate/levels.jsonl``; ``clear`` removes values
 through ``commit_value``), so it needs a registered project whose
 migration the owner approved (D30): writing into any other project is
 refused (contributor rule 3.1). ``reject`` is refused by WS09 while C12

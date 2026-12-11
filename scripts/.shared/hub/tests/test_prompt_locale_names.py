@@ -228,7 +228,7 @@ class RunnerContextTests(unittest.TestCase):
         """Register by key and locale; the language name only for the overridden locale."""
         with tempfile.TemporaryDirectory() as tmp:
             project = wp.make_project(Path(tmp), {"child_a": "Open", "b": "Save"}, {"pt": None, "fr": None})
-            path = Path(project.root) / ".saropa-translate" / "config.json"
+            path = Path(project.root) / ".saropa/translate" / "config.json"
             data = json.loads(path.read_text(encoding="utf-8"))
             data["language_names"] = {"pt": "Brazilian Portuguese"}
             data["register"] = [{"value": "formal"}, {"key": "child_*", "locales": ["fr"], "value": "tu"}]
@@ -249,7 +249,7 @@ class RunnerContextTests(unittest.TestCase):
         """The project's ``context`` goes into each request as ``about`` and ``audience``."""
         with tempfile.TemporaryDirectory() as tmp:
             project = wp.make_project(Path(tmp), {"b": "Save"}, {"fr": None})
-            path = Path(project.root) / ".saropa-translate" / "config.json"
+            path = Path(project.root) / ".saropa/translate" / "config.json"
             data = json.loads(path.read_text(encoding="utf-8"))
             data["context"] = {"description": "A notes app", "audience": "Students"}
             path.write_bytes(wp.dump(data))

@@ -13,6 +13,7 @@
  * A failed presets read leaves `presets` empty rather than failing the list, so one part never hides the other.
  */
 import { AfterRunInstall, AfterRunInterpreters, AfterRunPresets, AfterRunSteps, CheckContext, CheckDefinition, CheckFailed } from "../types";
+import { PROJECT_FOLDER } from "../../projectFolder";
 
 /** What the Languages page reads. */
 export interface AfterRunData {
@@ -72,5 +73,5 @@ export const kind: CheckDefinition<AfterRunData> = {
   kind: "after_run",
   needsFolder: true,
   run: runAfterRun,
-  triggers: { after: ["projconf"], files: [".saropa-translate/config.yaml"] },
+  triggers: { after: ["projconf"], files: [`${PROJECT_FOLDER}/config.yaml`] },
 };
