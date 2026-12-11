@@ -56,6 +56,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 - A setting's explanation now opens from an **Explain** toggle instead of an (i) icon with a garbled tooltip, and on **Setup > Engine** a model with no smaller backup on this PC says in one sentence that the run stops if it will not load.
 - **Setup > Projects** and **Setup > Compare Models** are clearer: **Open in New Window** says what it opens, each result or error appears in the section of the button that caused it, sections and buttons name what they act on, and **Open Engine** replaces a settings button that fixed nothing when Python is missing.
 - Review is easier to read: buttons and menu entries say what they act on, the Redo model and filters have their own section, backup texts no longer show as warnings, failures offer Open Log or a fix button, and a failed plural preview can be tried again.
+- **Check > Problems** and **Check > Issues** are clearer: the problem list has its own title, buttons name what they do (**Start Step 2**, **Fix 3 Issues Automatically**, **Translate 12 Texts**, **Show 1 Hidden Known Problem**, **Hide Current Problems**), file paths open the file, repeated and jargon wording is rewritten, and filters and chart notes no longer appear when there is nothing to show.
 
 ### Updated
 

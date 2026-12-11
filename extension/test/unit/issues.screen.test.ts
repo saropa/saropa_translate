@@ -206,7 +206,7 @@ describe("Issues screen", () => {
   it("untranslated texts have a Translate button in their card", () => {
     const s = screen();
     s.show(model({}, [3]));
-    buttons(item(s.panel(), 3), "Open Translate for 1")[0].click();
+    buttons(item(s.panel(), 3), "Translate 1 Text")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "translate", args: { number: 3 } });
   });
 
@@ -218,7 +218,7 @@ describe("Issues screen", () => {
     s.show(m);
     const card = item(s.panel(), 3);
     assert.ok(card.textContent.includes("Allow changes to this project to use the fix button."));
-    assert.equal(buttons(card, "Open Translate for 1").length, 0);
+    assert.equal(buttons(card, "Translate 1 Text").length, 0);
     buttons(card, "Allow Changes")[0].click();
     assert.deepEqual(s.posted.filter((x) => x.type === "op").pop(), { type: "op", tab: "issues", op: "approvalAt", args: { number: 3 } });
     assert.deepEqual(s.posted.filter((x) => x.type === "confirm").pop(), { type: "confirm", tab: "issues", confirmId: "tok" });
@@ -291,7 +291,7 @@ describe("Issues screen", () => {
   it("the summary card draws the trend inside itself: bars up for opened, down for fixed, the totals in words", () => {
     const s = screen();
     s.show(model());
-    const words = "Last 3 checks with changes: 8 openings and 3 fixes, counting repeats";
+    const words = "Last 3 checks that changed this list: 8 issues found, 3 fixed";
     const svgs = s.panel().findAll((el) => el.tagName === "svg" && el.classList.contains("is-trend-svg"));
     assert.equal(svgs.length, 1);
     // The chart's accessible name is the same sentence shown under it (style guide 6.3: a text alternative).
@@ -308,10 +308,10 @@ describe("Issues screen", () => {
     assert.equal(svgs[0].parentNode!.findAll((el) => el.classList.contains("kit-status")).length, 0);
   });
 
-  it("fewer than two checks: one plain line instead of the trend", () => {
+  it("fewer than two checks: no trend, and no line explaining a chart that is not there", () => {
     const s = screen();
     s.show(model({ checks: { issues: passed("issues", fixture("issues.empty.json")) } }));
-    assert.ok(s.panel().textContent.includes("A trend appears after two checks that change this list."));
+    assert.ok(!s.panel().textContent.includes("trend"));
     assert.equal(s.panel().findAll((el) => el.tagName === "svg" && el.classList.contains("is-trend-svg")).length, 0);
   });
 
@@ -470,17 +470,17 @@ describe("Issues screen", () => {
     const base = model();
     const offer = { count: 2, picks: [{ number: 1, title: "Portuguese has no variant", choices: ["br", "pt"] }] };
     s.show({ ...base, approval: "ok_or_unknown", fixAll: { count: 1, picks: [] } });
-    assert.equal(buttons(s.panel(), "Fix All Mechanical Issues").length, 0, "one fix keeps its own card button");
+    assert.equal(buttons(s.panel(), "Fix 1 Issue Automatically").length, 0, "one fix keeps its own card button");
     s.show({ ...base, approval: "ok_or_unknown", fixAll: offer });
     const select = s.panel().findAll((el) => el.tagName === "select" && el.parentNode!.textContent.includes("issue #1"))[0];
     assert.equal(select.value, "br", "the default variant is selected");
-    buttons(s.panel(), "Fix All Mechanical Issues")[0].click();
+    buttons(s.panel(), "Fix 2 Issues Automatically")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "fixAll", args: { choices: { 1: "br" } } });
     s.show({ ...base, approval: "ok_or_unknown", fixAll: offer, allResult: [
       { number: 1, title: "First", status: "unsaved", reason: "Added to the copy.", changes: [], settings_files: [] },
       { number: 2, title: "Second", status: "failed", reason: "Held open.", changes: [], settings_files: [] }] });
     const text = s.panel().textContent;
-    assert.ok(text.includes("Not saved to the project") && text.includes("Held open.") && text.includes("Press Fix All Mechanical Issues again"));
+    assert.ok(text.includes("Not saved to the project") && text.includes("Held open.") && text.includes("Press the Fix Automatically button again"));
     buttons(s.panel(), "Open Languages")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
@@ -516,7 +516,7 @@ describe("Issues screen", () => {
     const closed = { ...doc, summary: { ...doc.summary, open: 0, reopened: 0, broken: 0, warning: 0, closed: 6 },
       issues: doc.issues.map((i) => ({ ...i, status: "closed", closed_at: AT, close_reason: "check_passed", closed_by: "tool" })) };
     s.show(model({ checks: { issues: passed("issues", closed) } }));
-    assert.ok(s.panel().textContent.includes("No open issues."));
+    assert.ok(s.panel().textContent.includes("Fixed and ignored issues are not shown here."));
     assert.ok(!s.panel().textContent.includes("No issues match these filters."));
     assert.ok(s.panel().textContent.includes("One issue is one kind of problem in one language."));
     buttons(s.panel(), "Show All Issues")[0].click();
