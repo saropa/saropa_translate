@@ -25,6 +25,7 @@
  */
 import * as vscode from "vscode";
 
+import { OPEN_PATH_COMMAND, tooltipMarkdown } from "./pathLinks";
 import { BADGE_VIEW, Entry, RunNode, SIDEBAR_CLICK, Section, SidebarState, TRANSLATE_READY_CONTEXT, runContext,
   pickRunNode, runDetails, sectionOptions, sections, sidebarBadges } from "./sidebarModel";
 import { RUN_VIEW } from "./screens/protocol";
@@ -41,6 +42,20 @@ function isRunNode(node: Node): node is RunNode {
   return typeof node === "object" && "kind" in node;
 }
 
+/**
+ * A tooltip for a sidebar row or the status bar item: the words as they are, or, when they name a file or folder,
+ * Markdown with that path as a link (style guide 7.15). Trusted for the one open command only.
+ */
+export function linkedTooltip(text: string, folder: string | null): string | vscode.MarkdownString {
+  const markdown = tooltipMarkdown(text, folder);
+  if (markdown === null) {
+    return text;
+  }
+  const tooltip = new vscode.MarkdownString(markdown);
+  tooltip.isTrusted = { enabledCommands: [OPEN_PATH_COMMAND] };
+  return tooltip;
+}
+
 /** One section's tree: its run rows (Translate only), its entries, plus a tool-location item while the tool is not located. */
 class SectionTree implements vscode.TreeDataProvider<Node> {
   private readonly changed = new vscode.EventEmitter<void>();
@@ -52,7 +67,7 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
   private generation = 0;
 
   constructor(private readonly section: Section, private readonly t: Translate, private readonly repoSet: () => boolean,
-    private readonly state: () => SidebarState | null) {}
+    private readonly state: () => SidebarState | null, private readonly folder: () => string | null) {}
 
   /** The section this tree draws ("run" is Translate), so a run tick can redraw that one tree alone. */
   get id(): Section["id"] {
@@ -129,6 +144,16 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
   }
 
   getTreeItem(node: Node): vscode.TreeItem {
+    const item = this.treeItem(node);
+    // Every row's tooltip passes through one place, so a path named in any of them can be clicked.
+    if (typeof item.tooltip === "string") {
+      item.tooltip = linkedTooltip(item.tooltip, this.folder());
+    }
+    return item;
+  }
+
+  /** The row for one node, its tooltip still plain words. */
+  private treeItem(node: Node): vscode.TreeItem {
     if (node === "chooseRepo") {
       const item = new vscode.TreeItem(this.t("Set the translation tool location"));
       item.id = `${this.section.id}.chooseRepo.${this.generation}`;
@@ -260,9 +285,10 @@ export class Sidebar {
   /** The last state drawn without its run rows, to tell a run tick (only the runs moved) from any other change. */
   private drawnRest = "";
 
-  constructor(private readonly t: Translate, repoSet: () => boolean) {
+  /** `folder` is the open project, against which a tooltip's project-relative paths are looked up. */
+  constructor(private readonly t: Translate, repoSet: () => boolean, folder: () => string | null) {
     for (const section of sections(t)) {
-      const tree = new SectionTree(section, t, repoSet, () => this.state);
+      const tree = new SectionTree(section, t, repoSet, () => this.state, folder);
       this.trees.push(tree);
       this.views.push(vscode.window.createTreeView(section.view, { treeDataProvider: tree }));
     }

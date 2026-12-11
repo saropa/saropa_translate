@@ -37,6 +37,12 @@ describe("finish: which files are listed", () => {
     assert.ok(!isHistoryFile(".saropa/translate/provenance/x/fr.jsonl"));
   });
 
+  it("history files under the old folder are listed too, so a move is committed whole", () => {
+    assert.ok(isHistoryFile(".saropa-translate/levels.jsonl"));
+    assert.ok(isHistoryFile(".saropa-translate/provenance/fr.jsonl"));
+    assert.ok(!isHistoryFile(".saropa-translate/config.yaml"));
+  });
+
   it("lists changed translation files and history files apart; never the source or other files", () => {
     const f = classify([{ path: "lib/l10n/app_fr.arb", change: "modified" }, { path: "lib/l10n/app_en.arb", change: "modified" },
       { path: "lib/main.dart", change: "modified" }, { path: ".saropa/translate/levels.jsonl", change: "modified" },

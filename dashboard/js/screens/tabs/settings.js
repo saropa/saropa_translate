@@ -659,10 +659,11 @@
         idle.why === "no_projects" ? kit.button({ label: t("settings.dev.open_projects"), kind: "secondary", icon: "go-to-file",
           busyOnClick: false, onClick: openProjects }) : null]));
       } else {
-        // Fix (7.11): missing tool files had only a sentence pointing at the wrong tab; the folder is one of
-        // VS Code's settings, so the button opens them.
+        // Fix (7.11): missing tool files are cleared by naming the tool folder, so the button opens that
+        // folder picker (the same command as Translate's card). It used to open every VS Code setting, with
+        // nothing pointing at the one to change.
         lines.push(el("div", { class: "set-row" }, kit.button({ label: t("settings.idle.change_tool"), kind: "secondary",
-          icon: "settings-gear", busyOnClick: false, onClick: function () { context.command("workbench.action.openSettings"); } })));
+          icon: "folder-opened", busyOnClick: false, onClick: function () { context.command("saropaTranslate.chooseRepoFolder"); } })));
       }
       return lines;
     },
@@ -757,7 +758,13 @@
         choices.map(function (c) { return el("option", { value: String(c[0]), selected: c[0] === f.chosen, text: c[1] }); }));
       select.value = String(f.chosen);
       select.addEventListener("change", function () { context.op("folder", { role: role, index: Number(select.value) }); });
-      return select;
+      // A list choice cannot be a link (guide 7.15), so the chosen folder gets a button that opens it. Automatic
+      // names no folder, and a folder that is not on this PC has no token: neither gets a button.
+      const chosen = f.chosen >= 0 && f.choices[f.chosen] ? f.choices[f.chosen].folder : null;
+      const token = chosen ? kit.pathToken(chosen) : null;
+      if (!token) { return select; }
+      return el("span", { class: "set-row" }, [select, kit.button({ label: t("settings.folders.open"), kind: "secondary", icon: "folder-opened",
+        busyOnClick: false, onClick: function () { context.openRef(token); } })]);
     },
 
     /** The drive test under the folder rows: its button, what it does, and the speeds it measured. */

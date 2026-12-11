@@ -30,6 +30,10 @@ OLD_PROJECT_FOLDER = ".saropa-translate"
 # folder, so each is rewritten to exclude the folder's contents instead. Anchored stays anchored.
 _WHOLE_FOLDER = {f"{lead}{SHARED_FOLDER}{tail}": f"{lead or '**/'}{SHARED_FOLDER}/*"
                  for lead in ("", "/", "**/") for tail in ("", "/")}
+# "Everything inside it" spellings need the keep line too (and "/**" must narrow to "/*", or the files stay
+# ignored). Fix: they were not recognized, so moved history files became ignored. Their anchoring is kept.
+_WHOLE_FOLDER.update({f"{lead}{SHARED_FOLDER}{tail}": f"{lead}{SHARED_FOLDER}/*"
+                      for lead in ("", "/", "**/") for tail in ("/*", "/**")})
 _KEEP_LINE = f"!/{PROJECT_FOLDER}/"
 _IGNORE_LINE = f"/{PROJECT_FOLDER}/"
 # A file name to ask git about: ignore rules are answered for paths, whether or not they exist.
@@ -95,6 +99,18 @@ def keep_committed(project_root: Path) -> None:
     # Only the new folder has rules to adjust; a protected project is never changed.
     if (root / PROJECT_FOLDER).is_dir() and not _protected(root):
         _set_ignored(root, False)
+
+
+def keep_committed_for(file: Path) -> None:
+    """:func:`keep_committed` for the project that holds *file*; nothing when it is not in a project's hub folder.
+
+    For writers that only know the file they made (the history stores).
+    """
+    for folder in Path(file).parents:
+        # The hub's folder is recognized by both its names, so a store in the tool's data folder never matches.
+        if folder.name == "translate" and folder.parent.name == SHARED_FOLDER:
+            keep_committed(folder.parent.parent)
+            return
 
 
 def _merge(old: Path, new: Path) -> bool:
@@ -181,6 +197,10 @@ def _set_ignored(root: Path, wanted: bool) -> None:
     whole = [i for i, line in enumerate(lines) if line.strip() in _WHOLE_FOLDER]
     # Un-ignoring only ever rewrites a whole-folder line; without one there is nothing to ask git about.
     if not wanted and not whole:
+        return
+    # Either line already there means this was decided before: the project keeps the folder out of git on
+    # purpose, or another rule still hides it. Without this each new store file added one more keep line.
+    if not wanted and any(line.strip() in (_IGNORE_LINE, _KEEP_LINE) for line in lines):
         return
     now = _is_ignored(root, PROJECT_FOLDER)
     # Already right, or not a git repository: the file is not touched.

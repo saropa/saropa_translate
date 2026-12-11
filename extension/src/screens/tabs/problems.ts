@@ -2960,9 +2960,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
-      // An empty value is not a translation; Remove Translation is the way to show English.
+      // An empty value is not a translation; Remove This Translation is the way to show English.
       if (!value.trim()) {
-        setNotice(ctx, "warn", t("Type the translation first, or use Remove Translation to show English."));
+        setNotice(ctx, "warn", t("Type the translation first, or use Remove This Translation to show English."));
         return;
       }
       // Plan 6b: the write keeps a backup and its result line offers Undo, so it runs on this click. Fix: it
@@ -3233,7 +3233,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const known = problemsState(ctx).languages.find((l) => l.locale === locale && l.missing > 0);
       if (!known) {
         // The screen showed a language that is done by now (a stale list): the line names its fix, a new check.
-        setNotice(ctx, "warn", t("That language has nothing left to translate. Use Read List Again to update the list."));
+        setNotice(ctx, "warn", t("That language has nothing left to translate. Use Refresh List to update the list."));
         return;
       }
       if (ctx.open) {

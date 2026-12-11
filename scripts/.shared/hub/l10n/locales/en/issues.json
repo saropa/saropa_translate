@@ -60,7 +60,7 @@
   "issues.fix_all.status.partial": "changed, one step left",
   "issues.fix_all.status.failed": "not changed",
   "issues.fix_all.status.skipped": "left out",
-  "issues.fix_all.unsaved": "Added to Saropa Translate's copy of the settings. This project has its own settings file: on Overview, press Save to Project so the issue can close.",
+  "issues.fix_all.unsaved": "Added to Saropa Translate's copy of the settings. This project has its own settings file: on Setup > Languages, press Save to Project so the issue can close.",
   "issues.fix_all.settings_file": "will be added to the settings: {file}",
   "issues.fix_all.digest": "Digest for --apply --expect: {digest}",
   "issues.fix_all.part_written": "Written: {written}. Not written: {unwritten}. Earlier copies are in {folder}.",

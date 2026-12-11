@@ -10,7 +10,7 @@
   "finish.patterns.failed": "The project settings could not be read.",
   "finish.patterns.failed_fix": "Without them, changed translation files cannot be listed. Choose Try Again.",
   "finish.patterns.unreadable_fix": "Without it, changed translation files cannot be listed. Repair {file} and save it; saving checks it again.",
-  "finish.patterns.unreadable_copy": "Without it, changed translation files cannot be listed. Repair the tool's own copy of these settings and save it; saving checks it again.",
+  "finish.patterns.unreadable_copy": "Without it, changed translation files cannot be listed. Press Open Settings Copy, repair the file and save it; saving checks it again.",
   "finish.patterns.at_line": "Line {line}, column {column}: {message}",
   "finish.patterns.more.one": "{message} (and {count} more problem)",
   "finish.patterns.more.other": "{message} (and {count} more problems)",
