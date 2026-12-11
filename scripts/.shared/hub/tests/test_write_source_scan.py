@@ -72,6 +72,8 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     # Fix: the program-folder move and the old-settings-file repair arrived without their rows, so this scan failed.
     "engines/program_move.py": "Ollama program-folder move: its recovery journal, the downloaded installer and the "
                                "Startup shortcut (with backup); never a catalog",
+    "engines/data_move.py": "Ollama's data folder moved behind a junction (verified copy, backup), its journal and the "
+                            "list of old copies; never a catalog",
     "pc_profile/legacy_settings.py": "the old Ollama app's settings.json (model folder only, backup first), from the "
                                      "setup fix; never a catalog",
     # Fix: the after-run tools and the run preview arrived without their rows, so this scan failed the release.

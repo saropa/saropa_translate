@@ -16,6 +16,8 @@ Command (``scripts/translate.py engines ...``)::
                          | --unignore PATH | --undo-use USED PREVIOUS | --clean-copies) [--store PATH] [--permanent] [--dry-run] [--model TAG ...] [--leftovers]
                          [--replace] [--close-pid PID ...] [--force-close-pid PID ...] [--format text|json]
     engines ollama-move  [--to FOLDER] [--dry-run] [--recover] [--format text|json]
+    engines ollama-data  [--clean [--current-logs]] [--dry-run] [--format text|json]
+    engines ollama-data-move [--to FOLDER | --undo | --recover | --delete-copy FOLDER] [--dry-run] [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -70,6 +72,15 @@ Command (``scripts/translate.py engines ...``)::
   user PATH and the Startup shortcut over (owner go-ahead). ``--recover`` starts a working Ollama after a move that
   stopped part way. Model folders are never moved or deleted; the old program files stay where they were.
 
+* ``ollama-data`` (Windows) says how big Ollama's logs and update downloads are (read only). ``--clean`` deletes old
+  rotated logs, downloaded installers and any current log no program holds, for good; the database, settings, models
+  and unrecognized files are never touched. ``--current-logs`` closes Ollama first so the current log goes too, then
+  starts it again (owner go-ahead).
+* ``ollama-data-move`` (Windows) moves Ollama's whole data folder (logs, downloads, app settings) to ``--to FOLDER``
+  and leaves a junction at the old path (``hub.engines.data_move``). With no flag it only says where the files are.
+  ``--undo`` moves them back, ``--recover`` repairs a run that stopped part way (all three: owner go-ahead).
+  ``--delete-copy FOLDER`` deletes an old copy a move or undo left behind. ``--dry-run`` checks and changes nothing.
+
 Every check, download, trial and default change is logged
 (``hub.engines.eventlog``). Exit codes: 0 done; 1 the action ran and failed
 (Ollama error, a damaged file); 2 usage, a refusal or a missing go-ahead.
@@ -93,14 +104,14 @@ from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
 from hub.l10n import t
 from hub.models import model_local, model_pick, model_registry, model_settings
 
-from . import _common
+from . import _common, _engines_data
 
 NAME = "engines"
 # Download progress goes to the run bar in megabytes (whole numbers); the GB text rides along as the item.
 MB = 1_000_000
 HELP = "engines.help"
 ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
-           "ollama-move", "ollama-signin")
+           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -254,6 +265,21 @@ def configure(parser) -> None:
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.move_dry"))
             # After a move stopped part way: start a working Ollama again (the new copy when whole, else the old one).
             p.add_argument("--recover", action="store_true", help=t("engines.opt.move_recover"))
+        if name == "ollama-data":
+            # Without --clean the action only measures.
+            p.add_argument("--clean", action="store_true", help=t("engines.opt.data_clean"))
+            p.add_argument("--current-logs", dest="current_logs", action="store_true",
+                           help=t("engines.opt.data_current_logs"))
+            p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.data_dry"))
+        if name == "ollama-data-move":
+            # One act per run; with none the action only reports where the files are.
+            act = p.add_mutually_exclusive_group()
+            act.add_argument("--to", default=None, metavar="FOLDER", help=t("engines.opt.data_to"))
+            act.add_argument("--undo", action="store_true", help=t("engines.opt.data_undo"))
+            act.add_argument("--recover", action="store_true", help=t("engines.opt.data_recover"))
+            act.add_argument("--delete-copy", dest="delete_copy", default=None, metavar="FOLDER",
+                             help=t("engines.opt.data_delete_copy"))
+            p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.data_dry"))
         if name == "old-strings":
             p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
             p.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
@@ -394,6 +420,8 @@ def gather_status(args, root: Path) -> dict:
     # Reads one small file of the tool's own; nothing of Ollama's is read or changed.
     status["program_move"] = {"windows": _platform() == commands.WINDOWS,
                               "unfinished": program_move.load_journal(_program_state_dir(root))}
+    # The Ollama logs and downloads card: sizes, a moved folder, old copies and an unfinished move (read only).
+    status["ollama_data"] = _engines_data.overview(root, _platform() == commands.WINDOWS)
     # The Start at sign-in card: what this user's sign-in entries hold now (read only).
     status["signin"] = signin.read_state(_signin_entries(_platform()), _signin_launch(root))
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
@@ -1889,10 +1917,20 @@ def _signin(args, root: Path) -> int:
     return _common.OK
 
 
+def _ollama_data(args, root: Path) -> int:
+    """``ollama-data``: sizes of Ollama's logs and downloads, and their cleanup."""
+    return _engines_data.data(args, root, windows=_platform() == commands.WINDOWS, which=_which, no_go=_no_go)
+
+
+def _ollama_data_move(args, root: Path) -> int:
+    """``ollama-data-move``: move Ollama's data folder behind a junction, undo it or repair a stopped run."""
+    return _engines_data.move(args, root, windows=_platform() == commands.WINDOWS, which=_which, no_go=_no_go)
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
             "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move,
-            "ollama-signin": _signin}
+            "ollama-signin": _signin, "ollama-data": _ollama_data, "ollama-data-move": _ollama_data_move}
 
 
 def run(args) -> int:

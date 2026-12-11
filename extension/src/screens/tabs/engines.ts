@@ -36,6 +36,7 @@ import { stepped } from "../steps";
 import { RunOutcome } from "../runService";
 import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
+import { DATA_ANCHOR, DATA_KEY_PREFIX, DATA_OPS, DataView, dataView, handleDataOp, isDataPending, runDataPending } from "./enginesData";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 import { realFiles } from "../../checks/kinds/bench";
@@ -383,6 +384,8 @@ export interface EnginesView {
   settings: EnginesSettingsView | null;
   /** Unused Ollama files, stores and models (enginesBlobs.ts); filled by the controller from what it remembers. */
   blobs: BlobsView | null;
+  /** Ollama's logs and downloads: sizes, cleanup and their move (enginesData.ts); null off Windows. */
+  ollamaData: DataView | null;
   /** The Ollama program folder and its move (enginesProgram.ts); null when there is nothing to move here. */
   program: ProgramView | null;
   /** The Start Ollama at sign-in card (enginesSignin.ts); null with a tool that reports no sign-in facts. */
@@ -901,7 +904,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, signin: null, defaultChange: null, localeUndo: null, showFolders: 0, tooOld: null,
+    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, ollamaData: null, signin: null, defaultChange: null, localeUndo: null, showFolders: 0, tooOld: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -966,6 +969,7 @@ export function buildView(input: ViewInput): EnginesView {
     settings: null,
     blobs: null,
     program: null,
+    ollamaData: null,
     signin: null,
     defaultChange: input.defaultChange || null,
     // Filled by the controller from the shared Undo (screens/undo.ts); the builder stays pure.
@@ -1252,6 +1256,9 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
  * or run, so no owner go-ahead applies.
  */
 async function applyDefault(ctx: TabContext, tag: string): Promise<void> {
+  // Fix: this action starts two runs (the save, then turning a llama.cpp model off), so it must hold its own
+  // stepped context: a Stop on the first run then starts nothing after it, whoever calls this function.
+  ctx = stepped(ctx);
   const row = rowOf(ctx, tag);
   // A tag the status does not list is not a model on screen; the click still ends in a redraw.
   if (!row) {
@@ -1354,6 +1361,9 @@ function llamaKeptView(ctx: TabContext, view: EnginesView): LlamaKept | null {
  * click, and the same notice as Make Default offers Undo back to the default it replaced.
  */
 async function applyGoBack(ctx: TabContext): Promise<void> {
+  // Fix: same two-run chain as applyDefault (save, then release the llama.cpp model); the multi-step guard
+  // requires the stepped context here so a Stop between the runs is honored by construction.
+  ctx = stepped(ctx);
   const cli = engineData(ctx)?.cli;
   // The tag Go Back returns to, from the status the button was drawn from; without one there is nothing to do.
   const target = cli?.rollback?.available ? cli.rollback.previous?.version || null : null;
@@ -1554,6 +1564,9 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.blobs", label: "Find Unused Ollama Files", gate: "delete" },
   // Moves the Ollama program by reinstalling it in another folder: a download, confirmed in its own card.
   { fn: "engines.ollama_move", label: "Move Ollama", gate: "download" },
+  // Ollama's logs and downloads (enginesData.ts): sizes and Clean Up, and the move behind a junction with Undo Move.
+  { fn: "engines.ollama_data", label: "Clean Up", gate: "delete" },
+  { fn: "engines.ollama_data_move", label: "Move Ollama Logs and Downloads", gate: "write" },
   // The Larger model card (enginesLlamacpp.ts): both fetch from the network, each behind its own confirmation.
   { fn: "llamacpp.install", label: "Install or Update llama.cpp", gate: "download" },
   { fn: "llamacpp.download", label: "Download Larger Model Files", gate: "download" },
@@ -1677,6 +1690,8 @@ export const controller: TabController = {
     view.blobs = blobsView(ctx);
     // The Ollama program folder: where it is, the check of a new folder, the move and its recovery (enginesProgram.ts).
     view.program = programView(ctx);
+    // Ollama's logs and downloads: sizes from the status, cleanup and the move (enginesData.ts).
+    view.ollamaData = dataView(ctx);
     // Given the model rows, so the same model listed as an Ollama tag moves into this card.
     view.llamacpp = llamaView(ctx, view.models);
     // That row's buttons (its menu and the closed header's fix) are the card's: they name it, so their question and
@@ -1751,6 +1766,11 @@ export const controller: TabController = {
       case "tooOldLook":
         // Look Again sits in the refused download's card; its lookup reports there.
         return downloadCard(str(args, "card"));
+      case "dataClean":
+      case "dataClearLog":
+      case "dataDeleteCopy":
+        // The logs-and-downloads card owns its questions and run bars.
+        return DATA_ANCHOR;
       case "programAsk":
       case "programRecover":
       case "programChoose":
@@ -1788,6 +1808,10 @@ export const controller: TabController = {
       case "license":
         return rowCard;
       case "oneClick":
+        // The one-click buttons of the logs-and-downloads card (Move, Undo Move, Finish Recovery) report there.
+        if (typeof args === "string" && args.startsWith(DATA_KEY_PREFIX)) {
+          return DATA_ANCHOR;
+        }
         // The Undo of a per-language change sits under the model table, where the change ran.
         return args === undoKey(LOCALE_UNDO_CARD) ? "table" : null;
       case "learn":
@@ -1967,6 +1991,10 @@ export const controller: TabController = {
     if (PROGRAM_OPS.includes(op) && await handleProgramOp(op, args, ctx)) {
       return;
     }
+    // Ollama's logs and downloads: Clean Up, Clear Current Log and Delete Old Copy each ask first (enginesData.ts).
+    if (DATA_OPS.includes(op) && handleDataOp(op, args, ctx)) {
+      return;
+    }
     // The larger model through llama.cpp: install, download, use (enginesLlamacpp.ts).
     if (await handleLlamaOp(op, args, ctx)) {
       return;
@@ -2012,6 +2040,11 @@ export const controller: TabController = {
     // The confirming button of the unused-files part carries its own data (enginesBlobs.ts).
     if (isBlobsPending(pending)) {
       await runBlobsPending(pending, ctx);
+      return;
+    }
+    // The logs-and-downloads card's one-click buttons and confirmations (enginesData.ts).
+    if (isDataPending(pending)) {
+      await runDataPending(pending, ctx);
       return;
     }
     // The program-folder card's Move Ollama and Finish Recovery confirmations (enginesProgram.ts).
