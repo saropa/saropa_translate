@@ -226,9 +226,16 @@ class LevelStore:
         return self._cache.of(sid)
 
     def level(self, sid: StringId, initial: str = "missing") -> str:
-        """Current level of *sid*; *initial* when the hub has recorded nothing yet."""
+        """Current level of *sid*; *initial* when the hub has recorded nothing yet, or every record was undone.
+
+        Fix (code review): after Review's Approve and its Undo on a text that had no record before, the
+        newest record (the undo) said ``translated``, the level the approval started from. That level was
+        only lifted for the approval; the text still failed a check, so queueing it for a redo was refused
+        and the MCP server and variety writers read ``translated``. A history whose every record is
+        canceled by its undo (:func:`net_history`) now reads as unrecorded, the state before the first one.
+        """
         hist = self.history(sid)
-        return hist[-1]["level_to"] if hist else initial
+        return hist[-1]["level_to"] if net_history(hist) else initial
 
     def transition(self, sid: StringId, action: str, actor_kind: str, actor_name: str, *,
                    reason: str | None = None, finding_id: str | None = None, action_id: str | None = None,
@@ -331,6 +338,25 @@ class LevelStore:
             if rec["action"] == BLOCK:
                 return rec["level_from"]
         raise TransitionRefused("no block record to unblock")
+
+
+def net_history(history: list[dict]) -> list[dict]:
+    """The records of one string's history still in effect, oldest first: each undo cancels what it undid.
+
+    ``LevelStore.undo`` only ever undoes a string's latest record, so the history is a stack: an undo pops
+    the record it names, anything else is pushed. An empty result means every change was taken back (any
+    number of approve and undo pairs, not only one), so the string is back where nothing was recorded.
+    This is the one rule both ``LevelStore.level`` and the level list (``audit.levels``) read.
+    """
+    kept: list[dict] = []
+    for rec in history:
+        # An undo of the record on top cancels it; an undo naming anything else is kept as a record of its own,
+        # so a damaged or hand-edited history still reads its newest level as before.
+        if rec.get("action") == UNDO and kept and kept[-1].get("id") == rec.get("undo_of"):
+            kept.pop()
+        else:
+            kept.append(rec)
+    return kept
 
 
 def is_approved(level: str) -> bool:
