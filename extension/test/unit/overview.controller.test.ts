@@ -1185,6 +1185,8 @@ describe("screen host: one tab opens another with a focus (TabContext.open and f
     const scheduler = {
       get: () => null, request: () => undefined, requestIfStale: () => undefined, isRunning: () => false, progress: () => null,
       onResult: () => ({ dispose: () => undefined }), onProgress: () => ({ dispose: () => undefined }), setVisible: () => undefined,
+      // The host's header asks whether a missing tool blocks the check before it reads a result; nothing is blocked here.
+      blockedBy: () => null,
     } as unknown as Scheduler;
     // Overview opens Problems with a language; Problems reads the hand-over through ctx.focus().
     // W9: Overview is no tab any more; Issues (same section as Problems) stands in as the linking tab.

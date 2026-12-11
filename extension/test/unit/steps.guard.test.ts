@@ -71,6 +71,20 @@ function unitsOf(files: { file: string; text: string }[]): Unit[] {
   return units;
 }
 
+/**
+ * True when the called name is a parameter of a function around the call: it shadows any function of that name, so
+ * resolving it by name would charge the caller with a stranger's runs (selectionJson's `accept` callback was read as
+ * benchmarkTrial.ts's `accept` action, and every caller of selectionJson then looked multi-step).
+ */
+function isParameter(callee: ts.Identifier): boolean {
+  for (let node: ts.Node | undefined = callee.parent; node; node = node.parent) {
+    if (isFunction(node) && node.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === callee.text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** True when the statement is `p = stepped(p);` for one of the function's parameters. */
 function isSteppedStatement(statement: ts.Statement, params: Set<string>): boolean {
   if (!ts.isExpressionStatement(statement)) {
@@ -128,7 +142,7 @@ function analyze(files: { file: string; text: string }[]): { violations: string[
       // ctx.run(...) (any receiver), or a `run` handed in as a parameter (changeApproval's wrapper).
       if ((ts.isPropertyAccessExpression(callee) && callee.name.text === "run") || (ts.isIdentifier(callee) && callee.text === "run")) {
         own = 1;
-      } else if (ts.isIdentifier(callee)) {
+      } else if (ts.isIdentifier(callee) && !isParameter(callee)) {
         const target = lookup(unit.file, callee.text);
         // A helper that guards itself is one step for its caller; an unguarded one adds every run it may start.
         if (target && target !== unit) {
@@ -274,6 +288,8 @@ describe("multi-step guard", () => {
       cases: "async function a(ctx: TabContext) { switch (op) { case 'a': await ctx.run(x); return; case 'b': await ctx.run(y); } }",
       guardedHelperOnce: "async function h(ctx: TabContext) { ctx = stepped(ctx); for (const r of rows) { await ctx.run(r); } }\nasync function a(ctx: TabContext) { await h(ctx); }",
       laterRetry: "async function a(ctx: TabContext) { await ctx.run(x); ctx.whenIdle(() => { void ctx.run(y); }); }",
+      // A callback parameter is not the screen action that happens to share its name.
+      shadowedName: "async function accept(ctx: TabContext) { await ctx.run(x); }\nfunction json(items: string[], accept: (i: string) => string) { return items.map((i) => accept(i)); }",
     };
     for (const [name, code] of Object.entries(cases)) {
       assert.deepEqual(analyze([{ file: "tabs/x.ts", text: code }]).violations, [], name);
