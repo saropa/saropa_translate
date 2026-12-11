@@ -107,6 +107,17 @@ def _split_english(resources: int = 1):
     return adapter, mock.Mock(resources=listed)
 
 
+def _levels_reads_through(adapter):
+    """Make ``hub.audit.levels``, and no other module, get *adapter* for every resource.
+
+    ``hub.adapters.get`` itself must stay real: ``preview`` imports the write path on first use, and
+    ``hub.write.commit`` binds ``get`` by name, so a patched ``get`` stayed in it after the patch ended
+    and later tests of the same process wrote through the fake (KeyError "n" in the clear test,
+    only when the runner's file split put a preview test first).
+    """
+    return mock.patch.object(lvl, "adapters", mock.Mock(get=mock.Mock(return_value=adapter)))
+
+
 class ListTests(_Project):
     """Derived levels and the list output."""
 
@@ -163,7 +174,7 @@ class ListTests(_Project):
         """
         adapter, config = _split_english()
         seen: list[tuple[str, int, int, str]] = []
-        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+        with _levels_reads_through(adapter):
             lvl.collect(self.root, config, hub=self.hub, on_file=lambda *call: seen.append(call))
         # One call per read, each carrying its language's number and the English file being read.
         self.assertEqual(seen, [(tag, done, 2, f"r0/en/{n}.json")
@@ -175,7 +186,7 @@ class ListTests(_Project):
         for read in (lambda sink: lvl.collect(self.root, config, hub=self.hub, on_file=sink),
                      lambda sink: lvl.preview(self.root, config, HARD_IDS, on_file=sink)):
             seen: list = []
-            with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+            with _levels_reads_through(adapter):
                 read(lambda *call: seen.append(call[:3]))
             # Runs of equal steps collapse to one: German in full, then French in full.
             self.assertEqual(list(dict.fromkeys(seen)), [("de", 1, 2), ("fr", 2, 2)])
@@ -187,7 +198,7 @@ class ListTests(_Project):
         three = adapter.discover.side_effect
         adapter.discover.side_effect = lambda root, cfg: three(root, cfg)[2:]
         seen: list = []
-        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+        with _levels_reads_through(adapter):
             lvl.collect(self.root, config, hub=self.hub, on_file=lambda *call: seen.append(call))
         self.assertEqual(seen, [("de", 1, 2, ""), ("fr", 2, 2, "")])
 
@@ -196,7 +207,7 @@ class ListTests(_Project):
         adapter, config = _split_english()
         for locales, expected in (((), [("de", 1, 2), ("fr", 2, 2)]), (("fr",), [("fr", 1, 1)])):
             seen: list = []
-            with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+            with _levels_reads_through(adapter):
                 lvl.preview(self.root, config, HARD_IDS, locales=locales,
                             on_file=lambda *call: seen.append(call[:3]))
             self.assertEqual(list(dict.fromkeys(seen)), expected, locales)
@@ -207,7 +218,7 @@ class ListTests(_Project):
 
         adapter, config = _split_english(resources=2)
         adapter.read.side_effect = lambda _root, _ref, source: [base.Entry(source.path, "Hi", None, "generic", {})]
-        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+        with _levels_reads_through(adapter):
             rows = lvl.collect(self.root, config, hub=self.hub)
         self.assertEqual([(r.key, r.locale) for r in rows],
                          [(f"r{at}/en/{n}.json", tag) for at in range(2) for n in range(3) for tag in ("de", "fr")])
@@ -225,7 +236,7 @@ class ListTests(_Project):
         config.identical_ok.return_value = False
         config.name = "fake"
         config.resources[0].profile = "generic"
-        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+        with _levels_reads_through(adapter):
             rows, _ = lvl.preview(self.root, config, ("empty",), locales=("de",))
         self.assertEqual([r.english for r in rows], [f"Text of r0/en/{n}.json" for n in range(3)])
 
@@ -247,7 +258,7 @@ class ListTests(_Project):
 
             adapter.read.side_effect = read
             unreadable: list = []
-            with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+            with _levels_reads_through(adapter):
                 rows = lvl.collect(self.root, config, hub=self.hub, unreadable=unreadable)
             self.assertEqual([u.locale for u in unreadable], ["de"], failing)
             self.assertEqual({r.locale for r in rows}, {"fr"}, failing)
@@ -269,7 +280,7 @@ class ListTests(_Project):
 
         adapter.read.side_effect = read
         unreadable: list = []
-        with mock.patch.object(lvl.adapters, "get", return_value=adapter), self.assertRaises(lvl.AuditError):
+        with _levels_reads_through(adapter), self.assertRaises(lvl.AuditError):
             lvl.collect(self.root, config, hub=self.hub, unreadable=unreadable)
         self.assertEqual(unreadable, [])
 
@@ -289,7 +300,7 @@ class ListTests(_Project):
             raise base.MissingResourceError("gone")
 
         adapter.read.side_effect = read
-        with mock.patch.object(lvl.adapters, "get", return_value=adapter), self.assertRaises(lvl.AuditError):
+        with _levels_reads_through(adapter), self.assertRaises(lvl.AuditError):
             lvl.collect(self.root, config, hub=self.hub)
 
     def test_progress_label_prefers_the_projects_name_and_falls_back_to_the_tag(self):

@@ -148,6 +148,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - `hub/tool_info.py` holds `tool_version()` (moved from `problems_export.build`) for the problems export and the made-by records; `html_tm.made_by_record`, `render_made_by` and `made_by_edit`; `commit.mark_reviewed`; `audit.levels.undo_action(config=)`; `detect.page_texts`, `site_dnt_terms` and `resource_fields`; `test_saropa_com_support.py`.
 - The release tests pass again: the app-copy writes moved to `hub/after_run/app_files_store.py` and the write scan lists it and `engines/detach.py`; `dashboard/strings/logs.en.json` is listed in `.saropa-translate/config.yaml`; the extension's settings fixture matches the catalog; run and setup-fix tests follow the up-front approval check and the already-done setup step.
 - The extension has ESLint with type-aware rules (`extension/eslint.config.mjs`, `npm run lint`), so lint problems show in the VS Code Problems panel; existing findings are not yet fixed.
+- `test_cli_levels` no longer fails by test order: its fake adapter replaces only `audit.levels`'s lookup, so a write-path module first imported during a test cannot keep the fake.
 
 ---
 
