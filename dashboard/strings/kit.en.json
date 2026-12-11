@@ -98,5 +98,7 @@
   "kit.list.page": "Page {page} of {pages}",
   "kit.ring.clean": "clean",
   "kit.ring.none": "no texts",
-  "kit.ring.aria": "{language}: {pct} clean, {broken} translated wrongly, {warnings} may be wrong, {missing} not translated yet"
+  "kit.ring.aria": "{language}: {pct} clean, {broken} translated wrongly, {warnings} may be wrong, {missing} not translated yet",
+  "kit.copy.done": "Copied",
+  "kit.copy.failed": "Select the command below"
 }

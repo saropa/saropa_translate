@@ -80,7 +80,7 @@ describe("finish screen", () => {
     assert.match(file.screen.textContent, /Repair \.saropa\/translate\/config\.json and save it; saving checks it again/);
     assert.equal(file.buttons("Open Settings File").length, 1);
     const copy = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa/translate/config.yaml", inHub: true, copyDamaged: true, ref: "r2" } }));
-    assert.match(copy.screen.textContent, /Repair the tool's own copy/);
+    assert.match(copy.screen.textContent, /Press Open Settings Copy, repair the file/);
     assert.equal(copy.buttons("Open Settings File").length, 0);
     copy.buttons("Open Settings Copy")[0].click();
     assert.deepEqual(copy.last(), { type: "openRef", ref: "r2" });

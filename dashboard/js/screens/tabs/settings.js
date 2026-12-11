@@ -681,7 +681,13 @@
         choices.map(function (c) { return el("option", { value: String(c[0]), selected: c[0] === f.chosen, text: c[1] }); }));
       select.value = String(f.chosen);
       select.addEventListener("change", function () { context.op("folder", { role: role, index: Number(select.value) }); });
-      return select;
+      // A list choice cannot be a link (guide 7.15), so the chosen folder gets a button that opens it. Automatic
+      // names no folder, and a folder that is not on this PC has no token: neither gets a button.
+      const chosen = f.chosen >= 0 && f.choices[f.chosen] ? f.choices[f.chosen].folder : null;
+      const token = chosen ? kit.pathToken(chosen) : null;
+      if (!token) { return select; }
+      return el("span", { class: "set-row" }, [select, kit.button({ label: t("settings.folders.open"), kind: "secondary", icon: "folder-opened",
+        busyOnClick: false, onClick: function () { context.openRef(token); } })]);
     },
 
     /** The drive test under the folder rows: its button, what it does, and the speeds it measured. */
@@ -978,9 +984,10 @@
         icon: "refresh", disabled: h.busy, onClick: function () { context.op("idleRetry"); } }) : null,
       h.stop ? kit.button({ label: t("settings.helper.stop"), kind: "secondary", icon: "debug-stop",
         onClick: function () { context.op("helperStop"); } }) : null,
-      // Missing tool files: their folder is one of VS Code's settings.
-      h.changeTool ? kit.button({ label: t("settings.idle.change_tool"), kind: "secondary", icon: "settings-gear", busyOnClick: false,
-        onClick: function () { context.command("workbench.action.openSettings"); } }) : null,
+      // Fix (7.11): missing tool files are cleared by naming the tool folder, so the button opens that folder
+      // picker (the same command as Translate's card), not every VS Code setting.
+      h.changeTool ? kit.button({ label: t("settings.idle.change_tool"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
+        onClick: function () { context.command("saropaTranslate.chooseRepoFolder"); } }) : null,
       // What went wrong in detail is only in the log, one click away.
       h.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(h.logRef); } }) : null,

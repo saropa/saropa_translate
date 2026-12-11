@@ -2633,9 +2633,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     // The background card's Open Log Folder. The folder comes from the idle service, never from the screen.
     const folder = ctx.idleRuns?.view().logFolder;
     const opened = folder && ctx.revealFolder ? await ctx.revealFolder(folder) : false;
-    // A folder that could not be opened is said, so the click is never silent.
+    // A folder that could not be opened is said, so the click is never silent, with what to do about it. The
+    // helper has no Start button: the idle switch is what starts it, so the line names the switch.
     if (!opened) {
-      memoryOf(ctx).notice = ctx.t("The log folder could not be opened. It is made when the helper first starts.");
+      memoryOf(ctx).notice = ctx.t("The log folder could not be opened. It is made when the helper first starts: turn on Translate when the PC is idle, then press Open Log Folder again.");
     }
     ctx.refresh();
     return;

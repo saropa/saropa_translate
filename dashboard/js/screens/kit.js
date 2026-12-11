@@ -1482,6 +1482,11 @@
     return node;
   }
 
+  /** The token that opens `path`, for a control that cannot hold a link (a list choice); null when unknown. */
+  function pathToken(path) {
+    return pathTokens.get(path) || null;
+  }
+
   /** Turn every known path under `scope` into a link; open(token, node) asks the extension to open it. */
   function linkPaths(scope, open) {
     if (!scope || !pathTokens.size) { return; }
@@ -2014,6 +2019,8 @@
     // for the act (style guide 7.11); a tab whose fix is its one forward step (the first unmet step) passes
     // "primary" or "action".
     const look = kind || "secondary";
+    // A fix that is a command to run (a missing Python package) copies it, so it is not typed from a sentence.
+    if (action.copy) { return copyButton(action.label, action.copy, look); }
     // A fix that acts in place (Start Ollama) carries a one-click token: sent as a confirm from a real click
     // only, so a script cannot start anything. It waits (busy) until the tab's next state ends the click.
     if (action.token) {
@@ -2031,6 +2038,28 @@
       if (action.tab) { ctx.command("saropaTranslate.openScreen", action.tab); return; }
       ctx.command(action.command);
     } });
+  }
+
+  /**
+   * A button that puts `command` on the clipboard and says so on itself. Where the webview has no clipboard or
+   * refuses it, the command appears on its own line under the button, so it can still be selected and copied.
+   */
+  function copyButton(label, command, look) {
+    const box = el("div", { class: "kit-fix" });
+    // Added once, however often a refused copy is clicked again.
+    let shown = false;
+    const copy = button({ label: label, kind: look, icon: "copy", busyOnClick: false, onClick: function () {
+      const say = function (key) { copy.querySelectorAll(".btn-label")[0].textContent = t(key); };
+      const refused = function () {
+        say("kit.copy.failed");
+        if (!shown) { box.appendChild(el("code", { class: "kit-path", text: command })); shown = true; }
+      };
+      const clip = root.navigator && root.navigator.clipboard;
+      if (!clip) { refused(); return; }
+      clip.writeText(command).then(function () { say("kit.copy.done"); }, refused);
+    } });
+    box.appendChild(copy);
+    return box;
   }
 
   /**
@@ -2456,7 +2485,7 @@
   }
 
   root.SaropaKit = {
-    setLinks: setLinks, linkPaths: linkPaths,
+    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,

@@ -611,6 +611,21 @@ describe("screen host", () => {
     assert.deepEqual(r.opened, []);
   });
 
+  it("a \"nothing opened\" line is drawn in the card that was clicked", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    // A link whose token is no longer known.
+    await p.send({ type: "openRef", ref: "stale", anchor: "card-write" });
+    assert.equal(of(p.posted, "frame").pop()!.frame.run!.anchor, "card-write");
+    // Open Log of a run whose log is gone.
+    await p.send({ type: "openLog", runId: "gone", anchor: "card-boom" });
+    const bar = of(p.posted, "frame").pop()!.frame.run!;
+    assert.match(bar.summary!, /The log of this run is gone/);
+    assert.equal(bar.anchor, "card-boom");
+  });
+
   it("caps script error lines per page load and says once that it stopped", async () => {
     const lines: string[] = [];
     const r = rig({ log: (line) => lines.push(line) });

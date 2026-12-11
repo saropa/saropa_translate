@@ -22,7 +22,7 @@
 import { FilePattern, ProjectConfig } from "../checks/types";
 import { GitResult, GitRun, PUSH_TIMEOUT_MS } from "./gitCli";
 import { isLanguageTag } from "./languageTags";
-import { PROJECT_FOLDER } from "../projectFolder";
+import { OLD_PROJECT_FOLDER, PROJECT_FOLDER } from "../projectFolder";
 
 /** How Git sees one changed file. */
 export type Change = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflict";
@@ -104,8 +104,10 @@ export function patternMatcher(pattern: string): ((file: string) => string | nul
 /** True for one of the tool's history files: levels.jsonl, parked.jsonl, or a provenance/*.jsonl file. */
 export function isHistoryFile(file: string): boolean {
   const lower = file.toLowerCase();
-  const dir = HISTORY_DIR + "/";
-  if (!lower.startsWith(dir)) {
+  // The old folder counts too. Fix: after the tool moved it, the deletions under the old name were never
+  // listed, so a commit added the new copies and left the old ones in the repository.
+  const dir = [HISTORY_DIR, OLD_PROJECT_FOLDER].map((d) => d + "/").find((d) => lower.startsWith(d));
+  if (!dir) {
     return false;
   }
   const rest = lower.slice(dir.length);

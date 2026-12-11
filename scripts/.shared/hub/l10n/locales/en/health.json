@@ -35,7 +35,7 @@
   "health.summary.settings_next": "Next: fix the critical and high notes first, then check again.",
   "health.settings.check_failed": "The settings check {rule} stopped with an error, so its result is unknown. The other settings checks still ran. ({error})",
   "health.settings.all_failed": "The project settings could not be checked: {error}",
-  "health.settings.manifest_not_listed": "The extension's manifest strings are not in the translation settings, so missing package.nls language files are not reported or created. Next: in Overview click Add to Settings, then Save to Project, then translate; or run: translate.py projconf \"{folder}\" change --op add-resource --value {file}",
+  "health.settings.manifest_not_listed": "The extension's manifest strings are not in the translation settings, so missing package.nls language files are not reported or created. Next: on Setup > Languages click Add to Settings, then Save to Project, then translate; or run: translate.py projconf \"{folder}\" change --op add-resource --value {file}",
   "health.fix.engine.ollama_url_hardcoded": "In the file named, replace the fixed address with os.environ.get(\"OLLAMA_HOST\") or \"http://localhost:11434\" (Python) or process.env.OLLAMA_HOST || \"http://localhost:11434\" (JavaScript), and put http:// in front when the value has none.",
   "health.fix.engine.ollama_host_no_scheme": "In the file named, put http:// in front of the OLLAMA_HOST value before it is used as a URL.",
   "health.fix.engine.num_ctx_missing": "In the file named, add num_ctx to the model request options so the context size is set on purpose.",

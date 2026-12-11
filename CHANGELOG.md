@@ -39,12 +39,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.8.0] - Unreleased
 
-Release tooling now says why a test run will be slow. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
+Screens are easier to read, errors say what to do and link the files they name, and the extension no longer updates itself. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
 
 ### Fixed
 
 - **Setup > Compare Models** is rebuilt around one question, which model should translate: pick the 40 sample texts or this project's texts and one language, and press **Compare**. Each model is listed once with its size, as downloaded or not; only a downloaded model that can run can be ticked, the others offer **Download** or say what to do (a memory shortfall is temporary: close other apps, then **Check Again**). Fixed: a model that was not downloaded showed no size, stayed ticked and was treated as runnable.
 - On **Setup > Compare Models**, **Use This Model** now works for every model it is offered on (also in place of a llama.cpp model), is not offered for a model that cannot run, and shows beside it whether the model passed the quality checks; a model too big for the graphics card says so and cannot be ticked; a model that fails during a project comparison stays visible with the reason; translations that could not be written are kept, and another model's wait until you press **Undo**; opening from Engine keeps the other models ticked; and a speed test that cannot start says that nothing was run.
+- The translation history stays in git when a project's `.gitignore` excludes `.saropa/`, `.saropa/*` or `.saropa/**`, and **Commit** also lists the history files removed from the old `.saropa-translate/` folder.
+- A step or setting that fails without a reason from the tool now says what did not happen and what to do, and a missing Python package is named in plain words with a **Copy Command** button.
+- Paths in status bar and sidebar tooltips are links, a chosen model or work folder has an **Open Folder** button, drive roots, one-name Flutter text folders and folder names ending in a parenthesis link correctly, and messages name buttons and screens as they are labeled now.
+- A link or **Open Log** that opens nothing now says so in the card that was clicked; the blocked idle runs card's **Change Tool Location** opens the tool folder picker; a log folder that cannot be opened says what to do; and messages name the **Refresh List** and **Remove This Translation** buttons as they are labeled.
 - Switching between VS Code windows no longer rechecks the engines each time: a window focus checks only when the last result is more than 5 minutes old, and open windows share one fresh engine result.
 - The Commit, Reports and Logs screens read more plainly: sections are visibly separated and sub-parts indented, buttons and report options name what they act on, each fact is said once, the result of Undo Commit stays on screen, warnings carry their fix and log button, and each log shows its outcome in words.
 - Errors and offers explain themselves: every file, folder and log named on a screen or notice is clickable, messages no longer show exit codes or internal IDs and say what to do, and update and install offers say what they are for.

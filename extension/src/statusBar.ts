@@ -640,9 +640,10 @@ function projectItem(input: BarInput, t: Translate,
  * constructor is passed in, which keeps this module free of vscode and testable.
  */
 export function paintBar<C>(bar: { text: string; tooltip?: unknown; color?: unknown; backgroundColor?: C },
-  item: BarItem, themeColor: (id: string) => C): void {
+  item: BarItem, themeColor: (id: string) => C, tooltip: (text: string) => unknown = (text) => text): void {
   bar.text = item.text;
-  bar.tooltip = item.tooltip;
+  // The caller may turn paths in the tooltip into links (it needs vscode, which this module does not import).
+  bar.tooltip = tooltip(item.tooltip);
   bar.color = themeColor(item.color);
   bar.backgroundColor = item.background ? themeColor(item.background) : undefined;
 }

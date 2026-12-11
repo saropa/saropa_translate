@@ -46,7 +46,7 @@ import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runEndMs, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, isRepairLog, logFiles, logsNewestFirst, newestLog, registeredName, samePath, toolRecord } from "./project";
-import { Sidebar } from "./sidebar";
+import { Sidebar, linkedTooltip } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
   openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
@@ -273,7 +273,7 @@ class Extension {
       log: (line) => this.log.appendLine(line),
       t,
     });
-    this.sidebar = new Sidebar(t, () => this.repo() !== null);
+    this.sidebar = new Sidebar(t, () => this.repo() !== null, () => this.projectFolder());
     const newId = () => crypto.randomBytes(12).toString("hex");
     const readOrNull = (file: string): string | null => {
       try {
@@ -1061,7 +1061,8 @@ class Extension {
       this.bar.hide();
       return;
     }
-    paintBar(this.bar, item, (id) => new vscode.ThemeColor(id));
+    // The tooltip's paths become links (style guide 7.15).
+    paintBar(this.bar, item, (id) => new vscode.ThemeColor(id), (text) => linkedTooltip(text, this.projectFolder()));
     // A running or paused translation's click focuses the sidebar's run rows (with Pause, Resume and Stop); any other
     // run's click opens the tab that shows it; every other click that opens a screen opens the Translate home (W9: it
     // took over Overview's language table).
