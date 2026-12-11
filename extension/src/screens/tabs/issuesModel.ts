@@ -549,6 +549,8 @@ export function noteText(value: unknown): string | null {
   }
   const text = value.replace(/\r\n/g, "\n").trim();
   // A tab or line break is ordinary note text; other control characters are not something a person typed.
+  // The control characters in the pattern are the ones being refused, so the rule is off for this line.
+  // eslint-disable-next-line no-control-regex
   if (!text || text.length > MAX_NOTE || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) {
     return null;
   }

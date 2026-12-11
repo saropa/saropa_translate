@@ -1213,12 +1213,14 @@ class Extension {
     // Fix (owner: "no toasts even pointing to logs"): a failed run's notice opens its own log, where the full output is.
     if (run.phase === "failed" && run.log) {
       const file = run.log;
-      actions.unshift({ label: t("Open Log"), run: () => this.openFile(file) });
+      // `void`: a notice action returns nothing, and openFile catches and logs its own errors.
+      actions.unshift({ label: t("Open Log"), run: () => void this.openFile(file) });
     }
     // Fix (owner report 2026-12-04): "Do not show again" on a failed run's notice silenced every later
     // failure too. Only a successful run's notice offers it; the sidebar gear turns it back on.
     if (run.phase !== "failed") {
-      actions.push({ label: t("Do not show again"), run: () => this.stopRunNotices() });
+      // `void`: turnOffRunNotice reports a failed save to the person itself, so nothing is left to catch.
+      actions.push({ label: t("Do not show again"), run: () => void this.stopRunNotices() });
     }
     this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions });
   }
@@ -2383,7 +2385,8 @@ class Extension {
     if (action.kind === "problems") {
       this.openScreen("problems", { locale: action.locale });
     } else if (action.kind === "log" && run.log) {
-      this.openFile(run.log);
+      // Not awaited: nothing follows the open, and openFile catches and logs its own errors.
+      void this.openFile(run.log);
     } else if (action.kind === "translate" || action.kind === "log") {
       this.openScreen("translate");
     } else {

@@ -128,7 +128,8 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   const attention: AttentionData | null = a.code === 0 ? parseAttention(a.json ?? a.stdout) : null;
   if (!attention) {
     // The others still end by themselves (each has the time limit); their answers are not needed.
-    void Promise.allSettled(Object.values(pending));
+    // The parts that were not asked for are null, not promises, so they are left out.
+    void Promise.allSettled(Object.values(pending).filter((part) => part !== null));
     throw new CheckFailed(failLine("list of texts to review", a), output(a));
   }
   const l = await pending.l;

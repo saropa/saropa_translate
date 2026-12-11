@@ -34,8 +34,9 @@ const PATTERNS: { re: RegExp; key: number; locale?: number }[] = [
   // i18next and similar: 'missingKey de translation home.title'
   { re: /missingKey\s+([A-Za-z]{2,3}(?:[_-][A-Za-z0-9]{2,8})*)\s+\S+\s+([^\s]{1,200})/g, key: 2, locale: 1 },
   // Generic: 'Translation key "home.title" not found' / "No translation found for key 'x'"
-  { re: /[Tt]ranslation (?:key|for key) ["'\[]([^"'\]\s]{1,200})["'\]] (?:not found|is missing)/g, key: 1 },
-  { re: /[Nn]o translation found for (?:key )?["'\[]([^"'\]\s]{1,200})["'\]]/g, key: 1 },
+  // A "[" needs no backslash inside a character class; "]" does.
+  { re: /[Tt]ranslation (?:key|for key) ["'[]([^"'\]\s]{1,200})["'\]] (?:not found|is missing)/g, key: 1 },
+  { re: /[Nn]o translation found for (?:key )?["'[]([^"'\]\s]{1,200})["'\]]/g, key: 1 },
 ];
 
 /** One missing key the log named. */

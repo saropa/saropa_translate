@@ -1075,7 +1075,9 @@ export function exportCsv(header: readonly string[], rows: readonly Row[], langu
  * read from the first line, since a spreadsheet saved in some regions uses ";" or a tab.
  */
 export function parseCsv(text: string): string[][] {
-  const body = text.replace(/^﻿/, "");
+  // A spreadsheet may start the file with a byte order mark, which would become part of the first
+  // header. Written as an escape because the literal character is invisible in an editor.
+  const body = text.replace(/^\uFEFF/, "");
   const firstLine = body.split(/\r?\n/, 1)[0] || "";
   const counts = [",", ";", "\t"].map((sep) => [sep, firstLine.split(sep).length - 1] as [string, number]);
   const sep = counts.sort((a, b) => b[1] - a[1])[0][1] > 0 ? counts[0][0] : ",";
