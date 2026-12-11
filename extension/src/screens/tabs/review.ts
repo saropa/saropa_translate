@@ -27,7 +27,7 @@
  * C8) is loaded on use and replaceable through `reviewHooks`, so the tests run without VS Code.
  */
 import { ollamaBlocked } from "../ollamaStart";
-import { CauseCard, ScreenFix, causeCard, cleanDetail, ended, screenFix } from "../../causes";
+import { CauseCard, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
@@ -102,6 +102,8 @@ export interface RestoreView {
   refused: string | null;
   /** Why the preview could not be read. */
   error: string | null;
+  /** The log of that failed read, opened by token; absent when there is none. */
+  logRef?: string;
 }
 
 /** A line on the tab that is not a run (a refused start, an export, a picker closed). */
@@ -132,6 +134,8 @@ export interface PastView {
   decision: RedoDecision | "";
   loading: boolean;
   error: string | null;
+  /** The log of a failed read, opened by token; absent when there is none. */
+  logRef?: string;
   /** null until the first read of the filters as they stand. */
   entries: PastRedo[] | null;
 }
@@ -192,6 +196,8 @@ export interface ReviewView {
   restore: RestoreView | null;
   /** Developer only: files of the old generator that would put saved values back; null when not shown. */
   oldGenerator: string[] | null;
+  /** A token per file of oldGenerator, so each opens on click. */
+  oldGeneratorRefs?: string[];
   /** Add to Glossary's name and (i) text from the settings catalog (C2); null: the screen's plain words. */
   glossary: ActionSetting | null;
   /** Narrow the list: the choices made, and the checks the picker offers. Not shown for every project. */
@@ -268,9 +274,10 @@ interface Memory {
   errors: Record<string, string>;
   notice: Notice | null;
   scope: Scope;
-  restore: { run: string; preview: RestorePreview | null; loading: boolean; error: string | null };
+  restore: { run: string; preview: RestorePreview | null; loading: boolean; error: string | null; log?: string | null };
   /** The earlier redos: the filters, what was read for them and every run seen so far (a filtered read lists fewer). */
-  past: { run: string; decision: RedoDecision | ""; entries: PastRedo[] | null; loading: boolean; error: string | null; runs: string[] };
+  past: { run: string; decision: RedoDecision | ""; entries: PastRedo[] | null; loading: boolean; error: string | null; runs: string[];
+    log?: string | null };
   /** The green line of a row whose Add to Glossary went through, by row id. */
   notes: Record<string, string>;
   /** The Language filter ("" for every language); kept until changed or the folder changes. */
@@ -379,6 +386,7 @@ function restoreView(ctx: TabContext, data: ReviewCheck | null): RestoreView | n
   return {
     runs: runs.map((r) => ({ run: r.run, savedAt: r.savedAt, files: r.files.join(", ") })),
     run, loading: m.restore.loading, error: m.restore.error, refused: preview?.refused ?? null,
+    ...(m.restore.error && m.restore.log ? { logRef: ctx.ref(m.restore.log) } : {}),
     items: preview ? preview.items.map((i) => ({ id: itemId(i), key: i.key, locale: i.locale, status: i.status,
       current: i.current, before: i.before })) : null,
   };
@@ -398,7 +406,8 @@ function pastView(ctx: TabContext): PastView | null {
   }
   // Newest first: the run ids start with their time, so a reverse sort is a newest-first sort.
   const runs = [...m.past.runs].sort().reverse().map((run) => ({ run, at: runAt(run) }));
-  return { runs, run: m.past.run, decision: m.past.decision, loading: m.past.loading, error: m.past.error, entries: m.past.entries };
+  return { runs, run: m.past.run, decision: m.past.decision, loading: m.past.loading, error: m.past.error, entries: m.past.entries,
+    ...(m.past.error && m.past.log ? { logRef: ctx.ref(m.past.log) } : {}) };
 }
 
 /** The distinct models that made the redoable texts of the list, for the "Made by" filter. */
@@ -517,6 +526,9 @@ function state(ctx: TabContext): ReviewView {
     stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,
     restore: restoreView(ctx, data),
     oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
+    // The tool names these files relative to the project folder.
+    ...(ctx.dev && !every && data?.oldGenerator?.length
+      ? { oldGeneratorRefs: data.oldGenerator.map((f) => ctx.ref(path.resolve(ctx.project?.folder || "", f))) } : {}),
     glossary: actionSettings(settingsData(ctx)).glossary,
     narrow: narrowView(ctx),
     notes: { ...m.notes },
@@ -619,10 +631,17 @@ function notify(ctx: TabContext, notice: Notice | null): void {
   ctx.refresh();
 }
 
+/** The line for a folder not yet registered, with the button that opens the screen that registers it. */
+function unknownFolder(ctx: TabContext): Notice {
+  return { tone: "attention", text: ctx.t("Saropa Translate has not read this folder yet. Open Translate once, then try again."),
+    fix: { label: ctx.t("Open Translate"), tab: "translate" } };
+}
+
 /** The project folder, or null with a notice (no folder open: nothing to act on). */
 function folderOf(ctx: TabContext): string | null {
   if (!ctx.project) {
-    notify(ctx, { tone: "problem", text: ctx.t("No folder is open. Open the project's folder first.") });
+    notify(ctx, { tone: "problem", text: ctx.t("No folder is open. Open the project's folder first."),
+      fix: { label: ctx.t("Open Folder"), command: "vscode.openFolder" } });
     return null;
   }
   return ctx.project.folder;
@@ -643,7 +662,7 @@ function writeNameOf(ctx: TabContext): string | null {
   // The folder is not registered yet, so there is no name to write to; the guard is never bypassed.
   if (!name) {
     // W9: the Translate home runs the project check that registers the folder (Overview did before).
-    notify(ctx, { tone: "attention", text: ctx.t("This folder is not known to the tool yet. Open Translate once, then try again.") });
+    notify(ctx, unknownFolder(ctx));
     return null;
   }
   return name;
@@ -975,7 +994,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         return;
       }
       if (!prior.ok) {
-        notify(ctx, { tone: "problem", text: prior.line, ...(prior.log ? { ref: ctx.ref(prior.log) } : {}) });
+        notify(ctx, { tone: "problem", text: prior.line, ...(prior.log ? { ref: ctx.ref(prior.log), refLabel: ctx.t("Open Log") } : {}) });
         return;
       }
       const chosen = byIds(a.ids);
@@ -1029,7 +1048,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       if (result.ok) {
         ctx.refresh();
       } else {
-        notify(ctx, { tone: "problem", text: result.line, ...(result.log ? { ref: ctx.ref(result.log) } : {}) });
+        notify(ctx, { tone: "problem", text: result.line, ...(result.log ? { ref: ctx.ref(result.log), refLabel: ctx.t("Open Log") } : {}) });
       }
       return;
     }
@@ -1245,7 +1264,7 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
     return;
   }
   const preview = outcome.ok ? parseRestorePreview(outcome.json) : null;
-  m.restore = { run, preview, loading: false, error: preview ? null : outcome.summary };
+  m.restore = { run, preview, loading: false, error: preview ? null : outcome.summary, log: preview ? null : outcome.log };
   ctx.refresh();
 }
 
@@ -1277,7 +1296,8 @@ async function loadPast(ctx: TabContext, args: unknown): Promise<void> {
       seen.add(e.runId);
     }
   }
-  m.past = { run, decision, entries, loading: false, error: entries ? null : outcome.summary, runs: [...seen] };
+  m.past = { run, decision, entries, loading: false, error: entries ? null : outcome.summary, runs: [...seen],
+    log: entries ? null : outcome.log };
   ctx.refresh();
 }
 
@@ -1290,19 +1310,19 @@ function askRestore(ctx: TabContext, args: unknown): void {
   // Writing needs the project's registered name: a project named by folder is never written (D30).
   const name = data?.approval.name;
   if (!preview) {
-    notify(ctx, { tone: "neutral", text: t("The backup has not been read yet.") });
+    notify(ctx, { tone: "neutral", text: t("The backup has not been read yet. Wait for its texts to appear, then press Restore again.") });
     return;
   }
   if (!name) {
     // W9: the Translate home runs the project check that registers the folder (Overview did before).
-    notify(ctx, { tone: "attention", text: t("This folder is not known to the tool yet. Open Translate once, then try again.") });
+    notify(ctx, unknownFolder(ctx));
     return;
   }
   const { count, calls, locales } = restoreCalls(name, preview, picked(args).ids, includeProtected);
   if (!count) {
     const personal = !includeProtected && preview.items.some((i) => restorable(i, true));
     notify(ctx, { tone: personal ? "attention" : "neutral", text: personal
-      ? t("Only texts a person wrote or accepted can be put back here. Tick the box to include them.")
+      ? t("Only texts a person wrote or accepted can be put back. Tick \"Also replace texts a person wrote or accepted\".")
       : t("Nothing to put back: the chosen texts already match or have changed since.") });
     return;
   }
@@ -1396,6 +1416,8 @@ async function askRedo(ctx: TabContext, name: string, chosen: Row[], options: ()
   ctx.refresh();
   let facts: ReturnType<typeof previewFacts> = null;
   let refused = "";
+  // The log of a refused preview, so the notice can open it.
+  let refusedLog: string | null = null;
   try {
     // The preview names the count the run will really do and what the project's own generator would undo.
     const outcome = await ctx.run({ label: pl(chosen.length, t("Preparing the redo of 1 text"),
@@ -1410,12 +1432,13 @@ async function askRedo(ctx: TabContext, name: string, chosen: Row[], options: ()
       }
     }
     refused = outcome.ok ? "" : outcome.summary;
+    refusedLog = outcome.ok ? null : outcome.log ?? null;
   } finally {
     reviewHooks.removeTemp(temp);
     m.busy = [];
   }
   if (refused) {
-    notify(ctx, { tone: "problem", text: refused });
+    notify(ctx, { tone: "problem", text: refused, ...(refusedLog ? { ref: ctx.ref(refusedLog), refLabel: t("Open Log") } : {}) });
     return true;
   }
   const count = facts ? facts.count : chosen.length;
@@ -1530,7 +1553,7 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
     text = reviewHooks.readText(file);
   } catch (err) {
     const reason = String((err as Error).message || err);
-    say({ tone: "problem", text: options.unreadable ? options.unreadable(reason) : t("The file could not be read: {reason}", { reason }) });
+    say({ tone: "problem", text: options.unreadable ? options.unreadable(reason) : t("The file could not be read: {reason}. Close any program using it, then use Import Corrections again.", { reason }) });
     return null;
   }
   const overrides = overridesFromFile(file, text);
@@ -1637,9 +1660,8 @@ function exportForTranslator(ctx: TabContext, args: unknown): void {
       t("Saved 1 text for a translator: {file}. Send it, then use Import Corrections on the returned file.", shown),
       t("Saved {count} texts for a translator: {file}. Send it, then use Import Corrections on the returned file.", shown)), ref: ctx.ref(file), refLabel: t("Open File") });
   } catch (err) {
-    // What failed, why (the error's first line, cleaned) and what to do (style guide 7.15).
-    const reason = ended(cleanDetail(String((err as Error).message || err).split("\n")[0]));
-    notify(ctx, { tone: "problem", text: `${t("The export could not be saved: {reason}", { reason })} ${t("Close the file if it is open, then export again.")}` });
+    notify(ctx, { tone: "problem", text: t("The export could not be saved: {reason}. Check that the project's reports folder can be written to, then export again.",
+      { reason: String((err as Error).message || err) }) });
   }
 }
 
