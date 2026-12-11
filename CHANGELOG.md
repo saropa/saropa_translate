@@ -70,6 +70,11 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Fixed
 
+- Check > Logs showed "Ended without a result" for a run that was still going, and likewise for the background helper and extension update logs; they now show Running.
+- Compare Models reported a model that did not fit on the graphics card as not downloaded; it now says how much graphics memory it needs, how much the card had room for, and what to close.
+- Compare Models refused a larger model at once while another model held the graphics card; it now waits for the card first.
+- Check > Logs: a log with no end line (Ollama server, engine events) is shown as plain information instead of a warning that nothing could clear.
+- **Start Ollama** on Setup > Settings failed when Ollama had started since the list was read; the button is no longer offered then, and a late click reports that Ollama is running.
 - The progress line of a running check reads plainly, such as "Reading Indonesian translations (11 of 24)": it no longer counts past its total (saropa.com showed "347 of 24"), names the language instead of its code, drops the doubled "Checking:", and no longer shows "Checked 1 hour ago" beside it.
 - Every page says when it was checked once, at the top, with the time of the check behind its numbers; an older list shown after a failed check says when it was taken.
 - The Translate page no longer says "Not checked yet" when the project has been checked but the waiting texts are not counted yet, or cannot be.

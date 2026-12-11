@@ -23,7 +23,7 @@ import unittest  # noqa: E402
 
 from hub.cli import setup as cli  # noqa: E402
 from hub.l10n import Localizer  # noqa: E402
-from hub.setup import SetupContext, read_log  # noqa: E402
+from hub.setup import INSTRUCTIONS, SetupContext, SetupItem, read_log  # noqa: E402
 
 FIX = _hub_env.fixture_dir("setup")
 REGISTRY = json.loads((FIX / "registry.json").read_text(encoding="utf-8"))["models"]
@@ -127,11 +127,41 @@ class CliTests(unittest.TestCase):
         self.assertEqual([r["event"] for r in log], ["go_ahead", "fix"])
         self.assertEqual(log[0]["confirmed_by"], "cli")
 
-    def test_fix_not_fixable(self):
-        """An instructions item has no fix to apply."""
+    def test_fix_on_an_item_already_done(self):
+        """An item that is already in order has nothing to apply and says so, without failing."""
         code, out = self.run_cli("fix", "python.version", stdin=FakeTty("yes\n"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("Nothing to do.", out)
+        self.assertEqual(read_log(self.log), [])
+
+    def test_a_step_done_by_hand_prints_its_steps(self):
+        """An instructions item answers with its own steps, not "run setup check"."""
+        ctx = SetupContext(localizer=Localizer(locale="en", read_os=False))
+        item = SetupItem("ollama.running", INSTRUCTIONS, "setup.ollama.not_running", instructions=["Start Ollama."])
+        self.assertEqual(cli._why_not(ctx, item, item.item_id), "This cannot be done from here. Start Ollama.")
+
+    def run_running(self, up):
+        """``setup fix ollama.running`` against a server whose probe answers *up*."""
+        ctx = SetupContext(localizer=Localizer(locale="en", read_os=False), registry=REGISTRY,
+                           log_path=self.log, ollama_up=lambda: up)
+        out = io.StringIO()
+        code = cli.main(["fix", "ollama.running", "--expect", "Start the Ollama server: x", "--profile",
+                         str(FIX / "profile_ok.json"), "--settings", str(self.settings)],
+                        stdin=io.StringIO(""), stdout=out, context=ctx)
+        return code, out.getvalue()
+
+    def test_start_when_already_running_succeeds(self):
+        """Fix: a Start Ollama button drawn before Ollama started failed with "has no fix the hub can apply"."""
+        code, out = self.run_running(True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Nothing to do. The Ollama server is running.", out)
+        self.assertEqual(read_log(self.log), [])
+
+    def test_start_when_the_server_does_not_answer_says_what_to_do(self):
+        """A probe that cannot tell never starts a second server; the line says what to do."""
+        code, out = self.run_running(None)
         self.assertEqual(code, 1)
-        self.assertIn("no fix the hub can apply", out)
+        self.assertIn("Quit Ollama from its tray icon", out)
 
     def test_missing_profile(self):
         """An unreadable profile file stops with the pc_profile hint."""
