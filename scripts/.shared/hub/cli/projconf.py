@@ -62,7 +62,7 @@ JSON; ``--json`` is accepted because the contract's command lines carry it.
 Three places hold settings, in this order of precedence:
 
 1. the tool's copy, ``<data>/project_configs/<name>.json`` (unsaved changes);
-2. the project's file, ``<folder>/.saropa-translate/config.yaml``;
+2. the project's file, ``<folder>/.saropa/translate/config.yaml``;
 3. what ``project_config.detect`` finds on disk.
 
 ``show`` writes nothing. ``change`` writes only the tool's data folder (and
@@ -83,6 +83,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from hub.project_folder import keep_committed, project_folder
 from hub import project_config
 from hub.engines.gate import _target_paths
 from hub.l10n import t
@@ -1753,7 +1754,7 @@ def _save_backup(state: _State, target: Path, backup_root: Path | None) -> file_
 def _save(state: _State, apply: bool, backup_root: Path | None = None) -> tuple[dict, int]:
     """``save``: preview, or write the settings into an approved project (with a backup Undo restores)."""
     # An existing file keeps its name (config.yaml or config.json).
-    target = state.file or state.folder / project_config.CONFIG_DIR / project_config.CONFIG_NAMES[0]
+    target = state.file or project_folder(state.folder) / project_config.CONFIG_NAMES[0]
     relative = _relative(state, target)
     refused: list[dict] = []
     diff: list[dict] = []
@@ -1768,7 +1769,7 @@ def _save(state: _State, apply: bool, backup_root: Path | None = None) -> tuple[
         after = _merged(state)
         diff = _diff(state, after, relative)
         if diff:
-            # A linked .saropa-translate folder could lead somewhere else, so the
+            # A linked .saropa/translate folder could lead somewhere else, so the
             # real destination must be inside the project and unprotected.
             real = target.resolve()
             if (_target_paths().is_protected(state.folder) or _target_paths().is_protected(real)
@@ -1792,6 +1793,8 @@ def _save(state: _State, apply: bool, backup_root: Path | None = None) -> tuple[
                         refused.append({**_reason(NO_BACKUP), "detail": str(exc)})
                 if run is not None:
                     write_json_atomic(target, after)
+                    # The saved file must not be hidden by an ignored .saropa/ folder.
+                    keep_committed(state.folder)
                     written = relative
                     # WS27: a base or written-in change takes effect with this write, so its
                     # outdate_variety rows are written in the same step (Design 6, 6b). Without a

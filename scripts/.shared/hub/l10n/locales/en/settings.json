@@ -1,6 +1,6 @@
 {
   "settings.group.languages.label": "Languages and words",
-  "settings.group.languages.about": "Choose which languages every project is translated into. Words listed here stay in English, and the glossary fixes how chosen terms are translated.",
+  "settings.group.languages.about": "Choose the languages a new project starts with. Words listed here stay in English, and the glossary fixes how chosen terms are translated. A project's own languages are chosen on Setup > Languages.",
   "settings.group.schedule.label": "When translation runs",
   "settings.group.schedule.about": "Set when background translation may use the graphics card. The tool pauses when the PC is busy and stops when a limit is reached.",
   "settings.group.limits.label": "Limits for each run",

@@ -1187,37 +1187,37 @@
       const locked = row.chips.indexOf("locked") >= 0;
       // Every row carries the same words, so each button's spoken name adds the row's English, and its
       // tooltip says what the one word does ("Keep" and "Approve" are not the same act).
-      const inlineIds = [];
       inline.forEach(function (button) {
         const word = button.querySelectorAll(".btn-label")[0].textContent;
         button.setAttribute("aria-label", t("review.row.aria", { action: word, text: row.english }));
         const name = ["keep", "edit", "redo", "queue", "keep_new", "restore", "lock", "unlock"].filter(function (key) {
           return t("review.row." + key) === word;
         })[0];
-        if (name) {
-          button.setAttribute("title", t("review.tip." + name));
-          // The menu's id for the same act, so an inline act is not listed there a second time.
-          inlineIds.push(name === "queue" ? "redo" : name === "keep_new" ? "keepNew" : name);
-        }
+        if (name) { button.setAttribute("title", t("review.tip." + name)); }
       });
-      // Menu entries name their object: a menu is read away from its row, where "Approve" alone does not say what.
+      // An action with its own inline button is not listed in the menu again (the same words twice per row).
+      const inlineWords = inline.map(function (button) { return button.querySelectorAll(".btn-label")[0].textContent; });
+      // Each item has two strings: *word*, the short one a row button would show (to find repeats), and *label*,
+      // the menu's own, which names what it acts on ("Lock" alone did not say what).
+      const redoNow = state.translation && !every();
       const allItems = [
-        { id: "keep", label: t("review.menu.keep"), hidden: every() || row.redone || !redoChip },
-        { id: "edit", label: t("review.menu.edit"), hidden: every() || locked },
+        { id: "keep", word: t("review.row.keep"), label: t("review.menu.keep"), hidden: every() || row.redone || !redoChip },
+        { id: "edit", word: t("review.row.edit"), label: t("review.menu.edit"), hidden: every() || locked },
         // WS27: an outdated text (its English or its base changed) can be kept as it is; it asks first.
-        { id: "keepAsIs", label: t("review.menu.keep_as_is"), hidden: every() || locked || chip !== "english_changed" || row.value === null },
-        { id: "redo", label: t(state.translation && !every() ? "review.menu.redo" : "review.menu.queue"),
+        { id: "keepAsIs", word: t("review.row.keep_as_is"), label: t("review.menu.keep_as_is"),
+          hidden: every() || locked || chip !== "english_changed" || row.value === null },
+        { id: "redo", word: redoNow ? t("review.row.redo") : t("review.row.queue"), label: redoNow ? t("review.menu.redo") : t("review.menu.queue"),
           hidden: row.redone || locked || row.chips.indexOf("approved") >= 0 },
-        { id: "keepNew", label: t("review.menu.keep_new"), hidden: !row.redone },
-        { id: "restore", label: t("review.menu.restore"), hidden: !row.redone },
-        { id: "approve", label: t("review.menu.approve"), hidden: locked || row.chips.indexOf("approved") >= 0 },
-        { id: "lock", label: t("review.menu.lock"), hidden: locked },
-        { id: "unlock", label: t("review.menu.unlock"), hidden: !locked },
-        { id: "useEnglish", label: t("review.menu.use_english"), hidden: locked || row.value === null },
+        { id: "keepNew", word: t("review.row.keep_new"), label: t("review.menu.keep_new"), hidden: !row.redone },
+        { id: "restore", word: t("review.row.restore"), label: t("review.menu.restore"), hidden: !row.redone },
+        { id: "approve", word: t("review.row.approve"), label: t("review.menu.approve"), hidden: locked || row.chips.indexOf("approved") >= 0 },
+        { id: "lock", word: t("review.row.lock"), label: t("review.menu.lock"), hidden: locked },
+        { id: "unlock", word: t("review.row.unlock"), label: t("review.menu.unlock"), hidden: !locked },
+        { id: "useEnglish", word: t("review.row.use_english"), label: t("review.menu.use_english"), hidden: locked || row.value === null },
         // A glossary entry belongs to the open project (settings UI plan 4.5), so not over every project.
-        { id: "glossary", label: t("review.row.glossary"), hidden: every() || !row.english }
+        { id: "glossary", word: t("review.row.glossary"), label: t("review.menu.glossary"), hidden: every() || !row.english }
       ];
-      allItems.forEach(function (item) { if (inlineIds.indexOf(item.id) >= 0) { item.hidden = true; } });
+      allItems.forEach(function (item) { if (inlineWords.indexOf(item.word) >= 0) { item.hidden = true; } });
       const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: allItems, onSelect: function (id) {
         if (id === "edit") { startEdit(row); return; }
         if (id === "glossary") { startGlossary(row); return; }
@@ -1245,9 +1245,9 @@
     }
 
     /**
-     * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
-     * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set. Without a catalog text (the
-     * settings were not read yet) the plain title stands alone.
+     * A setting's name with its Explain toggle (kit.explain), which opens the catalog's explanation inline
+     * under it (settings UI plan 4.7 item 2). Without a catalog text (the settings were not read yet) the
+     * plain title stands alone.
      */
     function settingTitle(rowId, setting, fallback) {
       const label = setting ? setting.label : fallback;
@@ -1256,16 +1256,8 @@
         return { head: el("div", { class: "review-bar-head" }, [title]), about: null };
       }
       const aboutId = "review-about-" + String(rowId).replace(/[^A-Za-z0-9_-]/g, "_") + "-" + setting.id;
-      const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: setting.about });
-      // Fix: the tooltip was a template around the title ("What Glossary: fixed translations means"), which
-      // is not English. It now says what the button does.
-      const button = kit.iconButton("info", t("review.bar.info"), function () {
-        about.hidden = !about.hidden;
-        button.setAttribute("aria-expanded", String(!about.hidden));
-      }, { class: "set-info" });
-      button.setAttribute("aria-expanded", "false");
-      button.setAttribute("aria-controls", aboutId);
-      return { head: el("div", { class: "review-bar-head set-setting-name" }, [title, button]), about: about };
+      const parts = kit.explain({ id: aboutId, text: setting.about, about: title });
+      return { head: el("div", { class: "review-bar-head set-setting-name" }, [title, parts.button]), about: parts.about };
     }
 
     /**

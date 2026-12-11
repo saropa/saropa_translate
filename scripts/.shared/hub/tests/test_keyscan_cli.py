@@ -126,7 +126,7 @@ class ScanCliTests(CliCase):
     def test_bad_config(self):
         """A config the WS07 schema refuses: exit 1 with the problems."""
         root = self.copy("arb")
-        (root / ".saropa-translate/config.json").write_text('{"schema": "project-config.v1"}', encoding="utf-8")
+        (root / ".saropa/translate/config.json").write_text('{"schema": "project-config.v1"}', encoding="utf-8")
         code, _, err = self.run_cli("scan", str(root))
         self.assertEqual(code, 1)
         self.assertIn("resources", err)
@@ -234,11 +234,11 @@ class RemoveCliTests(CliCase):
                                           "--backup-root", str(backups))
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["kind"], "files")
-        # Every project file, the history records under .saropa-translate/ aside: those are append-only and
+        # Every project file, the history records under .saropa/translate/ aside: those are append-only and
         # keep the removal on record, as for every other whole-file Undo.
         def catalog(snap: dict) -> dict:
             """The snapshot without the tool's own record folder."""
-            return {p: b for p, b in snap.items() if ".saropa-translate" not in p.parts}
+            return {p: b for p, b in snap.items() if ".saropa" not in p.parts}
         self.assertEqual(catalog(self.snapshot()), catalog(self.before))
 
     def test_undo_refused_after_a_later_save(self):
@@ -376,7 +376,7 @@ class SharedSourceCliTests(CliCase):
 
     def add_resource(self, name: str, key_scan: dict, source: str = ENGLISH) -> None:
         """Add (or replace) an arb resource *name* reading *source*, with its own language files."""
-        path = self.root / ".saropa-translate" / "config.json"
+        path = self.root / ".saropa/translate" / "config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         config["resources"] = [r for r in config["resources"] if r["name"] != name]
         config["resources"].append({"name": name, "adapter": "arb", "source": source,
@@ -476,7 +476,7 @@ class SharedSourceCliTests(CliCase):
 
     def test_language_file_in_two_formats_stops_the_removal(self):
         """Before: the file was rewritten for one reader. After: nothing is written and the cause names the settings."""
-        path = self.root / ".saropa-translate" / "config.json"
+        path = self.root / ".saropa/translate" / "config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         config["resources"][-1] = {"name": "flat", "adapter": "web_json", "source": self.ENGLISH,
                                    "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de"],
@@ -499,7 +499,7 @@ class SharedSourceCliTests(CliCase):
         (self.root / "web").mkdir()
         (self.root / "web/page.dart").write_text("final a = lookup('unusedKey');\n", encoding="utf-8")
         self.add_resource("web", {"functions": ["lookup"], "sources": ["web/**/*.dart"]}, "lib/l10n/web_en.arb")
-        path = self.root / ".saropa-translate" / "config.json"
+        path = self.root / ".saropa/translate" / "config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         config["resources"][-1]["pattern"] = "lib/l10n/app_{file_tag}.arb"
         path.write_text(json.dumps(config), encoding="utf-8")
@@ -525,7 +525,7 @@ class SharedSourceCliTests(CliCase):
 
     def test_one_language_file_listed_twice_is_written_once(self):
         """Two resources with the same language file: one change for it, no refused second removal."""
-        path = self.root / ".saropa-translate" / "config.json"
+        path = self.root / ".saropa/translate" / "config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         config["resources"][-1]["pattern"] = "lib/l10n/app_{file_tag}.arb"
         path.write_text(json.dumps(config), encoding="utf-8")
@@ -631,7 +631,7 @@ class TwoEnglishFilesTests(CliCase):
 
     def config(self, *added: dict) -> project_config.ProjectConfig:
         """The saved settings with *added* resources."""
-        path = self.root / ".saropa-translate" / "config.json"
+        path = self.root / ".saropa/translate" / "config.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         data["resources"] += list(added)
         path.write_text(json.dumps(data), encoding="utf-8")
@@ -791,7 +791,7 @@ class ItemListCliTests(CliCase):
         self.add_keys({"shared": "Shared"}, {"shared": "Geteilt"})
         self.add_keys({"shared": "Shared web"}, {"shared": "Geteilt web"}, name="web")
         (self.root / "lib/l10n/legacy_en.arb").write_text('{"@@locale": "en", "shared": "Legacy"}', encoding="utf-8")
-        path = self.root / ".saropa-translate/config.json"
+        path = self.root / ".saropa/translate/config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         (self.root / "web").mkdir()
         (self.root / "web/page.dart").write_text("final a = lookup('webUsed');\n", encoding="utf-8")

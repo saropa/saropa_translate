@@ -511,7 +511,7 @@ describe("project choices (screens)", () => {
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", addMany: "a_*\nb_*, c_*" });
     // The import button and its file picker (.txt and .csv) are there for both lists.
     for (const id of ["D10", "D11"]) {
-      assert.ok(row(l.root, id).findAll((e) => e.tagName === "button" && e.textContent.includes("Import from file")).length, `import in ${id}`);
+      assert.ok(row(l.root, id).findAll((e) => e.tagName === "button" && e.textContent.includes("Import from File…")).length, `import in ${id}`);
       assert.match(row(l.root, id).findAll((e) => e.tagName === "input" && e.getAttribute("type") === "file")[0].getAttribute("accept")!, /\.txt,\.csv/);
     }
     row(l.root, "D10").findAll((e) => e.classList.contains("set-chip-remove"))[0].click();

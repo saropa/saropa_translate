@@ -1886,13 +1886,14 @@
         if (action === "fix") { add("fix", "wrench", t("problems.action.fix")); }
         if (action === "edit") { add("edit", "edit", t("problems.action.edit")); }
         if (action === "fine") { add("fine", "check", t("problems.action.fine")); }
-        if (action === "keepText") { add("keepText", "lock", t("problems.action.keep_text")); }
-        if (action === "keepWord") { add("keepWord", "lock", t("problems.action.keep_word")); }
+        // The items below that only this menu offers use menu strings, which name what they act on.
+        if (action === "keepText") { add("keepText", "lock", t("problems.menu.keep_text")); }
+        if (action === "keepWord") { add("keepWord", "lock", t("problems.menu.keep_word")); }
         if (action === "allowDiff") { add("allowDiff", "pass", t("problems.action.allow_diff")); }
-        if (action === "glossary") { add("glossary", "book", t("problems.action.glossary")); }
-        if (action === "remove") { add("remove", "trash", t("problems.action.remove")); }
+        if (action === "glossary") { add("glossary", "book", t("problems.menu.glossary")); }
+        if (action === "remove") { add("remove", "trash", t("problems.menu.remove")); }
         if (action === "removeUnused") { add("removeUnused", "trash", t("problems.action.remove_unused")); }
-        if (action === "meaning") { add("meaning", "beaker", t("problems.action.meaning")); }
+        if (action === "meaning") { add("meaning", "beaker", t("problems.menu.meaning")); }
         if (action === "where") {
           // The first place is the link on the row; only the further places are listed in the menu.
           row.where.forEach(function (w, i) { if (i > 0) { add("where:" + i, "go-to-file", t("problems.action.open_place", { place: w.label })); } });
@@ -2362,7 +2363,7 @@
       // A compact missing row has no room for a button: its translation file is in the menu.
       if (row.file) { items.unshift({ id: "file", icon: "file", label: t("problems.action.open_place", { place: row.file.label }) }); }
       if (row.actions.indexOf("where") >= 0 && row.where[0]) {
-        items.unshift({ id: "where", icon: "go-to-file", label: t("problems.button.where") });
+        items.unshift({ id: "where", icon: "go-to-file", label: t("problems.menu.where") });
       }
       return items;
     }
@@ -2494,9 +2495,9 @@
     }
 
     /**
-     * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
-     * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set. Without a catalog text (the
-     * settings were not read yet) the bar's plain title stands alone.
+     * A setting's name with its Explain toggle (kit.explain), which opens the catalog's explanation inline
+     * under it (settings UI plan 4.7 item 2). Without a catalog text (the settings were not read yet) the
+     * bar's plain title stands alone.
      */
     function settingTitle(rowId, setting, fallback) {
       const label = setting ? setting.label : fallback;
@@ -2505,14 +2506,8 @@
         return { head: el("div", { class: "pr-bar-head" }, [title]), about: null };
       }
       const aboutId = "pr-about-" + String(rowId).replace(/[^A-Za-z0-9_-]/g, "_") + "-" + setting.id;
-      const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: setting.about });
-      const button = kit.iconButton("info", t("problems.bar.info", { name: label }), function () {
-        about.hidden = !about.hidden;
-        button.setAttribute("aria-expanded", String(!about.hidden));
-      }, { class: "set-info" });
-      button.setAttribute("aria-expanded", "false");
-      button.setAttribute("aria-controls", aboutId);
-      return { head: el("div", { class: "pr-bar-head set-setting-name" }, [title, button]), about: about };
+      const parts = kit.explain({ id: aboutId, text: setting.about, about: title });
+      return { head: el("div", { class: "pr-bar-head set-setting-name" }, [title, parts.button]), about: parts.about };
     }
 
     /** A one-line box of a bar that keeps its typed text in the bar (redraws reuse the node). */

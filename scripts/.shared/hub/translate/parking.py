@@ -2,7 +2,7 @@
 
 A parked string is not written. The app keeps showing its English fallback
 through its normal runtime path, and the string waits in the review queue.
-Each park appends one record to ``<project>/.saropa-translate/parked.jsonl``
+Each park appends one record to ``<project>/.saropa/translate/parked.jsonl``
 through the stores' append-only JSON-lines helper (WS09 ``memory._jsonl``:
 sorted keys, union-merge friendly, a bad line stops the read loudly).
 
@@ -38,8 +38,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from hub.project_folder import project_folder
 from hub.memory import _jsonl, provenance
-from hub.memory._common import STATE_FOLDER, StringId, new_id, ordered, utc_now, value_hash
+from hub.memory._common import StringId, new_id, ordered, utc_now, value_hash
 from hub.validate import HARD, Finding
 from hub.validate.icu import outside_case
 
@@ -102,8 +103,8 @@ class ParkingLot:
 
     @classmethod
     def for_project(cls, project_root: Path) -> ParkingLot:
-        """``<project>/.saropa-translate/parked.jsonl``."""
-        return cls(Path(project_root) / STATE_FOLDER / FILE)
+        """``<project>/.saropa/translate/parked.jsonl``."""
+        return cls(project_folder(project_root) / FILE)
 
     def park(self, sid: StringId, english: str, reason: str, findings: Sequence[Finding], *, attempts: int,
              model: str | None, prompt_version: str, run_id: str, model_digest: str | None = None,

@@ -172,7 +172,7 @@ class PlanTests(unittest.TestCase):
                 "@a": {"description": "A button", "placeholders": {"name": {"type": "String", "example": "Math"}}},
                 "b": "Save {name}"}
         (root / "l10n" / "app_en.arb").write_text(json.dumps(data), encoding="utf-8")
-        config = root / ".saropa-translate" / "config.json"
+        config = root / ".saropa/translate" / "config.json"
         cfg = json.loads(config.read_text(encoding="utf-8"))
         # The synthetic project is a VS Code bundle; point its one resource at the ARB file instead.
         cfg["locales"] = ["de"]

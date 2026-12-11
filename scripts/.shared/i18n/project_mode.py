@@ -3,7 +3,7 @@
 The scripts ported from saropa_lints only know that project's layout
 (``src/i18n/locales`` plus ``package.nls``). With ``--project`` they instead
 read whatever the hub knows about a project: its config (the project's own
-``.saropa-translate/`` file, or the copy kept in the tool's data folder for a
+``.saropa/translate/`` file, or the copy kept in the tool's data folder for a
 registered project) and the format adapters, so ARB, VS Code and web
 projects all work.
 
@@ -27,6 +27,7 @@ SHARED = HERE.parent
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
+from hub.project_folder import project_folder  # noqa: E402
 from hub import adapters, project_config, settings  # noqa: E402
 from hub.adapters import base  # noqa: E402
 from hub.locale_tags import language_of  # noqa: E402
@@ -80,7 +81,7 @@ def data_folder(settings_dir: str | None = None) -> Path:
 
 
 def open_project(arg: str, settings_dir: str | None = None) -> Project:
-    """A registered name, a registered folder, or a folder holding ``.saropa-translate/``.
+    """A registered name, a registered folder, or a folder holding ``.saropa/translate/``.
 
     A folder path is matched against the registry too: the screens pass the
     open folder, and a silently registered project keeps its config in the
@@ -96,7 +97,7 @@ def open_project(arg: str, settings_dir: str | None = None) -> Project:
     if entry is None and folder.is_dir():
         entry = next((p for p in projects if _same(p.path, folder)), None)
     # Neither registered nor set up: there is nothing that says which files to read.
-    if entry is None and not (folder / project_config.CONFIG_DIR).is_dir():
+    if entry is None and not project_folder(folder).is_dir():
         raise ProjectError(t("cli.error.no_project", project=arg))
     root = entry.path if entry else folder.resolve()
     name = entry.name if entry else root.name

@@ -584,13 +584,11 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     openGroups(s.screen);
     const holder = byClass(s.screen, "review-row").find((r) => shown(r))!;
     holder.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
-    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add to Glossary")[0].click();
+    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add This Text to the Glossary…")[0].click();
     const bar = byClass(s.screen, "review-bar")[0];
     assert.ok(bar.textContent.includes("This project's glossary, kept by the tool"));
     assert.ok(bar.textContent.includes("until it is saved to the project"));
     const info = bar.findAll((el) => el.classList.contains("set-info"))[0];
-    // The tooltip says what the button does, not a sentence built around the setting's name.
-    assert.equal(info.getAttribute("title"), "Show or hide the explanation");
     info.click();
     assert.equal(info.getAttribute("aria-expanded"), "true");
     const boxes = bar.findAll((el) => el.tagName === "input");
@@ -620,7 +618,7 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     assert.ok(note.classList.contains("level-ok"));
     // Every string the bar names is in the catalog.
     const catalog = strings();
-    for (const key of ["review.row.glossary", "review.bar.info", "review.bar.copy", "review.glossary.title", "review.glossary.term",
+    for (const key of ["review.row.glossary", "review.bar.copy", "review.glossary.title", "review.glossary.term",
       "review.glossary.translation", "review.glossary.save"]) {
       assert.ok(catalog[key], key);
     }

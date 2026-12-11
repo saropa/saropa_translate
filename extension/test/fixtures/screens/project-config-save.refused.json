@@ -5,7 +5,7 @@
       "field": "file",
       "before": [],
       "after": [
-        ".saropa-translate/config.yaml"
+        ".saropa/translate/config.yaml"
       ]
     }
   ],

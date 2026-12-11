@@ -19,8 +19,6 @@
 # The pages of the optional Get Started walkthrough.
 !media/walkthrough/*.md
 !out/src/*.js
-# The hash of the sources this package was built from (tools/stamp.js); the self-update check compares it.
-!out/src/buildStamp.json
 # The rebuilt screens, checks and services (W1-A) compile into folders under out/src.
 !out/src/screens/**/*.js
 !out/src/checks/**/*.js
