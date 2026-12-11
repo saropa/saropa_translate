@@ -47,7 +47,7 @@
   padding-top: 4px;
 }
 
-/* The chips that hold texts, with the "Show Other Groups (0)" toggle at their end. */
+/* The chips that hold texts, with the "Show Empty Groups" toggle at their end. */
 .review-chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -199,20 +199,15 @@
   outline-offset: -1px;
 }
 
-/* The Add to Glossary bar in a row: a title with its Explain toggle, two one-line boxes (settings UI plan 4.5). */
-.review-bar {
-  padding: 8px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  background: var(--screen-card);
-}
-.review-bar-head { display: flex; align-items: center; gap: 4px; }
+/* The Add to Glossary bar in a row: a title with its Explain toggle, two one-line boxes (settings UI plan 4.5).
+   No box around it: the row is already the container (style guide 5.3). */
+.review-bar-head { display: flex; align-items: center; gap: var(--space-1); }
 .review-bar-title { font-weight: 600; }
 .review-bar-field { display: grid; gap: 2px; }
 .review-bar-input { max-width: 60ch; }
 
 /* The green line a row keeps after Add to Glossary went through (the status frame adds border and color). */
-.review-note { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; padding: 4px 8px; }
+.review-note { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; padding: var(--space-1) var(--space-2); }
 
 .review-edit-warn {
   display: flex;
@@ -226,8 +221,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
-  padding-top: 8px;
-  border-top: 1px solid var(--screen-border);
 }
 
 .review-hidden,
@@ -258,17 +251,6 @@
   gap: 8px;
 }
 
-/* Restore From Backup, closed until asked for. */
-.review-restore {
-  border-top: 1px solid var(--screen-border);
-  padding-top: 8px;
-}
-
-.review-restore-title {
-  cursor: pointer;
-  font-weight: 600;
-}
-
 .review-restore-list {
   display: flex;
   flex-direction: column;
@@ -297,7 +279,7 @@
 
 /* Narrow the list: wrapping rows of label + control pairs. */
 .review-narrow-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
-.review-narrow-tick { display: inline-flex; align-items: center; gap: 6px; }
+.review-narrow-tick { display: inline-flex; align-items: center; gap: var(--space-2); }
 .review-narrow-since { width: 7ch; }
 .review-narrow-select { min-height: 26px; }
 

@@ -57,6 +57,7 @@
   "kit.explain": "Explain",
   "kit.run.output": "Output so far",
   "kit.failure.retry": "Check Again",
+  "kit.path.open": "Open",
   "kit.run.log_label": "Log:",
   "kit.run.dismiss": "Close this summary",
   "kit.run.of": "{done} of {total}",

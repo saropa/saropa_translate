@@ -22,8 +22,6 @@
 .projects-rank { min-width: 24px; }
 /* A folder path reads as code and breaks anywhere, so a long path never scrolls the page sideways. */
 .projects-path { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
-/* As a link it takes only its own width and starts at the row's edge, not stretched and centered. */
-button.projects-path { justify-self: start; text-align: left; padding-left: 0; height: auto; white-space: normal; }
 .projects-switch { display: inline-flex; align-items: center; gap: 8px; }
 /* Move Up, Move Down and the moving row's "Saving..." stay together on one line. */
 .projects-moves { display: inline-flex; align-items: center; gap: 4px; }

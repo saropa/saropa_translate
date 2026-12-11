@@ -96,6 +96,6 @@ describe("the status menu", () => {
   it("shows the helper's refusal of the conditional cancel", async () => {
     const refuse = new HubError("http-409", "refused", ["job a was not canceled"], 409);
     const seen = await menu(["Cancel This Job", "app_a (de)"], { refuse });
-    assert.deepEqual(seen.notes, [["error", "Refused: job a was not canceled"]]);
+    assert.deepEqual(seen.notes, [["error", "The background helper refused this: job a was not canceled. Refresh status, then try again."]]);
   });
 });

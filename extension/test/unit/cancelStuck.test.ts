@@ -115,7 +115,7 @@ describe("a click on Cancel This Job", () => {
     const failed = (code: string): BridgeAnswer => ({ type: "answer", id: 0, ok: false,
       error: { message: "m", code, problems: [], status: 0 } });
     assert.match((await click("a", doc("cancel_job"), failed("offline"))).outcome.text, /did not answer\. Refresh status/);
-    assert.equal((await click("a", doc("cancel_job"), failed("refused"))).outcome.text, "Refused: refused");
+    assert.equal((await click("a", doc("cancel_job"), failed("refused"))).outcome.text, "The background helper refused this: refused. Refresh status, then try again.");
   });
 
   // Right after a cancel the helper's last poll can still name the ended job.
@@ -144,15 +144,15 @@ describe("a click on Cancel This Job", () => {
   it("never words a refusal without a reason", () => {
     const empty = (code: string, message: string): BridgeAnswer => ({ type: "answer", id: 0, ok: false,
       error: { message, code, problems: [], status: 0 } });
-    assert.equal(failureOutcome(empty("", "boom"), t).text, "Refused: boom");
-    assert.equal(failureOutcome(empty("", ""), t).text, "Refused with no reason given.");
-    assert.equal(failureOutcome(null, t).text, "Refused with no reason given.");
+    assert.equal(failureOutcome(empty("", "boom"), t).text, "The background helper refused this: boom. Refresh status, then try again.");
+    assert.equal(failureOutcome(empty("", ""), t).text, "The background helper refused this and gave no reason. Refresh status, then try again.");
+    assert.equal(failureOutcome(null, t).text, "The background helper refused this and gave no reason. Refresh status, then try again.");
   });
 
   it("shows the helper's refusal", async () => {
     const refused: BridgeAnswer = { type: "answer", id: 0, ok: false,
       error: { message: "x", code: "refused", problems: ["job a has ended"], status: 409 } };
     assert.deepEqual((await click("a", doc("cancel_job"), refused)).outcome,
-      { severity: "error", text: "Refused: job a has ended" });
+      { severity: "error", text: "The background helper refused this: job a has ended. Refresh status, then try again." });
   });
 });

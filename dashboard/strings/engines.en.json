@@ -20,7 +20,7 @@
   "engines.node.ollama.unchecked": "Not asked",
   "engines.node.ollama.unchecked_detail": "Ollama could not be asked. Installed models were read from disk.",
   "engines.node.ollama.outdated": "Out of date",
-  "engines.node.ollama.outdated_detail": "A newer version is out.",
+  "engines.node.ollama.outdated_detail": "A newer Ollama is out. Ollama runs the translation model, and newer models need newer versions.",
   "engines.node.ollama.running": "Running",
   "engines.node.ollama.running_detail": "",
   "engines.node.ollama.current_detail": "Up to date.",
@@ -60,7 +60,7 @@
   "engines.files.kind.unknown": "Translation files",
 
   "engines.outdated.ollama": "Ollama {latest} is out; this PC has {current}.",
-  "engines.outdated.model": "A newer build of {version} is out.",
+  "engines.outdated.model": "A newer build of {version} is out: its publisher changed the model after this PC downloaded it.",
 
   "engines.action.install": "Install Ollama",
   "engines.action.get_ollama": "Get Ollama",
@@ -439,7 +439,7 @@
   "engines.llamacpp.pc": "This PC has {ram_gb} GB of system memory.",
   "engines.llamacpp.needs": "This size needs {ram} GB of system memory.",
   "engines.llamacpp.server": "llama.cpp build {build} (needs {min} or newer).",
-  "engines.llamacpp.server_none": "llama.cpp is not installed (needs build {min} or newer).",
+  "engines.llamacpp.server_none": "llama.cpp, the program that runs this model, is not installed (needs build {min} or newer).",
   "engines.llamacpp.server_unread": "llama.cpp is installed, but its build number could not be read (needs build {min} or newer).",
   "engines.llamacpp.server_broken": "llama.cpp is installed, but it could not be checked. Press Install llama.cpp to install it again.",
   "engines.llamacpp.log": "Log: {path}",

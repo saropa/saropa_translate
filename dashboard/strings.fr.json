@@ -1,4 +1,5 @@
 {
+  "state.load_failed_fix": "Cause : {reason}. Rechargez la page pour réessayer.",
   "action": {"approve": "Approuver", "block": "Bloc", "cancel": "Annuler", "cancelled": "Annulé ; rien n'a changé.", "clear": "Effacer", "counting": "Comptage des chaînes concernées...", "failed": "L'action a échoué ; rien n'a été modifié.", "queue": "File", "refused": "Le nœud a refusé l'action ; rien n'a été modifié.", "reject": "Rejeter", "save": "Sauvegarder", "saving": "Sauvegarde en cours...", "unblock": "Débloquer", "working": "Traitement en cours..."},
   "alert": {
     "error": "erreur",

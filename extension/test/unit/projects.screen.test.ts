@@ -145,13 +145,6 @@ describe("projects screen", () => {
     assert.equal(d.doc.activeElement?.getAttribute("aria-label"), "Background runs for a");
   });
 
-  it("a project's folder path is a link that shows the folder; without that ability it is plain text", () => {
-    const d = show(view({ canReveal: true }));
-    d.byLabel("Show the folder of b in the file manager")[0].click();
-    assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "reveal", args: { name: "b" } });
-    assert.equal(show(view()).byLabel("Show the folder of b in the file manager").length, 0);
-  });
-
   it("an empty list says how a project is added, with Open Folder", () => {
     const d = show(view({ rows: [] }));
     assert.match(d.screen.textContent, /No projects yet/);

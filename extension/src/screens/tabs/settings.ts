@@ -1324,7 +1324,9 @@ export interface IdleSwitchView {
  */
 function idleCard(ctx: TabContext) {
   const view = ctx.idleRuns?.view();
-  return view ? { ...view, logRef: view.log ? ctx.ref(view.log) : null } : null;
+  // canOpenFolder: with no log file the card names the log folder, and offers to open it where this window can.
+  return view ? { ...view, logRef: view.log ? ctx.ref(view.log) : null,
+    canOpenFolder: !!ctx.revealFolder && !view.log && !!view.logFolder } : null;
 }
 
 /**
@@ -2639,6 +2641,16 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     // The open project's own button sent an op instead of its token (a host that issues none): an op is
     // not a click, so nothing changes, and the line beside the button says so rather than looking dead.
     memory.openApproval = { ...(memory.openApproval || {}), note: approvalStaleLine(ctx) };
+  } else if (op === "openHelperLogs") {
+    // The idle card's Open Log Folder. The folder comes from the idle service, never from the screen.
+    const folder = ctx.idleRuns?.view().logFolder;
+    const opened = folder && ctx.revealFolder ? await ctx.revealFolder(folder) : false;
+    // A folder that could not be opened is said, so the click is never silent.
+    if (!opened) {
+      memoryOf(ctx).notice = ctx.t("The log folder could not be opened. It is made when the helper first starts.");
+    }
+    ctx.refresh();
+    return;
   } else if (op === "idleRetry") {
     // The fix button of a blocked idle-runs card: start the helper again when it is down and ask it for
     // jobs again. The card shows the busy state and then the new answer, so the click is never silent.

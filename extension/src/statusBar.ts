@@ -153,8 +153,8 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
     return {
       state: "offline",
       text: `${ICONS.offline} ${t("Saropa: not running")}`,
-      tooltip: tokenRefused ? t("The daemon refused this session. Restart the daemon, then refresh.")
-        : t("The translation daemon is not running. Reports show the latest audit, read only."),
+      tooltip: tokenRefused ? t("The background helper refused this window. Restart the helper, then refresh.")
+        : t("The background helper is not running, so reports are read only. Start it on the Translate tab."),
       alert: tokenRefused ? "warning" : null,
     };
   }
@@ -194,7 +194,11 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
         tooltip: `${t("Translation is paused. Resume it from the status menu.")}\n${updated}`, alert: null };
     case "error":
       return { state: "error", text: `${ICONS.error} ${t("Saropa: error")}`,
-        tooltip: [t("Error: {code}", { code: daemon.last_error || t("unknown") }), updated, restartLine(t)].join("\n"),
+        // Plain words, then the helper's own reason when it gave one, then the fix: a bare "Error: engine_down"
+        // said neither what failed nor what to do (style guide 7.15).
+        tooltip: [t("The background helper stopped on an error."),
+          daemon.last_error ? t("Reason: {detail}", { detail: daemon.last_error.replace(/_/g, " ") }) : "",
+          updated, restartLine(t)].filter(Boolean).join("\n"),
         alert: "error", heading: restartLine(t) };
     case "idle":
       return { state: "idle", text: `${ICONS.idle} ${t("Saropa: idle")}`, tooltip: `${t("Nothing to translate right now.")}\n${updated}`,
@@ -202,7 +206,8 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
     default:
       // A state this build does not know is shown as an error, never as idle.
       return { state: "error", text: `${ICONS.error} ${t("Saropa: error")}`,
-        tooltip: [t("Unknown daemon state: {state}", { state: String(daemon.state) }), restartLine(t)].join("\n"),
+        // The state's own name is the helper's code, not words for a person (style guide 7.15).
+        tooltip: [t("The background helper reported a state this version does not know."), restartLine(t)].join("\n"),
         alert: "error", heading: restartLine(t) };
   }
 }

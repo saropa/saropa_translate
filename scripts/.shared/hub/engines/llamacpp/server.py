@@ -208,7 +208,8 @@ class Server:
             if code is not None:
                 tail = read_tail(log_path)
                 self.process = None
-                raise StartFailed(f"llama-server ended with exit code {code} while loading",
+                # Plain words for the screen (UI guide 7.15); the log tail, kept with the error, has the cause.
+                raise StartFailed("llama-server stopped while loading the model",
                                   tail, out_of_memory=is_out_of_memory(tail))
             if self.health() == 200:
                 return

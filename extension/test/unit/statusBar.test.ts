@@ -56,7 +56,8 @@ describe("status bar states", () => {
   it("error shows the last error and the error color", () => {
     const m = statusModel(doc({ state: "error", last_error: "engine_down" }), null, t, REASONS);
     assert.equal(m.text, "$(error) Saropa: error");
-    assert.ok(m.tooltip.includes("engine_down"));
+    // The reason in words, never the code as the helper spells it.
+    assert.ok(m.tooltip.includes("engine down") && !m.tooltip.includes("engine_down"), m.tooltip);
     assert.equal(m.alert, "error");
   });
 
