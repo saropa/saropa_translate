@@ -19,7 +19,7 @@ describe("the window's checks and runs", () => {
     const rows = checkRows({ kinds: ["prereq", "project"] as CheckKind[], isRunning: (k) => k === "project",
       progress: () => ({ label: "Reading files", done: 3, total: 7 }) as never, runningSince: () => "2026-12-04T14:40:00Z" }, "contacts", f);
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].label, "Checking: Reading files (3 of 7) · 1:00");
+    assert.equal(rows[0].label, "Reading files (3 of 7) · 1:00");
     assert.equal(rows[0].description, "contacts");
     // A check may save results in the tool's data folder, so it never claims to change nothing.
     assert.match(rows[0].detail!, /A check writes no translation files\./);

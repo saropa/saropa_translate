@@ -184,7 +184,6 @@
   "Checking which files change: {count}": "Checking which files change: {count}",
   "Checking {count} corrections": "Checking {count} corrections",
   "Checking: {step}": "Checking: {step}",
-  "Checking: {step} ({done} of {total})": "Checking: {step} ({done} of {total})",
   "Choose a Size": "Choose a Size",
   "Choose a file inside the project folder.": "Choose a file inside the project folder.",
   "Choose a folder by its full path.": "Choose a folder by its full path.",

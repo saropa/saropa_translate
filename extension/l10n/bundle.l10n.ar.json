@@ -155,7 +155,6 @@
   "Checking which files change: {count}": "تحديد الملفات التي ستُعدل: {count}",
   "Checking {count} corrections": "جاري التحقق من {count} التصحيحات",
   "Checking: {step}": "التحقق من: {step}",
-  "Checking: {step} ({done} of {total})": "جارٍ التحقق: {step} ({done} من {total})",
   "Choose a file inside the project folder.": "اختر ملفًا داخل مجلد المشروع.",
   "Choose a folder by its full path.": "اختر مجلدًا عبر مساره الكامل.",
   "Choose a job": "اختر وظيفة",

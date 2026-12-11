@@ -975,7 +975,7 @@ class Extension {
       const part = since(run.startedAt, now);
       // A resumed run counts its earlier parts, as the run bar does.
       return activityLine({ label: run.step || run.label, done: run.done, total: run.total },
-        part === null ? null : (run.priorMs || 0) + part, false, t, number);
+        part === null ? null : (run.priorMs || 0) + part, t, number);
     }
     // The prerequisite check reruns on every window focus; naming it would flicker.
     const kind = leadingCheck(CHECK_KINDS.filter((k) => k !== "prereq"), this.scheduler);
@@ -983,7 +983,7 @@ class Extension {
       return null;
     }
     const activity = checkActivity(kind, this.scheduler.progress(kind), this.scheduler.runningSince(kind), t);
-    return activityLine(activity, since(activity.since, now), true, t, number);
+    return activityLine(activity, since(activity.since, now), t, number);
   }
 
   /** What clears a failed check, in one sentence, when the tool named its cause; else "". */

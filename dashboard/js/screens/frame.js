@@ -5,7 +5,7 @@
  *
  *   Saropa Translate · Audit                       my_app · Checked 2 min ago  (refresh)
  *   [ Overview ]  Problems 162   Reports
- *   my_app · (spinner) Checking: Reading German (3 of 8) · 0:41      (the activity line, in the header)
+ *   my_app · (spinner) Reading German translations (3 of 8) · 0:41   (the activity line, in the header)
  *   (spinner) Checking German · 3 of 8  [=====-----] 38%  Elapsed 0:41        [Stop]
  *
  * A translation run also shows its speed and expected end ("240 words a minute · ends about 4:12 PM",
@@ -348,12 +348,16 @@
     /**
      * The words of a running check: step, done of total when counted, and the time spent so far (never an
      * estimate). The same line the status bar shows (extension/src/activity.ts).
+     * Fix (owner: "doesn't make any sense"): the step was prefixed "Checking:", giving "Checking: Reading ...".
+     * The step already says what happens, and the spinner says it is under way.
      */
     function activityWords(f) {
       const busy = f.rechecking;
       const counted = busy.total !== undefined && busy.total !== null;
-      const key = (f.checkedAt ? "kit.header.checking_again" : "kit.header.checking_first") + (counted ? "_count" : "");
-      const words = t(key, { step: busy.label || "", done: kit.number(busy.done || 0), total: kit.number(busy.total) });
+      const step = busy.label || "";
+      const words = counted
+        ? t("kit.header.activity_count", { step: step, done: kit.number(busy.done || 0), total: kit.number(busy.total) })
+        : step;
       const time = busy.since ? kit.elapsed(busy.since) : null;
       return time ? t("kit.header.activity_time", { activity: words, time: time }) : words;
     }
@@ -399,7 +403,7 @@
       return nodes;
     }
 
-    /** The header's activity line: checking (step, counts, time spent), failed with its fix, checked when, or not yet. */
+    /** The header's activity line: the running step (counts, time spent), failed with its fix, checked when, or not yet. */
     function paintFreshness(f) {
       headFrame = f;
       setCheckTimer(Boolean(f && f.rechecking && f.rechecking.since));
@@ -431,11 +435,11 @@
       if (failed) {
         // The failure takes the place of "Checked": the last good result's time is on its own card below.
         failedNodes(failed).forEach(function (node) { freshness.appendChild(node); });
-      } else if (!first) {
-        // While rechecking the last result's time still shows, so the reader knows what is on screen.
-        freshness.appendChild(kit.relTime(f.checkedAt, "kit.header.checked"));
       } else if (!busy) {
-        freshness.appendChild(el("span", { class: "screen-muted", text: t("kit.header.not_checked") }));
+        // Fix (owner): "Checked 1 hour ago" stood beside a running check and contradicted it, so the last
+        // check's time (or "Not checked yet") shows only while nothing runs.
+        freshness.appendChild(first ? el("span", { class: "screen-muted", text: t("kit.header.not_checked") })
+          : kit.relTime(f.checkedAt, "kit.header.checked"));
       }
     }
 

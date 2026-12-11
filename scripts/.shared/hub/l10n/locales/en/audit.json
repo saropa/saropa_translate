@@ -14,5 +14,5 @@
   "audit.new_finding": "new: {resource} {name} [{locale}] {check}: {detail}",
   "audit.new_count": "{count} new hard finding(s) not in the baseline.",
   "audit.progress.read": "Reading the languages",
-  "audit.progress.language": "Reading the stored {locale} texts"
+  "audit.progress.language": "Reading {language} translations"
 }

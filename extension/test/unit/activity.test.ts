@@ -61,16 +61,16 @@ describe("the activity line", () => {
 
   it("names the step or the check, counts only with a total, and shows time spent", () => {
     const counted = checkActivity("project", { step: "unused", label: "Looking for unused text", done: 3, total: 7 }, AGO(134000), t);
-    assert.equal(activityLine(counted, 134000, true, t, String), "Checking: Looking for unused text (3 of 7) · 2:14");
+    assert.equal(activityLine(counted, 134000, t, String), "Looking for unused text (3 of 7) · 2:14");
     const bare = checkActivity("flutter", null, null, t);
-    assert.equal(activityLine(bare, null, true, t, String), "Checking: Flutter text list");
+    assert.equal(activityLine(bare, null, t, String), "Checking: Flutter text list");
     assert.equal(spent(3723000), "1:02:03");
     // Every kind has a name of its own.
     assert.equal(new Set(CHECK_KINDS.map((k) => checkName(k, t))).size, CHECK_KINDS.length);
   });
 
   it("stands on the status bar only while no screen is on view", () => {
-    const line = "Checking: Looking for unused text (3 of 7) · 2:14";
+    const line = "Looking for unused text (3 of 7) · 2:14";
     const closed = barItem(quiet({ checking: true, activity: line }), t)!;
     assert.equal(closed.text, `$(loading~spin) ${line}`);
     assert.ok(closed.tooltip.startsWith(`${line}\n`));
@@ -94,8 +94,9 @@ describe("the header's activity line (frame.js)", () => {
 
   it("says the same words as the status bar and moves its time each second", () => {
     const l = load(frame({ rechecking: { label: "Looking for unused text", done: 3, total: 7, since: AGO(134000) } }));
-    const line = activityLine({ label: "Looking for unused text", done: 3, total: 7 }, 134000, true, t, String);
-    assert.equal(l.fresh().textContent, `${line}Checked 2 min ago`);
+    const line = activityLine({ label: "Looking for unused text", done: 3, total: 7 }, 134000, t, String);
+    // Only the activity: the last check's time is not shown beside a running check.
+    assert.equal(l.fresh().textContent, line);
     l.pass(1000);
     assert.ok(l.fresh().textContent.includes("· 2:15"));
   });

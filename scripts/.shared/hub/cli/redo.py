@@ -212,7 +212,7 @@ def _found(args, project: ProjectRef, caches, *, progress: bool = False) -> list
     try:
         # This run's hub folder, so a text accepted there is not offered as failed.
         rows = audit_levels.collect(project.root, project.config, hub=_common.hub_root(args),
-                                    on_file=_common.language_progress if progress else None)
+                                    on_file=_common.language_progress(project.config) if progress else None)
     except AuditError as exc:
         raise _Stop(str(exc), _common.FAILED) from exc
     try:

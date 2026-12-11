@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Iterable, MutableMapping
+from collections.abc import Callable, Iterable, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -242,12 +242,26 @@ def progress(label: str, done: int | None = None, total: int | None = None, item
         pass
 
 
-def language_progress(locale: str, done: int, total: int) -> None:
-    """One progress line for a read of a project's language files: "Reading the stored texts", *locale*, done of total.
+def language_progress(config) -> Callable[[str, int, int], None]:
+    """The progress sink for a read of *config*'s language files: "Reading Indonesian translations", done of total.
 
     Fix (owner report 2026-12-10): Review's long reads gave no sign of life for minutes. The read-only list
-    commands pass this as ``on_file`` to ``audit.levels.collect`` and ``preview``. Without ``SAROPA_PROGRESS``
+    commands pass the result as ``on_file`` to ``audit.levels.collect`` and ``preview``. Without ``SAROPA_PROGRESS``
     (a person at a console) it prints nothing, like every progress line. The language is in the label, not in
     ``item``: a run screen counts ``item`` as finished texts of that language.
     """
-    progress(t("audit.progress.language", locale=locale), done, total, step="read_language")
+    # Lazy: only these reads need the name table, and every subcommand imports this module.
+    from hub.prompts import languages  # noqa: PLC0415
+
+    def report(locale: str, done: int, total: int) -> None:
+        """One line before *locale*'s file is read."""
+        try:
+            # Fix (owner report: "Reading the stored id texts"): the label showed the raw tag. The project's own
+            # name for the language wins, as on the language table (health.check).
+            name = languages.name(locale, override=config.language_name(locale))
+        except languages.UnknownLanguage:
+            # No name known: the tag is still an honest label, and progress never fails the work.
+            name = locale
+        progress(t("audit.progress.language", language=name), done, total, step="read_language")
+
+    return report

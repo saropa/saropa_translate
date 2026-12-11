@@ -527,7 +527,9 @@
       // W3: while steps block the first run, the detail says how many are left (UX redesign 7.2).
       detail: done && !filesWait && !finishFiles() ? t("translate.head.done_detail")
         : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : null,
-      checkedAt: state.checkedAt
+      // Fix (owner): "Checked 1 hour ago" showed in the header and again here. The header says it; only a failed
+      // count keeps it here, since the header then shows the failure in its place.
+      checkedAt: state.error ? state.checkedAt : null
     });
     // Inside the headline card, beside what it holds back.
     kit.append(headline, [approval]);

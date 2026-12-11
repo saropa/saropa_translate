@@ -140,16 +140,16 @@ describe("header", () => {
     assert.equal(one(head, "screen-fresh").textContent, "Checked 2 min ago");
   });
 
-  it("shows the step and counts while rechecking, and keeps the last check time", () => {
+  it("shows only the step and counts while rechecking, without the last check time", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, rechecking: { label: "Reading German", done: 3, total: 8 } } });
     const fresh = one(l.screen, "screen-fresh").textContent;
-    assert.equal(fresh, "Checking: Reading German (3 of 8)Checked 2 min ago");
+    assert.equal(fresh, "Reading German (3 of 8)");
   });
 
-  it("says first time when nothing was checked yet", () => {
+  it("shows the step on a first check, and says when nothing was checked yet", () => {
     const l = audit({ frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading files" } } });
-    assert.equal(one(l.screen, "screen-fresh").textContent, "Checking for the first time: Reading files");
+    assert.equal(one(l.screen, "screen-fresh").textContent, "Reading files");
     l.send({ type: "frame", frame: { ...FRAME, checkedAt: null } });
     assert.equal(one(l.screen, "screen-fresh").textContent, "Not checked yet");
   });
