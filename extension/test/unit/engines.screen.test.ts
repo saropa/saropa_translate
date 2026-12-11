@@ -16,6 +16,7 @@ import { controller } from "../../src/screens/tabs/engines";
 import { TabContext } from "../../src/screens/tab";
 import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
+import { llamaView } from "../../src/screens/tabs/enginesLlamacpp";
 
 const NOW = new Date(2026, 10, 30, 14, 20, 0).getTime();
 const ENGINES = path.join(FIXTURES, "screens", "engines");
@@ -476,76 +477,106 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.deepEqual(q.actions.map((a) => a.op), ["license"]);
   });
 
-  // Owner: "a smaller model should be an option. show many options that suit the environment".
-  it("the size list names each size by its download size, folds sizes too big, and the memory warning offers the smaller one", () => {
-    const size = (quant: string, gb: number, extra: Record<string, unknown>) => ({ quant, downloadGb: gb, downloadVerified: true, needGb: null,
-      fitsNow: null, downloaded: false, chosen: false, small: false, pick: { op: "llamaQuant", label: "engines.llamacpp.size.use", params: { quant } }, ...extra });
-    const llamacpp = { name: "Qwen 4-35B-A3B", ollama: null, recommended: "split",
-      pc: { card: "RTX 3070", cardGb: 8.6, ramGb: 27 }, quant: { name: "UD-IQ4_XS", downloadGb: 32.04, ramGb: 21.4, layers: 33, downloaded: true },
-      server: { build: 12980, min: 12973, found: true }, folder: { path: "F:/models", downloaded: true }, diskWarning: null,
-      room: null, folderButtons: [{ op: "llamaFolder", label: "engines.llamacpp.choose_folder" }], inUse: false,
-      step: { op: "llamaUse", label: "engines.llamacpp.use" }, stop: null, busy: false, outcome: null, level: "attention",
-      memory: { need: "18.3 GB", free: "6.1 GB", smaller: { op: "llamaQuant", label: "engines.llamacpp.size.use_smaller", params: { quant: "UD-IQ1_S", size: "21.3" } } },
-      sizes: { auto: true, fit: [size("UD-IQ4_XS", 32.04, { chosen: true, downloaded: true, fitsNow: false, needGb: 18.3, pick: null }),
-        size("UD-IQ1_S", 21.27, { fitsNow: true, needGb: 6.2, small: true })], tooBig: [size("UD-Q8_K_XL", 40, {})] } };
-    const l = showing("download", { llamacpp });
+  /** The larger model's view as the controller builds it from a `llamacpp status` and the model rows. */
+  const llama = (extra: Record<string, unknown> = {}, rows: unknown[] = []) => {
+    const status = {
+      model: "qwen4-35b-a3b@llama.cpp", name: "Qwen4-35B-A3B (llama.cpp)", registry_id: "big", next: "download", fit_reason: null,
+      quant: "UD-IQ4_XS", card: { name: "RTX 3070", total_gb: 8.6, free_gb: 7.9 }, ram: { total_gb: 29, free_gb: 20 },
+      server: { found: true, build: 12980, min_build: 12973, new_enough: true },
+      disk: { kind: "nvme", warning: null, free_gb: 400 }, folder: "F:\\models", folder_source: "ollama",
+      quants: [{ quant: "UD-IQ4_XS", download_gb: 32.04, fits: true, n_cpu_moe: 33, ram_need_gb: 21.4, downloaded: false, chosen: true },
+        { quant: "UD-IQ1_S", download_gb: 21.27, fits: true, n_cpu_moe: 20, ram_need_gb: 9.6, downloaded: false, chosen: false, small: true },
+        { quant: "UD-Q8_K_XL", download_gb: 40, fits: false, n_cpu_moe: 40, ram_need_gb: 40, downloaded: false, chosen: false }],
+      ...extra,
+    };
+    const ctx = { memory: {}, check: () => ({ ok: true, data: { llamacpp: status } }) } as unknown as Parameters<typeof llamaView>[0];
+    return llamaView(ctx, rows as Parameters<typeof llamaView>[1])!;
+  };
+  /** A model row of the fixture, posing as the larger model's Ollama tag. */
+  const ollamaRow = () => {
+    const rows = (stateOf("download") as { models: { tag: string }[] }).models;
+    return { ...rows.find((m) => m.tag === "qwen3.6:27b")!, modelId: "big", license: "Apache-2.0", fits: false, level: null, word: null };
+  };
+  /** The card's part above Advanced: what a person sees without opening anything. */
+  const defaultView = (card: FakeElement) => {
+    const advanced = byClass(card, "engines-llama-advanced")[0];
+    return {
+      text: card.textContent.replace(advanced.textContent, ""),
+      buttons: card.findAll((e) => e.tagName === "button").filter((b) => !advanced.findAll((e) => e === b).length).map((b) => b.textContent),
+      advanced,
+    };
+  };
+
+  // Owner: "one button plus Advanced".
+  it("the larger model's card shows one button and no choices; the way and the size are under a closed Advanced", () => {
+    const row = ollamaRow();
+    const llamacpp = llama({}, [row]);
+    const state = stateOf("download") as { models: unknown[] };
+    const l = showing("download", { llamacpp, models: state.models });
     const card = byClass(l.screen, "engines-llama")[0];
-    assert.ok(card.textContent.includes("needs about 18.3 GB of free memory; 6.1 GB is free now"), card.textContent);
-    // Style guide 3.3: sizes are named by the model and download size, never by their file code.
-    const rows = byClass(card, "engines-size");
-    assert.deepEqual(rows.map((r) => r.findAll((e) => e.tagName === "strong")[0].textContent),
-      ["Qwen 4-35B-A3B, 32.0 GB", "Qwen 4-35B-A3B, 21.3 GB", "Qwen 4-35B-A3B, 40.0 GB"]);
-    assert.ok(!rows.some((r) => /UD-|IQ\d/.test(r.textContent)));
-    assert.equal(byClass(card, "engines-sizes-more").length, 1, "sizes too big for this PC are folded");
-    // The warning's fix is in the card: one click chooses the smaller size that fits now.
-    const use = card.findAll((e) => e.tagName === "button" && e.textContent === "Use 21.3 GB Size");
-    assert.equal(use.length, 1);
-    use[0].click();
+    const seen = defaultView(card);
+    assert.deepEqual(seen.buttons, ["Download Model, 32.0 GB"]);
+    assert.ok(seen.text.includes("Not downloaded yet."), seen.text);
+    // No jargon without opening Advanced: no program name, file code or way to choose.
+    assert.ok(!/llama\.cpp|UD-|IQ\d|Ollama|Split|build \d/.test(seen.text), seen.text);
+    assert.equal(seen.advanced.getAttribute("open"), null, "Advanced starts closed");
+    // Advanced: both ways (the recommended one first) and the sizes in plain words.
+    assert.deepEqual(byClass(seen.advanced, "engines-way").map((w) => w.dataset.way), ["split", "ollama"]);
+    assert.equal(seen.advanced.textContent.split("Recommended for this PC").length - 1, 1);
+    assert.deepEqual(byClass(seen.advanced, "engines-size").map((r) => r.findAll((e) => e.tagName === "strong")[0].textContent),
+      ["Best quality, 32.0 GB download", "Medium quality, 21.3 GB download", "Lowest quality, 40.0 GB download"]);
+    assert.ok(!/UD-|IQ\d/.test(seen.advanced.textContent), "no file codes");
+    assert.ok(seen.advanced.textContent.includes("This graphics card cannot hold the whole model."));
+    assert.equal(seen.advanced.findAll((e) => e.tagName === "button" && e.textContent === "Choose Folder…").length, 1);
+    // The row left the model list: it is drawn only in the card.
+    assert.equal(byClass(card, "engines-model").length, 1);
+    // The one button sends the download.
+    card.findAll((e) => e.tagName === "button" && e.textContent === "Download Model, 32.0 GB")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "llamaDownload", args: null });
+  });
+
+  it("the memory warning stands in the default view with the smaller model as its fix", () => {
+    const quants = [{ quant: "UD-IQ4_XS", download_gb: 32.04, fits: true, n_cpu_moe: 33, ram_need_gb: 21.4, downloaded: true, chosen: true,
+      fits_now: false, need_now_gb: 18.3 },
+    { quant: "UD-IQ1_S", download_gb: 21.27, fits: true, n_cpu_moe: 20, ram_need_gb: 9.6, downloaded: false, chosen: false,
+      fits_now: true, need_now_gb: 6.2 }];
+    const l = showing("download", { llamacpp: llama({ next: "ready", quants, ram: { total_gb: 27, free_gb: 6.1 } }) });
+    const card = byClass(l.screen, "engines-llama")[0];
+    const seen = defaultView(card);
+    assert.ok(seen.text.includes("needs about 18.3 GB of free memory; 6.1 GB is free now"), seen.text);
+    assert.deepEqual(seen.buttons, ["Use Smaller Model, 21.3 GB", "Use This Model"]);
+    card.findAll((e) => e.tagName === "button" && e.textContent === "Use Smaller Model, 21.3 GB")[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "llamaQuant", args: { quant: "UD-IQ1_S" } });
   });
 
-  it("the larger model is one card holding both ways to run it, the split way first and recommended", () => {
-    const llamacpp = { name: "Qwen 4-35B-A3B", ollama: { tag: "qwen3.6:27b", license: "Apache-2.0" }, recommended: "split",
-      pc: { card: "RTX 3070", cardGb: 8.6, ramGb: 29 }, quant: { name: "UD-IQ4_XS", downloadGb: 32.04, ramGb: 21.4, layers: 33, downloaded: false },
-      server: { build: 12980, min: 12973, found: true }, folder: { path: "F:/models", downloaded: false }, diskWarning: "engines.llamacpp.slow_ssd",
-      room: null, folderButtons: [{ op: "llamaFolder", label: "engines.llamacpp.choose_folder" }], inUse: false,
-      step: { op: "llamaDownload", label: "engines.llamacpp.download", params: { quant: "UD-IQ4_XS", size: "32.0 GB" } }, stop: null,
-      busy: false, outcome: null, level: "attention" };
-    const l = showing("download", { llamacpp });
-    const card = byClass(l.screen, "engines-llama")[0];
-    assert.deepEqual(byClass(card, "engines-way").map((w) => w.dataset.way), ["split", "ollama"]);
-    assert.equal(card.textContent.split("Recommended for this PC").length - 1, 1);
-    assert.equal(card.textContent.split("32.0 GB").length - 1, 1, "the download size is said once, on its button");
-    assert.equal(card.textContent.split("License: Apache-2.0").length - 1, 1);
-    assert.ok(card.findAll((el) => el.tagName === "button" && el.textContent === "Download Model, 32.0 GB").length === 1);
-    // The row left the model list: it is drawn only in the card.
-    assert.equal(byClass(l.screen, "engines-model").filter((r) => r.textContent.includes("qwen3.6:27b")).length, 0);
-    assert.equal(byClass(card, "engines-model").length, 1);
-    // The drive warning's fix is in the card and under the closed Models header.
-    assert.ok(byClass(l.screen, "engines-closed-fix").some((f) => f.textContent.includes("not NVMe") && f.textContent.includes("Choose Folder")));
-    // A left-over copy under the closed header says its own sentence with Remove Old Copy (it read "<name>: " with
-    // the Download button).
-    const leftover = showing("download", { llamacpp: { ...llamacpp, diskWarning: null, move: { note: null,
-      warning: { key: "engines.llamacpp.leftover", params: { old: "C:\\old" } },
-      button: { op: "llamaMove", label: "engines.llamacpp.remove_old" } } } });
-    const fix = byClass(leftover.screen, "engines-closed-fix").find((f) => f.textContent.includes("C:\\old"))!;
-    assert.ok(fix && fix.textContent.includes("Remove Old Copy") && !fix.textContent.includes("Download Model"), fix?.textContent);
-    // A chosen model that is not ready: its sentence in the card and under the closed header, with Stop Using.
-    const stop = { op: "llamaStop", label: "engines.llamacpp.stop" };
-    const notReady = showing("download", { llamacpp: { ...llamacpp, diskWarning: null, stop,
-      notReady: { key: "engines.llamacpp.in_use_no_files", params: { folder: "H:\\new" }, button: stop } } });
-    assert.ok(byClass(notReady.screen, "engines-llama")[0].textContent.includes("not found in H:\\new"));
-    const nr = byClass(notReady.screen, "engines-closed-fix").find((f) => f.textContent.includes("H:\\new"))!;
-    assert.ok(nr && nr.textContent.includes("Stop Using"), nr?.textContent);
-    // Files used from an older folder than the chosen one: named once in the card, and under the closed header with
-    // Choose Folder… (they were used without a word).
-    const elsewhere = showing("download", { llamacpp: { ...llamacpp, diskWarning: null,
-      elsewhere: { key: "engines.llamacpp.files_elsewhere", params: { folder: "F:\\Ollama\\saropa-llamacpp" } } } });
-    const elsewhereCard = byClass(elsewhere.screen, "engines-llama")[0];
-    assert.equal(elsewhereCard.textContent.split("F:\\Ollama\\saropa-llamacpp").length - 1, 1, "the folder is named once");
-    assert.ok(elsewhereCard.textContent.includes("not from the chosen folder"));
-    const ef = byClass(elsewhere.screen, "engines-closed-fix").find((f) => f.textContent.includes("not from the chosen folder"))!;
-    assert.ok(ef && ef.textContent.includes("Choose Folder"), ef?.textContent);
+  it("every warning of the larger model has its fix in the default view and under the closed Models header", () => {
+    const fixLine = (l: ReturnType<typeof showing>, words: string) =>
+      byClass(l.screen, "engines-closed-fix").find((f) => f.textContent.includes(words))
+        || assert.fail(`no closed fix with "${words}": ${byClass(l.screen, "engines-closed-fix").map((f) => f.textContent).join(" | ")}`);
+    // A slow drive: Choose Folder… beside it, and Download stays.
+    const slow = showing("download", { llamacpp: llama({ disk: { kind: "ssd", warning: "not_nvme", free_gb: 400 } }) });
+    assert.deepEqual(defaultView(byClass(slow.screen, "engines-llama")[0]).buttons, ["Choose Folder…", "Download Model, 32.0 GB"]);
+    assert.ok(fixLine(slow, "not NVMe").textContent.includes("Choose Folder"));
+    // No room: Download is left out; Choose Folder… is the way.
+    const full = showing("download", { llamacpp: llama({ disk: { kind: "nvme", warning: null, free_gb: 1, need_gb: 34, enough: false } }) });
+    assert.deepEqual(defaultView(byClass(full.screen, "engines-llama")[0]).buttons, ["Choose Folder…"]);
+    // A left-over copy: Remove Old Copy.
+    const program = { folder: "F:\\models", target: "F:\\models", found: true, elsewhere: false, error: null, leftover: "C:\\old" };
+    const leftover = showing("download", { llamacpp: llama({ program }) });
+    assert.ok(defaultView(byClass(leftover.screen, "engines-llama")[0]).buttons.includes("Remove Old Copy"));
+    assert.ok(fixLine(leftover, "C:\\old").textContent.includes("Remove Old Copy"));
+    // Chosen but its files are not found: Stop Using and Choose Folder…, with the download as the next step.
+    const lost = showing("download", { llamacpp: llama({ in_use: true }) });
+    assert.deepEqual(defaultView(byClass(lost.screen, "engines-llama")[0]).buttons,
+      ["Stop Using", "Choose Folder…", "Download Model, 32.0 GB"]);
+    assert.ok(fixLine(lost, "not found in F:\\models").textContent.includes("Stop Using"));
+    // Files used from an older folder than the chosen one: the folder is named once, with both folder buttons.
+    const old = "D:\\older";
+    const elsewhere = showing("download", { llamacpp: llama({ folder: old, folder_source: "setting", files_elsewhere: true }) });
+    const card = byClass(elsewhere.screen, "engines-llama")[0];
+    assert.equal(card.textContent.split(old).length - 1, 1, "the folder is named once");
+    assert.deepEqual(defaultView(card).buttons, ["Choose Folder…", "Use Default Folder", "Download Model, 32.0 GB"]);
+    assert.ok(fixLine(elsewhere, "not in the chosen folder").textContent.includes("Choose Folder"));
   });
 
   // Ollama refused a download as too old: the refused download's own card says so and holds the fix.

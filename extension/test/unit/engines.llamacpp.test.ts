@@ -321,6 +321,51 @@ describe("Larger model through llama.cpp", () => {
     assert.deepEqual(fixed.runs[0].args, ["llamacpp", "quant", "--default", "--format", "json"]);
   });
 
+  // Owner: "one button plus Advanced": the tool picks the way, and the card offers only that way's next step.
+  it("offers one button for the picked way; Use This Way under Advanced switches it", async () => {
+    const row = { tag: "qwen4:35b-a3b", modelId: "qwen4", version: "Qwen 4-35B-A3B", fits: true, license: null,
+      installed: false, sizeText: "37.0 GB", level: null, word: null, inUse: false, fix: null };
+    const h = harness(status("download", { registry_id: "qwen4" }));
+    const whole = llamaView(h.ctx, [row])!;
+    assert.equal(whole.way, "ollama", "the card holds it, so the whole model is picked");
+    assert.deepEqual([whole.main!.op, whole.main!.args, whole.main!.params!.size], ["download", { tag: row.tag }, "37.0 GB"]);
+    assert.equal(llamaView(h.ctx, [{ ...row, installed: true }])!.main!.op, "makeDefault");
+    assert.equal(llamaView(h.ctx, [{ ...row, installed: true, inUse: true }])!.main, null);
+    await handleLlamaOp("llamaWay", { way: "split" }, h.ctx);
+    assert.equal(llamaView(h.ctx, [row])!.main!.op, "llamaDownload");
+    await handleLlamaOp("llamaWay", { way: "nonsense" }, h.ctx);
+    assert.equal(llamaView(h.ctx, [row])!.way, "split", "an unknown way is ignored");
+    assert.equal(h.runs.length, 0, "picking a way runs nothing");
+    // A card too small for the whole model never takes that way, even when asked.
+    const small = harness(status("download", { registry_id: "qwen4" }));
+    await handleLlamaOp("llamaWay", { way: "ollama" }, small.ctx);
+    const v = llamaView(small.ctx, [{ ...row, fits: false }])!;
+    assert.equal(v.way, "split");
+    assert.deepEqual(v.ways.map((w) => [w.id, w.pick, w.why]), [["split", null, null], ["ollama", null, "engines.llamacpp.whole_too_big"]]);
+    // The split model in use stays the way until Stop Using.
+    const using = llamaView(harness(status("ready", { registry_id: "qwen4", in_use: true })).ctx, [row])!;
+    assert.deepEqual([using.way, using.main!.op], ["split", "llamaStop"]);
+    assert.equal(using.ways.find((w) => w.id === "ollama")!.why, "engines.llamacpp.way_locked");
+  });
+
+  it("a warning on the Ollama row takes the button's place with the row's fix; split warnings stay out of it", () => {
+    const fix = { op: "download", label: "engines.action.download_row", args: { tag: "qwen4:35b-a3b" } };
+    const row = { tag: "qwen4:35b-a3b", modelId: "qwen4", version: "Qwen 4-35B-A3B", fits: true, license: null,
+      installed: false, sizeText: "37.0 GB", level: "attention", word: "engines.model.state.not_installed", inUse: true, fix };
+    const v = llamaView(harness(status("download", { registry_id: "qwen4", disk: { kind: "hdd", warning: "hdd", free_gb: 1, enough: false } })).ctx, [row])!;
+    assert.equal(v.main, null);
+    assert.deepEqual(v.warnings, [{ key: "engines.llamacpp.row_missing", params: {}, buttons: [fix], row: true }]);
+    assert.equal(v.diskWarning, null);
+  });
+
+  it("the download question names the size and folder, never the file code", async () => {
+    const h = harness(status("download", { folder: "F:\\models" }));
+    await handleLlamaOp("llamaDownload", null, h.ctx);
+    assert.equal(h.asked[0].action, "Download Model");
+    assert.ok(h.asked[0].text.includes("32.0 GB") && h.asked[0].text.includes("F:\\models"), h.asked[0].text);
+    assert.ok(!/UD-|IQ\d/.test(h.asked[0].text + h.asked[0].action));
+  });
+
   it("a failed download shows the tool's sentence and its log as a warning", async () => {
     const h = harness(status("download"), () => ({ ok: false, code: 1, json: { event: "refused", code: "disk", detail: "Not enough room." }, log: "x.log" }));
     await runLlamaPending({ kind: "llamacpp", act: "download", quant: "UD-IQ4_XS" }, h.ctx);
