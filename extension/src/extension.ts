@@ -162,6 +162,7 @@ class Extension {
     },
     now: () => new Date(),
     available: (on) => void vscode.commands.executeCommand("setContext", CAPTURE_LOG_CONTEXT, on),
+    note: (line) => this.log.appendLine(line),
   });
   private readonly log = {
     appendLine: (line: string) => this.diag("info", line),
@@ -292,6 +293,7 @@ class Extension {
         this.log.appendLine(line);
         this.captureLog.write(line);
       },
+      mark: (text) => this.captureLog.mark(text),
       frozen: fixtures ? fixtures.checks : null,
     });
     this.runs = new RunService({
@@ -677,6 +679,15 @@ class Extension {
 
   /** Open the file Saropa Log Capture writes the check lines to; says so when there is none yet. */
   private async openCaptureLog(): Promise<void> {
+    // Turned off, Capture writes nothing, so no later check would start a log: offer the setting.
+    if (!vscode.workspace.getConfiguration("saropaCapture").get<boolean>("enabled", true)) {
+      const settings = t("Open Settings");
+      const pick = await vscode.window.showInformationMessage(t("Saropa Log Capture is turned off."), settings);
+      if (pick === settings) {
+        await vscode.commands.executeCommand("workbench.action.openSettings", "saropaCapture.enabled");
+      }
+      return;
+    }
     const file = this.captureLog.logFile();
     // Capture opens its log with the first line, so right after start-up there may be none.
     if (!(file instanceof vscode.Uri)) {

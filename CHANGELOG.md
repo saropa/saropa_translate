@@ -59,7 +59,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - The background helper writes its output to a dated helper log, and each helper job writes its own run log in the project.
 - Ollama requests are logged to a dated request log, and `ollama serve` and `llama-server` output goes to dated logs.
 - After the checking rules change, the Translate home says how many stored translations now fail a newer check, with Review Them, which opens Review on that group; nothing is shown when none do.
-- With Saropa Log Capture installed, the checks log there live: each check and command as it starts, how it ended and how long it took, time limits and errors. **Open Captured Log** in the Command Palette opens the file.
+- With Saropa Log Capture installed, the checks log there live: each check and command as it starts, how it ended and how long it took, time limits and errors, with a marker at each check's start and end, errors and warnings in the viewer's level filters, a `saropa-translate` tag and category, and links from Python error lines to their file (needs Saropa Log Capture 9.11.0 or later). **Open Captured Log** in the Command Palette opens the file.
 
 ### Fixed
 
