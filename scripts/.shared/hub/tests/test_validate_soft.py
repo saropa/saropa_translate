@@ -78,8 +78,9 @@ class LoopTests(unittest.TestCase):
     """loop.repeat."""
 
     def test_positive(self):
-        """Word loop, CJK loop, combining-mark run."""
-        self.assertIn("loop.repeat", soft("Line", "Linea Linea Linea Linea", "it"))
+        """CJK loop and combining-mark run; a word loop is hard now (loop.run)."""
+        # A letter-word run is the hard loop.run since validator version 14, so it is no longer a soft finding.
+        self.assertNotIn("loop.repeat", soft("Line", "Linea Linea Linea Linea", "it"))
         self.assertIn("loop.repeat", soft("Version", "版本版本版本", "zh"))
         self.assertIn("loop.repeat", soft("File", "ফাইল̅̅̅̅̅̅", "bn"))
 
@@ -111,8 +112,9 @@ class NeverBlocksTests(unittest.TestCase):
 
     def test_soft_only_is_hard_clean(self):
         """A value with only soft findings passes is_hard_clean."""
-        found = validate("Line", "Linea Linea Linea Linea", ValidateContext("it", "generic"))
-        self.assertTrue(found)
+        # A CJK run stays soft: no word boundaries to call it a repeat of a word.
+        found = validate("Version", "版本版本版本", ValidateContext("zh", "generic"))
+        self.assertTrue([f for f in found if f.check_id == "loop.repeat"])
         self.assertTrue(is_hard_clean(found))
 
 

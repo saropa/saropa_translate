@@ -7,8 +7,9 @@ writes nothing to the project until the person accepts them. So:
 * ``run <project> --preview`` translates as a real run does (same plan, same
   ladder, same checks) but keeps each answer (``runner.execute(keep=...)``)
   and saves them here, in the tool's own data folder, never the project;
-* ``run <project> --accept-preview ID`` writes the kept answers through
-  ``commit_value`` under a new run id. ``commit_value`` backs each file up
+* ``run <project> --accept-preview ID`` stores the kept answers in the
+  holding database, audits them and writes what passes through
+  ``commit_value`` under a new run id (``hub.translate.holding``). ``commit_value`` backs each file up
   before its first write, so ``restore <project> --run ID --apply`` (the
   screens' shared Undo) takes the accepted texts back.
 
@@ -26,16 +27,18 @@ saw (``commit_value(check_previous=True)``). Otherwise it is skipped as
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from hub.adapters import base as adapter_base
 from hub.memory._common import value_hash
 # Kept importable from here (listed in __all__): callers catch preview.BackupError for a failed accept backup.
 from hub.write.backup import BackupError  # noqa: F401
-from hub.write.commit import CHANGED_SINCE_PLAN, ProjectRef, RefusedWrite, commit_value, end_run
+from hub.settings import paths as hub_paths
+from hub.write.commit import ProjectRef, end_run
 
-from . import runner
+from . import holding, holding_store, runner
+from .parking import ParkingLot
 # The preview file itself is kept by preview_store, which never imports the adapters (hub source scan, plan
 # 3.9: a module that knows catalog formats must not write files). Re-exported so callers keep using preview.X.
 from .preview_store import FOLDER, VERSION, PreviewError, discard, folder_for, load, path_for, save  # noqa: F401
@@ -126,18 +129,23 @@ class AcceptInterrupted(RuntimeError):
         self.result = result
 
 
-def accept(project: ProjectRef, data: dict, run_id: str) -> AcceptResult:
-    """Write every passing answer of the kept preview *data* through ``commit_value``; see the module doc.
+def accept(project: ProjectRef, data: dict, run_id: str,
+           store: holding_store.HoldingStore | None = None) -> AcceptResult:
+    """Write every passing answer of the kept preview *data* through the holding database; see the module doc.
+
+    *store* None is the project's database in the tool's default data folder.
 
     A failure part-way (BackupError: no backup, no write; or another OSError) raises ``AcceptInterrupted``
     after the run was ended, carrying what was already written, so the caller can still offer its Undo.
     """
     result = AcceptResult(run_id)
+    # Opened first: a damaged database stops the accept before anything is written.
+    store = store or holding_store.HoldingStore.open(hub_paths.hub_root(), project.name)
     refs = _refs(project)
     english = runner._english_entries(project)  # noqa: SLF001 - the English as the run plans it
     try:
-        _accept_rows(project, data, run_id, result, refs, english)
-    except OSError as exc:
+        _accept_rows(project, data, run_id, result, refs, english, store)
+    except (OSError, holding_store.HoldingError) as exc:
         # Fix: an error part-way left the run open, so the texts already written were never re-verified,
         # and the caller lost the run id that undoes them. The run is ended, then the partial result raised.
         result.restored = end_run(run_id).restored
@@ -147,8 +155,10 @@ def accept(project: ProjectRef, data: dict, run_id: str) -> AcceptResult:
     return result
 
 
-def _accept_rows(project: ProjectRef, data: dict, run_id: str, result: AcceptResult, refs, english) -> None:
+def _accept_rows(project: ProjectRef, data: dict, run_id: str, result: AcceptResult, refs, english,
+                 store: holding_store.HoldingStore) -> None:
     """The write loop of ``accept``: each kept answer is written, refused or skipped as stale into *result*."""
+    parking = ParkingLot.for_project(project.root)
     for row in data.get("items") or []:
         # Held answers were never offered for accepting; only the ones shown as passing are written.
         if not isinstance(row, dict) or row.get("status") != runner.PREVIEW_OK or not isinstance(row.get("value"), str):
@@ -171,20 +181,29 @@ def _accept_rows(project: ProjectRef, data: dict, run_id: str, result: AcceptRes
             continue
         provenance = runner.engine_provenance(row.get("model") or "", row.get("model_digest"),
                                               row.get("prompt_version") or runner.PROMPT_VERSION)
-        try:
-            # check_previous: a text someone wrote since the preview is never overwritten by it.
-            done = commit_value(project, ref, row["key"], row["locale"], row["value"], provenance, run_id=run_id,
-                                create_missing=True, expect_previous=row.get("previous"), check_previous=True,
-                                **extra)
-        except RefusedWrite as exc:
-            reasons = list(exc.reasons)
+        previous = row.get("previous")
+        kept_extra = {**extra, "create_missing": True}
+        # Stored as plain JSON.
+        if "rule_rows" in kept_extra:
+            kept_extra["rule_rows"] = list(kept_extra["rule_rows"])
+        row_id = store.stage([holding_store.StagedAnswer(
+            run_id=run_id, writer=holding.WRITER_PREVIEW, resource=ref.path, resource_name=row["resource_name"],
+            key=row["key"], locale=row["locale"], english=entry.english,
+            previous=previous if isinstance(previous, str) else None, value=row["value"],
+            provenance=asdict(provenance), model=row.get("model") or "", model_digest=row.get("model_digest"),
+            prompt_version=provenance.prompt_version or "", commit_extra=kept_extra)])[0]
+        # The audit and the write are pinned to the previewed text: one saved since is never overwritten.
+        outcome, detail = holding.process(project, store, parking, store.get(row_id), run_id, ref)
+        if outcome == runner.WRITTEN:
+            result.written.append(row)
+        elif outcome == runner.UNCHANGED:
+            result.unchanged.append(row)
+        elif store.get(row_id).state == holding_store.STALE:
             # Changed since the preview is its own outcome: previewing again is the fix, not a check to look at.
-            if CHANGED_SINCE_PLAN in reasons:
-                result.stale.append({**row, "why": "text_changed"})
-            else:
-                result.refused.append({**row, "why": ", ".join(reasons) or str(exc)})
-            continue
-        (result.written if done.changed else result.unchanged).append(row)
+            why = "english_changed" if store.get(row_id).reason == holding.ENGLISH_CHANGED else "text_changed"
+            result.stale.append({**row, "why": why})
+        else:
+            result.refused.append({**row, "why": detail or outcome})
 
 
 __all__ = ["ACCEPT_SCHEMA", "AcceptInterrupted", "AcceptResult", "BackupError", "PREVIEW_SCHEMA", "PreviewError", "STALE", "accept",

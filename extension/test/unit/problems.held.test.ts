@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { HeldText, heldTexts } from "../../src/checks/kinds/flutter";
 import { controller } from "../../src/screens/tabs/problems";
-import { FIX_UNDO_REASON, HELD, HOLD_SINGULAR_KEPT, acceptHeldArgs, buildGroups, buildHeldRows, exactKeyPattern, heldId, retryArgs }
+import { FIX_UNDO_REASON, HELD, HOLD_REPEAT, HOLD_SINGULAR_KEPT, acceptHeldArgs, buildGroups, buildHeldRows, exactKeyPattern, heldId, retryArgs }
   from "../../src/screens/tabs/problemsModel";
 import { fixture, passed, rig } from "./problemsFixtures";
 import { ProjectCheck } from "../../src/checks/types";
@@ -444,5 +444,42 @@ describe("held texts: the tab", () => {
   it("the tab watches the run plan, so the list follows each new plan without running it", () => {
     assert.ok(controller.watches?.includes("flutter"));
     assert.equal(controller.checks.includes("flutter"), false);
+  });
+});
+
+describe("held texts: answers that repeat words (HOLD_REPEAT)", () => {
+  const ref = (path: string) => ({ ref: path }) as never;
+  // The model's answer, and the same answer with the repeat taken out (the tool's suggestion).
+  const ANSWER = "Gesundheit Gesundheit";
+  const SUGGESTION = "Gesundheit";
+  const CURRENT = "Gesundheit";
+  const repeat = (over: Partial<HeldText> = {}): HeldText => ({ ...HELD_ROW, why: HOLD_REPEAT, locale: "de", draft: SUGGESTION, answer: ANSWER,
+    current: CURRENT, ...ACCEPTABLE(ANSWER, CURRENT), ...over });
+
+  it("reads the answer beside the draft; absent or empty means none", () => {
+    assert.equal(heldTexts({ held: [{ ...HELD_ROW, answer: ANSWER }] })[0].answer, ANSWER);
+    for (const answer of [null, "", 3, undefined]) {
+      assert.equal("answer" in heldTexts({ held: [{ ...HELD_ROW, answer }] })[0], false);
+    }
+  });
+
+  it("offers Accept as Is for the answer as given, and Write by Hand from the suggestion", () => {
+    const [row] = buildHeldRows([repeat()], ref, true);
+    assert.deepEqual(row.actions, ["edit", "handEdit", "acceptHeld", "retry"]);
+    // Write by Hand starts from the suggestion; the card shows the answer Accept as Is would write.
+    assert.equal(row.draft, SUGGESTION);
+    assert.equal(row.heldAnswer, ANSWER);
+  });
+
+  it("without a suggestion the draft is the answer and no second text is carried", () => {
+    const [row] = buildHeldRows([repeat({ draft: ANSWER, answer: undefined })], ref, true);
+    assert.equal(row.heldAnswer, undefined);
+    assert.ok(row.actions.includes("acceptHeld"));
+  });
+
+  it("a refused Accept as Is names its reason on the card instead of a button that only refuses", () => {
+    const [row] = buildHeldRows([repeat({ acceptable: false, acceptableReason: "two_repeats", answerHash: null })], ref, true);
+    assert.equal(row.actions.includes("acceptHeld"), false);
+    assert.equal(row.heldBlocked, "two_repeats");
   });
 });

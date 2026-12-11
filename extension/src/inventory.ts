@@ -127,6 +127,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("plural_forms.apply", "problems"),
   // Remove Duplicate Texts: a skipped language's row on Translate, and the Repairs needed card on Problems.
   control("duplicate_keys", "translate", { also: ["problems"] }),
+  // Texts a stopped run left unsaved: the status reads itself; each fix is a button on the Translate home's card.
+  auto("holding", "translate"),
+  control("holding.write", "translate"),
+  control("holding.set_aside", "translate"),
   // The live preview under an edit field asks this long-running process.
   auto("render.serve", "problems", { also: ["review"], by: "services/render.ts" }),
   // The hover in source files asks this one; it has no tab.

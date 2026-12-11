@@ -972,3 +972,32 @@ describe("translate screen: handover walk fixes", () => {
   });
 });
 
+
+// UI style guide 7.11: the holding card's two warnings each carry their fix in the same card.
+describe("translate screen: texts a stopped run left unsaved", () => {
+  it("shows the warning with Save Them Now, and the button sends its one-click token", () => {
+    const h = show("ready", { holding: { unsaved: 2, write: { token: "h1" }, damaged: null, line: null, undo: null }, holdingError: null });
+    assert.match(h.panel.textContent, /2 translated texts were not saved before the last run stopped/);
+    button(h.panel, "Save Them Now").click();
+    assert.deepEqual(h.posted[h.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "h1" });
+    // The card adds no second blue button to the tab.
+    assert.ok(primaries(h.panel).every((b) => b.textContent !== "Save Them Now"));
+  });
+
+  it("a file that cannot be read shows why, the file and Set Aside and Start Fresh", () => {
+    const damaged = { file: "D:\\hub\\holding\\proj.sqlite3", reason: "The file cannot be read: disk I/O error", aside: { token: "h2" } };
+    const h = show("ready", { holding: { unsaved: 0, write: null, damaged, line: null, undo: null }, holdingError: null });
+    assert.match(h.panel.textContent, /cannot be read: disk I\/O error/);
+    assert.match(h.panel.textContent, /proj\.sqlite3/);
+    button(h.panel, "Set Aside and Start Fresh").click();
+    assert.deepEqual(h.posted[h.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "h2" });
+  });
+
+  it("the saved result and its Undo show in the same card", () => {
+    const h = show("ready", { holding: { unsaved: 0, write: null, damaged: null, line: null,
+      undo: { text: "2 texts saved.", tone: "neutral", token: "u9" } }, holdingError: null });
+    assert.match(h.panel.textContent, /2 texts saved\./);
+    button(h.panel, "Undo").click();
+    assert.deepEqual(h.posted[h.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "u9" });
+  });
+});

@@ -8,7 +8,7 @@ writes it, so the validator sees the post-edited text. The value keeps the
 engine's tier, engine and model; the rows that fired go into ``rule_rows``
 and the hash of the tag's whole row set into ``rule_set_hash``.
 
-One function decides for every engine path (``runner._settle`` for
+One function decides for every engine path (``holding.stage`` for
 ``run`` and ``redo``, ``jobs.JobRunner.commit`` for the daemon) and for the
 ``variants`` reapply, so the paths cannot disagree. Like every WS27
 behavior it is on only for a language whose varieties are active

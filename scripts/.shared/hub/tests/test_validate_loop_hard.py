@@ -1,0 +1,91 @@
+"""``loop.echo`` and ``loop.run``: the two hard repeated-word checks (validator version 14).
+
+Reproducers are the texts of the contacts and saropa_lints reports: a word said
+twice in a row (echo) and the same words said three or more times (run). Real
+doubles stay clean (English that repeats, reduplicating languages, acronyms,
+comma lists), and numbers or CJK runs stay the soft ``loop.repeat``.
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+from hub.repair.fixes import collapse_repeat  # noqa: E402
+from hub.validate import HARD_IDS, VALIDATOR_VERSION, ValidateContext, is_hard_clean, validate  # noqa: E402
+from hub.validate import garble, loops  # noqa: E402
+
+
+def ids(english, value, locale="de"):
+    """The loop finding ids of one value, each with its severity."""
+    found = validate(english, value, ValidateContext(locale, "generic"))
+    return sorted((f.check_id, f.severity) for f in found if f.check_id.startswith("loop."))
+
+
+class EchoTests(unittest.TestCase):
+    """A word said twice in a row where the English says it once."""
+
+    def test_registered_hard_at_version_14(self):
+        """Both ids are hard checks and the validator version moved with them."""
+        self.assertIn("loop.echo", HARD_IDS)
+        self.assertIn("loop.run", HARD_IDS)
+        self.assertEqual(VALIDATOR_VERSION, "14")
+
+    def test_reported_echoes_are_hard(self):
+        """Texts of the bug reports are refused."""
+        cases = (("Random", "Zufällig zufällig", "de"), ("Start", "Comienza comienza", "es"),
+                 ("URL", "ইউআরএল URL URL", "bn"), ("Funafuti", "Funafuti Funafuti", "vi"))
+        for english, value, locale in cases:
+            with self.subTest(value=value):
+                self.assertIn(("loop.echo", "hard"), ids(english, value, locale))
+                self.assertFalse(is_hard_clean(validate(english, value, ValidateContext(locale, "generic"))))
+
+    def test_real_doubles_stay_clean(self):
+        """English that repeats, reduplication in Indonesian and a repeated English acronym are no echo."""
+        self.assertEqual(ids("Go go", "Los los"), [])
+        self.assertEqual(ids("Kids", "anak-anak", "id"), [])
+        self.assertEqual(ids("Win-win", "Gewinn-Gewinn"), [])
+
+    def test_collapse_removes_the_echo(self):
+        """The suggestion is the answer with one copy of the word removed."""
+        self.assertEqual(collapse_repeat("Zufällig zufällig", "de", english="Random"), "Zufällig")
+        self.assertEqual(collapse_repeat("ইউআরএল URL URL", "bn", english="URL"), "ইউআরএল URL")
+
+    def test_echo_span_is_the_one_helper(self):
+        """The check and the repair read the same span."""
+        self.assertIsNotNone(garble.echo_span("Random", "Zufällig zufällig", "de"))
+        self.assertIsNone(garble.echo_span("Random", "Zufällig", "de"))
+
+
+class RunTests(unittest.TestCase):
+    """The same words said three or more times."""
+
+    def test_word_run_is_hard(self):
+        """A looped word is refused as loop.run, once (no second echo finding for the same defect)."""
+        found = ids("Yes", "Да, да, да", "ru")
+        self.assertEqual(found, [("loop.run", "hard")])
+
+    def test_digits_and_cjk_stay_soft(self):
+        """A digit group or a CJK run is no word, so it stays the soft loop.repeat."""
+        self.assertEqual(ids("Version", "版本版本版本", "zh"), [("loop.repeat", "soft")])
+        self.assertNotIn(("loop.run", "hard"), ids("Code", "123 123 123", "de"))
+
+    def test_run_span(self):
+        """The span helper finds the whole stretch and none in a clean text."""
+        self.assertIsNotNone(loops.run_span("Yes", "Да, да, да"))
+        self.assertIsNone(loops.run_span("Yes", "Да"))
+
+    def test_collapse_keeps_one_copy(self):
+        """A run collapses to its first copy."""
+        self.assertEqual(collapse_repeat("Да, да, да", "ru", english="Yes"), "Да")
+        self.assertIsNone(collapse_repeat("Да", "ru", english="Yes"))
+
+
+if __name__ == "__main__":
+    unittest.main()

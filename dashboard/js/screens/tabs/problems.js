@@ -39,6 +39,7 @@
     text_unknown: "problems.row.held_blocked.text_unknown",
     english_changed: "problems.row.held_blocked.english_changed",
     no_answer: "problems.row.held_blocked.no_answer",
+    two_repeats: "problems.row.held_blocked.two_repeats",
   };
   // Which actions show as buttons on a row (the rest are in its menu), in this order.
   // Allow This Difference is a button: on a placeholder or same-as-English row it is often the answer.
@@ -1764,6 +1765,7 @@
     const HELD_WHY_KEYS = {
       plural_number_outside: "problems.held.why",
       plural_singular_kept: "problems.held.why_singular",
+      repeated_words: "problems.held.why_repeat",
     };
     /** The sentence for a hold code without its own entry: neutral, and it still says what to do. */
     const HELD_WHY_OTHER = "problems.held.why_other";
@@ -2021,6 +2023,11 @@
       return heldFolded[row.id] && row.heldFolds ? row.heldFolds[side] || [] : [];
     }
 
+    /** The answer a held card shows, which Accept as Is writes: a repeat row's own answer, else the draft. */
+    function heldAnswerOf(row) {
+      return row.heldAnswer || row.draft;
+    }
+
     /**
      * "Show Changes Only" on a held card: one text link (a row never carries a boxed button) that folds the unchanged
      * stretches of both texts and, pressed again ("Show Full Text"), shows them whole. It redraws the two texts in
@@ -2032,7 +2039,7 @@
         onClick: function () {
           heldFolded[row.id] = !heldFolded[row.id];
           fillHeld(value, row.value, row.heldMarks.before, heldFoldsOf(row, "before"));
-          fillHeld(answer, row.draft, row.heldMarks.after, heldFoldsOf(row, "after"));
+          fillHeld(answer, heldAnswerOf(row), row.heldMarks.after, heldFoldsOf(row, "after"));
           setFoldLabel(button, row);
         } });
       setFoldLabel(button, row);
@@ -2117,8 +2124,8 @@
           // sentence below asks to compare are both on the card.
           if ((rowOffers(row, "acceptHeld") || row.heldBlocked) && row.draft) {
             // The answer's side of the comparison: its own changed words marked, the rest plain.
-            const answer = heldDirection(row.heldMarks ? heldMarked(row.draft, row.heldMarks.after, heldFoldsOf(row, "after"))
-              : el("span", { class: "pr-text", text: row.draft }), row);
+            const answer = heldDirection(row.heldMarks ? heldMarked(heldAnswerOf(row), row.heldMarks.after, heldFoldsOf(row, "after"))
+              : el("span", { class: "pr-text", text: heldAnswerOf(row) }), row);
             lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }), answer]));
             // "Show Changes Only", offered only when the row model found a stretch long enough to fold (heldFolds
             // implies marks on both texts). Fix (review): in the answer line's third column it narrowed the answer
@@ -2466,7 +2473,9 @@
           if (event.key === "Enter" && event.ctrlKey) { save.click(); }
         });
         // A field started from the held answer says so once, so the user knows only the words need fixing (neutral info).
-        const hint = editor.draft ? el("p", { class: "kit-muted pr-edit-hint", text: t("problems.edit.draft_hint") }) : null;
+        // A repeated-words draft had a repeat taken out, not a number, so it has its own sentence.
+        const hintKey = row.detail === "repeated_words" ? "problems.edit.draft_hint_repeat" : "problems.edit.draft_hint";
+        const hint = editor.draft ? el("p", { class: "kit-muted pr-edit-hint", text: t(hintKey) }) : null;
         editor.node = el("div", { class: "pr-edit" }, [hint, editor.input, preview ? preview.node : null, el("div", { class: "kit-actions" }, [save, cancel])]);
       }
       return editor.node;

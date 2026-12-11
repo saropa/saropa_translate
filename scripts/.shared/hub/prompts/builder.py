@@ -467,6 +467,10 @@ def _form_count(answer: str, form: str) -> int:
     return answer.count(head)
 
 
+# The retry line for a repeated word (validate loop.echo and loop.run).
+LOOP_LINE = "Your answer repeated the same word; write each word once unless the English repeats it."
+
+
 def defect_lines(encoded: Encoded, answer: str | None, findings: Sequence[Finding],
                  problems: Sequence[str] = (), lang: str = "the target language") -> tuple[str, ...]:
     """Plan 3.6: retry lines that name the exact defect of the previous answer.
@@ -506,6 +510,9 @@ def defect_lines(encoded: Encoded, answer: str | None, findings: Sequence[Findin
     # retry of its text cannot do, so "write only the words" would be wrong advice there.
     if any(icu.outside_case(f) for f in findings):
         lines.append(EXACT_SHARED_LINE)
+    # The answer looped (loop.echo, loop.run): without naming it the retry looped the same way.
+    if ids & {"loop.echo", "loop.run"}:
+        lines.append(LOOP_LINE)
     if "known_bad" in ids:
         lines.append("A reviewer rejected that answer before; write a different translation.")
     # The answer repeated a reference-only block or another text's translation (reference_echo).

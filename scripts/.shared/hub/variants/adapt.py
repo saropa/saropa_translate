@@ -31,7 +31,8 @@ What each answer does (Design 4, 6):
   pruned (``variety_prune``), so the app falls back to the base;
 * equal to the value on disk: rechecked (``revalidate``), so the record says
   the model judged it for today's base and the next adapt run skips it;
-* anything else: written as the new value.
+* anything else: stored in the holding database, audited and written as the
+  new value (``hub.translate.holding``).
 
 Human, protected, approved and formerly approved values never reach this
 module (the planner leaves them out) and ``commit_value`` refuses them all
@@ -42,13 +43,14 @@ never overwritten.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from hub.engines import base as eb
 from hub.engines.gate import GoAhead
 from hub.memory.provenance import Provenance
 from hub.prompts import adapt as adapt_prompt
 from hub.prompts import languages
+from hub.settings import paths as hub_paths
 from hub.validate import VALIDATOR_VERSION
 from hub.validate import adapt as adapt_checks
 from hub.write.commit import REMOVAL_PRUNE, TIER_ADAPTED, ProjectRef, RefusedWrite, commit_value
@@ -134,7 +136,8 @@ def model_call(cand: AdaptCandidate, model: str, options: Mapping[str, object], 
 
 def run_adapt(project: ProjectRef, candidates: Sequence[AdaptCandidate], backend, *, go: GoAhead, model: str,
               run_id: str, options: Mapping[str, object], keep_alive: str = "10m",
-              on_item: Callable[[AdaptCandidate, str, str | None], None] | None = None) -> AdaptReport:
+              on_item: Callable[[AdaptCandidate, str, str | None], None] | None = None,
+              holding=None) -> AdaptReport:
     """Ask the model about every candidate and write each accepted answer (see the module doc).
 
     *candidates* must come from a plan made after the rule layer was
@@ -142,13 +145,19 @@ def run_adapt(project: ProjectRef, candidates: Sequence[AdaptCandidate], backend
     ``complete`` and ``model_digest`` (``hub.engines.base.Backend``); the
     caller loads the model before and unloads it after. Stops at the first
     transient failure; the rest are reported ``not_sent`` and wait for a
-    later run. The caller ends the run with ``end_run(run_id)``.
+    later run. The caller ends the run with ``end_run(run_id)``. *holding* is
+    the project's holding database (None: the one in the tool's default data
+    folder), opened before any request.
     """
     # A missing or wrong go-ahead object is a programming error, refused before any model call.
     if not isinstance(go, GoAhead):
         raise AdaptRefused("the adapt pass needs a hub.engines.gate.GoAhead")
     # NoGoAhead propagates: no owner go-ahead, or an agent session, and nothing is sent.
     go.check()
+    # Imported on use: the holding flow builds on the translation runner, which builds on this package.
+    from hub.translate.holding_store import HoldingStore  # noqa: PLC0415
+
+    holding = holding or HoldingStore.open(hub_paths.hub_root(), project.name)
     report = AdaptReport()
     digest = backend.model_digest(model)
     provenance = adapt_provenance(model, digest)
@@ -182,14 +191,18 @@ def run_adapt(project: ProjectRef, candidates: Sequence[AdaptCandidate], backend
             # The rule-made value stays; the refusal names every failed check.
             _settle(report, cand, REFUSED, "; ".join(f"{p.check_id}: {p.detail}" for p in problems), on_item)
             continue
-        outcome, detail = _write(project, cand, answer, provenance, run_id)
+        outcome, detail = _write(project, cand, answer, provenance, run_id, holding)
         _settle(report, cand, outcome, detail, on_item)
     return report
 
 
 def _write(project: ProjectRef, cand: AdaptCandidate, answer: str, provenance: Provenance,
-           run_id: str) -> tuple[str, str | None]:
-    """Write one accepted answer through ``commit_value``; returns ``(outcome, detail)``."""
+           run_id: str, holding) -> tuple[str, str | None]:
+    """Write one accepted answer through ``commit_value``; returns ``(outcome, detail)``.
+
+    A new model text goes through the holding database; a prune or a recheck
+    writes no new model text, so it goes to ``commit_value`` directly.
+    """
     try:
         if answer == cand.base_text and cand.fallback == varieties.FALLBACK_BASE:
             # "Only differences": the app shows the base for a missing text, so nothing is stored.
@@ -205,12 +218,32 @@ def _write(project: ProjectRef, cand: AdaptCandidate, answer: str, provenance: P
                          base_text=cand.base_text, revalidate=True, expect_previous=cand.previous,
                          check_previous=True)
             return REVALIDATED, None
-        done = commit_value(project, cand.ref, cand.key, cand.locale, answer, provenance, run_id=run_id,
-                            base_text=cand.base_text, expect_previous=cand.previous, check_previous=True)
-        return (WRITTEN if done.changed else UNCHANGED), None
+        return _write_new(project, cand, answer, provenance, run_id, holding)
     except RefusedWrite as exc:
         # Protected, approved, formerly approved, changed since the plan, base moved, or a hard finding.
         return REFUSED, ", ".join(exc.reasons) or str(exc)
+
+
+def _write_new(project: ProjectRef, cand: AdaptCandidate, answer: str, provenance: Provenance, run_id: str,
+               holding) -> tuple[str, str | None]:
+    """Store a new adapted text, audit it and write it if it passes; else it is held and parked."""
+    from hub.translate import holding as flow  # noqa: PLC0415 - see run_adapt
+    from hub.translate import runner  # noqa: PLC0415
+    from hub.translate.holding_store import StagedAnswer  # noqa: PLC0415
+    from hub.translate.parking import ParkingLot  # noqa: PLC0415
+
+    row_id = holding.stage([StagedAnswer(
+        run_id=run_id, writer=flow.WRITER_ADAPT, resource=cand.ref.path, resource_name="", key=cand.key,
+        locale=cand.locale, english=cand.english, previous=cand.previous, value=answer,
+        provenance=asdict(provenance), model=provenance.model or "", model_digest=provenance.model_digest,
+        prompt_version=provenance.prompt_version or "", commit_extra={"base_text": cand.base_text})])[0]
+    outcome, detail = flow.process(project, holding, ParkingLot.for_project(project.root), holding.get(row_id),
+                                   run_id, cand.ref)
+    if outcome == runner.WRITTEN:
+        return WRITTEN, None
+    if outcome == runner.UNCHANGED:
+        return UNCHANGED, None
+    return REFUSED, detail
 
 
 def _settle(report: AdaptReport, cand: AdaptCandidate, outcome: str, detail: str | None,

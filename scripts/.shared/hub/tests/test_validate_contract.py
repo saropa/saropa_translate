@@ -40,6 +40,8 @@ PLAN_HARD = (
     "encoding.mojibake", "leak.commentary", "leak.code",
     # Added after the plan: engine output a consumer's ARB checks refused (validator version 8).
     "newline.escaped", "tag.invented",
+    # Added after the plan: a word said twice in a row and a repeated stretch (validator version 14).
+    "loop.echo", "loop.run",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
              # Added after the plan: the owner's "extra form is noted" ruling.

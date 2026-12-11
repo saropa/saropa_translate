@@ -31,6 +31,7 @@ export function checkName(kind: CheckKind, t: Translate): string {
     git: t("Changed files in Git"),
     after_run: t("Steps after translation"),
     app_files: t("App's copies of the translation files"),
+    holding: t("Texts waiting to be saved"),
   };
   return names[kind];
 }
@@ -48,6 +49,8 @@ export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   after_run: "languages",
   // The texts not yet in the app's files are shown in Problems' Repairs card, beside Run Update.
   app_files: "problems",
+  // The Translate home shows texts waiting to be saved, with the button that saves them.
+  holding: "translate",
 };
 
 /** What the scheduler is asked about running checks. */

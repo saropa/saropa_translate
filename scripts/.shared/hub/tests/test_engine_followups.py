@@ -892,6 +892,26 @@ class DaemonJobTests(_ProjectCase):
         records = prov.history(self.project.root, StringId(wp.ref("de").path, "a", "de"))
         self.assertEqual(records[-1]["model"], SMALL)
 
+    def test_answers_stored_before_a_stop_are_saved_when_the_job_is_counted_again(self):
+        """Staged translation: answers a job translated but never committed are written by the next count, with no model."""
+        # Recovery writes the project, so the project must allow changes (as for any job's writes).
+        register.set_approval(self.hub, self.project.name, True)
+        backend = LoadingBackend()
+        parts, _ = self.parts(backend)
+        job = self.job(keys=["a", "c"])
+        for item in parts.items(job):
+            parts.translate(job, item)
+        # The process stops here: nothing was committed, so the files hold no new text yet.
+        self.assertNotIn("a", wp.locale_values(self.project, "de"))
+        calls_before = len(backend.calls)
+        again, _ = self.parts(backend)
+        remaining = again.items(job)
+        values = wp.locale_values(self.project, "de")
+        self.assertEqual((values["a"], values["c"]), ("Openë {0}", "Closeë theë windowë"))
+        # What was saved is no longer to do, and counting it sent nothing to a model.
+        self.assertEqual(remaining, [])
+        self.assertEqual(len(backend.calls), calls_before)
+
     def test_queued_job_runs_to_done_in_the_daemon(self):
         """The daemon admits a queued job, the engine translates, C6 writes, and the model is unloaded."""
         clock = dclock.FakeClock(NOW + timedelta(minutes=1))

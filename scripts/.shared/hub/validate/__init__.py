@@ -151,6 +151,17 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
             stray = (en_text, tr_text)
     hard += _garble.commentary(english, value, stray)
     hard += _garble.code(english, value)
+    # A word loop is hard (loop.run); CJK and letter runs stay soft (loop.repeat), sorted apart below.
+    loops = _loops.check(english, value)
+    hard += loops
+    # Word echoes read the text as one run, like the doubled check below, so ICU values are left out.
+    # One finding per defect: a three-times loop is already loop.run.
+    no_icu = not _has_icu(en_parsed) and not _has_icu(tr_parsed)
+    # Spans as line ends: words on two sides of a placeholder or tag are not neighbors.
+    split_text = _script.split_text(tr_parsed) if no_icu else ""
+    ran = any(f.check_id == "loop.run" for f in loops)
+    echoed = _garble.echo(en_text, split_text, ctx.locale, english) if no_icu and not ran else []
+    hard += echoed
     # Soft findings raised inside the structural walk (unused plural forms) are
     # split off here: _order knows hard ids only.
     soft: list[Finding] = [f for f in hard if f.severity == SOFT]
@@ -158,16 +169,12 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     soft += _format.length_ratio(english, value)
     soft += _script.wrong_script(tr_text, ctx.locale)
     soft += _script.english_leftover(en_text, tr_text, ctx.locale)
-    loops = _loops.check(english, value)
-    soft += loops
     soft += _format.label_infinitive(english, value, ctx.locale)
     # Doubled-word and label shape checks read the text as one run: plural branches joined into it
     # repeat their words ("файл файла файлов") and inflate word counts, so ICU values are left out.
-    if not _has_icu(en_parsed) and not _has_icu(tr_parsed):
-        # A three-times loop already says it; the doubled check is for the two-times case only.
-        # Spans as line ends: words on two sides of a placeholder or tag are not neighbors.
-        split_text = _script.split_text(tr_parsed)
-        if not loops:
+    if no_icu:
+        # A loop finding already says it; the doubled check is for the lighter two-times case only.
+        if not loops and not echoed:
             soft += _garble.doubled(en_text, split_text, ctx.locale, english)
         soft += _garble.label_sentence(en_text, tr_text, ctx.locale)
         soft += _garble.label_alternatives(en_text, split_text, ctx.locale)

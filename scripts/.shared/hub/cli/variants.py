@@ -400,6 +400,15 @@ def _run_adapt(project: ProjectRef, args, glossary, scope: list[str], go: GoAhea
     _common.progress(t("variants.progress.adapt"), done=0, total=total, step="adapt")
     if not candidates:
         return adapt.AdaptReport(), EXIT_OK
+    from hub.translate import holding_store  # noqa: PLC0415 - only the model pass stores answers
+
+    # Opened before any model step: a damaged holding database stops the adapt pass.
+    try:
+        store = holding_store.HoldingStore.open(root, project.name)
+    except holding_store.HoldingError as exc:
+        from . import run as run_cli  # noqa: PLC0415 - the one wording of this error
+        run_cli.report_holding_error(exc, project.name, getattr(args, "settings_dir", None))
+        return adapt.AdaptReport(), EXIT_FAILED
     settings = engine_settings.load(root)
     by_model: dict[str, list] = {}
     for cand in candidates:
@@ -426,7 +435,8 @@ def _run_adapt(project: ProjectRef, args, glossary, scope: list[str], go: GoAhea
             report = adapt.run_adapt(project, group, backend, go=go, model=loaded.model, run_id=run_id,
                                      options={"num_ctx": loaded.num_ctx, "temperature": settings.temperature,
                                               "seed": settings.seed},
-                                     keep_alive=settings.keep_alive, on_item=item)
+                                     keep_alive=settings.keep_alive, on_item=item,
+                                     holding=store)
         finally:
             # The model is unloaded when its texts are done, as a translation run does.
             finish = getattr(backend, "finish", None)

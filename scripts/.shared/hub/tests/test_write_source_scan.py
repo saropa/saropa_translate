@@ -82,6 +82,8 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     # The preview file is split from translate/preview.py, which imports the adapters and so must not write.
     "translate/preview_store.py": "kept preview answers under <data>/previews (accept writes through "
                                   "commit_value); never a catalog",
+    "translate/holding_store.py": "holding database of engine answers in the tool's data folder (set_aside renames "
+                                  "it); never a catalog",
     # The writes are split from after_run/app_files.py, which imports the adapters and so must not write.
     "after_run/app_files_store.py": "the app-copy record and comparison cache under <data>/after_run; never a catalog",
     # The file is the started server's own output log, opened for append; the module knows no catalog format.

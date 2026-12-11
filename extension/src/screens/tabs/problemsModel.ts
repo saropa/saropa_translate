@@ -72,6 +72,14 @@ export const HELD = "plural_held";
  */
 export const HOLD_SINGULAR_KEPT = "plural_singular_kept";
 /**
+ * The hold code of an answer that repeats words the English does not (hub parking.HOLD_REPEAT). Like the one-form
+ * hold it offers Accept as Is (some languages double a word on purpose); Write by Hand starts from the answer with the
+ * repeat taken out, and the card shows the answer as the model gave it.
+ */
+export const HOLD_REPEAT = "repeated_words";
+/** The holds whose kept answer a person may write unchanged (hub parking.ACCEPTABLE_HOLDS). */
+const ACCEPTABLE_HOLDS: readonly string[] = [HOLD_SINGULAR_KEPT, HOLD_REPEAT];
+/**
  * A text the unused scan could not call unused (project-check.v1 `unused` entry with `dynamic` true): code may
  * still read it. Its own group after "unused", never counted as unused and never offered for removal, so a
  * user cannot delete a text the app still shows.
@@ -187,8 +195,13 @@ export interface RowView {
   examples?: string[];
   /** Held rows only: the model whose answer is held, by name and size ("Qwen 3.5 9B"), never its tag. */
   model?: string;
-  /** Held rows only: the start of Write by Hand (the held answer without its fixed number), when one was kept. */
+  /** Held rows only: the start of Write by Hand (the held answer without its fixed number or repeat), when one was kept. */
   draft?: string;
+  /**
+   * Repeated-words rows only: the answer as the model gave it, when it differs from `draft`. The card shows it as the
+   * held answer, because it is what Accept as Is writes.
+   */
+  heldAnswer?: string;
   /**
    * Held rows offering Accept as Is only: the tool's hashes of the answer and of the text the card shows (run-dry.v1
    * `answer_hash`, `current_hash`), sent back unchanged so the tool writes only that answer over only that text.
@@ -899,7 +912,7 @@ export function heldId(resource: string, key: string, locale: string): string {
  * (when the file holds the text), the model whose answer is held (`model`, by name) and why (`detail`, the stable
  * hold code the screen words). Edit is always offered (the fix by hand); Write by Hand only when the tool kept the
  * held answer (`draft`), so it never opens an empty shortcut; Accept as Is only when that answer was held for using
- * the same words for one as for many (HOLD_SINGULAR_KEPT), the one hold whose answer can be right as it is, and only
+ * the same words for one as for many or for repeating words (ACCEPTABLE_HOLDS), whose answers can be right, and only
  * when the tool said what the file holds now (`current`, the row's value), so the card shows both texts before the
  * click, and the tool's own check says the write would go through (`acceptable`); otherwise such a row carries
  * `heldBlocked`, the reason the card words with its fix. Translate Again only when model runs are allowed
@@ -907,6 +920,10 @@ export function heldId(resource: string, key: string, locale: string): string {
  */
 export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translation: boolean): RowView[] {
   return held.map((h) => {
+    // What Accept as Is would write: a repeat hold's answer as given, else the draft itself.
+    const written = h.why === HOLD_REPEAT && h.answer ? h.answer : h.draft;
+    // Whether this hold's answer can be right as it is.
+    const acceptable = ACCEPTABLE_HOLDS.includes(h.why);
     // The text the file holds now (run-dry.v1 `current`), null when none or from an older tool.
     const current = typeof h.current === "string" ? h.current : null;
     // The fixes in button order: Edit, then Write by Hand when there is a draft, then Accept as Is, then Translate Again.
@@ -918,24 +935,24 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       // both the held answer (draft) and the text it replaces (current); without the text, Write by Hand remains.
       // Fix (second harden pass, item 2): it was also offered where the tool would always refuse. It now needs the
       // tool's own verdict (acceptable) and both of its hashes, which the click sends back unchanged.
-      if (h.why === HOLD_SINGULAR_KEPT && current !== null && h.acceptable === true && h.answerHash && h.currentHash) {
+      if (acceptable && current !== null && h.acceptable === true && h.answerHash && h.currentHash) {
         actions.push("acceptHeld");
       }
     }
     if (translation) {
       actions.push("retry");
     }
-    // A one-form hold whose answer the tool would refuse: the card says why and names the fix instead of the button.
-    const heldBlocked = h.why === HOLD_SINGULAR_KEPT && h.draft && !actions.includes("acceptHeld") && h.acceptableReason
+    // An acceptable hold whose answer the tool would refuse: the card says why and names the fix instead of the button.
+    const heldBlocked = acceptable && h.draft && !actions.includes("acceptHeld") && h.acceptableReason
       ? h.acceptableReason : null;
     // The card shows the held answer beside the file's text only with Accept as Is or its refusal sentence (the
     // screen's own rule, problems.js); only then are there two texts to compare, so only then are the differences
     // marked. textDiff gives null for equal or over-long texts, and the card then shows both plainly.
-    const marks = current !== null && h.draft && (actions.includes("acceptHeld") || heldBlocked)
-      ? textDiff(current, h.draft, h.locale) : null;
+    const marks = current !== null && written && (actions.includes("acceptHeld") || heldBlocked)
+      ? textDiff(current, written, h.locale) : null;
     // What "Show Changes Only" would fold on each text; kept only when something folds (marks imply both texts).
-    const folds = marks && current !== null && h.draft
-      ? { before: foldRanges(current, marks.before, h.locale, marks.beforeAt), after: foldRanges(h.draft, marks.after, h.locale, marks.afterAt) } : null;
+    const folds = marks && current !== null && written
+      ? { before: foldRanges(current, marks.before, h.locale, marks.beforeAt), after: foldRanges(written, marks.after, h.locale, marks.afterAt) } : null;
     return {
       id: heldId(h.resource, h.key, h.locale), group: groupId("warning", HELD), severity: "warning" as const, kind: HELD as RowKind,
       // value: the text the file holds now, which the card shows (it said "Not translated yet" over a kept text) and
@@ -947,6 +964,8 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       model: h.model ? modelLabel(h.model) : undefined,
       // Absent rather than null, so rows without a draft read exactly as before.
       ...(h.draft ? { draft: h.draft } : {}),
+      // Only when the answer shown differs from where Write by Hand starts.
+      ...(written && written !== h.draft ? { heldAnswer: written } : {}),
       // The card names the text "Kept text" only when the tool says it is the one the park kept.
       ...(h.kept === true ? { kept: true } : {}),
       // The hashes travel only with the button that sends them.

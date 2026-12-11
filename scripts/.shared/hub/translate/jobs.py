@@ -5,7 +5,8 @@
 * ``items(job)``: the job's strings from fresh level rows
   (``daemon.levels_jobs.items_for``: blocked strings never enter);
 * ``translate(job, item)``: one string through the ladder, mapped to the
-  worker's outcome kinds. ``ok`` carries the validated value; ``parked``
+  worker's outcome kinds. Every answer is stored in the project's holding
+  database at once. ``ok`` carries the validated value; ``parked``
   (the ladder already climbed every step, or the answer stalled or ran
   away) becomes the worker's "park and continue" kind with the reason, and
   the park is recorded for review; ``transient`` stays transient (not an
@@ -13,9 +14,10 @@
   next strings of the job's order that share the locale and model, in one
   request (``LadderEngine.translate_many``), and keeps their results for
   the worker's next calls;
-* ``commit(job, locale, values)``: every value through ``commit_value``
-  (C6), with engine provenance naming the model that really answered;
-  returns the refused keys and reasons;
+* ``commit(job, locale, values)``: audits each stored answer and writes what
+  passes through ``commit_value`` (C6, ``hub.translate.holding``), with engine
+  provenance naming the model that really answered; returns the refused keys
+  and reasons. ``items`` first writes the answers a stopped job left stored;
 * ``end(job_id)``: unload the job's model and forget its state. The daemon
   calls it whenever a job stops running (done, yielded, failed), so the GPU
   is free for whatever made the job yield; the next run of the job plans
@@ -36,6 +38,7 @@ builds the Ollama backend with the WS18 live readers.
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -47,13 +50,12 @@ from hub.engines import base as eb
 from hub.engines import require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead
-from hub.memory._common import StringId
 from hub.settings import registry
-from hub.write.commit import SINGULAR_LOST, ProjectRef, RefusedWrite, commit_value, end_run
+from hub.write.commit import ProjectRef, end_run
 
 from hub.variants import script_edit
 
-from . import loading, nearby, runner
+from . import holding, holding_store, loading, nearby, runner
 from .ladder import LadderEngine
 from .parking import ParkingLot
 
@@ -98,6 +100,9 @@ class _JobState:
     sent: dict[tuple[str, str], runner.WorkItem] = field(default_factory=dict)
     ready: dict[tuple[str, str], eb.TranslateResult] = field(default_factory=dict)
     batches: int = 0
+    # The project's holding database, and per string the stored row of its answer (holding.stage's entry).
+    store: holding_store.HoldingStore | None = None
+    stored: dict[tuple[str, str], tuple[int | None, str | None]] = field(default_factory=dict)
 
 
 class JobRunner:
@@ -143,6 +148,9 @@ class JobRunner:
         if job_id in self._jobs:
             return self._jobs[job_id]
         project = self._project(job)
+        # Opened before the backend is built: a damaged database fails the job before any model time.
+        store = holding_store.HoldingStore.open(self.hub_root, project.name)
+        store.prune()
         settings = engine_settings.load(self.hub_root)
         own = runner.project_settings(self.hub_root, project.name)
         require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, own)
@@ -169,7 +177,7 @@ class JobRunner:
         # Fix (owner-approved hardening): the daemon recorded each park's model digest but never released a held
         # text, so a job reported it "not planned" even after the model was updated under the same tag.
         work.update({(i.locale, i.key): i for i in _released(plan, backend)})
-        state = _JobState(project, settings, work, backend, engine)
+        state = _JobState(project, settings, work, backend, engine, store=store)
         self._jobs[job_id] = state
         return state
 
@@ -179,6 +187,9 @@ class JobRunner:
 
         from hub.audit import levels as audit_levels  # noqa: PLC0415
         project = self._project(job)
+        # Before the count: answers a stopped job or run left stored are written first, so none is asked for twice.
+        if self._allowed(job):
+            self._recover(job, project)
         from hub.variants import varieties  # noqa: PLC0415 - WS27, loaded on use
         covered = set(varieties.engine_skip_pairs(project.config))
         # WS27 (task 9): base-covered region texts are made by variants and never planned (``_state``
@@ -210,6 +221,17 @@ class JobRunner:
         # Kept so a batch can look ahead in the order the worker will ask.
         self._order[job["job_id"]] = [(i.locale, i.key) for i in found]
         return found
+
+    def _recover(self, job: Mapping, project: ProjectRef) -> None:
+        """Write the stored answers of stopped work (``holding.recover``; no model), under their own backup run."""
+        run_id = f"{job['job_id']}-r"
+        done = holding.recover(project, holding_store.HoldingStore.open(self.hub_root, project.name), run_id)
+        if not done:
+            return
+        for line in end_run(run_id).restored:
+            _log.warning("job %s: %s", job["job_id"], line)
+        written = sum(1 for _row, outcome, _detail in done if outcome == runner.WRITTEN)
+        _log.info("job %s: saved %d translated texts left by stopped work (run %s)", job["job_id"], written, run_id)
 
     def _allowed(self, job: Mapping) -> bool:
         """True when the job's project may be written (registered, changes allowed, not a protected folder)."""
@@ -273,8 +295,10 @@ class JobRunner:
                     state.ready[(comp.locale, comp.key)] = res
                     state.sent[(comp.locale, comp.key)] = comp
                 result = results[0]
+                self._store(job, state, [(sent, result), *zip(companions, results[1:])])
             else:
                 result = state.engine.translate(sent.request)
+                self._store(job, state, [(sent, result)])
             state.sent[pos] = sent
         sent = state.sent.get(pos, work)
         if result.status == eb.OK:
@@ -285,56 +309,56 @@ class JobRunner:
             # The plain cause (what was asked, what failed, what to do) when the engine gave one; the bare code
             # ("timeout") otherwise. The worker keeps it on the job, so the status and the job's log show it.
             return worker.Outcome(worker.OUT_TRANSIENT, None, (result.meta or {}).get("detail") or result.reason)
-        ParkingLot.for_project(state.project.root).park(
-            StringId(work.ref.path, work.key, work.locale), work.request.english, result.reason or "parked",
-            result.findings, attempts=result.attempts, model=sent.request.model,
-            prompt_version=result.meta.get("prompt_version", ""), run_id=job["job_id"],
-            # The digest the ladder already read for provenance, so a held text knows which build parked it.
-            model_digest=result.meta.get("model_digest"),
-            # The rejected answer, kept for a held text only (the start of Write by Hand on Problems).
-            answer=result.meta.get("answer"))
+        # Held in the database and parked for review, as a run does it.
+        holding.settle(state.project, state.store, ParkingLot.for_project(state.project.root), sent, result,
+                       job["job_id"], staged=state.stored.pop(pos, None))
         return worker.Outcome(worker.OUT_STALLED, None, f"parked:{result.reason}")
 
+    def _store(self, job: Mapping, state: _JobState, pairs) -> None:
+        """Store every ok answer of one request at once, so a killed job loses none of them."""
+        ok = [(item, self._stamped(state, item, result)) for item, result in pairs if result.status == eb.OK]
+        for (item, _result), entry in zip(ok, holding.stage(state.store, state.project, ok, job["job_id"],
+                                                             holding.WRITER_JOB)):
+            state.stored[(item.locale, item.key)] = entry
+
+    def _stamped(self, state: _JobState, item: runner.WorkItem, result: eb.TranslateResult) -> eb.TranslateResult:
+        """*result* naming the model build and prompt its provenance records."""
+        meta = {**result.meta, "model_digest": _digest(state.backend, item.request.model),
+                "prompt_version": _prompt_version()}
+        return dataclasses.replace(result, meta=meta)
+
     def commit(self, job: Mapping, locale: str, values: Mapping[str, str]) -> dict[str, str]:
-        """Write one batch through C6; returns {key: refusal reason}."""
+        """Audit and write one batch (C6 through ``holding.process``); returns {key: refusal reason}."""
         state = self._state(job)
         state.batches += 1
         run_id = f"{job['job_id']}-b{state.batches}"
         refused: dict[str, str] = {}
+        parking = ParkingLot.for_project(state.project.root)
         for key, value in sorted(values.items()):
             work = state.plan.get((locale, key))
             if work is None:
                 refused[key] = NOT_PLANNED
                 continue
             # Provenance names the model that answered (a step-down model when one was used).
-            model = state.sent.get((locale, key), work).request.model
-            # Read once: provenance and, for a refused answer, its park both name this build of the model.
-            digest = _digest(state.backend, model)
-            provenance = runner.engine_provenance(model, digest, _prompt_version())
-            try:
-                # WS27 Design 3a: the same vocabulary post-edit as a ``run`` (zh-TW, zh-HK of an active zh).
-                value, extra = runner.post_edited(state.project, work, value)
-            except script_edit.RulesError as exc:
-                # A broken rule table refuses the string rather than writing it unedited.
-                refused[key] = f"rules: {exc}"
+            sent = state.sent.get((locale, key), work)
+            row_id, why = state.stored.pop((locale, key), (None, None))
+            row = state.store.get(row_id) if row_id is not None else None
+            # Written meanwhile by a recovery: nothing left to do.
+            if row is not None and row.state == holding_store.MIGRATED:
                 continue
-            try:
-                commit_value(state.project, work.ref, key, locale, value, provenance, run_id=run_id, **extra)
-            except RefusedWrite as exc:
-                # Fix (review): an answer refused for dropping a plural form's own words was journaled with the raw
-                # code "singular_wording_lost" and sent again by every later job (same request, same answer). It is
-                # parked with its hold code as a run parks it (runner.park_singular_kept), and the refusal reads as
-                # the plain sentence that says what to do.
-                if SINGULAR_LOST in exc.reasons:
-                    # The ladder's attempt count is not kept past translate(); 1 records the one answer refused here.
-                    refused[key] = runner.park_singular_kept(
-                        ParkingLot.for_project(state.project.root), StringId(work.ref.path, key, locale),
-                        work.request.english, value, attempts=1, model=model, prompt_version=_prompt_version(),
-                        run_id=run_id, model_digest=digest,
-                        # The kept text, pinned in the park so Accept as Is never writes over a later change.
-                        previous=exc.previous)
+            # No stored answer waiting (a restarted helper kept only the worker's values): store this one now.
+            if row is None or row.state not in holding_store.WAITING:
+                result = self._stamped(state, sent, eb.TranslateResult(value, [], 1, eb.OK, None, {}, 1, {}))
+                row_id, why = holding.stage(state.store, state.project, [(sent, result)], run_id,
+                                            holding.WRITER_JOB)[0]
+                # A broken rule table refuses the string rather than writing it unedited.
+                if row_id is None:
+                    refused[key] = why
                     continue
-                refused[key] = ", ".join(exc.reasons) or str(exc)
+                row = state.store.get(row_id)
+            outcome, detail = holding.process(state.project, state.store, parking, row, run_id, work.ref)
+            if outcome in (runner.REFUSED, runner.PARKED):
+                refused[key] = detail or outcome
         report = end_run(run_id)
         for line in report.restored:
             # A value the run-end check put back counts as refused (it is not on disk).

@@ -14,6 +14,9 @@ Hard (the value can never be right; the English never has it):
 * ``leak.commentary``: the model chatted ("**Translation:**", "Here is the translation",
   a stray "**" beside the English bold).
 * ``leak.code``: invented code (``std::``, ``nullptr``) or code fragments (``}/>``).
+* ``loop.echo``: a word said twice in a row that takes half the text or more
+  ("Dublin" -> "دبلن: دبلن"). Not ported from contacts: from its bug report
+  ``contacts_mt_all_adjacent_word_repeat_loops``.
 
 Soft (reported for review, never blocking):
 
@@ -24,7 +27,7 @@ Soft (reported for review, never blocking):
 * ``english.bracketed``: English in brackets inside a non-Latin value.
 * ``english.word_kept``: a one-word English label kept beside non-Latin letters.
 
-Adaptations from contacts: everything here is soft except the three that
+Adaptations from contacts: everything ported is soft except the three that
 cannot be real text, where contacts made several hard; no allow-list file
 (the project's do-not-translate terms and the row's "It's fine" take its
 place); the label checks see only translatable text runs, so placeholders,
@@ -352,6 +355,131 @@ def doubled(en_text: str, value_text: str, locale: str, english: str = "") -> li
         if word:
             return [finding("loop.doubled", f"the word {word!r} is written twice in a row")]
     return []
+
+
+# --- loop.echo (hard) ---------------------------------------------------------
+# What may stand between two copies of an echo besides spaces: a colon, dashes, a slash,
+# brackets and the middle dot ("X: X", "X-X", "X (X)"). A comma or sentence end makes a list
+# or two sentences, so those are not here.
+_ECHO_SEPARATORS = ":\\-–—/()\\[\\]（）·"
+# One echo token: a run of anything that is neither a space nor a separator.
+_ECHO_TOKEN = re.compile(rf"[^\s{_ECHO_SEPARATORS}]+")
+# The text allowed between the two copies: spaces on one line and separators.
+_ECHO_GAP = re.compile(rf"(?:[^\S\n]|[{_ECHO_SEPARATORS}])+")
+# An all-capital word of 2 to 6 letters in the English: an acronym the value may spell out.
+_ENGLISH_ACRONYM = re.compile(r"(?<![A-Za-z])[A-Z]{2,6}(?![A-Za-z])")
+# Letter names of a spelled-out acronym are at most this long ("بي بي سي" for BBC).
+_ACRONYM_LETTER_LEN = 2
+# Languages that form plurals by saying a word twice with a hyphen ("anak-anak").
+_HYPHEN_REDUPLICATION = frozenset({"id", "ms", "jv", "su", "tl", "fil"})
+# Hyphens a suffix written after a placeholder may start with ("{name}-কে").
+_HYPHENS = ("-", "‐", "‑", "–")
+
+
+def _echo_tokens(text: str) -> list[tuple[str, str, int, int]]:
+    """``(folded word, word as written, start, end)`` of every word with a letter in it.
+
+    Punctuation at a word's edges is left out of the offsets, so a comma after
+    a word falls into the gap and keeps the pair from counting as adjacent.
+    Combining marks stay part of the word (``_bare``).
+    """
+    out = []
+    for m in _ECHO_TOKEN.finditer(text):
+        word = _bare(m.group())
+        # Numbers and symbols ("16×16") are not words, so they never pair.
+        if not word or not _LETTER.search(word):
+            continue
+        start = m.start() + m.group().find(word)
+        out.append((unicodedata.normalize("NFC", word).casefold(), word, start, start + len(word)))
+    return out
+
+
+def _adjacent(text: str, left_end: int, right_start: int) -> bool:
+    """True when only spaces and echo separators stand between two words on one line."""
+    gap = text[left_end:right_start]
+    return bool(_ECHO_GAP.fullmatch(gap)) and not any(c in gap for c in _SENTENCE_END)
+
+
+def _after_span(text: str, start: int) -> bool:
+    """True when the word at *start* is glued to a protected span (a line end), as a suffix is."""
+    head = text[:start]
+    if head.endswith(_HYPHENS):
+        head = head[:-1]
+    return head.endswith("\n")
+
+
+def _echo_excused(text: str, english: str, lang: str, first, second) -> bool:
+    """True when this pair of equal words is correct in the value (the report's correct values)."""
+    # The language's own reduplication ("sik sik", German "Sie sie").
+    if _real_double(first[1].lower(), second[1], lang):
+        return True
+    # A hyphenated plural ("anak-anak").
+    if lang in _HYPHEN_REDUPLICATION and text[first[3]:second[2]] in _HYPHENS:
+        return True
+    # An acronym spelled letter by letter in another script: two short "letter names" alike.
+    letters = sum(1 for c in first[1] if _LETTER.match(c))
+    if letters <= _ACRONYM_LETTER_LEN and _ENGLISH_ACRONYM.search(english):
+        return True
+    # A case suffix on a placeholder followed by the same syllable as a word of its own.
+    return _after_span(text, first[2])
+
+
+def echo_span(en_text: str, value_text: str, locale: str, english: str = "") -> tuple[int, int, int] | None:
+    """Where the value says one word twice in a row and the repeat is a loop.
+
+    *value_text* is the translatable text with each protected span as a line
+    end (``script.split_text``, or a copy of the value with the spans blanked
+    to line ends, so the offsets are the value's own). Returns ``(start of the
+    first copy, end of the first copy, end of the last copy)`` in
+    *value_text*, or None. The check and the repair both read this.
+    """
+    lang = language_of(locale)
+    # Without spaces between words, neighbors mean nothing.
+    if lang in _NO_SPACE:
+        return None
+    source = english or en_text
+    # English that is a repeat ("Go go", "win-win negotiations") may be translated as one.
+    if _is_repeat(_tokens(en_text)):
+        return None
+    en_tokens = _echo_tokens(source)
+    if any(a[0] == b[0] and _adjacent(source, a[3], b[2]) for a, b in zip(en_tokens, en_tokens[1:])):
+        return None
+    tokens = _echo_tokens(value_text)
+    words = [tok[0] for tok in tokens]
+    # A joined English name written spaced ("Duck Duck Go") is the name, not a repeat.
+    joined = _join_names(source, value_text)
+    allowed = None
+    if joined != value_text:
+        left = _echo_tokens(joined)
+        allowed = {a[0] for a, b in zip(left, left[1:]) if a[0] == b[0] and _adjacent(joined, a[3], b[2])}
+    for i in range(len(tokens) - 1):
+        first, second = tokens[i], tokens[i + 1]
+        if first[0] != second[0] or not _adjacent(value_text, first[3], second[2]):
+            continue
+        # The pair vanished once the name was put back together.
+        if allowed is not None and first[0] not in allowed:
+            continue
+        if _echo_excused(value_text, source, lang, first, second):
+            continue
+        # Weight: a repeat inside a long sentence can be grammar; half the text or more cannot.
+        if words.count(first[0]) * 2 < len(words) and not _is_repeat(words):
+            continue
+        # Every further adjacent copy belongs to the same loop.
+        last = i + 1
+        while (last + 1 < len(tokens) and tokens[last + 1][0] == first[0]
+               and _adjacent(value_text, tokens[last][3], tokens[last + 1][2])):
+            last += 1
+        return first[2], first[3], tokens[last][3]
+    return None
+
+
+def echo(en_text: str, value_text: str, locale: str, english: str = "") -> list[Finding]:
+    """loop.echo (hard): a word said twice in a row that makes up half the text or more."""
+    span = echo_span(en_text, value_text, locale, english)
+    if span is None:
+        return []
+    word = value_text[span[0]:span[1]]
+    return [finding("loop.echo", f"the word {word!r} is said twice in a row")]
 
 
 # --- label.sentence (contacts V7 and V12) -----------------------------------

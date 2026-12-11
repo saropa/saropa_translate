@@ -48,7 +48,9 @@ from typing import Literal
 #    are judged; before, both were skipped for them
 # 13: an ARB "=0" added beside "=1" is no changed selector where the
 #    language's "one" serves 0 and 1 (French, Hindi, Bengali)
-VALIDATOR_VERSION: str = "13"
+# 14: a word said twice in a row taking half the text or more (loop.echo) and a
+#    word or phrase said three or more times in a row (loop.run) are hard
+VALIDATOR_VERSION: str = "14"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -70,6 +72,9 @@ HARD_IDS: tuple[str, ...] = (
     "encoding.mojibake", "leak.commentary", "leak.code",
     # Engine output a consumer's ARB checks refused (typed "\n", invented tags).
     "newline.escaped", "tag.invented",
+    # A model that said a word again (contacts report); new ids, because loop.repeat and
+    # loop.doubled stay soft (an id never moves between hard and soft).
+    "loop.echo", "loop.run",
 )
 # Hard check id -> the validator version that added or last tightened it, so
 # ``levels preview --since`` can pick the checks stored values have not met.
@@ -101,6 +106,8 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     "leak.commentary": "9",
     # Added in 8: stored values with typed line breaks or invented tags show up for retranslation.
     "newline.escaped": "8", "tag.invented": "8",
+    # Added in 14: stored loops show up in "levels preview" for repair or retranslation.
+    "loop.echo": "14", "loop.run": "14",
 }
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.

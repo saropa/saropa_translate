@@ -155,6 +155,14 @@ class DefectTests(unittest.TestCase):
         msgs = builder.DefaultAdapter().messages(builder.PromptInput(self.encoded, "de", {}, "", "plain", lines))
         self.assertIn("Your answer had <x1/> 0 times", msgs[-1]["content"])
 
+    def test_repeated_word_lines(self):
+        """A looped answer (loop.echo, loop.run) is told to write each word once; a soft repeat adds no line."""
+        for check_id in ("loop.echo", "loop.run"):
+            with self.subTest(check_id=check_id):
+                lines = builder.defect_lines(self.encoded, "{name} {name}", [finding(check_id, "x")])
+                self.assertIn(builder.LOOP_LINE, lines)
+        self.assertNotIn(builder.LOOP_LINE, builder.defect_lines(self.encoded, "{name}", [finding("loop.repeat", "x")]))
+
     def test_english_copy_and_format_lines(self):
         """Write-path and format problems get named lines too."""
         lines = builder.defect_lines(self.encoded, None, [], [builder.ENGLISH_COPY, builder.FORMAT_JSON], "German")

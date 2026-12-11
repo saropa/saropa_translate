@@ -59,6 +59,7 @@ from hub.translate import parking  # noqa: E402
 from hub.translate.parking import ParkingLot  # noqa: E402
 from hub.cli import run as run_cli  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
+from hub.validate import ValidateContext, validate  # noqa: E402
 
 # The contacts string of the report (statusLinkedWithCount), as in test_singular_one_source.
 EN = "Linked with {count, plural, =1{1 other record} other{{count} other records}}"
@@ -559,6 +560,59 @@ class CommandRoundTripTests(unittest.TestCase):
         # quoting under test, so it is turned off. UTF-8 locale so non-ASCII arguments reach the program as typed.
         env = {"MSYS2_ARG_CONV_EXCL": "*", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
         self.assertEqual(self.echo([sh, "-c", line], env), [*words])
+
+
+class AcceptRepeatTests(unittest.TestCase):
+    """Accept as Is on a text held for repeated words (``parking.HOLD_REPEAT``): some languages double a word on purpose."""
+
+    ENGLISH = "Random"
+    KEPT = "Zufällig"
+    ANSWER = "Zufällig zufällig"
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """A registered, approved project holding a text, and the park of the repeated answer."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.project = wp.make_project(self.tmp, {"k": self.ENGLISH}, {"de": {"k": self.KEPT}})
+        self.hub = self.tmp / "hub"
+        self.name = wp.approve(self.hub, self.project)
+        self.sid = StringId(wp.ref("de").path, "k", "de")
+        findings = validate(self.ENGLISH, self.ANSWER, ValidateContext("de", "generic"))
+        ParkingLot.for_project(self.project.root).park(
+            self.sid, self.ENGLISH, "findings", findings, attempts=2, model="m:1", prompt_version=PROMPT_VERSION,
+            run_id="r-park", answer=self.ANSWER, suggestion="Zufällig", previous_hash=value_hash(self.KEPT))
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def accept(self, *extra):
+        """Run ``set --accept-held`` for the German text."""
+        return wp.run_cli(set_cli, ["--settings-dir", str(self.hub), self.name, "k", "de", "--accept-held",
+                                    "--backup-root", str(self.tmp / "backups"), *extra])
+
+    def test_the_hold_is_repeated_words_and_keeps_the_suggestion(self):
+        """The park names its hold and carries the collapsed text as the start of Write by Hand."""
+        [park] = ParkingLot.for_project(self.project.root).open_parks()
+        self.assertEqual((park["hold"], park["suggestion"]), (parking.HOLD_REPEAT, "Zufällig"))
+
+    def test_accept_as_is_writes_the_answer_as_given(self):
+        """The person decided the doubled word is right: the answer (not the suggestion) is written."""
+        code, out, err = self.accept("--answer-hash", value_hash(self.ANSWER))
+        self.assertEqual(code, set_cli.EXIT_OK, out + err)
+        self.assertEqual(wp.locale_values(self.project, "de")["k"], self.ANSWER)
+
+    def test_refused_when_the_text_changed_since_the_park(self):
+        """The pin of the text the park left in place holds for this hold as for the one-form hold."""
+        (Path(self.project.root) / wp.PATTERN.replace("{file_tag}", "de")).write_bytes(wp.dump({"k": "Anders"}))
+        code, _out, _err = self.accept("--answer-hash", value_hash(self.ANSWER))
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertEqual(wp.locale_values(self.project, "de")["k"], "Anders")
 
 
 if __name__ == "__main__":

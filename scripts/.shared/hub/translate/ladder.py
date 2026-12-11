@@ -140,6 +140,21 @@ class _Outcome:
         return kinds
 
 
+def _looped_answer(level, unit, outcome) -> str | None:
+    """The whole answer of a one-part string that failed only for repeated words, else None.
+
+    Such a text is held (``parking.HOLD_REPEAT``) and its answer is offered with
+    the word said once, so the answer must travel with the park. A string of
+    several parts has no whole answer once one part fails.
+    """
+    hard = [f for f in outcome.findings if f.severity == HARD]
+    if outcome.text is None or outcome.problems or not hard or len(level.units()) != 1:
+        return None
+    if any(f.check_id not in ("loop.echo", "loop.run") for f in hard):
+        return None
+    return units.assemble(level, {unit.path: outcome.text})
+
+
 class LadderEngine:
     """C7 ``Engine`` over a ``Backend`` (the Ollama backend or the fake)."""
 
@@ -178,7 +193,7 @@ class LadderEngine:
                 if not outcome.passed:
                     return self._result(None, outcome.findings, tally, PARKED,
                                         REASON_FORMAT if outcome.problems and not outcome.findings else REASON_FINDINGS,
-                                        started, 5)
+                                        started, 5, answer=_looped_answer(level, unit, outcome))
                 answers[unit.path] = outcome.text
             # Inside the try: the retry is a model call and may be transient too.
             self._redo_shared(req, level, answers, modes, ctx, tally)

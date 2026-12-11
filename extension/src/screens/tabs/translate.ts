@@ -57,6 +57,8 @@ import { ReviewCheck, itemId } from "./reviewModel";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
   tableRowRun, appendTargetLine, languageName } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
+import { HOLDING_ANCHOR, HOLDING_ASIDE_KEY, HOLDING_WRITE_KEY, HoldingData, HoldingView, holdingView, isHoldingData,
+  runHoldingFix } from "./translateHolding";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
 import { stepped } from "../steps";
@@ -344,6 +346,10 @@ export interface TranslateState {
   manifestUpdate: { token: string; busy?: true } | null;
   /** The shared Undo line of the list card (screens/undo.ts): Undo of the last update, or its result. */
   listUndo: UndoLine | null;
+  /** Texts a stopped run left unsaved, or a holding file that cannot be read, each with its fix; null when neither. */
+  holding: HoldingView | null;
+  /** The holding check failed: its line, cause and log, for the card that offers to look again; null otherwise. */
+  holdingError: LogView | null;
   /**
    * W8 (UX redesign D1): the Translate button as one click. Its one-click token starts the run (the click is the
    * go-ahead for that run, Undo This Run follows); `busy` while its click is acted on; `note` says why the last
@@ -446,6 +452,8 @@ interface Ended {
 
 /** What a confirm bar of this tab carries (kept in the extension, never sent). */
 type ConfirmData =
+  /** Save Them Now or Set Aside and Start Fresh on the holding card (translateHolding.ts). */
+  | HoldingData
   /**
    * `only`: W9's Translate Only {language} of a table row, one language and no preview ticks (onlyQuestion).
    * `atClick`: the one-click Translate button's token (translateStart), which names no run: the languages, count and
@@ -1201,6 +1209,8 @@ export function translateState(ctx: TabContext): TranslateState {
       found: foundManifestPlace(dataOf(ctx.check<ProjectConfig>("projconf"))) },
     manifestUpdate: manifestUpdate(ctx),
     listUndo: undoLine(ctx, LIST_CARD),
+    holding: holdingView(ctx),
+    holdingError: holdingFailure(ctx),
     translateStart: translateStart(ctx),
     regionalWrite: regionalWrite(ctx),
     regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
@@ -1208,6 +1218,12 @@ export function translateState(ctx: TabContext): TranslateState {
     table: homeTable(ctx, rows),
     stricter: stricterCount(ctx),
   };
+}
+
+/** The holding check's own failure, so its card says what failed beside its log; null while it passed or never ran. */
+function holdingFailure(ctx: TabContext): LogView | null {
+  const check = ctx.check("holding");
+  return check && !check.ok ? logView(ctx, check.error?.log, check.error?.cause, "cause:holding") : null;
 }
 
 /**
@@ -1996,7 +2012,7 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
 }
 
 /** Start the run behind a clicked confirm bar and keep how it ended. */
-async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | VarietyRunData | UndoData | ModelFixData>): Promise<void> {
+async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | VarietyRunData | UndoData | ModelFixData | HoldingData>): Promise<void> {
   // The steps before translation, then the run: once Stop ended the steps, no translation starts (steps.ts).
   ctx = stepped(ctx);
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
@@ -2263,7 +2279,8 @@ export const controller: TabController = {
   // place and the translation file patterns; settings carries the registry entry (background runs, read-only
   // here); git counts the changed translation files the last-run card offers to review on Finish (item 14).
   // W9: history carries Progress over time for the language table (Overview's chart, moved here).
-  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history"],
+  // holding: texts a stopped run left unsaved, with the card that saves them.
+  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history", "holding"],
   // The waiting-text count in the headline comes from the flutter check, and the header is the only place its
   // time shows, so the header must speak for that check and not for "project". A project with no translation
   // files, or English only, has no such count: its card says what the project check found. Before the first count
@@ -2287,6 +2304,10 @@ export const controller: TabController = {
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
     // Owner bug report (contacts): a skipped language's file that lists a text twice, fixed on its row.
     { fn: "duplicate_keys", label: "Remove Duplicate Texts", gate: "write" },
+    // The holding card: its status fills itself; each button is that card's fix.
+    { fn: "holding", label: "Texts waiting to be saved", gate: "auto" },
+    { fn: "holding.write", label: "Save Them Now", gate: "write" },
+    { fn: "holding.set_aside", label: "Set Aside and Start Fresh", gate: "write" },
     // W3: the blocked steps offer the Engine tab's own operations in place: Use {model} (and Use {model} Instead)
     // and Download {model}, {size}, whose click is the go-ahead for that download (owner decision D6).
     { fn: "engines.make_default", label: "Use This Model", gate: "write" },
@@ -2352,6 +2373,10 @@ export const controller: TabController = {
         // List and the list's Undo report in the list card.
         if (typeof args !== "string") {
           return null;
+        }
+        // Save Them Now, Set Aside and Start Fresh and the saving's Undo report in the holding card.
+        if (args === HOLDING_WRITE_KEY || args === HOLDING_ASIDE_KEY || args === undoKey(HOLDING_ANCHOR)) {
+          return HOLDING_ANCHOR;
         }
         // W8: the Translate button's one click reports where its question did (its run bar and refusals). W9: so does a
         // row's Translate Only {language}: its run goes to the run panel, and a refusal is the same result card.
@@ -2531,6 +2556,11 @@ export const controller: TabController = {
         delete ctx.memory.ended;
         ctx.refresh();
       }
+      return;
+    }
+    // The holding card's fixes check the approval themselves and answer in that card.
+    if (isHoldingData(data)) {
+      await runHoldingFix(ctx, data);
       return;
     }
     // Remove Duplicate Texts (owner bug report, contacts): the file of a skipped language, fixed in place.

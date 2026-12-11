@@ -20,7 +20,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   // Setup > Languages: the project's own steps after a translation run (checks/kinds/afterRun.ts).
   "after_run",
   // Problems' Repairs card: the translated texts the app's own copy of the files does not hold (checks/kinds/appFiles.ts).
-  "app_files"] as const;
+  "app_files",
+  // The Translate home's card for texts a stopped run left unsaved (checks/kinds/holding.ts).
+  "holding"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
