@@ -110,6 +110,40 @@ class ProjectFolderTest(unittest.TestCase):
         pf.migrate(self.root)
         self.assertEqual(self.read(".gitignore"), "/.saropa-translate/\n/.saropa/translate/\n")
 
+    def test_contents_pattern_does_not_hide_the_moved_files(self) -> None:
+        """``.saropa/*`` and ``.saropa/**`` ignore the new folder too, so both get the keep line."""
+        for pattern in (".saropa/*", ".saropa/**"):
+            with self.subTest(pattern=pattern):
+                self.setUp()
+                self.git("init", "-q")
+                self.put(".gitignore", f"{pattern}\n")
+                self.put(".saropa-translate/config.yaml", "c")
+                self.git("add", ".gitignore", ".saropa-translate")
+                pf.migrate(self.root)
+                listed = self.git("ls-files", "--others", "--exclude-standard").split()
+                self.assertEqual(listed, [".saropa/translate/config.yaml"])
+
+    def test_first_history_write_keeps_the_folder_committed_once(self) -> None:
+        """A store that creates its file adjusts an ignored ``.saropa/``; later files add no second line."""
+        from hub.memory._jsonl import append_record  # noqa: PLC0415
+
+        self.git("init", "-q")
+        self.put(".gitignore", ".saropa/\n")
+        append_record(self.new / "provenance" / "de.jsonl", {"a": 1})
+        append_record(self.new / "levels.jsonl", {"a": 1})
+        listed = self.git("ls-files", "--others", "--exclude-standard").split()
+        self.assertIn(".saropa/translate/provenance/de.jsonl", listed)
+        self.assertEqual(self.read(".gitignore").count("!/.saropa/translate/"), 1)
+
+    def test_deliberately_ignored_folder_is_not_un_ignored(self) -> None:
+        """The narrow ignore line a move wrote stays in charge."""
+        self.git("init", "-q")
+        text = ".saropa/\n/.saropa/translate/\n"
+        self.put(".gitignore", text)
+        self.put(".saropa/translate/config.yaml", "c")
+        pf.keep_committed(self.root)
+        self.assertEqual(self.read(".gitignore"), text)
+
     def test_keep_committed_leaves_unrelated_ignore_files_alone(self) -> None:
         """Nothing ignores the folder: ``.gitignore`` is not rewritten."""
         self.git("init", "-q")

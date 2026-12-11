@@ -54,11 +54,20 @@ const MAYBE = /[\\/]|\w\.\w/;
 /** Punctuation a sentence puts after a path. */
 const TRAILING = /[\s.,;:!?'")\]}…·]+$/;
 
+/** A string that is nothing but a drive root ("D:\\"): a folder shown as a value, not a piece of a sentence. */
+const DRIVE_ROOT = /^[A-Za-z]:[\\/]$/;
+
 /**
  * The longest start of *candidate* that exists. Why shrink it word by word: a path may hold spaces
  * ("C:\Program Files\x"), so its end cannot be told from the words alone; the disk decides.
  */
 function longestExisting(candidate: string, exists: (p: string) => boolean): string | null {
+  // The whole of it first. Fix: trimming punctuation cut the ")" of "C:\\Program Files (x86)", and the link
+  // then opened "C:\\Program Files", a different folder.
+  const whole = candidate.trimEnd();
+  if (whole.length > 3 && whole.endsWith(")") && exists(whole)) {
+    return whole;
+  }
   let text = candidate;
   while (text) {
     const trimmed = text.replace(TRAILING, "");
@@ -119,6 +128,13 @@ export function findPathLinks(value: unknown, folder: string | null, kind: PathK
     if (text.length > MAX_TEXT || !MAYBE.test(text)) {
       continue;
     }
+    // A drive shown as a value (free space on D:\) is a path to open; inside a sentence a root is not linked.
+    if (DRIVE_ROOT.test(text)) {
+      if (exists(text)) {
+        found.set(text, text);
+      }
+      continue;
+    }
     // Full paths first; they are blanked out so their tail is not read again as a project path.
     let rest = text;
     for (const m of text.matchAll(ABSOLUTE)) {
@@ -147,6 +163,12 @@ export function findPathLinks(value: unknown, folder: string | null, kind: PathK
   return [...found].slice(0, MAX_LINKS).map(([text, file]) => ({ text, file }));
 }
 
+/** A path as the argument of a command link. */
+function commandArg(file: string): string {
+  // Parentheses must be escaped too, or the link ends at the first one inside the path.
+  return encodeURIComponent(JSON.stringify([file])).replace(/\(/g, "%28").replace(/\)/g, "%29");
+}
+
 /**
  * A notification's sentence with each path it names as a link (VS Code draws "[words](command:...)" in a
  * notice). The path stays the link's words, so the sentence reads the same.
@@ -161,15 +183,43 @@ export function linkNotification(message: string, folder: string | null = null, 
     if (text.includes("]")) {
       return;
     }
-    // Parentheses must be escaped too, or the link ends at the first one inside the path.
-    const arg = encodeURIComponent(JSON.stringify([file])).replace(/\(/g, "%28").replace(/\)/g, "%29");
     const at = out.indexOf(text);
     if (at < 0) {
       return;
     }
     // A placeholder keeps a shorter path from being matched inside a link already made.
     out = out.slice(0, at) + `\u0000${done.length}\u0000` + out.slice(at + text.length);
-    done.push(`[${text}](command:${OPEN_PATH_COMMAND}?${arg})`);
+    done.push(`[${text}](command:${OPEN_PATH_COMMAND}?${commandArg(file)})`);
   });
   return done.reduce((s, link, i) => s.replace(`\u0000${i}\u0000`, () => link), out);
+}
+
+/** Every character Markdown could read as formatting, so a tooltip's words stay as written. */
+const MARKDOWN = /[\\`*_{}[\]()<>#+\-.!|~]/g;
+
+/**
+ * A tooltip's lines as Markdown with each existing path as a command link, for the surfaces VS Code draws
+ * tooltips on (status bar, sidebar rows). Null when no path is named, so the tooltip stays the plain string.
+ */
+export function tooltipMarkdown(text: string, folder: string | null = null, kind: PathKind = diskKind): string | null {
+  // Longest first, as in linkNotification, so a folder never matches inside a longer file path.
+  const links = findPathLinks(text, folder, kind).sort((a, b) => b.text.length - a.text.length);
+  const escape = (s: string) => s.replace(MARKDOWN, "\\$&");
+  const made: string[] = [];
+  let out = text;
+  for (const link of links) {
+    const at = out.indexOf(link.text);
+    if (at < 0) {
+      continue;
+    }
+    // A placeholder keeps the finished link out of the escaping below and of any shorter path's search.
+    out = out.slice(0, at) + `\u0000${made.length}\u0000` + out.slice(at + link.text.length);
+    made.push(`[${escape(link.text)}](command:${OPEN_PATH_COMMAND}?${commandArg(link.file)})`);
+  }
+  if (!made.length) {
+    return null;
+  }
+  // Two spaces before the newline: Markdown would otherwise run the tooltip's lines together.
+  const escaped = escape(out).split("\n").join("  \n");
+  return made.reduce((s, link, i) => s.replace(`\u0000${i}\u0000`, () => link), escaped);
 }

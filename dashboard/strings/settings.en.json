@@ -277,6 +277,7 @@
   "settings.dev.helper_off": "Not running.",
   "settings.project.blocked": "This project does not allow changes, so the choices below cannot be saved.",
   "settings.background.title": "Background and idle runs",
+  "settings.folders.open": "Open Folder",
   "settings.helper.checking": "Checking the background helper…",
   "settings.helper.starting": "Background helper starting…",
   "settings.helper.asking": "Background helper running. Asking it for idle jobs…",

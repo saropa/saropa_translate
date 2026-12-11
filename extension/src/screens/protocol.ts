@@ -134,6 +134,8 @@ export interface RunFix {
   file?: string;
   line?: number;
   ref?: string;
+  /** A command the button copies to the clipboard (causes.ts Fix.copy). */
+  copy?: string;
   op?: string;
   fallback?: RunFix;
   token?: string;

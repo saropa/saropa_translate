@@ -146,7 +146,7 @@
   "problems.meaning.plural_broken": "A form for one, a few or many items is missing or damaged. Use Fix where shown. Otherwise write the form with Edit, so each number gets its own word ending.",
   "problems.meaning.markup_broken": "Bold text, links or line breaks differ from the English. Use Fix or Edit.",
   "problems.meaning.english_left": "Often a missed text, sometimes a correct brand or unit. Edit it or mark it fine.",
-  "problems.meaning.garbage": "Repeated words, leftovers, broken letters, a chat reply or code, or far too long or short. Use Edit or Remove Translation.",
+  "problems.meaning.garbage": "Repeated words, leftovers, broken letters, a chat reply or code, or far too long or short. Use Edit or Remove This Translation.",
   "problems.meaning.brand_changed": "A name that must stay as it is was changed. Use Fix or Edit.",
   "problems.meaning.script_wrong": "Letters from another alphabet than the language uses. Edit it or mark it fine.",
   "problems.meaning.missing": "The app shows English for these.",
