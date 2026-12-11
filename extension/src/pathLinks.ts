@@ -54,16 +54,17 @@ const MAYBE = /[\\/]|\w\.\w/;
 /** Punctuation a sentence puts after a path. */
 const TRAILING = /[\s.,;:!?'")\]}…·]+$/;
 
-/** A string that is nothing but a drive root ("D:\\"): a folder shown as a value, not a piece of a sentence. */
+/** A string that is nothing but a drive root (letter, colon, one separator): a folder shown as a value, not a piece of a sentence. */
 const DRIVE_ROOT = /^[A-Za-z]:[\\/]$/;
 
 /**
  * The longest start of *candidate* that exists. Why shrink it word by word: a path may hold spaces
- * ("C:\Program Files\x"), so its end cannot be told from the words alone; the disk decides.
+ * (a "Program Files" folder), so its end cannot be told from the words alone; the disk decides.
  */
 function longestExisting(candidate: string, exists: (p: string) => boolean): string | null {
-  // The whole of it first. Fix: trimming punctuation cut the ")" of "C:\\Program Files (x86)", and the link
-  // then opened "C:\\Program Files", a different folder.
+  // The whole of it first. Fix: trimming punctuation cut the ")" of a "Program Files (x86)" folder, and the link
+  // then opened "Program Files", a different folder. (No drive-letter sample here: the packaging
+  // check refuses one in any shipped file.)
   const whole = candidate.trimEnd();
   if (whole.length > 3 && whole.endsWith(")") && exists(whole)) {
     return whole;
@@ -128,7 +129,7 @@ export function findPathLinks(value: unknown, folder: string | null, kind: PathK
     if (text.length > MAX_TEXT || !MAYBE.test(text)) {
       continue;
     }
-    // A drive shown as a value (free space on D:\) is a path to open; inside a sentence a root is not linked.
+    // A drive shown as a value (a free-space figure) is a path to open; inside a sentence a root is not linked.
     if (DRIVE_ROOT.test(text)) {
       if (exists(text)) {
         found.set(text, text);
