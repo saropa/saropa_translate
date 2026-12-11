@@ -12,7 +12,10 @@
   min-width: 0;
 }
 /* Flat section (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
-.finish-card + .finish-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+/* Fix: the cards sit inside slot holders, so "card + card" never matched and the sections ran together. Every
+   card in a slot after the files card is a new section. */
+.finish-card ~ .finish-slot > .finish-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+.finish-card[hidden], .finish-slot[hidden] { display: none; }
 .finish-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .finish-card .kit-actions { margin-top: 4px; }
 
@@ -35,7 +38,9 @@
   resize: vertical;
 }
 
-.finish-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.finish-note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+/* Get Git is a link drawn as a button. */
+.finish-link { text-decoration: none; }
 .finish-setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .finish-setting-text { display: grid; gap: 2px; flex: 1 1 240px; min-width: 0; }
 

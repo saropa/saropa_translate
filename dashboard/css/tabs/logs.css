@@ -10,11 +10,12 @@
 /* Flat sections (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
 .logs-card { display: grid; gap: var(--space-2); min-width: 0; }
 .logs-card[hidden] { display: none; }
-.logs-card + .logs-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+/* No line above the list while the reader before it is hidden. */
+.logs-card:not([hidden]) + .logs-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
 .logs-title { margin: 0; font-size: var(--text-body); font-weight: 600; overflow-wrap: anywhere; }
 .logs-viewer-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .logs-help, .logs-path { margin: 0; overflow-wrap: anywhere; }
-.logs-path { font-family: var(--vscode-editor-font-family, monospace); font-size: var(--text-small); }
+.logs-path { font-family: var(--vscode-editor-font-family, monospace); font-size: var(--text-small); color: var(--screen-link); }
 .logs-note { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; overflow-wrap: anywhere; }
 
 /* The log text scrolls inside its own area; the page never scrolls sideways. */
@@ -40,5 +41,5 @@
 /* Rows wrap at 380 px: what ran first, then project, time and size. */
 .logs-row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
 .logs-what { overflow-wrap: anywhere; }
-.logs-time, .logs-row-line .rel-time { font-size: var(--text-small); }
+.logs-row-line .rel-time { font-size: var(--text-small); }
 .logs-row-help { font-size: var(--text-small); overflow-wrap: anywhere; }

@@ -231,7 +231,7 @@
 
   /** The next step, the format pick list, Export Report, Open Report in Browser and the developer report. */
   function exportRow(x, r, where, ctx) {
-    const select = el("select", { class: "reports-select", "aria-label": t("reports.export.format") }, FORMATS.map(function (f) {
+    const select = el("select", { class: "reports-select" }, FORMATS.map(function (f) {
       return el("option", { value: f, selected: f === x.format, text: t("reports.export.format." + f) });
     }));
     select.value = x.format;
@@ -254,8 +254,12 @@
         gone: t("reports.export.gone") };
     };
     return [
+      // The release's next step stands alone, directly under what blocks it; it used to share a row with the
+      // export controls, where it read as one more way to export.
+      step ? el("div", { class: "kit-actions" }, step) : null,
       el("div", { class: "kit-actions" }, [
-        step, select, main,
+        // A visible label: the bare drop-down did not say what it chose.
+        el("label", { class: "reports-tick" }, [el("span", { text: t("reports.export.format") }), select]), main,
         x.canBrowse ? kit.button({ label: t("reports.export.browse"), icon: "link-external",
           onClick: function () { ctx.op("browse", { id: "report.html" }); } }) : null,
         x.dev ? kit.button({ label: t("reports.dev.all"), kind: "secondary", busyOnClick: true,
@@ -350,7 +354,8 @@
     const open = kit.button({ label: t(web ? "reports.files.open_browser" : "reports.files.open"), kind: "secondary",
       ariaLabel: t("reports.files.open_name", { name: f.name }), busyOnClick: web,
       onClick: function () { if (web) { ctx.op("browse", { id: f.id }); } else { ctx.openRef(f.ref); } } });
-    return el("li", { class: "reports-row" }, [
+    // kit-row: Open is drawn as a text action, since list rows carry no boxed buttons (style guide 5.2).
+    return el("li", { class: "kit-row reports-row" }, [
       el("span", { class: "reports-row-main", title: f.name, text: title }),
       kit.relTime(f.at),
       // A check's row already says in its title that it did not finish; "Failed" beside it said it twice.
@@ -369,9 +374,11 @@
         f.folder ? el("p", { class: "kit-muted", text: t("reports.files.where", { folder: folderWords(f.where) }) }) : null]
       : kit.empty(t("reports.files.empty"));
     // The failed listing names its fix (read the log, then check again) with the button in this card.
-    const failure = f.state === "failed" ? [kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.error || t("reports.files.failed"),
+    // Check Again sits with Open Log inside the failure itself; it used to hang below it on a line of its own.
+    const failure = f.state === "failed" ? kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.error || t("reports.files.failed"),
       fix: t(f.logRef ? "reports.files.failed_fix" : "reports.files.failed_fix_no_log") }), { log: f.log,
-      onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })), recheckButton(ctx)] : null;
+      onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null,
+      retry: { label: t("reports.next.recheck"), onClick: function () { ctx.op("recheckReports"); } } })) : null;
     // Only a failed listing marks the header; old runs that failed belong to their own run cards (plan 6).
     return card("files", t("reports.files.title"), f.state === "failed" ? "problem" : null, f.total || f.rows.length,
       [failure, f.state === "failed" && !f.rows.length ? null : list]);
@@ -395,6 +402,8 @@
   function checkAllPart(c, ctx) {
     const resultLine = root.SaropaOverviewParts ? root.SaropaOverviewParts.resultLine : null;
     return [
+      // Says what the lone button does before it is clicked.
+      el("p", { class: "kit-muted", text: t("reports.dev.body") }),
       el("div", { class: "kit-actions" }, kit.button({ label: t("reports.dev.check_all"), icon: "checklist",
         onClick: function () { ctx.op("checkAll"); } })),
       c.result && resultLine ? resultLine(c.result, "dev", ctx) : null
@@ -464,13 +473,13 @@
           include: slot("reports-slot"), gate: slot("reports-slot"), dev: slot("reports-slot") };
         // W9: the developer card (Check Every Project); its run bar's slot is kept across redraws of the card.
         slots.devRun = kit.runSlot("dev");
-        slots.devCard = el("section", { class: "reports-card", "aria-label": t("reports.dev.title") },
+        slots.devCard = el("section", { class: "reports-card reports-next", "aria-label": t("reports.dev.title") },
           [el("h3", { class: "reports-title", text: t("reports.dev.title") }), slots.dev.node, slots.devRun]);
         slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
           // The blocker list sits directly under the headline it explains, before the export controls.
           [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.list.node,
             slots.export.node, slots.include.node]);
-        slots.keep = el("section", { class: "reports-card", "aria-label": t("reports.keep.title") },
+        slots.keep = el("section", { class: "reports-card reports-next", "aria-label": t("reports.keep.title") },
           [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.readme.node, slots.gate.node]);
         holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep, slots.devCard);
       }

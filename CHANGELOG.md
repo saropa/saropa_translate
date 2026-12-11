@@ -43,6 +43,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 
 ### Fixed
 
+- The Commit, Reports and Logs screens read more plainly: sections are visibly separated and sub-parts indented, buttons and report options name what they act on, each fact is said once, the result of Undo Commit stays on screen, warnings carry their fix and log button, and each log shows its outcome in words.
 - **Setup > Languages** and **Setup > Settings** are clearer: every part has a title and subsections look like subsections; buttons name what they change (**Choose English File…**, **Keep This List**, **Change Folder…**); a failed check shows why with **Try Again**; blocked idle runs and log folders have a button that opens the right place; and outdated or jargon wording is rewritten.
 - Items in every "..." menu now name what they act on (**Use Qwen 3.5 9B for One Language…**, **Export German Report**, **Lock This Translation**), and a model's "..." button sits on that model's title line.
 - The tool's folder in a project is now `.saropa/translate/` instead of `.saropa-translate/`. An existing folder is moved there the first time the tool reads the project, without overwriting any file, and a `.gitignore` that excluded all of `.saropa/` is narrowed so the settings and history are still committed.
