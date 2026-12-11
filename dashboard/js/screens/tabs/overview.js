@@ -433,12 +433,14 @@
         c.title.textContent = t(!done ? "overview.card.repairs.title"
           : data.unchecked ? "overview.card.repairs.unchecked_title" : "overview.card.repairs.done_title");
       }
-      c.status.update({ level: level, compact: true });
+      // A neutral mark with no word of its own reads "Not tested", which is untrue of a card held back or done.
+      c.status.update({ level: level, compact: true, word: level === "neutral" ? t("overview.card.info_word") : undefined });
       c.readOnly.hidden = !readOnly;
       // One signal per status: the icon in the title; no colored border on top of it.
       c.list.replaceChildren.apply(c.list, data.languages.map(function (l) {
-        return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale, { name: l.name }), el("span", { text: t("overview.card.language",
-          { language: l.name, count: kit.number(l.count) }) })]);
+        // The count names its unit: "German: 12" alone did not say 12 of what.
+        return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale, { name: l.name }), el("span", { text: tp("overview.card.language",
+          l.count, { language: l.name, count: kit.number(l.count) }) })]);
       }));
       c.list.hidden = !data.languages.length;
       c.more.hidden = !data.more;
@@ -583,7 +585,7 @@
   }
 
   /**
-   * W9: View {n}: opens Problems on this language's broken texts, where the repairs and fixes are. Fix (owner
+   * W9: View {n} Errors: opens Problems on this language's broken texts, where the repairs and fixes are. Fix (owner
    * report): it read "Fix {n}" and counted every broken text, but it fixes nothing: it only opens the list, and few
    * of those texts have a fix by rule. Short so the row's columns fit; the tooltip and accessible name keep the
    * whole act with the language ("View 3 wrong translations in German in Problems").
@@ -858,14 +860,15 @@
       // The toggle names the row it opens, for a screen reader that lands on it alone.
       r.toggle.setAttribute("aria-label", t("overview.row.toggle", { language: row.name }));
       // The menu is rebuilt only when what applies changed, so an open menu is not closed for nothing.
-      const items = JSON.stringify([row.menu, row.off, state.busy, state.outdated || null]);
+      const items = JSON.stringify([row.menu, row.off, state.busy, state.outdated || null, row.name]);
       if (items !== r.items) {
         r.items = items;
         r.menu.button.setAttribute("aria-label", t("overview.row.menu", { language: row.name }));
         r.menu.button.setAttribute("title", t("overview.row.menu", { language: row.name }));
         r.menu.update(MENU_ITEMS.map(function (id) {
           // Change Languages applies to every row; the rest only where the controller says so.
-          return { id: id, label: t("overview.menu." + id), icon: MENU_ICONS[id], hidden: id !== "change_languages" && row.menu.indexOf(id) < 0,
+          // Each item names its language ("Export German Report"): the open menu hides which row it came from.
+          return { id: id, label: t("overview.menu." + id, { language: row.name }), icon: MENU_ICONS[id], hidden: id !== "change_languages" && row.menu.indexOf(id) < 0,
             // A run under way on this screen would refuse a second one; the item waits instead. Write Safe
             // Fixes runs repair --apply, which an outdated window may not (item 28).
             disabled: (Boolean(state.busy) && MENU_NAVIGATION.indexOf(id) < 0) || (id === "repair" && Boolean(state.outdated)) };
@@ -1740,12 +1743,17 @@
     v.progressKey = null;
     v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
       class: "ov-progress-section", children: v.progressHolder });
+    // The section's own act, beside its title: the home's separate "Languages:" line (a repeat of these rows)
+    // held it before.
+    v.changeLanguages = el("span", { class: "ov-change-languages" });
     v.languages = el("section", { class: "ov-languages", "aria-label": t("overview.section.languages") }, [
       // No count beside the title: the All chip carries it (each fact once).
       el("div", { class: "ov-languages-head" }, [
         el("h3", { class: "ov-section-title", text: t("overview.section.languages") }),
         v.filter.node,
-        v.sort.node]),
+        // Fix: "A to Z" and "Completeness" stood alone, with nothing saying they sort the list.
+        el("span", { class: "ov-sort" }, [el("span", { class: "kit-muted", text: t("overview.sort.shown") }), v.sort.node]),
+        v.changeLanguages]),
       v.change,
       v.rows,
       v.empty]);
@@ -1777,6 +1785,9 @@
       const state = Object.assign({}, table, { confirm: confirm || null, placed: true,
         confirmFor: confirm && confirm.anchor ? confirm.anchor : table.confirmFor });
       v.sort.update(v.sortItems, table.sort);
+      // Left out while the home's numbered steps offer the same button.
+      v.changeLanguages.replaceChildren.apply(v.changeLanguages, table.noChange ? []
+        : [kit.button({ label: t("overview.row.change_languages"), busyOnClick: false, onClick: function () { ctx.op("openLanguages"); } })]);
       drawChange(v.change, table.change);
       const seen = {};
       table.languages.forEach(function (row) {

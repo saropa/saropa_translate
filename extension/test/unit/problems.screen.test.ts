@@ -1743,20 +1743,20 @@ describe("problems screen: the Repairs needed card's counts and the app's files"
 
   it("shows each count with its own button", () => {
     const { s, card } = drawn({ fix: 235, check: 0, retranslate: 6816 });
-    assert.match(card().textContent, /235 can be fixed now/);
-    assert.match(card().textContent, /6,816 need retranslation/);
+    assert.match(card().textContent, /235 broken texts can be fixed now/);
+    assert.match(card().textContent, /6,816 broken texts need a new translation/);
     buttons(card(), "Fix Texts")[0].click();
     assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", act: "fix" });
     const again = drawn({ fix: 235, check: 0, retranslate: 6816 });
-    buttons(again.card(), "Retranslate")[0].click();
+    buttons(again.card(), "Retranslate Texts")[0].click();
     assert.deepEqual(again.s.ops().at(-1)!.args, { id: "repairs", act: "retranslate" });
   });
 
   it("offers no Fix button when no rule can fix anything", () => {
     const { card } = drawn({ fix: 0, check: 0, retranslate: 4 });
-    assert.match(card().textContent, /0 can be fixed now/);
+    assert.match(card().textContent, /0 broken texts can be fixed now/);
     assert.equal(buttons(card(), "Fix Texts").length, 0);
-    assert.equal(buttons(card(), "Retranslate").length, 1);
+    assert.equal(buttons(card(), "Retranslate Texts").length, 1);
   });
 
   it("warns that the app files are not updated, with Run Update in the same card", () => {
@@ -1857,8 +1857,8 @@ describe("problems screen: the Repairs needed card, review fixes", () => {
 
   it("says retranslation is not counted yet, and keeps its button", () => {
     const { card } = drawn({ fix: 2, check: 0, retranslate: null }, { update: null, result: null });
-    assert.match(card.textContent, /Not counted yet: how many need retranslation\./);
-    assert.match(card.textContent, /2 can be fixed now/);
-    assert.equal(buttons(card, "Retranslate").length, 1);
+    assert.match(card.textContent, /The texts that need a new translation are not counted yet\./);
+    assert.match(card.textContent, /2 broken texts can be fixed now/);
+    assert.equal(buttons(card, "Retranslate Texts").length, 1);
   });
 });
