@@ -41,6 +41,11 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 Release tooling now says why a test run will be slow. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
 
+### Fixed
+
+- An action that failed without an error message no longer reads "The action did not finish: [object Object]"; it shows the reason when one is given, else "The action did not finish."
+- **Do not show again** on a run notification now says when the setting could not be saved, with **Try Again** and **Open Settings**; before, nothing was said and the notifications kept coming.
+
 ### Internal
 
 - `publish.py` and `build.py` say before the tests how many workers run, and when low memory, a worker limit or a process using a full CPU core will slow them, name the cause with its fix (which program to close, the `Stop-Process` command); a reduced run repeats it in the final summary. Nothing is closed automatically.

@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { causeCard, causeText, pickCause } from "../../src/causes";
+import { causeCard, causeText, pickCause, thrownReason } from "../../src/causes";
 import { Cause, ProgressStream } from "../../src/progressLine";
 import { RunService } from "../../src/screens/runService";
 import { FakeSpawn } from "./fakeChild";
@@ -271,5 +271,24 @@ describe("failure causes: a run that fails", () => {
     spawn.last.child.err('saropa-cause: {"v":1,"code":"plural_number_held","count":3}\nsaropa-cause: {"v":1,"code":"disk_full"}\n').close(1);
     const out = await run;
     assert.equal(out.cause?.code, "disk_full");
+  });
+});
+
+describe("a thrown value in words", () => {
+  const said = (detail: string) => `The action did not finish: ${detail}`;
+
+  it("reads an Error, a string and the message fields of a plain object", () => {
+    assert.equal(thrownReason(t, new Error("Access denied\n    at save")), said("Access denied."));
+    assert.equal(thrownReason(t, "Access denied"), said("Access denied."));
+    assert.equal(thrownReason(t, { error: "Access denied" }), said("Access denied."));
+    assert.equal(thrownReason(t, { error: { message: "Access denied" } }), said("Access denied."));
+    assert.equal(thrownReason(t, { reason: "Access denied" }), said("Access denied."));
+    assert.equal(thrownReason(t, { code: "EACCES" }), said("EACCES."));
+  });
+
+  it("never shows [object Object]: a value with no words gets the plain sentence", () => {
+    for (const value of [{}, { status: 500 }, { message: { text: "x" } }, { message: "  " }, [], new Error(""), null, undefined]) {
+      assert.equal(thrownReason(t, value), "The action did not finish.");
+    }
   });
 });

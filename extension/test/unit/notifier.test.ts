@@ -5,8 +5,8 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
-  finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyRows, writtenCount }
+import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, RunNoticeOff, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
+  finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyRows, turnOffRunNotice, writtenCount }
   from "../../src/notifier";
 import { ProjectCheck } from "../../src/checks/types";
 import { RunState } from "../../src/screens/protocol";
@@ -433,5 +433,53 @@ describe("one notification at a time", () => {
     await new Promise((resolve) => setImmediate(resolve));
     gate.offer(notice("four"));
     assert.deepEqual([shown, clicked], [["one", "three", "four"], ["one"]]);
+  });
+});
+
+describe("Do not show again, when the setting cannot be saved", () => {
+  /** A window whose save fails `failures` times and whose warning is answered with the given labels in turn. */
+  function window(failures: number, answers: (string | undefined)[]) {
+    const seen = { saves: 0, warnings: [] as { text: string; labels: string[] }[], opened: 0, logged: [] as string[] };
+    const host: RunNoticeOff = {
+      save: async () => {
+        if (++seen.saves <= failures) {
+          throw new Error("Unable to write into user settings");
+        }
+      },
+      warn: async (text, labels) => {
+        seen.warnings.push({ text, labels });
+        return answers.shift();
+      },
+      openSettings: () => seen.opened++,
+      log: (line) => seen.logged.push(line),
+    };
+    return { host, seen };
+  }
+
+  it("says nothing when the save works", async () => {
+    const { host, seen } = window(0, []);
+    await turnOffRunNotice(t, host);
+    assert.deepEqual([seen.saves, seen.warnings.length], [1, 0]);
+  });
+
+  it("says the notices are still on, why, and offers Try Again and Open Settings", async () => {
+    const { host, seen } = window(1, [undefined]);
+    await turnOffRunNotice(t, host);
+    assert.deepEqual(seen.warnings, [{ labels: ["Try Again", "Open Settings"],
+      text: "Run notifications are still on. The action did not finish: Unable to write into user settings. Try again, or turn them off in Settings." }]);
+    assert.equal(seen.logged.length, 1);
+    assert.equal(seen.opened, 0);
+  });
+
+  it("Try Again saves again, and warns again while it still fails", async () => {
+    const { host, seen } = window(2, ["Try Again", "Try Again"]);
+    await turnOffRunNotice(t, host);
+    assert.deepEqual([seen.saves, seen.warnings.length], [3, 2]);
+  });
+
+  it("Open Settings opens the option", async () => {
+    const { host, seen } = window(1, ["Open Settings"]);
+    await turnOffRunNotice(t, host);
+    assert.deepEqual([seen.saves, seen.opened], [1, 1]);
   });
 });

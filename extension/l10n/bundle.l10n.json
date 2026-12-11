@@ -828,6 +828,7 @@
   "Run anyway": "Run anyway",
   "Run failed: {label}": "Run failed: {label}",
   "Run it again.": "Run it again.",
+  "Run notifications are still on. {reason} Try again, or turn them off in Settings.": "Run notifications are still on. {reason} Try again, or turn them off in Settings.",
   "Run the Installer": "Run the Installer",
   "Run this in your own terminal: {command}": "Run this in your own terminal: {command}",
   "Run {step} now? It runs: {command}": "Run {step} now? It runs: {command}",
