@@ -46,7 +46,6 @@ import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runEndMs, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, isRepairLog, logFiles, logsNewestFirst, newestLog, registeredName, samePath, toolRecord } from "./project";
-import { OPEN_UPDATE_LOG_COMMAND, SelfUpdater, UPDATE_COMMAND, updateCard } from "./selfUpdate";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
   openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
@@ -109,10 +108,6 @@ interface GitApiLite {
 const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 /** Wait after activation before the start-up checks, so VS Code start-up settles first (plan 4A.1). */
 const STARTUP_DELAY_MS = 3000;
-
-/** How often the self-update check looks again while the window stays focused, and the least time between two looks. */
-const UPDATE_CHECK_MS = 5 * 60 * 1000;
-const UPDATE_FOCUS_GAP_MS = 30 * 1000;
 
 /** vscode.l10n.t with the one signature the shared modules use ({name} placeholders). */
 const t: Translate = (message, args) => (args ? vscode.l10n.t(message, args) : vscode.l10n.t(message));
@@ -188,10 +183,6 @@ class Extension {
   private liveBridge: Bridge | null = null;
   /** Set while a newer version than the running one is installed (outdated.ts, R-P16). */
   private outdated: OutdatedWindow | null = null;
-  /** Notices that the extension source is newer than this installed copy, and updates it (selfUpdate.ts). */
-  private readonly updater: SelfUpdater;
-  /** When the self-update check last ran, so returning to the window twice in a moment reads the sources once. */
-  private updateCheckedAt = 0;
   /** When this window's extension host started; only a version installed later needs a reload. */
   private readonly hostStartedAt = Date.now() - process.uptime() * 1000;
   private setupItems: SetupItem[] | null = null;
@@ -277,24 +268,7 @@ class Extension {
       log: (line) => this.log.appendLine(line),
       t,
     });
-    // Made before the sidebar and screens, which both draw its card.
-    this.updater = new SelfUpdater({
-      extensionPath: context.extensionPath,
-      toolFolder: () => this.config().get<string>("repoPath", ""),
-      python: () => this.python(),
-      // A build never carries the owner go-ahead.
-      env: () => childEnvFor(this.childBase(), false, false),
-      vsix: () => path.join(this.data(), "update", "saropa-translate.vsix"),
-      openLog: () => openLiveLog(this.data(), { what: "Update Extension", file: "update_extension" }, new Date(), process.env),
-      // VS Code's own install, not the "code" command line, which needs PATH and left the old files in place.
-      install: (vsix) => vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(vsix)),
-      changed: () => {
-        this.sidebar.refresh();
-        // The same redraw an installed version change uses: every open screen takes its header again.
-        this.screens.outdatedChanged();
-      },
-    });
-    this.sidebar = new Sidebar(t, () => this.repo() !== null, () => updateCard(this.updater.state, t));
+    this.sidebar = new Sidebar(t, () => this.repo() !== null);
     const newId = () => crypto.randomBytes(12).toString("hex");
     const readOrNull = (file: string): string | null => {
       try {
@@ -415,7 +389,6 @@ class Extension {
       writesEnded: () => { void this.autoCommit.attempt(); this.afterRun.startPutOff(); },
       // A repair write asks fresh; a frame takes the last answer, so drawing never reads the disk.
       outdated: (fresh) => (fresh ? this.checkOutdated() : this.outdated),
-      update: () => updateCard(this.updater.state, t),
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
       flags: () => this.config().get<Record<string, string>>("flags", {}),
       openFile: (file, line) => this.openFile(file, line), executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
@@ -1282,35 +1255,6 @@ class Extension {
     return next;
   }
 
-  /** Look whether the extension source changed; `force` skips the short gap between two looks. */
-  private checkUpdate(force = false): void {
-    const now = Date.now();
-    if (force || now - this.updateCheckedAt >= UPDATE_FOCUS_GAP_MS) {
-      this.updateCheckedAt = now;
-      void this.updater.check();
-    }
-  }
-
-  /**
-   * Update Extension, from the card, the sidebar row or the Command Palette. Progress and failures show on the
-   * Translate screen's card, which is opened so a palette call has a visible outcome.
-   */
-  private async updateExtension(): Promise<void> {
-    await this.updater.check();
-    const kind = this.updater.state.kind;
-    // Nothing to do: say which of the two reasons holds, since a palette call must not end in silence.
-    if (kind === "none") {
-      void vscode.window.showInformationMessage(this.updater.source() ? t("The extension is up to date.")
-        : t("Updating applies to an installed copy whose tool folder holds the extension source."));
-      return;
-    }
-    this.openScreen("translate");
-    // Missing packages, a running update and a pending reload only need the card shown.
-    if (kind === "stale" || kind === "failed") {
-      await this.updater.update();
-    }
-  }
-
   // ---- section overflow menus ------------------------------------------------------
 
   /** Refresh: rerun every check of a section's tabs, open or not. */
@@ -1897,9 +1841,6 @@ class Extension {
     register(SHOW_RUN_COMMAND, (runId?: unknown) => this.showRun(runId));
     register("saropaTranslate.turnAlertsOn", () => this.turnAlertsOn());
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
-    register(UPDATE_COMMAND, () => this.updateExtension());
-    // Reached only from the failure card, so there is always a log by then.
-    register(OPEN_UPDATE_LOG_COMMAND, () => (this.updater.logPath ? this.openFile(this.updater.logPath) : undefined));
     // Each section's gear and its overflow actions.
     // openPage is a public deep link (WS26): {page, project?, locale?} from a sibling, or a plain page id.
     register("saropaTranslate.openPage", (id?: unknown) => this.suite.openPage(id));
@@ -2008,7 +1949,7 @@ class Extension {
       vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.scheduler.focus(); } }),
       // An update installed in this window, or in another one while this was in the background (R-P16).
       vscode.extensions.onDidChange(() => { this.checkOutdated(); }),
-      vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.checkOutdated(); this.checkUpdate(); } }),
+      vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.checkOutdated(); } }),
       ...hoverProviders(),
       { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); this.helperService.dispose(); } },
       { dispose: () => this.suite.dispose() });
@@ -2018,10 +1959,6 @@ class Extension {
       this.recheckSettings();
       // An update installed between the window's start and this activation shows at once (R-P16).
       this.checkOutdated();
-      // Reads the sources only now, after start-up, then now and then while the window is in use.
-      this.checkUpdate(true);
-      const updates = setInterval(() => { if (vscode.window.state.focused) { this.checkUpdate(); } }, UPDATE_CHECK_MS);
-      this.context.subscriptions.push({ dispose: () => clearInterval(updates) });
       this.suite.connectSiblings();
       // Found now so Open Captured Log shows before the first line; installs and removals are followed.
       void this.captureLog.connect();

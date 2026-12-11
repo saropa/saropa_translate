@@ -68,9 +68,6 @@
     // The out-of-date window warning (frame.outdated) with its fix; filled only while it holds.
     const outdatedBox = el("div", { class: "screen-outdated", role: "alert", hidden: true });
     let outdatedShape = "";
-    // The self-update card (frame.update): the sentence with its buttons; filled only while there is one.
-    const updateBox = el("div", { class: "screen-outdated", role: "status", hidden: true });
-    let updateShape = "";
     const refresh = kit.iconButton("refresh", t("kit.header.refresh"), function () {
       // The icon turns at once (the click is seen) and stops when the next frame says the check began or ended.
       refreshing = true;
@@ -94,7 +91,7 @@
     ]);
     const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh, openWarnings]);
     const tablist = el("div", { class: "screen-tabs", role: "tablist", "aria-label": t("kit.tabs.label", { section: t("kit.section." + o.section) }) });
-    const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), outdatedBox, updateBox, tablist]);
+    const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), outdatedBox, tablist]);
 
     // ------------------------------------------------------------ run bar
     const runIcon = el("span", { class: "run-icon" });
@@ -468,28 +465,6 @@
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
       outdatedBox.appendChild(kit.button({ label: old.fix.label, icon: "refresh", kind: "secondary",
         onClick: function () { if (o.onFix) { o.onFix(old.fix); } } }));
-    }
-
-    /**
-     * The extension's own update (frame.update): one status icon (a spinner while it runs), the sentence and the
-     * buttons that clear it. Rebuilt only when it changes, so a redraw does not take focus from a button.
-     */
-    function paintUpdate(f) {
-      const card = f && f.update ? f.update : null;
-      const shape = card ? JSON.stringify(card) : "";
-      if (shape === updateShape) { return; }
-      updateShape = shape;
-      updateBox.hidden = !card;
-      updateBox.replaceChildren();
-      if (!card) { return; }
-      updateBox.appendChild(card.tone === "busy" ? kit.icon("loading", { spin: true })
-        : card.tone === "problem" ? kit.icon("error", { tone: "bad" })
-          : card.tone === "ok" ? kit.icon("pass", { tone: "ok" }) : kit.icon("warning", { tone: "warn" }));
-      updateBox.appendChild(el("span", { class: "screen-outdated-text", text: card.text }));
-      (card.buttons || []).forEach(function (fix) {
-        updateBox.appendChild(kit.button({ label: fix.label, kind: "secondary",
-          onClick: function () { if (o.onFix) { o.onFix(fix); } } }));
-      });
     }
 
     /**
@@ -887,7 +862,6 @@
       paintProject(current);
       paintFreshness(current);
       paintOutdated(current);
-      paintUpdate(current);
       ((current && current.tabs) || []).forEach(function (c) {
         if (tabs[c.id]) { setCount(tabs[c.id], c.count, c.level, c.tip); }
       });

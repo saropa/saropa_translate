@@ -50,6 +50,10 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 - **Setup > Engine** no longer draws an arrow before the model name that looked like an expander, and the Ollama version and model name are the same text size as the rest of their step; count tiles on the browser dashboard use that size too.
 - A setting's explanation now opens from an **Explain** toggle instead of an (i) icon with a garbled tooltip, and on **Setup > Engine** a model with no smaller backup on this PC says in one sentence that the run stops if it will not load.
 
+### Updated
+
+- The VS Code extension no longer updates itself: the **Update Extension** button, sidebar row and command are removed, so Saropa Translate never builds, packages or installs itself.
+
 ### Internal
 
 - `publish.py` and `build.py` say before the tests how many workers run, and when low memory, a worker limit or a process using a full CPU core will slow them, name the cause with its fix (which program to close, the `Stop-Process` command); a reduced run repeats it in the final summary. Nothing is closed automatically.
