@@ -318,7 +318,9 @@
           kind: "secondary", disabled: busy, busyOnClick: true, onClick: function () { ctx.op("undo"); } }) : null
       ]),
       own ? noteLine(noteLevel(n.code), noteWords(n),
-        n.code === "push_failed" && p && p.target ? pushButton(t("finish.push.again")) : needsScm ? scmButton(ctx) : null) : null,
+        // Fix: a refused push with no target to push to (detached head, no remote) had no button. Push Again needs a
+        // target; without one the way on is Source Control, as for the other refusals Git alone can clear.
+        n.code === "push_failed" ? (p && p.target ? pushButton(t("finish.push.again")) : scmButton(ctx)) : needsScm ? scmButton(ctx) : null) : null,
       // A failed undo says what to do next, as a refused commit does.
       own && n.code === "undo_failed" ? el("p", { class: "kit-muted", text: t("finish.note.undo_failed_fix") }) : null
     ]);

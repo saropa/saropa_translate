@@ -181,6 +181,15 @@ describe("finish screen", () => {
     assert.match(none.screen.textContent, /no remote to push to/);
   });
 
+  // Fix: a refused push with no target to push to (no remote, detached head) named Push Again nowhere and had no button.
+  it("a refused push with no target carries Source Control on its own line, besides the no-remote line", () => {
+    const d = show(view({ files: [], history: [], push: { target: null, ahead: 1 }, note: { code: "push_failed", text: "no upstream" } }));
+    assert.match(d.screen.textContent, /The push failed: no upstream/);
+    assert.equal(d.buttons("Push Again").length, 0);
+    // One beside the no-remote line, one beside the failure.
+    assert.equal(d.buttons("Open Source Control").length, 2);
+  });
+
   // The switches moved to Setup > Languages' Git card; Finish shows the values and the way there.
   it("shows the project's Git choices read-only with Change Git Choices", () => {
     const d = show(view());

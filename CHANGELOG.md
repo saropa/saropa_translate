@@ -82,6 +82,7 @@ Screens are easier to read, errors say what to do and link the files they name, 
 - **Fix Plural Texts** now fixes French, Portuguese, Hindi, Bengali and Persian texts whose `=1` and `one` forms are worded differently: `one` becomes `=0`, so 1 shows the singular text and 0 shows the count; before, they were all left for a hand edit.
 - A translation run no longer leaves long texts untranslated because the model joined their paragraphs: they are sent again one line at a time and put back together with the original line breaks.
 - Texts made only of placeholders and punctuation (such as `{symbol} {code}`) are now written as they are instead of being rejected as untranslated English on every run.
+- A refused push on **Finish** with no branch target to push to (a detached head or no remote) now has **Open Source Control** beside its message; before, only **Push Again** was offered, and only when a target existed.
 
 ### Updated
 

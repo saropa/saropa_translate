@@ -37,3 +37,13 @@ Each Python file in its own process from its folder, cache isolated, owner go-ah
 - ar and fr locale strings for the new text (holding card, repeated-words rows, before-commit wording where new) are not written; they come from a translation run that needs the owner's go-ahead.
 - `loop.run` allows one extra copy beyond the English's own repeat.
 - The Ollama-log work is not part of this report.
+
+## Hardening
+
+A second read covered the parts of `6b252058` and `aa7132e7` the first review skipped (Finish, Languages and Translate screens, `afterRunAuto.ts`, `autoCommit.ts`, schema, presets, holding card).
+
+- Fixed: a refused push on Finish with no push target had no button. `finish.js` now draws Open Source Control beside it; a screen test pins it.
+- No-space languages (Chinese, Japanese, Thai, Lao, Khmer, Burmese): `loop.echo` returns nothing for them by design (`_NO_SPACE`). `loop.run` needs a separator between copies, so an ordinary unspaced sentence is not held; an unspaced loop stays the soft `loop.repeat`; the repair returns nothing instead of failing. `NoSpaceLanguageTests` in `test_validate_loop_hard.py` pins these with fake text.
+- Open gap, unchanged: the word-run pattern uses `\w`, which does not match combining marks, so a spaced loop in Thai or an Indic script with vowel marks ("บันทึก บันทึก บันทึก") reads as the soft `loop.doubled`, not the hard `loop.run`. This holds fewer texts, never more. Closing it needs a validator version bump and a decision on the false-hold risk: unverified.
+- Warnings on Finish and Setup > Languages were listed; each has its button or a plain sentence saying what to do and where. The holding card's Set Aside button is drawn only on a host that issues one-click tokens; the VS Code panel always does.
+- Tests: the Python files covering the touched modules (52 files plus `test_entry_dispatch`) passed, each in its own process; `test_accept_held_pins` passed in this run. Extension: `tsc -p .` clean; afterRun, finish.controller, finish.screen, languages.tab, style.guards, problems.held, translate.controller, translate.screen, causes, inventory passed. `scripts/build.py check` PASS.

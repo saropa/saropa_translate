@@ -97,5 +97,57 @@ class RunTests(unittest.TestCase):
         self.assertIsNone(collapse_repeat("Да", "ru", english="Yes"))
 
 
+class NoSpaceLanguageTests(unittest.TestCase):
+    """Languages written without spaces between words (Chinese, Japanese, Thai, Lao, Khmer, Burmese).
+
+    Fake texts only. Neighbors mean nothing there, so loop.echo never reads them, and loop.run needs a
+    separator between copies, so an ordinary unspaced sentence is neither held nor a reason to crash.
+    """
+
+    # (English, value, locale): ordinary sentences that must stay clean, including regional tags.
+    CLEAN = (
+        ("Settings and privacy", "设置和隐私选项", "zh"),
+        ("Open the file", "ファイルを開く", "ja"),
+        ("Save changes", "บันทึกการเปลี่ยนแปลง", "th"),
+        ("Hello", "ສະບາຍດີ", "lo"),
+        ("Hello", "ជំរាបសួរ", "km"),
+        ("Hello", "မင်္ဂလာပါ", "my"),
+        ("Hello world today", "こんにちは。世界。今日。", "ja-JP"),
+        ("Back", "返回", "zh-Hant"),
+        ("Back", "ย้อนกลับ", "th-TH"),
+    )
+
+    def test_ordinary_unspaced_text_is_not_held(self):
+        """No hard loop finding and no exception for any of the clean texts."""
+        for english, value, locale in self.CLEAN:
+            with self.subTest(locale=locale, value=value):
+                found = validate(english, value, ValidateContext(locale, "generic"))
+                self.assertTrue(is_hard_clean(found))
+                self.assertEqual([f.check_id for f in found if f.check_id in ("loop.echo", "loop.run")], [])
+
+    def test_empty_value_does_not_crash_the_loop_checks(self):
+        """An empty value is another check's finding (empty), never a loop finding or an exception."""
+        self.assertEqual(ids("Back", "", "zh"), [])
+
+    def test_echo_never_reads_unspaced_languages(self):
+        """A doubled word with a space in Thai or Chinese is at most the soft loop.doubled, never loop.echo."""
+        for locale in ("zh", "ja", "th", "lo", "km", "my"):
+            with self.subTest(locale=locale):
+                self.assertIsNone(garble.echo_span("Save", "保存 保存", locale))
+                self.assertNotIn("loop.echo", [i[0] for i in ids("Save", "保存 保存", locale)])
+
+    def test_unspaced_loop_stays_soft_and_collapse_does_not_crash(self):
+        """A loop with no spaces is the soft note; the repair returns None rather than failing."""
+        for value, locale in (("设置和隐私选项设置和隐私选项设置和隐私选项", "zh"), ("ファイルを開くファイルを開く", "ja")):
+            with self.subTest(locale=locale):
+                self.assertEqual(ids("Open the file", value, locale), [("loop.repeat", "soft")])
+                self.assertIsNone(collapse_repeat(value, locale, english="Open the file"))
+
+    def test_spaced_triple_is_still_a_loop(self):
+        """Three copies split by spaces are a real loop even in Chinese: the word-run check is script-blind."""
+        self.assertEqual(ids("Save", "保存 保存 保存", "zh"), [("loop.run", "hard")])
+        self.assertEqual(collapse_repeat("保存 保存 保存", "zh", english="Save"), "保存")
+
+
 if __name__ == "__main__":
     unittest.main()
