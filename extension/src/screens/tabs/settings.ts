@@ -29,7 +29,7 @@ import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
 import { ollamaUpSince } from "../ollamaStart";
 import { approvalKey, approvalStaleFor, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
-import { helperClick, helperView } from "./helperClick";
+import { helperStop, helperView } from "./helperClick";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -102,16 +102,16 @@ const controls: ControlSpec[] = [
   // Re-check of an unconfirmed restart (recheckFolder): a read of Ollama's log, so the gate is read.
   { fn: "setup.verify", label: "Re-check", gate: "read" },
   { fn: "profile_storage.measure", label: "Test Drive Speed", gate: "write" },
-  // The fix of a blocked "Translate when the PC is idle": starts the helper again when it is down (plan 9.2).
-  { fn: "daemon.serve", label: "Check Again", gate: "write" },
+  // Shown only when "Translate when the PC is idle" could not get its helper: starts or restarts it.
+  { fn: "daemon.serve", label: "Try Again", gate: "write" },
   { fn: "daemon.status", label: "Background Helper", gate: "dev" },
   { fn: "daemon.signals", label: "Power and Graphics Signals", gate: "dev" },
   { fn: "projects.list", label: "Checked Projects", gate: "dev" },
   // Allow Changes for the open project, in the "This project" section, for everyone: only as the fix of the
   // assistant picks it blocks. Taking it back is the switch on Setup > Languages (UI plan 4.3, item 6b).
   { fn: "projects.approve", label: "Allow Changes (this project)", gate: "write" },
-  // Background and idle runs (UI plan 4.3 section 2): Start and Stop the background helper, for everyone.
-  { fn: "daemon.serve", label: "Start Background Helper", gate: "write" },
+  // Background and idle runs (UI plan 4.3 section 2): stop this window's helper while the idle switch is off.
+  { fn: "daemon.serve", label: "Stop Background Helper", gate: "write" },
   { fn: "build.full", label: "Check and Test", gate: "dev" },
   { fn: "build.check", label: "Check Only", gate: "dev" },
   { fn: "build.test", label: "Test Only", gate: "dev" },
@@ -1319,20 +1319,9 @@ export interface IdleSwitchView {
 }
 
 /**
- * What the idle service says, with the helper log's Open Log reference when there is a log file: the screen
- * never gets a path it may open by itself. Null without a host service.
- */
-function idleCard(ctx: TabContext) {
-  const view = ctx.idleRuns?.view();
-  // canOpenFolder: with no log file the card names the log folder, and offers to open it where this window can.
-  return view ? { ...view, logRef: view.log ? ctx.ref(view.log) : null,
-    canOpenFolder: !!ctx.revealFolder && !view.log && !!view.logFolder } : null;
-}
-
-/**
  * The idle switch and what the card says about it (UI plan 4.3 section 2 and 9.2). The row comes from the
- * catalog (none from a tool that sent no catalog); the level from the idle service: blocked is yellow with its
- * fix under the switch, ready is green, a refused write is red, and everything else is neutral.
+ * catalog (none from a tool that sent no catalog); the level from the card's one helper line (helperView): a
+ * problem while the switch is on is yellow, a working setup is green, a refused write is red, the rest neutral.
  */
 export function idleSwitchView(ctx: TabContext, data: SettingsData | null): IdleSwitchView {
   const group = data?.view.catalog?.rows.find((r) => r.id === IDLE_ROW)?.group;
@@ -1340,11 +1329,11 @@ export function idleSwitchView(ctx: TabContext, data: SettingsData | null): Idle
   const rows = data && found ? groupRows(ctx, data, found).filter(isIdleRow) : [];
   const reasons: string[] = [];
   let level: StatusLevel | null = null;
-  const idle = ctx.idleRuns?.view() ?? null;
-  // Only a setup the idle service calls working is green.
-  if (idle?.phase === "ready") {
+  const line = helperView(ctx);
+  // Green only while idle runs are on and working.
+  if (line.level === "ok" && ctx.idleRuns?.view().on) {
     level = "ok";
-  } else if (idle?.phase === "blocked") {
+  } else if (line.level === "attention") {
     reasons.push("idle_blocked");
     level = "attention";
   }
@@ -1965,12 +1954,13 @@ function developer(ctx: TabContext) {
   }
   const pc = shown(ctx.check<PcData>("pc"));
   const projects = shown(ctx.check<SettingsData>("settings"))?.projects ?? null;
+  // The same live source as the Background and idle runs card. Fix: this came from the daily PC check, so it
+  // could say "Running" for a helper that had been gone for hours.
+  const live = ctx.helperStatus;
+  const doc = live?.doc() ?? null;
   return {
-    helper: pc?.helper ? { running: pc.helper.running, state: pc.helper.status?.daemon?.state || null,
-      jobs: (pc.helper.status?.jobs || []).length,
-      // The Start/Stop click's own state, so the card shows a disabled button while it works and the
-      // failure reason inline (the stopped warning must always come with its fix).
-      busy: Boolean(ctx.memory.helperBusy), notice: (ctx.memory.helperNotice as string | undefined) || "" } : null,
+    helper: live && live.state() !== "checking" ? { running: live.state() === "running", state: doc?.daemon?.state || null,
+      jobs: (doc?.jobs || []).length } : null,
     signals: pc?.signals ? Object.entries(pc.signals).map(([name, v]) => ({ name, value: JSON.stringify(v) })) : null,
     // Read only (UI plan 4.3b P9): this window never approves or revokes another project; each project's
     // own Languages page does that, reached by opening the project from Setup > Projects.
@@ -2018,9 +2008,7 @@ function state(ctx: TabContext) {
       groups: data ? groups(ctx, data) : null,
       // The catalog groups with their rows and status (plan step 4); null from an older tool.
       catalog: data ? catalogView(ctx, data) : null,
-      // "Translate when the PC is idle": what runs, what stops it and its fix (plan 9.2); null without a host service.
-      idle: idleCard(ctx),
-      // The switch itself, on the same card as that status (UI plan 4.3 section 2).
+      // The "Translate when the PC is idle" switch, on the same card as the helper's line (UI plan 4.3 section 2).
       idleSwitch: idleSwitchView(ctx, data ?? null),
       // The open project's own settings, drawn first; everything in `catalog` is app-wide (owner ruling).
       project: data ? projectView(ctx, data) : null,
@@ -2036,8 +2024,8 @@ function state(ctx: TabContext) {
         notes: setup.filter((i) => i.state === "ok" && i.neutral).map((i) => setupRow(i, ctx)),
       } : null,
     },
-    // "Background and idle runs" (UI plan 4.3 section 2): the helper's state with Start or Stop, for everyone,
-    // moved from the Translate card. Its own section, above the app-wide fold.
+    // "Background and idle runs" (UI plan 4.3 section 2): the one line about the background helper with its
+    // buttons, for everyone. Its own section, above the app-wide fold.
     background: helperView(ctx),
     dev: developer(ctx),
   };
@@ -2642,29 +2630,30 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     // not a click, so nothing changes, and the line beside the button says so rather than looking dead.
     memory.openApproval = { ...(memory.openApproval || {}), note: approvalStaleLine(ctx) };
   } else if (op === "openHelperLogs") {
-    // The idle card's Open Log Folder. The folder comes from the idle service, never from the screen.
+    // The background card's Open Log Folder. The folder comes from the idle service, never from the screen.
     const folder = ctx.idleRuns?.view().logFolder;
     const opened = folder && ctx.revealFolder ? await ctx.revealFolder(folder) : false;
-    // A folder that could not be opened is said, so the click is never silent, with what to do about it.
+    // A folder that could not be opened is said, so the click is never silent, with what to do about it. The
+    // helper has no Start button: the idle switch is what starts it, so the line names the switch.
     if (!opened) {
-      memoryOf(ctx).notice = ctx.t("The log folder could not be opened. It is made when the helper first starts: start the background helper, then press Open Log Folder again.");
+      memoryOf(ctx).notice = ctx.t("The log folder could not be opened. It is made when the helper first starts: turn on Translate when the PC is idle, then press Open Log Folder again.");
     }
     ctx.refresh();
     return;
   } else if (op === "idleRetry") {
-    // The fix button of a blocked idle-runs card: start the helper again when it is down and ask it for
-    // jobs again. The card shows the busy state and then the new answer, so the click is never silent.
+    // Try Again (or Check Again): start or restart the helper and ask it for jobs again. The card shows the
+    // busy state and then the new answer, so the click is never silent.
     if (ctx.idleRuns) {
       await ctx.idleRuns.retry();
+      ctx.helperStatus?.poll();
     } else {
       memory.notice = ctx.t("Idle runs cannot be checked from here.");
     }
     ctx.refresh();
     return;
-  } else if (op === "helperStart" || op === "helperStop") {
-    // The Background and idle runs card's buttons, for everyone since item 6b (it was a developer group): the
-    // same click as the Translate tab (shared module), which starts no model by itself.
-    await helperClick(ctx, op === "helperStart");
+  } else if (op === "helperStop") {
+    // The background card's Stop, offered only with the idle switch off. There is no Start: the switch starts it.
+    await helperStop(ctx);
     return;
   } else if (op === "release" && ctx.dev) {
     // Writes the install file into the tool folder and runs every test, so it asks first. It uploads nothing.
@@ -2844,9 +2833,8 @@ export const controller: TabController = {
       case "build":
       case "release":
         return "section:dev";
-      case "helperStart":
       case "helperStop":
-        // The Background and idle runs card holds both buttons, so their run bar and notice open there.
+        // The button is on the Background and idle runs card.
         return "section:" + BACKGROUND_SECTION;
       case "approve":
         // The open project's own button runs in the "This project" section's approval slot. No other

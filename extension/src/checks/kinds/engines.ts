@@ -379,8 +379,12 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
 export const kind: CheckDefinition<EnginesData> = {
   kind: "engines",
   run: runEngines,
-  // Start-up, window focus (an Ollama just installed or started is noticed without a button) and every
-  // 10 minutes while a screen shows it (plan 4A.1). The engine check reads no project file.
+  // Start-up, window focus once the result is 5 minutes old (an Ollama installed or started outside the
+  // tool is noticed without a button) and every 10 minutes while a screen shows it (plan 4A.1). The engine
+  // check reads no project file.
   triggers: { startup: true, focus: true, everyMs: 10 * 60 * 1000, maxAgeMs: 5 * 60 * 1000 },
   needsFolder: false,
+  // One result serves every window, except while Go back is offered: the old-text count made then is of the
+  // open project only, and another project's window must not show it.
+  machineWide: (data) => !!data?.cli && !data.cli.rollback?.available,
 };

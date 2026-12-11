@@ -200,7 +200,7 @@ class JobRunLogTests(HelperRig):
             self.svc.tick()
         cause = self.svc.queue.get(job_id).cause
         self.assertIn("CLAUDECODE is set", cause)
-        self.assertIn("Start Background Helper", cause)
+        self.assertIn("Translate when the PC is idle", cause)
 
 
 class AgentRefusalTextTests(unittest.TestCase):
@@ -213,7 +213,7 @@ class AgentRefusalTextTests(unittest.TestCase):
         problems = schema.check_owner(rec)
         self.assertEqual(len(problems), 1)
         self.assertIn("CLAUDE_AGENT_SDK_VERSION is set", problems[0])
-        self.assertIn("Translate tab > Start Background Helper", problems[0])
+        self.assertIn("turn on Translate when the PC is idle in Setup > Settings", problems[0])
         cli = schema.check_owner(schema.owner_record("cli", env.START, agent_env=["A", "B"]))
         self.assertIn("A, B are set", cli[0])
         many = schema.agent_refusal(["A", "B", "C", "D", "E"])

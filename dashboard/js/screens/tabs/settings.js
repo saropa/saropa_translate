@@ -26,7 +26,7 @@
   // outside the app-wide fold. Every other section is app-wide and sits inside that one collapsed fold.
   const PROJECT = "project";
   // "Background and idle runs" (UI plan 4.3 section 2, item 6b): a fixed card under the open project's section,
-  // also outside the app-wide fold. It holds the idle switch, the overnight window and the helper's Start / Stop.
+  // also outside the app-wide fold. It holds the idle switch, the helper's one line and the overnight window.
   // The controller's BACKGROUND_SECTION is the same id.
   const BACKGROUND = "background";
   /** True for a section that stands above the app-wide fold rather than inside it. */
@@ -592,83 +592,6 @@
     },
 
     /**
-     * "Translate when the PC is idle" (plan 9.2): what the switch is doing, under the switch itself. Off draws
-     * nothing (the switch says it, neutral). Blocked shows one warning marker, the plain reason and its fix in
-     * the same card (UI guide 7.11): a button where a click can clear it, else a sentence naming where to go,
-     * followed by Check Again. Ready is green only while the helper runs and every included project has its job
-     * or nothing to translate, so the screen never shows green when idle runs cannot happen.
-     */
-    idle: function (idle) {
-      if (!idle || !idle.on) { return null; }
-      if (idle.phase === "starting") {
-        return [el("p", { class: "set-row" }, [kit.spinner(),
-          el("span", { text: t("settings.idle.starting") })])];
-      }
-      if (idle.phase === "ready") {
-        return [el("p", { class: "set-row" }, [kit.status({ level: "ok", compact: true }).node,
-          // Fix: one waiting job read "1 idle jobs wait"; the count now picks the singular or plural string.
-          el("span", { text: idle.waiting > 0 ? kit.tp("settings.idle.ready_waiting", idle.waiting, { count: kit.number(idle.waiting) })
-            : t("settings.idle.ready_nothing") })])];
-      }
-      // Blocked: the reason, then the per-project reasons when no project can run, then the fix.
-      const lines = [el("p", { class: "set-row" }, [kit.status({ level: "attention", compact: true }).node,
-        el("span", { text: t("settings.idle.why." + idle.why) })])];
-      if (idle.why === "no_projects" && idle.skipped.length) {
-        lines.push(el("ul", { class: "set-list" }, idle.skipped.map(function (s) {
-          // The helper's reason codes are known words; an unknown one from a newer helper shows the code itself.
-          const known = ["not_included", "changes_not_allowed", "unreadable"].indexOf(s.why) >= 0;
-          return el("li", { text: s.project + ": " + (known ? t("settings.idle.skip." + s.why) : s.why) });
-        })));
-      }
-      // Fix: a refusal showed the helper's raw words alone ("body is not JSON"), naming no request and no
-      // file. It now names the request, labels the answer and gives the log's full path. The helper's words
-      // are untrusted, shown as text only.
-      if (idle.why === "refused") {
-        const detail = function (key, values) { lines.push(el("p", { class: "kit-muted", text: t(key, values) })); };
-        if (idle.request) { detail("settings.idle.refused.request", { request: idle.request }); }
-        const answer = (idle.problems || []).join("; ");
-        detail(answer ? "settings.idle.refused.answer" : "settings.idle.refused.no_answer", { answer: answer });
-        if (idle.log) {
-          detail("settings.idle.refused.log", { path: idle.log });
-        } else if (idle.logFolder) {
-          detail("settings.idle.refused.log_folder", { path: idle.logFolder });
-          // Fix: the folder was only text to copy by hand; this opens it where this window can.
-          if (idle.canOpenFolder) {
-            lines.push(el("div", { class: "set-row" }, kit.button({ label: t("settings.idle.open_log_folder"), kind: "secondary",
-              icon: "folder-opened", busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } })));
-          }
-        }
-        // A helper this window did not start cannot be restarted from here: say what to do and where.
-        if (!idle.owned) { detail("settings.idle.refused.elsewhere"); }
-      }
-      // A helper that is down or did not start: the button starts it. One that never answered, or one this
-      // window started that refused: the button restarts it. Every other reason is cleared elsewhere (the
-      // sentence above names where), and Check Again asks the helper again afterwards.
-      const restarts = idle.why === "no_answer" || (idle.why === "refused" && Boolean(idle.owned));
-      const starts = restarts || idle.why === "helper_down" || idle.why === "not_started" || idle.why === "old_helper";
-      if (idle.why !== "no_tool") {
-        // Starting the helper clears the warning and runs no model by itself, so it is the blue fix (UI guide 5.2).
-        const label = restarts ? "settings.idle.restart" : starts ? "settings.idle.start" : "settings.idle.retry";
-        lines.push(el("div", { class: "set-row" }, [kit.button({ label: t(label),
-          kind: starts ? "action" : "secondary", icon: restarts ? "debug-restart" : starts ? "debug-start" : "refresh", disabled: idle.busy,
-          onClick: function () { context.op("idleRetry"); } }),
-        // The log the card just named, one click away.
-        idle.why === "refused" && idle.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file",
-          busyOnClick: false, onClick: function () { context.openRef(idle.logRef); } }) : null,
-        // Fix: the per-project reasons say "in Setup > Projects" with no way there from the card.
-        idle.why === "no_projects" ? kit.button({ label: t("settings.dev.open_projects"), kind: "secondary", icon: "go-to-file",
-          busyOnClick: false, onClick: openProjects }) : null]));
-      } else {
-        // Fix (7.11): missing tool files are cleared by naming the tool folder, so the button opens that
-        // folder picker (the same command as Translate's card). It used to open every VS Code setting, with
-        // nothing pointing at the one to change.
-        lines.push(el("div", { class: "set-row" }, kit.button({ label: t("settings.idle.change_tool"), kind: "secondary",
-          icon: "folder-opened", busyOnClick: false, onClick: function () { context.command("saropaTranslate.chooseRepoFolder"); } })));
-      }
-      return lines;
-    },
-
-    /**
      * The overnight window (UI plan 9.7, rows B7-B9 as one part): start and stop on the half hour, on the
      * 12-hour clock, and the days. Every change sends the whole window, so it is never half saved; a
      * window with no day is refused by the controller and the box comes back.
@@ -905,7 +828,7 @@
 
     /**
      * The background helper's state and signals, under the helper group's settings (plan 4.3). Developer facts
-     * only: Start and Stop moved to the "Background and idle runs" card at the top (UI plan item 6b), so a
+     * only: the helper's line and buttons are on the "Background and idle runs" card at the top, so a
      * stopped helper is a plain fact here, said once with its fix in that card.
      */
     helper: function (dev) {
@@ -994,20 +917,17 @@
   }
 
   /**
-   * The "Background and idle runs" card (UI plan 4.3 section 2): the "Translate when the PC is idle" switch
-   * with what it is doing and its fix, then the overnight window and the background helper, each under its own
-   * subheading. The switch and its status stood in the closed "When translation runs" group, two folds away
-   * from the helper they depend on.
-   * `h` is the helper's state (null from an older extension), `sw` the switch's row and reasons, `idle` what
-   * the idle service last said.
+   * The "Background and idle runs" card (UI plan 4.3 section 2): the "Translate when the PC is idle" switch,
+   * directly under it the one line about the background helper, then the overnight window under its own
+   * subheading. `h` is that line (null from an older extension), `sw` the switch's row and reasons.
    */
-  function drawBackground(section, h, sw, idle, state) {
+  function drawBackground(section, h, sw, state) {
     const found = [];
     // The saved settings the overnight window part reads (null before the first settings check).
     const groups = (state.settings && state.settings.groups) || null;
     // The switch's row is a settings row like any other: its Explain toggle, its outcome and its run bar come with it. The
-    // overnight window's rows follow it (moved here from "When translation runs", owner complaint): the window
-    // times the helper's overnight jobs, so it belongs with the helper and the idle switch.
+    // overnight window's rows follow the helper's line (moved here from "When translation runs", owner complaint):
+    // the window times the helper's overnight jobs, so it belongs with the helper and the idle switch.
     const rows = (sw ? sw.rows : []).map(function (row) {
       const node = drawRow(row, groups, state, sw.reasons);
       found.push({ node: node, text: searchText(row) });
@@ -1019,20 +939,14 @@
     const windowRows = rows.filter(function (_node, i) { return !isSwitch(i); });
     // What the window is for, said once above its rows, only when the window is on this card.
     const night = (sw ? sw.rows : []).some(function (row) { return row.part === "overnight"; });
-    // Each part below the switch is searched by its own words, and wants attention only while blocked.
+    // Each part below the switch is searched by its own words, and wants attention only while something is wrong.
     const part = function (parts, wants) {
       if (!parts) { return null; }
       const node = tag(el("div", { class: "set-extra" }, parts), wants);
       found.push({ node: node, text: null });
       return node;
     };
-    const blocked = Boolean(idle && idle.on && idle.phase === "blocked");
-    const status = part(draw.idle(idle), blocked);
-    // When the idle fix above is itself "start the helper", the helper part must not offer a second Start.
-    const startsAbove = blocked && ["helper_down", "not_started", "no_answer", "old_helper"].indexOf(idle.why) >= 0;
-    // A helper that never answers is not called "running" under the line that says it does not answer.
-    const helper = h ? part([subheading("settings.dev.helper")].concat(drawHelper(h, startsAbove, blocked && idle.why === "no_answer")), false)
-      : null;
+    const helper = h ? part(drawHelper(h), h.level === "attention") : null;
     // Fix: the window's times and days stood between the idle switch and its status with no title, so they read
     // as part of the switch. A row of the window that wants attention keeps the whole block in view.
     const overnight = windowRows.length ? part([subheading("settings.schedule.window_title"), night ? draw.schedule()[0] : null,
@@ -1040,35 +954,48 @@
       windowRows.some(function (node) { return node.classList.contains("set-wants"); })) : null;
     section.rows = found;
     section.text = section.title.toLowerCase();
-    return [switchRows.length ? el("ul", { class: "set-settings" }, switchRows) : null, status, overnight, helper];
+    return [switchRows.length ? el("ul", { class: "set-settings" }, switchRows) : null, helper, overnight];
   }
 
   /**
-   * The background helper's part: its state in words, what it is for, and Start or Stop. Moved from the
-   * Translate tab's helper card (item 6b). Stopped is not a warning: the helper only serves background jobs,
-   * so Start is a gray choice; a click that did not work says why under the buttons. `startsAbove` leaves out
-   * the stopped sentence and Start, which the blocked idle status has just said and offered. `silent` leaves
-   * out the state words whatever they are: the helper does not answer, and the line above has said so.
+   * The one line about the background helper, and the buttons that belong to it. The extension decides which
+   * line (helperClick.ts), so the card says one thing about the helper. A warning's line says what to do, and
+   * its buttons are named for the act; the section header carries the one warning mark.
    */
-  function drawHelper(h, startsAbove, silent) {
-    const said = silent || (startsAbove && h.running === false);
-    const words = h.running === null ? t("settings.background.checking") : h.running ? t("settings.background.running")
-      : t("settings.background.stopped");
-    const start = h.canStart && h.running === false && !said
-      ? kit.button({ label: t("settings.background.start"), disabled: h.busy, onClick: function () { context.op("helperStart"); } }) : null;
-    // Only a helper this window started can be stopped here; another one is stopped where it was started.
-    const stop = h.canStart && h.running && h.ownedHere
-      ? kit.button({ label: t("settings.background.stop"), disabled: h.busy, onClick: function () { context.op("helperStop"); } }) : null;
-    return [said ? null : el("p", { text: words }),
-      el("p", { class: "kit-muted", text: t("settings.background.about") }),
-      h.running && !h.ownedHere && h.canStart ? el("p", { class: "kit-muted", text: t("settings.background.elsewhere") }) : null,
-      // A host with no starter cannot start it from here: the plain way to start it, not a dead button.
-      !h.canStart && h.running === false ? el("p", { class: "kit-muted", text: t("settings.background.no_starter") }) : null,
-      h.notice ? el("p", { role: "status", text: h.notice }) : null,
-      // A failed start offers its own log beside the buttons (owner: "no toasts even pointing to logs").
-      start || stop || h.noticeLogRef ? el("div", { class: "kit-actions" }, [start, stop,
-        h.noticeLogRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false,
-          onClick: function () { context.openRef(h.noticeLogRef); } }) : null]) : null];
+  function drawHelper(h) {
+    const words = h.code === "waiting" ? kit.tp("settings.helper.waiting", h.waiting, { count: kit.number(h.waiting) })
+      : t("settings.helper." + h.code);
+    const mark = h.spinner ? kit.spinner() : h.level ? kit.status({ level: h.level, compact: true }).node : null;
+    const parts = [el("p", { class: "set-row", role: "status" }, [mark, el("span", { text: words })])];
+    if (h.skipped.length) {
+      parts.push(el("ul", { class: "set-list" }, h.skipped.map(function (s) {
+        // The helper's reason codes are known words; an unknown one from a newer helper shows the code itself.
+        const known = ["not_included", "changes_not_allowed", "unreadable"].indexOf(s.why) >= 0;
+        return el("li", { text: s.project + ": " + (known ? t("settings.idle.skip." + s.why) : s.why) });
+      })));
+    }
+    // With no project to run, the fix is on Setup > Projects, and the button afterwards only asks again.
+    const again = h.openProjects;
+    const buttons = [
+      h.openProjects ? kit.button({ label: t("settings.dev.open_projects"), icon: "go-to-file", busyOnClick: false,
+        onClick: openProjects }) : null,
+      // The act that clears the warning is the blue one (UI guide 5.2).
+      h.retry ? kit.button({ label: t(again ? "settings.idle.retry" : "settings.helper.try_again"), kind: !again ? "action" : "secondary",
+        icon: "refresh", disabled: h.busy, onClick: function () { context.op("idleRetry"); } }) : null,
+      h.stop ? kit.button({ label: t("settings.helper.stop"), kind: "secondary", icon: "debug-stop",
+        onClick: function () { context.op("helperStop"); } }) : null,
+      // Fix (7.11): missing tool files are cleared by naming the tool folder, so the button opens that folder
+      // picker (the same command as Translate's card), not every VS Code setting.
+      h.changeTool ? kit.button({ label: t("settings.idle.change_tool"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
+        onClick: function () { context.command("saropaTranslate.chooseRepoFolder"); } }) : null,
+      // What went wrong in detail is only in the log, one click away.
+      h.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { context.openRef(h.logRef); } }) : null,
+      h.openFolder ? kit.button({ label: t("settings.idle.open_log_folder"), kind: "secondary", icon: "folder-opened",
+        busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } }) : null
+    ].filter(Boolean);
+    if (buttons.length) { parts.push(el("div", { class: "set-row" }, buttons)); }
+    return parts;
   }
 
   // ------------------------------------------------------------ the open project (first section)
@@ -1238,7 +1165,7 @@
       found.push({ node: node, text: null });
       return node;
     };
-    // The helper's Start and Stop and the idle switch with its status are on the "Background and idle runs"
+    // The helper's line and the idle switch are on the "Background and idle runs"
     // card, so no group's own part holds a warning: all of them are calm.
     const before = wrap(extras.before, false);
     const after = wrap(extras.after, false);
@@ -1323,6 +1250,50 @@
     return sections[id];
   }
 
+  /**
+   * A section header's note: the problem and the act that clears it, by name. Fix (owner: the header said
+   * "use the fix below" and never what the fix was): the setting or variable is named in the words.
+   * `rows` are the section's own, `approval` the open project's (for a refused Allow Changes).
+   */
+  function reasonNote(reason, rows, approval) {
+    const list = rows || [];
+    const find = function (test) { return list.filter(test)[0] || null; };
+    if (reason === "approval_refused") {
+      // The tool's own reason says what to do.
+      const line = approval && approval.refusal ? approval.refusal.line : "";
+      return t("settings.reason_note.approval_refused", { reason: line });
+    }
+    if (reason === "override") {
+      const row = find(function (r) { return r.override || (r.env && r.env.level === "attention"); });
+      const name = row ? (row.override ? row.override.name : row.env.name) : "";
+      return t("settings.reason_note.override", { name: name });
+    }
+    if (reason === "refused" || reason === "alerts_off" || reason === "unattended") {
+      const row = find(function (r) {
+        if (reason === "refused") { return r.outcome && r.outcome.phase === "refused"; }
+        if (reason === "alerts_off") { return r.id === "A21"; }
+        return r.id === "B59" || r.id === "C8";
+      });
+      return t("settings.reason_note." + reason, { setting: row ? row.label : "" });
+    }
+    return t("settings.reason_note." + reason);
+  }
+
+  /** The setup header's note: the first open item and the name of its button, or its first step to follow. */
+  function setupNote(item) {
+    const problem = sentence(item);
+    const size = item.downloadBytes ? (item.downloadBytes / 1e9).toFixed(1) : null;
+    // The same order as the buttons the item draws.
+    const act = item.choose ? t("settings.setup.choose_model") : item.folders ? t("settings.setup.show_folders")
+      : item.fixable ? (size ? t("settings.setup.download", { size: size }) : (item.fixLabel || t("settings.setup.fix")))
+        : null;
+    if (act) { return t("settings.setup.note", { problem: problem, act: act }); }
+    // No button of its own: the first step to follow says what to do, else Re-check is all there is.
+    const step = (item.steps || [])[0];
+    if (step) { return problem + " " + step.text; }
+    return item.recheck ? t("settings.setup.note", { problem: problem, act: t("settings.setup.recheck") }) : problem;
+  }
+
   /** True while a fix runs or its outcome is on show, so the setup list stays where the click was. */
   function fixShown(state) {
     return Boolean(state.fixResult || state.fixing || (state.folderResults || []).length);
@@ -1339,6 +1310,7 @@
     const put = function (id, count, level, note) {
       if (!sections[id]) { return; }
       sections[id].level = level || null;
+      sections[id].note = note || null;
       // A failed check's fix is the card at the top, not something inside the section.
       sections[id].failed = note === t("settings.failed_note");
       sections[id].fold.update({ count: count, level: level, note: note || null });
@@ -1352,7 +1324,7 @@
     const failedNote = function (part) { return part.phase === "failed" ? t("settings.failed_note") : null; };
     groups.forEach(function (g) {
       const reason = g.reasons[0];
-      put(g.id, null, bad || g.level, failedNote(settings) || (reason ? t("settings.reason_note." + reason) : null));
+      put(g.id, null, bad || g.level, failedNote(settings) || (reason ? reasonNote(reason, g.rows) : null));
     });
     // The placeholder section only says the tool sent no catalog (nothing on screen clears that), so it is
     // information, never a warning color.
@@ -1373,7 +1345,7 @@
     // A closed setup list with open items still says what to do on its header (UI guide 7.11).
     put("setup", setup ? open.length : null,
       pc.phase === "failed" ? "problem" : setup ? worst : unread ? "attention" : "checking",
-      failedNote(pc) || (unread ? t("settings.setup.unreadable_note") : open.length ? t("settings.setup.note") : null));
+      failedNote(pc) || (unread ? t("settings.setup.unreadable_note") : open.length ? setupNote(open[0]) : null));
     // The setup list is the tab's next step only while something in it is open.
     // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
     sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
@@ -1385,16 +1357,16 @@
     // alone there) and its first reason. With no folder open it is neutral: nothing there is a warning.
     const project = settings.project;
     const projectReason = project && project.reasons[0];
-    // Background and idle runs: the idle switch's own level comes first (blocked, refused, ready). With the
-    // switch off, a running helper is checked and fine (green); a stopped one is an option off, so neutral
-    // (style guide 5.4: never green, never a warning).
+    // Background and idle runs: the switch's own level comes first (blocked, refused, ready), else the helper
+    // line's: a running helper is checked and fine, a stopped one with the switch off is neutral (guide 5.4).
     const bg = state.background;
     const sw = settings.idleSwitch || null;
     const bgReason = sw && sw.reasons[0];
-    put(BACKGROUND, null, (sw && sw.level) || (!bg ? null : bg.running === null ? "checking" : bg.running ? "ok" : null),
-      bgReason ? t("settings.reason_note." + bgReason) : null);
+    // The header names the problem and the act of the same line the card shows.
+    const bgNote = !bgReason ? null : bgReason === "idle_blocked" ? t("settings.helper_head." + bg.code) : reasonNote(bgReason, sw.rows);
+    put(BACKGROUND, null, (sw && sw.level) || (bg ? bg.level : null), bgNote);
     put(PROJECT, null, bad || (project && project.name ? project.level : null),
-      failedNote(settings) || (projectReason ? t("settings.reason_note." + projectReason) : null));
+      failedNote(settings) || (projectReason ? reasonNote(projectReason, project.rows, project.approval) : null));
     // The app-wide header is painted by filter(), which follows every state and knows whether the fold is open.
   }
 
@@ -1418,6 +1390,10 @@
     const levels = inner.map(function (id) { return sections[id].level; });
     const warning = appwideWarnings();
     const bad = warning.length;
+    // Each section's own header note already names its problem and act, so the fold repeats those by section.
+    const named = warning.map(function (id) {
+      return t("settings.appwide.item", { section: sections[id].title, note: sections[id].note || "" });
+    }).join(" ");
     const failed = inner.some(function (id) { return sections[id].failed; });
     const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention"
       : levels.indexOf("checking") >= 0 ? "checking" : levels.indexOf("ok") >= 0 ? "ok" : null;
@@ -1430,8 +1406,7 @@
     }
     appwide.update({ level: level,
       // The sections are named, so one far down the list is known before the fold is opened.
-      note: bad ? kit.tp("settings.appwide.note", bad, { names: warning.map(function (id) { return sections[id].title; }).join(", ") })
-        : failed ? t("settings.failed_note") : null });
+      note: bad ? kit.tp("settings.appwide.note", bad, { details: named }) : failed ? t("settings.failed_note") : null });
   }
 
   /**
@@ -1742,7 +1717,7 @@
     // A running or just finished fix keeps the setup list first in the app-wide fold, where the click was.
     const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
     if (openItems) { order = ["setup"].concat(order.filter(function (id) { return id !== "setup"; })); }
-    // The background card is fixed and open: it holds the idle switch and the helper's Start / Stop for everyone.
+    // The background card is fixed and open: it holds the idle switch and the helper's line for everyone.
     sectionFor(BACKGROUND, t("settings.background.title"));
     sections[BACKGROUND].fold.defaultOpen(true);
     order = [PROJECT, BACKGROUND].concat(order);
@@ -1770,12 +1745,11 @@
       });
     // The idle switch, its status and the helper's state; a state without any of them draws nothing.
     const idleSwitch = settings.idleSwitch || null;
-    const idle = settings.idle || null;
-    const hasBackground = Boolean(state.background || (idleSwitch && idleSwitch.rows.length) || (idle && idle.on));
+    const hasBackground = Boolean(state.background || (idleSwitch && idleSwitch.rows.length));
     // The saved overnight window is part of the signature: the card draws it now, so a saved change must redraw it.
     const schedule = settings.groups ? settings.groups.schedule || null : null;
-    paint(BACKGROUND, hasBackground ? { background: state.background || null, idle: idle, idleSwitch: idleSwitch, schedule: schedule } : null, function () {
-      return drawBackground(sections[BACKGROUND], state.background || null, idleSwitch, idle, state);
+    paint(BACKGROUND, hasBackground ? { background: state.background || null, idleSwitch: idleSwitch, schedule: schedule } : null, function () {
+      return drawBackground(sections[BACKGROUND], state.background || null, idleSwitch, state);
     });
     const pc = state.pc;
     paint("pc", { phase: pc.phase, facts: pc.facts }, function () {

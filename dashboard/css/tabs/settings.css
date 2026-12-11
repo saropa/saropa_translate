@@ -8,6 +8,8 @@
 /* A section is a flat fold (the kit draws its hairline and header); the old box with its own fill and
    padding was a container around containers. */
 .set-section { padding: 0; }
+/* A header note stands in for a closed section. Open, the section says the same thing itself, with its button. */
+.set-section[open] > .kit-fold-head .kit-fold-note { display: none; }
 .set-title { font-size: var(--text-body); }
 /*
  * First check inside a section: the checking line spans the section (it was cut to "Checking for the

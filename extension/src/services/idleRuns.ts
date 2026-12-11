@@ -2,12 +2,13 @@
  * "Translate when the PC is idle" (UI reorganization plan 9.2, work item 17).
  *
  * When the owner turns the switch on (setting run.backgroundWhenIdle, off by default), this service:
- *   1. starts the background helper (`daemon serve`, services/helper.ts) when none answers, once per
- *      window start or switch-on, so idle runs work after VS Code starts;
+ *   1. starts the background helper (`daemon serve`, services/helper.ts) when none answers, and starts it
+ *      again when it dies, waiting longer after each start that did not last (RESTART_DELAYS_MS), so a helper
+ *      that crashes is not respawned in a loop. The switch is the one place background work is turned on;
  *   2. asks the running helper to queue one idle job per opted-in project (`jobs.queue_idle`,
  *      daemon/idle_jobs.py). The helper decides the projects and locales and keeps each job waiting
  *      until the PC has been idle long enough (daemon/admission.py);
- *   3. says, as codes the Settings screen turns into plain lines, what stops idle runs and its fix,
+ *   3. says, as codes the Settings screen turns into plain lines, what stops idle runs,
  *      including a helper that gives no answer within ANSWER_LIMIT_MS;
  *   4. while the switch is off, cancels the idle jobs still open in the helper's queue (waiting, paused or
  *      running), so turning it off leaves no job it queued. Only this switch queues jobs with the idle
@@ -38,6 +39,15 @@ export const REQUEUE_MS = 30 * 60 * 1000;
  * never answers read "starting" forever, with nothing to click.
  */
 export const ANSWER_LIMIT_MS = 60 * 1000;
+
+/**
+ * The wait before the next automatic start, by how many starts in a row did not last: at once, then 30 seconds,
+ * 2 minutes, and from then on every 10 minutes.
+ */
+export const RESTART_DELAYS_MS: readonly number[] = [0, 30 * 1000, 2 * 60 * 1000, 10 * 60 * 1000];
+
+/** A helper that answered this long has lasted: the next death is restarted at once again. */
+export const STABLE_MS = 5 * 60 * 1000;
 
 /** The helper's refusal while another ask's check runs, word for word (daemon/hub_backend.py IDLE_BUSY). */
 export const IDLE_BUSY = "The background helper is already checking the projects for idle runs. "
@@ -98,16 +108,16 @@ export interface IdleRunsView {
   owned?: boolean;
   /** Why "refused": the log file of the helper this window started; null for one started elsewhere. */
   log?: string | null;
-  /** Why "refused" with no log file: the folder the helper's logs are written to. */
+  /** The folder the helper's logs are written to, offered when this window has no log file of its own. */
   logFolder?: string;
-  /** True while a Check Again click is being acted on. */
+  /** True while a Try Again click is being acted on. */
   busy: boolean;
 }
 
 /** What the Settings tab may ask of idle runs (TabContext.idleRuns). */
 export interface IdleRunsControl {
   view(): IdleRunsView;
-  /** The fix button: start the helper again when it is down, then ask it for jobs again now. */
+  /** Try Again: start (or restart) the helper now, without waiting out the delay, and ask it for jobs again. */
   retry(): Promise<void>;
 }
 
@@ -121,8 +131,12 @@ export interface IdleRunsDeps {
   act(action: Action): Promise<unknown>;
   /** Ask for a fresh helper status now (the extension's poll); the answer comes back through tick(). */
   poll?(): void;
-  /** The folder the helper's logs are written to, named when this window has no log file of its own. */
+  /** The folder the helper's logs are written to, offered when this window has no log file of its own. */
   logFolder?(): string;
+  /** True when a helper is there but does not answer (helperMonitor.ts): starting a second one cannot help. */
+  silent?(): boolean;
+  /** This service stopped the helper to start a fresh one. */
+  stopped?(): void;
   /** Milliseconds now; injected so tests move time. */
   now(): number;
   /** Redraw what shows the state (the Settings screen). */
@@ -183,8 +197,12 @@ function nothingCanRun(answer: QueueAnswer, waiting: number): boolean {
 
 /** The idle-runs service: one per window. */
 export class IdleRuns implements IdleRunsControl {
-  /** Whether this switch-on (or window start) already tried to start the helper. */
-  private startTried = false;
+  /** Automatic starts since a helper last lasted STABLE_MS (or since the switch went on or Try Again). */
+  private attempts = 0;
+  /** When the last automatic start began (ms); null when none did, so the next one is due at once. */
+  private lastStartAt: number | null = null;
+  /** Since when (ms) a helper has been answering without a break; null while none answers. */
+  private upSince: number | null = null;
   /** The starter's answer to that try; "" when it worked or nothing was tried. */
   private startWhy: HelperOutcome["why"] = "";
   /** True when this service started the helper, so turning the switch off stops only that one. */
@@ -267,19 +285,43 @@ export class IdleRuns implements IdleRunsControl {
     if (!doc) {
       // Fix: a refusal outlived the helper that gave it, so the next helper was not asked for up to
       // REQUEUE_MS and the card kept the old error. No helper: the next one is asked at its first answer.
-      // The helper that refused is gone (stopped elsewhere, as the card asks): this window may start one again.
+      // The helper that refused is gone (stopped elsewhere, as the card asks): a new one is due at once.
       if (this.failure) {
-        this.startTried = false;
+        this.attempts = 0;
+        this.lastStartAt = null;
       }
       this.failure = null;
       this.askedAt = null;
-      await this.startOnce();
+      this.upSince = null;
+      await this.startWhenDue();
       return;
     }
+    this.heardUp();
     const due = this.askedAt === null || this.deps.now() - this.askedAt >= REQUEUE_MS;
     if (due && this.asking !== this.generation) {
       await this.ask();
     }
+  }
+
+  /** A helper answers: an earlier failed start no longer matters, and one that lasts clears the delay. */
+  private heardUp(): void {
+    const now = this.deps.now();
+    this.upSince ??= now;
+    this.startWhy = "";
+    if (now - this.upSince >= STABLE_MS) {
+      this.attempts = 0;
+      this.lastStartAt = null;
+    }
+  }
+
+  /** True when the next automatic start may happen now. */
+  private startDue(): boolean {
+    if (this.lastStartAt === null) {
+      return true;
+    }
+    // Past the end of the list the longest delay repeats.
+    const delay = RESTART_DELAYS_MS[Math.min(this.attempts, RESTART_DELAYS_MS.length - 1)];
+    return this.deps.now() - this.lastStartAt >= delay;
   }
 
   /** Redraw when the state differs from the one the last tick saw. */
@@ -301,25 +343,30 @@ export class IdleRuns implements IdleRunsControl {
   view(): IdleRunsView {
     const on = this.deps.enabled();
     const base = { on, waiting: this.doc ? waitingIdleJobs(this.doc.jobs || []) : 0, skipped: this.answer?.skipped ?? [],
-      problems: this.failure?.problems ?? [], busy: this.busy };
+      problems: this.failure?.problems ?? [], busy: this.busy, logFolder: this.deps.logFolder?.() ?? "" };
     if (!on) {
       return { ...base, phase: "off", why: "" };
     }
     if (!this.doc) {
-      // The starter's own reason wins; a helper this window is starting is on its way; else it is down.
-      if (this.startWhy === "no_tool" || this.startWhy === "not_started") {
-        return { ...base, phase: "blocked", why: this.startWhy };
+      // The starter's own reason wins. A helper that ended right after it started did not start either.
+      if (this.startWhy === "no_tool") {
+        return { ...base, phase: "blocked", why: "no_tool" };
       }
-      if (this.deps.helper.owned() || !this.startTried) {
+      if (this.startWhy === "not_started" || this.startWhy === "exited") {
+        return { ...base, phase: "blocked", why: "not_started" };
+      }
+      // A helper this window is bringing up, or is about to, is on its way.
+      if (this.deps.helper.owned() || this.attempts === 0 || this.startDue()) {
         return { ...base, ...this.waitingPhase() };
       }
+      // It died and the next automatic start waits out its delay.
       return { ...base, phase: "blocked", why: "helper_down" };
     }
     if (this.failure) {
       // A refusal carries what the card needs to name it: the request, the log, and whether Restart can work.
       const owned = this.deps.helper.owned();
       return { ...base, phase: "blocked", why: this.failure.why, request: this.failure.request ?? "", owned,
-        log: owned ? this.deps.helper.logFile?.() ?? null : null, logFolder: this.deps.logFolder?.() ?? "" };
+        log: owned ? this.deps.helper.logFile?.() ?? null : null };
     }
     if (!this.answer) {
       return { ...base, ...this.waitingPhase() };
@@ -337,22 +384,24 @@ export class IdleRuns implements IdleRunsControl {
       this.deps.changed?.();
       return;
     }
-    // The fix button of every blocked state: a fresh start try and a fresh ask at the next answer.
+    // Try Again: a start now, whatever the delay, and a fresh ask at the next answer.
     this.busy = true;
     this.deps.changed?.();
     // An older helper, one that never answered, or one that refused the request, that this window started is
     // stopped first, so the new start runs a fresh one. One started elsewhere cannot be stopped from here;
     // the screen's sentence says so. Fix: a refusal only re-sent the same request to the same helper.
     const why = this.view().why;
-    const restart = (why === "old_helper" || why === "no_answer" || why === "refused") && this.deps.helper.owned();
+    const stuck = why === "old_helper" || why === "no_answer" || why === "refused" || this.deps.silent?.() === true;
+    const restart = stuck && this.deps.helper.owned();
     this.reset();
     try {
       if (restart) {
         await this.deps.helper.stop();
         this.doc = null;
+        this.deps.stopped?.();
       }
       if (!this.doc) {
-        await this.startOnce();
+        await this.startWhenDue();
       }
     } finally {
       this.busy = false;
@@ -365,7 +414,9 @@ export class IdleRuns implements IdleRunsControl {
   /** Forget the last start try and answer; anything still under way from before is ignored when it lands. */
   private reset(): void {
     this.generation += 1;
-    this.startTried = false;
+    this.attempts = 0;
+    this.lastStartAt = null;
+    this.upSince = null;
     this.startWhy = "";
     this.askedAt = null;
     this.answer = null;
@@ -375,14 +426,24 @@ export class IdleRuns implements IdleRunsControl {
     this.busySince = null;
   }
 
-  /** Start the helper once per switch-on; a failure stays as the reason until Check Again. */
-  private async startOnce(): Promise<void> {
-    if (this.startTried) {
+  /**
+   * Start the helper when none answers and the delay is over. Never a second one: not while this window's own
+   * is alive, nor while another is there without answering. Two windows starting at once are settled by the
+   * helper's own one-per-user lock: the loser ends at once and the next poll finds the winner.
+   */
+  private async startWhenDue(): Promise<void> {
+    if (this.deps.helper.owned() || this.deps.silent?.() === true || !this.startDue()) {
       return;
     }
-    this.startTried = true;
+    this.attempts += 1;
+    this.lastStartAt = this.deps.now();
+    // This helper gets the full wait for its first answer.
+    this.waitingSince = this.lastStartAt;
     const generation = this.generation;
-    const outcome = await this.deps.helper.start();
+    const pending = this.deps.helper.start();
+    // Redrawn now, so the card says "starting" while the start is under way.
+    this.deps.changed?.();
+    const outcome = await pending;
     const ours = outcome.ok && this.deps.helper.owned();
     this.deps.log?.(`idle runs: helper start ${outcome.ok ? "ok" : outcome.why}`);
     if (generation !== this.generation && !this.deps.enabled()) {
@@ -396,7 +457,7 @@ export class IdleRuns implements IdleRunsControl {
     }
     // Only a helper this window started is ever stopped by the switch.
     this.startedHere = this.startedHere || ours;
-    // A Check Again that began meanwhile made its own try (sharing this start); its answer is the one shown.
+    // A Try Again that began meanwhile made its own try (sharing this start); its answer is the one shown.
     if (generation === this.generation) {
       this.startWhy = outcome.ok ? "" : outcome.why;
     }

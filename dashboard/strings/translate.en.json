@@ -195,7 +195,7 @@
   "translate.memory.again": "Check Again",
   "translate.result.fix_log": "Read the log, then start the run again. Texts already written are kept.",
   "translate.result.fix_again": "Start the run again to finish it. Texts already written are kept.",
-  "translate.write_first": "Press Allow Changes below first.",
+  "translate.write_first": "Press Allow Changes first.",
   "translate.result.review.one": "Review {count} Held-Back Text",
   "translate.result.review.other": "Review {count} Held-Back Texts",
   "translate.result.finish.one": "See Changes in {count} File",

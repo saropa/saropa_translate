@@ -217,7 +217,7 @@ describe("Issues screen", () => {
     m.approvalSwitch = { allowed: false, token: "tok" };
     s.show(m);
     const card = item(s.panel(), 3);
-    assert.ok(card.textContent.includes("Allow changes to this project to use the fix button."));
+    assert.ok(card.textContent.includes("This fix changes the project's files. Press Allow Changes first."));
     assert.equal(buttons(card, "Translate 1 Text").length, 0);
     buttons(card, "Allow Changes")[0].click();
     assert.deepEqual(s.posted.filter((x) => x.type === "op").pop(), { type: "op", tab: "issues", op: "approvalAt", args: { number: 3 } });
