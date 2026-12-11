@@ -105,6 +105,26 @@ describe("Compare Models: Try a Model with the llama.cpp model", () => {
     assert.deepEqual(h.runs[0].args.slice(0, 4), ["engines", "trial", "--old", LLAMA]);
   });
 
+  it("says before any click that the model does not fit the free memory, and asks nothing", async () => {
+    const short = { ...llama("ready"), ram: { free_gb: 2.1 }, quants: [{ chosen: true, fits_now: false, need_now_gb: 20.5 }] };
+    const h = harness({ engines: { ...engines(), llamacpp: short } });
+    h.controller.focus!({ trial: LLAMA }, h.ctx);
+    const v = h.trial();
+    assert.deepEqual([v.memory.needGb, v.memory.freeGb, v.memory.sample, v.memory.preview], [20.5, 2.1, true, true]);
+    await h.op("trialRun");
+    await h.op("trialPreview");
+    assert.equal(h.asked.length, 0);
+    // Another model, with an Ollama default, loads nothing from llama.cpp: nothing is held.
+    h.controller.focus!({ trial: NEW }, h.ctx);
+    assert.equal(h.trial().memory, null);
+  });
+
+  it("holds only the sample trial when the default is the model that does not fit", () => {
+    const short = { ...llama("ready", true), ram: { free_gb: 2.1 }, quants: [{ chosen: true, fits_now: false, need_now_gb: 20.5 }] };
+    const v = harness({ engines: { ...engines(), llamacpp: short } }).trial();
+    assert.deepEqual([v.memory.sample, v.memory.preview], [true, false]);
+  });
+
   it("Use as Default sets the engine's model setting, as the Engine card does", async () => {
     const h = harness({ engines: { ...engines({ [LLAMA]: { new: { tag: LLAMA, passed: 20, total: 20 }, old: { tag: OLD, passed: 17, total: 20 } } }),
       llamacpp: llama("ready") } });
