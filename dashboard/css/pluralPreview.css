@@ -20,8 +20,8 @@
   font-weight: 600;
 }
 .pp-status { margin: 0 0 8px; color: var(--screen-muted); }
-.pp-status.tone-ok { color: var(--state-ok); }
-.pp-status.tone-bad { color: var(--state-bad); }
+/* The summary stays in the text color: each form row already carries its own colored icon, and red words
+   above red icons beside red labels marked one fault four times (style guide 5.4). */
 
 /* While the next preview is made the last one stays, slightly dimmed (never hidden). */
 .pp-forms { transition: opacity 200ms ease-out; }
@@ -55,10 +55,6 @@
 .pp-sample, .pp-empty { color: var(--screen-muted); }
 .pp-text { overflow-wrap: anywhere; }
 .pp-word { color: var(--screen-muted); }
-.pp-form.is-problem .pp-word, .pp-form.is-problem .pp-label { color: var(--state-bad); }
-
-/* A row that turns red draws the eye with a brief fade-in of its status, not a flash of the page. */
-.pp-form .pp-word { transition: color 200ms ease-out; }
 
 /* Placeholder chips: name in code font, and what happened to it. */
 .pp-marks {
@@ -94,6 +90,6 @@
 
 /* Reduce motion: values change at once. */
 @media (prefers-reduced-motion: reduce) {
-  .pp-forms, .pp-form .pp-word { transition: none; }
+  .pp-forms { transition: none; }
 }
-body.vscode-reduce-motion .pp-forms, body.vscode-reduce-motion .pp-form .pp-word { transition: none; }
+body.vscode-reduce-motion .pp-forms { transition: none; }

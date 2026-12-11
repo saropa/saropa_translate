@@ -399,7 +399,7 @@ class WindowsStartup:
         except subprocess.TimeoutExpired as exc:
             raise OSError("the task list took too long") from exc
         if done.returncode != 0:
-            raise OSError((done.stderr or "").strip() or f"schtasks exit {done.returncode}")
+            raise OSError((done.stderr or "").strip() or "Windows did not list its scheduled tasks and gave no reason")
         return parse_tasks(done.stdout or "")
 
     def services(self) -> list[tuple[str, str]]:

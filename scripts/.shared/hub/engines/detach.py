@@ -109,7 +109,8 @@ def start(argv: list[str], env: Mapping[str, str] | None, *, os_name: str | None
     lines = (done.stderr or "").strip().splitlines()
     # Only the marker proves a start; otherwise the last line says why there was none.
     if STARTED not in lines:
-        raise OSError(lines[-1] if lines else f"the program was not started (exit {done.returncode})")
+        # No exit number: it tells a person nothing (UI guide 7.15).
+        raise OSError(lines[-1] if lines else "the program was not started and gave no reason")
 
 
 def wait_gone(pid: int, timeout_s: float = LEAVE_TIMEOUT_S) -> bool:

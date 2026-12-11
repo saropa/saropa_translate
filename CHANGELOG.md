@@ -44,6 +44,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 ### Fixed
 
 - The Commit, Reports and Logs screens read more plainly: sections are visibly separated and sub-parts indented, buttons and report options name what they act on, each fact is said once, the result of Undo Commit stays on screen, warnings carry their fix and log button, and each log shows its outcome in words.
+- Errors and offers explain themselves: every file, folder and log named on a screen or notice is clickable, messages no longer show exit codes or internal IDs and say what to do, and update and install offers say what they are for.
 - **Setup > Languages** and **Setup > Settings** are clearer: every part has a title and subsections look like subsections; buttons name what they change (**Choose English File…**, **Keep This List**, **Change Folder…**); a failed check shows why with **Try Again**; blocked idle runs and log folders have a button that opens the right place; and outdated or jargon wording is rewritten.
 - Items in every "..." menu now name what they act on (**Use Qwen 3.5 9B for One Language…**, **Export German Report**, **Lock This Translation**), and a model's "..." button sits on that model's title line.
 - The tool's folder in a project is now `.saropa/translate/` instead of `.saropa-translate/`. An existing folder is moved there the first time the tool reads the project, without overwriting any file, and a `.gitignore` that excluded all of `.saropa/` is narrowed so the settings and history are still committed.
@@ -53,6 +54,8 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 - **Setup > Engine** no longer draws an arrow before the model name that looked like an expander, and the Ollama version and model name are the same text size as the rest of their step; count tiles on the browser dashboard use that size too.
 - **Translate** screen and its language list: parts have titles (**Run settings**, **Progress by language**), labels name what they act on (**View 3 Errors**, **Check 2 Warnings**, **Export German Report**, **Include All Languages**), the preview opens under its button, status marks no longer read "Not tested" where nothing is tested, and the languages are no longer listed twice.
 - A setting's explanation now opens from an **Explain** toggle instead of an (i) icon with a garbled tooltip, and on **Setup > Engine** a model with no smaller backup on this PC says in one sentence that the run stops if it will not load.
+- **Setup > Projects** and **Setup > Compare Models** are clearer: **Open in New Window** says what it opens, each result or error appears in the section of the button that caused it, sections and buttons name what they act on, and **Open Engine** replaces a settings button that fixed nothing when Python is missing.
+- Review is easier to read: buttons and menu entries say what they act on, the Redo model and filters have their own section, backup texts no longer show as warnings, failures offer Open Log or a fix button, and a failed plural preview can be tried again.
 
 ### Updated
 

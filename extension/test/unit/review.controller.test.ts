@@ -705,7 +705,7 @@ describe("review tab: other actions", () => {
     const unknown = rig({ checks: { review: ok("review", { ...reviewData(null), approval: { approved: null, name: null } }) } });
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "x" }, unknown.ctx);
     assert.equal(unknown.runs.length, 0);
-    assert.match(unknown.view().notice!.text, /not known to the tool yet/);
+    assert.match(unknown.view().notice!.text, /has not read this folder yet/);
   });
 
   // A click with an outdated token changed nothing; the notice says so and names what the button
@@ -857,7 +857,7 @@ describe("review tab: other actions", () => {
     await controller.handle("approve", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, unknown.ctx);
     await controller.handle("redo", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, unknown.ctx);
     assert.equal(unknown.runs.length, 0);
-    assert.match(unknown.view().notice!.text, /not known to the tool yet/);
+    assert.match(unknown.view().notice!.text, /has not read this folder yet/);
   });
 
   it("an unknown op still answers by sending the tab again", async () => {
