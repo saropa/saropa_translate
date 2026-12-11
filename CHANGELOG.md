@@ -69,6 +69,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Fixed
 
+- Running translation on a project whose changes are not approved now says so at once instead of first spending minutes counting every text.
 - Language table in a narrower window: the percent was drawn over the "to translate" count, a code such as "pt-BR" ran into the progress bar, a long model name pushed the **...** menu onto its own line, and a row with two long links scrolled the page sideways.
 - Language table: a "May be wrong" language with texts still to translate offered only **Translate**, which does not clear the warning; its row now shows **Check** first, then **Translate**.
 - Language table: a "Not in project" language with doubtful or untranslated texts had no **Change Languages** on its row; it now shows it first.
