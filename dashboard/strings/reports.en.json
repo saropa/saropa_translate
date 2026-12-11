@@ -10,7 +10,7 @@
   "reports.release.blocked.one": "{count} text blocks a release",
   "reports.release.blocked.other": "{count} texts block a release",
   "reports.release.blocked_unlisted": "Not ready to release",
-  "reports.release.blocked_detail": "Fix the items below, then release.",
+  "reports.release.blocked_detail": "Release after every listed item is cleared.",
   "reports.release.unlisted_detail": "Check again to list what blocks it.",
   "reports.release.warnings.one": "{count} text that may be wrong does not stop a release.",
   "reports.release.warnings.other": "{count} texts that may be wrong do not stop a release.",

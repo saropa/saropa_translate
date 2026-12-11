@@ -568,7 +568,7 @@ describe("button looks (style guide 5.2)", () => {
     "dashboard/js/screens/tabs/translate.js": 1,
     // Resume on a paused run's bar: the paused run's one forward step; the Translate button is replaced meanwhile.
     "dashboard/js/screens/frame.js": 1,
-    // Start Background Helper on Settings, a tab with no primary of its own.
+    // Try Again on Settings' background card, shown only while the helper failed.
     "dashboard/js/screens/tabs/settings.js": 1,
     // A problem row's lead action, inside its li.kit-row, which buttons.css draws as text, never blue.
     "dashboard/js/screens/tabs/problems.js": 1,

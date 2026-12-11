@@ -88,7 +88,7 @@
   "issues.where.files": "Set in this project's files, not in a Saropa Translate setting.",
   "issues.where.app": "Set in Saropa Translate's own settings for this project.",
   "issues.codes": "Language codes in this project:",
-  "issues.approval.needed": "Allow changes to this project to use the fix button.",
+  "issues.approval.needed": "This fix changes the project's files. Press Allow Changes first.",
   "issues.pick.label": "Which Portuguese",
   "issues.pick.br": "Brazilian Portuguese",
   "issues.pick.pt": "European Portuguese",

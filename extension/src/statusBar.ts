@@ -40,7 +40,8 @@ function startsLine(t: Translate): string {
  * it can be the status menu's one-line heading.
  */
 function restartLine(t: Translate): string {
-  return t("Stop the helper where it started. Then start it on the Translate tab.");
+  // No Start button exists: idle translation, or the next job action, starts a new one once this one is gone.
+  return t("Stop the helper where it started. A new one replaces it.");
 }
 
 /** A wait's next-step lines, the one line that heads the status menu, and whether it is only information. */
@@ -153,8 +154,8 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
     return {
       state: "offline",
       text: `${ICONS.offline} ${t("Saropa: not running")}`,
-      tooltip: tokenRefused ? t("The background helper refused this window. Restart the helper, then refresh.")
-        : t("The background helper is not running, so reports are read only. Start it on the Translate tab."),
+      tooltip: tokenRefused ? t("The background helper refused this window. Stop the helper where it started, then refresh.")
+        : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings."),
       alert: tokenRefused ? "warning" : null,
     };
   }

@@ -678,7 +678,7 @@ describe("translate screen: every warning has its fix", () => {
       // W3 owner brief: a setup act is never the prominent button of a work card, so it is the gray secondary.
       assert.ok(buttons[0].classList.contains("btn-secondary") && !buttons[0].classList.contains("btn-primary"));
     }
-    assert.doesNotMatch(needed.panel.textContent, /Press Allow Changes below first\./);
+    assert.doesNotMatch(needed.panel.textContent, /Press Allow Changes first\./);
     const ro = show("read_only");
     assert.equal(cardsOf(ro.panel).reduce((n, c) => n + allowIn(c).length, 0), 0);
     // Read-only: nothing can clear Regional English or the list, so neither carries a warning level.
@@ -750,7 +750,7 @@ describe("translate screen: regional varieties and Regional differences (WS27)",
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "varietyFix",
       args: { fix: "writtenIn", locale: "pt", tag: "pt-PT" } });
     // The fix needs Allow Changes: the note says where it is instead of a button.
-    assert.match(l.panel.textContent, /2 adapted texts are outdated[^]*Press Allow Changes below first\./);
+    assert.match(l.panel.textContent, /2 adapted texts are outdated[^]*Press Allow Changes first\./);
     assert.match(l.panel.textContent, /9 texts are the same as the base\./);
     button(l.panel, "Create Regional Varieties");
   });

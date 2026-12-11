@@ -13,6 +13,7 @@ import { JobRow, Translate } from "../types";
 import type { Change } from "../git/finishModel";
 import type { GitRun } from "../git/gitCli";
 import { HelperControl } from "../services/helper";
+import { HelperStatus } from "../services/helperMonitor";
 import { IdleRunsControl } from "../services/idleRuns";
 import { DistributiveOmit, RunInput, RunOutcome, RunWriting, UndoPlan } from "./runService";
 import { RunFix, RunState, SectionId, TabId } from "./protocol";
@@ -229,9 +230,14 @@ export interface TabContext {
   openProject?(path: string): Promise<boolean>;
   /**
    * Starts and stops the background helper (`daemon serve`; services/helper.ts). Optional so test contexts
-   * and older hosts may leave it out; the Translate tab then draws the helper's state with no Start button.
+   * and older hosts may leave it out; Settings then draws the helper's state with no Stop button.
    */
   helper?: HelperControl;
+  /**
+   * Whether the helper runs now, from the status poll (services/helperMonitor.ts): the one source the screens
+   * read. Optional like `helper`; without it the state reads as still being checked.
+   */
+  helperStatus?: HelperStatus;
   /**
    * "Translate when the PC is idle" (services/idleRuns.ts): its state and the Check Again fix, for the Settings
    * tab. Optional so test contexts and older hosts may leave it out; the tab then draws no idle-runs card.

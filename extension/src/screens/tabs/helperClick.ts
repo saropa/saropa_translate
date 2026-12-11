@@ -1,75 +1,159 @@
 /*
- * The background helper's Start / Stop click and its card's data, shared by the Translate tab and the Settings
- * tab ("Background and idle runs", UI plan 4.3) so both give the same outcome lines and refresh the same status
- * check. One copy keeps the plain-language failure lines identical on both screens.
+ * The "Background and idle runs" card's one status line about the background helper, and its Stop click.
+ *
+ * One line, decided here once from the live helper state (services/helperMonitor.ts) and what idle runs say
+ * (services/idleRuns.ts), so the card can never call the helper running and stopped at the same time. The
+ * card's header note comes from the same code.
+ *
+ * There is no Start button: background work is turned on by the "Translate when the PC is idle" switch alone.
+ * Try Again shows only when an automatic start, or the helper, failed.
  */
-import { PcData } from "../../checks/kinds/pc";
-import { CheckResult } from "../../checks/types";
-import { HelperControl } from "../../services/helper";
+import { IdleRunsView, IdleSkip } from "../../services/idleRuns";
+import { HelperState } from "../../services/helperMonitor";
+import { StatusLevel } from "../status";
 import { TabContext } from "../tab";
 
-/** The helper card's data, the same on every tab that draws it (Translate, and Settings > Background and idle runs). */
+/** Which line the card shows; the screen's strings are "settings.helper.<code>". */
+export type HelperCode =
+  | "checking" | "starting" | "asking"
+  // Switch off.
+  | "off" | "running"
+  // Switch on and working.
+  | "waiting" | "nothing"
+  // Something is wrong. "_own": this window started the helper, so it can restart it; "_other": it cannot.
+  | "no_tool" | "start_failed" | "stopped_unexpected" | "silent_own" | "silent_off" | "silent_other"
+  | "outdated_own" | "outdated_other" | "refused_own" | "refused_other" | "no_projects";
+
+/** The card's line and the buttons that belong to it. */
 export interface HelperView {
-  /** True when this window can start the helper (the host gave a starter). */
-  canStart: boolean;
-  /** Running now, stopped, or null before the first PC check answered. */
-  running: boolean | null;
-  /** True when this window started the helper, so only this window may stop it. */
-  ownedHere: boolean;
+  code: HelperCode;
+  /** attention: something stops idle runs. ok: checked and fine. checking: still finding out. null: neutral. */
+  level: StatusLevel | null;
+  /** Something is under way, so the line has a spinner. */
+  spinner: boolean;
+  /** True while a Try Again click is being acted on. */
   busy: boolean;
-  notice: string;
-  /** The token of a failed start's log, for the notice's Open Log; null when there is none. */
-  noticeLogRef: string | null;
+  /** Idle jobs waiting, for the "waiting" line. */
+  waiting: number;
+  /** Why each project cannot take a job, for "no_projects". */
+  skipped: IdleSkip[];
+  retry: boolean;
+  stop: boolean;
+  openProjects: boolean;
+  changeTool: boolean;
+  /** The token of the helper's log file, for Open Log; null when there is none to open. */
+  logRef: string | null;
+  /** Offer the logs folder instead: a problem whose log file this window does not have. */
+  openFolder: boolean;
 }
 
-/**
- * The helper card's data: the last PC check, and whether this window started the helper. One builder for both
- * tabs (moved here from translate.ts with UI plan item 6b), so the card says the same thing wherever it is drawn.
- */
-export function helperView(ctx: TabContext): HelperView {
-  const result: CheckResult<PcData> | null = ctx.check<PcData>("pc");
-  // The newest PC data, or the last good one kept beside a failed check.
-  const pc = result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null;
-  const owned = !!ctx.helper?.owned();
-  // The window's own child counts as running at once; the status check catches up a moment later.
-  const known = pc ? !!pc.helper?.running : null;
-  return { canStart: !!ctx.helper, running: owned ? true : known, ownedHere: owned,
-    busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "",
-    noticeLogRef: (ctx.memory.helperNoticeLog as string | null | undefined) || null };
-}
+/** Lines whose cause is told by the helper's log. */
+const LOGGED: readonly HelperCode[] = ["start_failed", "stopped_unexpected", "silent_own", "silent_off", "silent_other",
+  "refused_own", "refused_other", "outdated_other"];
 
-/**
- * Start or stop the background helper from its own click. Neither sets the owner go-ahead: Start only
- * builds and launches `daemon serve`, and the helper asks for the go-ahead itself before a model job.
- * The result is always on the card: a failure line, or the state after the status check catches up.
- * The busy flag and notice live in the calling tab's own memory (ctx.memory.helperBusy/helperNotice).
- */
-export async function helperClick(ctx: TabContext, start: boolean): Promise<void> {
-  const helper: HelperControl | undefined = ctx.helper;
-  if (!helper) {
-    // A host without a starter: say so instead of a dead click.
-    ctx.memory.helperNotice = ctx.t("The background helper cannot be started from here.");
-    ctx.refresh();
-    return;
+/** Lines Try Again can clear: it starts a helper, restarts this window's own, or asks again. */
+const RETRIES: readonly HelperCode[] = ["start_failed", "stopped_unexpected", "silent_own", "outdated_own", "refused_own",
+  "no_projects"];
+
+/** The line while the helper answers. */
+function runningCode(idle: IdleRunsView | null, owned: boolean): HelperCode {
+  if (!idle?.on) {
+    return "running";
   }
-  ctx.memory.helperBusy = true;
-  ctx.memory.helperNotice = "";
-  ctx.refresh();
-  const outcome = start ? await helper.start() : await helper.stop();
-  ctx.memory.helperBusy = false;
-  // The starter answers with a code; each plain line is a literal here so the language bundle holds it.
-  // Fix (owner: "not useful errors"): a failed start now carries the system's or the helper's own reason and its log.
-  const detail = outcome.detail ? outcome.detail.replace(/\s+/g, " ").trim() : "";
-  ctx.memory.helperNotice = outcome.why === "no_tool" ? ctx.t("The Saropa Translate tool files are not on this PC.")
-    : outcome.why === "not_started" ? (detail
-      ? ctx.t("The background helper could not be started: {reason}. Check that Python is installed, then press Start again.", { reason: detail })
-      : ctx.t("The background helper could not be started. Check that Python is installed."))
-    : outcome.why === "exited" ? ctx.t("The background helper stopped right after it started: {reason}. Open Log shows its whole output; fix that cause, then press Start again.",
-      { reason: detail || ctx.t("no reason was printed") })
-    : outcome.why === "elsewhere" ? ctx.t("This helper was started somewhere else. Stop it there.") : "";
-  // The notice's Open Log goes through a token, as every file a screen can open does.
-  ctx.memory.helperNoticeLog = outcome.ok || !outcome.log ? null : ctx.ref(outcome.log);
-  // The helper's own status decides what the card says next.
-  ctx.requestCheck("pc", start ? "helper started" : "helper stopped");
+  if (idle.phase === "ready") {
+    return idle.waiting > 0 ? "waiting" : "nothing";
+  }
+  if (idle.phase === "blocked") {
+    if (idle.why === "no_projects") {
+      return "no_projects";
+    }
+    if (idle.why === "old_helper") {
+      return owned ? "outdated_own" : "outdated_other";
+    }
+    if (idle.why === "refused") {
+      return owned ? "refused_own" : "refused_other";
+    }
+    if (idle.why === "no_answer") {
+      return owned ? "silent_own" : "silent_other";
+    }
+    // "helper_down" or "not_started" while it answers: another window's helper came up and has not been asked.
+  }
+  return "asking";
+}
+
+/** The line for the live state and what idle runs say. Pure, so a test pins every combination. */
+export function helperCode(state: HelperState, idle: IdleRunsView | null, owned: boolean): HelperCode {
+  const on = !!idle?.on;
+  // Without the tool's files nothing can start, whatever the poll says.
+  if (on && idle?.why === "no_tool") {
+    return "no_tool";
+  }
+  if (state === "running") {
+    return runningCode(idle, owned);
+  }
+  if (state === "no_answer") {
+    if (!owned) {
+      return "silent_other";
+    }
+    return on ? "silent_own" : "silent_off";
+  }
+  if (state === "checking" || state === "starting") {
+    return state;
+  }
+  // Nothing is there.
+  if (!on) {
+    return "off";
+  }
+  if (idle?.phase !== "blocked") {
+    // The switch is on and the automatic start is about to happen.
+    return "starting";
+  }
+  return idle.why === "helper_down" ? "stopped_unexpected" : "start_failed";
+}
+
+/** The status level of a line: only a problem while idle runs are wanted is a warning. */
+function levelOf(code: HelperCode, on: boolean): StatusLevel | null {
+  if (code === "checking" || code === "starting" || code === "asking") {
+    return code === "checking" ? "checking" : null;
+  }
+  if (code === "running" || code === "waiting" || code === "nothing") {
+    return "ok";
+  }
+  // Switched off, a quiet or absent helper stops nothing the person asked for: neutral.
+  return code === "off" || !on ? null : "attention";
+}
+
+/** The card's data: the one line and its buttons. */
+export function helperView(ctx: TabContext): HelperView {
+  const idle = ctx.idleRuns?.view() ?? null;
+  const owned = !!ctx.helper?.owned();
+  const code = helperCode(ctx.helperStatus?.state() ?? "checking", idle, owned);
+  // This window's log file is only about this window's helper; another's problem gets the logs folder.
+  const log = LOGGED.includes(code) && !code.endsWith("_other") ? ctx.helper?.logFile?.() ?? null : null;
+  return {
+    code,
+    level: levelOf(code, !!idle?.on),
+    spinner: code === "checking" || code === "starting" || code === "asking",
+    busy: !!idle?.busy,
+    waiting: idle?.waiting ?? 0,
+    skipped: code === "no_projects" ? idle?.skipped ?? [] : [],
+    retry: !!ctx.idleRuns && !!idle?.on && RETRIES.includes(code),
+    // Stop only with the switch off: with it on, the helper would be started again at once.
+    stop: !idle?.on && owned && (code === "running" || code === "silent_off"),
+    openProjects: code === "no_projects",
+    changeTool: code === "no_tool",
+    logRef: log ? ctx.ref(log) : null,
+    openFolder: LOGGED.includes(code) && !log && !!ctx.revealFolder && !!idle?.logFolder,
+  };
+}
+
+/** Stop this window's helper, and show it as stopped at once. */
+export async function helperStop(ctx: TabContext): Promise<void> {
+  // A stale click (the helper ended meanwhile) finds nothing to stop; the redraw shows the state either way.
+  const outcome = await ctx.helper?.stop();
+  if (outcome?.ok) {
+    ctx.helperStatus?.stopped();
+  }
+  ctx.helperStatus?.poll();
   ctx.refresh();
 }

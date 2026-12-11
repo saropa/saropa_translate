@@ -75,6 +75,8 @@ import { LookupContext, LookupService } from "./services/lookup";
 import { failureOutcome, FINAL_JOB_STATES, jobPickItem } from "./services/cancelStuck";
 import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
+import { ensureHelper } from "./services/helperEnsure";
+import { HelperMonitor } from "./services/helperMonitor";
 import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
 import { RenderService } from "./services/render";
@@ -206,6 +208,8 @@ class Extension {
   private readonly helperService: HelperService;
   /** "Translate when the PC is idle" (plan 9.2): starts the helper and asks it for idle jobs while the switch is on. */
   private readonly idleRuns: IdleRuns;
+  /** Whether the helper runs, from the status poll: the one answer every screen shows. */
+  private readonly helperMonitor: HelperMonitor;
   /** Commits the translation files after review for a project that turned it on (UI plan 9.1). */
   private readonly autoCommit: AutoCommit;
   /** The project's own steps after a translation run, after the Git step when one is on (UI plan 9.6). */
@@ -325,6 +329,13 @@ class Extension {
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined),
       // The helper's own output goes to a live log in the hub data folder (owner: "nothing for me to inspect").
       logRoot: () => this.data() });
+    this.helperMonitor = new HelperMonitor({
+      owned: () => this.helperService.owned(),
+      starting: () => this.helperService.starting(),
+      now: () => Date.now(),
+      poll: () => void this.refresh(false),
+      changed: () => this.screens.sendTab("settings", true),
+    });
     // The switch is read at each poll, so turning it on or off takes effect at the next status answer
     // (settingsChanged polls at once). Its state redraws Settings and Projects, the screens that show it.
     this.idleRuns = new IdleRuns({
@@ -333,8 +344,10 @@ class Extension {
       helper: this.helperService,
       act: (action) => this.client.act(action),
       poll: () => void this.refresh(false),
-      // Named on the card when the helper refuses and this window has no log file of its own.
+      // Offered on the card when this window has no log file of its own.
       logFolder: () => this.helperLogFolder(),
+      silent: () => this.helperMonitor.state() === "no_answer",
+      stopped: () => this.helperMonitor.stopped(),
       now: () => Date.now(),
       // Setup > Projects shows each project's idle state too, so it is redrawn with Settings.
       changed: () => (["settings", "projects"] as const).forEach((tab) => this.screens.sendTab(tab, true)),
@@ -447,11 +460,12 @@ class Extension {
       },
       // Setup > Settings shows this extension's VS Code settings with real controls (settings UI plan
       // step 6, owner ruling O-S1). Reading gives the value in use, the package.json default included.
-      // The Start Background Helper button on Translate (inventory row daemon.serve). The starter never sets
+      // The helper's starter, for the Settings card's Stop (inventory row daemon.serve). The starter never sets
       // the owner go-ahead; a stopped window takes the helper it started with it (disposed below).
       helper: this.helperService,
-      // Idle runs' state and its Check Again fix, for the Settings screen's "Background and idle runs" card.
+      // Idle runs' state and its Try Again, for the Settings screen's "Background and idle runs" card.
       idleRuns: this.idleRuns,
+      helperStatus: this.helperMonitor,
       readSetting: (key) => this.config().get<unknown>(key),
       writeSetting: (key, value) => this.writeOwnSetting(key, value),
     });
@@ -2121,6 +2135,10 @@ class Extension {
 
   /** Approve or reject the agent proposals the daemon holds, one pick at a time. */
   private async reviewProposals(): Promise<void> {
+    // The requests are held by the helper, so the command starts it itself.
+    if (!this.lastStatus && !(await this.helperUp())) {
+      return;
+    }
     let proposals: Proposal[];
     try {
       const answer = await this.client.act({ kind: "proposals.list" }) as { proposals?: Proposal[] };
@@ -2240,13 +2258,15 @@ class Extension {
     this.suite.statusChanged(doc);
     // W7: the home's "Also running" follows the helper's jobs (an unchanged list posts nothing).
     this.screens.helperChanged();
+    // The screens' helper state follows every poll, so a helper that was killed shows as stopped by itself.
+    this.helperMonitor.heard(doc, failure);
     // Idle runs follow every poll: a helper that went away, a switch just turned on, a due ask for jobs.
     void this.idleRuns.tick(doc);
     const model = statusModel(doc, failure, t, this.reasons());
     this.queueView();
     if (fromCommand) {
       void vscode.window.showInformationMessage(doc ? t("Status refreshed: {state}.", { state: model.state })
-        : t("The background helper is not running, so reports are read only. Start it on the Translate tab."));
+        : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings."));
     }
   }
 
@@ -2500,8 +2520,8 @@ class Extension {
    * icon was clicked, so no list is shown; a job that can no longer take the action gets the same line as none.
    */
   private async jobCommand(kind: string, jobId?: string): Promise<void> {
-    if (!this.lastStatus) {
-      void vscode.window.showWarningMessage(t("Jobs cannot be changed: the background helper is not running. Start it on the Translate tab, then try again."));
+    // A job control needs the helper, so the click starts it itself.
+    if (!this.lastStatus && !(await this.helperUp())) {
       return;
     }
     const jobs = this.jobsFor(kind).filter((j) => jobId === undefined || j.job_id === jobId);
@@ -2537,7 +2557,8 @@ class Extension {
     // The helper may have stopped while the person was choosing; then the action is refused in words.
     const bridge = this.bridge();
     if (!bridge) {
-      void vscode.window.showWarningMessage(t("Jobs cannot be changed: the background helper is not running. Start it on the Translate tab, then try again."));
+      // The next click starts it again (helperUp above).
+      void vscode.window.showWarningMessage(t("Nothing changed: the background helper stopped. Try again, and it starts by itself."));
       return;
     }
     const answer = await bridge.handle({ type: "act", id: 0, request: action });
@@ -2686,6 +2707,37 @@ class Extension {
     }
   }
 
+  /**
+   * Start the helper for an action that needs it, with progress shown, then read its status. False when it did
+   * not come up: the notification says so, with Try Again and Open Log.
+   */
+  private async helperUp(): Promise<boolean> {
+    const result = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: t("Starting the background helper...") },
+      () => ensureHelper({
+        answers: () => this.client.status().then(() => true, () => false),
+        start: () => this.helperService.start(),
+        pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      }));
+    // The poll fills lastStatus, which the action reads next.
+    await this.refresh(false);
+    if (result.ok) {
+      return true;
+    }
+    const again = t("Try Again");
+    const openLog = t("Open Log");
+    const choice = await vscode.window.showErrorMessage(
+      t("The background helper did not start, so nothing changed. Check that Python is installed, then try again."),
+      ...(result.log ? [again, openLog] : [again]));
+    if (choice === again) {
+      return this.helperUp();
+    }
+    if (choice === openLog && result.log) {
+      await this.openFile(result.log);
+    }
+    return false;
+  }
+
   /** Where the helper's logs are written (services/helper.ts and cmd_daemon.py both use the hub's reports folder). */
   private helperLogFolder(): string {
     return path.join(this.data(), LOG_FOLDER);
@@ -2699,7 +2751,7 @@ class Extension {
   /** The words for a failed call. */
   private failText(err: unknown): string {
     if (err instanceof HubError && err.code === "offline") {
-      return t("The background helper is not running. Start it on the Translate tab, then try again.");
+      return t("Nothing changed: the background helper stopped. Try again, and it starts by itself.");
     }
     // A request the helper could not handle is said with the request, what to do and where the log is.
     if (err instanceof HubError && isBrokenRequest(err.code)) {
