@@ -5,6 +5,7 @@
   "command.openFindings": "Show findings",
   "command.openInBrowser": "Open the dashboard in the browser",
   "command.refresh": "Refresh",
+  "command.updateExtension": "Update Extension",
   "command.chooseRepoFolder": "Set the translation tool location",
   "command.statusMenu": "Status menu",
   "command.showRunning": "What is running",

@@ -61,6 +61,11 @@
         "category": "%command.category%"
       },
       {
+        "command": "saropaTranslate.updateExtension",
+        "title": "%command.updateExtension%",
+        "category": "%command.category%"
+      },
+      {
         "command": "saropaTranslate.openFindings",
         "title": "%command.openFindings%",
         "category": "%command.category%"
@@ -794,7 +799,7 @@
   "scripts": {
     "compile": "tsc -p .",
     "changelog": "node tools/changelog.js",
-    "vscode:prepublish": "node tools/changelog.js",
+    "vscode:prepublish": "node tools/changelog.js && node tools/stamp.js",
     "l10n": "node tools/l10n.js",
     "test": "tsc -p . && node --test \"out/test/unit/*.test.js\"",
     "test:integration": "tsc -p . && node out/test/integration/run.js"

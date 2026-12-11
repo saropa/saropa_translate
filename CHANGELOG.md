@@ -43,6 +43,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Added
 
+- The VS Code extension updates itself: when the extension source in the tool folder differs from the installed copy, an **Update Extension** button (sidebar, screen header and Command Palette) compiles, packages, installs and checks the new copy, then offers **Reload Window**.
 - Language table: **All**, **Needs repair** and **Needs translation**, each with its number of languages, show only the rows with that status, plus any row still showing a result, question or run; the choice is remembered like the sort.
 - Repairs needed (Problems): shows how many broken texts can be fixed now, how many need retranslation and how many have a suggested fix to check, each with its own button.
 - **App files not updated** appears with **Run Update** while the app's files lack translated texts, and is checked again after every repair or translation run; with no update step it points to Setup > Languages, and a file that cannot be read is named with **Open File**.

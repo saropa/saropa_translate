@@ -28,13 +28,14 @@ import * as vscode from "vscode";
 import { BADGE_VIEW, Entry, RunNode, SIDEBAR_CLICK, Section, SidebarState, TRANSLATE_READY_CONTEXT, runContext,
   pickRunNode, runDetails, sectionOptions, sections, sidebarBadges } from "./sidebarModel";
 import { RUN_VIEW } from "./screens/protocol";
+import { UpdateCard } from "./selfUpdate";
 import { Translate } from "./types";
 
 /**
  * One element of a section's tree: an entry, the tool-location item, a run row and its child rows, or the idle line
  * that holds the run's place while nothing translates.
  */
-type Node = Entry | "chooseRepo" | "idle" | RunNode;
+type Node = Entry | "chooseRepo" | "idle" | "update" | RunNode;
 
 /** True for a run row or one of its child rows, as opposed to an entry, the idle line or the tool-location item. */
 function isRunNode(node: Node): node is RunNode {
@@ -52,7 +53,7 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
   private generation = 0;
 
   constructor(private readonly section: Section, private readonly t: Translate, private readonly repoSet: () => boolean,
-    private readonly state: () => SidebarState | null) {}
+    private readonly state: () => SidebarState | null, private readonly update: () => UpdateCard | null) {}
 
   /** The section this tree draws ("run" is Translate), so a run tick can redraw that one tree alone. */
   get id(): Section["id"] {
@@ -125,7 +126,9 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
     if (!this.repoSet() && this.section.id === "run") {
       return [...runs, ...entries, "chooseRepo"];
     }
-    return [...runs, ...entries];
+    // An update of the extension leads the Translate section, so it is seen without opening a screen.
+    const update: Node[] = this.section.id === "run" && this.update() ? ["update"] : [];
+    return [...update, ...runs, ...entries];
   }
 
   getTreeItem(node: Node): vscode.TreeItem {
@@ -136,6 +139,9 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
       item.tooltip = this.t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project.");
       item.command = { command: "saropaTranslate.chooseRepoFolder", title: this.t("Set the translation tool location") };
       return item;
+    }
+    if (node === "update") {
+      return this.updateItem();
     }
     if (node === "idle") {
       // Neutral info, not a warning: no status color, no count, no click (style guide 7.11: nothing here to fix).
@@ -166,6 +172,23 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
     // The third argument tells openScreen the click came from here, so it clears this selection after
     // the screen opens. The second (a row to select on the tab) is empty: a sidebar row opens the tab only.
     item.command = { command: "saropaTranslate.openScreen", title: entry.label, arguments: [entry.tab, undefined, SIDEBAR_CLICK] };
+    return item;
+  }
+
+  /** The self-update row: its click runs the card's action, or opens the screen whose card says the rest. */
+  private updateItem(): vscode.TreeItem {
+    const card = this.update();
+    // The card can clear between listing the rows and drawing them; the next redraw drops the row.
+    const item = new vscode.TreeItem(card?.row.label || "");
+    item.id = `${this.section.id}.update.${this.generation}`;
+    if (!card) {
+      return item;
+    }
+    item.tooltip = card.text;
+    const [icon, color] = card.tone === "busy" ? ["loading~spin", ""] : card.tone === "problem" ? ["error", "editorError.foreground"]
+      : card.tone === "ok" ? ["pass", "testing.iconPassed"] : ["warning", "editorWarning.foreground"];
+    item.iconPath = new vscode.ThemeIcon(icon, color ? new vscode.ThemeColor(color) : undefined);
+    item.command = { command: card.row.command, title: card.row.label };
     return item;
   }
 
@@ -260,9 +283,9 @@ export class Sidebar {
   /** The last state drawn without its run rows, to tell a run tick (only the runs moved) from any other change. */
   private drawnRest = "";
 
-  constructor(private readonly t: Translate, repoSet: () => boolean) {
+  constructor(private readonly t: Translate, repoSet: () => boolean, update: () => UpdateCard | null = () => null) {
     for (const section of sections(t)) {
-      const tree = new SectionTree(section, t, repoSet, () => this.state);
+      const tree = new SectionTree(section, t, repoSet, () => this.state, update);
       this.trees.push(tree);
       this.views.push(vscode.window.createTreeView(section.view, { treeDataProvider: tree }));
     }

@@ -73,6 +73,8 @@ export interface ScreenHostDeps {
    * and older hosts: the window then counts as current.
    */
   outdated?(fresh: boolean): OutdatedWindow | null;
+  /** The self-update card (selfUpdate.ts updateCard), or null when there is nothing to say. */
+  update?(): Frame["update"] | null;
   /** The C-F gear options by key. */
   options(): Record<string, boolean>;
   /** The user's language-to-country choices for flags (setting saropaTranslate.flags). */
@@ -892,6 +894,11 @@ export class ScreenHost {
     // Added only while it holds, so the frame of a current window stays exactly as before.
     if (old) {
       frame.outdated = { text: this.outdatedText(old), fix: { label: this.deps.t("Reload Window"), command: RELOAD_COMMAND } };
+    }
+    // An out-of-date window already says Reload Window; a second card about updating would say it twice.
+    const update = old ? null : this.deps.update?.();
+    if (update) {
+      frame.update = update;
     }
     // Fixture mode lays its own frame over the live one, for screenshots of any state.
     return this.deps.fixtures ? { ...frame, ...this.deps.fixtures.frame } as Frame : frame;
