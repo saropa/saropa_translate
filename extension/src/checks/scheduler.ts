@@ -92,6 +92,9 @@ export function cliTroubleLines(kind: CheckKind, args: readonly string[], r: Cli
     lines.push(`Warning: ${what} did not answer within the time limit and was stopped`);
   } else if (r.reason === "spawn") {
     lines.push(`Error: ${what} could not start`);
+  } else if (r.reason === "exit" && r.code !== 1) {
+    // Exit 1 is how several commands say "texts were found"; any other code is a fault.
+    lines.push(`Warning: ${what} ended with exit code ${r.code ?? "unknown"}`);
   }
   // Redacted before it is cut: a secret split across the cut would no longer be recognized.
   const tail = redact(stripAnsi(r.stderr), process.env).split(/\r?\n/).filter((l) => l.trim()).slice(-STDERR_LINES);
@@ -189,6 +192,8 @@ export interface SchedulerDeps {
   failureLog?(kind: CheckKind, text: string): string | undefined;
   /** A diagnostic line: the extension's own log, and Saropa Log Capture when it is installed. */
   log?(line: string): void;
+  /** A check began or ended: a separator in logs that can show one (Saropa Log Capture's markers). */
+  mark?(text: string): void;
   /** Fixture mode: these results are served and nothing ever runs. */
   frozen?: ReadonlyMap<CheckKind, CheckResult> | null;
   /** The debounce delay; the default is plan 4A.4's 2 seconds. */
@@ -325,6 +330,7 @@ export class Scheduler {
         return;
       }
     }
+    this.deps.mark?.(`check ${kind} started`);
     this.deps.log?.(`check ${kind}: started (${reason})`);
     void this.run(def);
   }
@@ -544,11 +550,14 @@ export class Scheduler {
           result.partial = err.partial;
         }
         this.deps.log?.(`Error: check ${kind} failed: ${redact(raw, process.env)}`);
+        this.deps.mark?.(`check ${kind} failed`);
       }
     }
     // The whole check's end, with its time; a failure was said above.
     if (result?.ok) {
-      this.deps.log?.(`check ${kind}: finished in ${((this.deps.now().getTime() - Date.parse(startedAt)) / 1000).toFixed(1)} s`);
+      const seconds = ((this.deps.now().getTime() - Date.parse(startedAt)) / 1000).toFixed(1);
+      this.deps.log?.(`check ${kind}: finished in ${seconds} s`);
+      this.deps.mark?.(`check ${kind} finished`);
     }
     // The project changed while this ran: its result and any rerun belong to the old folder.
     if (generation !== this.generation) {

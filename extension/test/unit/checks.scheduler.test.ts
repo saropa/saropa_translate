@@ -606,6 +606,7 @@ describe("check child", () => {
 
   it("a kind whose command times out stops its spinner, logs the command and stores a failure", async () => {
     const logs: string[] = [];
+    const marks: string[] = [];
     const timedOut: CliResult = { code: null, stdout: "", stderr: "", json: null, reason: "timeout" };
     // A Review-like kind: its one command hangs until the time limit, and the kind fails on that answer.
     const def: CheckDefinition = { kind: "review", needsFolder: true, triggers: {}, run: async (ctx) => {
@@ -616,6 +617,7 @@ describe("check child", () => {
     const { s } = make([def], {
       context: () => ({ cli: async () => timedOut } as unknown as CheckContext),
       log: (line) => logs.push(line),
+      mark: (text) => marks.push(text),
     });
     s.onProgress((kind, e) => { if (kind === "review") { progress.push(e ? e.label : null); } });
     s.request("prereq", "test");
@@ -636,6 +638,7 @@ describe("check child", () => {
       "Warning: check review: levels preview did not answer within the time limit and was stopped",
       "Error: check review failed: The tool did not answer.",
     ]);
+    assert.deepEqual(marks.filter((m) => m.includes("review")), ["check review started", "check review failed"]);
   });
 
   it("the command log line names the subcommand and how it ended, never a path", () => {
@@ -648,9 +651,12 @@ describe("check child", () => {
     const stderr = Array.from({ length: 12 }, (_v, i) => `line ${i}`).concat("api_key=abcdefgh12345678").join("\n");
     const failed: CliResult = { code: 2, stdout: "", stderr, json: null, reason: "exit" };
     const lines = cliTroubleLines("review", ["levels", "list"], failed);
-    assert.equal(lines.length, 8);
-    assert.equal(lines[0], "check review: levels list stderr: line 5");
-    assert.equal(lines[7], "check review: levels list stderr: api_key=[removed]");
+    assert.equal(lines.length, 9);
+    assert.equal(lines[0], "Warning: check review: levels list ended with exit code 2");
+    assert.equal(lines[1], "check review: levels list stderr: line 5");
+    assert.equal(lines[8], "check review: levels list stderr: api_key=[removed]");
+    // Exit 1 is a normal answer of several commands: no warning.
+    assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, code: 1, stderr: "" }), []);
     assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, code: 0 }), []);
     assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, reason: "spawn", stderr: "" }),
       ["Error: check review: levels list could not start"]);

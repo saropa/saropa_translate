@@ -10,17 +10,21 @@ import { flush } from "./fakeChild";
 
 /** A Capture API that records what is written to it. */
 function fakeApi(apiVersion = 3) {
-  const lines: { text: string; category?: string }[] = [];
+  const lines: { text: string; category?: string; source?: string }[] = [];
   return { lines, apiVersion,
-    writeLine(text: string, o?: { category?: string }) { lines.push({ text, category: o?.category }); return "written"; },
+    writeLine(text: string, o?: { category?: string; sourcePath?: string; sourceLine?: number }) {
+      lines.push({ text, category: o?.category, ...(o?.sourcePath ? { source: `${o.sourcePath}:${o.sourceLine}` } : {}) });
+      return "written";
+    },
+    insertMarker(text?: string) { lines.push({ text: `MARKER ${text}` }); return "m1"; },
     getSessionInfo: () => (lines.length ? { fileUri: "the.log" } : undefined) };
 }
 
 /** A writer over a fake extension; `ext` can be swapped to act as an install or removal. */
 function make(ext: CaptureExtension | undefined, allowed = true) {
-  const state = { ext, available: [] as boolean[] };
+  const state = { ext, available: [] as boolean[], notes: [] as string[] };
   const log = new CaptureLog({ extension: () => state.ext, allowed: () => allowed, now: () => new Date(0),
-    available: (on) => state.available.push(on) });
+    available: (on) => state.available.push(on), note: (line) => state.notes.push(line) });
   return { log, state };
 }
 
@@ -51,15 +55,31 @@ describe("Saropa Log Capture lines", () => {
     await flush();
     assert.equal(api.lines.length + old.lines.length, 0);
     assert.deepEqual(older.state.available.concat(broken.state.available), []);
+    // Only the old version is explained, in the extension's own log.
+    assert.equal(older.state.notes.length, 1);
+    assert.ok(older.state.notes[0].includes("9.11.0"));
+    assert.deepEqual(broken.state.notes, []);
     assert.equal(broken.log.logFile(), undefined);
   });
 
+  it("markers keep their place among the lines, and a traceback line carries its source", async () => {
+    const api = fakeApi();
+    const { log } = make({ isActive: false, exports: undefined, activate: () => Promise.resolve(api) });
+    log.mark("check review started");
+    log.write('check review: levels list stderr:   File "C:\\a b\\x.py", line 12, in main');
+    await flush();
+    assert.equal(api.lines[0].text, "MARKER saropa-translate: check review started");
+    assert.equal(api.lines[1].source, "C:\\a b\\x.py:12");
+  });
+
   it("an API that throws is ignored", async () => {
-    const api = { apiVersion: 3, writeLine: () => { throw new Error("boom"); }, getSessionInfo: () => { throw new Error("boom"); } };
+    const boom = () => { throw new Error("boom"); };
+    const api = { apiVersion: 3, writeLine: boom, insertMarker: boom, getSessionInfo: boom };
     const { log } = make({ isActive: true, exports: api, activate: () => Promise.resolve(api) });
     log.write("x");
     await flush();
     log.write("y");
+    log.mark("z");
     assert.equal(log.logFile(), undefined);
   });
 
