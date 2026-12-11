@@ -116,9 +116,16 @@
     const marks = el("div", { class: "pp-marks", hidden: true });
     const problems = el("ul", { class: "pp-problems", hidden: true });
     const skeleton = kit.skeleton("list", 2);
+    // The fix of a preview that could not be made: ask again. Hidden unless the request itself failed.
+    const retry = kit.button({ label: t("pluralPreview.retry"), kind: "secondary", busyOnClick: false, onClick: function () {
+      // Forget the last request, or an unchanged text would not be sent a second time.
+      shownFor = null;
+      send();
+    } });
+    retry.hidden = true;
     const node = el("section", { class: "pp", "aria-label": t("pluralPreview.title") }, [
       el("h3", { class: "pp-title" }, [kit.icon("preview"), el("span", { text: t("pluralPreview.title") })]),
-      status, skeleton, list, marks, problems
+      status, retry, skeleton, list, marks, problems
     ]);
     // The text is in the target language: say so, so screen readers and fonts pick it up.
     function textNode(text) {
@@ -231,9 +238,11 @@
     }
 
     /** A failed preview: one plain line; the last good rows stay below (style guide 4). */
-    function paintError(key) {
+    function paintError(key, again) {
       status.className = "pp-status tone-bad";
       status.textContent = t(key);
+      // Only a request that did not get through can succeed on a second try; a bad text needs editing.
+      retry.hidden = !again;
     }
 
     /** Draw one contract reply. */
@@ -241,10 +250,11 @@
       skeleton.hidden = true;
       if (!reply || reply.ok !== true) {
         const reason = reply && reply.error && reply.error.reason_key;
-        paintError(REASONS[reason] || "pluralPreview.error.failed");
+        paintError(REASONS[reason] || "pluralPreview.error.failed", !REASONS[reason]);
         return;
       }
       lastReply = reply;
+      retry.hidden = true;
       const forms = Array.isArray(reply.forms) ? reply.forms : [];
       paintForms(forms);
       paintMarks(Array.isArray(reply.placeholders) ? reply.placeholders : []);
@@ -272,7 +282,7 @@
         if (destroyed || mine !== seq) { return; }
         busy(false);
         skeleton.hidden = true;
-        paintError("pluralPreview.error.unavailable");
+        paintError("pluralPreview.error.unavailable", true);
       });
     }
 

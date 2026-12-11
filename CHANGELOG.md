@@ -47,6 +47,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 - An action that failed without an error message no longer reads "The action did not finish: [object Object]"; it shows the reason when one is given, else "The action did not finish."
 - **Do not show again** on a run notification now says when the setting could not be saved, with **Try Again** and **Open Settings**; before, nothing was said and the notifications kept coming.
 - **Setup > Engine** no longer draws an arrow before the model name that looked like an expander, and the Ollama version and model name are the same text size as the rest of their step; count tiles on the browser dashboard use that size too.
+- Review is easier to read: buttons and menu entries say what they act on, the Redo model and filters have their own section, backup texts no longer show as warnings, failures offer Open Log or a fix button, and a failed plural preview can be tried again.
 
 ### Internal
 
