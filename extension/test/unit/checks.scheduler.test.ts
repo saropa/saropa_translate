@@ -12,7 +12,7 @@ import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
 import { kind as appFilesKind } from "../../src/checks/kinds/appFiles";
 import { TRANSLATION_FILES } from "../../src/checks/kinds/project";
-import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliLogLine, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
+import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliLogLine, cliTroubleLines, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
 import { globToRegExp, isIgnored, matchesAny, relativeTo } from "../../src/checks/watch";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
@@ -628,13 +628,32 @@ describe("check child", () => {
     const result = s.get("review")!;
     assert.equal(result.ok, false);
     assert.equal(result.error?.cause?.code, "timeout");
-    assert.ok(logs.some((l) => l === "check review: levels preview timeout in 0.0 s"), logs.join("\n"));
+    // Start of the check and of the command, how it ended, why, and the check's failure; in that order.
+    assert.deepEqual(logs.filter((l) => l.includes("check review")), [
+      "check review: started (test)",
+      "check review: levels preview started",
+      "check review: levels preview timeout in 0.0 s",
+      "Warning: check review: levels preview did not answer within the time limit and was stopped",
+      "Error: check review failed: The tool did not answer.",
+    ]);
   });
 
   it("the command log line names the subcommand and how it ended, never a path", () => {
     const r: CliResult = { code: 1, stdout: "", stderr: "", json: null, reason: "exit" };
     assert.equal(cliLogLine("review", ["T\\scripts\\translate.py", "levels", "preview", "D:/src/x", "--format", "json"], r, 2500),
       "check review: levels preview exit 1 in 2.5 s");
+  });
+
+  it("a failed command logs the end of its error output without secrets; exit 0 adds nothing", () => {
+    const stderr = Array.from({ length: 12 }, (_v, i) => `line ${i}`).concat("api_key=abcdefgh12345678").join("\n");
+    const failed: CliResult = { code: 2, stdout: "", stderr, json: null, reason: "exit" };
+    const lines = cliTroubleLines("review", ["levels", "list"], failed);
+    assert.equal(lines.length, 8);
+    assert.equal(lines[0], "check review: levels list stderr: line 5");
+    assert.equal(lines[7], "check review: levels list stderr: api_key=[removed]");
+    assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, code: 0 }), []);
+    assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, reason: "spawn", stderr: "" }),
+      ["Error: check review: levels list could not start"]);
   });
 });
 
