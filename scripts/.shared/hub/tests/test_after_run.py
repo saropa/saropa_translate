@@ -604,6 +604,22 @@ class ProjconfAndPresetTests(_Base):
         # No interpreter path of this PC is written into the project's settings.
         self.assertNotIn(os.path.dirname(sys.executable).casefold(), json.dumps(found[0]["steps"]).casefold())
 
+    def test_site_preset(self):
+        """saropa.com: suggested only for the site; refresh before a run, build after, both without the site's Git."""
+        site = next(p for p in presets.presets(self.folder) if p["id"] == "saropa_com_pages")
+        self.assertFalse(site["suggested"])
+        marker = self.folder / "scripts" / "modules" / "i18n" / "i18n_extract.py"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        site = next(p for p in presets.presets(self.folder) if p["id"] == "saropa_com_pages")
+        self.assertTrue(site["suggested"])
+        cfg = project_config.parse(_config(site["steps"]), "fixture")
+        self.assertEqual([s.when for s in cfg.after_run], ["before", "after"])
+        # Never irreversible and never publishing: the tool does not deploy the site.
+        self.assertEqual([s.irreversible for s in cfg.after_run], [False, False])
+        self.assertEqual([s.script for s in cfg.after_run], ["scripts/setup_arb_translate.py"] * 2)
+        self.assertEqual([s.args for s in cfg.after_run], [("--dry-run", "--no-git"), ("--generate", "--no-git")])
+
     def test_preset_python_is_the_standard_build(self):
         """A free-threaded interpreter is swapped for the python.exe beside it; without one it is kept."""
         threaded = self.folder / "python3.14t.exe"

@@ -81,7 +81,7 @@ import json
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from hub import project_config
 from hub.engines.gate import _target_paths
@@ -361,7 +361,9 @@ def _detected(folder: Path) -> list[detect.Detected]:
 
 def _resource_entry(item: detect.Detected) -> dict:
     """One detected set as a settings-file resource (without a language list)."""
-    entry: dict = {"name": item.name, "adapter": item.adapter, "source": item.source, "pattern": item.pattern}
+    # Page texts (saropa.com) name their English by the "catalogs" glob; every other set by its "source" file.
+    entry: dict = {"name": item.name, "adapter": item.adapter, **detect.resource_fields(item),
+                   "pattern": item.pattern}
     spelled = {hub: tag for hub, tag in item.locales.items() if hub != tag}
     # Only recorded where the file spelling differs from the hub's tag.
     if spelled:
@@ -369,9 +371,12 @@ def _resource_entry(item: detect.Detected) -> dict:
     return entry
 
 
-def _detected_config(name: str, found: list[detect.Detected]) -> dict:
-    """The settings detection proposes; for English-only sets, a shell with no language yet."""
-    built = detect.build_config(name, found)
+def _detected_config(name: str, found: list[detect.Detected], folder: Path | None = None) -> dict:
+    """The settings detection proposes; for English-only sets, a shell with no language yet.
+
+    *folder* lets saropa.com's page texts bring the site's own do-not-translate names.
+    """
+    built = detect.build_config(name, found, folder)
     if built is not None:
         return built
     return {"schema": project_config.SCHEMA, "name": name, "locales": [],
@@ -381,7 +386,7 @@ def _detected_config(name: str, found: list[detect.Detected]) -> dict:
 def _working(state: _State, found: list[detect.Detected]) -> dict:
     """The settings in force: the tool's copy, else the project file, else the detected ones."""
     data = state.held if state.held is not None else state.saved
-    return copy.deepcopy(data) if data is not None else _detected_config(state.name, found)
+    return copy.deepcopy(data) if data is not None else _detected_config(state.name, found, state.folder)
 
 
 def _default_languages(hub: Path) -> list[str]:
@@ -442,8 +447,45 @@ def _keys(data: Mapping) -> list[str]:
 
 
 def _sources(data: Mapping) -> list[str]:
-    """The English files of the settings, in resource order."""
-    return [r.get("source") or r.get("pattern") or r["name"] for r in data.get("resources", [])]
+    """The English files of the settings, in resource order (a page-texts set by its catalogs glob)."""
+    return [r.get("source") or _catalogs_glob(r) or r.get("pattern") or r["name"] for r in data.get("resources", [])]
+
+
+def _catalogs_glob(resource: Mapping) -> str | None:
+    """The first ``catalogs`` glob of a page-texts resource (saropa.com), else None.
+
+    Detection names a page-texts set by that glob (``Detected.source``), so
+    comparing it with a resource tells whether the settings already list the set.
+    """
+    raw = resource.get("catalogs")
+    # One glob or a list of them (the adapter accepts both); the first names the set.
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, list) and raw and isinstance(raw[0], str):
+        return raw[0]
+    return None
+
+
+def _page_counts(folder: Path, item: detect.Detected) -> dict:
+    """``{"pages", "texts"}`` of a page-texts set: catalog files and distinct texts over them.
+
+    Setup > Languages says "Page texts: 42 pages, 19,535 texts", so the owner
+    sees that the tool read the whole site. A text used on several pages counts
+    once, as the run translates it once. An unreadable catalog is left out of
+    the count; the project check reports it.
+    """
+    pages = 0
+    keys: set[str] = set()
+    for path in sorted(folder.glob(item.source)):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        # Only an object is a catalog; anything else is not counted.
+        if isinstance(data, dict):
+            pages += 1
+            keys.update(data)
+    return {"pages": pages, "texts": len(keys)}
 
 
 def _plain_rule(rule: object) -> str | None:
@@ -549,9 +591,14 @@ def _resources_view(data: Mapping) -> list[dict]:
         if not isinstance(row, Mapping) or not isinstance(row.get("pattern"), str):
             continue
         source = row.get("source")
-        out.append({"name": str(row.get("name") or ""), "adapter": str(row.get("adapter") or ""),
-                    # Some formats keep English elsewhere and name no source file.
-                    "source": source if isinstance(source, str) else "", "pattern": row["pattern"]})
+        view = {"name": str(row.get("name") or ""), "adapter": str(row.get("adapter") or ""),
+                # Some formats keep English elsewhere and name no source file.
+                "source": source if isinstance(source, str) else "", "pattern": row["pattern"]}
+        glob = _catalogs_glob(row)
+        # Page texts (saropa.com) name their English by a glob; Commit offers each language's made-by file too.
+        if glob is not None:
+            view["catalogs"] = glob
+        out.append(view)
     return out
 
 
@@ -647,8 +694,7 @@ def _view(state: _State) -> dict:
     listed = list(data.get("locales", []))
     doc["detected"] = {
         "locales": on_disk,
-        "resources": [{"name": d.name, "adapter": d.adapter, "source": d.source, "pattern": d.pattern,
-                       "locales": list(d.locales)} for d in found],
+        "resources": [_detected_view(state.folder, d) for d in found],
         "candidates": _candidates(data, found),
         # Each with the step that adds it, so the CLI reader is told what to do next.
         "unlisted": [{"file": d.source, "adapter": d.adapter, "locales": list(d.locales),
@@ -700,6 +746,16 @@ def _view(state: _State) -> dict:
     return doc
 
 
+def _detected_view(folder: Path, item: detect.Detected) -> dict:
+    """One detected set as the view sends it; page texts also with their glob and page and text counts."""
+    view = {"name": item.name, "adapter": item.adapter, "source": item.source, "pattern": item.pattern,
+            "locales": list(item.locales)}
+    # Page texts (saropa.com): Setup > Languages names them with their folder and counts, not as one file.
+    if item.catalogs:
+        view.update(catalogs=item.source, **_page_counts(folder, item))
+    return view
+
+
 def _plural_checks(tag: str) -> dict[str, bool]:
     """``{plural, ordinal}`` for *tag*: whether plural and ordinal blocks are checked for it.
 
@@ -744,7 +800,8 @@ class _Invalid(ValueError):
 def _file_tag(resource: Mapping, locale: str, found: list[detect.Detected]) -> str:
     """How *resource*'s files spell *locale*: as found on disk, else by the format's convention."""
     for item in found:
-        if item.source == resource.get("source"):
+        # A page-texts set (saropa.com) is named by its catalogs glob, every other set by its English file.
+        if item.source == (resource.get("source") or _catalogs_glob(resource)):
             for tag, spelled in item.locales.items():
                 if fold(tag) == fold(locale):
                     return spelled
@@ -800,7 +857,8 @@ def _derive_set(folder: Path, value: str) -> detect.Detected:
             or not path.is_file() or not path.resolve().is_relative_to(folder)):
         raise _Invalid(value)
     for item in _detected(folder):
-        if item.source == relative:
+        # A page-texts set (saropa.com) answers for any of its catalogs: the person picks one page's file.
+        if item.source == relative or (item.catalogs and PurePosixPath(relative).match(item.source)):
             return item
     # Not found by the walk (skipped or deep folder, or English alone): go by its name.
     parent = path.parent.relative_to(folder).as_posix()
@@ -832,7 +890,8 @@ def _set_source(data: dict, value: str, folder: Path) -> None:
     """Make *value* the English file: the settings then hold that one set."""
     item = _derive_set(folder, value)
     # Keep the entry already written for this file: it may carry settings detection cannot know.
-    entry = next((r for r in data.get("resources", []) if r.get("source") == item.source), None)
+    entry = next((r for r in data.get("resources", [])
+                  if (r.get("source") or _catalogs_glob(r)) == item.source), None)
     data["resources"] = [entry or _resource_entry(item)]
     # The person's language list stays; only an empty one takes what the files show.
     if not data.get("locales"):

@@ -19,7 +19,6 @@ Read only. Nothing here writes a file.
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -34,6 +33,8 @@ from hub.memory import StoreReadError
 from hub.repair import fixes as repair_fixes
 from hub.validate import VALIDATOR_VERSION
 from hub.write import baseline as _baseline
+# The tool's version lives in one module, shared with the saropa.com made-by records.
+from hub.tool_info import tool_version
 
 SCHEMA = "problems-export.v1"
 # Scope of the written list: everything, what the filters leave, or the rows a person ticked.
@@ -42,10 +43,6 @@ SCOPE_ALL, SCOPE_SHOWN, SCOPE_SELECTED = "all", "shown", "selected"
 ERROR_NO_FILES = "problems_export.error.no_files"
 # Catalog keys of the instructions for the AI, in the order they are written into the file.
 INSTRUCTION_KEYS = tuple(f"problems_export.instructions.{n}" for n in range(1, 10))
-# The extension's manifest: the one place the tool's version is written (checkout and installed copy).
-_PACKAGE_JSON = ("extension/package.json", "../package.json")
-# This file is scripts/.shared/hub/problems_export/build.py: the tool folder is four folders up.
-_TOOL_ROOT = Path(__file__).resolve().parents[4]
 
 
 class ExportError(RuntimeError):
@@ -258,23 +255,6 @@ def _glossary(hub: Path, name: str) -> list[dict]:
         shared = []
     own = runner.project_settings(hub, name).get("glossary") or []
     return runner.merged_glossary(shared, own)
-
-
-def tool_version() -> str | None:
-    """The tool's version from the extension manifest, or None when no manifest is found.
-
-    In a checkout the manifest is ``extension/package.json``; in the installed
-    copy the tool folder sits inside the extension, beside its manifest.
-    """
-    for relative in _PACKAGE_JSON:
-        try:
-            data = json.loads((_TOOL_ROOT / relative).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            # Not this layout: try the next one.
-            continue
-        if isinstance(data, dict) and isinstance(data.get("version"), str):
-            return data["version"]
-    return None
 
 
 def build(snap: Snapshot, filters: Filters, *, generated_at: str, hub: Path) -> dict:

@@ -181,7 +181,8 @@ def find(hub: Path, folder: Path, *, register: bool = True) -> Found:
         return found
     detected = detect.detect(folder)
     found.kind = project_kind(folder, [d.adapter for d in detected])
-    data = detect.build_config(name, detected)
+    # The folder lets page texts (saropa.com) bring the site's own do-not-translate names.
+    data = detect.build_config(name, detected, folder)
     # Nothing with a second language: either only English files or none at all.
     if data is None:
         try:

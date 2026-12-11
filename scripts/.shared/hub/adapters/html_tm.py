@@ -1,32 +1,41 @@
 """Adapter for the saropa.com hash-keyed translation memory.
 
-saropa.com extracts page and article text into catalog files (English, keyed
-by a hash of the normalized English) and keeps one TM file per locale
-(``i18n_data/tm/<tag>.json``: hash to translated value) with a provenance
-file beside it (``<tag>.prov.json``: hash to engine). Hub plan 7.1 and the
-config audit (section 6) describe the layout; the exact catalog file shape
-is unverified from the cloud, so this adapter accepts only flat
-``hash -> string`` objects and stops on anything else (WS05 task 5 checks
-the real files).
+saropa.com extracts page and article text into catalog files
+(``i18n_data/catalogs/<page>.en.json``: a flat, sorted object of the
+12-hex hash of the normalized English to the English text) and keeps one
+TM file per language, not per page (``i18n_data/tm/<tag>.json``: hash to
+translated value), with a made-by (provenance) file beside it
+(``<tag>.prov.json``). The TM files are named with the tool's own tags
+(``pt-BR.json``, ``zh-Hans.json``), so no ``file_tags`` map is needed;
+lower case is used only in the site's page URLs. This adapter accepts only
+flat ``hash -> string`` objects and stops on anything else.
 
-Note: ``tm/en-GB.json`` is a translation (en-GB is a target locale), not the
-English source. The site's integrity validator used it as English and so
-missed 268 of 271 markup mismatches (config audit section 6, finding 2);
-here English comes only from the configured catalogs.
+``tm/en-GB.json`` is a translation (en-GB is a target language the tool
+makes by rule), not the English source. The site's integrity validator used
+it as English and so missed 268 of 271 markup mismatches (config audit
+section 6, finding 2); here English comes only from the configured catalogs.
 
-Provenance: when ``<tag>.prov.json`` exists beside a locale TM, each entry's
-engine goes into ``Entry.meta["provenance"]`` (text values as they are,
-structured values as compact JSON). A missing provenance file adds nothing;
-an unreadable one stops the read like any other file. The engine label
-``english`` (alone, in a per-sentence list, or as a record's ``engine``)
-means saropa.com kept English there, so the entry also gets
-``Entry.meta[base.ENGLISH_FALLBACK]``. Render edits the TM
-file only; provenance is written by the write path (WS09).
+Made-by file, read: when ``<tag>.prov.json`` exists beside a TM file, each
+entry's record goes into ``Entry.meta["provenance"]`` (text values as they
+are, structured values as compact JSON). The site writes one engine label
+(``qwen3_8b_local``) or a list of labels, one per sentence; the tool writes
+the object of ``made_by_record``. A missing file adds nothing; an
+unreadable one stops the read like any other file. The label ``english``
+(alone, in a per-sentence list, or as a record's ``engine``) means
+saropa.com kept English there, so the entry also gets
+``Entry.meta[base.ENGLISH_FALLBACK]`` and counts as untranslated.
 
-Config: ``catalogs`` (glob or list of globs of English catalog files),
-``pattern`` (``i18n_data/tm/{file_tag}.json``), ``locales``, optional
-``file_tags`` (``{"pt-BR": "pt-br", "zh-Hans": "zh-hans"}``: saropa.com
-uses ``pt-BR`` tags and ``pt-br`` paths).
+Made-by file, write: ``render`` edits the TM file only. ``made_by_edit``
+gives the new made-by file for the keys a write changed; the one write path
+(``hub.write.commit``) calls it after each TM write, backs the file up in
+the same run and writes it atomically, so Undo takes both back. Every
+record the site wrote stays as it was (text and per-sentence lists stay
+readable); only the written key's record changes. The site's upgrade step
+skips any key whose record has ``by == "saropa_translate"``.
+
+Config: ``catalogs`` (glob or list of globs of English catalog files,
+``scripts/modules/i18n/i18n_data/catalogs/*.en.json``), ``pattern``
+(``scripts/modules/i18n/i18n_data/tm/{file_tag}.json``), ``locales``.
 """
 from __future__ import annotations
 
@@ -44,6 +53,12 @@ PROVENANCE = "provenance"
 # The engine label saropa.com records when it keeps the English text.
 ENGLISH_ENGINE = "english"
 _JSON = ".json"
+# The made-by record's "by" for every value this tool writes; saropa.com's upgrade step skips these keys.
+MADE_BY_TOOL = "saropa_translate"
+# The made-by record's fields, in the order they are written (owner ruling: a bare tool name says too little).
+MADE_BY_FIELDS = ("by", "version", "engine", "model", "at", "reviewed")
+# Read a made-by value back as written; the marker below stands for "the key had no record".
+ABSENT = object()
 
 
 def provenance_path(tm_path: str) -> str:
@@ -68,6 +83,93 @@ def is_english_fallback(record: object) -> bool:
     if isinstance(record, dict):
         return is_english_fallback(record.get("engine"))
     return record == ENGLISH_ENGINE
+
+
+def made_by_record(*, engine: str | None, model: str | None, reviewed: bool, version: str | None,
+                   at: str) -> dict:
+    """The made-by object the tool writes for one value.
+
+    Owner ruling: a bare ``"saropa_translate"`` label is not enough to tell
+    later which engine and model made a value, with which tool version, when,
+    and whether a person stands behind it. The fields come from the tool's own
+    per-value provenance (``hub.memory.provenance.Provenance``), so there is no
+    second store to keep in step.
+    """
+    values = (MADE_BY_TOOL, version, engine, model, at, bool(reviewed))
+    return dict(zip(MADE_BY_FIELDS, values))
+
+
+def is_tool_record(record: object) -> bool:
+    """True for a made-by record this tool wrote (an object whose ``by`` is the tool)."""
+    return isinstance(record, Mapping) and record.get("by") == MADE_BY_TOOL
+
+
+def _made_by_style(original: bytes) -> tuple[str, str, bool, bool]:
+    """``(newline, indent unit, ascii escapes, keys sorted)`` of an existing made-by file.
+
+    The site writes these files with Python's ``json`` (sorted, two spaces,
+    no ASCII escapes); rewriting in the file's own style keeps every
+    untouched record byte-identical, so a diff shows only the written keys.
+    """
+    doc = JsonDoc.parse(original, "html_tm made-by")
+    keys = [m.key for m in doc.root.members] if doc.root.kind == "object" else []
+    return doc.newline, doc.indent_unit(), doc.ascii_escapes, keys == sorted(keys)
+
+
+def render_made_by(original: bytes | None, changes: Mapping[str, object]) -> bytes:
+    """New bytes of a made-by file with *changes* applied (``ABSENT`` removes the key).
+
+    A file that does not exist yet starts empty and is written the way the
+    site writes it (sorted keys, two-space indent, no ASCII escapes). Any
+    other value is a record (text, list or object) and is written as is.
+    """
+    # Default style is the site's own _save_json output.
+    newline, unit, ascii_escapes, sorted_keys = "\n", "  ", False, True
+    data: dict = {}
+    if original is not None:
+        newline, unit, ascii_escapes, sorted_keys = _made_by_style(original)
+        data = json.loads(original.decode("utf-8-sig"))
+        # The site's made-by file is one object of records; anything else is not one to edit.
+        if not isinstance(data, dict):
+            raise base.AdapterRenderError("html_tm: made-by file is not a JSON object")
+    for key, record in changes.items():
+        # Removal: the TM key is gone, so its record goes too (a stale label would mislead the site).
+        if record is ABSENT:
+            data.pop(key, None)
+        else:
+            data[key] = record
+    # Sorted files stay sorted (the site's style); a hand-ordered file keeps its order with new keys last.
+    if sorted_keys:
+        data = dict(sorted(data.items()))
+    text = json.dumps(data, ensure_ascii=ascii_escapes, indent=unit)
+    bom = "\ufeff" if original is not None and original.startswith(b"\xef\xbb\xbf") else ""
+    # A final line break is kept when the file had one (the site's files end at the closing brace).
+    tail = "\n" if original is not None and original.rstrip(b" \t").endswith(b"\n") else ""
+    return (bom + (text + tail).replace("\n", newline)).encode("utf-8")
+
+
+def made_by_entry(root: Path, tm_path: str, key: str) -> object:
+    """The made-by record of *key* beside *tm_path* as decoded JSON, or ``ABSENT`` (no file or no key)."""
+    path = Path(root) / provenance_path(tm_path)
+    # No made-by file: nothing was recorded for any key.
+    if not path.is_file():
+        return ABSENT
+    data = json.loads(path.read_bytes().decode("utf-8-sig"))
+    # A file that is not an object holds no per-key record.
+    if not isinstance(data, dict):
+        return ABSENT
+    return data.get(key, ABSENT)
+
+
+def made_by_edit(root: Path, tm_path: str, changes: Mapping[str, object]) -> tuple[str, bytes | None, bytes]:
+    """``(made-by path, its bytes before or None, its new bytes)`` for *changes* beside *tm_path*.
+
+    Read only: the caller (the one write path) backs the file up and writes it.
+    """
+    rel = provenance_path(tm_path)
+    path = Path(root) / rel
+    original = path.read_bytes() if path.is_file() else None
+    return rel, original, render_made_by(original, changes)
 
 
 class _Adapter(JsonCatalog):
@@ -149,3 +251,5 @@ variety_fallback_default = base.VARIETY_FALLBACK_FULL
 discover = ADAPTER.discover
 read = ADAPTER.read
 render = ADAPTER.render
+# The write path looks for these by name: only this format keeps a made-by file beside each TM file.
+MADE_BY = True
