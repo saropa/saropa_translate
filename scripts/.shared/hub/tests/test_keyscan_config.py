@@ -27,7 +27,7 @@ FIXTURES = _hub_env.fixture_dir("keyscan")
 
 def scan(project: str, **section):
     """Scan a fixture project with extra key_scan settings on its first resource."""
-    res = json.loads((FIXTURES / project / ".saropa-translate" / "config.json").read_text(encoding="utf-8"))["resources"]
+    res = json.loads((FIXTURES / project / ".saropa/translate" / "config.json").read_text(encoding="utf-8"))["resources"]
     res[0] = {**res[0], "key_scan": {**res[0].get("key_scan", {}), **section}}
     return scan_project(FIXTURES / project, res)
 

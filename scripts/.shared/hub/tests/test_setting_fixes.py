@@ -534,7 +534,7 @@ class FixAllManifestTests(_Base):
         config = {"schema": "project-config.v1", "name": "my_app", "locales": ["de"], "resources": [
             {"name": "bundle", "adapter": "vscode_l10n_bundle", "source": "l10n/bundle.l10n.json",
              "pattern": "l10n/bundle.l10n.{file_tag}.json"}]}
-        saved = self.put(".saropa-translate/config.yaml", json.dumps(config).encode()).read_bytes()
+        saved = self.put(".saropa/translate/config.yaml", json.dumps(config).encode()).read_bytes()
         note = {"rule_id": "settings.manifest_not_listed", "severity": "high", "evidence": "package.nls.json"}
         doc = {"schema": "project-check.v1", "state": "ok", "project": {"folder": str(self.project)},
                "settings_notes": [note]}
@@ -556,7 +556,7 @@ class FixAllManifestTests(_Base):
         done = line("--apply", "--expect=" + preview["digest"])
         self.assertEqual([i["status"] for i in done["items"]], ["unsaved"])
         # The project's own settings file is never written by Fix All; the tool's copy is, with its backup.
-        self.assertEqual((self.project / ".saropa-translate/config.yaml").read_bytes(), saved)
+        self.assertEqual((self.project / ".saropa/translate/config.yaml").read_bytes(), saved)
         self.assertTrue(done["backup"])
         # Asked again: nothing to add, and the step left is still said.
         self.assertEqual([i["status"] for i in line("--preview")["items"]], ["skipped"])

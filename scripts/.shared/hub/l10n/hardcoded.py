@@ -23,7 +23,7 @@ JavaScript and TypeScript (``.js``, ``.ts``, line based)
 "Text" means a literal with a run of two letters; ``"-" * 40`` and
 ``f"{a}: {b}"`` are not text, and neither is a literal made only of the
 repository's do-not-translate terms (``dnt_terms`` of
-``.saropa-translate/config.yaml``, such as the product name in a page
+``.saropa/translate/config.yaml``, such as the product name in a page
 title), because a catalog would hold the same text in every language. Raised exceptions are not checked: their
 messages are details that a catalog template wraps (open item in the WS21
 plan). A line may opt out with ``l10n-ignore: <reason>`` in a comment
@@ -43,6 +43,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
+
+from hub.project_folder import project_folder
 
 # Folders scanned, relative to the repository root (WS21 task 4).
 SCAN_ROOTS = ("scripts/.shared/hub", "dashboard", "extension")
@@ -264,7 +266,7 @@ def _files(repo: Path, roots: Iterable[str]) -> list[Path]:
 def dnt_terms(repo: Path) -> tuple[str, ...]:
     """The ``dnt_terms`` of the repository's project config; empty without one."""
     for name in ("config.yaml", "config.json"):
-        path = Path(repo) / ".saropa-translate" / name
+        path = project_folder(repo) / name
         # Same lookup order as hub.project_config; the first file wins.
         if path.is_file():
             terms = json.loads(path.read_text(encoding="utf-8")).get("dnt_terms", [])

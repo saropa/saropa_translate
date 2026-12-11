@@ -22,7 +22,8 @@
 .set-off { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--screen-muted); }
 .set-body { display: grid; gap: 12px; padding: 8px 0; justify-items: start; }
 .set-body > * { max-width: 100%; }
-.set-body h3 { font-size: var(--text-body); margin: 4px 0 0; }
+/* A subsection title is smaller and muted, so it never reads as another section beside the fold headers. */
+.set-body h3 { font-size: var(--text-small); font-weight: 600; color: var(--screen-muted); margin: var(--space-2) 0 0; }
 .set-field { display: grid; gap: 4px; max-width: 100%; }
 .set-label { color: var(--screen-muted); padding: 0; }
 .set-select, .set-input {
@@ -73,7 +74,7 @@
 }
 
 /*
- * Settings UI plan steps 4 and 5: the search row, the catalog rows with their (i) explanation, and the
+ * Settings UI plan steps 4 and 5: the search row, the catalog rows with their Explain toggle, and the
  * one-click switch. Tokens only; the switch is drawn with the input and accent tokens, so it follows the
  * theme like VS Code's own checkboxes.
  */
@@ -101,7 +102,7 @@
 .set-setting-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .set-setting-label { overflow-wrap: anywhere; }
 .set-setting-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
-/* The (i) explanation opens as plain muted text under the row, as a Settings editor description reads; the
+/* A row's explanation opens as plain muted text under the row, as a Settings editor description reads; the
    blue left bar it had was one more colored edge. */
 .set-about { margin: 0; max-width: 72ch; color: var(--screen-muted); }
 .set-value { overflow-wrap: anywhere; }
@@ -172,7 +173,8 @@
  * card: the sections inside keep their own cards, so no box is drawn around boxes. Its body stacks them
  * with the same gap as the tab.
  */
-.set-appwide > .kit-fold-body { display: grid; gap: 12px; padding-top: 8px; }
+/* Fix: the sections inside looked the same as "App-wide settings" itself; the indent shows they are inside it. */
+.set-appwide > .kit-fold-body { display: grid; gap: var(--space-3); padding-top: var(--space-2); padding-left: var(--space-4); }
 /* The open project's approval line: its icon and sentence on one wrapping line, beside its button. */
 .set-approval { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .set-approval-block { display: grid; gap: 8px; }

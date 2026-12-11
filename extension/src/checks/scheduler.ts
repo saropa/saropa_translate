@@ -26,6 +26,7 @@ import { TailBuffer } from "../tailBuffer";
 import { CheckCache } from "./cache";
 import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
+import { PROJECT_FOLDER, SHARED_FOLDER } from "../projectFolder";
 
 /**
  * The most one check child may print; a check prints a JSON document, rarely more than a few megabytes.
@@ -170,11 +171,12 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
 
 /**
  * True when a relative path lies in the suite's shared `.saropa/` folder (the diagnostics envelopes of
- * Saropa Translate, Saropa Lints and the other sibling tools). Not `.saropa-translate/`, which holds
- * this tool's project settings and must rerun the check at once. Case-insensitive for Windows.
+ * Saropa Translate, Saropa Lints and the other sibling tools). Not this tool's folder inside it, which
+ * holds the project settings and must rerun the check at once. Case-insensitive for Windows.
  */
 export function isSuiteFile(rel: string): boolean {
-  return rel.toLowerCase().startsWith(".saropa/");
+  const lower = rel.toLowerCase();
+  return lower.startsWith(`${SHARED_FOLDER}/`) && !lower.startsWith(`${PROJECT_FOLDER}/`);
 }
 
 /** What the scheduler needs from its host. */

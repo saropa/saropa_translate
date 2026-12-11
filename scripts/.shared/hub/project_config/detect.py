@@ -51,11 +51,13 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from hub.project_folder import OLD_PROJECT_FOLDER, SHARED_FOLDER
+
 from .schema import NAME, SCHEMA
 
 # Folders that hold build output, dependencies or tool state, never source catalogs.
 SKIP_DIRS = frozenset({".git", ".hg", ".svn", "node_modules", "build", "dist", "out", ".dart_tool",
-                       ".venv", "venv", "__pycache__", ".saropa-translate", "coverage", ".idea",
+                       ".venv", "venv", "__pycache__", SHARED_FOLDER, OLD_PROJECT_FOLDER, "coverage", ".idea",
                        ".vscode-test", "Pods", ".gradle", "bin", "obj"})
 # A locale file tag: language, then script or region parts joined by - or _.
 FILE_TAG = re.compile(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$")

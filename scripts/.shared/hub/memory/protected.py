@@ -33,8 +33,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from hub.project_folder import project_folder
 from . import _jsonl
-from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
+from ._common import StringId, new_id, utc_now, value_hash
 
 FILE_NAME = "protected.jsonl"
 SCHEMA = "protected.v1"
@@ -66,8 +67,8 @@ class ProtectedStore:
 
     @classmethod
     def for_project(cls, project_root: Path) -> ProtectedStore:
-        """The store at ``<project>/.saropa-translate/protected.jsonl``."""
-        return cls(Path(project_root) / STATE_FOLDER / FILE_NAME)
+        """The store at ``<project>/.saropa/translate/protected.jsonl``."""
+        return cls(project_folder(project_root) / FILE_NAME)
 
     def records(self) -> list[dict]:
         """Every record in history order; raises StoreReadError on a damaged file."""

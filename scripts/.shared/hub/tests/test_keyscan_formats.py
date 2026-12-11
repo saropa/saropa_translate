@@ -38,7 +38,7 @@ FIXTURES = _hub_env.fixture_dir("keyscan")
 
 def resources(project: str) -> list[dict]:
     """The fixture project's resource list from its own config file."""
-    path = FIXTURES / project / ".saropa-translate" / "config.json"
+    path = FIXTURES / project / ".saropa/translate" / "config.json"
     return json.loads(path.read_text(encoding="utf-8"))["resources"]
 
 

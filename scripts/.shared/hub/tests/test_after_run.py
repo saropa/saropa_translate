@@ -35,7 +35,7 @@ from hub.after_run import presets, python, runner, steps  # noqa: E402
 from hub.cli import _common  # noqa: E402
 from hub.engines.gate import agent_variables  # noqa: E402
 
-SETTINGS = ".saropa-translate/config.yaml"
+SETTINGS = ".saropa/translate/config.yaml"
 # A harmless step: this Python prints one line.
 HELLO = [sys.executable, "-c", "print('hello from the step')"]
 

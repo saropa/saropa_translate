@@ -25,6 +25,9 @@
 .translate-title { font-size: var(--text-body); font-weight: 600; margin: 0; }
 .translate-grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .translate-model { overflow-wrap: anywhere; }
+/* A fold inside a card is that card's part: indented with no hairline of its own, so it never reads as a
+   sibling of the top-level sections. */
+.translate-card .translate-details { margin-left: var(--space-4); border-top: 0; }
 
 .translate-checks, .translate-list, .translate-preview-list {
   list-style: none;

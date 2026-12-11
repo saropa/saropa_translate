@@ -81,7 +81,7 @@ describe("finish tab", () => {
     write(dir, "dashboard/strings.ar.json", "{}\n");
     write(dir, "dashboard/strings/finish.ar.json", "{}\n");
     write(dir, "dashboard/strings/finish.en.json", "{}\n");
-    write(dir, ".saropa-translate/parked.jsonl", "{}\n");
+    write(dir, ".saropa/translate/parked.jsonl", "{}\n");
     const h = await harness(dir);
     const settings = { ...CONFIG, config: { resources: [
       { source: "dashboard/strings.en.json", pattern: "dashboard/strings.{file_tag}.json" },
@@ -90,12 +90,12 @@ describe("finish tab", () => {
     const s = h.state();
     assert.equal(s.patterns, "ok");
     assert.deepEqual(s.files.map((f) => f.path), ["dashboard/strings.ar.json", "dashboard/strings/finish.ar.json"]);
-    assert.deepEqual(s.history.map((f) => f.path), [".saropa-translate/parked.jsonl"]);
+    assert.deepEqual(s.history.map((f) => f.path), [".saropa/translate/parked.jsonl"]);
   });
 
   it("says when the patterns are not known, and when a run or a helper job is writing", async () => {
     const dir = await tempRepo();
-    write(dir, ".saropa-translate/levels.jsonl", "{}\n");
+    write(dir, ".saropa/translate/levels.jsonl", "{}\n");
     const h = await harness(dir);
     assert.equal(h.state().writing, false);
     h.ctx.writing = () => ({ all: false, locales: ["ar"] });
@@ -114,16 +114,16 @@ describe("finish tab", () => {
     withProjconf(h.ctx, { ok: false, data: null });
     assert.equal(h.state().patterns, "failed");
     withProjconf(h.ctx, { ok: true, data: { ...CONFIG, error: { reason_key: "projconf.refused.unreadable", reason: "bad file" },
-      saved: { exists: true, file: ".saropa-translate/config.yaml", in_hub: false } } });
+      saved: { exists: true, file: ".saropa/translate/config.yaml", in_hub: false } } });
     assert.equal(h.state().patterns, "unreadable");
     assert.deepEqual(h.state().settingsFile,
-      { name: ".saropa-translate/config.yaml", inHub: false, copyDamaged: false, ref: "ref:config.yaml" });
+      { name: ".saropa/translate/config.yaml", inHub: false, copyDamaged: false, ref: "ref:config.yaml" });
     assert.deepEqual(h.state().patternsError, { line: "bad file", logRef: null, problems: [], at: null });
     // A line the reader gave is passed on, and the file opens there.
     const refs: [string, number | undefined][] = [];
     const plainRef = h.ctx.ref;
     h.ctx.ref = (file, line) => { refs.push([path.basename(file), line]); return plainRef(file, line); };
-    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, saved: { exists: true, file: ".saropa-translate/config.yaml", in_hub: false },
+    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, saved: { exists: true, file: ".saropa/translate/config.yaml", in_hub: false },
       error: { reason_key: "projconf.refused.unreadable", reason: "bad file", problems: ["Expecting value"], line: 3, column: 5 } } });
     assert.deepEqual(h.state().patternsError, { line: "bad file", logRef: null, problems: ["Expecting value"], at: { line: 3, column: 5 } });
     assert.deepEqual(refs.at(-1), ["config.yaml", 3]);
@@ -253,14 +253,14 @@ describe("finish tab", () => {
   it("lists the changed translation files ticked and the history files unticked, with a prefilled message", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
-    write(dir, ".saropa-translate/levels.jsonl", "{}\n");
+    write(dir, ".saropa/translate/levels.jsonl", "{}\n");
     write(dir, "lib/main.dart", "code\n");
     const h = await harness(dir);
     const s = h.state();
     assert.equal(s.status, "ok");
     assert.equal(s.branch, "main");
     assert.deepEqual(s.files, [{ path: "lib/l10n/app_fr.arb", change: "modified", language: "French", ticked: true }]);
-    assert.deepEqual(s.history, [{ path: ".saropa-translate/levels.jsonl", change: "untracked", language: null, ticked: false }]);
+    assert.deepEqual(s.history, [{ path: ".saropa/translate/levels.jsonl", change: "untracked", language: null, ticked: false }]);
     assert.equal(s.message, "Update translations: French");
     assert.deepEqual(s.settings, { commitAfterReview: false, pushAfterCommit: false, canSave: true });
     // UX redesign 7.1 ("Commit 3"): the sidebar and tab strip count the changed translation files, not history files.
@@ -284,10 +284,10 @@ describe("finish tab", () => {
   it("commits the ticked files with the typed message, then offers Undo Commit, which takes it back", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
-    write(dir, ".saropa-translate/levels.jsonl", "{}\n");
+    write(dir, ".saropa/translate/levels.jsonl", "{}\n");
     const h = await harness(dir);
-    await h.op("tick", { path: ".saropa-translate/levels.jsonl", on: true });
-    await h.op("commit", { message: "French by hand", paths: [".saropa-translate/levels.jsonl", "lib/l10n/app_fr.arb"] });
+    await h.op("tick", { path: ".saropa/translate/levels.jsonl", on: true });
+    await h.op("commit", { message: "French by hand", paths: [".saropa/translate/levels.jsonl", "lib/l10n/app_fr.arb"] });
     assert.equal(h.state().note?.code, "committed");
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "French by hand");
     assert.ok(h.requested.includes("git"));
@@ -419,7 +419,7 @@ describe("automatic commit after review", () => {
   it("waits while Review has texts in the files' languages, then commits only the translation files", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
-    write(dir, ".saropa-translate/levels.jsonl", "{}\n");
+    write(dir, ".saropa/translate/levels.jsonl", "{}\n");
     const x = await auto(dir, { commitAfterReview: true });
     x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
     // A Review list read before the run ended cannot speak for it.

@@ -8,7 +8,7 @@
  *
  * Settings UI plan steps 4 and 5: the setting sections are the groups of the tool's settings catalog,
  * in its order, each with its status. A search box filters rows by label, explanation and group name,
- * and the "Needs attention" box beside it leaves only what needs attention; every row has an (i) button
+ * and the "Needs attention" box beside it leaves only what needs attention; every row has an Explain button
  * that opens the catalog's explanation inline; every on/off row is a switch that saves on one click.
  */
 (function (root) {
@@ -68,7 +68,7 @@
   let signatures = {};
   // The section ids in page order, as last placed (catalog groups change with the tool's catalog).
   let order = [];
-  // Rows whose (i) explanation is open, by row id; kept across redraws so a new state never closes one.
+  // Rows whose explanation is open, by row id; kept across redraws so a new state never closes one.
   let openInfo = {};
   // Where a row's confirmation bar goes (a confirm-marked switch), by row id; rebuilt with each group.
   let rowSlots = {};
@@ -243,23 +243,15 @@
   }
 
   /**
-   * The (i) button and the explanation it opens inline under the row (plan 4.7 item 2): a real button,
-   * so Enter and Space work; aria-expanded says whether it is open; focus stays on the button. The open
-   * state is kept by row id, so a redraw of the row keeps it open.
+   * The Explain toggle and the explanation it opens inline under the row (plan 4.7 item 2). The open
+   * state is kept by row id, so a redraw of the row keeps it open. *label* is the element naming the row.
    */
-  function infoParts(row) {
-    const aboutId = "set-about-" + row.id.replace(/[^A-Za-z0-9_-]/g, "_");
-    const about = el("p", { class: "set-about", id: aboutId, hidden: !openInfo[row.id], text: row.about });
-    const button = kit.iconButton("info", t("settings.info", { name: row.label }), function () {
-      const open = !openInfo[row.id];
-      openInfo[row.id] = open;
-      about.hidden = !open;
-      button.setAttribute("aria-expanded", String(open));
-    }, { class: "set-info" });
-    button.setAttribute("aria-expanded", String(Boolean(openInfo[row.id])));
-    button.setAttribute("aria-controls", aboutId);
-    button.setAttribute("data-focus", "info-" + row.id);
-    return { button: button, about: about };
+  function infoParts(row, label) {
+    const parts = kit.explain({ id: "set-about-" + row.id.replace(/[^A-Za-z0-9_-]/g, "_"), text: row.about, about: label,
+      open: openInfo[row.id], onToggle: function (open) { openInfo[row.id] = open; } });
+    // So a redraw puts the keyboard back on the same row's toggle.
+    parts.button.setAttribute("data-focus", "info-" + row.id);
+    return parts;
   }
 
   /**
@@ -373,7 +365,8 @@
           onClick: function () { context.op("chooseOllama", {}); } }),
         o.folder ? kit.button({ label: t("settings.ollama.clear"), kind: "secondary", icon: "close", disabled: busy,
           busyOnClick: false, onClick: function () { context.op("clearOllama", {}); } }) : null]),
-      el("p", { class: "set-note", text: t("settings.ollama.hint") }),
+      // Fix: the hint speaks of "this folder", so it shows only once a folder is chosen.
+      o.folder ? el("p", { class: "set-note", text: t("settings.ollama.hint") }) : null,
       o.folder ? copyLine(o.command) : null];
   }
 
@@ -613,7 +606,9 @@
       }
       if (idle.phase === "ready") {
         return [el("p", { class: "set-row" }, [kit.status({ level: "ok", compact: true }).node,
-          el("span", { text: idle.waiting > 0 ? t("settings.idle.ready_waiting", { count: idle.waiting }) : t("settings.idle.ready_nothing") })])];
+          // Fix: one waiting job read "1 idle jobs wait"; the count now picks the singular or plural string.
+          el("span", { text: idle.waiting > 0 ? kit.tp("settings.idle.ready_waiting", idle.waiting, { count: kit.number(idle.waiting) })
+            : t("settings.idle.ready_nothing") })])];
       }
       // Blocked: the reason, then the per-project reasons when no project can run, then the fix.
       const lines = [el("p", { class: "set-row" }, [kit.status({ level: "attention", compact: true }).node,
@@ -637,6 +632,11 @@
           detail("settings.idle.refused.log", { path: idle.log });
         } else if (idle.logFolder) {
           detail("settings.idle.refused.log_folder", { path: idle.logFolder });
+          // Fix: the folder was only text to copy by hand; this opens it where this window can.
+          if (idle.canOpenFolder) {
+            lines.push(el("div", { class: "set-row" }, kit.button({ label: t("settings.idle.open_log_folder"), kind: "secondary",
+              icon: "folder-opened", busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } })));
+          }
         }
         // A helper this window did not start cannot be restarted from here: say what to do and where.
         if (!idle.owned) { detail("settings.idle.refused.elsewhere"); }
@@ -654,7 +654,15 @@
           onClick: function () { context.op("idleRetry"); } }),
         // The log the card just named, one click away.
         idle.why === "refused" && idle.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file",
-          busyOnClick: false, onClick: function () { context.openRef(idle.logRef); } }) : null]));
+          busyOnClick: false, onClick: function () { context.openRef(idle.logRef); } }) : null,
+        // Fix: the per-project reasons say "in Setup > Projects" with no way there from the card.
+        idle.why === "no_projects" ? kit.button({ label: t("settings.dev.open_projects"), kind: "secondary", icon: "go-to-file",
+          busyOnClick: false, onClick: openProjects }) : null]));
+      } else {
+        // Fix (7.11): missing tool files had only a sentence pointing at the wrong tab; the folder is one of
+        // VS Code's settings, so the button opens them.
+        lines.push(el("div", { class: "set-row" }, kit.button({ label: t("settings.idle.change_tool"), kind: "secondary",
+          icon: "settings-gear", busyOnClick: false, onClick: function () { context.command("workbench.action.openSettings"); } })));
       }
       return lines;
     },
@@ -935,7 +943,9 @@
 
     /** The tool's own build steps (developer only), in the last section. */
     dev: function () {
-      return [el("div", { class: "set-row" }, ["full", "check", "test", "package", "screens"].map(function (mode) {
+      // The buttons say what they do but not to what, so one line says it is the tool itself.
+      return [el("p", { class: "kit-muted", text: t("settings.dev.build_about") }),
+        el("div", { class: "set-row" }, ["full", "check", "test", "package", "screens"].map(function (mode) {
         return kit.button({ label: t("settings.dev." + mode), onClick: function () { context.op("build", { mode: mode }); } });
         // The release preview stands beside the build steps; the real release stays in a terminal.
       }).concat(kit.button({ label: t("settings.dev.release"), onClick: function () { context.op("release"); } })))];
@@ -951,7 +961,9 @@
         el("span", { text: t("settings.override", { name: o.name }) })]),
       // Fix (7.11): the warning always comes with its fix. The tool's command to copy when it sent one;
       // otherwise one plain sentence saying what to do and where.
-      o.fix ? copyLine(o.fix) : el("p", { class: "kit-muted", text: t("settings.override_fix", { name: o.name }) })]);
+      // A bare command with a Copy button does not say what running it does, so a sentence leads it.
+      o.fix ? [el("p", { class: "kit-muted", text: t("settings.override_run") }), copyLine(o.fix)]
+        : el("p", { class: "kit-muted", text: t("settings.override_fix", { name: o.name }) })]);
   }
 
   /** The part an older control draws inside its catalog row (chips, folder lists, the project list). */
@@ -969,10 +981,16 @@
 
   // ------------------------------------------------------------ background and idle runs (UI plan 4.3 section 2)
 
+  /** A subsection's title inside a section: smaller than the section's own, so it reads as part of it. */
+  function subheading(key) {
+    return el("h3", { class: "set-sub", text: t(key) });
+  }
+
   /**
-   * The "Background and idle runs" card (UI plan 4.3 section 2): the "Translate when the PC is idle" switch,
-   * what it is doing with its fix, then the background helper's state with Start or Stop. The switch and its
-   * status stood in the closed "When translation runs" group, two folds away from the helper they depend on.
+   * The "Background and idle runs" card (UI plan 4.3 section 2): the "Translate when the PC is idle" switch
+   * with what it is doing and its fix, then the overnight window and the background helper, each under its own
+   * subheading. The switch and its status stood in the closed "When translation runs" group, two folds away
+   * from the helper they depend on.
    * `h` is the helper's state (null from an older extension), `sw` the switch's row and reasons, `idle` what
    * the idle service last said.
    */
@@ -980,7 +998,7 @@
     const found = [];
     // The saved settings the overnight window part reads (null before the first settings check).
     const groups = (state.settings && state.settings.groups) || null;
-    // The switch's row is a settings row like any other: its (i), its outcome and its run bar come with it. The
+    // The switch's row is a settings row like any other: its Explain toggle, its outcome and its run bar come with it. The
     // overnight window's rows follow it (moved here from "When translation runs", owner complaint): the window
     // times the helper's overnight jobs, so it belongs with the helper and the idle switch.
     const rows = (sw ? sw.rows : []).map(function (row) {
@@ -988,7 +1006,11 @@
       found.push({ node: node, text: searchText(row) });
       return node;
     });
-    // What the window is for, said once under the rows, only when the window is on this card.
+    // The idle switch (A20) leads; every other row on this card belongs to the overnight window.
+    const isSwitch = function (i) { return sw.rows[i].id.split(":")[0] === "A20"; };
+    const switchRows = rows.filter(function (_node, i) { return isSwitch(i); });
+    const windowRows = rows.filter(function (_node, i) { return !isSwitch(i); });
+    // What the window is for, said once above its rows, only when the window is on this card.
     const night = (sw ? sw.rows : []).some(function (row) { return row.part === "overnight"; });
     // Each part below the switch is searched by its own words, and wants attention only while blocked.
     const part = function (parts, wants) {
@@ -1002,10 +1024,16 @@
     // When the idle fix above is itself "start the helper", the helper part must not offer a second Start.
     const startsAbove = blocked && ["helper_down", "not_started", "no_answer", "old_helper"].indexOf(idle.why) >= 0;
     // A helper that never answers is not called "running" under the line that says it does not answer.
-    const helper = h ? part(drawHelper(h, startsAbove, blocked && idle.why === "no_answer"), false) : null;
+    const helper = h ? part([subheading("settings.dev.helper")].concat(drawHelper(h, startsAbove, blocked && idle.why === "no_answer")), false)
+      : null;
+    // Fix: the window's times and days stood between the idle switch and its status with no title, so they read
+    // as part of the switch. A row of the window that wants attention keeps the whole block in view.
+    const overnight = windowRows.length ? part([subheading("settings.schedule.window_title"), night ? draw.schedule()[0] : null,
+      el("ul", { class: "set-settings" }, windowRows)],
+      windowRows.some(function (node) { return node.classList.contains("set-wants"); })) : null;
     section.rows = found;
     section.text = section.title.toLowerCase();
-    return [rows.length ? el("ul", { class: "set-settings" }, rows) : null, night ? draw.schedule()[0] : null, status, helper];
+    return [switchRows.length ? el("ul", { class: "set-settings" }, switchRows) : null, status, overnight, helper];
   }
 
   /**
@@ -1112,12 +1140,14 @@
   }
 
   /**
-   * One setting row: its label, (i), control and the lines that belong to it (override, unsaved, the
+   * One setting row: its label, Explain, control and the lines that belong to it (override, unsaved, the
    * switch's outcome, its confirmation). Red or yellow only when the row itself is the reason; `reasons`
    * (the section's) say which row that is for the "Needs attention" view.
    */
   function drawRow(row, g, state, reasons) {
-    const info = infoParts(row);
+    // The label is made first: the Explain toggle points a screen reader at it.
+    const label = el("span", { class: "set-setting-label", text: row.label });
+    const info = infoParts(row, label);
     const status = el("span", { class: "set-row-status", role: "status" });
     let control = null;
     let below = null;
@@ -1154,13 +1184,14 @@
     // A job kind switch (B30-B32) stands indented under the master switch it depends on.
     const node = el("li", { class: row.sub ? "set-setting set-setting-sub" : "set-setting", dataset: { row: row.id } }, [
       el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
-        [el("span", { class: "set-setting-label", text: row.label }), info.button]),
+        [label, info.button]),
       // The save note stands beside the control (small, borderless), not in a line of its own below.
       el("span", { class: "set-setting-control" }, [status, control])]),
       info.about,
       below,
       row.override ? overrideLine(row.override) : null,
-      row.env && row.env.fix ? copyLine(row.env.fix) : null,
+      // The same for a PC variable's command: say what it is for before offering Copy.
+      row.env && row.env.fix ? [el("p", { class: "set-note", text: t("settings.env_run") }), copyLine(row.env.fix)] : null,
       rowSlots[row.id]
     ]);
     return keep(tag(node, rowWants(row, reasons, state)), "row:" + row.id);

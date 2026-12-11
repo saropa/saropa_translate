@@ -13,12 +13,12 @@ import { SettingsMarks, failingPlace } from "../../src/settingsMarks";
 import { t } from "./helpers";
 
 const FOLDER = path.join(os.tmpdir(), "marked project");
-const SETTINGS = path.join(FOLDER, ".saropa-translate", "config.yaml");
+const SETTINGS = path.join(FOLDER, ".saropa/translate", "config.yaml");
 const COPY = path.join(os.tmpdir(), "data", "project_configs", "p.json");
 
 /** A finished settings check with this error (null: the file reads). */
 function answer(error: Record<string, unknown> | null, ok = true): CheckResult<ProjectConfig> {
-  const data = { saved: { exists: true, file: ".saropa-translate/config.yaml", in_hub: false }, error } as unknown as ProjectConfig;
+  const data = { saved: { exists: true, file: ".saropa/translate/config.yaml", in_hub: false }, error } as unknown as ProjectConfig;
   return { kind: "projconf", at: "2026-12-05T10:00:00Z", ok, data: ok ? data : null, lastGood: null } as CheckResult<ProjectConfig>;
 }
 
