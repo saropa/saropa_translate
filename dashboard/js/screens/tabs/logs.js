@@ -49,10 +49,13 @@
     return t("logs.tab.size.mb", { n: (n / (1024 * 1024)).toFixed(1) });
   }
 
-  /** The status mark of an outcome, with its word: one icon per fact (style guide 5.4). */
+  /**
+   * The status mark of an outcome: one icon with its word (style guide 5.4). Fix: the word was only a tooltip, so
+   * a new user saw an unexplained circle on every row.
+   */
   function mark(outcome) {
     const level = LEVELS[outcome] || "neutral";
-    return kit.status({ level: level, word: t("logs.tab.outcome." + (LEVELS[outcome] ? outcome : "unknown")), compact: true }).node;
+    return kit.status({ level: level, word: t("logs.tab.outcome." + (LEVELS[outcome] ? outcome : "unknown")) }).node;
   }
 
   /**
@@ -68,13 +71,13 @@
   /** One row: a list item that selects its log; the open row is marked selected. */
   function row(r, selectedId, ctx) {
     const pick = el("button", { type: "button", class: "list-btn logs-row-btn", "aria-pressed": r.id === selectedId ? "true" : "false" }, [
-      mark(r.outcome),
       el("span", { class: "logs-row-main" }, [
         el("span", { class: "logs-row-line" }, [
           el("span", { class: "logs-what", text: r.what }),
+          mark(r.outcome),
           r.project ? el("span", { class: "kit-muted", text: r.project }) : null,
-          el("span", { class: "kit-muted logs-time", text: t("logs.tab.started", { time: kit.clock(r.at) }) }),
-          kit.relTime(r.at),
+          // One time per row ("Started 2 hours ago", the exact time in its tooltip): it used to be said twice.
+          kit.relTime(r.at, "logs.tab.started"),
           el("span", { class: "kit-muted", text: size(r.size) })
         ]),
         rowHelp(r)
@@ -88,11 +91,11 @@
     return el("li", { class: kit.names("kit-row", "logs-row", r.id === selectedId && "is-selected") }, pick);
   }
 
-  /** The list, or the empty state naming where logs will appear (neutral information, nothing to fix). */
+  /** The list, or the empty state saying when a log will appear (neutral information, nothing to fix). */
   function list(state, ctx) {
     if (!state.rows.length) {
-      const folders = state.folders || [];
-      return kit.empty(folders.length ? t("logs.tab.none", { folders: folders.join(", ") }) : t("logs.tab.none_anywhere"));
+      // Fix: the empty state printed full folder paths that could not be clicked and that a new user cannot act on.
+      return kit.empty(t("logs.tab.none"));
     }
     const selectedId = state.selected ? state.selected.id : null;
     return el("ul", { class: "kit-rows logs-rows" }, state.rows.map(function (r) { return row(r, selectedId, ctx); }));
@@ -113,12 +116,20 @@
    */
   function viewerHead(s, ctx) {
     const fix = s.outcome === "failed" ? t("logs.tab.failed_fix") : s.outcome === "ended" ? t("logs.tab.ended_note") : null;
+    // The path opens the file, as Open in Editor does. Fix: it was plain text that looked like it should open.
+    const file = el("a", { class: "logs-path", href: "#", text: s.path });
+    file.addEventListener("click", function (event) {
+      // The "#" only makes it focusable; the file is opened through its token, never by following the link.
+      if (event && event.preventDefault) { event.preventDefault(); }
+      ctx.openRef(s.ref);
+    });
     return [
-      el("div", { class: "logs-viewer-title" }, [mark(s.outcome), el("h3", { class: "logs-title", text: s.what })]),
-      // A failure's cause and its fix are one line, so the warning and what clears it sit together. An ended log's
-      // line is information only.
-      fix ? el("p", { class: "logs-help", text: (s.cause ? t("logs.tab.row_cause", { cause: s.cause }) + " " : "") + fix }) : null,
-      el("p", { class: "kit-muted logs-path", text: t("logs.tab.path", { path: s.path }) }),
+      el("div", { class: "logs-viewer-title" }, [el("h3", { class: "logs-title", text: s.what }), mark(s.outcome)]),
+      // The verdict, then the next step, directly under the title; the log's own lines come last. Fix: the cause
+      // ended "Select it to read the last lines" on a log that was already open.
+      fix && s.cause ? el("p", { class: "logs-help", text: t("logs.tab.row_cause", { cause: s.cause }) }) : null,
+      fix ? el("p", { class: "logs-help", text: fix }) : null,
+      el("p", { class: "logs-help" }, file),
       el("div", { class: "kit-actions" }, [
         // Opens the whole file in an editor tab through its token; the screen never sends the path.
         kit.button({ label: t("logs.tab.open_editor"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(s.ref); } }),
@@ -136,6 +147,8 @@
   let timer = null;
   let timerMs = 0;
   let shownText = null;
+  // The id of the log last opened, so the reader is brought into view once per choice.
+  let openedId = null;
 
   /** Start or change the read-again timer: fast while the chosen log runs, slow otherwise. */
   function schedule(ms, ctx) {
@@ -174,7 +187,7 @@
   }
 
   root.SaropaScreen.register("logs", {
-    /** Called once: the intro and the parts' holders; the list fills from the first state. */
+    /** Called once: the parts' holders, with skeleton rows until the first state brings the list. */
     mount: function (node, ctx) {
       holder = el("div", { class: "kit-tab logs-tab" });
       node.appendChild(holder);
@@ -182,11 +195,17 @@
       text = el("pre", { class: "logs-text", tabindex: "0" });
       text.hidden = true;
       shownText = null;
-      const viewer = el("section", { class: "logs-card logs-viewer" },[slots.note.node, slots.head.node, text]);
+      openedId = null;
+      const viewer = el("section", { class: "logs-card logs-viewer" }, [slots.note.node, slots.head.node, text]);
+      viewer.hidden = true;
+      // The explanation sits under the list's title, where it belongs; it used to float above both sections.
       const listCard = el("section", { class: "logs-card", "aria-label": t("logs.tab.list_title") },
-        [el("h3", { class: "logs-title", text: t("logs.tab.list_title") }), slots.list.node]);
-      holder.replaceChildren(el("p", { class: "kit-muted", text: t("logs.tab.intro") }), viewer, listCard);
+        [el("h3", { class: "logs-title", text: t("logs.tab.list_title") }), el("p", { class: "kit-muted", text: t("logs.tab.intro") }),
+          slots.list.node]);
+      holder.replaceChildren(viewer, listCard);
       slots.viewer = viewer;
+      // Without this the list was blank until the first state arrived (the first draw replaces it).
+      slots.list.node.appendChild(kit.skeleton("list", 3));
     },
     /** A new view model: redraw only the parts that changed, then set the read-again pace. */
     update: function (state, ctx) {
@@ -199,6 +218,13 @@
         folder: s.canOpenFolder } : null;
       slots.head.draw(head, function () { return s ? viewerHead(s, ctx) : null; });
       drawText(s);
+      const id = s ? s.id : null;
+      // The reader sits above the list, so a row clicked far down would open it out of sight. A test DOM has no
+      // scrollIntoView.
+      if (id && id !== openedId && typeof slots.viewer.scrollIntoView === "function") {
+        slots.viewer.scrollIntoView({ block: "nearest" });
+      }
+      openedId = id;
       slots.list.draw({ rows: state.rows, folders: state.folders, selected: s ? s.id : null },
         function () { return list(state, ctx); });
       schedule(s && s.outcome === "running" ? TAIL_MS : LIST_MS, ctx);

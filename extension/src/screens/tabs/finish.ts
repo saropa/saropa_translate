@@ -12,7 +12,7 @@
  *   - Undo Commit stays offered until the commit is pushed; "Push to {remote}/{branch}" is its own click.
  *   - The project's choices "After review, commit the translation files" and "Push after committing" (both Off)
  *     are set on Setup > Languages, in its Git card (saveGitSetting below); this tab shows them read-only
- *     with Change in Languages. git/autoCommit.ts acts on them.
+ *     with Change Git Choices. git/autoCommit.ts acts on them.
  *   - Check Before Every Commit (guard.v1), moved here from Check > Reports (UI plan 9.1): commitCheck.ts.
  *   - "Open Source Control" opens VS Code's own view for anything beyond this.
  *
@@ -22,13 +22,13 @@
  *     Repository in Source Control) with Open Source Control;
  *   - a commit, undo or push refused: git's own message with the button that tries again beside it;
  *   - the project settings not read, or unreadable: Try Again (and Open Log when one was written, or Open
- *     Settings File / Open Tool's Copy for a damaged one, which opens at the failing line; saving the file checks
+ *     Settings File / Open Settings Copy for a damaged one, which opens at the failing line; saving the file checks
  *     it again, and settingsMarks.ts marks that line in the editor); no pattern at all: neutral, naming the settings
- *     file, with Change in Languages;
+ *     file, with Choose Languages;
  *   - a translation writing now: neutral, with Open Translate; just ended: a neutral wait for the next Git read;
  *   - the automatic commit refused: its message with the Commit button of the same card;
  *   - texts still waiting in Review: Open Review;
- *   - the commit check off: Check Before Every Commit; refused for approval: Allow Changes inline; any other
+ *   - the commit check off: Add Commit Check; refused for approval: Allow Changes inline; any other
  *     refusal or an unreadable check: Check Again.
  *
  * No vscode import: tested with temporary repositories and a fake diff.

@@ -277,7 +277,9 @@ function state(selected: boolean): LogsView {
 describe("logs: the screen", () => {
   it("lists rows with their cause and fix sentence; a row click sends its id, never a path", () => {
     const s = screen(state(false));
-    assert.ok(s.root.textContent.includes("Cause: Ollama is not running. Select it to read the last lines."));
+    assert.ok(s.root.textContent.includes("Cause: Ollama is not running"));
+    // The outcome is said in words on the row, not only by its icon.
+    assert.ok(s.root.textContent.includes("Failed"));
     const row = s.root.findAll((n) => n.tagName === "button" && n.textContent.includes("Translating 12 texts"))[0];
     row.click();
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "logs", op: "select", args: { id: "a.log" } });
@@ -301,14 +303,20 @@ describe("logs: the screen", () => {
     const base = state(false);
     const s = screen({ ...base, rows: [{ ...base.rows[0], what: "Ollama server", outcome: "ended", cause: null }],
       selected: { ...state(true).selected!, what: "Ollama server", outcome: "ended" } });
-    assert.ok(s.root.textContent.includes("This log has no end line."));
+    assert.ok(s.root.textContent.includes("No result was recorded."));
     assert.ok(!s.root.textContent.includes("run it again"));
     assert.equal(s.root.findAll((n) => /attention|problem/.test(n.getAttribute("class") || "")).length, 0);
   });
 
-  it("names where logs appear when there are none", () => {
+  it("says when a log will appear when there are none", () => {
     const s = screen({ folders: [path.resolve("my_app", "reports")], rows: [], selected: null, note: null });
-    assert.ok(s.root.textContent.includes(`They appear in ${path.resolve("my_app", "reports")}`));
+    assert.ok(s.root.textContent.includes("No logs yet. One appears here when"));
+  });
+
+  it("opens the chosen log from its path too", () => {
+    const s = screen(state(true));
+    s.root.findAll((n) => n.tagName === "a" && n.textContent === "C:/r/b.log")[0].click();
+    assert.deepEqual(s.posted.at(-1), { type: "openRef", ref: "tok1" });
   });
 
   it("reports a script error of the page to the extension, at most 20 per page load", () => {

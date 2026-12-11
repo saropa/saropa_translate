@@ -376,7 +376,7 @@ describe("reports: screen", () => {
   it("draws the blocked release's fix as a link to Problems, with Export Report the primary", () => {
     const s = screen({ ...rig().view(), confirm: null });
     assert.deepEqual(s.primaries().map((x) => x.textContent), ["Export Report"]);
-    const fix = s.buttons().find((b) => /^Fix \d+ in Problems$/.test(b.textContent))!;
+    const fix = s.buttons().find((b) => /^Fix \d+ Texts? in Problems$/.test(b.textContent))!;
     assert.ok(fix.classList.contains("btn-link"));
     fix.click();
     s.button("Export Report")!.click();
@@ -490,7 +490,7 @@ describe("reports: handover walk fixes", () => {
   it("counts the blockers in the headline, and a block with no rows says how to list them", () => {
     const v = base();
     const total = v.release.blockers.reduce((n, b) => n + b.count, 0);
-    assert.ok(screen(v).root.textContent.includes(`${total} things block a release`));
+    assert.ok(screen(v).root.textContent.includes(`${total} texts block a release`));
     const none = screen({ ...v, release: { ...v.release, blockers: [] } });
     assert.ok(none.root.textContent.includes("Check again to list what blocks it."));
   });

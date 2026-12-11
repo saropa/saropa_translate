@@ -15,6 +15,8 @@
   const el = kit.el;
   const t = root.SaropaI18n.t;
   const tp = kit.tp;
+  // Where Git is downloaded; a webview opens web pages only from links.
+  const GIT_URL = "https://git-scm.com/downloads";
 
   /** A holder that redraws only when the data it shows changes. */
   function slot(className) {
@@ -57,6 +59,11 @@
     return state.files.concat(state.history).filter(function (f) { return f.ticked; }).map(function (f) { return f.path; });
   }
 
+  /** One muted sentence of "what to do", under the line it belongs to. */
+  function fixWords(text) {
+    return el("p", { class: "kit-muted", text: text });
+  }
+
   /** One file row: its tick, path, language, change and Show Changes. */
   function fileRow(f, state, ctx) {
     const busy = Boolean(state.busy);
@@ -64,7 +71,8 @@
     box.checked = f.ticked;
     box.disabled = busy;
     box.addEventListener("change", function () { ctx.op("tick", { path: f.path, on: box.checked }); });
-    return el("li", { class: "finish-row" }, [
+    // kit-row: Show Changes is drawn as a text action, since list rows carry no boxed buttons (style guide 5.2).
+    return el("li", { class: "kit-row finish-row" }, [
       el("label", { class: "finish-file" }, [box, el("span", { class: "finish-path", text: f.path })]),
       f.language ? el("span", { text: f.language }) : null,
       el("span", { class: "kit-muted", text: t("finish.change." + f.change) }),
@@ -130,13 +138,13 @@
       onClick: function () { ctx.send({ type: "switchTab", tab: "translate" }); } });
   }
 
-  /** Change in Languages: where the project's settings and translation files are set. */
-  function languagesButton(ctx) {
-    return kit.button({ label: t("finish.settings.change"), kind: "secondary", busyOnClick: false,
+  /** Opens Setup > Languages; the label says what is done there, since two cards send people for different things. */
+  function languagesButton(ctx, labelKey) {
+    return kit.button({ label: t(labelKey), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.op("openLanguages"); } });
   }
 
-  /** Open Settings File, or Open Tool's Copy when that copy is the damaged one: opens the file the line names. */
+  /** Open Settings File, or Open Settings Copy when that copy is the damaged one: opens the file the line names. */
   function settingsFileButton(s, ctx) {
     return kit.button({ label: t(s.copyDamaged ? "finish.settings.open_copy" : "finish.settings.open_file"), icon: "go-to-file",
       kind: "secondary", busyOnClick: false,
@@ -155,13 +163,14 @@
 
   /**
    * What is wrong with a damaged settings file: the first problem (the others counted), at its line when the
-   * reader gave one, else said plainly to have none, so nobody looks for a mark that is not there.
+   * reader gave one. Fix: without a line the card went on to explain that no line was marked, which described a
+   * thing that was not there; now only the problem is shown, and nothing when the reader gave none.
    */
   function problemLine(e) {
     const list = e.problems || [];
     const message = list.length > 1 ? tp("finish.patterns.more", list.length - 1, { message: list[0] }) : list[0] || "";
     if (e.at) { return t("finish.patterns.at_line", { line: e.at.line, column: e.at.column, message: message }); }
-    return message ? t("finish.patterns.no_line", { message: message }) : t("finish.patterns.no_line_bare");
+    return message || null;
   }
 
   /** Where to name the translation files when none is known: the file in force, which a tool-held copy overrides. */
@@ -192,8 +201,10 @@
       return kit.headline({ tone: "info", title: t("finish.patterns.reading") });
     }
     if (p === "none") {
+      // Fix: the line named the settings file as plain text. When that file is the one in force it opens from here.
       return [kit.headline({ tone: "info", title: t("finish.patterns.none"), detail: noneLine(s) }),
-        el("div", { class: "kit-actions" }, languagesButton(ctx))];
+        el("div", { class: "kit-actions" }, [languagesButton(ctx, "finish.patterns.open_languages"),
+          s.ref && !s.inHub ? settingsFileButton(s, ctx) : null])];
     }
     if (n) {
       return [kit.headline({ tone: "info", title: tp("finish.files.headline", n),
@@ -236,6 +247,9 @@
       } }) : null;
     const n2 = state.note;
     const own = n2 && ["committed", "commit_failed", "diff_failed", "stale"].indexOf(n2.code) >= 0;
+    // Fix: with nothing to commit, a lone Open Source Control button sat under "No translation files to commit"
+    // with nothing to say why. It is drawn only beside files that can be committed.
+    const actions = n || ticked.length ? el("div", { class: "kit-actions" }, [commit, scmButton(ctx)]) : null;
     return [
       head,
       n ? el("ul", { class: "finish-list" }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
@@ -243,7 +257,7 @@
       autoLine(state, ctx),
       n || ticked.length ? [messageBox(state), el("p", { class: "kit-muted", text: t("finish.commit.where") })] : null,
       n && !ticked.length ? el("p", { class: "kit-muted", text: t("finish.commit.none_ticked") }) : null,
-      el("div", { class: "kit-actions" }, [commit, scmButton(ctx)]),
+      actions,
       own ? noteLine(noteLevel(n2.code), noteWords(n2)) : null,
       own && n2.code === "commit_failed" ? el("p", { class: "kit-muted", text: t("finish.note.commit_failed_fix") }) : null
     ];
@@ -253,7 +267,11 @@
   function lastCard(state, ctx) {
     const l = state.last;
     const p = state.push;
-    if (!l && !p) { return null; }
+    const n = state.note;
+    const own = n && ["undone", "undo_refused", "undo_failed", "pushed", "push_failed"].indexOf(n.code) >= 0;
+    // Fix: after Undo Commit (or a push of commits made elsewhere) there is no last commit and nothing to push,
+    // so the card vanished and took the click's result with it. The result alone keeps the card.
+    if (!l && !p && !own) { return null; }
     const busy = Boolean(state.busy);
     // Push is the forward step once nothing is left to commit; otherwise Commit keeps the one primary.
     // Fix (W10, UX redesign 3.4): only waiting translation files counted, so with history files ticked (Commit drawn,
@@ -265,16 +283,21 @@
       return kit.button({ label: state.busy === "push" ? t("finish.push.busy") : label, kind: pushKind, icon: "cloud-upload",
         disabled: busy, busyOnClick: true, onClick: function () { ctx.op("push"); } });
     };
-    const n = state.note;
-    const own = n && ["undone", "undo_refused", "undo_failed", "pushed", "push_failed"].indexOf(n.code) >= 0;
+    // An undo that cannot go on here gets the Source Control button on its own line.
+    const needsScm = own && (n.code === "undo_refused" || n.code === "undo_failed");
     // Fix: a commit pushed later from Source Control still showed the old push failure, with nothing to clear it.
     const pushFailed = l && !l.pushed && l.pushError !== null && !(own && n.code === "push_failed");
-    return card(t("finish.last.title"), [
+    // "1 commit is not on the remote yet" already says the last commit was not pushed, and "Pushed to origin/main"
+    // already says it was: each is said once.
+    const redundant = l && (l.pushed ? own && n.code === "pushed" : Boolean(p && p.ahead));
+    const where = l && !redundant ? t(l.pushed ? "finish.last.pushed" : "finish.last.not_pushed") : null;
+    // Without a commit of this tool the card is only about pushing, so it is not titled "Last commit".
+    return card(t(!l && p ? "finish.push.title" : "finish.last.title"), [
       l ? [
         el("p", { text: l.message }),
         el("p", { class: "kit-muted" }, [tp("finish.last.detail", l.files, { sha: l.sha }), " ", kit.relTime(l.at)]),
         l.auto ? el("p", { class: "kit-muted", text: t("finish.last.auto") }) : null,
-        el("p", { class: "kit-muted", text: t(l.pushed ? "finish.last.pushed" : "finish.last.not_pushed") }),
+        where ? el("p", { class: "kit-muted", text: where }) : null,
         l.canUndo ? el("p", { class: "kit-muted", text: t("finish.undo.about") }) : null
       ] : null,
       // A push the automatic commit tried and git refused: its words, and the button that tries again.
@@ -290,7 +313,7 @@
           kind: "secondary", disabled: busy, busyOnClick: true, onClick: function () { ctx.op("undo"); } }) : null
       ]),
       own ? noteLine(noteLevel(n.code), noteWords(n),
-        n.code === "push_failed" && p && p.target ? pushButton(t("finish.push.again")) : null) : null,
+        n.code === "push_failed" && p && p.target ? pushButton(t("finish.push.again")) : needsScm ? scmButton(ctx) : null) : null,
       // A failed undo says what to do next, as a refused commit does.
       own && n.code === "undo_failed" ? el("p", { class: "kit-muted", text: t("finish.note.undo_failed_fix") }) : null
     ]);
@@ -306,21 +329,32 @@
     return card(t("finish.settings.title"), [
       el("p", { class: "finish-setting" }, [el("span", { text: t("finish.settings.commit") }), el("span", { class: "kit-muted", text: onOff(s.commitAfterReview) })]),
       el("p", { class: "finish-setting" }, [el("span", { text: t("finish.settings.push") }), el("span", { class: "kit-muted", text: onOff(s.pushAfterCommit) })]),
-      el("div", { class: "kit-actions" }, kit.button({ label: t("finish.settings.change"), kind: "secondary", busyOnClick: false,
-        onClick: function () { ctx.op("openLanguages"); } }))
+      el("div", { class: "kit-actions" }, languagesButton(ctx, "finish.settings.change"))
     ]);
   }
 
-  /** The words of the commit check's last click (installed, removed, refused, failed) and Open Log on a failure. */
+  /** Open Log for a result that wrote one; null without a log. */
+  function logButton(ref, ctx) {
+    return ref ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.openRef(ref); } }) : null;
+  }
+
+  /**
+   * The commit check's last click (added, removed, refused, failed) with its fix: Check Again for a refusal,
+   * Open Log for a failure that wrote one.
+   */
   function guardNote(n, ctx) {
     if (!n) { return null; }
-    const words = n.code === "installed" ? t("finish.guard.installed") : n.code === "removed" ? t("finish.guard.removed")
-      : n.code === "refused" ? (n.text || t("finish.guard.failed")) + " " + t("finish.guard.refused_fix")
-        // A failed change is cleared by trying again; the line says so, since Open Log alone fixes nothing.
-        : (n.text || t("finish.guard.failed")) + " " + t("finish.guard.failed_fix");
-    const ok = n.code === "installed" || n.code === "removed";
-    return noteLine(ok ? "ok" : "attention", words, n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.openRef(n.logRef); } }) : null);
+    if (n.code === "installed" || n.code === "removed") {
+      return noteLine("ok", t(n.code === "installed" ? "finish.guard.installed" : "finish.guard.removed"));
+    }
+    // Fix: with no words from the tool the line read "...could not be changed. Clear what it says", and nothing
+    // had been said. The sentence now points at the log when there is one, else at trying again.
+    const fix = n.code === "refused" ? t("finish.guard.refused_fix")
+      : t(n.logRef ? "finish.guard.failed_log_fix" : "finish.guard.failed_fix");
+    // A refusal is cleared at its cause and read again, so the button that reads again sits on the line.
+    return noteLine("attention", (n.text || t("finish.guard.failed")) + " " + fix,
+      [n.code === "refused" ? guardRecheck(ctx) : null, logButton(n.logRef, ctx)]);
   }
 
   /** Check Again for an unreadable commit check or a refusal that is not about approval. */
@@ -346,17 +380,22 @@
       onClick: function () { ctx.op(g.state === "installed" ? "guardRemove" : "guardInstall"); } });
     // Only the approval refusal has a one-click fix here; any other refusal is cleared at its cause, then read again.
     const approve = g.refused.some(function (r) { return /\.not_approved$/.test(r.reason_key); });
-    const status = g.state === "installed" ? t("finish.guard.on") : g.state === "absent" ? t("finish.guard.off") : t("finish.guard.unknown_body");
+    // One whole sentence per state. Fix: "Off." was followed by "A commit with wrong texts is stopped", which is
+    // only true while the check is on.
+    const status = t(g.state === "installed" ? "finish.guard.on" : g.state === "absent" ? "finish.guard.off" : "finish.guard.unknown_body");
+    // Fix (duplicate warning): the "changes not allowed" refusal drew its own warning line right above the approval
+    // line, which says the same with its Allow Changes fix. The approval line alone carries that fact now.
+    const others = g.refused.filter(function (r) { return !(approve && /\.not_approved$/.test(r.reason_key)); });
+    const refusedNote = g.approvalNote;
     return card(t("finish.guard.title"), [
-      el("p", {}, [el("span", { text: status }), " ", el("span", { class: "kit-muted", text: t("finish.guard.body") })]),
-      // Fix (duplicate warning): the "changes not allowed" refusal drew its own warning line right above the approval
-      // line, which says the same with its Allow Changes fix. The approval line alone carries that fact now.
-      g.refused.filter(function (r) { return !(approve && /\.not_approved$/.test(r.reason_key)); })
-        .map(function (r) { return noteLine("attention", r.reason); }),
+      el("p", { text: status }),
+      others.map(function (r) { return noteLine("attention", r.reason); }),
+      // Fix (style guide 7.11): beside the approval line, other refusals showed with no way to clear them.
+      others.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
       approve ? [kit.approvalLine({ state: "needed", text: t("finish.guard.approve"), primary: false, switch: g.approvalSwitch || null,
         onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } }),
-      g.approvalNote ? noteLine("attention", g.approvalNote.text || t("finish.guard.failed")) : null]
-        : g.refused.length ? [el("p", { class: "kit-muted", text: t("finish.guard.refused_fix") }), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      // A refused Allow Changes keeps its log one click away; the button above it is the way to try again.
+      refusedNote ? noteLine("attention", refusedNote.text || t("finish.guard.approve_failed"), logButton(refusedNote.logRef, ctx)) : null] : null,
       // With no preview and nothing refused there is nothing to add or remove now: said plainly, not as a warning.
       g.state !== "unknown" && !asking && !preview && !g.refused.length ? el("p", { class: "kit-muted", text: t("finish.guard.no_change") }) : null,
       asking && preview ? [
@@ -384,8 +423,10 @@
         return kit.unavailable({ title: t("finish.no_host.title"), why: t("finish.no_host.why"),
           action: { label: t("finish.scm"), onClick: function () { ctx.command("workbench.view.scm"); } } });
       case "no_git":
-        // Neutral info: the fix is outside VS Code (install Git), said in plain words.
-        return card(t("finish.no_git.title"), el("p", { text: t("finish.no_git.body") }));
+        // The fix is outside VS Code (install Git). Fix: the web address was plain text; it is now a link.
+        return card(t("finish.no_git.title"), [el("p", { text: t("finish.no_git.body") }),
+          el("div", { class: "kit-actions" }, el("a", { class: "btn btn-primary finish-link", href: GIT_URL, title: GIT_URL },
+            [kit.icon("link-external"), el("span", { text: t("finish.no_git.get") })]))]);
       case "no_repo":
         return card(t("finish.no_repo.title"), [el("p", { text: t("finish.no_repo.body") }),
           el("div", { class: "kit-actions" }, scmButton(ctx, "primary"))]);
@@ -422,7 +463,9 @@
       if (!slots) {
         slots = { blocked: slot("finish-slot"), files: slot("finish-slot"), last: slot("finish-slot"), settings: slot("finish-slot"),
           guard: slot("finish-slot") };
-        slots.filesCard = card(t("finish.files.title"), slots.files.node);
+        // No heading of its own: the verdict inside ("3 translation files changed") is this section's title, and
+        // a "Changed translation files" heading above it said the same thing twice.
+        slots.filesCard = el("section", { class: "finish-card", "aria-label": t("finish.files.title") }, slots.files.node);
         holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.guard.node, slots.settings.node);
       }
       const off = state.status !== "ok";
@@ -448,7 +491,9 @@
         state.settingsFile];
       slots.files.draw(files, function () {
         return [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
-          retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } } }) : null,
+          retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } },
+          // Fix: this failure offered no way to its log, unlike the first-read failure.
+          onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null }) : null,
         // The lists below are from the last read that worked, so their age is said above them.
         state.lastGood && state.checkedAt
           ? el("p", { class: "kit-last-good-label" }, kit.relTime(state.checkedAt, "kit.state.last_good")) : null,

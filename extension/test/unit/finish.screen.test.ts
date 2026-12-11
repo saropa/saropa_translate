@@ -82,39 +82,37 @@ describe("finish screen", () => {
     const copy = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa/translate/config.yaml", inHub: true, copyDamaged: true, ref: "r2" } }));
     assert.match(copy.screen.textContent, /Repair the tool's own copy/);
     assert.equal(copy.buttons("Open Settings File").length, 0);
-    copy.buttons("Open Tool's Copy")[0].click();
+    copy.buttons("Open Settings Copy")[0].click();
     assert.deepEqual(copy.last(), { type: "openRef", ref: "r2" });
     const none = show(view({ ...empty, patterns: "none", settingsFile: { name: null, inHub: true, ref: null } }));
-    assert.match(none.screen.textContent, /tool's own copy of the settings is in force/);
+    assert.match(none.screen.textContent, /No language files are named or found\. Choose languages/);
+    none.buttons("Choose Languages")[0].click();
+    assert.deepEqual(none.last(), { type: "op", tab: "finish", op: "openLanguages", args: null });
     const wait = show(view({ ...empty, patterns: "ok", rereading: true }));
     assert.ok(!/matches the last commit/.test(wait.screen.textContent));
     assert.match(wait.screen.textContent, /Reading what changed in Git/);
   });
 
-  // A damaged file's line is named where the reader gave one; otherwise the card says there is none to look for.
-  it("says where a damaged settings file fails, or plainly that no line is known", () => {
+  // A damaged file's line is named where the reader gave one; otherwise only the problem is shown.
+  it("says where a damaged settings file fails, and names no line when none is known", () => {
     const empty = { files: [], history: [], patterns: "unreadable" };
     const text = (error: Record<string, unknown>) => show(view({ ...empty,
       patternsError: { line: "bad file", logRef: null, ...error } })).screen.textContent;
-    const at = text({ problems: ["Expecting value"], at: { line: 4, column: 7 } });
-    assert.match(at, /Line 4, column 7: Expecting value/);
-    assert.ok(!/no line is marked/.test(at));
-    assert.match(text({ problems: ["locales: must be a list"], at: null }),
-      /locales: must be a list\. The tool gives no line for this problem, so no line is marked\./);
+    assert.match(text({ problems: ["Expecting value"], at: { line: 4, column: 7 } }), /Line 4, column 7: Expecting value/);
+    const bare = text({ problems: ["locales: must be a list"], at: null });
+    assert.match(bare, /locales: must be a list/);
+    assert.ok(!/Line \d/.test(bare));
     assert.match(text({ problems: ["a: bad", "b: bad", "c: bad"], at: null }), /a: bad \(and 2 more problems\)/);
-    // An older tool sends no problems at all.
-    assert.match(text({}), /The tool gives no line for this problem/);
-    // Settings that could not be read at all are not a damaged file: nothing is said about lines.
-    assert.ok(!/no line/.test(show(view({ files: [], history: [], patterns: "failed",
-      patternsError: { line: "x", logRef: null } })).screen.textContent));
+    // An older tool sends no problems at all: the card still draws, with no string id.
+    assert.ok(!/finish\.patterns/.test(text({})));
   });
 
   it("gives every failure line a way on", () => {
     const last = { sha: "abc1234", message: "m", files: 1, at: "2026-12-04T10:00:00Z", auto: false, pushed: false, pushError: "rejected", canUndo: true };
     // Nowhere to push to: Source Control stands beside the failure.
-    assert.equal(show(view({ files: [], history: [], last, push: null })).buttons("Open Source Control").length, 2);
+    assert.equal(show(view({ files: [], history: [], last, push: null })).buttons("Open Source Control").length, 1);
     // No remote: the one line that says so carries the one button beside the failure.
-    assert.equal(show(view({ files: [], history: [], last, push: { target: null, ahead: 1 } })).buttons("Open Source Control").length, 2);
+    assert.equal(show(view({ files: [], history: [], last, push: { target: null, ahead: 1 } })).buttons("Open Source Control").length, 1);
     // A failed recheck never says the older, empty list matches.
     const stale = show(view({ files: [], history: [], patterns: "ok", lastGood: true, error: { line: "Git could not read this project.", logRef: null } }));
     assert.ok(!/matches the last commit/.test(stale.screen.textContent));
@@ -184,22 +182,23 @@ describe("finish screen", () => {
   });
 
   // The switches moved to Setup > Languages' Git card; Finish shows the values and the way there.
-  it("shows the project's Git choices read-only with Change in Languages", () => {
+  it("shows the project's Git choices read-only with Change Git Choices", () => {
     const d = show(view());
     assert.equal(d.screen.findAll((e) => e.getAttribute("role") === "switch").length, 0);
     assert.match(d.screen.textContent, /After review, commit the translation files/);
-    d.buttons("Change in Languages")[0].click();
+    d.buttons("Change Git Choices")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "openLanguages", args: null });
   });
 
   it("offers Check Before Every Commit, shows the lines in its question, and Check Again when unreadable", () => {
     const d = show(view());
-    d.buttons("Check Before Every Commit")[0].click();
+    d.buttons("Add Commit Check")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "guardInstall", args: null });
     const asking = show(view({ guard: { ...(view().guard as object), pending: "guard_install" },
       confirm: { id: "c1", text: "Add the commit check?", action: "Add Commit Check" } }));
     assert.match(asking.screen.textContent, /saropa-translate-check/);
-    assert.equal(asking.buttons("Check Before Every Commit").length, 0);
+    // Only the question's own button carries the label while it is open.
+    assert.equal(asking.buttons("Add Commit Check").length, 1);
     asking.buttons("Add Commit Check")[0].click();
     assert.deepEqual(asking.last(), { type: "confirm", tab: "finish", confirmId: "c1" });
     const unknown = show(view({ guard: { ...(view().guard as object), state: "unknown", preview: null } }));
@@ -218,7 +217,19 @@ describe("finish screen", () => {
 
   it("with no project the commit check is hidden with the rest", () => {
     const d = show(view({ status: "no_folder" }));
-    assert.equal(d.buttons("Check Before Every Commit").length, 0);
+    assert.equal(d.buttons("Add Commit Check").length, 0);
+  });
+
+  it("keeps the result of Undo Commit when no commit and nothing to push is left", () => {
+    const d = show(view({ last: null, push: null, note: { code: "undone" } }));
+    assert.match(d.screen.textContent, /The commit was undone/);
+  });
+
+  it("offers Source Control beside a refused undo, and a link when Git is missing", () => {
+    const d = show(view({ files: [], history: [], note: { code: "undo_refused", why: "moved" } }));
+    assert.equal(d.buttons("Open Source Control").length, 1);
+    const none = show(view({ status: "no_git" }));
+    assert.equal(none.screen.findAll((e) => e.tagName === "a" && e.textContent === "Get Git").length, 1);
   });
 
   it("the automatic commit waiting for review offers Open Review", () => {

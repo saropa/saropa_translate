@@ -14,9 +14,12 @@
   min-width: 0;
 }
 /* Flat section (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
-.reports-card + .reports-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
-/* A part of the shared card; its status is the kit's icon, so it needs no inner padding. */
-.reports-part { display: grid; gap: 8px; min-width: 0; }
+/* Fix: the past-reports card sits in a slot holder, so "card + card" never matched it and the sections ran
+   together; the later sections carry their own class. */
+.reports-next { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+/* A part belongs to the section above it. Fix: parts were set flush with the section titles and in the same
+   weight, so they read as sections of their own; they are indented under their title. */
+.reports-part { display: grid; gap: 8px; min-width: 0; margin-inline-start: var(--space-4); }
 .reports-subtitle { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .reports-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .reports-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
