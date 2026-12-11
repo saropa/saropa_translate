@@ -83,7 +83,7 @@ describe("benchmark screen", () => {
   });
 
   // Style guide 7.11: no warning without its fix in the same card.
-  it("a ticked model that cannot run is named with why, Leave Them Out and Open Engine, and Run waits", () => {
+  it("a ticked model that cannot run is named with why, Leave Out These Models and Open Engine, and Run waits", () => {
     const state = fixture("attention");
     // Tick the model that is not installed: only a chosen model blocks the run. The extension lists it in blocked.
     const missing = state.models.find((m: { installed: boolean | null }) => m.installed === false);
@@ -95,7 +95,7 @@ describe("benchmark screen", () => {
     assert.match(s.screen.textContent, new RegExp(`${missing.name} is not on this PC`));
     assert.match(s.screen.textContent, /Qwen 4 needs about 18\.3 GB of free memory; 6\.1 GB is free now/);
     assert.equal(s.buttons("Run Comparison")[0].disabled, true);
-    s.buttons("Leave Them Out")[0].click();
+    s.buttons("Leave Out These Models")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "dropBlocked", args: null });
     s.buttons("Open Engine")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "engines" });
@@ -103,7 +103,7 @@ describe("benchmark screen", () => {
 
   it("a model that is not installed and not ticked shows a neutral pill and no fix button", () => {
     const s = show(fixture("attention"));
-    assert.equal(s.buttons("Leave Them Out").length, 0);
+    assert.equal(s.screen.findAll((e) => e.tagName === "button" && e.textContent.startsWith("Leave Out")).length, 0);
     const pills = s.screen.findAll((e) => e.classList.contains("kit-status") && e.textContent === "Not installed");
     assert.ok(pills.length > 0);
     assert.ok(pills.every((p) => p.classList.contains("level-neutral")));
@@ -159,6 +159,23 @@ describe("benchmark screen", () => {
     const note = s.screen.findAll((e) => e.classList.contains("bench-note"))[0];
     assert.equal(note.findAll((e) => e.classList.contains("kit-status")).length, 0);
     assert.ok(!note.classList.contains("level-attention"));
+  });
+
+  it("draws a click's line inside the card of its button", () => {
+    const cardOf = (key: string) => {
+      const s = show({ ...fixture("success"), note: { level: "problem", key, params: { reason: "x" } } });
+      const cards = s.screen.findAll((e) => e.classList.contains("bench-card"));
+      return cards.filter((c) => c.findAll((e) => e.classList.contains("bench-note")).length > 0).map((c) => c.classList.contains("bench-results"));
+    };
+    // The comparison's failure sits with Run Comparison; a result tool's failure with the results.
+    assert.deepEqual(cardOf("benchmark.note.step_failed"), [false]);
+    assert.deepEqual(cardOf("benchmark.note.tool_failed"), [true]);
+  });
+
+  it("without Python the one button opens Setup > Engine", () => {
+    const s = show({ status: "unavailable", prereq: "no_python" });
+    s.buttons("Open Engine")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "engines" });
   });
 });
 
@@ -233,7 +250,7 @@ describe("benchmark screen: Try a Model", () => {
 
   it("draws both trials of the chosen model; their buttons send the card's ops, and the tab keeps one primary", () => {
     const s = show({ ...fixture("success"), trial: trial() });
-    assert.match(s.screen.textContent, /Try a Model/);
+    assert.match(s.screen.textContent, /Try a model/);
     assert.match(s.screen.textContent, /Nothing is written to the project until you use the translations/);
     s.buttons("Try Qwen 3.5, 9B on 20 Texts")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "trialRun", args: null });

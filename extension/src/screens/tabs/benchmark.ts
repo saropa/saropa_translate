@@ -530,7 +530,8 @@ async function step(ctx: TabContext, label: string, args: string[]): Promise<boo
   // Stopped: the run bar says so (with what was done and what not, for Send to Engine); a "step failed" note
   // beside it repeated the fact and called the owner's own Stop a failure.
   if (!outcome.ok && outcome.reason !== "cancel") {
-    say(ctx, { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+    // Its own words, drawn in the results card where the tool's button is (not "the comparison did not finish").
+    say(ctx, { level: "problem", key: "benchmark.note.tool_failed", params: { reason: outcome.summary } });
   }
   return outcome.ok;
 }
@@ -600,8 +601,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "bench_speed.report", label: "Write Speed Report", gate: "write" },
       { fn: "bench_blind_export", label: "Make Judging Sheets", gate: "write" },
       { fn: "bench_report", label: "Write Report", gate: "write" },
-      { fn: "bench_rescore", label: "Score Again", gate: "write" },
-      { fn: "models.quality_import", label: "Send Results to Engine", gate: "write" },
+      { fn: "bench_rescore", label: "Score Results Again", gate: "write" },
+      { fn: "models.quality_import", label: "Show Scores on Engine", gate: "write" },
       // The same make-default as the Engine tab, offered on the results (plan 4.8).
       { fn: "engines.make_default", label: "Use as Default", gate: "write" },
       // The trial card (plan 4.8, work item 16): Engine's trial, moved here, and the project preview with its accept.

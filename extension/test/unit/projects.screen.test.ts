@@ -112,7 +112,7 @@ describe("projects screen", () => {
 
   it("says once that idle runs cannot start, with Open Settings", () => {
     const d = show(view({ idleOn: true, idleBlocked: true }));
-    assert.match(d.screen.textContent, /Idle runs cannot start\./);
+    assert.match(d.screen.textContent, /Background runs cannot start while the PC is idle\./);
     d.buttons("Open Settings")[0].click();
     assert.deepEqual(d.last(), { type: "switchTab", tab: "settings" });
   });

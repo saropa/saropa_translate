@@ -20,8 +20,10 @@
 .bench-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 /* The models that cannot run, one per line beside the warning icon, with the two fixes under them. */
 .bench-blocked { margin: 0; padding-left: var(--space-3); flex: 1 1 320px; }
-.bench-fold summary { cursor: pointer; color: var(--screen-link); }
-.bench-fold[open] > summary { margin-bottom: 8px; }
+/* A section header looks like every other screen's (it was link-colored here, so it read as a link). */
+.bench-fold summary { cursor: pointer; }
+/* What a section holds is indented under its header, so it is seen to belong to it. */
+.bench-fold > .kit-fold-body { padding-left: var(--space-4); }
 .bench-tags { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .bench-tags li { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .bench-set { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -39,7 +41,14 @@
 .bench-tag { color: var(--screen-muted); font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
 .bench-count { margin: 0; font-weight: 600; }
 
-.bench-note { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin: 0 0 16px; }
+.bench-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+/* The four top-level parts are parted by one hairline each. The kit's rule needs two cards side by side, and the
+   confirmation slot stands between the first two, so they ran together. */
+.bench-tab > .bench-results { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+/* A card's headline is a finding inside the section, so it is not larger than the section's own title. */
+.bench-card .kit-headline-title { font-size: var(--text-body); }
+.bench-best-step { display: flex; flex-direction: column; gap: var(--space-2); }
+.bench-best-step > p { margin: 0; }
 
 .bench-picks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .bench-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -92,6 +101,8 @@
   gap: var(--space-2);
   padding-top: var(--space-3);
   border-top: 1px solid var(--screen-border);
+  /* Indented under "Try a model", so its two headings do not read as sections of the same rank. */
+  margin-left: var(--space-4);
 }
 /* The actions sit under their own line, not stretched across the card. */
 .bench-trial-part > .kit-actions { margin: 0; }

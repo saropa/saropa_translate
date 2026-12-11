@@ -15,6 +15,7 @@
  *   - the list could not be read: Try Again (a new settings check) and Open Log when one was written;
  *   - Python or the tool files missing: Open Engine;
  *   - a save refused: the tool's reason in the row, with Try Again (the same click again);
+ *   - a window that did not open: said in the row, with Try Again;
  *   - idle runs on but unable to start: one line with Open Settings, where the idle card names the cause;
  *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open (another project) or
  *     Open Languages (this window's), where it is fixed.
