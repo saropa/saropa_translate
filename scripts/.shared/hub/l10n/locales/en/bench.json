@@ -11,5 +11,6 @@
   "bench.progress.wait_other": "Waiting for the graphics card: {reason}",
   "bench.run.cannot_run": "Nothing was sent: these models cannot run on this PC now.",
   "bench.run.skipped": "The comparison is not complete: these models were left out.",
-  "bench.run.cannot_run_fix": "Download a missing model or choose a smaller size on Setup > Engine, or leave the model out on Compare Models, then run the comparison again."
+  "bench.run.cannot_run_fix": "Download a missing model or choose a smaller size on Setup > Engine, or leave the model out on Compare Models, then run the comparison again.",
+  "bench.run.cannot_load_fix": "Close apps that use the graphics card, or choose a smaller size on Setup > Engine, or leave the model out on Compare Models, then run the comparison again."
 }

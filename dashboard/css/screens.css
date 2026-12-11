@@ -621,7 +621,6 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
   line-height: 1.3;
 }
 .kit-headline-detail { color: var(--screen-fg); }
-.kit-headline-time { color: var(--screen-muted); font-size: var(--text-small); }
 /*
  * Collapsible section header (kit.fold). Fix: the header had no styles, so screenshots showed the
  * browser's own triangle beside the kit's chevron (two open/close marks) and the count, status badge

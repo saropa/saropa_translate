@@ -265,6 +265,24 @@ export class Scheduler {
     return (result as CheckResult<T> | undefined) || null;
   }
 
+  /**
+   * The prerequisite result when it is why *kind* cannot run here (Python or the tool files are missing, or the
+   * kind reads a project and no folder is open), else null. The same rule `request` applies, so a screen can say
+   * what was really checked instead of waiting on a check that will never run.
+   */
+  blockedBy(kind: CheckKind): CheckResult | null {
+    const pre = kind === "prereq" ? null : this.get("prereq");
+    // Nothing known yet: the kind is not blocked, only not run.
+    if (!pre) {
+      return null;
+    }
+    if (!prereqReady(pre)) {
+      return pre;
+    }
+    const folder = (pre.data as PrereqData).folder;
+    return this.defs.get(kind)?.needsFolder && folder && !folder.open ? pre : null;
+  }
+
   /** True while a kind runs. */
   isRunning(kind: CheckKind): boolean {
     return this.running.has(kind);

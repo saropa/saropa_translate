@@ -110,6 +110,21 @@ describe("live log", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  // Fix: the sample headers above carry a pid, so they never caught that screen runs, the helper and the update
+  // gave none and read as "ended" while running. These use the real header writer with no pid.
+  it("a log opened without a process id reads as running while its writer lives", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "st-pid-"));
+    for (const header of [{ what: "Update Extension", file: "update_extension" },
+      { what: "Background helper", file: "helper", command: "py translate.py daemon serve", cwd: root }]) {
+      const log = openLiveLog(root, header, new Date());
+      assert.ok(fs.readFileSync(log.path, "utf8").includes(`pid: ${process.pid}\n`), header.what);
+      assert.equal(describeLog(log.path).outcome, "running", header.what);
+      log.close({ reason: "exit", code: 0 });
+      assert.equal(describeLog(log.path).outcome, "done", header.what);
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
   it("lists dated and old flat logs newest first, and nothing else", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "st-find-"));
     const reports = path.join(root, "reports");

@@ -23,7 +23,7 @@
   "logs.tab.following": "Running: new lines appear every 2 seconds.",
   "logs.tab.empty_file": "This log has no lines yet.",
   "logs.tab.failed_fix": "The last lines show what failed. Fix that cause, then run it again.",
-  "logs.tab.ended_fix": "The work stopped without writing its result (the editor or PC closed it). The last lines show how far it got; run it again.",
+  "logs.tab.ended_note": "This log has no end line. Server and engine event logs never get one; for a run, the last lines show how far it got.",
   "logs.tab.gone": "That log is gone (removed or moved). Pick one from the list below.",
   "logs.tab.folder_failed": "The folder could not be opened. Its path is shown above; open it in the file manager.",
   "logs.tab.text_label": "Text of {name}"

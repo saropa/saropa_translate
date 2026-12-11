@@ -1170,6 +1170,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   // The prerequisite check comes first on every tab; the issue list follows the project check.
   // The review check says whether the project may be written (Allow Changes in the cards that write).
   checks: ["prereq", "project", "issues", "review"],
+  // The headline counts the reported issues, so the header's time is that list's, not the project check's.
+  freshness: () => "issues",
   // Shown but not run on opening: the form's language files (settings) and, for developers, reported bugs.
   watches: ["projconf", "repairs"],
   controls: CONTROLS,

@@ -75,7 +75,9 @@ function writer(id: TabId, ownerGo: boolean, outcomes: RunOutcome[]): TabControl
 
 /** A full host over fakes. */
 function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixtures>; kinds?: CheckDefinition[]; log?: (line: string) => void;
-  outdated?: () => { running: string; installed: string } | null; writesEnded?: () => void } = {}) {
+  outdated?: () => { running: string; installed: string } | null; writesEnded?: () => void;
+  /** What the prerequisite and project checks answer, when a test needs other than a ready project. */
+  prereq?: PrereqData; project?: object } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const panels = new FakePanels();
@@ -86,9 +88,9 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
   const checkRuns: CheckKind[] = [];
   let n = 0;
   const newId = () => `id${++n}`;
-  const projectKind: CheckDefinition = { kind: "project", triggers: {}, run: () => { checkRuns.push("project"); return Promise.resolve({ ok: 1 }); } };
+  const projectKind: CheckDefinition = { kind: "project", triggers: {}, run: () => { checkRuns.push("project"); return Promise.resolve(opts.project || { ok: 1 }); } };
   const scheduler = new Scheduler({
-    definitions: [{ kind: "prereq", triggers: {}, needsFolder: false, run: () => { checkRuns.push("prereq"); return Promise.resolve(PRE); } },
+    definitions: [{ kind: "prereq", triggers: {}, needsFolder: false, run: () => { checkRuns.push("prereq"); return Promise.resolve(opts.prereq || PRE); } },
       projectKind, ...(opts.kinds || [])],
     context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date(1_800_000_000_000 + timers.now), folder: () => FOLDER,
     frozen: opts.fixtures ? opts.fixtures.checks : null,
@@ -636,6 +638,50 @@ describe("screen host", () => {
     await flush();
     assert.equal(r.checkRuns.length, n + 2, "prereq and project, though both were fresh");
     assert.ok(of(p.posted, "frame").pop()!.frame.checkedAt);
+  });
+
+  it("Translate's header time is that of the check behind its counts, not of the first check listed", async () => {
+    const r = rig({ kinds: [{ kind: "flutter", triggers: {}, run: () => Promise.resolve({}) }] });
+    r.scheduler.request("project", "test");
+    await flush();
+    assert.ok(r.scheduler.get("project"), "the project check ran");
+    // The counts were never taken, but the languages on screen come from the project check: its time shows,
+    // not "Not checked yet".
+    assert.equal(r.host.frame("run").checkedAt, r.scheduler.get("project")!.at);
+    r.timers.advance(60_000);
+    r.scheduler.request("flutter", "test");
+    await flush();
+    assert.equal(r.host.frame("run").checkedAt, r.scheduler.get("flutter")!.at);
+  });
+
+  it("Translate's header never waits on a count that cannot run: no open folder", async () => {
+    const noFolder: PrereqData = { ...PRE, state: "no_folder", folder: { open: false, path: null } };
+    const r = rig({ prereq: noFolder, kinds: [{ kind: "flutter", triggers: {}, needsFolder: true, run: () => Promise.resolve({}) }] });
+    r.scheduler.request("prereq", "test");
+    await flush();
+    assert.equal(r.host.frame("run").checkedAt, r.scheduler.get("prereq")!.at);
+  });
+
+  it("Translate's header speaks for the project check when the project has nothing to translate", async () => {
+    const r = rig({ project: { state: "only_english" },
+      kinds: [{ kind: "flutter", triggers: {}, run: () => Promise.resolve({}) }] });
+    r.scheduler.request("flutter", "test");
+    await flush();
+    r.timers.advance(60_000);
+    r.scheduler.request("project", "test");
+    await flush();
+    assert.equal(r.host.frame("run").checkedAt, r.scheduler.get("project")!.at);
+  });
+
+  it("another check's failure keeps the headline check's time beside it", async () => {
+    const r = rig({ kinds: [{ kind: "flutter", triggers: {}, run: () => Promise.resolve({}) },
+      { kind: "git", triggers: {}, run: () => Promise.reject(new Error("no git")) }] });
+    r.scheduler.request("flutter", "test");
+    r.scheduler.request("git", "test");
+    await flush();
+    const frame = r.host.frame("run");
+    assert.equal(frame.checkedAt, r.scheduler.get("flutter")!.at);
+    assert.equal(frame.failed?.keepTime, true);
   });
 
   it("an unchanged frame or check-driven tab state is not posted again (no repaint flicker)", async () => {

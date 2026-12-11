@@ -26,6 +26,7 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { CatalogGroup, CatalogRow, EnvironmentOverride, HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
+import { ollamaUpSince } from "../ollamaStart";
 import { approvalKey, approvalStaleFor, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
 import { helperClick, helperView } from "./helperClick";
@@ -56,6 +57,8 @@ const MAX_HISTORY = 50;
 const OUT_OF_DATE = new Set(["setup.python.old", "setup.update.available"]);
 /** The setup detail of "no model selected yet" (hub/setup/checks.py): fixed by a choice on Setup > Engine. */
 const CHOOSE_MODEL_DETAIL = "setup.models.none_selected";
+/** The setup item that says whether the Ollama server answers (hub/setup/tools.py). */
+const OLLAMA_RUNNING_ID = "ollama.running";
 /** Fix kinds that download or start something, so the click hands on the owner go-ahead. */
 // Restart Ollama starts the server again, so it takes the same go-ahead as Start Ollama.
 const NEEDS_GO = new Set(["download_model", "start_ollama", "run_installer", "restart_ollama"]);
@@ -1838,9 +1841,28 @@ function isMissingFolder(item: SetupItemData): boolean {
   return item.fix_kind === FOLDER_FIX && item.state === "fixable" && !item.needs_admin;
 }
 
+/**
+ * The setup check's items as they stand now; null before the first check.
+ *
+ * Fix: Start Ollama was offered from a setup list read before Ollama started, so the click could only fail.
+ * When a newer engine check says Ollama is running, the item reads as running and offers no button.
+ */
+function setupItems(ctx: TabContext): SetupItemData[] | null {
+  const pc = ctx.check<PcData>("pc");
+  const list = shown(pc)?.setup ?? null;
+  // Only an engine check that began after this list was read overrules it.
+  if (!list || !ollamaUpSince(ctx.check("engines"), pc?.at)) {
+    return list;
+  }
+  return list.map((i) => (i.item_id === OLLAMA_RUNNING_ID && i.state !== "ok"
+    ? { item_id: i.item_id, state: "ok" as const, detail: "setup.ollama.running", params: {}, preview: [], instructions: [],
+      needs_admin: false, download_bytes: null, fix_kind: null }
+    : i));
+}
+
 /** The items of the setup check that need something done. */
 function openItems(ctx: TabContext): SetupItemData[] {
-  return (shown(ctx.check<PcData>("pc"))?.setup || []).filter((i) => i.state !== "ok");
+  return (setupItems(ctx) || []).filter((i) => i.state !== "ok");
 }
 
 /** The read-only facts about this PC; a value the probe did not get is null (shown as "unknown"). */
@@ -1979,7 +2001,7 @@ function state(ctx: TabContext) {
   const memory = memoryOf(ctx);
   const data = shown(ctx.check<SettingsData>("settings"));
   const pcData = shown(ctx.check<PcData>("pc"));
-  const setup = pcData?.setup ?? null;
+  const setup = setupItems(ctx);
   return {
     status: "ready",
     notice: memory.notice || null,
@@ -2110,6 +2132,11 @@ function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): 
   const base = { id: item.item_id, logRef };
   const changes = item.preview.join(" ");
   if (outcome.ok) {
+    // The step was done before the click (Ollama had started since the list was drawn): the tool's own sentence.
+    const done = followUp(outcome.json);
+    if (done?.state === "already") {
+      return { ...base, level: "ok", line: done.text };
+    }
     // Starting a server only sends the command; the next check says whether it answers.
     if (item.fix_kind === "start_ollama") {
       return { ...base, level: "attention", line: ctx.t("Start command sent. The list is being checked again.") };

@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
+import { describeLog } from "../../src/logFile";
 import { OWNER_GO_ENV } from "../../src/pageGate";
 import { RunState } from "../../src/screens/protocol";
 import { MIN_SPEED_MS, addTally, PAUSED_KEY, PAUSE_AFTER_LANGUAGE, PausedRun, RunInput, RunRequest, RunService, RunServiceDeps, isPausable,
@@ -71,6 +72,20 @@ function progress(done: number, total: number, words: number): string {
 }
 
 const PAUSED_CAUSE = 'saropa-cause: {"v":1,"code":"run_paused","written":3,"left":7}\n';
+
+describe("a screen run's log", () => {
+  // Fix: the header had no process id, so a run still going showed "Ended without a result ... run it again".
+  it("reads as running while the run goes, through the real header writer", async () => {
+    // No injected writeLog: the service opens its live log as it does in the extension.
+    const { s, spawn } = service(new MemoryKept(), { writeLog: undefined });
+    const outcome = s.start({ tab: "translate", label: "Translating Urdu", script: "translate", args: RUN_ARGS, log: "always" });
+    const file = s.state("run")!.log!;
+    assert.equal(describeLog(file).outcome, "running");
+    spawn.last.child.close(0);
+    await outcome;
+    assert.equal(describeLog(file).outcome, "done");
+  });
+});
 
 describe("translation run pause and resume", () => {
   it("only a real translation run is pausable and gets a pause file", () => {

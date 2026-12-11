@@ -234,6 +234,7 @@ def report_unrunnable(problems: list[dict], before: bool) -> None:
     skipped during it. The cause goes out for the first model; every model is named on stderr.
     """
     first = problems[0]
+    # Only a model that is not downloaded comes without a refusal object; every other reason has one.
     if first["error"] is not None:
         # A refusal with its own facts (memory needed and free, the smaller size, the program missing).
         causes.report_handled(first["error"].__cause__ if _wrapped(first["error"]) else first["error"])
@@ -242,7 +243,10 @@ def report_unrunnable(problems: list[dict], before: bool) -> None:
         causes.report("not_pulled", model=", ".join(p["model"] for p in problems if p["error"] is None))
     lead = t("bench.run.cannot_run") if before else t("bench.run.skipped")
     lines = [f"  {p['candidate']} ({p['model']}): {p['reason']}" for p in problems]
-    sys.stderr.write(f"\n[bench_run] STOPPED: {lead}\n" + "\n".join(lines) + f"\n{t('bench.run.cannot_run_fix')}\n")
+    # The download advice is printed only when a model is in fact missing; memory problems get their own.
+    missing = any(p["error"] is None or getattr(p["error"], "code", "") == "not_pulled" for p in problems)
+    fix = t("bench.run.cannot_run_fix" if missing else "bench.run.cannot_load_fix")
+    sys.stderr.write(f"\n[bench_run] STOPPED: {lead}\n" + "\n".join(lines) + f"\n{fix}\n")
 
 
 def _wrapped(exc: BaseException) -> bool:
@@ -281,6 +285,8 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
             (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
             executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query,
                                        sizes=sizes)
+            # Before the preflight, so a wait for the card inside it shows its reason on the run bar.
+            report_progress(executor)
             # Fix: a model that was not installed (or cannot load) was skipped mid-run and the run still
             # ended as done; now it is named, with its fix, before any request is sent.
             problems = executor.preflight()
@@ -288,7 +294,6 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
                 executor.close()
                 report_unrunnable(problems, before=True)
                 return 3
-            report_progress(executor)
             executor.run()
     except resume.ResumeError as exc:
         sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n")

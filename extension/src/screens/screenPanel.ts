@@ -20,7 +20,7 @@
 import { checkActivity, checkName, leadingCheck } from "../activity";
 import { FixWhere, causeText, cleanDetail, ended, screenFix } from "../causes";
 import { Scheduler } from "../checks/scheduler";
-import { CheckKind, ProjectRef } from "../checks/types";
+import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite, outdatedSentence } from "../outdated";
 import { JobRow, Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
@@ -871,9 +871,7 @@ export class ScreenHost {
   frame(section: SectionId): Frame {
     const screen = this.screens.get(section);
     const active = screen?.active || firstTab(section);
-    const checks = this.controller(active).checks;
-    const main = checks.find((k) => k !== "prereq") || "prereq";
-    const result = this.deps.scheduler.get(main);
+    const result = this.headerResult(active);
     const checkedAt = result ? (result.ok ? result.at : result.lastGood?.at || null) : null;
     // The activity line (plan 5.6): the same pick and words as the status bar (activity.ts).
     const runningKind = leadingCheck(this.shownKinds(active), this.deps.scheduler);
@@ -884,7 +882,7 @@ export class ScreenHost {
       checkedAt,
       rechecking,
       // A spinner ends in "Checked {time}" or in this failure line; never in silence.
-      failed: rechecking ? null : this.failedCheck(active),
+      failed: rechecking ? null : this.failedCheck(active, checkedAt ? result!.kind : null),
       run: this.screenRun(this.deps.runs.state(section)),
       // A paused run waits beside any other run of the screen (its own bar, with Resume and Stop).
       paused: this.deps.runs.pausedState?.(section) ?? null,
@@ -904,6 +902,20 @@ export class ScreenHost {
     return this.deps.fixtures ? { ...frame, ...this.deps.fixtures.frame } as Frame : frame;
   }
 
+  /**
+   * The result whose time the header shows: that of the check behind the tab's numbers (TabController.freshness).
+   * When that check cannot run (no Python, no open folder) the header speaks for the prerequisite check, which is
+   * what the tab then shows. Fix: it said "Not checked yet" for ever where the check can never run.
+   */
+  private headerResult(tab: TabId): CheckResult | null {
+    const controller = this.controller(tab);
+    // A tab may name the check behind its numbers; else the first real one speaks for the tab.
+    const main = controller.freshness?.(this.ctx(tab, false, null))
+      || controller.checks.find((k) => k !== "prereq") || "prereq";
+    // Blocked comes first: an old cached result must not stand for a screen that now shows the missing tool.
+    return this.deps.scheduler.blockedBy(main) || this.deps.scheduler.get(main);
+  }
+
   /** The one sentence for an out-of-date window; the header and a refused repair say the same. */
   private outdatedText(old: OutdatedWindow): string {
     // Shared with the Problems critical block (outdated.ts), so both say the same words.
@@ -912,9 +924,11 @@ export class ScreenHost {
 
   /**
    * The first check the tab shows whose last run failed, as the activity line says it: its name, the time,
-   * and what clears it (the cause's button or sentence, and the log). Null when none failed.
+   * and what clears it (the cause's button or sentence, and the log). Null when none failed. *timed* is the
+   * check whose time the header has, or null: when another check failed, that time is still said beside the
+   * failure, since no card repeats it.
    */
-  private failedCheck(tab: TabId): Frame["failed"] {
+  private failedCheck(tab: TabId, timed: CheckKind | null): Frame["failed"] {
     const failed = this.shownKinds(tab).map((k) => this.deps.scheduler.get(k)).find((r) => !!r && !r.ok);
     if (!failed) {
       return null;
@@ -929,6 +943,7 @@ export class ScreenHost {
     // The log path becomes a token here, as every file a screen can open does.
     const log = failed.error?.log ? screenFix({ label: this.deps.t("Open Log"), file: failed.error.log }, where) : undefined;
     return { name: checkName(failed.kind, this.deps.t), at: failed.at,
+      ...(timed && timed !== failed.kind ? { keepTime: true } : {}),
       ...(text?.fix && !fix ? { help: text.fix } : {}), ...(fix ? { fix } : {}), ...(log ? { log } : {}) };
   }
 

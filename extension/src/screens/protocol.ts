@@ -303,15 +303,18 @@ export interface Frame {
   checkedAt: string | null;
   /**
    * A recheck under way for this screen: the activity line "<label> (<done> of <total>) · <time spent>"
-   * (activity.ts), shown in place of the last check's time. since (ISO) is when the check began.
+   * (activity.ts), shown in place of the last check's time. since (ISO) is when the check began. name is the
+   * check's bare name, sent only when the label is "Checking: <name>".
    */
-  rechecking: null | { label: string; done?: number; total?: number; since?: string };
+  rechecking: null | { label: string; name?: string; done?: number; total?: number; since?: string };
   /**
    * Additive: a check this tab shows ended in a failure and none runs: the activity line says which, when,
    * and its fix. help is a plain sentence for a cause no button clears; fix is the cause's own button; log
    * opens the failure log. Without a fix the line offers Try Again. Absent or null when nothing failed.
    */
-  failed?: null | { name: string; at: string; help?: string; fix?: RunFix; log?: RunFix };
+  failed?: null | { name: string; at: string; help?: string; fix?: RunFix; log?: RunFix;
+    /** The check that failed is not the one checkedAt is about, so the header says both. */
+    keepTime?: boolean };
   /**
    * Additive: this window runs an older Saropa Translate than the installed one (outdated.ts). The header
    * draws the sentence with its fix (Reload Window), and repair writes are refused until then. Absent when
