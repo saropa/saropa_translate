@@ -23,7 +23,7 @@ import { Translate } from "./types";
 export const RELOAD_COMMAND = "workbench.action.reloadWindow";
 
 /** An installed copy's folder name: publisher.name-version, with an optional platform suffix. */
-const INSTALL_FOLDER = /^saropa\.saropa-translate-(\d+\.\d+\.\d+)(?:-[a-z0-9-]+)?$/i;
+export const INSTALL_FOLDER = /^saropa\.saropa-translate-(\d+\.\d+\.\d+)(?:-[a-z0-9-]+)?$/i;
 /** VS Code's list, beside the extension folders, of folders it will delete and no longer loads. */
 const OBSOLETE_FILE = ".obsolete";
 
