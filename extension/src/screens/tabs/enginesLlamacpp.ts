@@ -1,29 +1,28 @@
 /*
  * Setup > Engine, "Larger model on this card" (PLAN_qwen4_llamacpp_8gb.md task 3): one card under the model table.
  *
- * It is the model's only card: when the model list also holds the same model as an Ollama tag (same registry id), that
- * row leaves the list and is drawn in this card as the second way to run it, under one name. The way recommended for
- * this PC comes first: the whole model in Ollama when the card holds it, else split through llama.cpp.
+ * Owner ruling "one button plus Advanced": the card shows one model, one line saying where it stands and one button
+ * for the next step. The tool picks the way to run it (whole in Ollama when the card holds it, else split across card,
+ * memory and disk through the hub's own llama.cpp server) and the size (`llamacpp status`, fit.default) by itself.
+ * No choice, quant code or split number shows by default.
  *
- * Qwen4-35B-A3B does not fit an 8 GB card as one Ollama model, but runs split across card, system memory and disk
- * through the hub's own llama.cpp server. The card shows what this PC can run (`llamacpp status`, read by the engines
- * check), and the one next step as its button, in order:
- *   - Install llama.cpp / Update llama.cpp (download from the llama.cpp release; inline confirmation, owner go-ahead);
- *   - Download Model, {size} (the model files from Hugging Face; inline confirmation, owner go-ahead);
- *   - Use This Model (the engine model setting, for every language; applies on the click, with Stop Using beside it).
- * Stop Using stays offered whenever the setting names the model; chosen but not ready (files not found after a folder
- * change, llama.cpp missing) is a warning that says so, with the install step or Stop Using as its fix.
- * The card says which folder llama.cpp and the model files are in (once when they share it). Choose Folder… (VS
- * Code's folder picker) changes it and Use Default Folder undoes a choice; both apply on the click, take the installed
- * llama.cpp along (`llamacpp folder`), move no model files and download nothing; a program that could not follow is
- * said in the card (or, when the tool recorded it, by the status with its fix).
- * llama.cpp installed elsewhere gets Move llama.cpp (`llamacpp move`), neutral until a move has failed; a failed move
- * is a warning with that button as its fix. Old files a move could not remove are a warning with Remove Old Copy,
- * offered only once llama.cpp is in its folder (before that, the click would run a move, not a removal).
- * A drive that is not NVMe, or without room for the download, is a warning in the same card with Choose Folder… as
- * its fix (style guide 7.11); without room the Download button is left out, since it could only be refused.
- * With a chosen folder, model files (or a started download) used from another folder are a warning that names that
- * folder once, with Choose Folder… / Use Default Folder as its fix.
+ * The one button, in order: Install llama.cpp / Update llama.cpp (inline confirmation, owner go-ahead); Download
+ * Model, {size} (inline confirmation naming the folder, owner go-ahead); Use This Model; Stop Using once in use.
+ * For the Ollama way: Download Model, {size}; Use This Model.
+ *
+ * Warnings stand in the default view, each with its fix under it (style guide 7.11): no room or a slow drive
+ * (Choose Folder…), files used from another folder (Choose Folder… / Use Default Folder), a failed move or old copy
+ * (Move llama.cpp / Remove Old Copy), a chosen model that is not ready (Install / Stop Using / Choose Folder…), the
+ * size not fitting the free memory (Use Smaller Model, else the sentence to close apps) and a warning on the model's
+ * Ollama row (its Download or Check Again). Without room the Download button is left out, since it could only be
+ * refused. Drive, folder and memory warnings belong to the split way, so the Ollama way does not raise them.
+ *
+ * A closed "Advanced" section holds the rest: the way to run it (the Ollama row with its facts and menu), the sizes
+ * (named by quality and download size) with Choose Automatically, this PC's memory, the folder with Choose Folder… /
+ * Use Default Folder (both apply on the click, take the installed llama.cpp along, move no model files and download
+ * nothing) and Move llama.cpp when it is installed elsewhere (neutral until a move has failed).
+ *
+ * The card is the model's only one: the same model listed as an Ollama tag (same registry id) leaves the model list.
  * A PC with no card the model can use shows no card at all.
  *
  * Every word the screen shows is a key of dashboard/strings/engines.en.json; run labels and confirmations go
@@ -39,7 +38,7 @@ export const LLAMA_ANCHOR = "llamacpp";
 export const LLAMA_OLLAMA_ANCHOR = "llamacppOllama";
 /** The ops this part handles. */
 export const LLAMA_OPS = ["llamaInstall", "llamaDownload", "llamaUse", "llamaStop", "llamaFolder", "llamaDefaultFolder", "llamaMove",
-  "llamaQuant", "llamaQuantAuto"];
+  "llamaQuant", "llamaQuantAuto", "llamaWay"];
 const KEY = "engines.llamacpp";
 /** The engine setting that names the model for every language (C15, catalog row B37). */
 const MODEL_PATH = "shared.engine.model";
@@ -54,11 +53,53 @@ export function llamaUseArgs(model: string | null): string[] {
   return ["settings", "set", "shared", MODEL_PATH, JSON.stringify(model)];
 }
 
-/** A button: its op, its string key and its words. */
-export interface LlamaButton { op: string; label: string; params?: Record<string, string | number> }
+/** A button: its op, its string key and its words; `args` when the op takes some, `gate` for what the click does. */
+export interface LlamaButton {
+  op: string;
+  label: string;
+  params?: Record<string, string | number>;
+  args?: Record<string, unknown>;
+  gate?: string;
+}
 
 /** What the card needs of a row of the model table (engines.ts ModelRow). */
-export interface OllamaRow { tag: string; modelId: string; version: string; fits: boolean | null; license: string | null }
+export interface OllamaRow {
+  tag: string;
+  modelId: string;
+  version: string;
+  fits: boolean | null;
+  license: string | null;
+  installed?: boolean | null;
+  sizeText?: string | null;
+  level?: string | null;
+  word?: string | null;
+  inUse?: boolean;
+  /** The row's own fix button when its level is a warning. */
+  fix?: LlamaButton | null;
+}
+
+/** The two ways to run the model: split through llama.cpp, or whole in Ollama. */
+export type LlamaWayId = "split" | "ollama";
+
+/** One way as Advanced lists it. */
+export interface LlamaWayChoice {
+  id: LlamaWayId;
+  recommended: boolean;
+  chosen: boolean;
+  /** Use This Way; null for the chosen one, one that cannot run here, and while the split model is in use. */
+  pick: LlamaButton | null;
+  /** String key of why this way cannot be picked, or null. */
+  why: string | null;
+}
+
+/** A warning of the card: its sentence and the buttons that clear it (none: the sentence says what to do). */
+export interface LlamaWarning {
+  key: string;
+  params: Record<string, string>;
+  buttons: LlamaButton[];
+  /** The warning is the Ollama row's own, which the model list's closed header already reports. */
+  row?: boolean;
+}
 
 /** The same model as an Ollama tag, drawn in this card instead of in the model list. */
 export interface LlamaOllamaWay { tag: string; license: string | null }
@@ -69,8 +110,18 @@ export interface LlamaView {
   name: string;
   /** The Ollama way of the same model, or null when the model list has none. */
   ollama: LlamaOllamaWay | null;
-  /** The way to run it on this PC. */
-  recommended: "split" | "ollama";
+  /** The way recommended for this PC. */
+  recommended: LlamaWayId;
+  /** The way the card's button acts on: in use, else picked under Advanced, else the recommended one. */
+  way: LlamaWayId;
+  /** Both ways for Advanced; empty when the model list has no Ollama tag, so there is nothing to choose. */
+  ways: LlamaWayChoice[];
+  /** The default view's one line on where the model stands; null when a warning says it. */
+  status: { key: string } | null;
+  /** The default view's one button, the next step; null when there is none or a warning already holds it. */
+  main: LlamaButton | null;
+  /** Every warning of the card, each with its fix. */
+  warnings: LlamaWarning[];
   /** The PC line: card name and size, system memory. */
   pc: { card: string; cardGb: number | null; ramGb: number | null };
   /** The quant this PC runs: its download size, memory need and expert layers kept in memory. */
@@ -131,11 +182,17 @@ export interface LlamaSize {
   fitsNow: boolean | null;
   downloaded: boolean;
   chosen: boolean;
-  /** A 1-2 bit size: lower quality, said in words (the list's own quality notes are unchecked, so never shown). */
+  /** A 1-2 bit size (from the tool's list). */
   small: boolean;
+  /** The size's place from best to smallest, which names it on screen instead of its file code. */
+  quality: LlamaQuality;
   /** Use This Size (sets the size); null for the chosen one. */
   pick: LlamaButton | null;
 }
+
+/** The plain names of the sizes, best first (each has a string engines.llamacpp.size.level.<name>). */
+const QUALITIES = ["best", "high", "medium", "low", "lowest"] as const;
+export type LlamaQuality = typeof QUALITIES[number];
 
 /** One folder line: its sentence's string key and the path shown after it. */
 export interface LlamaPlace { key: string; path: string }
@@ -156,6 +213,8 @@ export interface LlamaOutcome { text: string; ok: boolean; logRef: string | null
 /** What the part keeps between clicks. */
 interface Memory {
   busy: boolean;
+  /** The way picked under Advanced; null (or absent) follows the recommendation. */
+  way?: LlamaWayId | null;
   outcome: LlamaOutcome | null;
 }
 
@@ -317,7 +376,12 @@ function notReadyFor(s: CliLlama, step: LlamaButton | null, stop: LlamaButton): 
 
 /** The picker rows: every size this PC holds, then the ones too big for it (folded on the screen). */
 function sizesFor(s: CliLlama): LlamaView["sizes"] {
-  const rows = s.quants.map((q): LlamaSize & { fits: boolean } => ({
+  // The tool lists sizes best first, so a size's place in the list names its quality. Fewer or more than five
+  // sizes spread over the same names, the first always "best" and the last "lowest".
+  const named = (i: number): LlamaQuality =>
+    QUALITIES[s.quants.length < 2 ? 0 : Math.round(i * (QUALITIES.length - 1) / (s.quants.length - 1))];
+  const rows = s.quants.map((q, i): LlamaSize & { fits: boolean } => ({
+    quality: named(i),
     quant: q.quant, downloadGb: q.download_gb, downloadVerified: q.download_verified === true,
     needGb: typeof q.need_now_gb === "number" ? q.need_now_gb : null,
     fitsNow: q.fits_now === true ? true : q.fits_now === false ? false : null,
@@ -350,6 +414,80 @@ function memoryFor(s: CliLlama): LlamaView["memory"] {
       params: { quant: smaller.quant, size: smaller.download_gb.toFixed(1) } } : null };
 }
 
+/**
+ * The way the card acts on. A split model in use stays split (an Ollama choice would be ignored by every translation
+ * while the setting names the split model); then the pick under Advanced; then an Ollama model already in use; then
+ * the recommendation. An Ollama way the graphics card cannot hold is never taken.
+ */
+function wayFor(s: CliLlama, row: OllamaRow | null, picked: LlamaWayId | null | undefined, recommended: LlamaWayId): LlamaWayId {
+  // No Ollama tag in the list: there is only one way.
+  if (!row || s.in_use) {
+    return "split";
+  }
+  // Unknown fit stays pickable: the row itself warns and offers to check again.
+  const holds = row.fits !== false;
+  if (picked && (picked === "split" || holds)) {
+    return picked;
+  }
+  return row.inUse && holds ? "ollama" : recommended;
+}
+
+/** Both ways as Advanced lists them, the recommended one first; empty with only one way. */
+function wayChoices(s: CliLlama, row: OllamaRow | null, way: LlamaWayId, recommended: LlamaWayId): LlamaWayChoice[] {
+  if (!row) {
+    return [];
+  }
+  const order: LlamaWayId[] = recommended === "ollama" ? ["ollama", "split"] : ["split", "ollama"];
+  return order.map((id): LlamaWayChoice => {
+    const tooBig = id === "ollama" && row.fits === false;
+    // While the split model is in use the other way cannot take over, so the sentence says what to do first.
+    const locked = !!s.in_use && id !== way;
+    return {
+      id, recommended: id === recommended, chosen: id === way,
+      pick: id === way || tooBig || locked ? null : { op: "llamaWay", label: "engines.llamacpp.way_use", args: { way: id } },
+      why: tooBig ? "engines.llamacpp.whole_too_big" : locked ? "engines.llamacpp.way_locked" : null,
+    };
+  });
+}
+
+/** The default view of the Ollama way: where the model stands, its one button, and the row's warning if it has one. */
+function ollamaWayView(row: OllamaRow): { status: LlamaView["status"]; main: LlamaButton | null; warnings: LlamaWarning[] } {
+  // A warning on the row (chosen but not downloaded, fit unknown) takes the button's place with its own fix.
+  // The row's one-word badge ("In use", "Not installed") says too little on its own, so the card gives a sentence.
+  if (row.level === "attention" || row.level === "problem") {
+    const key = row.installed === false ? "engines.llamacpp.row_missing" : "engines.llamacpp.row_unknown";
+    return { status: null, main: null, warnings: [{ key, params: {}, buttons: row.fix ? [row.fix] : [], row: true }] };
+  }
+  // In use: nothing to press (another model is chosen from the list above).
+  if (row.inUse) {
+    return { status: { key: "engines.llamacpp.in_use_ollama" }, main: null, warnings: [] };
+  }
+  const tag = row.tag;
+  if (row.installed === false) {
+    const size = row.sizeText;
+    return { status: { key: "engines.llamacpp.state.download" }, warnings: [],
+      main: { op: "download", args: { tag }, gate: "download", label: size ? "engines.llamacpp.download" : "engines.action.download",
+        params: { size: size || "", version: row.version } } };
+  }
+  if (row.installed) {
+    return { status: { key: "engines.llamacpp.state.ready" }, warnings: [],
+      main: { op: "makeDefault", args: { tag }, gate: "write", label: "engines.llamacpp.use" } };
+  }
+  // Whether it is on this PC could not be read: reading again is the next step.
+  return { status: { key: "engines.llamacpp.state.unread" }, warnings: [],
+    main: { op: "recheckCard", args: { kind: "engines" }, label: "engines.action.recheck" } };
+}
+
+/** The split way's state line; null when a warning already says it. */
+function splitStatus(s: CliLlama, inUse: boolean, chosen: boolean): LlamaView["status"] {
+  // Chosen but not ready: the warning is the state.
+  if (chosen) {
+    return inUse ? { key: "engines.llamacpp.in_use" } : null;
+  }
+  const state = s.next === "install" || s.next === "upgrade" || s.next === "download" ? s.next : "ready";
+  return { key: `engines.llamacpp.state.${state}` };
+}
+
 /** The card's view, or null when this PC cannot run any quant (no card, too little memory) or the tool has no status. */
 export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): LlamaView | null {
   const s = llamaStatus(ctx);
@@ -361,24 +499,70 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   const m = mem(ctx);
   // Matched by registry id, never by name. A tool that sends no id merges nothing, so no row can go missing.
   const row = (s.registry_id && rows.find((r) => r.modelId === s.registry_id)) || null;
-  const diskWarning = s.disk.warning === "hdd" ? "engines.llamacpp.slow_hdd" : s.disk.warning === "not_nvme" ? "engines.llamacpp.slow_ssd" : null;
-  const room = roomFor(s, q.downloaded);
+  // A card that holds the whole model runs it faster than a split; unknown fit claims nothing for Ollama.
+  const recommended: LlamaWayId = row?.fits === true ? "ollama" : "split";
+  const way = wayFor(s, row, m.way, recommended);
+  const split = way === "split";
+  // Drive, room, folder and memory only matter when the split way runs, so the Ollama way never warns about them.
+  const diskWarning = !split ? null : s.disk.warning === "hdd" ? "engines.llamacpp.slow_hdd"
+    : s.disk.warning === "not_nvme" ? "engines.llamacpp.slow_ssd" : null;
+  const room = split ? roomFor(s, q.downloaded) : null;
   const step = stepFor(s, q.quant, q.download_gb);
   const chosen = !!s.in_use;
   const inUse = chosen && s.next === "ready";
   const failed = !!m.outcome && !m.outcome.ok;
   const move = moveFor(s);
-  const elsewhere = elsewhereFor(s, q.downloaded);
+  const elsewhere = split ? elsewhereFor(s, q.downloaded) : null;
   // Fix: after Choose Folder… or Use Default Folder a chosen model whose files were not found read as merely not
   // downloaded, with no word and no Stop Using, while every translation with it would fail.
   const stop: LlamaButton | null = chosen ? { op: "llamaStop", label: "engines.llamacpp.stop" } : null;
   const notReady = stop && !inUse ? notReadyFor(s, step, stop) : null;
-  const memory = memoryFor(s);
+  const memory = split ? memoryFor(s) : null;
+  const folders = folderButtons(s);
+  // A download that could only be refused is not offered: Choose Folder… is the step then.
+  const offered = room && step?.op === "llamaDownload" ? null : step;
+
+  // The warnings in the order they are drawn, each with the buttons that clear it.
+  const warnings: LlamaWarning[] = [];
+  if (room) {
+    warnings.push({ key: room.key, params: room.params, buttons: folders });
+  }
+  if (diskWarning) {
+    warnings.push({ key: diskWarning, params: {}, buttons: folders });
+  }
+  if (elsewhere) {
+    warnings.push({ key: elsewhere.key, params: elsewhere.params, buttons: folders });
+  }
+  if (move?.warning) {
+    warnings.push({ ...move.warning, buttons: [move.button] });
+  }
+  if (notReady && stop) {
+    // Missing program: install it or stop using. Missing files: stop using, or point at the folder that has them.
+    const noProgram = notReady.button.op === "llamaInstall";
+    warnings.push({ key: notReady.key, params: notReady.params,
+      buttons: noProgram ? [notReady.button, stop] : [stop, ...folders.slice(0, 1)] });
+  }
+  if (memory) {
+    warnings.push({ key: memory.smaller ? "engines.llamacpp.memory_short" : "engines.llamacpp.memory_short_close",
+      params: { need: memory.need, free: memory.free }, buttons: memory.smaller ? [memory.smaller] : [] });
+  }
+
+  const ollama = !split && row ? ollamaWayView(row) : null;
+  warnings.push(...(ollama?.warnings || []));
+  // The split way's one button: the next step, or Stop Using once in use. A button a warning already holds is
+  // not offered twice.
+  const next = offered || (inUse ? stop : null);
+  const main = ollama ? ollama.main : next && !warnings.some((w) => w.buttons.some((b) => b.op === next.op)) ? next : null;
   return {
-    name: row ? row.version : s.name,
+    // The runner's own name ends in the program's name, which the default view does not say.
+    name: row ? row.version : s.name.replace(/\s*\(llama\.cpp\)$/i, ""),
     ollama: row ? { tag: row.tag, license: row.license } : null,
-    // A card that holds the whole model runs it faster than a split; unknown fit claims nothing for Ollama.
-    recommended: row?.fits === true ? "ollama" : "split",
+    recommended,
+    way,
+    ways: wayChoices(s, row, way, recommended),
+    status: ollama ? ollama.status : splitStatus(s, inUse, chosen),
+    main,
+    warnings,
     pc: { card: s.card.name || "", cardGb: s.card.total_gb, ramGb: s.ram.total_gb },
     quant: { name: q.quant, downloadGb: q.download_gb, ramGb: q.ram_need_gb, layers: q.n_cpu_moe, downloaded: q.downloaded },
     server: { build: s.server.build, min: s.server.min_build, found: !!s.server.found },
@@ -387,17 +571,15 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
     diskWarning,
     room,
     elsewhere,
-    folderButtons: folderButtons(s),
+    folderButtons: folders,
     inUse,
     notReady,
-    // A download that could only be refused is not offered: Choose Folder… is the step then.
-    step: room && step?.op === "llamaDownload" ? null : step,
+    step: offered,
     stop,
     busy: m.busy,
     outcome: m.outcome,
-    // An optional offer is neutral (never counted); a slow drive, a failed step, a chosen model that is not ready or
-    // files used from another folder than the chosen one is a warning with its fix here.
-    level: diskWarning || room || failed || move?.warning || notReady || elsewhere || memory ? "attention" : inUse ? "ok" : "neutral",
+    // An optional offer is neutral (never counted); any warning, or a failed step, is attention with its fix here.
+    level: warnings.length || failed ? "attention" : inUse || (!split && row?.inUse) ? "ok" : "neutral",
     sizes: sizesFor(s),
     memory,
   };
@@ -415,10 +597,13 @@ function confirmRequest(ctx: TabContext, act: "install" | "download"): ConfirmRe
       text: ctx.t("Download the latest llama.cpp release for this graphics card from GitHub and install it for this tool. Nothing else on this PC changes."),
       data: { kind: "llamacpp", act, quant: null } satisfies LlamaPending };
   }
-  return { anchor: LLAMA_ANCHOR, action: ctx.t("Download {quant}", { quant: q.quant }),
-    // The folder is named once, in the card above the question.
-    text: ctx.t("Download {size} of model files ({quant}) from Hugging Face. A stopped download continues where it stopped.",
-      { size: gb(q.download_gb), quant: q.quant }),
+  // The folder is under the closed Advanced section, so the question names it before anything is downloaded.
+  const size = gb(q.download_gb);
+  return { anchor: LLAMA_ANCHOR, action: ctx.t("Download Model"),
+    text: s.folder
+      ? ctx.t("Download {size} of model files from Hugging Face to {folder}. A stopped download continues where it stopped.",
+        { size, folder: s.folder })
+      : ctx.t("Download {size} of model files from Hugging Face. A stopped download continues where it stopped.", { size }),
     data: { kind: "llamacpp", act, quant: q.quant } satisfies LlamaPending };
 }
 
@@ -455,8 +640,10 @@ async function saveQuant(ctx: TabContext, quant: string | null): Promise<void> {
   const m = mem(ctx);
   m.busy = true;
   m.outcome = null;
+  // A size is part of the split way, so choosing one under Advanced makes the card act on that way.
+  m.way = "split";
   ctx.refresh();
-  const outcome = await ctx.run({ label: quant ? ctx.t("Choosing the size {quant}", { quant }) : ctx.t("Choosing the size automatically"),
+  const outcome = await ctx.run({ label: quant ? ctx.t("Choosing the size") : ctx.t("Choosing the size automatically"),
     script: "translate", args: llamaQuantArgs(quant), log: "onFailure", resultInTab: true });
   m.busy = false;
   // The list shows the new choice, so only a refusal gets a line.
@@ -546,6 +733,16 @@ export async function handleLlamaOp(op: string, args: unknown, ctx: TabContext):
     ctx.refresh();
     return true;
   }
+  // Use This Way: kept for this session only; it changes which next step the card offers, nothing on disk.
+  if (op === "llamaWay") {
+    const way = args && typeof args === "object" ? (args as { way?: unknown }).way : undefined;
+    // The screen's value is untrusted: only the two known ways are taken.
+    if (way === "split" || way === "ollama") {
+      m.way = way;
+    }
+    ctx.refresh();
+    return true;
+  }
   if (op === "llamaFolder") {
     await chooseFolder(ctx, s.folder);
     return true;
@@ -604,7 +801,7 @@ export async function runLlamaPending(p: LlamaPending, ctx: TabContext): Promise
   ctx.refresh();
   const args = p.act === "install" ? ["llamacpp", "install", "--format", "jsonl"]
     : ["llamacpp", "download", "--quant", p.quant!, "--format", "jsonl"];
-  const outcome = await ctx.run({ label: p.act === "install" ? ctx.t("Installing llama.cpp") : ctx.t("Downloading {quant}", { quant: p.quant || "" }),
+  const outcome = await ctx.run({ label: p.act === "install" ? ctx.t("Installing llama.cpp") : ctx.t("Downloading the model"),
     script: "translate", args, ownerGo: true, repeat: "never", log: "always", resultInTab: true });
   m.busy = false;
   const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as { detail?: unknown; log?: unknown };

@@ -318,7 +318,6 @@ a.btn.btn-primary.engines-primary-link:hover {
 /* The larger model's ways to run it: flat groups parted by space, never boxes inside the card. */
 .engines-way { display: grid; gap: var(--space-1); margin-top: var(--space-3); }
 .engines-way-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
-.engines-way-head .engines-blobs-head { margin: 0; }
 .engines-way p { margin: 0; }
 /* The larger model's size picker: flat rows inside the card (one container), a hairline between sizes. */
 .engines-sizes { list-style: none; margin: 0; padding: 0; }
