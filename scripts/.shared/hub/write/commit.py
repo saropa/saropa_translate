@@ -718,6 +718,62 @@ def blocking_findings(project: ProjectRef, resource: adapter_base.ResourceRef, k
     return blocking_ids, hard
 
 
+@dataclass(frozen=True)
+class Judgment:
+    """What the write path thinks of an answer right now, without writing (``judge``).
+
+    Fields:
+        english_same: the English file still holds the text the answer was made for.
+        current: the text the language file holds now (None when it holds none).
+        findings: every finding of the value, soft ones included.
+        blocking: ids that would refuse the write (hard checks and the English
+            copy rule), without those the owner accepted for exactly this value.
+        singular: plural forms whose own wording an engine write would drop.
+    """
+
+    english_same: bool
+    current: str | None
+    findings: tuple[Finding, ...]
+    blocking: tuple[str, ...]
+    singular: tuple[str, ...]
+
+
+def judge(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str, value: str,
+          english_hash: str, *, create_missing: bool = False, resource_name: str | None = None,
+          run_id: str | None = None) -> Judgment:
+    """Judge *value* as ``commit_value`` would for an engine, reading the files once. Read only.
+
+    *run_id* names the run whose level history is reused (the write that follows uses the same one), so
+    judging every answer of a run does not parse the whole history again each time.
+
+    The holding database's audit (``hub.translate.holding``) is this function,
+    so an audit and the write can never disagree about what is damaged.
+    RefusedWrite when the file or key cannot be read (as the write would say).
+    """
+    adapter, sources, res = _resolve(project, resource, resource_name)
+    entry, _source = _entry(project, adapter, resource, sources, key, create_missing)
+    sid = StringId(resource.path, key, locale)
+    root = Path(project.root)
+    findings, _hard, blocking = _judge(project, res, sid, entry, value, KnownBadStore.for_project(project.root))
+    accepted = ProtectedStore.for_project(project.root).accepted_findings(sid, value)
+    # One ID can be written in two English files (ts_registry): the answer is current if either still says so.
+    english_same = value_hash(entry.english) == english_hash
+    if not english_same:
+        for other in sources:
+            try:
+                found, _ref = _entry(project, adapter, resource, [other], key, create_missing)
+            except RefusedWrite:
+                # This English file has no such ID; another may.
+                continue
+            if value_hash(found.english) == english_hash:
+                english_same = True
+                break
+    levels = _level_store(_run(run_id), project) if run_id else lv.LevelStore.for_project(root)
+    singular = _singular_lost(root, levels, sid, entry, res, entry.value, value)
+    return Judgment(english_same, entry.value, tuple(findings),
+                    tuple(i for i in blocking if i not in accepted), tuple(singular))
+
+
 def _singular_lost(root: Path, levels: lv.LevelStore, sid: StringId, entry, res: Resource, previous: str | None,
                    value: str | None) -> list[str]:
     """The pairs whose own wording an engine *value* would drop over *previous* (``singular_guard``); [] if none.

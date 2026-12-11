@@ -1301,6 +1301,70 @@
       ], m.stale && state.total === 0 && !regionalWaits, listLevel === "attention" ? m.differences.length : null));
   }
 
+  // ------------------------------------------------------------ texts waiting to be saved
+
+  /** One of the holding card's two buttons: its click sends the one-click token; it waits while any run goes. */
+  function holdingButton(spec, key) {
+    const off = Boolean(spec.busy);
+    const button = kit.button({ label: t(key), kind: "secondary", disabled: busy() || off,
+      onClick: function (event) { kit.tokenClick(event, spec.token, ctx.confirm); } });
+    // Kept for frame updates, so a run bar change never re-enables a click still being acted on.
+    view.holdingButtons.push({ node: button, off: off });
+    return el("div", { class: "kit-actions" }, button);
+  }
+
+  /** What unblocks Save Them Now when changes are not allowed: the button here, or where it already stands. */
+  function holdingBlocked() {
+    // A project that is never written has no fix, so this is a plain fact.
+    if (state.approval === "read_only") { return el("p", { class: "kit-muted", text: t("translate.holding.read_only") }); }
+    // While the numbered steps hold Allow Changes there is never a second button for it.
+    return approvalInSteps() ? el("p", { text: t("translate.holding.allow_in_steps") }) : cardAllow();
+  }
+
+  /**
+   * Texts a stopped run translated but did not save, or the file that holds them being unreadable. Each warning has
+   * its fix in this card, and the click's progress, result and Undo open here too.
+   */
+  function drawHolding() {
+    view.holding.replaceChildren();
+    view.holdingButtons = [];
+    const h = state.holding || null;
+    const error = state.holdingError || null;
+    if (!h && !error) { return; }
+    const parts = [];
+    // The check itself failed: what failed, why, the log and the way to look again.
+    if (error) { parts.push.apply(parts, partFailure(t("translate.holding.failed"), error)); }
+    // A headline with its one status mark; a read-only project's waiting texts are neutral (nothing can clear it).
+    const title = function (level, text) {
+      return el("h3", { class: "translate-title" }, [level ? kit.status({ level: level }).node : null, el("span", { text: text })]);
+    };
+    if (h && h.damaged) {
+      parts.push(title("problem", t("translate.holding.damaged")),
+        // The tool's sentence says why; the file is its own line so it can be opened.
+        el("p", { text: h.damaged.reason }),
+        el("p", { class: "kit-log" }, el("code", { class: "kit-path", text: h.damaged.file })),
+        el("p", { class: "kit-muted", text: t("translate.holding.damaged_fix") }),
+        h.damaged.aside ? holdingButton(h.damaged.aside, "translate.holding.aside") : null);
+    } else if (h && h.unsaved) {
+      parts.push(title(state.approval === "read_only" ? null : "attention", kit.tp("translate.holding.unsaved", h.unsaved)),
+        h.write ? el("p", { class: "kit-muted", text: t("translate.holding.save_hint") }) : null,
+        h.write ? holdingButton(h.write, "translate.holding.save") : writeBlocked() ? holdingBlocked() : null);
+    }
+    if (h && h.line) {
+      parts.push(el("p", { class: "kit-undo-text", role: "status" }, [
+        kit.icon(h.line.tone === "ok" ? "pass" : "error", { tone: h.line.tone }), el("span", { text: h.line.text })]));
+      const logRef = h.line.logRef;
+      if (logRef) {
+        parts.push(el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), kind: "secondary",
+          icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(logRef); } })));
+      }
+    }
+    parts.push(kit.undoLine((h && h.undo) || null, ctx), kit.runSlot("holding"));
+    const section = el("section", { class: "kit-card translate-card" });
+    kit.append(section, parts);
+    view.holding.appendChild(section);
+  }
+
   // ------------------------------------------------------------ project choices (settings UI plan 4.5)
 
   /**
@@ -1697,6 +1761,7 @@
     drawActions();
     drawResult();
     drawPanel();
+    drawHolding();
     drawRegional();
     drawDifferences();
     drawList();
@@ -1712,8 +1777,8 @@
     mount: function (node, context) {
       ctx = context;
       view = { approvalButton: null, review: null, finish: null, allButton: null, first: null,
-        regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [] };
-      ["whole", "failure", "headline", "steps", "summary", "stricter", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
+        regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [], holdingButtons: [] };
+      ["whole", "failure", "holding", "headline", "steps", "summary", "stricter", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
@@ -1761,7 +1826,8 @@
       // text list), and the engine last: it opens only when it blocks.
       // W3: the numbered steps sit directly above the actions, in the button's place (UX redesign 7.2).
       // W7: the run panel leads, so what is translating (or how the last run ended) is the first thing seen.
-      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.headline, view.steps, view.actions, view.runSlot,
+      // Texts a stopped run left unsaved come right after the run panel: they are the last run's unfinished part.
+      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.steps, view.actions, view.runSlot,
         view.preview, view.summary, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList, view.engine]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
@@ -1793,6 +1859,7 @@
       if (view.allButton) { view.allButton.disabled = busy(); }
       // W3: a step's fix waits while any run of this screen goes, and keeps waiting while its own click is acted on.
       view.stepButtons.forEach(function (b) { b.node.disabled = busy() || b.off; });
+      view.holdingButtons.forEach(function (b) { b.node.disabled = busy() || b.off; });
       // A run paused or resumed while the question is open changes what the question must say.
       drawConfirm();
       pickPrimary();

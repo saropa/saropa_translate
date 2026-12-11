@@ -91,9 +91,12 @@ from hub.translate.parking import (
     ACCEPT_NO_ANSWER,
     ACCEPT_TEXT_CHANGED,
     ACCEPT_TEXT_UNKNOWN,
-    HOLD_SINGULAR_KEPT,
+    ACCEPT_TWO_REPEATS,
+    ACCEPTABLE_HOLDS,
+    HOLD_REPEAT,
     accept_held_refusal,
     hold_in,
+    loop_ids_of,
     newest_parks,
 )
 from hub.validate import VALIDATOR_VERSION
@@ -108,6 +111,8 @@ HELP = "write.set.help"
 EXIT_OK, EXIT_REFUSED, EXIT_USAGE = _common.OK, _common.FAILED, _common.USAGE
 # History reason of an Accept as Is without its own --reason (C12 asks a reason of owner writes over a failed text).
 ACCEPT_HELD_REASON = "held answer accepted as is by the owner"
+# The reason stored with the accepted finding of a repeated-words answer.
+ACCEPT_REPEAT_REASON = "accepted as written on Problems"
 
 
 def configure(parser) -> None:
@@ -211,6 +216,7 @@ _HELD_REFUSAL_LINES: dict[str, str] = {
     ACCEPT_TEXT_CHANGED: "write.set.held_text_changed",
     ACCEPT_TEXT_UNKNOWN: "write.set.held_text_unknown",
     ACCEPT_ENGLISH_CHANGED: "write.set.held_english_changed",
+    ACCEPT_TWO_REPEATS: "write.set.held_two_repeats",
 }
 
 
@@ -235,7 +241,7 @@ def _held_answer(project: ProjectRef, ref, key: str, locale: str, answer_hash: s
     entry = _current_entry(project, ref, key)
     current = entry.value if entry is not None else None
     # Without a held answer of this hold the hashes below name nothing: the shared check says "no held answer".
-    if newest is not None and hold_in(newest) == HOLD_SINGULAR_KEPT and newest.get("answer"):
+    if newest is not None and hold_in(newest) in ACCEPTABLE_HOLDS and newest.get("answer"):
         # Fix (review): the newest park's answer was written unseen. The screen names the answer it showed by its
         # hash; another answer (a later run parked a new one) is refused, and the screen reads the list again.
         if answer_hash is not None and value_hash(newest["answer"]) != answer_hash:
@@ -402,6 +408,11 @@ def run(args) -> int:
             _say(refusal)
             return EXIT_REFUSED
         args.value = answer
+        # A repeated-words answer still fails its check, so Accept as Is is the owner accepting that one
+        # finding (a correct text the check misreads); accept_held_refusal allowed it only with exactly one.
+        park = newest_parks(project.root).get((ref.path, args.key, args.locale))
+        if park is not None and hold_in(park) == HOLD_REPEAT:
+            accept = (loop_ids_of(park)[0], args.reason or ACCEPT_REPEAT_REASON)
         # The text just compared must still be the one on disk at the write, so a save in between is not overwritten.
         pin = {"expect_previous": current, "check_previous": True}
     run_id = new_run_id()
@@ -429,7 +440,8 @@ def run(args) -> int:
     if not report.ok:
         return EXIT_REFUSED
     lines: list[str] = []
-    if accept:
+    # Said only for an acceptance the caller asked for; Accept as Is has its own line below.
+    if args.accept_finding:
         lines.append(t("write.set.accepted", finding=args.accept_finding, string=args.key, locale=args.locale))
     if args.keep_as_is:
         # No bytes change by design; the level line says whether the text is current again.

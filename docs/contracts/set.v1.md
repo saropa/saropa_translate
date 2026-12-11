@@ -17,7 +17,7 @@ A write that went through (exit 0) prints one document:
 - `summary`: the outcome sentence; `lines`: it and any soft findings.
 
 `--accept-held` (Problems' Accept as Is) takes no value: it writes the answer a run held back with hold code
-`plural_singular_kept` (run-dry.v1 `held[].draft`), as an owner write (the singular guard is for engine writes; every
+`plural_singular_kept` or `repeated_words` (run-dry.v1 `held[].draft`; for `repeated_words` the answer is `held[].answer`, and the refused loop check is accepted for exactly that answer with the reason "accepted as written on Problems"), as an owner write (the singular guard is for engine writes; every
 validator still runs). It is refused (exit 1, nothing written) when the text has no such held answer (its newest park
 has another hold or none), when `--answer-hash` is given and the newest held answer is not that answer (a later
 run parked another one after the screen read the list), when `--current-hash` is given and the text on disk is not

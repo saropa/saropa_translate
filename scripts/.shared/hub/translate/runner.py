@@ -9,10 +9,11 @@ Two phases, so nothing runs before the owner has seen what will:
    model, no socket; the dry run prints this and stops.
 2. ``execute``: send each request through an ``Engine`` (the ladder; with
    ``batch_size`` above 1, consecutive strings of one locale and model go
-   through ``translate_many`` together), commit
-   every ``ok`` value through ``hub.write.commit_value`` (C6, the only
-   catalog writer), park what fails (``parking``), and stop at the first
-   transient failure (plan 3.9: not an attempt; the run is resumed later).
+   through ``translate_many`` together), store every answer in the holding
+   database, audit it and write what passes through ``hub.write.commit_value``
+   (C6, the only catalog writer), keep and park what fails
+   (``hub.translate.holding``), and stop at the first transient failure
+   (plan 3.9: not an attempt; the run is resumed later).
    ``end_run`` re-verifies the run's writes.
 
    The next request starts while the previous answer is checked and saved
@@ -50,16 +51,17 @@ from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
 from hub.prompts import PROMPT_VERSION, builder, element_notes
+from hub.settings import paths as hub_paths
 from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
 from hub.validate.icu import without_fixed_number
 from hub.variants import script_edit, varieties
-from hub.write.commit import (MISSING_FILE, SINGULAR_LOST, ProjectRef, RefusedWrite, blocking_findings, commit_value,
-                              end_run, singular_refusal)
+from hub.write.commit import MISSING_FILE, ProjectRef, RefusedWrite, blocking_findings, end_run, singular_refusal
 
-from . import ladder, nearby as nearby_texts
+from . import holding_store, ladder, nearby as nearby_texts
 # newest_parks: the one reading of the park store by time (third review round, item 4), shared with set and the dry run.
-from .parking import HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT, ParkingLot, hold_in, newest_parks
+from .parking import (HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_REPEAT, HOLD_SINGULAR_KEPT, ParkingLot, hold_in,
+                      newest_parks)
 
 ENGINE_NAME = "ollama"
 # C12 levels a run translates by default (the queueable ones, WS11 schema).
@@ -79,6 +81,8 @@ PAUSED = "paused"
 HELD_SHARED = "plural_number_held"
 # The cause of texts held because their answer dropped a plural form's own words (parking.HOLD_SINGULAR_KEPT).
 HELD_SINGULAR = "plural_singular_held"
+# The cause of texts held because their answer said a word twice or more (parking.HOLD_REPEAT).
+HELD_REPEAT = "repeated_words_held"
 
 
 class RunRefused(RuntimeError):
@@ -151,6 +155,10 @@ class RunPlan:
     # True when this plan's run fixes duplicate-text files itself (a writing run): a duplicate still listed in
     # *unreadable* then is one whose fix failed, so it is skipped; else (a count) the real run fixes it.
     fixes_duplicates: bool = False
+    # The project's holding database a writing run opened before any model step (None: not opened yet), and the
+    # run id its recovered texts were written under, so one Undo covers them and the run.
+    holding: object = None
+    run_id: str | None = None
 
     def no_model_locales(self) -> list[str]:
         """Locales that have strings to translate but no model chosen (sorted)."""
@@ -439,9 +447,13 @@ def _held_draft(park: Mapping, locale: str, profile: str) -> str | None:
     text held because its answer dropped a plural form's own words
     (``HOLD_SINGULAR_KEPT``) offers that answer as it is: in a language
     whose words for 1 rightly match "other" a person saves it, else edits
-    the one form.
+    the one form. A text held for repeated words offers the answer with each
+    said once (the park's ``suggestion``), or the answer itself when no clean
+    one exists.
     """
     answer = park.get("answer")
+    if hold_in(park) == HOLD_REPEAT:
+        return park.get("suggestion") or answer or None
     # The guard's case: the refused answer passed every check, so it is a fair start for a person.
     if hold_in(park) == HOLD_SINGULAR_KEPT:
         return answer or None
@@ -754,8 +766,14 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             batch_size: int = 1, create_missing: bool = False,
             should_pause: Callable[[], bool] | None = None,
             pause_at_language: Callable[[], bool] | None = None,
-            keep: list[dict] | None = None) -> RunReport:
-    """Translate, commit through C6 and park, in plan order; stops at the first transient failure.
+            keep: list[dict] | None = None,
+            holding: holding_store.HoldingStore | None = None) -> RunReport:
+    """Translate, stage, audit and write (or park), in plan order; stops at the first transient failure.
+
+    *holding* is the project's holding database (None: the one in the tool's
+    default data folder). A real run cannot go without it: it is opened before
+    the first request, so a damaged file refuses the run (``HoldingError``)
+    before any model time is spent. A preview stores nothing there.
 
     *keep* makes the run a preview (UI plan 4.8, owner ruling: "Try on This
     Project's Texts" writes nothing to the project until the person accepts).
@@ -779,8 +797,13 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
     same way there. The caller keeps each language's texts together
     (``cli.run.language_order``), so the language under way is finished whole.
     """
+    # Imported on use: holding builds on this module.
+    from . import holding as flow  # noqa: PLC0415
+
     report = RunReport(run_id)
     parking = ParkingLot.for_project(plan.project.root)
+    if keep is None and holding is None:
+        holding = holding_store.HoldingStore.open(hub_paths.hub_root(), plan.project.name)
     # Without translate_many every group is one string.
     size = batch_size if getattr(engine, "translate_many", None) is not None else 1
     index = 0
@@ -804,6 +827,16 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             # Never after a pause request either: nothing more is sent once the owner asked to pause.
             if after < len(plan.items) and not pausing and not any(r.status == eb.TRANSIENT for r in results):
                 pending = _Request(engine, _with_nearby(plan, chunk(plan.items, after, size)))
+            # Every answer of the request is stored before any is judged or written, so none is lost to a
+            # failure on an earlier one. A transient one (and what follows it) was not answered.
+            staged: list = []
+            if keep is None:
+                answered = []
+                for item, result in zip(group, results):
+                    if result.status == eb.TRANSIENT:
+                        break
+                    answered.append((item, result))
+                staged = flow.stage(holding, plan.project, answered, run_id, create_missing=create_missing)
             for offset, (item, result) in enumerate(zip(group, results)):
                 if result.status == eb.TRANSIENT:
                     # Plan 3.9: not an attempt; the rest of the run waits for a later resume.
@@ -812,12 +845,12 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
                         report.outcomes.append((rest, NOT_SENT, report.stopped))
                     report.restored = end_run(run_id).restored
                     return report
-                # A preview keeps the answer for the person to see; a real run writes or parks it.
+                # A preview keeps the answer for the person to see; a real run audits it, then writes or holds it.
                 if keep is not None:
                     outcome, detail = _keep(plan.project, item, result, keep)
                 else:
                     outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing,
-                                              pool=plan.nearby)
+                                              pool=plan.nearby, store=holding, staged=staged[offset])
                 report.outcomes.append((item, outcome, detail))
                 if on_item is not None:
                     on_item(item, outcome, detail)
@@ -830,7 +863,8 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
                 break
     except Exception:
         # A failed save ends the run, and the caller unloads the model next: let the request already
-        # sent finish first. Its answer is dropped unsaved, so that string is simply still to do.
+        # sent finish first. Its answer is not stored, so that string is simply still to do; the answers
+        # already stored stay in the holding database and the next run writes them.
         # Ctrl+C is not an Exception, so it is not held here.
         if pending is not None:
             pending.wait()
@@ -840,49 +874,17 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
 
 
 def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, parking: ParkingLot,
-            run_id: str, create_missing: bool = False,
-            pool: nearby_texts.Pool | None = None) -> tuple[str, str | None]:
-    """Commit an ok value or park a failed one; returns (outcome, detail).
+            run_id: str, create_missing: bool = False, pool: nearby_texts.Pool | None = None,
+            store: holding_store.HoldingStore | None = None, staged=None) -> tuple[str, str | None]:
+    """One answer through the holding database into the file or the held list (``holding.settle``).
 
-    *pool* (the run's nearby texts) gets each value written, so later
-    requests of the same run can show it as a neighbor.
+    *store* None is the project's database in the tool's default data folder.
     """
-    sid = StringId(item.ref.path, item.key, item.locale)
-    if result.status == eb.PARKED:
-        parking.park(sid, item.request.english, result.reason or "parked", result.findings,
-                     attempts=result.attempts, model=item.request.model,
-                     prompt_version=result.meta.get("prompt_version", PROMPT_VERSION), run_id=run_id,
-                     # Recorded so a later run can tell an updated model under the same tag (release_held).
-                     model_digest=result.meta.get("model_digest"),
-                     # The rejected answer, kept for a held text only (the start of Write by Hand on Problems).
-                     answer=result.meta.get("answer"))
-        return PARKED, result.reason
-    try:
-        value, extra = post_edited(project, item, result.value)
-    except script_edit.RulesError as exc:
-        # A broken rule table stops this string (never "no rules"); it stays to do for a later run.
-        return REFUSED, f"rules: {exc}"
-    try:
-        done = commit_value(project, item.ref, item.key, item.locale, value,
-                            engine_provenance(item.request.model, result.meta.get("model_digest"),
-                                              result.meta.get("prompt_version", PROMPT_VERSION)),
-                            run_id=run_id, create_missing=create_missing, **extra)
-    except RefusedWrite as exc:
-        # Fix (review): an answer refused for dropping a plural form's own words was sent again on every run and
-        # refused again (same request, same answer). It is parked with its hold code instead: the run skips it
-        # until the English, model or prompt changes, and Problems lists it with Edit and the answer to start from.
-        if SINGULAR_LOST in exc.reasons:
-            return PARKED, park_singular_kept(parking, sid, item.request.english, value, attempts=result.attempts,
-                                              model=item.request.model,
-                                              prompt_version=result.meta.get("prompt_version", PROMPT_VERSION),
-                                              run_id=run_id, model_digest=result.meta.get("model_digest"),
-                                              previous=exc.previous)
-        # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
-        return REFUSED, ", ".join(exc.reasons) or str(exc)
-    # The value on disk now passed the ladder and the write path: a trusted neighbor for the rest of the run.
-    if pool is not None:
-        pool.offer(item.resource_name, item.locale, item.key, value, fresh=True)
-    return (WRITTEN if done.changed else UNCHANGED), None
+    # Imported on use: holding builds on this module.
+    from . import holding as flow  # noqa: PLC0415
+
+    store = store or holding_store.HoldingStore.open(hub_paths.hub_root(), project.name)
+    return flow.settle(project, store, parking, item, result, run_id, create_missing, pool=pool, staged=staged)
 
 
 def park_singular_kept(parking: ParkingLot, sid: StringId, english: str, value: str, *, attempts: int,
@@ -890,8 +892,8 @@ def park_singular_kept(parking: ParkingLot, sid: StringId, english: str, value: 
                        previous: str | None = None) -> str:
     """Park an engine *value* the write path refused for ``SINGULAR_LOST``; returns the plain sentence to show.
 
-    One place for every writer that meets this refusal (``_settle`` for a run,
-    ``jobs.HubJobs.commit`` for a daemon job), so both park it the same way:
+    One place for every writer that meets this refusal (``holding.hold``), so
+    a run, a job and an accepted preview park it the same way:
     hold code ``HOLD_SINGULAR_KEPT`` (held from later runs until the English,
     model or prompt changes) and the refused answer kept as the start of
     Write by Hand. The park carries no finding (``hub.validate`` has no check

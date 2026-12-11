@@ -75,7 +75,7 @@ from hub.project_config._io import JsonFileError
 from hub.redo import find as redo_find
 from hub.redo import generator, journal, oldcache
 from hub.settings import registry
-from hub.translate import nearby, runner
+from hub.translate import holding_store, nearby, runner
 from hub.validate import VALIDATOR_VERSION
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
@@ -572,6 +572,12 @@ def _run(args, root: Path) -> int:
         _common.err(t("engine.run.no_go", error=str(exc)))
         return _common.USAGE
     index = _by_id(found)
+    # Opened before any model step: a damaged holding database refuses the redo.
+    try:
+        plan.holding = holding_store.HoldingStore.open(root, project.name)
+    except holding_store.HoldingError as exc:
+        run_cli.report_holding_error(exc, project.name, getattr(args, "settings_dir", None))
+        return _common.USAGE
     run_id = new_run_id()
     items = _pending_items(plan, index)
     # W7: the plan is recorded before anything is written, so a run ended from outside (Stop, the editor closing)

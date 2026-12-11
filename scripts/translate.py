@@ -247,6 +247,12 @@ COMMANDS: tuple[Command, ...] = (
             "Old translations: find by engine, check the old generator, preview, redo, review, keep, restore",
             "run: owner go-ahead + approved project; restore and keep after a preview; the rest read only",
             "writes"),
+    # Staged translation (docs/contracts/holding.v1.md): every engine answer is stored before it is
+    # written; this shows what waits or is held, saves what a stopped run left, or sets a damaged file aside.
+    Command("holding", "hub", "holding",
+            "Translated texts waiting to be saved or held back: status, --write saves them, --set-aside",
+            "no model; --write needs an approved project and keeps a backup; --set-aside only renames the "
+            "tool's own file; the status is read only", "writes"),
     # WS09: the manual write, through hub.write.
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",

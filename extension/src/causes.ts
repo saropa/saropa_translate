@@ -112,7 +112,7 @@ export interface ScreenFix {
 /** Causes that explain a run that ended well: shown with a successful run too. */
 // languages_skipped (owner bug report, contacts): a run that left out a language whose file cannot be read ended well
 // for the others; the notice names the skipped languages and the fix, so the error is never hidden behind "done".
-export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held",
+export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held", "repeated_words_held",
   "none_included", "none_registered", "languages_skipped"]);
 
 /**
@@ -130,7 +130,7 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
 // (duplicates.ts fixedFromCauses), and it is never the reason a run failed.
 // run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
 // clean run never shows it as a notice either.
-export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "none_included", "none_registered",
+export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "none_included", "none_registered",
   "languages_skipped", "duplicates_fixed", "run_tally"]);
 
 /**
@@ -541,6 +541,18 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         : t("{count} texts kept their older wording: the new texts used the same words for one item as for many.", { count: typeof f.count === "number" ? f.count : 0 }),
         // The Problems tab lists each one with Accept as Is (one click keeps the new text) and Edit (fix its words).
         t("Each one is listed under Problems: use Accept as Is there if its words are right."), problems());
+    case "repeated_words_held":
+      // Texts the tool no longer sends (hub runner.held_reason, parking.HOLD_REPEAT): the model's answer repeated
+      // words the English does not. Some languages double a word on purpose, so a person decides on Problems.
+      return made(f.count === 1
+        ? t("1 text was not saved: the model repeated words that the English does not.")
+        : t("{count} texts were not saved: the model repeated words that the English does not.", { count: typeof f.count === "number" ? f.count : 0 }),
+        t("Each one is listed under Problems: write it by hand, or use Accept as Is there if it is right."), problems());
+    case "holding_damaged":
+      // The file that holds translated texts until they are saved cannot be used (hub cli.run report_holding_error),
+      // so no run starts. The Translate home's card shows the file and moves it aside.
+      return made(t("Nothing was translated: the file that holds translated texts until they are saved cannot be read."),
+        t("Press Set Aside and Start Fresh on Translate, then translate again."), open("translate", t("Open Translate")));
     case "none_included":
       // The one place a project is included in "every project" is its Background runs switch.
       return made(t("Nothing was checked: every project has Background runs set to Off."),

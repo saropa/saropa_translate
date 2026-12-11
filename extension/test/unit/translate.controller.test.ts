@@ -92,7 +92,9 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   /** The gear options (C-F), e.g. run.confirmWrites ("Ask before every file change"); none by default. */
   options?: Record<string, boolean>;
   /** The engine check fails from the first read on (no earlier good result), so the tab sees it as unreadable. */
-  enginesUnreadable?: true } = {}) {
+  enginesUnreadable?: true;
+  /** The holding check (texts a stopped run left unsaved); absent: the check is not defined, as before it existed. */
+  holding?: () => unknown } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const posted: ToScreen[] = [];
@@ -129,7 +131,8 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
       def("flutter", () => current.facts()), def("review", () => current.review()),
       // The project's step list with no step (work item 18b).
       def("after_run", () => current.afterRun()),
-      ...(opts.pc !== undefined ? [def("pc", () => opts.pc)] : [])],
+      ...(opts.pc !== undefined ? [def("pc", () => opts.pc)] : []),
+      ...(opts.holding ? [def("holding", opts.holding)] : [])],
     context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date((clock += 1000)), folder: () => FOLDER, frozen: null,
   });
   let host: ScreenHost;
@@ -2161,5 +2164,80 @@ describe("duplicate fixes stay on their rows", () => {
       assert.match(text, /the ar row of the language table/);
       assert.doesNotMatch(text, /(below|above)/);
     }
+  });
+});
+
+/** The holding check's document: `waiting` texts of German, or a file that cannot be read. */
+function holdingDoc(waiting: number, error: { code: string; message: string; file: string } | null = null): unknown {
+  return { schema: "holding.v1", project: "proj", file: "D:\\hub\\holding\\proj.sqlite3", counts: {},
+    waiting: Array.from({ length: waiting }, (_, i) => ({ resource: "l10n/app_de.arb", key: `k${i}`, locale: "de" })), held: [], error };
+}
+
+describe("texts a stopped run left unsaved: the holding card", () => {
+  it("shows no card while nothing waits", async () => {
+    const r = await rig({ holding: () => holdingDoc(0) });
+    r.scheduler.request("holding", "test");
+    await flush(30);
+    assert.equal(r.state().holding, null);
+  });
+
+  it("a waiting text is a warning with its fix: Save Them Now, which saves with a backup and offers Undo", async () => {
+    const r = await rig({ holding: () => holdingDoc(3) });
+    r.scheduler.request("holding", "test");
+    await flush(30);
+    const card = r.state().holding!;
+    assert.equal(card.unsaved, 3);
+    assert.ok(card.write, "the fix button is drawn with the warning");
+    await r.message({ type: "confirm", tab: "translate", confirmId: card.write!.token });
+    // The write is the tool's own `holding --write`, run for the project with the languages it will write.
+    assert.deepEqual(r.spawn.last.args.slice(1), ["holding", "proj", "--write", "--json"]);
+    r.spawn.last.child.out(JSON.stringify({ schema: "holding.v1", project: "proj", outcomes: [{ outcome: "written" }, { outcome: "written" },
+      { outcome: "parked" }], backup_run: "holding-20261204T000000Z-abcd1234", summary: "x" }));
+    r.spawn.last.child.close(0);
+    await flush(60);
+    const undo = r.state().holding!.undo!;
+    assert.match(undo.text, /2 texts saved\./);
+    assert.match(undo.text, /1 text failed a check and is listed under Problems\./);
+    // Undo restores exactly that backup run.
+    await r.message({ type: "confirm", tab: "translate", confirmId: undo.token! });
+    assert.deepEqual(r.spawn.last.args.slice(1), ["restore", "proj", "--run", "holding-20261204T000000Z-abcd1234", "--apply", "--json"]);
+  });
+
+  it("a failed save says why in the same card and keeps the fix", async () => {
+    const r = await rig({ holding: () => holdingDoc(1) });
+    r.scheduler.request("holding", "test");
+    await flush(30);
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().holding!.write!.token });
+    r.spawn.last.child.err("Changes to this project are not approved yet.");
+    r.spawn.last.child.close(2);
+    await flush(60);
+    const card = r.state().holding!;
+    assert.equal(card.line?.tone, "bad");
+    assert.ok(card.write, "the button stays so the save can be tried again");
+  });
+
+  it("an unreadable file is a problem with its fix: Set Aside and Start Fresh, which renames and writes no project file", async () => {
+    const error = { code: "holding_damaged", message: "The file that holds translated texts until they are saved cannot be read: disk I/O error",
+      file: "D:\\hub\\holding\\proj.sqlite3" };
+    const r = await rig({ holding: () => holdingDoc(0, error) });
+    r.scheduler.request("holding", "test");
+    await flush(30);
+    const card = r.state().holding!;
+    assert.equal(card.unsaved, 0);
+    assert.equal(card.damaged?.file, error.file);
+    assert.ok(card.damaged?.aside);
+    await r.message({ type: "confirm", tab: "translate", confirmId: card.damaged!.aside!.token });
+    assert.deepEqual(r.spawn.last.args.slice(1), ["holding", "proj", "--set-aside", "--json"]);
+    r.spawn.last.child.out(JSON.stringify({ schema: "holding.v1", project: "proj", moved_to: "D:\\hub\\holding\\proj.old.sqlite3", summary: "x" }));
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.match(r.state().holding!.line!.text, /kept as D:/);
+  });
+
+  it("a failed holding check is shown with its log and a way to look again", async () => {
+    const r = await rig({ holding: () => { throw new Error("holding unreadable"); } });
+    r.scheduler.request("holding", "test");
+    await flush(30);
+    assert.ok(r.state().holdingError);
   });
 });

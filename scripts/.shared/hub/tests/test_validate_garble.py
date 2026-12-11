@@ -23,7 +23,7 @@ from hub.health import kinds  # noqa: E402
 from hub.validate import HARD_CHECK_VERSIONS, VALIDATOR_VERSION, ValidateContext, is_hard_clean, validate  # noqa: E402
 
 # The ids this module owns; other checks' findings are ignored by the helper below.
-GARBLE = ("encoding.mojibake", "leak.commentary", "leak.code", "loop.doubled", "label.sentence",
+GARBLE = ("encoding.mojibake", "leak.commentary", "leak.code", "loop.doubled", "loop.echo", "label.sentence",
           "label.alternatives", "english.bracketed", "english.word_kept")
 
 
@@ -78,9 +78,10 @@ class DoubledTests(unittest.TestCase):
 
     def test_positive(self):
         """One phrase said twice, and a doubled neighbor word; soft, so the value may be written."""
-        self.assertEqual(found("Groups", "گروپس گروپس", "ur"), ["loop.doubled"])
+        # A whole phrase said twice is a word echoed: hard since validator version 14 (loop.echo), not loop.doubled.
+        self.assertEqual(found("Groups", "گروپس گروپس", "ur"), ["loop.echo"])
         self.assertEqual(found("Add a new contact now", "Neuen Kontakt Kontakt jetzt hinzufügen"), ["loop.doubled"])
-        self.assertTrue(is_hard_clean(validate("Groups", "گروپس گروپس", ValidateContext("ur", "generic"))))
+        self.assertFalse(is_hard_clean(validate("Groups", "گروپس گروپس", ValidateContext("ur", "generic"))))
 
     def test_negative(self):
         """Equal neighbors split by a comma, English that repeats itself, and a three-times loop (loop.repeat's)."""
@@ -154,7 +155,7 @@ class FalsePositiveTests(unittest.TestCase):
         self.assertEqual(found("Invite them to play tennis with you", "Laden Sie sie zum Tennis ein"), [])
         self.assertEqual(found("Open Walkthrough", "Apri la guida passo passo", "it"), [])
         self.assertEqual(found("Where will you be five years from now?", "Bạn sẽ ở đâu trong năm năm nữa?", "vi"), [])
-        self.assertEqual(found("Holiday Notifications Time", "Bildirim Zaman Zaman", "tr"), ["loop.doubled"])
+        self.assertEqual(found("Holiday Notifications Time", "Bildirim Zaman Zaman", "tr"), ["loop.echo"])
 
     def test_neighbors_across_a_placeholder(self):
         """Words on two sides of a placeholder are not neighbors."""
@@ -229,11 +230,13 @@ class StrayBoldTests(unittest.TestCase):
                                ("Search with DuckDuckGo", "Duck Duck Go से खोजें खोजें"),
                                ("Search the web", "वेब वेब खोजें")):
             with self.subTest(value=value):
-                self.assertIn("loop.doubled", found(english, value, "hi"))
+                # Hard since validator version 14: the echo is the one finding of a doubled word.
+                # A double the name's spelling excuses beside another stays the soft loop.doubled.
+                self.assertTrue({"loop.echo", "loop.doubled"} & set(found(english, value, "hi")))
 
     def test_version(self):
         """Stored values are rechecked for the tightened check."""
-        self.assertEqual((VALIDATOR_VERSION, HARD_CHECK_VERSIONS["leak.commentary"]), ("13", "9"))
+        self.assertEqual((VALIDATOR_VERSION, HARD_CHECK_VERSIONS["leak.commentary"]), ("14", "9"))
 
 
 class KindTests(unittest.TestCase):

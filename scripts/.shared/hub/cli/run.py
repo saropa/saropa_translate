@@ -43,13 +43,16 @@ Order of work:
    printed as if it were known.
 3. ``--dry-run``: print every request (resource, key, locale, model,
    adapter, modes, ``num_ctx``) and stop. Nothing is contacted or written.
-4. Otherwise the project must be named by its registered name and approved
+4. A real run first opens the project's holding database (a damaged one
+   refuses the run here) and writes the answers a stopped run left in it, so
+   they are not sent again (``hub.translate.holding``; no model).
+5. Otherwise the project must be named by its registered name and approved
    for changes (``hub.write.approval``), then the go-ahead is checked (``hub.engines.gate``: the owner's
    ``SAROPA_TRANSLATE_OWNER_GO`` for this run, no agent session), each model
    is loaded and checked for full GPU residency (a refused load tries the
    smaller models the owner listed in ``step_down``, ``hub.translate.loading``),
    the ladder translates, every ``ok`` value goes through ``commit_value`` and
-   every failure is parked. Each model is unloaded when its strings are done.
+   every failure is held and parked. Each model is unloaded when its strings are done.
 
 Exit codes: 0 the run finished (parked strings are not an error: they are
 in the review queue); 1 the run stopped early (transient failure, a model
@@ -63,6 +66,7 @@ import re
 import shlex
 import sys
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -78,7 +82,10 @@ from hub.translate.parking import (
     ACCEPT_NO_ANSWER,
     ACCEPT_TEXT_CHANGED,
     ACCEPT_TEXT_UNKNOWN,
+    ACCEPT_TWO_REPEATS,
+    ACCEPTABLE_HOLDS,
     HOLD_NUMBER_OUTSIDE,
+    HOLD_REPEAT,
     HOLD_SINGULAR_KEPT,
     accept_held_refusal,
     kept_text_refusal,
@@ -86,10 +93,10 @@ from hub.translate.parking import (
 )
 from hub.project_config import ConfigError
 from hub.settings import registry
-from hub.translate import loading, nearby, preview, runner
+from hub.translate import holding, holding_store, loading, nearby, preview, runner
 from hub.translate.ladder import LadderEngine
 from hub.write.backup import BackupError
-from hub.write.commit import ProjectRef
+from hub.write.commit import ProjectRef, end_run, open_runs
 
 from . import _common
 
@@ -312,22 +319,30 @@ def summary_document(document: dict, all_held: bool = False) -> dict:
 HELD_LINE_KEYS: dict[str, str] = {
     HOLD_NUMBER_OUTSIDE: "engine.run.held_line",
     HOLD_SINGULAR_KEPT: "engine.run.held_line_singular",
+    HOLD_REPEAT: "engine.run.held_line_repeat",
 }
 # The held line for a code without its own sentence: neutral, and still says what to do.
 HELD_LINE_OTHER = "engine.run.held_line_other"
 # The singular held line when Accept as Is would be refused (parking.accept_held_refusal): no command, the reason.
 HELD_LINE_SINGULAR_BLOCKED = "engine.run.held_line_singular_blocked"
+# Hold code with an Accept as Is -> its line when that would be refused.
+HELD_LINE_BLOCKED_KEYS: dict[str, str] = {
+    HOLD_SINGULAR_KEPT: HELD_LINE_SINGULAR_BLOCKED,
+    HOLD_REPEAT: "engine.run.held_line_repeat_blocked",
+}
 # Refusal code -> the reason that line gives, each with what to do instead of the command.
 HELD_WHY_KEYS: dict[str, str] = {
     ACCEPT_NO_ANSWER: "engine.run.held_why.no_answer",
     ACCEPT_TEXT_CHANGED: "engine.run.held_why.text_changed",
     ACCEPT_TEXT_UNKNOWN: "engine.run.held_why.text_unknown",
     ACCEPT_ENGLISH_CHANGED: "engine.run.held_why.english_changed",
+    ACCEPT_TWO_REPEATS: "engine.run.held_why.two_repeats",
 }
 # Hold code -> the end-of-run notice (causes.py code, worded with its fix in the extension's causes.ts).
 HELD_CAUSES: dict[str, str] = {
     HOLD_NUMBER_OUTSIDE: runner.HELD_SHARED,
     HOLD_SINGULAR_KEPT: runner.HELD_SINGULAR,
+    HOLD_REPEAT: runner.HELD_REPEAT,
 }
 
 
@@ -383,6 +398,10 @@ def held_with_current(plan: runner.RunPlan) -> list[dict]:
     and ``answer_hash`` / ``current_hash`` (``value_hash`` of the exact
     ``draft`` and ``current``), which the screen sends back unchanged as
     ``--answer-hash`` / ``--current-hash``.
+
+    A repeated-words hold's ``draft`` is the repaired text (the start of Write
+    by Hand), while Accept as Is writes the model's answer: that row also
+    carries ``answer``, and ``answer_hash`` is its hash.
     """
     kept = {(work.ref.path, work.key, work.locale): work.previous for work, _digest in plan.held_work}
     # Read once for every row: the newest park per text, by time (parking.newest_parks, the reading set also uses;
@@ -394,13 +413,18 @@ def held_with_current(plan: runner.RunPlan) -> list[dict]:
         acceptable, reason, is_kept = False, None, False
         sid = StringId(row["resource"], row["key"], row["locale"])
         park = parks.get((row["resource"], row["key"], row["locale"]))
+        # What Accept as Is would write, when it differs from the draft shown for a hand edit.
+        answer = (park or {}).get("answer") if row.get("why") == HOLD_REPEAT else None
         try:
-            # Only the singular hold has Accept as Is; any other hold's answer is never written as it is.
-            if row.get("why") == HOLD_SINGULAR_KEPT:
+            # Only these holds have Accept as Is; any other hold's answer is never written as it is.
+            if row.get("why") in ACCEPTABLE_HOLDS:
                 reason = accept_held_refusal(plan.project.root, sid, park, row.get("english"), current)
                 acceptable = reason is None
                 # The text is the one the park kept unless the check found it changed or could not tell.
                 is_kept = reason not in (ACCEPT_TEXT_CHANGED, ACCEPT_TEXT_UNKNOWN, ACCEPT_NO_ANSWER)
+                # That refusal comes before the text check, so the text is judged here.
+                if reason == ACCEPT_TWO_REPEATS:
+                    is_kept = kept_text_refusal(plan.project.root, sid, park, current) is None
             # Fix (third review round, item 3): a fixed-number hold over an unchanged text was labeled "Text in the
             # file". Every other hold is judged by the same text check (pin, else history); no park, no claim.
             elif park is not None:
@@ -409,15 +433,17 @@ def held_with_current(plan: runner.RunPlan) -> list[dict]:
         except (OSError, ValueError, RuntimeError) as exc:
             # An unreadable history cannot vouch for the text: no click is offered, Write by Hand still is.
             _common.err(t("engine.run.error", error=str(exc)))
-            # Only the singular hold carries a reason; another hold just loses the "Kept text" label.
-            reason = ACCEPT_TEXT_UNKNOWN if row.get("why") == HOLD_SINGULAR_KEPT else None
+            # Only a hold with Accept as Is carries a reason; another hold just loses the "Kept text" label.
+            reason = ACCEPT_TEXT_UNKNOWN if row.get("why") in ACCEPTABLE_HOLDS else None
             acceptable, is_kept = False, False
         # A copy per row: plan.held is the plan's own list, which later steps of a run still read.
         rows.append({**row, "current": current, "acceptable": acceptable, "acceptable_reason": reason,
                      "kept": is_kept,
                      # Hashes of the exact bytes shown, so neither end normalizes or recomputes them (weak spot a).
-                     "answer_hash": value_hash(row.get("draft")) if row.get("draft") else None,
-                     "current_hash": value_hash(current)})
+                     "answer_hash": value_hash(answer or row.get("draft")) if answer or row.get("draft") else None,
+                     "current_hash": value_hash(current),
+                     # Additive, only on a repeated-words row.
+                     **({"answer": answer} if answer else {})})
     return rows
 
 
@@ -487,21 +513,69 @@ def _print_estimate(plan: runner.RunPlan, settings_dir: str | None = None) -> No
         key = held_line_key(row.get("why"))
         # Fix (second harden pass, item 2): a singular line printed a command set would always refuse. When the shared
         # check says no, the line says why and what to do instead, with no command.
-        if row.get("why") == HOLD_SINGULAR_KEPT and not row.get("acceptable"):
-            key = HELD_LINE_SINGULAR_BLOCKED
+        if row.get("why") in HELD_LINE_BLOCKED_KEYS and not row.get("acceptable"):
+            key = HELD_LINE_BLOCKED_KEYS[row["why"]]
         # Only the singular hold's sentences have {command} and {why}; the others take the same values, unused.
         _say(t(key, resource=row["resource"], string=row["key"], locale=row["locale"],
                model=row["model"],
                why=t(HELD_WHY_KEYS.get(row.get("acceptable_reason") or "", HELD_WHY_KEYS[ACCEPT_TEXT_UNKNOWN])),
                # Only the singular line has this field: the answer its command writes, so it is read before the
                # command is run (the hash alone would pin an answer the terminal never showed).
-               answer=row.get("draft") or "",
+               answer=row.get("answer") or row.get("draft") or "",
+               # The repeated-words line also shows the repaired text, when there is one.
+               draft=row.get("draft") or "",
                command=accept_held_command(plan.project.name, row, settings_dir)))
     created = plan.would_create()
     # Said before any go-ahead, so a run that adds files to the project never does it unannounced.
     if created:
         _say(t("engine.run.create_count", count=len(created)))
     _say(t("engine.run.time_unmeasured"))
+
+
+def report_holding_error(exc: holding_store.HoldingError, project: str, settings_dir: str | None = None) -> None:
+    """Say that the holding database cannot be used: what failed, why, the file, and the fix."""
+    # The screens get the cause with the file, so the card can link it and offer Set Aside and Start Fresh.
+    causes.report("holding_damaged", project=project, file=str(exc.path), detail=causes.one_line(exc.detail))
+    argv = [sys.executable, str(ENTRY_SCRIPT), "holding", project, "--set-aside"]
+    # The same tool folder as this run, so the fix acts on the same file.
+    if settings_dir:
+        argv[2:2] = ["--settings-dir", settings_dir]
+    _common.err(t("engine.run.holding_error", error=exc.detail, file=str(exc.path), command=_command_line(argv)))
+
+
+@dataclass
+class Recovery:
+    """A writing run's holding database, and what it wrote from it before planning."""
+
+    store: holding_store.HoldingStore
+    run_id: str
+    written: int = 0
+
+
+def recover_waiting(args, root: Path) -> Recovery:
+    """Open the project's holding database and write what a stopped run left in it (no model).
+
+    Done before planning, so those texts no longer count as to do and nothing
+    is sent twice. Raises ``HoldingError`` when the database cannot be used.
+    """
+    target = _common.resolve_project(args.project, root)
+    project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
+    # A project with no holding file has nothing waiting. The file is made by the run's first stored answer, so a run
+    # refused before it sends anything (no go-ahead) leaves nothing behind; an existing one is proven readable here.
+    if not holding_store.path_for(root, project.name).exists():
+        return Recovery(holding_store.HoldingStore.at(root, project.name), new_run_id())
+    store = holding_store.HoldingStore.open(root, project.name)
+    store.prune()
+    recovery = Recovery(store, new_run_id())
+    done = holding.recover(project, store, recovery.run_id)
+    # Each recovered text is printed like an outcome of the run.
+    for row, outcome, detail in done:
+        _print_item(row, outcome, detail)
+    recovery.written = sum(1 for _row, outcome, _detail in done if outcome == runner.WRITTEN)
+    if recovery.written:
+        _say(t("engine.run.recovered", count=recovery.written, project=project.name, run=recovery.run_id))
+        record_run(root, project)
+    return recovery
 
 
 def run(args) -> int:
@@ -523,6 +597,27 @@ def run(args) -> int:
         if refusal:
             _common.err(refusal)
             return EXIT_USAGE
+        try:
+            recovery = recover_waiting(args, root)
+        except holding_store.HoldingError as exc:
+            # Before any model step: a run never goes on without its holding database.
+            report_holding_error(exc, args.project, getattr(args, "settings_dir", None))
+            return EXIT_USAGE
+        except (LookupError, registry.RegistryError, ConfigError, BackupError, OSError, ValueError, RuntimeError) as exc:
+            _common.err(t("engine.run.error", error=str(exc)))
+            return EXIT_USAGE
+        try:
+            return _planned_run(args, root, recovery)
+        finally:
+            # A run that sent nothing never ended the backup run its recovered texts were written under.
+            if recovery.run_id in open_runs():
+                for line in end_run(recovery.run_id).restored:
+                    _say(t("engine.run.restored", line=line))
+    return _planned_run(args, root, None)
+
+
+def _planned_run(args, root: Path, recovery: Recovery | None) -> int:
+    """Plan, then count, preview or translate; *recovery* is set for a writing run."""
     plan_progress()
     try:
         project, settings, plan = build_plan(args, root)
@@ -536,6 +631,9 @@ def run(args) -> int:
         return EXIT_USAGE
     # Files fixed before translating are said first: the write happened whatever the run does next.
     report_fixed(plan)
+    # The translation writes under the same run id as the recovered texts, so one Undo covers both.
+    if recovery is not None:
+        plan.holding, plan.run_id = recovery.store, recovery.run_id
     if args.json and args.dry_run:
         # would_create: the locale files a real run creates (additive to run-dry.v1).
         # no_model (additive): locales whose strings are listed with model null because no model is
@@ -698,13 +796,19 @@ def accept_preview(args, root: Path) -> int:
         return EXIT_USAGE
     run_id = new_run_id()
     try:
-        result = preview.accept(project, data, run_id)
+        store = holding_store.HoldingStore.open(root, project.name)
+        result = preview.accept(project, data, run_id, store)
+    except holding_store.HoldingError as exc:
+        report_holding_error(exc, project.name, getattr(args, "settings_dir", None))
+        return EXIT_USAGE
     except preview.AcceptInterrupted as exc:
         # Fix: only a BackupError was caught, and only before any write was assumed. A failure part-way
         # (no backup, a locked or full disk) now says what failed and, when texts were already written,
         # names the run that undoes them. The preview is kept, so it can be accepted again.
         # "No backup, nothing written" is true only when nothing was written yet; otherwise say it stopped part-way.
-        if isinstance(exc.cause, BackupError) and not exc.result.written:
+        if isinstance(exc.cause, holding_store.HoldingError):
+            report_holding_error(exc.cause, project.name, getattr(args, "settings_dir", None))
+        elif isinstance(exc.cause, BackupError) and not exc.result.written:
             _common.err(t("engine.run.backup_error", error=str(exc)))
         else:
             _common.err(t("write.accept.interrupted", written=len(exc.result.written), error=str(exc)))
@@ -826,7 +930,7 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
                             stall_seconds=float(settings.stall_seconds),
                             sizes=LoadedSizes(hub_root))
     backend = route.wrap(backend, settings, go, resources, hub_root)
-    return run_models(plan, settings, backend, new_run_id(), pause_requested(pause_file),
+    return run_models(plan, settings, backend, plan.run_id or new_run_id(), pause_requested(pause_file),
                       pause_at_language=pause_requested(pause_file, PAUSE_LANGUAGE), keep=keep)
 
 
@@ -1017,6 +1121,14 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     """
     project_modes = (plan.project.config.extra or {}).get("placeholder_modes")
     code = EXIT_OK
+    store = plan.holding
+    # A preview writes nothing, so it needs no holding database; a real run opens it before any model loads.
+    if keep is None and store is None:
+        try:
+            store = holding_store.HoldingStore.open(hub_settings.paths.hub_root(), plan.project.name)
+        except holding_store.HoldingError as exc:
+            report_holding_error(exc, plan.project.name)
+            return EXIT_USAGE
     # Texts per language of this run (or this resumed part): the screens' Pause choices go by what is left.
     per_language: dict[str, int] = {}
     for item in plan.items:
@@ -1123,9 +1235,14 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             # above were already passed, and protected projects are refused inside commit_value.
             report = runner.execute(sub, engine, run_id=run_id, on_item=reporter,
                                     batch_size=int(settings.batch_size), create_missing=True,
-                                    should_pause=should_pause, pause_at_language=pause_at_language, keep=keep)
+                                    should_pause=should_pause, pause_at_language=pause_at_language, keep=keep,
+                                    holding=store)
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))
+            return EXIT_USAGE
+        except holding_store.HoldingError as exc:
+            # Broke part-way: what was written is written; stored answers wait in the file.
+            report_holding_error(exc, plan.project.name)
             return EXIT_USAGE
         finally:
             finish = getattr(backend, "finish", None)

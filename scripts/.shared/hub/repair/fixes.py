@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span, SpanParseError, parse
 from hub.spans.pairing import by_argument
 from hub.spans.profiles import FLUTTER_PROFILES, get_profile
-from hub.validate import ValidateContext, cldr_plurals
+from hub.validate import ValidateContext, cldr_plurals, garble, loops
 from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 from hub.validate.icu import exact_spread, fixed_number, outside_case, own_number_at
 
@@ -623,6 +623,56 @@ def line_break_fix(english: str, value: str) -> Fix:
         raise NoFix(NO_SAFE_FIX)
     edits = [Edit(start, end, "\n") for start, end in typed]
     return apply_edits(value, edits, LINE_BREAK, needs_review=False)
+
+
+# Brackets an echo may be written in ("X (X)"), opener to closer.
+_BRACKETS = {"(": ")", "[": "]", "（": "）"}
+
+
+def collapse_repeat(value: str, locale: str, *, english: str = "", profile: str = "generic",
+                    dnt_terms: Sequence[str] = ()) -> str | None:
+    """*value* with a looped word or phrase said once ("X: X" and "X X X" -> "X"), or None when there is no loop.
+
+    The loop is found by the checks' own readers (``loops.run_span``,
+    ``garble.echo_span``). The result is only a suggestion: the caller
+    validates it, and a person writes it ("Él/Él" for "He/Him" collapses to
+    "Él", which is wrong).
+    """
+    span = loops.run_span(english, value)
+    if span is None:
+        # The echo check reads spans as line ends; blanking them in place keeps the offsets of the value.
+        try:
+            parsed = parse(value, profile, tuple(dnt_terms))
+        except SpanParseError:
+            return None
+        chars = list(value)
+        for item in parsed.items:
+            # The check leaves plural and select messages alone, so there is no echo to remove in one.
+            if isinstance(item, IcuBlock):
+                return None
+            if isinstance(item, Span) and item.kind not in ("lead_ws", "trail_ws"):
+                chars[item.start:item.end] = "\n" * (item.end - item.start)
+        span = garble.echo_span(english, "".join(chars), locale, english)
+    if span is None:
+        return None
+    _start, first_end, last_end = span
+    removed, tail = value[first_end:last_end], value[last_end:]
+    # A bracket opened in the removed part loses its closer too; a closer of a bracket opened
+    # before the removed part stays ("(X) X" -> "(X)").
+    open_closers: list[str] = []
+    kept = ""
+    for ch in removed:
+        if ch in _BRACKETS:
+            open_closers.append(_BRACKETS[ch])
+        elif ch in _BRACKETS.values():
+            if open_closers and open_closers[-1] == ch:
+                open_closers.pop()
+            else:
+                kept += ch
+    for closer in reversed(open_closers):
+        if tail.startswith(closer):
+            tail = tail[1:]
+    return value[:first_end] + kept + tail
 
 
 def apply_edits(value: str, edits: Sequence[Edit], kind: str, *, needs_review: bool) -> Fix:

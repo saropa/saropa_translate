@@ -79,6 +79,11 @@ export interface HeldText {
    */
   draft: string | null;
   /**
+   * Repeated-words holds only (run-dry.v1 `held[].answer`): the model's answer as it was given, which Accept as Is
+   * writes; `draft` is then the answer with the repeat taken out. Absent or null on every other hold.
+   */
+  answer?: string | null;
+  /**
    * The text the language file holds now (run-dry.v1 `held[].current`), shown on the held row's card beside the held
    * answer; null when the file holds none or the tool is older. Optional so a row built by hand reads as unknown.
    * Fix (review): the card said "Not translated yet" over a kept text, and Accept as Is replaced a text never shown.
@@ -120,6 +125,8 @@ export function heldTexts(doc: { held?: unknown }): HeldText[] {
       why: str(r.why, "plural_number_outside"),
       // Only a non-empty text is a draft; anything else (absent, null, another type) means the plain Edit.
       draft: typeof r.draft === "string" && r.draft !== "" ? r.draft : null,
+      // Added only when the tool sends it, so rows of the other holds read exactly as before.
+      ...(typeof r.answer === "string" && r.answer !== "" ? { answer: r.answer } : {}),
       // Any text (even empty) is what the file holds; anything else (absent from an older tool, null) is unknown.
       current: typeof r.current === "string" ? r.current : null,
       // Only an explicit true offers Accept as Is: an older tool without the field offers none (Write by Hand remains).

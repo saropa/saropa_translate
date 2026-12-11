@@ -26,10 +26,15 @@ are read as before):
   (``hold`` set; null otherwise), so Audit > Problems can start a hand edit
   from it with the fixed number taken out (``icu.without_fixed_number``,
   run-dry.v1 ``held[].draft``). A run never writes it as a translation; only a
-  person's Accept as Is (``set --accept-held``) does, for ``HOLD_SINGULAR_KEPT``.
-* ``previous_hash``: on a ``HOLD_SINGULAR_KEPT`` park, the hash of the text on
-  disk the refusal kept (null otherwise, and absent from older records), so
-  Accept as Is refuses once that text changed since the park.
+  person's Accept as Is (``set --accept-held``) does, for ``HOLD_SINGULAR_KEPT``
+  and ``HOLD_REPEAT``.
+* ``previous_hash``: on a ``HOLD_SINGULAR_KEPT`` or ``HOLD_REPEAT`` park, the
+  hash of the text on disk the refusal kept (null otherwise, and absent from
+  older records), so Accept as Is refuses once that text changed since the
+  park. ``NO_TEXT`` when the file held no text.
+* ``suggestion``: on a ``HOLD_REPEAT`` park, the answer with the repeated words
+  said once, already re-checked (null when no clean one exists). It is the
+  start of Write by Hand; a run never writes it.
 """
 from __future__ import annotations
 
@@ -55,8 +60,18 @@ HOLD_NUMBER_OUTSIDE = "plural_number_outside"
 # same request gives the same answer, so it is not sent again until the English, model or prompt changes.
 # Stable: stored in park records and compared as is; never reworded.
 HOLD_SINGULAR_KEPT = "plural_singular_kept"
+# The hold code of a text whose only hard findings are repeated words (loop.echo, loop.run), again after the retry
+# that named the defect: the same request repeats the same loop. A person repairs it, keeps it as it is (a correct
+# text the check misreads) or asks again. Stable: stored in park records and compared as is; never reworded.
+HOLD_REPEAT = "repeated_words"
 # Every hold code a run honors (runner.held_reason); a park with another code, or none, is asked again.
-HOLD_CODES: frozenset[str] = frozenset({HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT})
+HOLD_CODES: frozenset[str] = frozenset({HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT, HOLD_REPEAT})
+# The holds whose kept answer a person may write as it is (Accept as Is).
+ACCEPTABLE_HOLDS: frozenset[str] = frozenset({HOLD_SINGULAR_KEPT, HOLD_REPEAT})
+# The checks of a repeated-words hold.
+LOOP_IDS: frozenset[str] = frozenset({"loop.echo", "loop.run"})
+# ``previous_hash`` of a park over a text the file did not hold, so Accept as Is can tell it is still absent.
+NO_TEXT = "none"
 # The check whose number-outside case is held.
 _SHARED_CHECK = "icu.exact_form_shared"
 # Frozen copy of the detail ending that marked the number-outside case before park records carried ``hold``
@@ -69,13 +84,25 @@ def hold_of(findings: Sequence[Finding]) -> str | None:
     """The hold code for a park with these *findings*, or None when a run should simply ask again.
 
     Only when there is at least one hard finding and every hard finding is
-    the number-outside case of ``icu.exact_form_shared`` (``icu.outside_case``,
-    decided in the same process that made the findings, so its wording and
-    the check's always agree).
+    a repeated word (``HOLD_REPEAT``), or every one is the number-outside case
+    of ``icu.exact_form_shared`` (``icu.outside_case``, decided in the same
+    process that made the findings, so its wording and the check's always
+    agree).
     """
     hard = [f for f in findings if f.severity == HARD]
+    # Nothing hard: no hold applies.
+    if not hard:
+        return None
+    if all(f.check_id in LOOP_IDS for f in hard):
+        return HOLD_REPEAT
     # Any other hard defect is not this case: the run asks again as for any park.
-    return HOLD_NUMBER_OUTSIDE if hard and all(outside_case(f) for f in hard) else None
+    return HOLD_NUMBER_OUTSIDE if all(outside_case(f) for f in hard) else None
+
+
+def loop_ids_of(record: Mapping) -> list[str]:
+    """The repeated-word checks a stored park record names, each once, sorted."""
+    return sorted({f.get("check_id") for f in record.get("findings") or []
+                   if isinstance(f, Mapping) and f.get("check_id") in LOOP_IDS})
 
 
 def hold_in(record: Mapping) -> str | None:
@@ -108,7 +135,8 @@ class ParkingLot:
 
     def park(self, sid: StringId, english: str, reason: str, findings: Sequence[Finding], *, attempts: int,
              model: str | None, prompt_version: str, run_id: str, model_digest: str | None = None,
-             answer: str | None = None, hold: str | None = None, previous_hash: str | None = None) -> dict:
+             answer: str | None = None, hold: str | None = None, previous_hash: str | None = None,
+             suggestion: str | None = None) -> dict:
         """Append one park record and return it.
 
         ``hold`` is always written (null when no hold applies), so a reader
@@ -131,6 +159,9 @@ class ParkingLot:
             # Only a held park is offered back for writing, so only it pins the text it would replace.
             "previous_hash": previous_hash if hold else None,
         }
+        # Only the repeated-words hold has a repaired text to start from; other records keep their old shape.
+        if hold == HOLD_REPEAT:
+            record["suggestion"] = suggestion
         _jsonl.append_record(self.path, record)
         return record
 
@@ -190,10 +221,12 @@ ACCEPT_NO_ANSWER = "no_answer"
 ACCEPT_TEXT_CHANGED = "text_changed"
 ACCEPT_TEXT_UNKNOWN = "text_unknown"
 ACCEPT_ENGLISH_CHANGED = "english_changed"
+# The held answer fails both repeated-word checks; one acceptance can only waive one, so a person writes it.
+ACCEPT_TWO_REPEATS = "two_repeats"
 # Every code accept_held_refusal can return. Rule 7.11: each needs a hub held_why line and a dashboard held_blocked
 # sentence naming its fix; test_held_reasons (AcceptRefusalStringTests) walks this tuple, so a new code without both fails a test.
 ACCEPT_REFUSAL_CODES: tuple[str, ...] = (ACCEPT_NO_ANSWER, ACCEPT_TEXT_CHANGED, ACCEPT_TEXT_UNKNOWN,
-                                         ACCEPT_ENGLISH_CHANGED)
+                                         ACCEPT_ENGLISH_CHANGED, ACCEPT_TWO_REPEATS)
 # Second harden pass, weak spot (b): how far before a park a provenance record must be stamped to count as the text
 # the park kept. The two stores stamp utc_now separately, so a record written just after the park on a machine whose
 # clock runs a little behind (or a merge from another machine) can carry a time slightly before the park. A record
@@ -280,6 +313,9 @@ def kept_text_refusal(project_root: Path, sid: StringId, park: Mapping, current:
     fixed-number hold, which are written without one).
     """
     pinned = park.get("previous_hash")
+    # The file held no text when the answer was held: it must still hold none.
+    if pinned == NO_TEXT:
+        return None if current is None else ACCEPT_TEXT_CHANGED
     # A park with its pin: the text on disk must still be the one the park kept.
     if pinned:
         return None if current is not None and value_hash(current) == pinned else ACCEPT_TEXT_CHANGED
@@ -305,8 +341,11 @@ def accept_held_refusal(project_root: Path, sid: StringId, park: Mapping | None,
     is the one the park kept, whichever else changed.
     """
     # No park, another hold or none, or an older park without its answer: nothing to accept.
-    if park is None or hold_in(park) != HOLD_SINGULAR_KEPT or not park.get("answer"):
+    if park is None or hold_in(park) not in ACCEPTABLE_HOLDS or not park.get("answer"):
         return ACCEPT_NO_ANSWER
+    # A repeated-words answer is written by accepting its one finding, so there must be exactly one.
+    if hold_in(park) == HOLD_REPEAT and len(loop_ids_of(park)) != 1:
+        return ACCEPT_TWO_REPEATS if loop_ids_of(park) else ACCEPT_NO_ANSWER
     refusal = kept_text_refusal(project_root, sid, park, current)
     # The text on disk is not (or cannot be shown to be) the one the park kept: the answer was not judged against it.
     if refusal:

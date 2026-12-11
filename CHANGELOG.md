@@ -41,7 +41,15 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 Screens are easier to read, errors say what to do and link the files they name, and the extension no longer updates itself. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
 
+### Added
+
+- Translated texts are no longer lost when a run stops: every answer is stored first, checked with no model, and only then written. A text a stopped run did not save shows on **Translate** with **Save Them Now** (a backup is kept and **Undo** takes it back), the next run saves it by itself, and a stored-answers file that cannot be read shows its file and **Set Aside and Start Fresh**.
+- A text whose answer repeats words the English does not (a word said twice in a row, or the same words three or more times) is held on **Problems** with the answer as the model gave it, **Write by Hand** starting from the answer with the repeat taken out, **Accept as Is** for languages that double a word on purpose, and **Translate Again**.
+- `translate.py holding PROJECT` shows the texts waiting to be saved and held back, `--write` saves them, and `--set-aside` moves an unreadable file aside (`docs/contracts/holding.v1.md`).
+
 ### Fixed
+
+- Answers that said a word twice in a row ("Zufällig zufällig") or looped the same words were written to the translation files; the checks `loop.echo` and `loop.run` now refuse them (validator version 14), and a retry tells the model to write each word once. Texts already written are not changed; `levels preview` lists them.
 
 - A project cleanup that its commit check needs can now run before the commit: set the step's "When it runs by itself" to "Before a commit" on Setup > Languages. It runs right after translations are written, the automatic commit waits for it, and a failed cleanup stops the commit. The Saropa Contacts ready-made step uses this; a step added earlier keeps "After translations are written" until changed.
 - Choosing another default model on Setup > Engine (including Undo and Go Back) now takes effect while the larger llama.cpp model is in use; if that model cannot be turned off, the same card says why and offers Try Again and the log.
@@ -80,6 +88,7 @@ Screens are easier to read, errors say what to do and link the files they name, 
 
 ### Internal
 
+- The write path's judgment is one function, `commit.judge`, shared by the holding audit and the commit, and `holding.v1`, the staged-answer database (`translate/holding_store.py`, `translate/holding.py`), is covered by `test_holding_store.py`, `test_holding_flow.py` and `test_cli_holding.py`.
 - `publish.py` and `build.py` say before the tests how many workers run, and when low memory, a worker limit or a process using a full CPU core will slow them, name the cause with its fix (which program to close, the `Stop-Process` command); a reduced run repeats it in the final summary. Nothing is closed automatically.
 - `npm run lint` in `extension/` reports no findings: the `no-base-to-string` and `no-useless-assignment` rules are off, `require("vscode")` is allowed, and the remaining findings are fixed with no change in behavior.
 

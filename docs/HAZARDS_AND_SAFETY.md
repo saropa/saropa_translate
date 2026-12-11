@@ -40,6 +40,7 @@ this file adds the hazards found since and the rules a session follows.
 | H8 | Repair code that makes damage worse runs automatically: saropa_lints `translator.py` appends a missing token at the end (T5); contacts `strip_unknown_placeholders.py` deletes whole brace blocks (T6). The port here includes `translator.py` unchanged | plan 3.3 | Open | No translation runs here; entry points disabled |
 | H9 | The only copy of the damage-count method is a throwaway script, `D:\tmp\l10n_verify_compare_e1fb40c6.py` | `D:\tmp` | At risk of cleanup | See [DAMAGED_CATALOG_COUNTS.md](DAMAGED_CATALOG_COUNTS.md); decision D28 |
 | H10 | Misconfigured background work locked the machine once (2026-05-24) | history report | Background daemon not built | Plan section 6 |
+| H11 | A run that stopped after the model answered and before the file was written lost the answer, and a failed write lost it too | The run's memory only (before staged translation) | Mitigated | Every engine answer is stored in the project's holding database (`<tool data folder>/holding/<project>.sqlite3`) before any write, judged by the write path's own checks with no model, and written only when it passes, pinned to the text on disk. A stopped run's answers are saved by the next run or by Save Them Now on Translate; a failing answer stays in the database and on Problems. A file that cannot be read stops the run before any model call and is moved aside, never deleted (`holding --set-aside`) |
 
 ## Before any translation run in saropa_lints or saropa_workspace
 

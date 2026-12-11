@@ -54,7 +54,10 @@
     ["english.leftover", "pluralPreview.problem.english_left"],
     ["script.wrong", "pluralPreview.problem.alphabet"],
     ["length.ratio", "pluralPreview.problem.length"],
-    ["loop.repeat", "pluralPreview.problem.repeats"]
+    ["loop.repeat", "pluralPreview.problem.repeats"],
+    // The two broken forms of the same fault read the same.
+    ["loop.echo", "pluralPreview.problem.repeats"],
+    ["loop.run", "pluralPreview.problem.repeats"]
   ];
   // Error reason keys from the reply -> the screen's own line.
   const REASONS = {

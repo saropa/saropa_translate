@@ -91,6 +91,11 @@ CODES: tuple[str, ...] = (
     # with words of its own, so the write kept the older text (hub.translate.parking.HOLD_SINGULAR_KEPT). A notice
     # too. (No quoted words in this list's comments: the extension's test reads every quoted word here as a code.)
     "plural_singular_held",
+    # Texts not sent again: their answer said a word twice or more (hub.translate.parking.HOLD_REPEAT). A notice.
+    "repeated_words_held",
+    # The holding database of engine answers cannot be read or written, so nothing is translated or saved
+    # until it is set aside.
+    "holding_damaged",
     # ``scan`` chose no project, so it checked nothing and still ended well (exit 0): every registered
     # project is excluded, or none is registered. A notice, so a screen never reads the exit code as a finished check.
     "none_included", "none_registered",

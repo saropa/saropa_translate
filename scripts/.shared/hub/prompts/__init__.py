@@ -41,6 +41,8 @@ from . import builder, element_notes, encode, languages, modes, units
 #    reference only; an answer that copies them is refused and retried (reference_echo). With the setting off no
 #    reference block is sent. Stored values are not marked outdated by any of this (levels compare the English
 #    only); a text held under 8 is sent again once by the next run the person starts, as on the bump to 8.
-PROMPT_VERSION: str = "9"
+# 10: a retry after a repeated word (loop.echo, loop.run) says to write each word once. First prompts are
+#     unchanged; as on every bump, a text held under 9 is sent again once.
+PROMPT_VERSION: str = "10"
 
 __all__ = ["PROMPT_VERSION", "builder", "element_notes", "encode", "languages", "modes", "units"]

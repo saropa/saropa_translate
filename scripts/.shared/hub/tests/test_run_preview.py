@@ -29,7 +29,7 @@ from hub.cli import run as run_cli  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.engines.fake import FakeBackend  # noqa: E402
 from hub.l10n import configure  # noqa: E402
-from hub.translate import preview, runner  # noqa: E402
+from hub.translate import holding, preview, runner  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
 from hub.translate.parking import ParkingLot  # noqa: E402
 
@@ -184,7 +184,7 @@ class AcceptTests(_Case):
         from hub.write import commit  # noqa: PLC0415
 
         _report, kept = self.keep(["ok"], keys=["a", "c"])
-        real = preview.commit_value
+        real = holding.commit_value
 
         def failing(project, ref, key, *args, **kwargs):
             """The second text cannot be written (a locked file)."""
@@ -192,7 +192,7 @@ class AcceptTests(_Case):
                 raise OSError("locked")
             return real(project, ref, key, *args, **kwargs)
 
-        with mock.patch.object(preview, "commit_value", failing):
+        with mock.patch.object(holding, "commit_value", failing):
             with self.assertRaises(preview.AcceptInterrupted) as caught:
                 preview.accept(self.project, self.doc(kept), "run-accept-6")
         self.assertEqual([r["key"] for r in caught.exception.result.written], ["a"])
