@@ -130,7 +130,7 @@
   "write.set.held_text_changed": "{string} [{locale}] changed since the answer was held; nothing written. Look at the text now, then use Edit.",
   "write.set.opt.answer_hash": "with --accept-held: the hash of the held answer as shown (sha256: and the SHA-256 of its UTF-8 text in hex); a newer held answer is not written",
   "write.set.answer_hash_form": "--answer-hash goes with --accept-held only, written as sha256: and 64 lowercase hex digits.",
-  "write.set.held_answer_changed": "{string} [{locale}] has a newer held answer than the one shown; nothing written. Read the new answer on Check > Problems, then press Accept as Is or Edit.",
+  "write.set.held_answer_changed": "{string} [{locale}] has a newer held answer than the one shown; nothing written. Read the new answer on Check > Problems, then use the fix its card offers.",
   "write.set.held_text_unknown": "{string} [{locale}] has no record from when the answer was held, so a later edit cannot be ruled out; nothing written. Compare the two texts, then save the answer with Write by Hand.",
   "write.set.held_two_repeats": "{string} [{locale}]: the held answer repeats words in two ways, so it cannot be kept as it is; nothing written. Save the text with Write by Hand.",
   "write.set.held_accepted": "Saved the held answer for {string} [{locale}] in {path}.",
