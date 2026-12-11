@@ -52,6 +52,8 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
   },
   "hub_runner": {"engine_setting": "tag|null", "selection": "tag|null", "model": "tag|null"},
   "models": [ /* model rows: the default, every newer line, everything installed */ ],
+  "catalog": [{"tag": "translategemma:4b", "installed": false, "installed_size_bytes": null, "download_bytes": 3300000000}],
+  /* catalog: every Ollama version of the model list, listed above or not; installed is null when it could not be read */
   "rollback": {"available": true, "previous": {"model": "qwen3", "version": "qwen3:8b", ...} | {"version": "qwen3:8b", "auto": true} | null,
                "previous_installed": true},
   "removable": [{"tag": "qwen3:8b", "frees_bytes": 5200000000, "frees_text": "5.2 GB", "ends_rollback": true}],

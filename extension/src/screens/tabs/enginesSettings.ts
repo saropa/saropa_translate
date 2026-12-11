@@ -117,6 +117,16 @@ function effective(data: SettingsData, row: CatalogRow): unknown {
   return e ? e.value : row.default;
 }
 
+/**
+ * The models the settings allow to run partly in normal memory, in lower case: one too big for the graphics card
+ * still loads then, so Setup > Compare Models must not hold it.
+ */
+export function offloadTags(ctx: TabContext): string[] {
+  const data = dataOf(ctx.check<SettingsData>("settings"));
+  const row = rowOf(data, OFFLOAD);
+  return data && row ? tags(effective(data, row)).map((t) => t.toLowerCase()) : [];
+}
+
 /** The row's name and (i) text. */
 function text(row: CatalogRow): SettingText {
   return { id: row.id, label: row.label || row.id, about: row.about || "" };

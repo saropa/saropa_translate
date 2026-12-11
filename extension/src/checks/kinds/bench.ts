@@ -34,6 +34,39 @@ export const DEFAULT_CANDIDATES: Readonly<Record<BenchSize, readonly string[]>> 
   full: ["A", "A0", "B"],
 };
 
+/**
+ * The language a comparison and a speed test start with: the one place it is set, so Setup > Compare Models and
+ * the speed test on Setup > Engine cannot show different languages. It is also `bench_run --size small`'s own.
+ */
+export const DEFAULT_LANGUAGE = "de";
+
+/** One model as Setup > Compare Models lists it: once, by its plain name. */
+export interface BenchListModel {
+  /** The contestant that runs it with its usual settings. */
+  id: typeof CANDIDATE_IDS[number];
+  name: string;
+  kind: "general" | "translation";
+  /** An earlier model kept for reference; the screen says "(older)". */
+  older?: boolean;
+  /** Contestants that are the same model with other settings (or a larger build); offered under Advanced. */
+  variants: readonly typeof CANDIDATE_IDS[number][];
+}
+
+/** The listed models, in screen order. Every contestant is one of these or one of their variants (a test checks). */
+export const MODELS: readonly BenchListModel[] = [
+  { id: "A", name: "Qwen 3.5", kind: "general", variants: ["A0"] },
+  { id: "Q4", name: "Qwen 4", kind: "general", variants: [] },
+  { id: "B", name: "Index-Translate", kind: "translation", variants: [] },
+  { id: "C", name: "Hy-MT2", kind: "translation", variants: ["C0", "C5"] },
+  { id: "D", name: "TranslateGemma", kind: "translation", variants: [] },
+  { id: "R", name: "Qwen 3", kind: "general", older: true, variants: [] },
+];
+
+/** The listed model a contestant belongs to (itself or one of its variants), or undefined for an unknown id. */
+export function listedModel(id: string): BenchListModel | undefined {
+  return MODELS.find((m) => m.id === id || (m.variants as readonly string[]).includes(id));
+}
+
 /** Newest results folders whose numbers are read; each one is a separate command. */
 const MAX_RUNS = 5;
 /** Request counts change only when the tool does, so they are read again after a day. */

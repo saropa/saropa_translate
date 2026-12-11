@@ -206,7 +206,7 @@ describe("engines settings screen", () => {
     const send = (msg: unknown) => { win.emit("message", JSON.parse(JSON.stringify(msg))); win.advance(20); };
     send({ type: "init", section: "setup", tabs: [{ id: "engines", label: "Engines", count: null }], active: "engines",
       frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {},
-      strings: { ...read("kit.en.json"), ...read("engines.en.json") } });
+      strings: { ...read("kit.en.json"), ...read("engines.en.json"), ...read("benchmark.en.json") } });
     send({ type: "tab", tab: "engines", state: { ...(state as object), confirm: null }, version: 1 });
     assert.deepEqual(win.warnings, []);
     return { win, root: node as unknown as FakeElement, posted };

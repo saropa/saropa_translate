@@ -3,89 +3,211 @@
   "failure": null,
   "checkedAt": "2026-11-30T14:00:00Z",
   "translation": true,
-  "size": "small",
-  "sizes": [
-    "small",
-    "full"
-  ],
+  "textsFrom": "sample",
+  "hasProject": true,
+  "languages": {
+    "values": [
+      {
+        "code": "ar",
+        "name": null
+      },
+      {
+        "code": "de",
+        "name": null
+      },
+      {
+        "code": "fr",
+        "name": null
+      },
+      {
+        "code": "ja",
+        "name": null
+      }
+    ],
+    "chosen": "de"
+  },
+  "engines": {
+    "state": "ready",
+    "line": "",
+    "logRef": null
+  },
+  "listed": true,
   "models": [
     {
       "id": "A",
-      "name": "Qwen 3.5, 9B",
+      "name": "Qwen 3.5",
       "tag": "qwen3.5:9b",
+      "state": "downloaded",
+      "bytes": 6600000000,
+      "inUse": true,
+      "blocked": null,
+      "get": null,
+      "older": false,
+      "kind": "general",
+      "variant": false,
+      "ownFiles": false,
       "selected": true,
-      "requests": 40,
-      "installed": true,
-      "bytes": 6600000000
+      "failed": null
     },
     {
-      "id": "A0",
-      "name": "Qwen 3.5, 9B",
-      "tag": "qwen3.5:9b",
+      "id": "Q4",
+      "name": "Qwen 4",
+      "tag": "qwen4-35b-a3b@llama.cpp",
+      "state": "downloaded",
+      "bytes": 32000000000,
+      "inUse": false,
+      "blocked": {
+        "why": "memory",
+        "needGb": 20.5,
+        "freeGb": 4.7
+      },
+      "get": null,
+      "older": false,
+      "kind": "general",
+      "variant": false,
+      "ownFiles": false,
       "selected": false,
-      "requests": 40,
-      "installed": true,
-      "bytes": 6600000000
+      "failed": null
     },
     {
       "id": "B",
-      "name": "Index-Translate, 9B",
+      "name": "Index-Translate",
       "tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
-      "selected": true,
-      "requests": 40,
-      "installed": null,
-      "bytes": null
-    },
-    {
-      "id": "R",
-      "name": "Qwen 3, 8B",
-      "tag": "qwen3:8b",
+      "state": "not_downloaded",
+      "bytes": 5800000000,
+      "inUse": false,
+      "blocked": null,
+      "get": "download",
+      "older": false,
+      "kind": "translation",
+      "variant": false,
+      "ownFiles": false,
       "selected": false,
-      "requests": 40,
-      "installed": false,
-      "bytes": 5200000000
+      "failed": null
     },
     {
       "id": "C",
-      "name": "Hy-MT2, 7B",
+      "name": "Hy-MT2",
       "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M",
+      "state": "not_downloaded",
+      "bytes": 4600000000,
+      "inUse": false,
+      "blocked": null,
+      "get": "download",
+      "older": false,
+      "kind": "translation",
+      "variant": false,
+      "ownFiles": false,
       "selected": false,
-      "requests": 40,
-      "installed": null,
-      "bytes": null
-    },
-    {
-      "id": "C0",
-      "name": "Hy-MT2, 7B",
-      "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M",
-      "selected": false,
-      "requests": 40,
-      "installed": null,
-      "bytes": null
-    },
-    {
-      "id": "C5",
-      "name": "Hy-MT2, 7B",
-      "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M",
-      "selected": false,
-      "requests": 40,
-      "installed": null,
-      "bytes": null
+      "failed": null
     },
     {
       "id": "D",
-      "name": "TranslateGemma, 4B",
+      "name": "TranslateGemma",
       "tag": "translategemma:4b",
+      "state": "not_downloaded",
+      "bytes": 3300000000,
+      "inUse": false,
+      "blocked": null,
+      "get": "download",
+      "older": false,
+      "kind": "translation",
+      "variant": false,
+      "ownFiles": false,
       "selected": false,
-      "requests": 40,
-      "installed": null,
-      "bytes": null
+      "failed": null
+    },
+    {
+      "id": "R",
+      "name": "Qwen 3",
+      "tag": "qwen3:8b",
+      "state": "not_downloaded",
+      "bytes": 5200000000,
+      "inUse": false,
+      "blocked": null,
+      "get": "download",
+      "older": true,
+      "kind": "general",
+      "variant": false,
+      "ownFiles": false,
+      "selected": false,
+      "failed": null
     }
   ],
-  "modelsListed": true,
-  "selected": 2,
-  "requests": 80,
-  "dev": null,
+  "variants": [
+    {
+      "id": "A0",
+      "name": "Qwen 3.5 without repeat penalty",
+      "tag": "qwen3.5:9b",
+      "state": "downloaded",
+      "bytes": 6600000000,
+      "inUse": true,
+      "blocked": null,
+      "get": null,
+      "older": false,
+      "kind": "general",
+      "variant": true,
+      "ownFiles": false,
+      "selected": false,
+      "failed": null
+    },
+    {
+      "id": "C0",
+      "name": "Hy-MT2, same answer each time",
+      "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M",
+      "state": "not_downloaded",
+      "bytes": 4600000000,
+      "inUse": false,
+      "blocked": null,
+      "get": "download",
+      "older": false,
+      "kind": "translation",
+      "variant": true,
+      "ownFiles": false,
+      "selected": false,
+      "failed": null
+    },
+    {
+      "id": "C5",
+      "name": "Hy-MT2, larger build",
+      "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M",
+      "state": "not_downloaded",
+      "bytes": 5600000000,
+      "inUse": false,
+      "blocked": null,
+      "get": "download",
+      "older": false,
+      "kind": "translation",
+      "variant": true,
+      "ownFiles": true,
+      "selected": false,
+      "failed": null
+    }
+  ],
+  "selected": 1,
+  "why": null,
+  "requests": 40,
+  "full": false,
+  "previewSize": 20,
+  "previews": [],
+  "quick": {
+    "models": [
+      {
+        "tag": "qwen4-35b-a3b@llama.cpp",
+        "name": "Qwen 4, 35B-A3B"
+      }
+    ],
+    "chosen": "qwen4-35b-a3b@llama.cpp",
+    "chosenName": "Qwen 4, 35B-A3B",
+    "inUseName": "Qwen 3.5, 9B",
+    "memory": {
+      "name": "Qwen 4, 35B-A3B",
+      "needGb": 20.5,
+      "freeGb": 4.7
+    },
+    "result": null,
+    "use": null
+  },
   "runs": [
     {
       "name": "20261129_140000",
@@ -107,11 +229,16 @@
     "rescored": false,
     "error": null,
     "date": "2026-11-29",
-    "languages": 4,
+    "languages": [
+      "ar",
+      "de",
+      "fr",
+      "ja"
+    ],
     "models": [
       {
         "id": "A0",
-        "name": "Qwen 3.5, 9B",
+        "name": "Qwen 3.5 without repeat penalty",
         "tag": "qwen3.5:9b",
         "mode": "raw/plain/A0",
         "broken": 0.002,
@@ -121,11 +248,13 @@
         "judged": 160,
         "date": "2026-11-29",
         "verdict": "pass",
-        "reasons": []
+        "reasons": [],
+        "use": null,
+        "inUse": true
       },
       {
         "id": "B",
-        "name": "Index-translate, 9B",
+        "name": "Index-Translate",
         "tag": "index-translate:9b",
         "mode": "raw/plain/B",
         "broken": 0.057,
@@ -137,11 +266,13 @@
         "verdict": "fail",
         "reasons": [
           "prompt leaks: FAIL (8)"
-        ]
+        ],
+        "use": null,
+        "inUse": false
       },
       {
         "id": "C",
-        "name": "Other, 9B",
+        "name": "Hy-MT2",
         "tag": "other:9b",
         "mode": "raw/plain/C",
         "broken": 0.004,
@@ -153,7 +284,9 @@
         "verdict": "incomplete",
         "reasons": [
           "blind W rate: not judged"
-        ]
+        ],
+        "use": null,
+        "inUse": false
       }
     ],
     "sheets": true,
@@ -161,6 +294,8 @@
     "sheetRef": "ref-judgments.csv",
     "reportRef": "ref-report.md"
   },
+  "dev": null,
+  "openAdvanced": 0,
   "note": null,
   "confirm": null
 }

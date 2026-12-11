@@ -1,6 +1,6 @@
 # run-preview.v1 and run-accept.v1: `run <project> --preview --json`, `run <project> --accept-preview ID --json`
 
-Read by Setup > Compare Models, "Try on This Project's Texts" (UI plan 4.8). Owner ruling: the preview writes
+Read by Setup > Compare Models, "This project's texts" (UI plan 4.8). Owner ruling: the preview writes
 nothing to the project until the person accepts it. Without `--json` both commands print text lines.
 
 ## Preview
@@ -8,8 +8,9 @@ nothing to the project until the person accepts it. Without `--json` both comman
 `run <project> --preview [--limit N] [--model TAG] [--locale TAG ...] --json` plans the texts as a real run does,
 needs the owner's go-ahead for this run (the model runs), and does not need the project's approval (nothing is
 written into it). Each answer is judged as the write path would judge it and kept in the tool's data folder
-(`<data folder>/previews/<project>.json`); no translation file, level, provenance or park record changes. One
-preview per project is kept: a new one replaces the older one.
+(`<data folder>/previews/<project>/<model>.json`); no translation file, level, provenance or park record changes. One
+preview per project and model is kept: a new one replaces that model's older one, so several models can be compared
+and any of their previews accepted.
 
 ```json
 {"schema": "run-preview.v1", "project": "my_app", "preview": "preview-20261204T140500Z-1a2b3c4d",
@@ -30,7 +31,9 @@ preview per project is kept: a new one replaces the older one.
 ## Accept
 
 `run <project> --accept-preview ID --json` sends nothing to a model and needs the project's approval. It writes every
-`ok` answer of preview `ID` through the write path under a new run id, then removes the kept preview.
+`ok` answer of preview `ID` through the write path under a new run id, then removes the kept preview if any text was
+written. A preview that wrote nothing (every text stale or refused), or whose writes the run-end check put back, is
+kept: it can be accepted after the change that blocked it is undone.
 
 ```json
 {"schema": "run-accept.v1", "project": "my_app", "preview": "preview-20261204T140500Z-1a2b3c4d",

@@ -1,5 +1,5 @@
 /*
- * Setup > Compare Models, the speed settings card: requests at once (Ollama's parallel slots) against texts per
+ * Setup > Engine, the closed "Speed test" section: requests at once (Ollama's parallel slots) against texts per
  * request (setting batch_size) on one model, through `translate.py bench_speed`.
  *
  * Same safety rule as the model comparison: a preview (`--dry-run`, contacts nothing) counts the
@@ -11,14 +11,13 @@
 import * as path from "path";
 
 import { ollamaBlocked } from "../ollamaStart";
-import { BenchData, BenchFiles, SpeedRun, parseSpeedRefusal, parseTotal, sheetsFolder } from "../../checks/kinds/bench";
+import { BenchData, BenchFiles, DEFAULT_LANGUAGE, SpeedRun, parseSpeedRefusal, parseTotal, sheetsFolder } from "../../checks/kinds/bench";
 import { stamp } from "../../logFile";
 import { TabContext } from "../tab";
 
 /** The choices of the card; the first value of each pick list is its default. */
 export const SPEED_LISTS = { slots: ["1", "2", "4"], batches: ["1", "4"] } as const;
 export const SPEED_PICKS = { size: ["small", "full"], repeats: ["1", "3"] } as const;
-export const SPEED_LOCALE = "fr";
 const LIST_FLAGS = { slots: "--slots", batches: "--batch-sizes" } as const;
 
 type ListKey = keyof typeof SPEED_LISTS;
@@ -54,7 +53,7 @@ const memoryOf = (ctx: TabContext): SpeedMemory => ctx.memory as SpeedMemory;
 export function speedSelection(ctx: TabContext): SpeedSelection {
   const memory = memoryOf(ctx);
   return (memory.speed = memory.speed || { slots: [...SPEED_LISTS.slots], batches: [...SPEED_LISTS.batches],
-    locale: SPEED_LOCALE, size: SPEED_PICKS.size[0], repeats: SPEED_PICKS.repeats[0] });
+    locale: DEFAULT_LANGUAGE, size: SPEED_PICKS.size[0], repeats: SPEED_PICKS.repeats[0] });
 }
 
 /** The `bench_speed` arguments of these choices, so the preview and the run cannot differ. */
@@ -65,10 +64,46 @@ export function speedArgs(sel: SpeedSelection): string[] {
 
 /** The languages offered: those of the test set, always with the default one. */
 function languages(data: BenchData): string[] {
-  return [...new Set([SPEED_LOCALE, ...(data.plans.full?.languages || [])])].sort();
+  return [...new Set([DEFAULT_LANGUAGE, ...(data.plans.full?.languages || [])])].sort();
 }
 
-/** The part of the tab's view model this card draws. */
+/** The speed test's numbers and test languages from the "bench" check (this one's, or the last good beside a failure). */
+export function speedData(ctx: TabContext): BenchData | null {
+  const result = ctx.check<BenchData>("bench");
+  return result ? (result.ok ? result.data : result.lastGood?.data || null) : null;
+}
+
+/**
+ * The closed "Speed test" section of Setup > Engine: still being read, unreadable (with its line and log, and Try
+ * Again as the fix), or the choices and last result.
+ */
+export function speedSection(ctx: TabContext): { state: "ready" | "checking" | "failed"; translation: boolean; logRef: string | null;
+  note: SpeedNote | null; view: object | null } {
+  const translation = ctx.translation;
+  const data = speedData(ctx);
+  // With data the note is part of the view; without it the section still has to say what the last click did.
+  if (data) {
+    return { state: "ready", translation, logRef: null, note: null, view: speedView(ctx, data) };
+  }
+  const note = memoryOf(ctx).speedNote || null;
+  const result = ctx.check<BenchData>("bench");
+  if (!result) {
+    return { state: "checking", translation, logRef: null, note, view: null };
+  }
+  const error = result.ok ? null : result.error;
+  return { state: "failed", translation, logRef: error?.log ? ctx.ref(error.log) : null, note, view: null };
+}
+
+/**
+ * A confirm click that arrived with no data to work from: say in the section that nothing ran, and read it again.
+ * Fix: such a click did nothing visible.
+ */
+export function speedNothingRun(ctx: TabContext): void {
+  ctx.requestCheck("bench", "speed confirm");
+  say(ctx, { level: "attention", key: "benchmark.speed.note.nothing_run" });
+}
+
+/** The part of that section drawn from good data. */
 export function speedView(ctx: TabContext, data: BenchData): object {
   const sel = speedSelection(ctx);
   const run = data.speed || null;

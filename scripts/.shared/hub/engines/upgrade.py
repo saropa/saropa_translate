@@ -294,6 +294,28 @@ def append_trial(hub_root: Path, record: Mapping) -> Path:
     return path
 
 
+def catalog_rows(models: list[dict], installed: dict[str, dict] | None) -> list[dict]:
+    """Every Ollama version of the model list with whether it is on this PC and its size.
+
+    Fix: ``models`` lists only the default, newer lines and installed models, so a screen that offers a
+    fixed set of models (Setup > Compare Models) could not tell "not downloaded" from "unknown" for the
+    rest, showed them without a size and treated them as ready to run. This list covers every version.
+    ``installed`` is None when the installed models could not be read at all.
+    """
+    out: list[dict] = []
+    for model in models:
+        for version in model.get("versions", []):
+            tag = version.get("tag")
+            # Entries without a tag cannot be downloaded; other engines' files are not Ollama models.
+            if not tag or model.get("engine") != model_pick.OLLAMA:
+                continue
+            have = None if installed is None else installed.get(tag.lower())
+            out.append({"tag": tag, "installed": None if installed is None else have is not None,
+                        "installed_size_bytes": (have or {}).get("size"),
+                        "download_bytes": size_bytes(version.get("size"))})
+    return out
+
+
 def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: Iterable[dict] | None,
                  card: Card, free_disk: int | None, store: str | None, default: model_pick.Pick,
                  store_source: str | None = None,
@@ -361,6 +383,8 @@ def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: It
         "hub_runner": {"engine_setting": engine_model, "selection": (selection or {}).get("version"),
                        "model": engine_model or (selection or {}).get("version")},
         "models": rows,
+        # Download state and size of every listed version, shown or not (catalog_rows).
+        "catalog": catalog_rows(models, installed),
         "rollback": rollback,
         "removable": removable,
         "trials": {r["tag"]: trials[r["tag"].lower()] for r in rows if r["tag"].lower() in trials},
