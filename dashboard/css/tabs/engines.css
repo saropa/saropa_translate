@@ -32,10 +32,21 @@
   align-items: center;
 }
 
+/* A section's content is indented under its title (past the chevron, as closed fixes are), so every item visibly
+   belongs to a section and no title inside it reads as a sibling of the section titles. */
 .engines-fold > .kit-fold-body {
   display: grid;
   gap: 12px;
+  padding-left: 20px;
 }
+
+/* The larger model's own settings are part of its block: no hairline (that marks a section of the tab) and the
+   content indented under the toggle. Two classes, so this outranks the kit's .kit-fold rule in any load order. */
+.engines-llama > .engines-llama-advanced { border-top: 0; }
+.engines-llama-advanced > .kit-fold-body { padding-left: 20px; }
+
+/* The larger model is parted from the model rows above it, so its title is not read as one more row. */
+.engines-part-llamacpp { border-top: 1px solid var(--screen-border); padding-top: var(--space-3); }
 
 /* The header's note repeats what the open section's own card says, so it shows only while closed. */
 .engines-fold[open] > .kit-fold-head .kit-fold-note { display: none; }
