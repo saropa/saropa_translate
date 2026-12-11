@@ -579,6 +579,34 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.ok(fixLine(elsewhere, "not in the chosen folder").textContent.includes("Choose Folder"));
   });
 
+  it("a failed llama.cpp step never offers the Ollama way's download as its retry", () => {
+    const row = { ...ollamaRow(), fits: true, installed: false, inUse: false };
+    const base = llama({}, [row]);
+    assert.equal(base.way, "ollama");
+    assert.equal(base.main!.op, "download");
+    const outcome = { text: "Moving failed.", ok: false, logRef: "ref:x.log", logPath: "x.log" };
+    const state = stateOf("download") as { models: unknown[] };
+    const l = showing("download", { llamacpp: { ...base, outcome, level: "attention" }, models: state.models });
+    const line = byClass(l.screen, "engines-closed-fix").find((f) => f.textContent.includes("Moving failed."))!;
+    assert.ok(line, "the failure shows under the closed header");
+    assert.ok(line.textContent.includes("Open Log") && !line.textContent.includes("Download"), line.textContent);
+  });
+
+  it("a warning of the Ollama row stands in the default view on the split way, with its Download", () => {
+    const row = { ...ollamaRow(), fits: false, installed: false, inUse: true, level: "attention",
+      fix: { op: "download", label: "engines.action.download_row", args: { tag: "qwen3.6:27b" } } };
+    const llamacpp = llama({}, [row]);
+    assert.equal(llamacpp.way, "split");
+    const state = stateOf("download") as { models: unknown[] };
+    const l = showing("download", { llamacpp, models: state.models });
+    const seen = defaultView(byClass(l.screen, "engines-llama")[0]);
+    assert.ok(seen.text.includes("whole-model version is the default model, but it is not downloaded yet"), seen.text);
+    assert.deepEqual(seen.buttons, ["Download", "Download Model, 32.0 GB"]);
+    byClass(l.screen, "engines-llama")[0].findAll((e) => e.tagName === "button" && e.textContent === "Download")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(),
+      { type: "op", tab: "engines", op: "download", args: { tag: "qwen3.6:27b", card: "llamacppOllama" } });
+  });
+
   // Ollama refused a download as too old: the refused download's own card says so and holds the fix.
   const tooOld = (anchor: string, extra: Record<string, unknown>) => ({ anchor, tag: "qwen3.5:9b", version: "Qwen 3.5, 9B",
     line: "Ollama is too old for this model: model requires ollama version 0.40.21 or newer.", state: "update",

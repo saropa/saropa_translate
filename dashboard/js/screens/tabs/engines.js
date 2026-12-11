@@ -776,8 +776,8 @@
       inCard ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
-      // In the card, "pick from the list below" would be wrong: the other way is right there and the list is above.
-      modelFix(ctx, inCard && m.fixText === "engines.model.fix.too_big" ? Object.assign({}, m, { fixText: "engines.llamacpp.whole_too_big" }) : m),
+      // In the larger model's card the caller strips the fix: the card's default view already says it with its fix.
+      modelFix(ctx, m),
       // Fallbacks and main memory for an installed model (settings UI plan 4.4).
       modelSettings(ctx, m)
     ]);
@@ -1190,7 +1190,9 @@
     // The Ollama way's slot stands by the main button when that is the way in use, or when it has something to say
     // (a question, a refused download); otherwise under the model's row in Advanced, where its menu was clicked.
     const tooOld = whole ? tooOldIn(ctx, view, "llamacppOllama", Boolean(asked), warns(v.level)) : null;
-    const ollamaUp = Boolean(whole) && (v.way === "ollama" || asked === "llamacppOllama" || Boolean(tooOld));
+    // A warning of the Ollama row holds a Download on either way, so its run bar must not open under closed Advanced.
+    const rowWarning = v.warnings.some(function (w) { return w.row; });
+    const ollamaUp = Boolean(whole) && (v.way === "ollama" || rowWarning || asked === "llamacppOllama" || Boolean(tooOld));
     body.push(tooOld, v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
     const advanced = kit.fold({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engines-llama-advanced",
       children: llamaAdvanced(ctx, v, whole, locked, drawnOps, ollamaUp).filter(Boolean) });
@@ -1217,7 +1219,7 @@
         const kids = [head, way.why ? muted(ctx.t(way.why)) : null,
           way.pick && !locked ? el("div", { class: "kit-actions" }, [llamaButton(ctx, way.pick)]) : null];
         if (way.id === "ollama") {
-          // The row's own warning and fix are in the default view, so neither is repeated here.
+          // The row's own warning and fix are in the default view (on either way), so neither is repeated here.
           kids.push(modelContent(ctx, Object.assign({}, whole.row, { fix: null, fixText: null }), whole.menuFor, true),
             ollamaUp ? null : slot("llamacppOllama"));
         }
@@ -1228,9 +1230,12 @@
     out.push(muted(ctx.t("engines.llamacpp.intro")));
     out.push(el("p", { text: ctx.t("engines.llamacpp.needs", { ram: v.quant.ramGb.toFixed(1) }) }));
     if (v.pc.ramGb !== null) { out.push(muted(ctx.t("engines.llamacpp.pc", { ram_gb: v.pc.ramGb }))); }
-    // A program that is there but gives no build is not "not installed".
-    out.push(muted(v.server.build === null ? ctx.t(v.server.found ? "engines.llamacpp.server_unread" : "engines.llamacpp.server_none", { min: v.server.min })
-      : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })));
+    // A program that is there but gives no build is not "not installed". When the default view warns about it (with
+    // Install llama.cpp), the fact is not said again here; otherwise it is plain information.
+    if (!v.warnings.some(function (w) { return w.key === "engines.llamacpp.server_broken"; })) {
+      out.push(muted(v.server.build === null ? ctx.t(v.server.found ? "engines.llamacpp.server_unread" : "engines.llamacpp.server_none", { min: v.server.min })
+        : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })));
+    }
     out.push(llamaSizes(ctx, v, locked));
     // Where llama.cpp and the model files are or go; each path is named here only.
     const places = v.places.map(function (place) {
@@ -1421,14 +1426,16 @@
   /**
    * The fix of the larger model's card while Models is closed: its first warning with that warning's button, else a
    * failed step's sentence with the button that tries again (else Open Log). The card itself holds the same controls.
-   * A warning of the model's Ollama row is left to the model rows' own line, so it is not said twice.
+   * A warning of the model's Ollama row is left to the model rows' own line, so it is not said twice. The retry
+   * button is taken only on the split way: every step that can fail here is llama.cpp's, so the Ollama way's button
+   * (a multi-GB download) would not try it again.
    */
   function llamaFixes(ctx, v) {
     if (!v) { return []; }
     const w = v.warnings.filter(function (x) { return !x.row; })[0] || null;
     const failed = v.outcome && !v.outcome.ok ? v.outcome : null;
     if (!w && !failed) { return []; }
-    const b = w ? w.buttons[0] : v.main || v.folderButtons[0];
+    const b = w ? w.buttons[0] : v.way === "split" ? v.main || v.folderButtons[0] : null;
     const log = failed && failed.logRef;
     const text = ctx.t("engines.fold.warning", { name: v.name, word: w ? ctx.t(w.key, w.params) : failed.text });
     let control = null;

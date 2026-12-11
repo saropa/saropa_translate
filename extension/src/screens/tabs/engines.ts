@@ -37,7 +37,7 @@ import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine 
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
-import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
+import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -1561,6 +1561,13 @@ export const controller: TabController = {
     view.program = programView(ctx);
     // Given the model rows, so the same model listed as an Ollama tag moves into this card.
     view.llamacpp = llamaView(ctx, view.models);
+    // That row's buttons (its menu and the closed header's fix) are the card's: they name it, so their question and
+    // run bar open there even when the model is also the default or the suggested upgrade.
+    const merged = view.llamacpp?.ollama?.tag;
+    if (merged) {
+      view.models = view.models.map((row) => (row.tag === merged
+        ? { ...row, fix: row.fix ? inLlamaCard(row.fix) : row.fix, actions: row.actions.map(inLlamaCard) } : row));
+    }
     view.signin = signinCard(ctx);
     // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
     view.showFolders = typeof ctx.memory[SHOW_FOLDERS] === "number" ? ctx.memory[SHOW_FOLDERS] as number : 0;
@@ -1629,6 +1636,11 @@ export const controller: TabController = {
       case "download":
       case "makeDefault":
       case "undoDefault":
+        // A button of the larger model's card names its card, as Update Ollama does. Fix: the default or suggested
+        // model's click was sent to the Models step or upgrade card, so the question opened away from the button.
+        if (str(args, "card") === LLAMA_OLLAMA_ANCHOR) {
+          return LLAMA_OLLAMA_ANCHOR;
+        }
         // The upgrade card owns its suggested model.
         if (view.upgrade && tag && tag === view.upgrade.suggested.tag.toLowerCase()) {
           return "upgrade";

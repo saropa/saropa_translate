@@ -734,6 +734,16 @@ describe("engines controller: run bars, failures and confirmations belong to the
     assert.equal(at("setting", {}), null);
   });
 
+  it("the larger model card's Download and Use This Model stay in that card, even for the default model", () => {
+    const c = context("download");
+    const current = (controller.state(c.ctx) as EnginesView).models.find((m) => m.role === "current")!.tag;
+    const at = (op: string, args: unknown) => controller.anchor!(op, args, c.ctx);
+    // Without the card name the default model's click belongs to the Models step; the name wins.
+    assert.equal(at("download", { tag: current }), "models");
+    assert.equal(at("download", { tag: current, card: "llamacppOllama" }), "llamacppOllama");
+    assert.equal(at("makeDefault", { tag: current, card: "llamacppOllama" }), "llamacppOllama");
+  });
+
   it("a confirmation opened by a click carries that click's card", async () => {
     const c = context("outdated");
     await controller.handle("ollama", { step: "update" }, c.ctx);

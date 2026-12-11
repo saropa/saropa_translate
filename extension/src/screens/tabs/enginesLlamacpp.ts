@@ -13,9 +13,11 @@
  * Warnings stand in the default view, each with its fix under it (style guide 7.11): no room or a slow drive
  * (Choose Folder…), files used from another folder (Choose Folder… / Use Default Folder), a failed move or old copy
  * (Move llama.cpp / Remove Old Copy), a chosen model that is not ready (Install / Stop Using / Choose Folder…), the
- * size not fitting the free memory (Use Smaller Model, else the sentence to close apps) and a warning on the model's
- * Ollama row (its Download or Check Again). Without room the Download button is left out, since it could only be
- * refused. Drive, folder and memory warnings belong to the split way, so the Ollama way does not raise them.
+ * size not fitting the free memory (Use Smaller Model, else the sentence to close apps), a llama.cpp whose build
+ * cannot be read (Install llama.cpp) and a warning on the model's Ollama row, on either way (its Download or Check
+ * Again; a default too big for the card: the sentence to pick a smaller model). Without room the Download button is
+ * left out, since it could only be refused. Drive, folder, program and memory warnings belong to the split way, so
+ * the Ollama way does not raise them.
  *
  * A closed "Advanced" section holds the rest: the way to run it (the Ollama row with its facts and menu), the sizes
  * (named by quality and download size) with Choose Automatically, this PC's memory, the folder with Choose Folder… /
@@ -76,6 +78,20 @@ export interface OllamaRow {
   inUse?: boolean;
   /** The row's own fix button when its level is a warning. */
   fix?: LlamaButton | null;
+  /** The row's own sentence when no button on it can help (the default model is too big for the card). */
+  fixText?: string | null;
+}
+
+/**
+ * A button of the Ollama row as this card sends it. Download and Use This Model name the card, so their question and
+ * run bar open here: without it anchor() sends a default or suggested model's click to another card.
+ */
+export function inLlamaCard<T extends { op: string; args?: unknown }>(b: T): T {
+  // Only these two ops are shared with other cards; the rest already find this card by the row's tag.
+  if (b.op !== "download" && b.op !== "makeDefault") {
+    return b;
+  }
+  return { ...b, args: { ...(b.args as Record<string, unknown> | undefined), card: LLAMA_OLLAMA_ANCHOR } };
 }
 
 /** The two ways to run the model: split through llama.cpp, or whole in Ollama. */
@@ -215,6 +231,8 @@ interface Memory {
   busy: boolean;
   /** The way picked under Advanced; null (or absent) follows the recommendation. */
   way?: LlamaWayId | null;
+  /** The default model when the way was picked: the pick ends once the default changes. */
+  wayDefault?: string | null;
   outcome: LlamaOutcome | null;
 }
 
@@ -240,6 +258,18 @@ function mem(ctx: TabContext): Memory {
 export function llamaStatus(ctx: TabContext): CliLlama | null {
   const r = ctx.check<EnginesData>("engines");
   return r?.data?.llamacpp || null;
+}
+
+/** The Ollama default model's tag in the engines check (lower case), or null when it names none. */
+function defaultTag(ctx: TabContext): string | null {
+  return ctx.check<EnginesData>("engines")?.data?.cli?.default?.tag?.toLowerCase() || null;
+}
+
+/** Keep the way picked under Advanced, with the default model it was picked against. */
+function pickWay(ctx: TabContext, way: LlamaWayId): void {
+  const m = mem(ctx);
+  m.way = way;
+  m.wayDefault = defaultTag(ctx);
 }
 
 /** "32.0 GB" style size for a label. */
@@ -450,31 +480,58 @@ function wayChoices(s: CliLlama, row: OllamaRow | null, way: LlamaWayId, recomme
   });
 }
 
-/** The default view of the Ollama way: where the model stands, its one button, and the row's warning if it has one. */
-function ollamaWayView(row: OllamaRow): { status: LlamaView["status"]; main: LlamaButton | null; warnings: LlamaWarning[] } {
-  // A warning on the row (chosen but not downloaded, fit unknown) takes the button's place with its own fix.
+/** True when the Ollama row carries a warning badge. */
+function rowWarns(row: OllamaRow): boolean {
+  return row.level === "attention" || row.level === "problem";
+}
+
+/**
+ * The Ollama row's warning with its fix, whichever way the card is on.
+ *
+ * Fix: it was added only on the Ollama way, and Advanced draws the row without its fix, so on the split way a default
+ * model that was missing, unreadable or too big showed no warning and no fix in the card. On the split way the
+ * sentence says it is about the whole-model version, so it does not read as the split download.
+ */
+function rowWarnings(row: OllamaRow, split: boolean, splitInUse: boolean): LlamaWarning[] {
   // The row's one-word badge ("In use", "Not installed") says too little on its own, so the card gives a sentence.
-  if (row.level === "attention" || row.level === "problem") {
-    const key = row.installed === false ? "engines.llamacpp.row_missing" : "engines.llamacpp.row_unknown";
-    return { status: null, main: null, warnings: [{ key, params: {}, buttons: row.fix ? [row.fix] : [], row: true }] };
+  if (rowWarns(row)) {
+    const missing = row.installed === false;
+    const key = split ? (missing ? "engines.llamacpp.row_missing_split" : "engines.llamacpp.row_unknown_split")
+      : (missing ? "engines.llamacpp.row_missing" : "engines.llamacpp.row_unknown");
+    return [{ key, params: {}, buttons: row.fix ? [inLlamaCard(row.fix)] : [], row: true }];
+  }
+  // The default is too big for the card: no button can clear it, so the sentence says what to do. While the split
+  // model translates, the default is not used and nothing is wrong. Not marked `row`: the model list's header does
+  // not report this one (the row is neutral there), so the card's closed-header line does.
+  if (row.fixText === "engines.model.fix.too_big" && !splitInUse) {
+    return [{ key: "engines.llamacpp.row_too_big", params: {}, buttons: [] }];
+  }
+  return [];
+}
+
+/** The default view of the Ollama way: where the model stands and its one button. */
+function ollamaWayView(row: OllamaRow): { status: LlamaView["status"]; main: LlamaButton | null } {
+  // A warning on the row takes the status line's and button's place with its own fix (rowWarnings).
+  if (rowWarns(row)) {
+    return { status: null, main: null };
   }
   // In use: nothing to press (another model is chosen from the list above).
   if (row.inUse) {
-    return { status: { key: "engines.llamacpp.in_use_ollama" }, main: null, warnings: [] };
+    return { status: { key: "engines.llamacpp.in_use_ollama" }, main: null };
   }
   const tag = row.tag;
   if (row.installed === false) {
     const size = row.sizeText;
-    return { status: { key: "engines.llamacpp.state.download" }, warnings: [],
-      main: { op: "download", args: { tag }, gate: "download", label: size ? "engines.llamacpp.download" : "engines.action.download",
-        params: { size: size || "", version: row.version } } };
+    return { status: { key: "engines.llamacpp.state.download" },
+      main: inLlamaCard({ op: "download", args: { tag }, gate: "download",
+        label: size ? "engines.llamacpp.download" : "engines.action.download", params: { size: size || "", version: row.version } }) };
   }
   if (row.installed) {
-    return { status: { key: "engines.llamacpp.state.ready" }, warnings: [],
-      main: { op: "makeDefault", args: { tag }, gate: "write", label: "engines.llamacpp.use" } };
+    return { status: { key: "engines.llamacpp.state.ready" },
+      main: inLlamaCard({ op: "makeDefault", args: { tag }, gate: "write", label: "engines.llamacpp.use" }) };
   }
   // Whether it is on this PC could not be read: reading again is the next step.
-  return { status: { key: "engines.llamacpp.state.unread" }, warnings: [],
+  return { status: { key: "engines.llamacpp.state.unread" },
     main: { op: "recheckCard", args: { kind: "engines" }, label: "engines.action.recheck" } };
 }
 
@@ -501,6 +558,11 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   const row = (s.registry_id && rows.find((r) => r.modelId === s.registry_id)) || null;
   // A card that holds the whole model runs it faster than a split; unknown fit claims nothing for Ollama.
   const recommended: LlamaWayId = row?.fits === true ? "ollama" : "split";
+  // Fix: a way picked under Advanced outranked the model in use for good, so the card stayed on the split way after
+  // the Ollama model was made the default. A changed default (from any screen or the command line) ends the pick.
+  if (m.way && (m.wayDefault ?? null) !== defaultTag(ctx)) {
+    m.way = null;
+  }
   const way = wayFor(s, row, m.way, recommended);
   const split = way === "split";
   // Drive, room, folder and memory only matter when the split way runs, so the Ollama way never warns about them.
@@ -522,8 +584,15 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   // A download that could only be refused is not offered: Choose Folder… is the step then.
   const offered = room && step?.op === "llamaDownload" ? null : step;
 
+  // A program on disk that gives no build: the status asks for an install, so that button is the fix. A chosen model
+  // already warns with the same button (notReady).
+  const unread = split && !notReady && !!s.server.found && s.server.build === null && step?.op === "llamaInstall" ? step : null;
+
   // The warnings in the order they are drawn, each with the buttons that clear it.
   const warnings: LlamaWarning[] = [];
+  if (unread) {
+    warnings.push({ key: "engines.llamacpp.server_broken", params: {}, buttons: [unread] });
+  }
   if (room) {
     warnings.push({ key: room.key, params: room.params, buttons: folders });
   }
@@ -548,7 +617,7 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   }
 
   const ollama = !split && row ? ollamaWayView(row) : null;
-  warnings.push(...(ollama?.warnings || []));
+  warnings.push(...(row ? rowWarnings(row, split, chosen) : []));
   // The split way's one button: the next step, or Stop Using once in use. A button a warning already holds is
   // not offered twice.
   const next = offered || (inUse ? stop : null);
@@ -560,7 +629,8 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
     recommended,
     way,
     ways: wayChoices(s, row, way, recommended),
-    status: ollama ? ollama.status : splitStatus(s, inUse, chosen),
+    // The unread-build warning replaces "needs llama.cpp first", which would contradict it.
+    status: ollama ? ollama.status : unread ? null : splitStatus(s, inUse, chosen),
     main,
     warnings,
     pc: { card: s.card.name || "", cardGb: s.card.total_gb, ramGb: s.ram.total_gb },
@@ -641,7 +711,7 @@ async function saveQuant(ctx: TabContext, quant: string | null): Promise<void> {
   m.busy = true;
   m.outcome = null;
   // A size is part of the split way, so choosing one under Advanced makes the card act on that way.
-  m.way = "split";
+  pickWay(ctx, "split");
   ctx.refresh();
   const outcome = await ctx.run({ label: quant ? ctx.t("Choosing the size") : ctx.t("Choosing the size automatically"),
     script: "translate", args: llamaQuantArgs(quant), log: "onFailure", resultInTab: true });
@@ -738,7 +808,10 @@ export async function handleLlamaOp(op: string, args: unknown, ctx: TabContext):
     const way = args && typeof args === "object" ? (args as { way?: unknown }).way : undefined;
     // The screen's value is untrusted: only the two known ways are taken.
     if (way === "split" || way === "ollama") {
-      m.way = way;
+      pickWay(ctx, way);
+      // Fix: a failed step's line stayed after the switch, and its "try again" button became the other way's step
+      // (a multi-GB Ollama download offered as the retry of a llama.cpp failure).
+      m.outcome = null;
     }
     ctx.refresh();
     return true;
