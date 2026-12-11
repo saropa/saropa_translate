@@ -40,9 +40,9 @@
   animation: pop 0.3s ease-out;
 }
 
+/* No size here: a tile's value is body text, set once in status.css (style guide 5.3). */
 .tile-value {
   display: block;
-  font-size: 1.5rem;
   color: var(--tone);
   font-variant-numeric: tabular-nums;
 }

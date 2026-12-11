@@ -207,6 +207,10 @@ drop-downs share one rule at 26 px with the input and dropdown colors. Focus is 
   or the Problems panel. Columns line up row to row (name, bar, percent, status, then actions at the end).
 - **Collapsible sections** (`kit.fold`): a hairline above, a 22 px header with chevron, title, count and
   status icon. No colored edge.
+- **A chevron means "opens and closes", nothing else.** Never draw one as a separator or a "then" arrow
+  between steps or cards; numbered steps say their own order.
+- **A card's values are body text.** A version, model name or count inside a step, card or tile uses
+  `--text-body`, never `--text-title`.
 - Content column at most 1200 px, 20 px sides (16 px under 600 px). Works at 380 px: rows wrap, no
   sideways page scroll.
 - At most three sections above the fold at 1280 x 800; no input for anything the tool can detect.

@@ -3,7 +3,7 @@
  * extension/src/screens/tabs/engines.ts:
  *
  *   1. the headline ("Engine ready" or "Setup is not finished" and the next unfinished step's button; the
- *      check time is the screen header's alone) over the setup flowchart Ollama -> Model -> Translation files. "Ready to translate" is no
+ *      check time is the screen header's alone) over the numbered setup steps Ollama, Model, Translation files. "Ready to translate" is no
  *      step of its own: it is the headline's state. Each node has the shared status (color, border, icon,
  *      word), its current version and one sentence; a node with something to do takes the whole row
  *      and holds the exact command (selectable, Copy), the button that runs that same command, and
@@ -188,7 +188,9 @@
     const first = [hasName ? null : m.tag, m.size].filter(Boolean).join(" · ");
     const second = [date ? ctx.t("engines.node.installed", { date: date }) : null,
       m.build ? ctx.t("engines.table.build", { build: m.build.slice(0, 12) }) : null].filter(Boolean).join(" · ");
-    return [first ? el("p", { class: "engines-node-fact engines-tag", text: first }) : null,
+    // Monospace is for the raw tag only. Fix: the size alone ("6.6 GB") was set in the code font too, a third
+    // type style in one card.
+    return [first ? el("p", { class: kit.names("engines-node-fact", !hasName && "engines-tag"), text: first }) : null,
       second ? el("p", { class: "engines-node-fact", text: second }) : null];
   }
 
@@ -248,7 +250,7 @@
   }
 
   /**
-   * One node of the setup chain: number and title, the status on its own line, the version large, one
+   * One node of the setup chain: number and title, the status on its own line, the version in body text, one
    * short sentence, then what to do about it. Fix: the step was repeated in a second panel under the
    * chart, so one problem showed twice. A node with a step takes the whole row instead, which keeps a
    * long command readable without making one narrow node much taller than the others.
@@ -1787,8 +1789,8 @@
       redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, error: Boolean(view.error), primary: view.primary, asked: asked, tooOld: view.tooOld } : null, function () {
         const steps = stepNodes(view);
         return [flowHead(ctx, view),
-          // With a full-row node the left-to-right arrows would point nowhere; the step numbers keep the order.
-          el("ol", { class: kit.names("engines-flow", steps.some(hasStep) && "has-steps"), "aria-label": ctx.t("engines.flow.title") }, steps.map(function (n) { return flowNode(ctx, view, n); }))];
+          // An ordered list: the step numbers carry the order, with nothing drawn between the steps.
+          el("ol", { class: "engines-flow", "aria-label": ctx.t("engines.flow.title") }, steps.map(function (n) { return flowNode(ctx, view, n); }))];
       });
       // One marker for the group (owner ruling): the chart's headline badge names the chain's warning,
       // so the chart itself carries the border and settleMarkers draws the steps of the same severity
