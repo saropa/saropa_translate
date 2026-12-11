@@ -26,6 +26,7 @@
  * drive fakes and never start a real helper or queue a real job.
  */
 import { HelperControl, HelperOutcome } from "./helper";
+import { TIMEOUT_PROBLEM } from "../daemonClient";
 import { Action, HubError, JobRow, StatusDoc } from "../types";
 
 /** How often a running helper is asked again for new idle jobs (new missing texts after edits). */
@@ -37,6 +38,16 @@ export const REQUEUE_MS = 30 * 60 * 1000;
  * never answers read "starting" forever, with nothing to click.
  */
 export const ANSWER_LIMIT_MS = 60 * 1000;
+
+/** The helper's refusal while another ask's check runs, word for word (daemon/hub_backend.py IDLE_BUSY). */
+export const IDLE_BUSY = "The background helper is already checking the projects for idle runs. "
+  + "Nothing to do: that check queues the jobs.";
+
+/**
+ * How long "already checking" answers may stand in for a real one before the wait counts against the answer
+ * limit again, so a check that hangs for good does not read "starting" forever with nothing to click.
+ */
+export const BUSY_LIMIT_MS = 5 * ANSWER_LIMIT_MS;
 
 /** The action that asks the helper for idle jobs (daemon/api.py ACTIONS). */
 export const QUEUE_IDLE: Action = { kind: "jobs.queue_idle" };
@@ -184,6 +195,8 @@ export class IdleRuns implements IdleRunsControl {
   private asking: number | null = null;
   /** Since when (ms) idle runs have waited for the helper to answer; null while it has answered. */
   private waitingSince: number | null = null;
+  /** Since when (ms) every ask has been answered "already checking"; null after any other outcome. */
+  private busySince: number | null = null;
   /** The state last seen by a tick (phase and reason), so a change that only time or a poll made is redrawn. */
   private shown = "";
   private answer: QueueAnswer | null = null;
@@ -359,6 +372,7 @@ export class IdleRuns implements IdleRunsControl {
     this.failure = null;
     // A fresh try gets the full wait again.
     this.waitingSince = null;
+    this.busySince = null;
   }
 
   /** Start the helper once per switch-on; a failure stays as the reason until Check Again. */
@@ -446,6 +460,7 @@ export class IdleRuns implements IdleRunsControl {
       this.answer = answer;
       this.failure = null;
       this.waitingSince = null;
+      this.busySince = null;
       this.askedAt = this.deps.now();
       this.deps.log?.(`idle runs: ${this.answer.queued} job(s) queued, ${this.answer.skipped.length} project(s) skipped`);
     } catch (err) {
@@ -454,7 +469,17 @@ export class IdleRuns implements IdleRunsControl {
       if (generation !== this.generation) {
         return;
       }
-      if (hub?.code === "offline") {
+      if (hub?.code === "refused" && hub.problems.includes(IDLE_BUSY)) {
+        this.heardBusy();
+        return;
+      }
+      this.busySince = null;
+      if (hub?.code === "offline" && hub.problems.includes(TIMEOUT_PROBLEM)) {
+        // Fix (memory leak): a timeout read as "helper gone" and left askedAt unset, so every poll asked again
+        // while the helper was still working on the earlier asks. The helper is there but slow: wait the full
+        // REQUEUE_MS. With no answer in hand the card turns to "no answer", with its fix, at ANSWER_LIMIT_MS.
+        this.askedAt = this.deps.now();
+      } else if (hub?.code === "offline") {
         // The helper went away between the status and the ask: the next poll sees it down.
         this.doc = null;
       } else if (hub?.code === "invalid" && hub.problems.some((p) => p.includes("unknown action"))) {
@@ -475,5 +500,22 @@ export class IdleRuns implements IdleRunsControl {
       }
       this.deps.changed?.();
     }
+  }
+
+  /**
+   * The helper is busy with another ask's check (another window's, or one this window gave up on). Not an
+   * error and not offline. With an answer in hand, that check covers this round. With none, the next poll asks
+   * again (the refusal costs the helper nothing) and the card keeps reading "starting".
+   */
+  private heardBusy(): void {
+    const now = this.deps.now();
+    this.busySince ??= now;
+    if (this.answer) {
+      this.askedAt = now;
+    } else if (now - this.busySince < BUSY_LIMIT_MS) {
+      // The helper did answer, so the wait for it starts over; past the limit it is allowed to run out.
+      this.waitingSince = null;
+    }
+    this.deps.log?.("idle runs: the helper is already checking the projects");
   }
 }
