@@ -70,6 +70,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Fixed
 
+- **Try a Model** says before any click when Qwen 4 (llama.cpp) does not fit the free memory, with **Open Engine**, and a trial refused for a model that will not load now shows its fix button.
 - Check > Logs showed "Ended without a result" for a run that was still going, and likewise for the background helper and extension update logs; they now show Running.
 - Compare Models reported a model that did not fit on the graphics card as not downloaded; it now says how much graphics memory it needs, how much the card had room for, and what to close.
 - Compare Models refused a larger model at once while another model held the graphics card; it now waits for the card first.

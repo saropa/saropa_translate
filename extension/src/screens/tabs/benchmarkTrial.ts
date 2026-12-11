@@ -106,6 +106,36 @@ function models(ctx: TabContext): TrialModel[] {
   return list.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
 }
 
+/** Too little free memory for the llama.cpp model: the card's line, and which of its two buttons it holds. */
+interface TrialMemoryShort {
+  model: string;
+  /** Needed and free, GB; null when the tool gave no figure, and the line then names none. */
+  needGb: number | null;
+  freeGb: number | null;
+  sample: boolean;
+  preview: boolean;
+}
+
+/**
+ * Fix: Compare Models said a llama.cpp size did not fit the free memory, but this card did not, so the 20-text
+ * trial ran the other model first and only then was refused. The same reading (the chosen size's fits_now) now
+ * stands here before any click. The sample trial loads both the chosen model and the default; the preview only
+ * the chosen one. Unknown memory claims nothing.
+ */
+function memoryShort(ctx: TabContext, pick: TrialModel | null, def: TrialModel | null): TrialMemoryShort | null {
+  const llama = engines(ctx)?.llamacpp;
+  const quant = llama?.quants.find((q) => q.chosen);
+  if (!llama || !pick || quant?.fits_now !== false) {
+    return null;
+  }
+  const preview = isLlamaTag(pick.tag);
+  const sample = preview || (!!def && isLlamaTag(def.tag));
+  if (!sample) {
+    return null;
+  }
+  return { model: modelName(llama.model), needGb: quant.need_now_gb ?? null, freeGb: llama.ram?.free_gb ?? null, sample, preview };
+}
+
 /** The chosen model: the remembered one while it is still listed, else the first non-default, else the default. */
 function chosen(ctx: TabContext, list: TrialModel[]): TrialModel | null {
   const tag = memoryOf(ctx).trialTag?.toLowerCase();
@@ -151,6 +181,8 @@ export function trialView(ctx: TabContext): object {
     defaultVersion: def ? def.version : data?.cli?.default?.row?.version || null,
     // The sample trial compares the chosen model with the default: the default against itself says nothing.
     canTry: !!pick && !pick.isDefault,
+    // Short of memory for the llama.cpp model: the card says so with its fixes and holds the buttons that load it.
+    memory: memoryShort(ctx, pick, def),
     result: pick && trial?.new && trial.old ? { newPassed: trial.new.passed, oldPassed: trial.old.passed,
       total: trial.new.total, at: trial.ran_at || null } : null,
     useDefault: tried && pick ? { tag: pick.tag, version: pick.version } : null,
@@ -219,6 +251,11 @@ export async function trialHandle(op: string, args: unknown, ctx: TabContext): P
         say(ctx, { level: "neutral", key: "benchmark.trial.note.pick_other" });
         return true;
       }
+      // The button is held and the card's memory line already says why; a click that arrives anyway asks nothing.
+      if (memoryShort(ctx, pick, list.find((m) => m.isDefault) || null)?.sample) {
+        ctx.refresh();
+        return true;
+      }
       ctx.askConfirm({
         text: ctx.t("Try {version} on {count} texts? This runs the model on this PC; nothing is saved to any project.",
           { version: pick.version, count: TRIAL_SIZE }),
@@ -235,6 +272,11 @@ export async function trialHandle(op: string, args: unknown, ctx: TabContext): P
       // No registered project folder is open: the line says where to open one (nothing here can).
       if (!project || !pick) {
         say(ctx, { level: "neutral", key: project ? "benchmark.trial.note.no_model" : "benchmark.trial.note.no_project" });
+        return true;
+      }
+      // Held for memory, as above.
+      if (memoryShort(ctx, pick, null)?.preview) {
+        ctx.refresh();
         return true;
       }
       const n = size(ctx);

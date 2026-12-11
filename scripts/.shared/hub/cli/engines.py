@@ -287,14 +287,16 @@ def _no_go(args, exc: Exception) -> None:
 
 
 def _failure(args, exc: Exception, otherwise: str) -> None:
-    """A failed action; a stopped Ollama is named, with the button that starts it."""
-    from hub.engines.ollama import OllamaUnavailable  # noqa: PLC0415
+    """A failed action; a stopped Ollama or a refused model load also sends its cause, so the page offers the fix."""
+    from hub.engines.ollama import LoadRefused, OllamaUnavailable  # noqa: PLC0415
 
     # A timeout means the server answered slowly, not that it is stopped: keep the detail then.
     down = isinstance(exc, OllamaUnavailable) and not exc.timeout
-    if down:
-        # Fix (owner bug report): only the summary sentence reached the page, so its card had no button and
-        # sent the person to Setup > Engine. The cause code lets the page offer Start Ollama in place.
+    # Fix (owner bug report): only the summary sentence reached the page, so its card had no button and
+    # sent the person to Setup > Engine. The cause code lets the page offer Start Ollama in place.
+    # A refused load (too little memory for a llama.cpp model, llama.cpp missing) had the same gap in
+    # Try a Model: a sentence and no button.
+    if down or isinstance(exc, LoadRefused):
         causes.report_handled(exc)
     _stopped(args, t("engines.ollama_down") if down else otherwise)
 

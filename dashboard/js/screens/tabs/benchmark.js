@@ -662,6 +662,16 @@
       el("span", { text: ctx.t(note.key, params) }), fix]);
   }
 
+  /** Too little free memory for the llama.cpp model: the numbers, what to do, and Open Engine (a smaller size). */
+  function trialMemory(memory, ctx, locked) {
+    const known = memory.needGb !== null && memory.freeGb !== null;
+    const line = known ? ctx.t("benchmark.trial.memory",
+      { model: memory.model, need: memory.needGb.toFixed(1), free: memory.freeGb.toFixed(1) })
+      : ctx.t("benchmark.trial.memory_plain", { model: memory.model });
+    return el("div", { class: "bench-missing", role: "status" }, [kit.status({ level: "attention", compact: true }).node,
+      el("span", { text: line }), openButton(ctx, "trialEngines", "benchmark.trial.open_engine", locked)]);
+  }
+
   /** The kept preview: what it found, each text with its translation, and the step that writes them. */
   function previewBlock(trial, ctx, locked) {
     const t = ctx.t;
@@ -722,8 +732,10 @@
       const model = pick("trial-model", t("benchmark.trial.model"), trial.models.map(function (m) {
         return [m.tag, m.isDefault ? t("benchmark.trial.default_mark", { model: m.version }) : m.version];
       }), trial.chosen, locked, function (value) { ctx.op("trialModel", { tag: value }); });
+      // The memory line holds only the buttons whose run would load the model that does not fit now.
+      const short = trial.memory || {};
       const tryButton = kit.button({ label: t("benchmark.trial.sample.action", { model: trial.chosenVersion }), icon: "play",
-        disabled: locked || !trial.canTry || !trial.translation, onClick: function () { ctx.op("trialRun"); } });
+        disabled: locked || !trial.canTry || !trial.translation || Boolean(short.sample), onClick: function () { ctx.op("trialRun"); } });
       tryButton.dataset.key = "trial-run";
       const sample = [el("h3", { class: "bench-result-name", text: t("benchmark.trial.sample.title") }),
         el("p", { class: "kit-muted", text: t("benchmark.trial.sample.intro", { model: trial.chosenVersion }) }),
@@ -739,7 +751,7 @@
           el("p", { class: "kit-muted", text: t("benchmark.trial.project.no_project") })];
       } else {
         const previewButton = kit.button({ label: t("benchmark.trial.project.action"), icon: "play",
-          disabled: locked || !trial.translation, onClick: function () { ctx.op("trialPreview"); } });
+          disabled: locked || !trial.translation || Boolean(short.preview), onClick: function () { ctx.op("trialPreview"); } });
         previewButton.dataset.key = "trial-preview";
         project = [el("h3", { class: "bench-result-name", text: t("benchmark.trial.project.title") }),
           el("p", { class: "kit-muted", text: t("benchmark.trial.project.intro", { count: kit.number(trial.size), model: trial.chosenVersion }) }),
@@ -761,6 +773,8 @@
       // with one hairline (style guide 5.3); before, every line of both sat loose in the card's single column.
       return [title, el("p", { class: "kit-muted", text: t("benchmark.trial.intro") }),
         el("div", { class: "bench-picks" }, [model]),
+        // Directly under the picker: it is about the chosen model and stands above both buttons it holds.
+        trial.memory ? trialMemory(trial.memory, ctx, locked) : null,
         el("section", { class: "bench-trial-part" }, sample), el("section", { class: "bench-trial-part" }, project),
         useDefault, note, undo,
         // The trial's question and run bar, and the accept's run bar, open here beside the buttons.
