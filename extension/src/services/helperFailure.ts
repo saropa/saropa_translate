@@ -30,7 +30,8 @@ export interface FailedRequest {
 export function brokenRequestText(error: FailedRequest, logPlace: string, t: Translate): string {
   const reason = error.problems?.length ? error.problems.join("; ") : error.code || "";
   const first = t("The background helper could not handle the request. Its answer: {reason}.", { reason });
-  // There is no restart button: the idle switch stops this window's helper when off and starts one when on.
-  const fix = t("In Setup > Settings, turn Translate when the PC is idle off and on, then try again.");
+  // Fix: "turn the switch off and on" left a helper the switch had not started running. With the switch off,
+  // the card offers Stop Background Helper for any helper, and the next action starts a fresh one.
+  const fix = t("In Setup > Settings, turn off Translate when the PC is idle, press Stop Background Helper if it is shown, then try again.");
   return [first, fix, logPlace ? t("Helper log: {path}", { path: logPlace }) : ""].filter(Boolean).join(" ");
 }

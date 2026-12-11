@@ -15,8 +15,8 @@ import { describe, it } from "node:test";
 
 import { HelperControl, HelperOutcome } from "../../src/services/helper";
 import { TIMEOUT_PROBLEM } from "../../src/daemonClient";
-import { ANSWER_LIMIT_MS, BUSY_LIMIT_MS, IDLE_BUSY, IdleRuns, QUEUE_IDLE,REQUEUE_MS, cancelJob, openIdleJobIds, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
-import { Action, HubError, JobRow, StatusDoc } from "../../src/types";
+import { ANSWER_LIMIT_MS, IDLE_BUSY, IdleRuns, QUEUE_IDLE, REQUEUE_MS, cancelJob, openIdleJobIds, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
+import { Action, HubError, IdleCheck, JobRow, StatusDoc } from "../../src/types";
 import { FIXTURES } from "./helpers";
 
 /** A fake helper starter that records its calls. */
@@ -123,14 +123,14 @@ describe("IdleRuns", () => {
     assert.equal(r.service.view().phase, "ready");
   });
 
-  it("a request that is never answered reads failed too, and Check Again asks anew", async () => {
+  it("a request still unanswered keeps reading starting while the helper answers polls, and Check Again asks anew", async () => {
     let calls = 0;
     // The first ask hangs for good; later ones answer.
     const r = rig({ answer: () => (calls++ === 0 ? new Promise(() => undefined) : { queued: [{ project: "p" }], skipped: [] }) });
     void r.service.tick(doc());
-    r.state.now = ANSWER_LIMIT_MS;
+    r.state.now = 10 * ANSWER_LIMIT_MS;
     await r.service.tick(doc());
-    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "no_answer"]);
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["starting", ""]);
     await r.service.retry();
     await r.service.tick(doc());
     assert.equal(r.service.view().phase, "ready");
@@ -143,10 +143,92 @@ describe("IdleRuns", () => {
     r.state.now = REQUEUE_MS - 1;
     await r.service.tick(doc());
     assert.equal(r.state.sent.length, 1);
-    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "no_answer"]);
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["starting", ""]);
     r.state.now = REQUEUE_MS;
     await r.service.tick(doc());
     assert.equal(r.state.sent.length, 2);
+  });
+
+  /** A status with the helper's account of its checks. */
+  const checking = (over: Partial<IdleCheck> = {}): StatusDoc =>
+    ({ ...doc(), idle_check: { instance: "h1", running: false, finished: 0, result: null, refused: null, ...over } });
+  const timesOut = () => { throw new HubError("offline", "offline", [TIMEOUT_PROBLEM]); };
+
+  it("a check slower than the request ends in its answer from the status, even when it queued nothing", async () => {
+    const r = rig({ answer: timesOut });
+    await r.service.tick(checking());
+    // Far past every limit, the check still runs: starting, never failed, and not asked again.
+    for (const now of [ANSWER_LIMIT_MS, 20 * ANSWER_LIMIT_MS, 2 * REQUEUE_MS]) {
+      r.state.now = now;
+      await r.service.tick(checking({ running: true }));
+      assert.deepEqual([r.service.view().phase, r.service.view().why], ["starting", ""]);
+    }
+    await r.service.tick(checking({ finished: 1, result: { queued: [], skipped: [{ project: "p", why: "nothing_missing" }] } }));
+    assert.deepEqual([r.service.view().phase, r.service.view().skipped.length], ["ready", 1]);
+    assert.equal(r.state.sent.length, 1);
+  });
+
+  it("an awaited check that ends with no result reads refused", async () => {
+    const r = rig({ answer: timesOut });
+    await r.service.tick(checking());
+    await r.service.tick(checking({ finished: 1 }));
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "refused"]);
+  });
+
+  it("another window's check answers this window too, without asking", async () => {
+    const r = rig();
+    await r.service.tick(checking({ running: true }));
+    await r.service.tick(checking({ finished: 1, result: { queued: [{ project: "p" }], skipped: [] } }));
+    assert.equal(r.service.view().phase, "ready");
+    assert.deepEqual(r.state.sent, []);
+  });
+
+  it("a replacement helper is asked at once, whatever the back-off", async () => {
+    const r = rig();
+    await r.service.tick(checking());
+    await r.service.tick(checking({ instance: "h2" }));
+    assert.equal(r.state.sent.length, 2);
+  });
+
+  it("one status poll that times out does not cancel the back-off", async () => {
+    let quiet = false;
+    const sent: Action[] = [];
+    const service = new IdleRuns({ enabled: () => true, helper: new FakeHelper(), now: () => 0, silent: () => quiet,
+      act: async (a) => { sent.push(a); return { queued: [], skipped: [] }; } });
+    await service.tick(doc());
+    quiet = true;
+    await service.tick(null);
+    quiet = false;
+    await service.tick(doc());
+    assert.equal(sent.length, 1);
+    // A helper that is really gone is asked again when one answers.
+    await service.tick(null);
+    await service.tick(doc());
+    assert.equal(sent.length, 2);
+  });
+
+  it("polls unanswered during a check leave the last status standing, however long", async () => {
+    let now = 0;
+    let busy = false;
+    const service = new IdleRuns({ enabled: () => true, helper: new FakeHelper(), now: () => now, silent: () => busy,
+      busy: () => busy, act: async () => ({ queued: [{ project: "p" }], skipped: [] }) });
+    await service.tick(doc());
+    busy = true;
+    for (now of [0, 5 * ANSWER_LIMIT_MS]) {
+      await service.tick(null);
+      assert.equal(service.view().phase, "ready");
+    }
+  });
+
+  it("a start that lost the lock to another helper reads starting, not stopped", async () => {
+    const helper = new FakeHelper();
+    const lost: HelperControl = Object.assign(helper, { lostLock: () => !helper.running && helper.starts > 0 });
+    const service = new IdleRuns({ enabled: () => true, helper: lost, now: () => 0, act: async () => ({}) });
+    await service.tick(null);
+    // The process ends after the settle time because the winner holds the lock; the winner is still coming up.
+    helper.running = false;
+    await service.tick(null);
+    assert.deepEqual([service.view().phase, service.view().why], ["starting", ""]);
   });
 
   it("'already checking' is no error: starting until an answer comes, asked again at the next poll", async () => {
@@ -180,16 +262,6 @@ describe("IdleRuns", () => {
     await r.service.tick(doc());
     assert.equal(r.service.view().phase, "ready");
     assert.equal(r.state.sent.length, 2);
-  });
-
-  it("a helper that stays busy past the limit reads failed, with its fix", async () => {
-    const r = rig({ answer: () => { throw new HubError("http-409", "refused", [IDLE_BUSY]); } });
-    await r.service.tick(doc());
-    r.state.now = BUSY_LIMIT_MS;
-    await r.service.tick(doc());
-    r.state.now = BUSY_LIMIT_MS + ANSWER_LIMIT_MS;
-    await r.service.tick(doc());
-    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "no_answer"]);
   });
 
   it("the busy words match the helper's", () => {

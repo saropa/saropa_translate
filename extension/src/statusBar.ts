@@ -35,13 +35,12 @@ function startsLine(t: Translate): string {
 }
 
 /**
- * The line that restarts the helper. It must hold for a helper started in a terminal or another window
- * too: this window can only stop its own, so the line says to stop it where it was started. Kept short:
- * it can be the status menu's one-line heading.
+ * The line that restarts the helper. It holds for a helper started anywhere: with idle translation off, the
+ * Settings card offers Stop Background Helper for it. Kept short: it can be the status menu's one-line heading.
  */
 function restartLine(t: Translate): string {
   // No Start button exists: idle translation, or the next job action, starts a new one once this one is gone.
-  return t("Stop the helper where it started. A new one replaces it.");
+  return t("In Settings, turn off idle runs, then press Stop Background Helper.");
 }
 
 /** A wait's next-step lines, the one line that heads the status menu, and whether it is only information. */
@@ -154,7 +153,7 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
     return {
       state: "offline",
       text: `${ICONS.offline} ${t("Saropa: not running")}`,
-      tooltip: tokenRefused ? t("The background helper refused this window. Stop the helper where it started, then refresh.")
+      tooltip: tokenRefused ? t("The background helper refused this window. Press Stop Background Helper in Setup > Settings.")
         : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings."),
       alert: tokenRefused ? "warning" : null,
     };

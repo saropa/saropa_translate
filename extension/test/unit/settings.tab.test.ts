@@ -22,6 +22,7 @@ import { childEnvFor } from "../../src/pageGate";
 import { RunOutcome } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { parseFromScreen } from "../../src/screens/protocol";
+import { AGENT_SESSION } from "../../src/screens/tabs/helperClick";
 import { cleanValue, controller, ollamaCommand } from "../../src/screens/tabs/settings";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -1458,7 +1459,8 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   };
   /** This window's own helper (or not), with an optional log file. */
   const helperOf = (mine: boolean, log: string | null = null): HelperControl => ({ owned: () => mine, logFile: () => log,
-    start: () => Promise.resolve({ ok: true, why: "" }), stop: () => Promise.resolve({ ok: true, why: "" }) });
+    start: () => Promise.resolve({ ok: true, why: "" }), stop: () => Promise.resolve({ ok: true, why: "" }),
+    stopElsewhere: () => Promise.resolve({ ok: true, why: "" }) });
   const cardOf = (l: ReturnType<typeof screen>) =>
     l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
   const buttons = (l: ReturnType<typeof screen>, label: string) =>
@@ -1567,8 +1569,46 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     assert.deepEqual([buttons(own, "Try Again"), buttons(own, "Open Log")], [1, 1]);
     // A helper started elsewhere cannot be restarted here: the line says what to close, with the logs folder.
     const other = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(refused), helperState: "running", helper: helperOf(false) }).state());
-    assert.ok(cardOf(other).textContent.includes("Close the VS Code window or terminal that started it."));
+    assert.ok(cardOf(other).textContent.includes("Press Stop Background Helper to end it."));
     assert.equal(buttons(other, "Try Again"), 0);
+  });
+
+  it("a helper started from an agent session names the one fix and offers no Try Again", () => {
+    // The helper's code, read from its source so a renamed code fails here.
+    const python = fs.readFileSync(path.join(DASHBOARD, "..", "scripts", ".shared", "daemon", "idle_jobs.py"), "utf8");
+    assert.ok(python.includes(`REFUSED_AGENT_SESSION = "${AGENT_SESSION}"`));
+    for (const mine of [true, false]) {
+      // No words from the helper are needed: the code alone decides.
+      const l = draw({ phase: "blocked", why: "refused", problems: [], refusal: AGENT_SESSION }, "running", mine);
+      assert.ok(cardOf(l).textContent.includes("then open VS Code from the Start menu"), cardOf(l).textContent);
+      assert.equal(buttons(l, "Try Again"), 0);
+      // One started elsewhere can be stopped from here; this window's own would only come back the same.
+      assert.equal(buttons(l, "Stop Background Helper"), mine ? 0 : 1);
+    }
+  });
+
+  it("a stuck helper started elsewhere has Stop Background Helper, and a failed stop says so on the card", async () => {
+    let stops = 0;
+    const helper: HelperControl = { ...helperOf(false), stopElsewhere: () => { stops += 1; return Promise.resolve({ ok: false, why: "not_stopped" }); } };
+    const r = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "starting" }), helperState: "no_answer", helper });
+    const l = screen(r.state());
+    cardOf(l).findAll((e) => e.tagName === "button" && e.textContent.includes("Stop Background Helper"))[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "helperStop", args: null });
+    await r.op("helperStop", {});
+    assert.equal(stops, 1);
+    assert.ok(cardOf(screen(r.state())).textContent.includes("The background helper could not be stopped. Restart the PC to end it."));
+  });
+
+  it("a helper that holds the lock without ever answering can be stopped", () => {
+    const helper: HelperControl = { ...helperOf(false), lostLock: () => true };
+    const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_answer" }), helperState: "stopped", helper }).state());
+    assert.equal(buttons(l, "Stop Background Helper"), 1);
+    assert.ok(!cardOf(l).textContent.includes("Check that Python is installed"));
+  });
+
+  it("with the switch off, a running helper started elsewhere can be stopped", () => {
+    const l = draw({ on: false, phase: "off" }, "running");
+    assert.equal(buttons(l, "Stop Background Helper"), 1);
   });
 
   it("no project can run: each project's reason names where its fix is, with Open Projects and Check Again", () => {
@@ -1623,6 +1663,11 @@ describe("settings screen: search, Needs attention, (i) and switches", () => {
     const box = l.root.findAll((e) => e.classList.contains("set-failures"))[0];
     assert.ok(box.textContent.includes(state.pc.line));
     assert.equal(box.findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
+    // The card carries its own fix: Try Again runs the check that failed.
+    const again = box.findAll((e) => e.tagName === "button" && e.textContent.includes("Try Again"));
+    assert.equal(again.length, 1);
+    again[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "settings", op: "recheck", args: { part: "pc" } });
     // The red section header points at that card.
     const facts = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "pc")!;
     assert.ok(facts.textContent.includes("This check failed. It runs again by itself."));
@@ -2306,10 +2351,10 @@ describe("settings tab: every warning names its fix (7.11)", () => {
   });
   // The idle card's header names the problem and the act for every warning line.
   for (const code of ["no_tool", "start_failed", "stopped_unexpected", "silent_own", "silent_other", "outdated_own",
-    "outdated_other", "refused_own", "refused_other", "no_projects"]) {
+    "outdated_other", "refused_own", "refused_other", "agent_session", "no_projects"]) {
     it(`helper warning "${code}" has a line and a header that say what to do`, () => {
       assert.match(strings[`settings.helper.${code}`], /\b(Press|press|Close)\b/);
-      assert.match(strings[`settings.helper_head.${code}`], /(Try Again|Change Tool Location|Open Projects|Close)/);
+      assert.match(strings[`settings.helper_head.${code}`], /(Try Again|Change Tool Location|Open Projects|Stop Background Helper|Close)/);
     });
   }
   it("the override warning has a sentence for the case with no command to copy", () => {

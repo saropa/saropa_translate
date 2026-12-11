@@ -23,12 +23,31 @@ export interface EnsureDeps {
   start(): Promise<HelperOutcome>;
   /** Wait that many milliseconds. */
   pause(ms: number): Promise<void>;
+  /** Milliseconds now; injected so tests move time. */
+  now(): number;
 }
 
 /** Whether a helper now answers; when not, the failed start's log if one was written. */
 export interface EnsureResult {
   ok: boolean;
   log?: string;
+}
+
+/** What `daemon status --json` says about the helper (checks/kinds/pc.ts PcData.helper). */
+export interface HelperReport {
+  running?: unknown;
+  /** Jobs a person queued or scheduled that wait for a helper (daemon/idle_jobs.py owner_waiting). */
+  waiting_jobs?: unknown;
+}
+
+/**
+ * True when a window that just started should start the helper although idle translation is off: no helper
+ * runs and jobs the person queued are waiting. Queuing a job was their go-ahead, and without this an
+ * overnight job waited forever after VS Code restarted. With the switch on, idle runs start the helper.
+ * Asked once per window, so a helper the person stops stays stopped until VS Code is opened again.
+ */
+export function startForQueuedJobs(report: HelperReport | null | undefined, idleOn: boolean): boolean {
+  return !idleOn && report?.running === false && typeof report.waiting_jobs === "number" && report.waiting_jobs > 0;
 }
 
 /** Make sure a helper answers, starting one when none does. */
@@ -39,9 +58,15 @@ export async function ensureHelper(deps: EnsureDeps): Promise<EnsureResult> {
   const outcome = await deps.start();
   // A failed start may mean another helper took the lock first, so it gets a few checks of its own.
   const tries = outcome.ok ? ENSURE_TRIES : FAILED_TRIES;
+  // Fix: only the tries were counted, and each check of a hung helper waits out its own 5 second request
+  // limit, so "20 seconds" became over 3 minutes of "Starting...". The clock now ends the wait too.
+  const deadline = deps.now() + tries * ENSURE_PAUSE_MS;
   for (let i = 0; i < tries; i += 1) {
     if (await deps.answers()) {
       return { ok: true };
+    }
+    if (deps.now() >= deadline) {
+      break;
     }
     await deps.pause(ENSURE_PAUSE_MS);
   }

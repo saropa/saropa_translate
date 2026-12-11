@@ -15,6 +15,10 @@
  * writes no second one), and Start waits a short moment: a helper that ends within it is a failed start with its exit
  * code, its last line and that log.
  *
+ * A helper this window did not start (another window's, or one left behind when VS Code was force-closed:
+ * closing a window normally takes its helper with it) is stopped by `daemon stop`, which ends only the process
+ * named in the helper's own lock file.
+ *
  * No vscode import: spawn, Python, the tool folder and the environment are injected, so the tests run
  * a fake child and no real process is started.
  */
@@ -31,7 +35,7 @@ import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, USER_CONFIG_NAMES, childEnvF
 export interface HelperOutcome {
   ok: boolean;
   /** Why it did not work; "" when it did. "exited": it started and ended at once (detail and log say why). */
-  why: "" | "no_tool" | "not_started" | "elsewhere" | "exited";
+  why: "" | "no_tool" | "not_started" | "elsewhere" | "exited" | "not_stopped";
   /** For a failed start: the system's or the helper's own last line, when it printed one. */
   detail?: string;
   /** The helper's log file, when one was written. */
@@ -50,7 +54,18 @@ export interface HelperControl {
   starting?(): boolean;
   /** The log file of the helper this window last started; null when it started none or wrote no log. */
   logFile?(): string | null;
+  /** True when the process this window last started ended because another helper already holds the lock. */
+  lostLock?(): boolean;
+  /** Stop a helper this window did not start (`daemon stop`). */
+  stopElsewhere?(): Promise<HelperOutcome>;
 }
+
+/** `daemon serve` ends with this code when another helper holds the lock (cmd_daemon.ALREADY_RUNNING). */
+export const EXIT_ALREADY_RUNNING = 3;
+/** The command that stops whichever helper runs, after translate.py. */
+export const STOP_ARGS: readonly string[] = ["daemon", "stop"];
+/** How long `daemon stop` may take (it waits 10 seconds for the process to go, after Python starts). */
+const STOP_LIMIT_MS = 30 * 1000;
 
 /** What the starter needs from the extension; every member is replaceable in tests. */
 export interface HelperServiceDeps {
@@ -105,6 +120,8 @@ export class HelperService implements HelperControl {
 
   /** The last start's log file, kept so a screen can name it when a request to the helper fails. */
   private lastLog: string | null = null;
+  /** The last start lost the lock to another helper; cleared by the next start. */
+  private yielded = false;
 
   constructor(private readonly deps: HelperServiceDeps) {}
 
@@ -118,6 +135,49 @@ export class HelperService implements HelperControl {
 
   logFile(): string | null {
     return this.lastLog;
+  }
+
+  lostLock(): boolean {
+    return this.yielded;
+  }
+
+  stopElsewhere(): Promise<HelperOutcome> {
+    const repo = this.deps.repo();
+    if (!repo) {
+      return Promise.resolve({ ok: false, why: "no_tool" });
+    }
+    const python = this.deps.python();
+    const args = [...python.slice(1), path.join(repo, "scripts", "translate.py"), ...STOP_ARGS];
+    const env = childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args);
+    return new Promise<HelperOutcome>((resolve) => {
+      let said = "";
+      let done = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      // Whichever comes first (exit, error, time limit) is the answer.
+      const answer = (outcome: HelperOutcome) => {
+        if (done) {
+          return;
+        }
+        done = true;
+        if (timer) {
+          clearTimeout(timer);
+        }
+        this.deps.log?.(`helper stop: ${outcome.ok ? "ok" : `${outcome.why} ${outcome.detail ?? ""}`}`);
+        resolve(outcome);
+      };
+      try {
+        const child = (this.deps.spawn ?? nodeSpawn)(python[0], args, { cwd: repo, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+        const take = (chunk: unknown) => { said = (said + String(chunk)).slice(-4096); };
+        child.stdout?.on("data", take);
+        child.stderr?.on("data", take);
+        timer = setTimeout(() => answer({ ok: false, why: "not_stopped", detail: "time limit" }), STOP_LIMIT_MS);
+        child.once("error", (err) => answer({ ok: false, why: "not_stopped", detail: err.message }));
+        child.once("exit", (code) => answer(code === 0 ? { ok: true, why: "" }
+          : { ok: false, why: "not_stopped", detail: lastLine(said) }));
+      } catch (err) {
+        answer({ ok: false, why: "not_stopped", detail: String((err as Error)?.message || err) });
+      }
+    });
   }
 
   start(): Promise<HelperOutcome> {
@@ -157,6 +217,8 @@ export class HelperService implements HelperControl {
         this.deps.log?.(`helper log could not be opened: ${String((err as Error)?.message || err)}`);
       }
     }
+    // This start's own outcome replaces the last one's.
+    this.yielded = false;
     const settle = this.deps.settleMs ?? 3000;
     const pending = new Promise<HelperOutcome>((resolve) => {
       let child: ChildProcess;
@@ -210,6 +272,9 @@ export class HelperService implements HelperControl {
         if (this.child === child) {
           this.child = null;
         }
+        // Fix: a start that lost the lock after the settle time read as a helper that died ("stopped
+        // unexpectedly") while the winner was still coming up.
+        this.yielded = code === EXIT_ALREADY_RUNNING;
         // Ended inside the settle time: the start failed, and the helper's own last line says why.
         // Only the helper's own words: the exit code means nothing to a person (style guide 7.15) and stays in the
         // log. With nothing printed the screen says so in its own words.

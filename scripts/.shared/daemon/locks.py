@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,6 +58,11 @@ def process_start_time(pid: int) -> str | None:
         if not handle:
             return None
         try:
+            # An exited process can still be opened while another program holds a handle to it; it is gone.
+            code = wintypes.DWORD()
+            STILL_ACTIVE = 259
+            if k32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != STILL_ACTIVE:
+                return None
             times = [wintypes.FILETIME() for _ in range(4)]
             if not k32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
                 return None
@@ -91,6 +98,62 @@ def read_holder(path: Path) -> Holder | None:
         return Holder(int(data["pid"]), data.get("start"))
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+# ``stop_holder`` outcomes.
+STOPPED = "stopped"
+NOT_RUNNING = "not_running"
+NOT_STOPPED = "not_stopped"
+# How long a stopped helper may take to be gone.
+STOP_WAIT_SECONDS = 10.0
+
+
+def stop_holder(folder: Path, *, start_of=process_start_time, kill=os.kill, sleep=time.sleep,
+                session_file: str = "") -> str:
+    """End the helper that holds the lock in *folder*, whoever started it; returns an outcome above.
+
+    Only the tool's own helper is ever ended: the process must be the one the lock file names, with the same
+    start time, so a reused PID is never touched (V7: processes are never identified by command line). The
+    journal is written before each step, so a helper ended here loses at most the text in flight, and its Job
+    Object takes any model server with it. *session_file* (the daemon's) is removed with the lock file, so
+    clients read "stopped" at once instead of asking a port nobody holds.
+    """
+    path = Path(folder) / LOCK_FILE
+    holder = read_holder(path)
+    if holder is None or not holder.alive(start_of):
+        # A helper that was hard-killed leaves its session file, and whatever holds that port now reads as a
+        # helper that does not answer. Clearing it is what lets a new one start.
+        _clear_files(folder, session_file, holder, start_of)
+        return NOT_RUNNING
+    try:
+        # On Windows this is TerminateProcess; elsewhere SIGTERM, which the helper handles.
+        kill(holder.pid, signal.SIGTERM)
+    except OSError:
+        # Gone between the check and the call is a success; anything else (access denied) is not.
+        if holder.alive(start_of):
+            return NOT_STOPPED
+    waited = 0.0
+    while holder.alive(start_of):
+        if waited >= STOP_WAIT_SECONDS:
+            return NOT_STOPPED
+        sleep(0.2)
+        waited += 0.2
+    _clear_files(folder, session_file, holder, start_of)
+    return STOPPED
+
+
+def _clear_files(folder: Path, session_file: str, gone: Holder | None, start_of) -> None:
+    """Remove the files a helper that no longer runs left behind, but never those of one that started since."""
+    current = read_holder(Path(folder) / LOCK_FILE)
+    # A new helper writes the lock file before its session file, so a live new holder means both are its own.
+    if current is not None and current != gone and current.alive(start_of):
+        return
+    for name in filter(None, (LOCK_FILE, session_file)):
+        try:
+            (Path(folder) / name).unlink()
+        except OSError:
+            # Already removed by the helper itself: nothing to clean.
+            pass
 
 
 class _Win32Mutex:

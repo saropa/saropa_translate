@@ -481,7 +481,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(withDetail(t("A record saved by Saropa cannot be read."), t("A record saved by Saropa cannot be read: {detail}", { detail })),
         then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in the log.")), openFile());
     case "helper_running":
-      return made(t("Another background helper is already running."), then(t("Stop it where it was started.")));
+      return made(t("Another background helper is already running."), then(t("In Setup > Settings, turn off Translate when the PC is idle, then press Stop Background Helper.")));
     case "key_unreadable":
       return made(t("The saved service key cannot be read."), then(t("Store the service key again on Setup > Engine.")), engines());
     case "git_failed":

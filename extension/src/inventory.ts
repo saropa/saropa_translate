@@ -217,6 +217,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Translate screen's copy of the card); the click builds `daemon serve --no-browser` only. The owner go-ahead
   // is never set by it. The same section's idle-runs card starts the helper again from its fix (plan 9.2, item 17).
   control("daemon.serve", "settings"),
+  control("daemon.stop", "settings"),
 
   // ---- Run > Review ----
   // UI plan 9.9: Review reads it with --made-by (who made each text, from the language's history file);

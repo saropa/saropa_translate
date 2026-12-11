@@ -23,7 +23,7 @@ import _daemon_env as env  # noqa: E402
 import unittest  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 
-from daemon import api, idle_jobs, schema, server  # noqa: E402
+from daemon import api, idle_jobs, locks, schema, server  # noqa: E402
 from daemon import hub_backend as hb  # noqa: E402
 from daemon import queue as q  # noqa: E402
 from daemon import service  # noqa: E402
@@ -171,6 +171,49 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(ctx.exception.problems, [schema.agent_refusal(["CLAUDE_AGENT_SDK_VERSION"])])
         self.assertEqual([kind for kind, _ in refused], ["jobs.queue_idle"])
 
+    def test_status_says_a_check_runs_then_how_it_ended(self):
+        """The client gives up after a time limit; the status carries the outcome of a check of any length."""
+        seen = []
+
+        def rows(_entry):
+            """Read the status from inside the running check."""
+            seen.append(self.backend.status()["idle_check"])
+            return [Row("fr", "missing")]
+
+        self.backend._idle_rows = rows
+        before = self.backend.status()["idle_check"]
+        self.assertEqual((before["running"], before["finished"], before["result"], before["refused"]),
+                         (False, 0, None, None))
+        answer = self.backend.act({"kind": "jobs.queue_idle"})
+        self.assertEqual((seen[0]["running"], seen[0]["finished"]), (True, 0))
+        after = self.backend.status()["idle_check"]
+        self.assertEqual((after["running"], after["finished"], after["result"]), (False, 1, answer))
+        self.assertEqual(after["instance"], before["instance"])
+
+    def test_a_check_that_queues_nothing_still_reports_its_result(self):
+        self.backend._idle_rows = lambda e: []
+        self.backend.act({"kind": "jobs.queue_idle"})
+        check = self.backend.status()["idle_check"]
+        self.assertEqual((check["finished"], check["result"]["queued"]), (1, []))
+
+    def test_an_agent_started_helper_says_so_with_a_code(self):
+        self.backend.agent_env = lambda: ["CLAUDECODE"]
+        self.assertEqual(self.backend.status()["idle_check"]["refused"], idle_jobs.REFUSED_AGENT_SESSION)
+        with self.assertRaises(server.ActionError):
+            self.backend.act({"kind": "jobs.queue_idle"})
+        check = self.backend.status()["idle_check"]
+        self.assertEqual((check["running"], check["finished"], check["result"]), (False, 1, None))
+
+    def test_only_jobs_a_person_queued_want_a_helper(self):
+        """Overnight jobs the owner queued count; the switch's own jobs and ended ones do not."""
+        self.backend.act({"kind": "jobs.queue_idle"})
+        entries = self.queue.entries.values
+        self.assertEqual(idle_jobs.owner_waiting(entries(), self.clock.now()), 0)
+        own = self.queue.add(env.job(project="c", window=schema.WINDOW_OVERNIGHT))
+        self.assertEqual(idle_jobs.owner_waiting(entries(), self.clock.now()), 1)
+        self.queue.cancel(own.job_id)
+        self.assertEqual(idle_jobs.owner_waiting(entries(), self.clock.now()), 0)
+
     def test_ask_during_a_check_is_refused_at_once(self):
         """Fix: later asks waited for the lock, one parked server thread each (the memory leak)."""
         inner = []
@@ -307,6 +350,62 @@ class ServiceTests(unittest.TestCase):
         self.daemon.queue.set_state(entry.job_id, st.RUNNING)
         self.daemon.queue.add(env.job(project="other"))
         self.assertFalse(self.daemon._owner_waiting(entry))
+
+
+class StopHolderTests(unittest.TestCase):
+    """``daemon stop`` over a fake process table: no real process is ever signaled."""
+
+    def setUp(self):
+        self.folder = env.temp_dir(self)
+        (self.folder / locks.LOCK_FILE).write_text('{"pid": 4242, "start": "s1"}', encoding="utf-8")
+        (self.folder / "session.json").write_text("{}", encoding="utf-8")
+        self.running = {4242: "s1"}
+        self.killed = []
+
+    def stop(self, kill=None):
+        """Run stop_holder with the fake table."""
+        def ends(pid, _signal):
+            self.killed.append(pid)
+            self.running.pop(pid, None)
+
+        return locks.stop_holder(self.folder, start_of=self.running.get, kill=kill or ends, sleep=lambda s: None,
+                                 session_file="session.json")
+
+    def test_ends_the_lock_holder_and_removes_its_files(self):
+        self.assertEqual(self.stop(), locks.STOPPED)
+        self.assertEqual(self.killed, [4242])
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_a_reused_pid_is_never_touched(self):
+        self.running[4242] = "another process"
+        self.assertEqual(self.stop(), locks.NOT_RUNNING)
+        self.assertEqual(self.killed, [])
+
+    def test_a_dead_helper_leaves_no_stale_session_behind(self):
+        self.running.clear()
+        self.assertEqual(self.stop(), locks.NOT_RUNNING)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_a_replacement_helper_keeps_its_files(self):
+        """A new helper started while the old one was being stopped."""
+        def replaced(pid, _signal):
+            self.running.pop(pid)
+            self.running[5151] = "s2"
+            (self.folder / locks.LOCK_FILE).write_text('{"pid": 5151, "start": "s2"}', encoding="utf-8")
+
+        self.assertEqual(self.stop(replaced), locks.STOPPED)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), [locks.LOCK_FILE, "session.json"])
+
+    def test_no_lock_file_means_nothing_to_stop(self):
+        (self.folder / locks.LOCK_FILE).unlink()
+        self.assertEqual(self.stop(), locks.NOT_RUNNING)
+
+    def test_a_process_that_will_not_end_is_reported(self):
+        def denied(_pid, _signal):
+            raise PermissionError("access denied")
+
+        self.assertEqual(self.stop(denied), locks.NOT_STOPPED)
+        self.assertEqual(self.stop(lambda pid, sig: None), locks.NOT_STOPPED)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,10 @@
  * A helper that was killed stayed "running" in the second while the first said it was not, on the same card.
  * Every screen now asks this object, so a helper that goes away shows as stopped at the next poll.
  *
+ * Assumed: a status poll that times out means the helper process is still there (with nothing there the
+ * connection is refused at once). While its last status showed a check of the projects under way, polls that
+ * time out do not yet read as "not answering": the helper is busy.
+ *
  * No vscode import: the starter's facts and the clock are injected.
  */
 import { TIMEOUT_PROBLEM } from "../daemonClient";
@@ -17,6 +21,9 @@ import { ANSWER_LIMIT_MS } from "./idleRuns";
  * no_answer: a helper is there but does not answer. stopped: nothing is there.
  */
 export type HelperState = "checking" | "starting" | "running" | "no_answer" | "stopped";
+
+/** How long a helper that is checking the projects may leave polls unanswered before it reads as not answering. */
+export const CHECK_SILENCE_LIMIT_MS = 10 * 60 * 1000;
 
 /** What the screens may ask (TabContext.helperStatus). */
 export interface HelperStatus {
@@ -39,6 +46,8 @@ export interface HelperMonitorDeps {
   now(): number;
   /** Run the status poll now. */
   poll?(): void;
+  /** True while this window's ask for a check of the projects is on its way. */
+  asking?(): boolean;
   /** The state changed: redraw the screens that show it. */
   changed?(): void;
 }
@@ -49,6 +58,10 @@ export class HelperMonitor implements HelperStatus {
   private latest: { doc: StatusDoc | null; silent: boolean } | null = null;
   /** Since when this window's own helper has been alive without answering; null otherwise. */
   private ownedSince: number | null = null;
+  /** True when the last poll found a helper that did not answer it, busy or not. */
+  private unanswered = false;
+  /** Since when polls have gone unanswered during a check; null otherwise. */
+  private busyQuietSince: number | null = null;
   /** The state last told to the screens, so only a change redraws them. */
   private told: HelperState | "" = "";
 
@@ -59,6 +72,17 @@ export class HelperMonitor implements HelperStatus {
     // A refused connection or no session file means nothing is there. A timeout or an answer that is an
     // error means a process is there and not working, which must not read as "stopped".
     const silent = !doc && !!failure && (failure.code !== "offline" || failure.problems.includes(TIMEOUT_PROBLEM));
+    this.unanswered = silent;
+    const checking = !!this.latest?.doc && (!!this.latest.doc.idle_check?.running || this.deps.asking?.() === true);
+    if (silent && checking) {
+      this.busyQuietSince ??= this.deps.now();
+      // Fix: a poll that timed out while the helper checked the projects read "not answering", with a restart
+      // offered for a healthy helper. The last status stands until the silence is far past any check.
+      if (this.deps.now() - this.busyQuietSince < CHECK_SILENCE_LIMIT_MS) {
+        return;
+      }
+    }
+    this.busyQuietSince = null;
     this.latest = { doc, silent };
     // The wait for this window's helper starts at the first poll that finds it alive and quiet.
     this.ownedSince = !doc && this.deps.owned() ? this.ownedSince ?? this.deps.now() : null;
@@ -88,7 +112,19 @@ export class HelperMonitor implements HelperStatus {
     return this.latest?.doc ?? null;
   }
 
+  /** True when the last poll was not answered by a helper that is there (idle runs then change nothing). */
+  silent(): boolean {
+    return this.unanswered;
+  }
+
+  /** True while unanswered polls are put down to a check of the projects, so the last status still stands. */
+  busy(): boolean {
+    return this.busyQuietSince !== null;
+  }
+
   stopped(): void {
+    this.unanswered = false;
+    this.busyQuietSince = null;
     this.latest = { doc: null, silent: false };
     this.ownedSince = null;
     this.tellIfChanged();

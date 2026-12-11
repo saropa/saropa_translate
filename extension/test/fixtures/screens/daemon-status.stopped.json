@@ -1,5 +1,6 @@
 {
   "schema": "daemon-status.v1",
   "running": false,
-  "status": null
+  "status": null,
+  "waiting_jobs": 0
 }
