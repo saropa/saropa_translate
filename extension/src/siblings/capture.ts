@@ -154,9 +154,12 @@ export function captureProvider(deps: CaptureDeps) {
   };
 }
 
-/** Capture's API when it speaks version 2 (the one read here) and can take a provider, else null. */
+/**
+ * Capture's API when it speaks version 2 or later and can take a provider, else null.
+ * Fix: only exactly 2 was accepted, so the provider never joined Capture's version 3, which only adds to 2.
+ */
 export function usableCapture(exports: unknown): { registerIntegrationProvider(p: unknown): { dispose(): unknown } } | null {
   const api = exports as { apiVersion?: unknown; registerIntegrationProvider?: unknown } | null | undefined;
-  return api && api.apiVersion === 2 && typeof api.registerIntegrationProvider === "function"
+  return api && typeof api.apiVersion === "number" && api.apiVersion >= 2 && typeof api.registerIntegrationProvider === "function"
     ? api as { registerIntegrationProvider(p: unknown): { dispose(): unknown } } : null;
 }

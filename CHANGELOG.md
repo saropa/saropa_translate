@@ -59,6 +59,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - The background helper writes its output to a dated helper log, and each helper job writes its own run log in the project.
 - Ollama requests are logged to a dated request log, and `ollama serve` and `llama-server` output goes to dated logs.
 - After the checking rules change, the Translate home says how many stored translations now fail a newer check, with Review Them, which opens Review on that group; nothing is shown when none do.
+- With Saropa Log Capture installed, the checks log there live: each check and command as it starts, how it ended and how long it took, time limits and errors. **Open Captured Log** in the Command Palette opens the file.
 
 ### Fixed
 
@@ -91,6 +92,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - Translations that fail a newer check: the Translate home's count no longer changes with Review's "Narrow the list", Review Them now shows that whole group for this project in every language, and Approve in that group now clears the text from it (it was refused) and offers Undo; `levels approve` accepts a chosen text's newer-check findings when its selection marks it, and `levels undo <project> --action-id ID` takes back that approval.
 - Review's Approve now says how many texts it really approved and why others were not (changed English, locked, other failed checks) with what to do next; it offers Undo whenever something was written, also after a partly refused Approve, accepts only the problems the row showed, works in the every-project view, and its Undo says exactly what it took back; after Approve and Undo a text can be marked for a redo again.
 - Compare Models now tells a Flutter app plural the number rules a translation run gives (write a form from its English with the number in place of the digit, or only words when the number is written outside the plural), and its retry names the rule a fixed-number answer broke.
+- Saropa Log Capture's current version gets the project's translation line in its session header and the missing-translation list again.
 
 ### Updated
 
