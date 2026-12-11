@@ -41,6 +41,11 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 Screens are easier to read, errors say what to do and link the files they name, and the extension no longer updates itself. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
 
+### Added
+
+- **Setup > Engine**, under **Folders and disk**, shows how big Ollama's folder, logs and update downloads are, file by file, and **Clean Up** deletes old logs and downloaded installers after asking; a large log Ollama is writing has **Clear Current Log**, which restarts Ollama (Windows).
+- **Move Ollama Logs and Downloads** on the same card moves them to a folder on another drive: Ollama is closed, the files are copied and checked, a link is left at the old place and Ollama is started again; **Undo Move** brings them back, and the original is kept until **Delete Old Copy** (Windows).
+
 ### Fixed
 
 - A project cleanup that its commit check needs can now run before the commit: set the step's "When it runs by itself" to "Before a commit" on Setup > Languages. It runs right after translations are written, the automatic commit waits for it, and a failed cleanup stops the commit. The Saropa Contacts ready-made step uses this; a step added earlier keeps "After translations are written" until changed.
