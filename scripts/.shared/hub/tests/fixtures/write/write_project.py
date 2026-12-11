@@ -3,7 +3,7 @@
 ``make_project(tmp, english, locales)`` writes a ``vscode_l10n_bundle``
 project under *tmp*: ``l10n/bundle.l10n.json`` with *english* and one
 ``l10n/bundle.l10n.<tag>.json`` per locale, plus
-``.saropa-translate/config.json``. Returns the ProjectRef with a backup root
+``.saropa/translate/config.json``. Returns the ProjectRef with a backup root
 inside *tmp*, so nothing touches ``%LOCALAPPDATA%``. ``run_cli`` runs a
 hub subcommand module through its own parser, as the dispatcher does.
 """
@@ -51,8 +51,8 @@ def make_project(tmp: Path, english: dict, locales: dict, *, name: str = "synthe
            "dnt_terms": list(dnt_terms),
            "parity_exceptions": [{"key": p, "approved_on": "2026-11-29"} for p in parity_exceptions],
            "identical_allowed": [{"key": k} for k in identical_allowed]}
-    state = root / ".saropa-translate"
-    state.mkdir(exist_ok=True)
+    state = root / ".saropa/translate"
+    state.mkdir(parents=True, exist_ok=True)
     (state / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     return ProjectRef.load(root, name, backup_root=Path(tmp) / "backups")
 

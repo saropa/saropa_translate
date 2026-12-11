@@ -52,7 +52,7 @@ class DetectTests(unittest.TestCase):
         """A project with bare *lang* holding *bare* and ``varieties.<lang>.base`` set."""
         self.n += 1
         raw = wp.make_project(self.tmp / str(self.n), ENGLISH, {lang: bare})
-        path = Path(raw.root) / ".saropa-translate" / "config.json"
+        path = Path(raw.root) / ".saropa/translate" / "config.json"
         cfg = json.loads(path.read_text(encoding="utf-8"))
         block = {"base": base}
         # Only when given: an absent written_in means "detected".

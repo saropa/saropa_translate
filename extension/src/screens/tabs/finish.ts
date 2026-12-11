@@ -5,7 +5,7 @@
  *     English source, never the person's other files), each with Show Changes (VS Code's own diff against HEAD).
  *     "Every translation file matches the last commit" is said only when the patterns are known and no run is
  *     writing; otherwise the card says what it cannot tell yet.
- *   - The tool's history files (.saropa-translate/levels.jsonl, parked.jsonl, provenance/*.jsonl) are a second
+ *   - The tool's history files (.saropa/translate/levels.jsonl, parked.jsonl, provenance/*.jsonl) are a second
  *     list, unticked by default; they are committed only when ticked.
  *   - "Commit {n} Translation Files" commits exactly the ticked files by explicit path on the current branch
  *     (owner ruling D7), with a prefilled, editable message. Anything else staged stays as it was.

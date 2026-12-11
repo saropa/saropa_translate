@@ -72,7 +72,7 @@ class _Temp(unittest.TestCase):
         root = self.tmp / name
         for rel, content in files.items():
             put(root, rel, content)
-        put(root, ".saropa-translate/config.json",
+        put(root, ".saropa/translate/config.json",
             {"schema": "project-config.v1", "name": name, "locales": list(locales), "resources": resources, **extra})
         return root
 
@@ -99,7 +99,7 @@ class FailOnMissingTests(_Temp):
 
     def allow(self, entries: list) -> None:
         """Set the config's english_only list."""
-        path = self.root / ".saropa-translate" / "config.json"
+        path = self.root / ".saropa/translate" / "config.json"
         cfg = json.loads(path.read_text(encoding="utf-8"))
         cfg["english_only"] = entries
         path.write_text(json.dumps(cfg), encoding="utf-8")

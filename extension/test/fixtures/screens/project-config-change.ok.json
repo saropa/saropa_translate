@@ -10,7 +10,7 @@
     "error": null,
     "saved": {
       "exists": true,
-      "file": ".saropa-translate/config.yaml",
+      "file": ".saropa/translate/config.yaml",
       "in_hub": false
     },
     "detected": {

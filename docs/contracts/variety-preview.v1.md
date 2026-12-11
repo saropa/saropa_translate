@@ -5,7 +5,7 @@
 WS27 Design 8a: regional varieties side by side, base text against the result, before anything is
 written. Read only: it builds the same plan `variants` applies (`generate.plan_varieties`, the same
 glossary merge) and never calls `commit_value`, `apply_plan`, `apply_varieties`, `create_missing`, the
-adapt pass or any engine. It writes no project file and nothing under `.saropa-translate/`, needs no
+adapt pass or any engine. It writes no project file and nothing under `.saropa/translate/`, needs no
 go-ahead and no Allow Changes. The model adapt pass is never previewed.
 
 Exit `0`; `2` usage or settings error (nothing on stdout).

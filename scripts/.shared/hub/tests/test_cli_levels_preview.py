@@ -229,8 +229,8 @@ class CommandTests(_Base):
 
     def test_unreadable_input_is_exit_2(self):
         """A damaged catalog, store, baseline or config stops the command with no output."""
-        state = self.root / ".saropa-translate"
-        state.mkdir(exist_ok=True)
+        state = self.root / ".saropa/translate"
+        state.mkdir(parents=True, exist_ok=True)
         # (file, what to break it with); each case restores the project afterwards.
         cases = (self.root / DE, state / "levels.jsonl", state / "protected.jsonl", state / "known_bad.jsonl",
                  state / "provenance" / "de.jsonl", state / "baseline.json")
@@ -280,7 +280,7 @@ class AllProjectsTests(_Base):
 
     def levels_file(self, name: str) -> Path:
         """The level history of one project."""
-        return self.roots[name] / ".saropa-translate" / "levels.jsonl"
+        return self.roots[name] / ".saropa/translate" / "levels.jsonl"
 
     def test_list_names_each_project(self):
         """Rows of every project, with a project column; one project keeps the old columns."""

@@ -516,7 +516,7 @@ class NotApprovedTests(_Project):
         code, _, err = self.cli("block", "seeded_app", "--key", "title", "--reason", REASON, "--apply")
         self.assertEqual(code, 1)
         self.assertIn("migration of seeded_app is not approved", err)
-        self.assertFalse((self.root / ".saropa-translate" / "levels.jsonl").exists())
+        self.assertFalse((self.root / ".saropa/translate" / "levels.jsonl").exists())
 
 
 class DetectTests(_Project):

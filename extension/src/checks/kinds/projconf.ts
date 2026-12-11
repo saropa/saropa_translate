@@ -8,6 +8,7 @@
  * bar can appear after a change, even after VS Code was restarted.
  */
 import { CheckContext, CheckDefinition, CheckFailed, ProjectConfig, ProjectConfigSave } from "../types";
+import { PROJECT_FOLDER } from "../../projectFolder";
 
 /** Read the show answer. Exit 1 still prints the document (an unreadable settings file: `error` set). */
 export function parseConfig(json: unknown, code: number | null, stderr: string): ProjectConfig {
@@ -55,6 +56,6 @@ export async function runProjconf(ctx: CheckContext): Promise<ProjectConfig> {
 export const kind: CheckDefinition<ProjectConfig> = {
   kind: "projconf",
   run: runProjconf,
-  triggers: { files: [".saropa-translate/**", "l10n.yaml", "pubspec.yaml", "package.json", "**/*.arb"] },
+  triggers: { files: [`${PROJECT_FOLDER}/**`, "l10n.yaml", "pubspec.yaml", "package.json", "**/*.arb"] },
   needsFolder: true,
 };

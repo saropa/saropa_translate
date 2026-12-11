@@ -7,7 +7,7 @@ Run through ``scripts/translate.py``::
     translate.py keyscan remove <project> --resource NAME|ENGLISH_FILE KEY [KEY ...]
 
 ``<project>`` is a registered project name or a folder holding
-``.saropa-translate/`` (WS07 ``resolve_project``); the config comes from
+``.saropa/translate/`` (WS07 ``resolve_project``); the config comes from
 ``hub.project_config``. Each resource may carry a ``key_scan`` section
 (see ``hub.keyscan._scanner``).
 
