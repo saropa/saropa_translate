@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 
 import { OWNER_GO_ENV } from "../../src/pageGate";
 import { RunState } from "../../src/screens/protocol";
-import { MIN_SPEED_MS, PAUSED_KEY, PAUSE_AFTER_LANGUAGE, PausedRun, RunInput, RunRequest, RunService, RunServiceDeps, isPausable,
+import { MIN_SPEED_MS, addTally, PAUSED_KEY, PAUSE_AFTER_LANGUAGE, PausedRun, RunInput, RunRequest, RunService, RunServiceDeps, isPausable,
   migratePaused, pausedKey, projectKey, readPaused, resumeArgs, writtenLocales } from "../../src/screens/runService";
 import { levelWrites } from "../../src/screens/tabs/review";
 import { KeptStore } from "../../src/screens/tab";
@@ -440,6 +440,44 @@ describe("translation run pause and resume", () => {
     assert.ok(again.checks.includes("flutter"));
   });
 
+  // Hardening: the finish notification says how many texts were written over every part, from the tool's run_tally.
+  it("written, held and failed counts add up over a pause, a restart and the resumed part", async () => {
+    const tallyLine = (locale: string, written: number, held: number, failed: number) =>
+      `saropa-cause: {"v":1,"code":"run_tally","locale":"${locale}","written":${written},"held":${held},"failed":${failed}}\n`;
+    const first = service();
+    const outcome = first.s.start({ tab: "translate", label: "Translating", script: "translate", args: RUN_ARGS, log: "always", ownerGo: true, click: true });
+    first.spawn.last.child.err(progress(3, 10, 12));
+    first.s.pause(first.s.state("run")!.id);
+    first.spawn.last.child.err(tallyLine("ur", 2, 1, 0) + PAUSED_CAUSE).close(1);
+    await outcome;
+    assert.deepEqual(first.s.pausedState("run")!.tally, { ur: { written: 2, held: 1, failed: 0 } });
+    // Kept across a restart: a new service reads the counts back from the kept store.
+    const again = service(first.kept);
+    assert.deepEqual(again.s.pausedState("run")!.tally, { ur: { written: 2, held: 1, failed: 0 } });
+    const resumed = again.s.resume(again.s.pausedState("run")!.id);
+    // A run_tally line is data: it never becomes a notice or a failure cause of the finished run.
+    again.spawn.last.child.err(tallyLine("ur", 5, 0, 1) + tallyLine("fr", 3, 0, 0)).close(0);
+    const end = await resumed;
+    assert.equal(end.ok, true);
+    assert.equal(end.cause, undefined);
+    assert.deepEqual(again.states[again.states.length - 1].tally, { ur: { written: 7, held: 1, failed: 1 }, fr: { written: 3, held: 0, failed: 0 } });
+  });
+
+  it("addTally adds a part's lines to the earlier parts without changing them, and skips what it cannot place", () => {
+    const base = { de: { written: 1, held: 0, failed: 0 } };
+    const line = (facts: Record<string, string | number>) => ({ code: "run_tally", facts });
+    const out = addTally(base, [line({ locale: "de", written: 2, held: 1, failed: 0 }), line({ written: 9, held: 0, failed: 0 }),
+      line({ locale: "fr", written: -1, held: 1.5, failed: "x" }), { code: "all_held", facts: { locale: "de", count: 4 } }]);
+    assert.deepEqual(out, { de: { written: 3, held: 1, failed: 0 }, fr: { written: 0, held: 0, failed: 0 } });
+    assert.deepEqual(base, { de: { written: 1, held: 0, failed: 0 } }, "the earlier parts' record is not changed");
+    assert.equal(addTally(undefined, []), undefined, "a run that reported nothing keeps no empty record");
+    // A damaged kept count is dropped alone; the paused run still resumes.
+    const rec = readPaused({ v: 2, id: "x", tab: "translate", label: "L", args: RUN_ARGS, done: 1, total: 2, words: 3, activeMs: 4,
+      pausedAt: "2026-12-10T00:00:00Z", tally: { de: { written: "2" } } })!;
+    assert.ok(rec);
+    assert.equal(rec.tally, undefined);
+  });
+
   it("a paused run of another project is not offered", async () => {
     const first = service();
     const outcome = first.s.start({ tab: "translate", label: "L", script: "translate", args: RUN_ARGS, log: "always" });
@@ -488,6 +526,31 @@ describe("translation run pause and resume", () => {
     await flush();
     const rec = readPaused(keptRun(kept))!;
     assert.equal(rec.done, 4);
+  });
+
+  // Review fix: a part the editor cut off never sends run_tally, so its texts were missing from the finish count. Each
+  // progress line's outcome is counted as it comes; the tool's end lines, when they arrive, replace those counts.
+  it("each finished text's outcome counts at once, so a part cut off by closing the editor keeps its written count", async () => {
+    const line = (done: number, outcome: string) =>
+      `saropa-progress: {"v":1,"step":"translate","label":"Translating","done":${done},"total":10,"item":"ur","outcome":"${outcome}"}\n`;
+    const first = service();
+    void first.s.start({ tab: "translate", label: "L", script: "translate", args: RUN_ARGS, log: "always", ownerGo: true, click: true });
+    first.spawn.last.child.err(line(1, "written") + line(2, "held") + line(3, "written") + line(4, "failed"));
+    assert.deepEqual(first.s.state("run")!.tally, { ur: { written: 2, held: 1, failed: 1 } });
+    // A repeated line (same done) is not counted twice; an unknown outcome is no count.
+    first.spawn.last.child.err(line(4, "written") + line(5, "unchanged"));
+    assert.deepEqual(first.s.state("run")!.tally, { ur: { written: 2, held: 1, failed: 1 } });
+    first.s.dispose();
+    await flush();
+    assert.deepEqual(readPaused(keptRun(first.kept))!.tally, { ur: { written: 2, held: 1, failed: 1 } });
+    // Resumed: this part counts on top, and its run_tally end lines replace its live counts (never added twice).
+    const again = service(first.kept);
+    const resumed = again.s.resume(again.s.pausedState("run")!.id);
+    again.spawn.last.child.err(line(1, "written") + line(2, "written"));
+    assert.deepEqual(again.s.state("run")!.tally, { ur: { written: 4, held: 1, failed: 1 } });
+    again.spawn.last.child.err('saropa-cause: {"v":1,"code":"run_tally","locale":"ur","written":3,"held":0,"failed":0}\n').close(0);
+    await resumed;
+    assert.deepEqual(again.states[again.states.length - 1].tally, { ur: { written: 5, held: 1, failed: 1 } });
   });
 
   it("the speed appears only after enough texts and time, measured from the first finished text", () => {

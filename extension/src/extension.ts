@@ -33,9 +33,10 @@ import { Bridge } from "./bridge";
 import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
-import { EndedWork, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
-  jobAlertChoices, newBrokenNotice, runEndedText, statusEvents } from "./notifier";
+import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
+  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyRows } from "./notifier";
 import { checkRows, helperJobOn, helperRows, runRows, sidebarRuns } from "./running";
+import { plainLanguageName } from "./screens/tabs/overview";
 import { showRunning } from "./services/runningView";
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
@@ -62,7 +63,8 @@ import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
-import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, sectionOf, tabOfLink } from "./screens/protocol";
+import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, RUN_VIEW_FOCUS_COMMAND, SHOW_RUN_COMMAND, sectionOf, sidebarRun,
+  tabOfLink } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
@@ -490,11 +492,19 @@ class Extension {
     // Fix (UX redesign W7): Show It opened the tab that started the run (Review for a redo), but a translation or
     // redo is shown on the home's run panel; panelTab names the tab that shows it, as the screens' refusal does.
     const shownOn = panelTab(running);
-    const text = causeText(t, { code: "model_busy", facts: { tab: shownOn } });
+    // Fix (review): a translation run or redo is shown by the sidebar's Translate section, not on the page.
+    const inSidebar = sidebarRun(running);
+    const text = causeText(t, { code: "model_busy", facts: { tab: shownOn, ...(inSidebar ? { sidebar: 1 } : {}) } });
     const label = text.action?.label ?? t("Show It");
     void vscode.window.showWarningMessage(`${text.line} ${text.fix}`, label).then((picked) => {
-      // Only the button opens the screen; closing the message leaves everything as it is.
-      if (picked === label) {
+      // Only the button acts; closing the message leaves everything as it is.
+      if (picked !== label) {
+        return;
+      }
+      // A run the sidebar shows: its run row is selected (the page draws nothing of it); else its tab opens.
+      if (inSidebar) {
+        void this.showRun(running.id);
+      } else {
         this.screens.open(shownOn);
       }
     });
@@ -980,17 +990,23 @@ class Extension {
       return;
     }
     paintBar(this.bar, item, (id) => new vscode.ThemeColor(id));
-    // A paused run's click opens the tab whose screen shows its paused bar (with Resume); every other
-    // click that opens a screen opens the Translate home (W9: it took over Overview's language table).
+    // A running or paused translation's click focuses the sidebar's run rows (with Pause, Resume and Stop); any other
+    // run's click opens the tab that shows it; every other click that opens a screen opens the Translate home (W9: it
+    // took over Overview's language table).
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
       // A check at work opens What Is Running, which names it, its project and its time.
       : item.click === "running" ? "saropaTranslate.showRunning"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
-        // W7: a paused run waits on the home's run panel (with Resume), whichever tab started it.
-        : item.click === "paused" && paused ? { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [panelTab(paused)] }
-          // Fix (W1, B2): a run under way opened Overview; its click now opens where it is shown: the home's run panel
-          // for a translation or redo (W7, UX redesign 6: "click opens the home"), else the run's own tab.
-          : item.click === "run" && run ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [panelTab(run)] }
+        // Fix (review): a paused translation run or redo waits in the sidebar's Translate section (with Resume), which
+        // the click now selects (its row, by id); it opened the Translate page, which no longer draws the run. Any
+        // other paused run opens the tab that shows it.
+        : item.click === "paused" && paused ? (sidebarRun(paused) ? { command: SHOW_RUN_COMMAND, title: t("Resume"), arguments: [paused.id] }
+          : { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [panelTab(paused)] })
+          // Fix (W1, B2): a run under way opened Overview; its click now opens where it is shown. Fix (review): a
+          // translation or redo is shown by the sidebar's run rows, so the click selects its row; any other run
+          // opens its own tab.
+          : item.click === "run" && run ? (sidebarRun(run) ? { command: SHOW_RUN_COMMAND, title: t("Open"), arguments: [run.id] }
+            : { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [panelTab(run)] })
           // A failed check's click opens the tab that shows it, with its failure card.
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab] }
           : { command: "saropaTranslate.openScreen", title: t("Translate"), arguments: ["translate"] };
@@ -1104,10 +1120,21 @@ class Extension {
     if (!run.auto && run.phase !== "running" && run.phase !== "paused") {
       this.recordEnded(`run:${run.id}`, { label: run.label, endedAt: run.endedAt || new Date().toISOString() });
     }
-    // runEnds is asked every time, so a run seen running is recognized when it ends.
-    // A failed run is told even with the option off: a failure nobody sees is the dangerous case.
-    // A run that found nothing to do (quiet) is never announced.
-    if (!this.runEnds.ended(run) || run.quiet || this.screenVisible(section) || (!this.gearOptions()["run.notifyOnEnd"] && run.phase !== "failed")) {
+    // runEnds is asked every time (exactly once per change), so a run seen running is recognized when it ends, once.
+    const ended = this.runEnds.ended(run);
+    const enabled = !!this.gearOptions()["run.notifyOnEnd"];
+    // Owner request: a translation run or redo that finished says how many texts it translated, with Open Review,
+    // whether or not a screen is visible (no page draws the run since it moved to the sidebar). It owns that run's
+    // end: the older notice below stays silent for it, so there are never two notifications for one run.
+    // Fix (review): it returned for every finished translation, so one that wrote nothing got no notice at all; now
+    // only a finish notice with text ends here, and any other end falls through to the older notice
+    // (notifier.runEndNotice decides both, so the choice has unit tests).
+    const choice = runEndNotice(run, ended, enabled, this.screenVisible(section), t, (value) => value.toLocaleString(vscode.env.language));
+    if (!choice) {
+      return;
+    }
+    if (choice.kind === "finished") {
+      this.showFinishedNotice(run, choice.notice);
       return;
     }
     const actions = [{ label: t("Open"), run: () => this.openScreen(run.tab) }];
@@ -1741,6 +1768,9 @@ class Extension {
     // One place for everything under way (owner report 2026-12-04): status menu and the Command Palette. W4: the
     // sidebar's title-bar icon is gone (VS Code showed it only under the pointer); run rows answer that question there.
     register("saropaTranslate.showRunning", () => this.showRunning());
+    // Select a run's row in the sidebar (Show It, Resume, the status bar, What Is Running). Not in the Command Palette:
+    // it is a target of those clicks, not an action of its own.
+    register(SHOW_RUN_COMMAND, (runId?: unknown) => this.showRun(runId));
     register("saropaTranslate.turnAlertsOn", () => this.turnAlertsOn());
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
     // Each section's gear and its overflow actions.
@@ -2189,6 +2219,78 @@ class Extension {
     void vscode.window.showInformationMessage(t("Alerts are back on: new wrong translations and helper notifications will be shown."));
   }
 
+  /**
+   * Show Details of the finish notification: each language's written, held-back and failed counts in a native Quick
+   * Pick (non-modal: it closes on Escape or a click elsewhere, and no page is opened unless a row is chosen). A row with
+   * texts held back or failed carries its fix in its detail line; choosing any row opens the Review page, where the
+   * run's texts wait, so a click always shows something.
+   */
+  private async showRunDetails(run: RunState): Promise<void> {
+    const number = (value: number) => value.toLocaleString(vscode.env.language);
+    const rows = tallyRows(run, t, number, plainLanguageName);
+    // The notice offers Show Details only for a run that wrote texts, so its counts exist; this guards a run whose
+    // record changed meanwhile, and still says something rather than opening an empty list.
+    if (!rows.length) {
+      void vscode.window.showInformationMessage(t("No per-language counts were reported for this run."));
+      return;
+    }
+    const picked = await vscode.window.showQuickPick(rows, {
+      title: t("Translation results by language"),
+      placeHolder: t("Select a language to go to its texts."),
+      matchOnDescription: true,
+    });
+    // Closed without a choice: nothing was asked for.
+    if (!picked) {
+      return;
+    }
+    // Each row's own fix (notifier.tallyRows): Review for written texts, Problems narrowed to the language for held
+    // ones, the run's log for failed ones (their reason is written only there), Translate when no log exists.
+    const action = picked.action;
+    if (action.kind === "problems") {
+      this.openScreen("problems", { locale: action.locale });
+    } else if (action.kind === "log" && run.log) {
+      this.openFile(run.log);
+    } else if (action.kind === "translate" || action.kind === "log") {
+      this.openScreen("translate");
+    } else {
+      this.openScreen("review");
+    }
+  }
+
+  /**
+   * The finish notification of a translation run or redo. Shown outside the NoticeGate, as the rate prompt is (review
+   * fix): the gate keeps one notification at a time and only the newest waiting one, so an open finish notice made a
+   * later failure's notice wait, and a second waiting notice dropped it. Buttons: the run's own notice fix when it
+   * ended with one, Open Review, Show Details, and Do not show again (turns run.notifyOnEnd off, as the older notice
+   * does; the sidebar gear turns it back on).
+   */
+  private showFinishedNotice(run: RunState, notice: FinishedNotice): void {
+    const actions: { label: string; run(): unknown }[] = [];
+    // The notice's own fix first: it is about something left to do.
+    if (notice.fix) {
+      const fix = notice.fix;
+      actions.push({ label: fix.label, run: () => (fix.command ? vscode.commands.executeCommand(fix.command) : this.openScreen(fix.tab)) });
+    }
+    actions.push({ label: t("Open Review"), run: () => this.openScreen("review") },
+      { label: t("Show Details"), run: () => this.showRunDetails(run) },
+      { label: t("Do not show again"), run: () => this.config().update("run.notifyOnEnd", false, vscode.ConfigurationTarget.Global) });
+    void vscode.window.showInformationMessage(notice.text, ...actions.map((a) => a.label))
+      .then((label) => actions.find((a) => a.label === label)?.run(), () => undefined);
+  }
+
+  /**
+   * Show a run in the sidebar: reveal, select and focus its row (the run under way first when `runId` names none
+   * there). With no run row to select (the run ended meanwhile) the Translate view is still focused, so the click
+   * always shows the sidebar section that holds runs.
+   */
+  private async showRun(runId?: unknown): Promise<void> {
+    const shown = await this.sidebar.revealRun(typeof runId === "string" ? runId : undefined);
+    // No row: the view itself is the visible outcome ("No translation running" holds the spot).
+    if (!shown) {
+      await vscode.commands.executeCommand(RUN_VIEW_FOCUS_COMMAND);
+    }
+  }
+
   /** What Is Running (services/runningView.ts): this window's checks and runs, the helper and the processes. */
   private showRunning(): void {
     const format = (nowMs: number) => ({ t, number: (value: number) => value.toLocaleString(vscode.env.language),
@@ -2212,7 +2314,8 @@ class Extension {
         if ("tab" in target) {
           this.openScreen(target.tab);
         } else {
-          void vscode.commands.executeCommand(target.command);
+          // A run row of a translation hands its run id, so showRun selects that run's sidebar row.
+          void vscode.commands.executeCommand(target.command, ...(target.args ?? []));
         }
       } });
   }

@@ -15,7 +15,7 @@ import { CheckKind, CheckResult } from "./checks/types";
 import { redact } from "./logFile";
 import { Cause, Refusal } from "./progressLine";
 import { START_OLLAMA_OP, StartOllamaData, canStartOllama, startOllamaKey } from "./screens/ollamaStart";
-import { TabId, isTabId } from "./screens/protocol";
+import { SHOW_RUN_COMMAND, TabId, isTabId } from "./screens/protocol";
 import { Translate } from "./types";
 
 /** The one button that helps with a cause. `file` is a path the screen never sees (it gets a token). */
@@ -124,8 +124,17 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
  */
 // duplicates_fixed (owner decision): a file a run fixed before translating; the tab places it on its language with Undo
 // (duplicates.ts fixedFromCauses), and it is never the reason a run failed.
+// run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
+// clean run never shows it as a notice either.
 export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "none_included", "none_registered",
-  "languages_skipped", "duplicates_fixed"]);
+  "languages_skipped", "duplicates_fixed", "run_tally"]);
+
+/**
+ * The cause line of one language's counts in a translation run or redo that finished or paused (hub cli.run
+ * _report_tally): facts `locale`, `written`, `held`, `failed`. The run service adds them up per language over every
+ * part (RunState.tally); the finish notification and its Show Details read them. Not worded: it is data, not a cause.
+ */
+export const TALLY_CODE = "run_tally";
 
 /** Longest error detail put on a card; the log keeps the rest. */
 const MAX_DETAIL = 200;
@@ -503,6 +512,21 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "run_paused":
       // The owner's own pause, not a failure: the run bar shows Resume beside this line.
       return made(t("Paused. Texts already written are kept."), t("Press Resume to go on."));
+    case TALLY_CODE: {
+      // Data, not a cause (SUCCESS_ONLY_CODES; the finish notification and its Show Details read it). Worded anyway, so
+      // a screen that only has the line says the same counts, each problem with a fix that works (review fix: it sent
+      // both to Review, which lists neither). Held texts still missing or held are on Problems; a failed write's
+      // reason is only in the run's log, which this line cannot point at, so the sentence says where it is.
+      const count = (name: string) => (typeof f[name] === "number" ? f[name] as number : 0);
+      const counts = { locale: word("locale") || t("one language"), written: count("written"), held: count("held"), failed: count("failed") };
+      const line = t("{locale}: {written} translated, {held} held back, {failed} failed.", counts);
+      const failedFix = t("The reason of each failed text is in the run's log (Open Log on the run).");
+      if (counts.held) {
+        const heldFix = t("Texts held back by checks are listed on the Problems page when still missing or held.");
+        return made(line, counts.failed ? `${heldFix} ${failedFix}` : heldFix, problems());
+      }
+      return counts.failed ? made(line, failedFix) : made(line, t("Every text of this language was written."));
+    }
     case "model_busy":
       // UX redesign W6 (owner decision D7): one model run at a time, so a second start is refused, not queued. Not a
       // tool code: the run service words its own refusal here, so every screen says it the same way. Show It opens
@@ -513,6 +537,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       if (f.by === "helper") {
         return made(t("The background helper is translating this project."), t("Pause or stop it, or wait for it to end. Then try again."),
           { label: t("Show It"), tab: "translate" });
+      }
+      // Fix (review): a translation run or redo of this window is shown by the sidebar's Translate section, not on the
+      // page (facts.sidebar, set by runService.modelBusy), so Show It focuses that view; opening the Translate page
+      // showed nothing of the run. A command fix is kept on every tab, since no page draws the run.
+      if (f.sidebar) {
+        return made(t("A translation is running."), t("Pause or stop it, or wait for it to end. Then try again."),
+          { label: t("Show It"), command: SHOW_RUN_COMMAND });
       }
       return made(t("A translation is running."), t("Pause or stop it, or wait for it to end. Then try again."),
         typeof f.tab === "string" && isTabId(f.tab) ? { label: t("Show It"), tab: f.tab } : undefined);

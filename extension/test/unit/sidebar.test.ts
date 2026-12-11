@@ -20,7 +20,7 @@ import { GEAR_OPTIONS, SECTION_IDS, TAB_IDS, TabId } from "../../src/screens/pro
 import { sectionLabel, tabLabel } from "../../src/screens/registry";
 import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
 import { COUNTED_TABS, ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SIDEBAR_CLICK, SidebarInput, TRANSLATE_READY_CONTEXT, badgeFor,
-  blockedWords, clockTime, rowSelection, runContext, runDetails, runOfNode, sectionOptions, sections, sidebarState, tabOfPage } from "../../src/sidebarModel";
+  blockedWords, clockTime, pickRunNode, rowSelection, runContext, runDetails, runOfNode, sectionOptions, sections, sidebarBadges, sidebarState, tabOfPage } from "../../src/sidebarModel";
 import { SidebarRun } from "../../src/running";
 import { EXTENSION, t } from "./helpers";
 
@@ -124,14 +124,30 @@ describe("sections (R36)", () => {
       .map((v: { id: string }) => v.id), ["saropaTranslate.setup"]);
   });
 
-  it("one badge only: the problem count, hidden when zero, unknown or switched off", () => {
+  it("two badges only: the problem count on Check, and a run's percent on Translate", () => {
     assert.equal(badgeFor(3, true, t)?.value, 3);
     assert.equal(badgeFor(0, true, t), undefined);
     assert.equal(badgeFor(null, true, t), undefined);
     assert.equal(badgeFor(3, false, t), undefined);
-    // Only one setProblems target exists in the sidebar code.
+    // Owner request: the Translate view's badge shows a running or paused translation's percent (running.ts runBadge).
+    // Two assignments in the sidebar code: the problem count and that run badge, set from viewBadge on every update.
     const src = fs.readFileSync(path.join(EXTENSION, "src", "sidebar.ts"), "utf8");
-    assert.equal(src.match(/\.badge\s*=/g)?.length, 1);
+    assert.equal(src.match(/\.badge\s*=/g)?.length, 2);
+    assert.match(src, /view\.badge = badges\.check;/);
+    assert.match(src, /runView\.badge = badges\.run;/);
+    // VS Code adds a container's view badges on its icon: while a run's percent shows, the problem count steps aside,
+    // and it comes back once the run badge clears.
+    const going: SidebarRun = { id: "run:r", source: "window", phase: "running", label: "", description: "", tooltip: "",
+      badge: { value: 37, tooltip: "Translating: 37% done (370 of 1000)" } };
+    assert.deepEqual(sidebarBadges(162, [going], t), { check: undefined, run: going.badge });
+    assert.deepEqual(sidebarBadges(162, [], t), { check: badgeFor(162, true, t), run: undefined });
+    // A run without a badge yet (below 1%, no total) and a helper job leave the problem count in place.
+    assert.equal(sidebarBadges(162, [{ ...going, badge: undefined }], t).check?.value, 162);
+    assert.equal(sidebarBadges(162, [{ ...going, source: "helper" }], t).check?.value, 162);
+    assert.deepEqual(sidebarBadges(null, [], t), { check: undefined, run: undefined });
+    // TreeView.badge needs VS Code 1.72 or later.
+    const [major, minor] = String(MANIFEST.engines.vscode).replace(/^\^/, "").split(".").map(Number);
+    assert.ok(major > 1 || minor >= 72);
   });
 });
 
@@ -193,17 +209,54 @@ describe("section gear and overflow menus", () => {
     // A command handed a row reads the run from it; anything else is no row.
     assert.equal(runOfNode({ kind: "run", run: row({ jobId: "j" }) })?.jobId, "j");
     // Every child row names its run too (a click on the bar or the times row reaches the same run).
-    for (const kind of ["bar", "times", "pace", "note"]) {
+    for (const kind of ["bar", "times", "pace", "now", "note", "noteFix"]) {
       assert.equal(runOfNode({ kind, run: row({ runId: "r" }) })?.runId, "r", kind);
     }
     assert.equal(runOfNode({ kind: "other", run: row({}) }), null);
     // The child rows are only those whose fact the run carries, in display order.
-    assert.deepEqual(runDetails(row({ pace: "Measuring speed...", bar: { cells: "░", percent: "0%" }, times: "Elapsed 0:01" })),
-      ["bar", "times", "pace"]);
+    assert.deepEqual(runDetails(row({ pace: "Measuring speed...", bar: { cells: "░", percent: "0%" }, times: "Elapsed 0:01",
+      now: "Now: German, appTitle" })), ["bar", "times", "pace", "now"]);
     assert.deepEqual(runDetails(row({ phase: "paused", note: "Kept." })), ["note"]);
+    // Review fix: a refused Resume's fix is its own row right under the note, so a narrow sidebar never clips it.
+    assert.deepEqual(runDetails(row({ phase: "paused", note: "A translation is running.", noteFix: { label: "Show It", tab: "problems" } })),
+      ["note", "noteFix"]);
     assert.equal(runOfNode("run"), null);
     assert.equal(runOfNode({ kind: "run", run: null }), null);
     assert.equal(runOfNode(undefined), null);
+  });
+
+  // Review fix: the fix was the note row's description, clipped after a long note. The tree code (it needs VS Code, so
+  // it is read as text) labels the fix row with the button's name, gives it the click, and keeps the note row plain.
+  it("a refused Resume's fix row is labeled with the button's name and runs it; the note row carries no description", () => {
+    const src = fs.readFileSync(path.join(EXTENSION, "src", "sidebar.ts"), "utf8");
+    const note = /case "note":([\s\S]*?)break;/.exec(src)![1];
+    assert.ok(!/description/.test(note), "the note row has no description to clip");
+    assert.match(note, /item\.tooltip = run\.note/);
+    const fix = /case "noteFix":([\s\S]*?)break;/.exec(src)![1];
+    assert.match(fix, /item\.label = run\.noteFix\.label;/);
+    assert.match(fix, /item\.command = run\.noteFix\.tab/);
+    // The tooltip carries the full refusal sentence and the act.
+    assert.match(fix, /item\.tooltip = \[run\.note \|\| "", run\.noteFix\.label\]/);
+  });
+
+  // Second review fix: Show It on a paused run's row only focused the view it sat in; it now selects the run's row.
+  it("Show It, Resume, the status bar and What Is Running select the run's own row in the sidebar", () => {
+    const row = (over: Partial<SidebarRun>): { kind: "run"; run: SidebarRun } => ({ kind: "run", run: { id: `run:${over.runId}`,
+      source: "window", phase: "running", label: "", description: "", tooltip: "", ...over } });
+    const paused = row({ runId: "p", phase: "paused" });
+    const going = row({ runId: "g" });
+    const job = row({ source: "helper", jobId: "j", runId: undefined });
+    // No run named (Show It of a refused Resume): the run in the way, the one under way.
+    assert.equal(pickRunNode([job, paused, going]), going);
+    // A named run is that run's very row object (TreeView.reveal finds rows by identity).
+    assert.equal(pickRunNode([job, paused, going], "p"), paused);
+    // A named run no longer drawn falls back; a paused run alone is picked; a helper job never.
+    assert.equal(pickRunNode([paused], "gone"), paused);
+    assert.equal(pickRunNode([job]), null);
+    const src = fs.readFileSync(path.join(EXTENSION, "src", "sidebar.ts"), "utf8");
+    assert.match(src, /reveal\(node, \{ select: true, focus: true, expand: true \}\)/);
+    assert.match(src, /getParent\(node: Node\)/);
+    assert.match(EXTENSION_TS, /register\(SHOW_RUN_COMMAND, \(runId\?: unknown\) => this\.showRun\(runId\)\)/);
   });
 
   it("switching and listing projects are gone; locating the tool hides when it is bundled", () => {

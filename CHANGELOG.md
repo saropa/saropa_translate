@@ -52,6 +52,8 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - A Saropa Translate log channel in the Output panel takes the extension's messages and every run's live output.
 - The background helper writes its output to a dated helper log, and each helper job writes its own run log in the project.
 - Ollama requests are logged to a dated request log, and `ollama serve` and `llama-server` output goes to dated logs.
+- While a translation runs or is paused, the Saropa Translate icon in the activity bar shows its percent done, with the task, percent and count (and "Paused") on hover; the badge clears when the run ends.
+- A translation that finishes and writes texts says how many texts it translated (counting every part of a paused and resumed run) in a notification with Open Review, Show Details and Do not show again, once per run, and keeps the run's own notice (languages skipped, plural texts held) with its button; Show Details lists each language's translated, held-back and failed texts, with held texts opening Problems for that language and failed ones the run's log. A run that wrote nothing gets the usual run-ended notification instead. The finish notification never holds back a failure's notification, and the run-end notification setting now says it covers it.
 
 ### Fixed
 
@@ -73,6 +75,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - A compare run waiting for the graphics card says why on its run bar.
 - Open Log of a run whose log is gone, an out-of-date file link, and Translate clicks that started nothing now say so in the card instead of doing nothing.
 - The Jobs page's refresh and helper-not-running warnings now say what to do.
+- Running translation in the sidebar: a paused run's elapsed time now includes its last part before the pause, the percent uses the display language's decimal mark, the text just translated shows again ("Now: German, appTitle"), a refused Resume's Show It sits on its own row instead of being cut off, and Resume from the Command Palette or status menu, the status bar's click on a running or paused translation, and Show It bring the sidebar's Translate section into view instead of opening a page without the run; on the page, the line under Translate points to the sidebar after a Resume or a Review redo too, keeps the reason when the button is unavailable, and a screen reader hears that the run started.
 
 ### Updated
 
@@ -88,6 +91,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - `scripts/.shared/log_layout.py` is the one definition of the log layout; `extension/src/logFile.ts` is its twin and a test holds them equal.
 - Editor screens send their script errors to the extension log; the screen host logs every message it drops.
 - The style guide allows the one log channel; a guard test allows exactly one.
+- `run` and `redo` send one `run_tally` cause line per language (written, held, failed) when they finish well or pause, and each finished text's progress line carries its `outcome`; the run service counts outcomes as they come (so a part cut off by closing the editor still counts), lets the end lines replace them, adds the parts up and keeps them in the paused-run record; tests for both.
 - Tests for live logs, the helper log and early exit, the request log, the event log layout, the helper's logging, retries, the logs views and tab, and the compare wait label.
 
 ---

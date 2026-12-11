@@ -2,7 +2,9 @@
  * Toasts and notifications (UX plan 4A.6 and choice C11; WS13 task 5, hub plan 6.9 alerts and 8.2
  * toast limits).
  *
- * Every notification goes through one NoticeGate: at most one is open at a time. The extension's own
+ * Every notification goes through one NoticeGate: at most one is open at a time. Two exceptions are shown beside it:
+ * the store rating request and a translation's finish notice (runFinishedNotice), so neither holds back or drops a
+ * failure's notice. The extension's own
  * checks and runs give only two: new broken text found while no Saropa screen is visible, and a run
  * ending while its screen is hidden. Routine results never notify. The new-broken notice offers Show
  * These Texts only: a one-click "Do not show again" silenced every such alert in every project for good
@@ -30,7 +32,7 @@
  * Everything here is pure with an injected clock, so the limits have unit tests.
  */
 import { ProjectCheck } from "./checks/types";
-import { RunState } from "./screens/protocol";
+import { RunState, TabId, sidebarRun } from "./screens/protocol";
 import { AlertRow, JobRow, StatusDoc, Translate } from "./types";
 
 // ---- one notification at a time --------------------------------------------------
@@ -251,6 +253,160 @@ export class RunEnds {
 export function runEndedText(run: RunState, t: Translate): string {
   const summary = run.summary || (run.phase === "failed" ? t("The run did not finish.") : t("Finished."));
   return t("Saropa: {label}. {summary}", { label: run.label, summary });
+}
+
+/** Texts written to the translation files over every part of a run (RunState.tally); 0 when it reported none. */
+export function writtenCount(run: Pick<RunState, "tally">): number {
+  return Object.values(run.tally ?? {}).reduce((sum, t) => sum + t.written, 0);
+}
+
+/** The finish notification: its text, and the button of the run's own notice when one helps (RunState.fix). */
+export interface FinishedNotice {
+  text: string;
+  /** The notice's button: a tab to open or a command to run. Absent when the notice's sentence is the whole fix. */
+  fix?: { label: string; tab?: TabId; command?: string };
+}
+
+/**
+ * The run-finished notification of a translation run or redo (owner request): the number of texts translated, then
+ * the run's own notice and its fix when it ended with one, for a notice with Open Review, Show Details and Do not show
+ * again; or null when none is due, and the caller then falls through to the older run-ended notice. Neutral
+ * information, never a warning: texts held back or failed are listed under Show Details, each with its fix.
+ *
+ * Due only when all hold: the run ended just now (`ended`: RunEnds saw it running in this session, so a reload or a
+ * redraw never repeats it); it is a translation run or redo of this window (finishedNoticeOwns: a pausable run of the
+ * Translate screen; a helper job is no RunState at all); it finished well (phase "done": not paused, not stopped by
+ * the user, not failed, whose own summary and notice already say it); it wrote at least one text over every part;
+ * and the run-end notification option is on (run.notifyOnEnd, whose label says it covers this notice too).
+ *
+ * The count is the written count over every part of a resumed run (RunState.tally: each text's outcome as it
+ * finishes, corrected by the tool's run_tally lines at the end of each part). Fix (hardening): it used to be `done`,
+ * the processed count, which counts held, failed and unchanged texts too. Fix (review): the run's wroteNothing flag
+ * says only that the LAST part wrote nothing, so a resumed run whose earlier parts wrote got no notice; the summed
+ * written count alone decides now. Fix (review): a run that ended with a notice (languages skipped, plural texts held)
+ * lost that notice and its fix here; they are added after the count (RunState.endNotice and fix).
+ */
+export function runFinishedNotice(run: RunState, ended: boolean, enabled: boolean, t: Translate,
+  number: (value: number) => string): FinishedNotice | null {
+  const written = writtenCount(run);
+  // Every condition above; any one missing means no notice from here.
+  if (!ended || !enabled || !finishedNoticeOwns(run) || written <= 0) {
+    return null;
+  }
+  // "1 texts" would be wrong English, so one text has its own sentence.
+  const count = written === 1 ? t("Translation finished: 1 text translated.")
+    : t("Translation finished: {count} texts translated.", { count: number(written) });
+  const text = run.endNotice ? `${count} ${run.endNotice}` : count;
+  const fix = run.endNotice ? noticeFix(run, t) : undefined;
+  return fix ? { text, fix } : { text };
+}
+
+/** Which notification a run's end gets: the finish notice with its text, the older run-ended notice, or none. */
+export type RunEndNotice = { kind: "finished"; notice: FinishedNotice } | { kind: "ended" } | null;
+
+/**
+ * The one decision for a run's end (extension.ts runChanged). A translation run or redo that finished and wrote gets
+ * the finish notice; any other end, a finished translation that wrote nothing included (review fix: it used to get
+ * none at all), gets the older run-ended notice under that notice's own rules: only once it ended just now, never for
+ * a quiet run or while its screen is visible, and with the option off only when it failed (a failure nobody sees is
+ * the dangerous case).
+ */
+export function runEndNotice(run: RunState, ended: boolean, enabled: boolean, screenVisible: boolean, t: Translate,
+  number: (value: number) => string): RunEndNotice {
+  const notice = runFinishedNotice(run, ended, enabled, t, number);
+  if (notice) {
+    return { kind: "finished", notice };
+  }
+  if (!ended || run.quiet || screenVisible || (!enabled && run.phase !== "failed")) {
+    return null;
+  }
+  return { kind: "ended" };
+}
+
+/**
+ * The button of a run's own notice in a notification: the fix itself when it opens a tab or runs a command. A fix the
+ * notification cannot carry (a one-click repair with a token, a file to open) opens the Translate page instead, whose
+ * card shows the same notice with that button. No button when the notice has none: its sentence is the fix.
+ */
+function noticeFix(run: RunState, t: Translate): FinishedNotice["fix"] {
+  const fix = run.fix;
+  if (!fix) {
+    return undefined;
+  }
+  if (fix.tab || fix.command) {
+    return { label: fix.label, ...(fix.tab ? { tab: fix.tab } : {}), ...(fix.command ? { command: fix.command } : {}) };
+  }
+  return { label: t("Open Translate"), tab: "translate" };
+}
+
+/** What choosing a Show Details row does: open Review or Problems (for one language), the run's log, or Translate. */
+export type TallyAction = { kind: "review" } | { kind: "problems"; locale: string } | { kind: "log" } | { kind: "translate" };
+
+/** One row of the finish notification's Show Details list (a native Quick Pick item). */
+export interface TallyRow {
+  locale: string;
+  /** The language's name, with a warning icon when the row is about texts held back or failed. */
+  label: string;
+  /** Its counts. */
+  description: string;
+  /** The fix of a held or failed row, naming where those texts are and that choosing the row goes there. */
+  detail?: string;
+  /** True when the row is about held or failed texts: the one attention signal of the row (style guide 7.11). */
+  attention: boolean;
+  /** What choosing the row does; for an attention row this is its fix. */
+  action: TallyAction;
+}
+
+/**
+ * The Show Details list of a finished run, by language name. Every row's choice does something visible:
+ *   - every text written: a neutral row with the counts; choosing it opens Review, where new texts are reviewed;
+ *   - texts held back by a check: the row's fix opens the Problems page narrowed to that language, where the texts
+ *     still missing or held are listed (review fix: they were said to wait on Review, which does not list them);
+ *   - texts that failed at the write: the reason of each is written only in the run's log, so the fix opens the log
+ *     (review fix: they were said to wait on Review, where nothing stores them). Without a log (it could not be
+ *     written) the fix says to translate that language again on Translate, which shows the reason, and opens it.
+ * A language with both gets two rows, one per fix, since one row can carry one action. Empty without counts.
+ */
+export function tallyRows(run: Pick<RunState, "tally" | "log">, t: Translate, number: (value: number) => string,
+  name: (locale: string) => string): TallyRow[] {
+  const rows: TallyRow[] = [];
+  const languages = Object.entries(run.tally ?? {})
+    .map(([locale, c]) => ({ locale, name: name(locale), c }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const { locale, name: languageName, c } of languages) {
+    const counts = t("{written} translated, {held} held back, {failed} failed",
+      { written: number(c.written), held: number(c.held), failed: number(c.failed) });
+    // One signal per status: the warning icon on the label of an attention row only, never a second marker.
+    const warned = `$(warning) ${languageName}`;
+    const failedRow = (description: string): TallyRow => ({ locale, label: warned, description, attention: true,
+      ...(run.log
+        ? { detail: t("The reason of each failed text is in the run's log. Select to open it."), action: { kind: "log" as const } }
+        : { detail: t("The run's log could not be written. Translate this language again on the Translate page to see the reason. Select to open it."),
+          action: { kind: "translate" as const } }) });
+    if (c.held > 0) {
+      rows.push({ locale, label: warned, description: counts, attention: true, action: { kind: "problems", locale },
+        detail: t("Texts held back by checks are listed on the Problems page for this language when still missing or held. Select to open it.") });
+      // The failed texts of the same language need their own fix, so they get a row of their own.
+      if (c.failed > 0) {
+        rows.push(failedRow(t("{failed} failed at the write", { failed: number(c.failed) })));
+      }
+    } else if (c.failed > 0) {
+      rows.push(failedRow(counts));
+    } else {
+      rows.push({ locale, label: languageName, description: counts, attention: false, action: { kind: "review" } });
+    }
+  }
+  return rows;
+}
+
+/**
+ * True for a run whose end the run-finished notice may tell: a translation run or redo that finished well. The caller
+ * keeps the older run-ended notice silent only when the finish notice actually has text (review fix: a finished run
+ * that wrote nothing used to get no notice at all; it now falls through to the older notice), so a run never gets two.
+ */
+export function finishedNoticeOwns(run: RunState): boolean {
+  // sidebarRun: a translation run or redo of the Translate screen (pausable), the runs the sidebar shows.
+  return run.phase === "done" && sidebarRun(run);
 }
 
 // ---- daemon toasts --------------------------------------------------------------------

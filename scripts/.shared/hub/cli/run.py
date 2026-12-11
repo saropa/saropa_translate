@@ -941,7 +941,10 @@ def _item_reporter(total: int, per_language: dict[str, int] | None = None, run_i
         nonlocal done, words
         locale = None
         key = None
+        # The finished text's outcome under the screen's names (_TALLY_NAMES); None for unchanged and unsent texts.
+        counted = None
         if item is not None:
+            counted = _TALLY_NAMES.get(outcome)
             # The finished text's ID, for the screen's current-text line (W7).
             key = item.key
             _print_item(item, outcome, detail)
@@ -956,7 +959,9 @@ def _item_reporter(total: int, per_language: dict[str, int] | None = None, run_i
         # starts with no planned texts and gains languages only as held texts are released (grow).
         languages = sum(1 for n in left.values() if n > 0) if per_language is not None else None
         _common.progress(t("engine.run.progress.translate"), done=done, total=total, item=locale, step="translate",
-                         words=words, languages=languages, key=key, run=run_id)
+                         words=words, languages=languages, key=key, run=run_id,
+                         # A preview (no run_id) writes nothing, so it sends no outcome a screen could count as written.
+                         outcome=counted if run_id else None)
 
     def drop(locales) -> None:
         """Take languages that will not be translated in this run out of the count, and say the new count.
@@ -1002,6 +1007,9 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     reporter = _item_reporter(len(plan.items), per_language, run_id if keep is None else None)
     # Outcome counts over every model, for the cause of a run that wrote nothing.
     totals: dict[str, int] = {}
+    # The same outcomes per language (written, held back, failed), sent as run_tally at a finish or a pause so a
+    # screen can say how many texts were really written (_report_tally): the counts line above is localized text.
+    by_language: dict[str, dict[str, int]] = {}
     refused_why = ""
     # Shown before the first model loads, which can take a while.
     reporter(None)
@@ -1132,6 +1140,7 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
                 reporter.drop({i.locale for i in items})
         for name, count in report.counts().items():
             totals[name] = totals.get(name, 0) + count
+        _tally_outcomes(by_language, report)
         refused_why = refused_why or next((str(detail or "") for _item, outcome, detail in report.outcomes
                                            if outcome == runner.REFUSED), "")
     # Only a run that met no failure of its own ends as paused (see failed_stop above).
@@ -1140,6 +1149,9 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         # how far it got, so the screen shows Resume and a console reader knows to run it again.
         left = totals.get(runner.NOT_SENT, 0) + never_reached
         _say(t("engine.run.paused", written=totals.get(runner.WRITTEN, 0), left=left))
+        # This part's per-language counts before the pause line, so a screen adds them to the parts a Resume runs
+        # next and the finished run's total covers every part.
+        _report_tally(by_language)
         causes.report("run_paused", written=totals.get(runner.WRITTEN, 0), left=left)
         return EXIT_STOPPED
     # The held notice only on a run that finished well (see _report_held), before a nothing-written cause,
@@ -1148,6 +1160,9 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     if keep is not None:
         return code
     if code == EXIT_OK:
+        # The written counts first, so a notice below (held, nothing written, skipped languages) stays the last
+        # cause line. Only a run that finished well: a failed run's own cause already says how far it got.
+        _report_tally(by_language)
         _report_held(plan)
     _report_nothing_written(totals, refused_why)
     # The skipped languages are the run's last word on a run that finished: the other languages were translated (or
@@ -1213,6 +1228,35 @@ def _report_stop(report: runner.RunReport, backend) -> None:
         causes.report(code, written=written, left=left, detail=causes.one_line(detail or report.stopped))
     elif report.restored:
         causes.report("values_restored", count=len(report.restored), written=written)
+
+
+# The outcomes run_tally counts, under the names a screen shows: written to the file, held back by a check (parked),
+# refused at the write (failed). Unchanged and not-sent texts are neither written nor a problem, so they are left out.
+_TALLY_NAMES = {runner.WRITTEN: "written", runner.PARKED: "held", runner.REFUSED: "failed"}
+
+
+def _tally_outcomes(by_language: dict[str, dict[str, int]], report: runner.RunReport) -> None:
+    """Add one model's outcomes to the per-language counts (written, held, failed)."""
+    for item, outcome, _detail in report.outcomes:
+        name = _TALLY_NAMES.get(outcome)
+        # Unchanged and not-sent texts are not counted (see _TALLY_NAMES).
+        if name is None:
+            continue
+        counts = by_language.setdefault(item.locale, {"written": 0, "held": 0, "failed": 0})
+        counts[name] += 1
+
+
+def _report_tally(by_language: dict[str, dict[str, int]]) -> None:
+    """One run_tally cause line per language: texts written, held back and failed in this run (or part).
+
+    The finish notification says how many texts were written from these, and Show Details lists them per
+    language. A paused part sends its own; the screen adds the parts of a resumed run together. A language
+    whose texts were all unchanged sends nothing, so a run that only met unchanged texts reports no writes.
+    One line per language keeps every fact a flat count (a cause line's facts are flat and bounded).
+    """
+    for locale in sorted(by_language):
+        counts = by_language[locale]
+        causes.report("run_tally", locale=locale, written=counts["written"], held=counts["held"], failed=counts["failed"])
 
 
 def _report_nothing_written(totals: dict[str, int], refused_why: str) -> None:

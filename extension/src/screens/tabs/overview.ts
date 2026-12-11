@@ -490,8 +490,9 @@ export function menuFor(row: Pick<LanguageRow, "total" | "warnings" | "broken" |
 /**
  * The English name of a language code ("ar" -> "Arabic") for a language with no row of its own.
  * The code stays as the answer when the runtime does not know it, so something is always shown.
+ * Exported for the finish notification's Show Details list (extension.ts), which has no project check to name from.
  */
-function plainLanguageName(locale: string): string {
+export function plainLanguageName(locale: string): string {
   try {
     // Codes on disk may use an underscore ("pt_BR"); the lookup wants the dash form.
     return new Intl.DisplayNames(["en"], { type: "language" }).of(locale.replace("_", "-")) || locale;

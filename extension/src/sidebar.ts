@@ -1,6 +1,7 @@
 /*
  * The activity-bar sidebar: three tree views (Translate, Check, Setup; W4) drawn from sidebarModel.sidebarState, the
- * problem-count badge on Check, and each section's gear (options as checkboxes).
+ * problem-count badge on Check, the run's percent badge on Translate while a translation goes or waits paused, and each
+ * section's gear (options as checkboxes).
  *
  * W4 (UX redesign 7.1): the Translate section starts with a row per run under way or paused (this window's
  * translation runs and the background helper's jobs), each with its progress words, a child row with the pace, and
@@ -24,8 +25,9 @@
  */
 import * as vscode from "vscode";
 
-import { BADGE_VIEW, Entry, RunNode, SIDEBAR_CLICK, Section, SidebarState, TRANSLATE_READY_CONTEXT, badgeFor, runContext,
-  runDetails, sectionOptions, sections } from "./sidebarModel";
+import { BADGE_VIEW, Entry, RunNode, SIDEBAR_CLICK, Section, SidebarState, TRANSLATE_READY_CONTEXT, runContext,
+  pickRunNode, runDetails, sectionOptions, sections, sidebarBadges } from "./sidebarModel";
+import { RUN_VIEW } from "./screens/protocol";
 import { Translate } from "./types";
 
 /**
@@ -76,6 +78,31 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
     this.changed.fire();
   }
 
+  /**
+   * The run row objects of the last top-level getChildren, the very objects VS Code holds. TreeView.reveal finds an
+   * element by identity, so revealRun must hand back one of these, not a new object of the same shape.
+   */
+  private runNodes: RunNode[] = [];
+
+  /**
+   * The run row to show for `runId` (Show It, Resume, the status bar, What Is Running): that run's row, else the row of
+   * the window run under way, else a paused window run's row. Null when no run row is drawn.
+   */
+  runNode(runId?: string): RunNode | null {
+    return pickRunNode(this.runNodes, runId);
+  }
+
+  /**
+   * The parent of a row, which TreeView.reveal needs: a run's child row belongs to that run's row (found by run id
+   * among the rows drawn last); every other row is top level.
+   */
+  getParent(node: Node): Node | undefined {
+    if (isRunNode(node) && node.kind !== "run") {
+      return this.runNodes.find((n) => n.run.id === node.run.id);
+    }
+    return undefined;
+  }
+
   getChildren(parent?: Node): Node[] {
     // A run row's children are its progress, times, pace and note rows (only those it has); no other row has children.
     if (parent !== undefined) {
@@ -86,7 +113,9 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
     // no run, a neutral idle line holds that place, so the run's status always has the same spot (owner request: the
     // run panel left the page for the sidebar, to be in view at all times).
     const live = state?.runs || [];
-    const runs: Node[] = this.section.id !== "run" ? [] : live.length ? live.map((run) => ({ kind: "run" as const, run })) : ["idle"];
+    // Kept for revealRun and getParent: the objects handed to VS Code are the ones it can find again.
+    this.runNodes = this.section.id !== "run" ? [] : live.map((run) => ({ kind: "run" as const, run }));
+    const runs: Node[] = this.section.id !== "run" ? [] : this.runNodes.length ? this.runNodes : ["idle"];
     // A run of the Translate tab stands in for the Translate row: its click opens the same home.
     const entries = this.section.entries.filter((e) => !(e.tab === "translate" && state?.hideTranslate));
     // The unlocated tool is shown once instead of as repeated notifications. A tool that comes inside the
@@ -170,7 +199,8 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
 
   /**
    * One child row of a run: plain text with no icon, so it reads as a further line of that run (a stacked panel for a
-   * narrow sidebar, in place of the page's one wide run bar).
+   * narrow sidebar, in place of the page's one wide run bar). The one exception is a refused Resume's fix row, whose
+   * arrow marks it as a button among the plain lines.
    */
   private detailItem(node: RunNode, open: vscode.Command): vscode.TreeItem {
     const { run } = node;
@@ -192,13 +222,25 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
       case "pace":
         item.label = run.pace || "";
         break;
+      case "now":
+        // The text just translated, as the page's run panel said it: proof the run is alive between percent steps.
+        item.label = run.now || "";
+        break;
       case "note":
         item.label = run.note || "";
-        // A refused Resume's fix sits on its own line (style guide 7.11): the description names the act and the
-        // click runs it. Without one the note is neutral info and the click opens the run, as the other rows do.
+        // A narrow sidebar clips a long note, so its tooltip holds the whole sentence.
+        item.tooltip = run.note || run.tooltip;
+        break;
+      case "noteFix":
+        // Fix (review): the refused Resume's fix was the note row's description, clipped after the long note in a
+        // narrow sidebar, so the one way to clear the refusal could be cut off. It is now this row, right under the
+        // note, labeled with the button's name (style guide 7.11: the fix in the same place as the warning). The
+        // tooltip carries the full refusal sentence and the act, since the note row above may be clipped.
         if (run.noteFix) {
-          item.description = run.noteFix.label;
-          item.tooltip = `${run.note || ""}\n${run.noteFix.label}`;
+          item.label = run.noteFix.label;
+          item.iconPath = new vscode.ThemeIcon("arrow-right");
+          item.tooltip = [run.note || "", run.noteFix.label].filter(Boolean).join("\n");
+          // A tab fix opens that tab, as a sidebar click; a command fix runs its command.
           item.command = run.noteFix.tab
             ? { command: "saropaTranslate.openScreen", title: run.noteFix.label, arguments: [run.noteFix.tab, undefined, SIDEBAR_CLICK] }
             : { command: run.noteFix.command!, title: run.noteFix.label };
@@ -242,6 +284,27 @@ export class Sidebar {
       && this.trees.some((tree) => tree.owns(arg, "translate"));
   }
 
+  /**
+   * Reveal, select and focus a run's row in the Translate view (SectionTree.runNode picks it). Fix (second review):
+   * Show It on a paused run's row only focused the view it was clicked in, so nothing visibly happened; selecting the
+   * run in the way shows which run it is. False when no run row is drawn or the reveal failed (the tree was redrawn
+   * between the lookup and the reveal): the caller then focuses the view instead.
+   */
+  async revealRun(runId?: string): Promise<boolean> {
+    const at = this.trees.findIndex((tree) => tree.id === "run");
+    const node = at < 0 ? null : this.trees[at].runNode(runId);
+    if (!node) {
+      return false;
+    }
+    try {
+      await this.views[at].reveal(node, { select: true, focus: true, expand: true });
+      return true;
+    } catch {
+      // A run tick redrew the tree under new row objects; the view is still the place to look.
+      return false;
+    }
+  }
+
   /** Redraw every section. */
   refresh(): void {
     this.trees.forEach((tree) => tree.refresh());
@@ -258,7 +321,7 @@ export class Sidebar {
   }
 
   /**
-   * Take a new state: the entries, the run rows and the Check badge (the only badge). While a run goes its elapsed time
+   * Take a new state: the entries, the run rows, the Check badge and the Translate view's run badge. While a run goes its elapsed time
    * changes every second; when only the run rows changed, only the Translate section is redrawn, so the Check and Setup
    * trees (and any tooltip open on them) are left alone.
    */
@@ -272,10 +335,18 @@ export class Sidebar {
     this.drawn = next;
     this.drawnRest = rest;
     this.state = state;
+    // Both badges from one pure rule (sidebarBadges): VS Code adds the view badges of one container on the activity-bar
+    // icon, so the problem count steps aside while a run's percent shows and returns when the run badge clears. Set on
+    // every update, the run ticks included, so the percent moves with the run. The badge option is already applied:
+    // state.badge is null when it is off.
+    const badges = sidebarBadges(state.badge, state.runs, this.t);
     const view = this.views[sections(this.t).findIndex((s) => s.view === BADGE_VIEW)];
     if (view) {
-      // The badge option is already applied: state.badge is null when it is off.
-      view.badge = badgeFor(state.badge, true, this.t);
+      view.badge = badges.check;
+    }
+    const runView = this.views[sections(this.t).findIndex((s) => s.view === RUN_VIEW)];
+    if (runView) {
+      runView.badge = badges.run;
     }
     if (runsOnly) {
       this.trees.find((tree) => tree.id === "run")?.refresh();

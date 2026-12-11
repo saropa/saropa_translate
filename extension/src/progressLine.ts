@@ -40,7 +40,17 @@ export interface ProgressEvent {
   key?: string;
   /** The backup run id of this translation run or resumed part (W7: Undo This Run restores every part). */
   run?: string;
+  /**
+   * What became of the text a translation run just finished: written, held (back by a check) or failed (refused at the
+   * write); absent for an unchanged or unsent text. The run service counts them as they come (RunState.tally), so a
+   * part the editor cut off still counts what it wrote.
+   */
+  outcome?: TallyOutcome;
 }
+
+/** The outcomes a progress line may name, as RunState.tally counts them. */
+export type TallyOutcome = "written" | "held" | "failed";
+const TALLY_OUTCOMES: readonly string[] = ["written", "held", "failed"];
 
 /** A finite count of zero or more, else undefined (a bad number must not reach a bar). */
 function count(value: unknown): number | undefined {
@@ -117,6 +127,10 @@ export function parseProgressLine(line: string): ProgressEvent | null {
   const run = text(d.run);
   if (run !== undefined) {
     event.run = run;
+  }
+  // Additive field: only the three known outcomes are kept; anything else is no count.
+  if (typeof d.outcome === "string" && TALLY_OUTCOMES.includes(d.outcome)) {
+    event.outcome = d.outcome as TallyOutcome;
   }
   return event;
 }

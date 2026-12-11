@@ -27,7 +27,8 @@ import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
-import { Frame, FromScreen, PauseAt, RunFix, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
+import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen,
+  sectionOf, sidebarRun } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService, projectKey, writtenLocales } from "./runService";
 import { StatusLevel } from "./status";
@@ -488,8 +489,15 @@ export class ScreenHost {
       return "none";
     }
     this.open(run.tab);
-    // Not awaited: the promise settles only when the resumed run ends. Its outcome shows on the screen just
-    // opened (run bar, or the refusal beside Resume on the paused bar).
+    // Fix (review): a translation run or redo is drawn by the sidebar's Translate section, not on the screen just
+    // opened, so the resumed run (or the refusal and its Show It on the paused row) was out of view. The sidebar's run
+    // row of this run (a resumed run keeps its id) is selected too, so the click's outcome is in sight. Through
+    // executeCommand, so tests see the call.
+    if (sidebarRun(run)) {
+      void this.deps.executeCommand(SHOW_RUN_COMMAND, run.id);
+    }
+    // Not awaited: the promise settles only when the resumed run ends. Its outcome shows in the sidebar's run rows
+    // (a translation) or on the screen just opened (run bar, or the refusal beside Resume on the paused bar).
     void this.deps.runs.resume(run.id);
     return "resumed";
   }

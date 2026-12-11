@@ -6,7 +6,8 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
-  jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndedText, statusEvents } from "../../src/notifier";
+  finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyRows, writtenCount }
+  from "../../src/notifier";
 import { ProjectCheck } from "../../src/checks/types";
 import { RunState } from "../../src/screens/protocol";
 import { JobRow, StatusDoc } from "../../src/types";
@@ -293,6 +294,123 @@ describe("a run ended (choice C11)", () => {
     assert.equal(runEndedText(run("failed"), t), "Saropa: Writing fixes. The run did not finish.");
   });
 });
+
+// Owner request: a finished translation says how many texts it translated, with Open Review and Show Details, once per
+// run. The count is the written count over every part (RunState.tally), never the processed count.
+describe("a translation run finished", () => {
+  const tally = (written: number, held = 0, failed = 0) => ({ de: { written, held, failed } });
+  const translation = (phase: RunState["phase"], over: Partial<RunState> = {}) =>
+    run(phase, { tab: "translate", label: "Translating", pausable: true, done: 340, total: 340, tally: tally(340), ...over });
+  const n = (v: number) => v.toLocaleString("en-US");
+  const text = (r: RunState, ended = true, enabled = true) => runFinishedNotice(r, ended, enabled, t, n)?.text ?? null;
+
+  it("says how many texts were translated, from the written counts of every language", () => {
+    assert.equal(text(translation("done", { tally: { de: { written: 1000, held: 3, failed: 1 }, fr: { written: 204, held: 0, failed: 0 } } })),
+      "Translation finished: 1,204 texts translated.");
+    assert.equal(text(translation("done", { tally: tally(1) })), "Translation finished: 1 text translated.");
+    // A redo started from Review is a translation run of the same screen.
+    assert.equal(text(translation("done", { tab: "review" })), "Translation finished: 340 texts translated.");
+    assert.equal(writtenCount({ tally: { de: { written: 2, held: 5, failed: 1 }, fr: { written: 3, held: 0, failed: 0 } } }), 5);
+    assert.equal(writtenCount({}), 0);
+  });
+
+  // Hardening fix: the processed count (`done`) was announced, so held, failed and unchanged texts were counted too.
+  it("never counts held, failed or unchanged texts; a run that wrote nothing gets no finish notice", () => {
+    assert.equal(text(translation("done", { tally: tally(10, 300, 30) })), "Translation finished: 10 texts translated.");
+    // Every text held back or failed: written 0, whatever `done` says.
+    assert.equal(text(translation("done", { tally: tally(0, 300, 40) })), null);
+    // Every text unchanged: no counts at all.
+    assert.equal(text(translation("done", { tally: undefined })), null);
+    assert.equal(text(translation("done", { tally: {} })), null);
+  });
+
+  // Review fix: wroteNothing says only that the LAST part wrote nothing; the summed count decides.
+  it("a resumed run whose last part wrote nothing still says what the earlier parts wrote", () => {
+    assert.equal(text(translation("done", { tally: tally(25, 4), wroteNothing: true })), "Translation finished: 25 texts translated.");
+  });
+
+  // Review fix: the run's own notice (languages skipped, plural texts held) and its button were dropped.
+  it("adds the run's own notice after the count, with its button or Open Translate for one it cannot carry", () => {
+    const skipped = "Not translated: Polish. Its translation file cannot be read. Correct the file. Then translate again.";
+    const withTab = runFinishedNotice(translation("done", { endNotice: skipped, fix: { label: "Open Problems", tab: "problems" } }), true, true, t, n)!;
+    assert.equal(withTab.text, `Translation finished: 340 texts translated. ${skipped}`);
+    assert.deepEqual(withTab.fix, { label: "Open Problems", tab: "problems" });
+    // A one-click repair (op and token) or a file cannot be carried by a notification: the Translate page shows it.
+    const repair = runFinishedNotice(translation("done", { endNotice: skipped, fix: { label: "Remove Duplicate Texts", op: "dupes", token: "x" } }), true, true, t, n)!;
+    assert.deepEqual(repair.fix, { label: "Open Translate", tab: "translate" });
+    // A notice whose sentence is the whole fix: no button.
+    assert.equal(runFinishedNotice(translation("done", { endNotice: skipped }), true, true, t, n)!.fix, undefined);
+    // A stale button without a notice is not offered.
+    assert.equal(runFinishedNotice(translation("done", { fix: { label: "Open Problems", tab: "problems" } }), true, true, t, n)!.fix, undefined);
+  });
+
+  it("shows no finish notice when paused, stopped, failed, not just ended, switched off, or not a translation", () => {
+    for (const phase of ["paused", "stopped", "failed", "running"] as RunState["phase"][]) {
+      assert.equal(text(translation(phase)), null, phase);
+    }
+    // Not just ended (a reload, a redraw of a run already told): never again.
+    assert.equal(text(translation("done"), false), null);
+    // The run-end option off ("Do not show again"): silent.
+    assert.equal(text(translation("done"), true, false), null);
+    // Not a translation of the Translate screen: a preview (not pausable), Problems' Translate Again.
+    assert.equal(text(translation("done", { pausable: false })), null);
+    assert.equal(text(translation("done", { tab: "problems" })), null);
+  });
+
+  it("fires once per run with RunEnds", () => {
+    const ends = new RunEnds();
+    const told = (r: RunState) => runFinishedNotice(r, ends.ended(r), true, t, n);
+    assert.equal(told(translation("running")), null);
+    assert.equal(told(translation("paused")), null, "a pause is no finish");
+    assert.equal(told(translation("running")), null);
+    assert.ok(told(translation("done")));
+    assert.equal(told(translation("done")), null, "the same done state again tells nothing");
+    assert.equal(finishedNoticeOwns(translation("failed")), false);
+    assert.equal(finishedNoticeOwns(run("done")), false);
+  });
+
+  // Review fix: a finished translation that wrote nothing got no notice at all; it falls through to the older notice.
+  it("chooses the finish notice when it has text, else the older run-ended notice under its own rules", () => {
+    const choose = (r: RunState, visible = false, enabled = true) => runEndNotice(r, true, enabled, visible, t, n);
+    assert.equal(choose(translation("done"))?.kind, "finished");
+    // Wrote nothing: the older notice, unless the screen is visible or the option is off.
+    assert.deepEqual(choose(translation("done", { tally: tally(0, 5) })), { kind: "ended" });
+    assert.equal(choose(translation("done", { tally: tally(0, 5) }), true), null);
+    assert.equal(choose(translation("done", { tally: tally(0, 5) }), false, false), null);
+    // A failure is always told; a quiet run never; a run not just ended never.
+    assert.deepEqual(choose(translation("failed"), false, false), { kind: "ended" });
+    assert.equal(choose(translation("done", { tally: undefined, quiet: true })), null);
+    assert.equal(runEndNotice(translation("done"), false, true, false, t, n), null);
+  });
+
+  // Owner request: Show Details lists each language's counts; review fix: each held or failed row's fix really works.
+  it("lists each language with its counts, held texts to Problems for that language, failed texts to the log", () => {
+    const names: Record<string, string> = { de: "German", fr: "French", ar: "Arabic" };
+    const rows = tallyRows({ log: "L", tally: { de: { written: 1200, held: 3, failed: 0 }, fr: { written: 5, held: 0, failed: 0 },
+      ar: { written: 1, held: 2, failed: 4 } } }, t, n, (l) => names[l] ?? l);
+    // Sorted by name; Arabic has held and failed texts, so two rows, one per fix.
+    assert.deepEqual(rows.map((r) => r.locale), ["ar", "ar", "fr", "de"]);
+    const [arHeld, arFailed, fr, de] = rows;
+    assert.equal(de.description, "1,200 translated, 3 held back, 0 failed");
+    // One signal: the warning icon on the label of an attention row, its fix in the same row.
+    assert.equal(de.label, "$(warning) German");
+    assert.deepEqual(de.action, { kind: "problems", locale: "de" });
+    assert.match(de.detail!, /Problems page for this language/);
+    assert.deepEqual(arHeld.action, { kind: "problems", locale: "ar" });
+    assert.equal(arFailed.description, "4 failed at the write");
+    assert.deepEqual(arFailed.action, { kind: "log" });
+    assert.match(arFailed.detail!, /run's log/);
+    // Every text written: neutral, no icon and no fix line; choosing it opens Review.
+    assert.deepEqual(fr, { locale: "fr", label: "French", description: "5 translated, 0 held back, 0 failed", attention: false, action: { kind: "review" } });
+    // Failed with no log (it could not be written): the fix is to translate again on Translate, which shows the reason.
+    const noLog = tallyRows({ tally: { de: { written: 0, held: 0, failed: 2 } } }, t, n, (l) => l);
+    assert.equal(noLog.length, 1);
+    assert.deepEqual(noLog[0].action, { kind: "translate" });
+    assert.match(noLog[0].detail!, /Translate page/);
+    assert.deepEqual(tallyRows({}, t, n, (l) => l), []);
+  });
+});
+
 
 describe("one notification at a time", () => {
   it("holds the newest waiting one until the open one closes, then runs the clicked button", async () => {

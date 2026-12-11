@@ -60,7 +60,7 @@ project.
 | `saropaTranslate.pythonPath` | Python to run the tool with; empty uses `py -3` (Windows) or `python3` |
 | `saropaTranslate.dataPath` | Where audits, settings and logs are kept; empty uses the default data folder |
 | `saropaTranslate.run.confirmWrites` | Ask before every file change, also after its preview |
-| `saropaTranslate.run.notifyOnEnd` | Show a notification when a run ends while its screen is hidden |
+| `saropaTranslate.run.notifyOnEnd` | Show a notification when a translation run or redo finishes with texts translated, and when any other run ends while its screen is hidden |
 | `saropaTranslate.notifyNewProblems` | Show a notification when new broken text is found while no Saropa screen is visible |
 | `saropaTranslate.setup.checkUpdates` | Look for newer Ollama and Python versions during the Setup check, so an upgrade can be offered |
 
