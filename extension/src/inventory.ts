@@ -366,6 +366,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.ollama_signin", "engines"),
   // Moves the Ollama program to another folder by reinstalling it there (Windows; download and confirmation in its card).
   control("engines.ollama_move", "engines"),
+  // Sizes of Ollama's logs and update downloads (read with the status) and their Clean Up (confirmed; Windows).
+  control("engines.ollama_data", "engines"),
+  // Moves Ollama's logs, downloads and settings folder behind a junction, with Undo Move (Windows).
+  control("engines.ollama_data_move", "engines"),
   // Stores the old NLLB model folder (path only; reads and runs no model). Developer view, like the NLLB row.
   control("engines.nllb_folder", "engines", { dev: true }),
   // The Larger model card (screens/tabs/enginesLlamacpp.ts): the hub's own llama.cpp server for @llama.cpp models.

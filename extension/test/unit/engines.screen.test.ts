@@ -1047,6 +1047,49 @@ describe("engines screen: Ollama program folder", () => {
   });
 });
 
+describe("engines screen: Ollama logs and downloads", () => {
+  /** A logs-and-downloads view model (enginesData.ts) with the given overrides. */
+  const dataWith = (extra: Record<string, unknown> = {}) => ({ folder: "C:\\Local\\Ollama", exists: true, total: "505 MB", logs: "504 MB",
+    downloads: "0 B", files: [{ path: "C:\\Local\\Ollama\\server-1.log", size: "249 MB", inUse: false }], linkedTo: null, busy: null,
+    clean: { label: "engines.data.clean", params: { size: "504 MB" }, op: "dataClean" }, bigLog: null, copies: [],
+    move: { label: "engines.data.move", token: "tok-move" }, undo: null, unfinished: null, missing: null, readError: null, outcome: null,
+    level: "ok", ...extra });
+  const card = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-part-ollamaData")[0];
+  const labels = (n: FakeElement) => n.findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+
+  it("sits under Folders and disk with the sizes, each file, Clean Up and the move, unmarked", () => {
+    const l = showing("current", { ollamaData: dataWith() });
+    assert.equal(byClass(section(l, "folders"), "engines-part-ollamaData").length, 1);
+    const c = card(l);
+    for (const text of ["505 MB", "504 MB", "server-1.log", "249 MB"]) {
+      assert.ok(c.textContent.includes(text), text);
+    }
+    assert.deepEqual(labels(c), ["Clean Up 504 MB", "Move Ollama Logs and Downloads"]);
+    assert.equal(c.findAll((el) => el.classList.contains("codicon-warning")).length, 0);
+  });
+
+  it("Clean Up asks through its op; a moved folder names where the files are", () => {
+    const l = showing("current", { ollamaData: dataWith({ linkedTo: "D:\\OllamaData", move: null, undo: { label: "engines.data.undo", token: "tok-undo" } }) });
+    const c = card(l);
+    assert.ok(c.textContent.includes("D:\\OllamaData"));
+    assert.ok(labels(c).includes("Undo Move"));
+    c.findAll((el) => el.tagName === "button" && el.textContent === "Clean Up 504 MB")[0].click();
+    assert.equal(l.posted.filter((m) => m.type === "op").pop()?.op, "dataClean");
+  });
+
+  it("an unfinished move shows its warning with Finish Recovery, also under the closed header", () => {
+    const l = showing("current", { ollamaData: dataWith({ level: "attention", clean: null, move: null,
+      unfinished: { button: { label: "engines.data.recover", token: "tok-recover" } } }) });
+    assert.deepEqual(labels(card(l)), ["Finish Recovery"]);
+    assert.deepEqual(fixes(l, "folders").map((b) => b.textContent), ["Finish Recovery"]);
+  });
+
+  it("a missing destination with no backup says what to do", () => {
+    const l = showing("current", { ollamaData: dataWith({ level: "attention", move: null, missing: { target: "E:\\Gone", button: null } }) });
+    assert.ok(card(l).textContent.includes("Reconnect that drive"));
+  });
+});
+
 describe("engines screen: the sign-in card", () => {
   it("shows the last sign-in start on a 12-hour clock, with Start Ollama as the kit's token button", () => {
     const signin = { level: "attention", line: "engines.signin.on", command: "pythonw", runs: "ollama serve", others: [], unread: [],
