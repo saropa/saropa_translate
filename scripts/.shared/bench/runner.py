@@ -350,6 +350,11 @@ class Executor:
         problems: list[dict] = []
         pulled = {m.get("name") for m in self.client.models()}
         check = getattr(self.client, "check_fits", None)
+        # Fix: a llama.cpp model's memory need depends on the free card memory (what does not fit on the card
+        # goes to system memory), so checking while another client's model held the card refused the run at
+        # once instead of waiting. The card is waited for first, only when such a check is going to be made.
+        if check is not None and any(c.split and self._pending(c) for c in self.plan.candidates):
+            self._wait_for_card([admission.other_models_probe(self.client.ps)])
         for cand in self.plan.candidates:
             # A finished candidate is not loaded again, so its fit does not matter now.
             if not self._pending(cand):
@@ -369,6 +374,16 @@ class Executor:
         record["skipped"] = reason
         self.skipped.append({"candidate": cand.id, "model": cand.model, "reason": reason, "error": error})
 
+    @staticmethod
+    def _spilled(model: str, entry: dict, measured_dropped: bool) -> Exception:
+        """The refusal for a load that is not fully on the card; a load /api/ps does not list is a failed load."""
+        from hub.engines.ollama import LoadRefused, NotResident  # noqa: PLC0415 - only a skip needs them
+        # Not listed at all: "did not fit" would be a guess, so it is said as what is known.
+        if not entry:
+            return LoadRefused(f"{model} is not listed as loaded after the load", model=model)
+        return NotResident(model, need_bytes=entry.get("size"), card_bytes=entry.get("size_vram"),
+                           measured_dropped=measured_dropped)
+
     def _need_mib(self, cand: Candidate, row: dict) -> tuple[int | None, str]:
         """The free graphics memory *cand* needs, in MiB, and where the figure comes from.
 
@@ -382,6 +397,13 @@ class Executor:
             if measured:
                 return admission.need_mib_from_size(measured), "measured"
         return admission.need_mib_from_size(row.get("size")), "file"
+
+    def _wait_for_card(self, probes: list) -> float:
+        """Wait until every probe is clear; seconds waited. Past the time limit the run stops with the reason."""
+        try:
+            return admission.wait_until_clear(probes, self.wait_s, self.poll_s, self.clock, self.sleep, self.log)
+        except admission.AdmissionTimeout as exc:
+            raise RunAborted(f"{exc}; rerun when it is free, or raise --wait-gpu-minutes") from exc
 
     def _loaded(self, model: str) -> dict | None:
         """The /api/ps entry for *model*, if loaded."""
@@ -414,11 +436,7 @@ class Executor:
             record["need_mib"], record["need_source"] = need, source
             admitted_by_measure = source == "measured"
             probes.append(admission.free_vram_probe(self.memory_query, need))
-        try:
-            record["admission_wait_s"] = admission.wait_until_clear(
-                probes, self.wait_s, self.poll_s, self.clock, self.sleep, self.log)
-        except admission.AdmissionTimeout as exc:
-            raise RunAborted(f"{exc}; rerun when it is free, or raise --wait-gpu-minutes") from exc
+        record["admission_wait_s"] = self._wait_for_card(probes)
         sampler = self.sampler_factory()
         sampler.start()
         try:
@@ -452,7 +470,10 @@ class Executor:
             elif not record["fits_gpu"]:
                 # Plan 5.6: otherwise unload and step down; for the benchmark,
                 # the candidate fails the GPU criterion and is not run.
-                self._skip(cand, record, "size_vram != size (spills to CPU)")
+                # Fix: the skip carried no error object, so the command reported it as "not downloaded" and
+                # advised a download. It now carries the real refusal with needed and free memory.
+                refused = self._spilled(cand.model, entry, admitted_by_measure and self.sizes is not None)
+                self._skip(cand, record, str(refused), refused)
                 self.log(f"[bench] {cand.id}: not fully on GPU ({entry}); skipped")
                 return
             for p in self._pending(cand):

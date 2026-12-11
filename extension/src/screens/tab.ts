@@ -371,6 +371,13 @@ export interface TabController {
   /** The check kinds the tab shows; each is rechecked when the tab opens and its result is stale. */
   checks: CheckKind[];
   /**
+   * The check whose time the header's "Checked {time}" shows, when it is not the first of `checks` after
+   * the prerequisite check: the one behind the numbers the tab headlines. A function, because the answer can
+   * depend on the project (one with nothing to translate has no such numbers). The header is the only place a
+   * tab's check time shows, so this must name the right check.
+   */
+  freshness?(ctx: TabContext): CheckKind;
+  /**
    * Check kinds the tab shows but does not run on opening: the controller asks for one when the user
    * picks the view that needs it. Their results and progress redraw the tab like `checks`.
    */

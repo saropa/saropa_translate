@@ -50,14 +50,19 @@ export function output(r: CliResult): string {
 
 /**
  * One progress sink shared by commands that run at the same time: each command's newest "N of M" language
- * count is kept, and the sum of all of them is reported as one line ("Reading the texts to review (40 of 108)").
+ * count is kept, and one line is reported for all of them.
  *
  * Fix (owner report 2026-12-10): the three long reads each printed their own count; at the same time they would
  * replace one another's line, and before they printed any the step sat for minutes with no sign of life.
+ * Fix: the counts were added up, so three reads of 36 languages showed "of 108". The line now counts languages:
+ * how far the slowest read still running is, with that read's own words (which name the language and file it is
+ * on). The count never goes back when a read that started later reports for the first time.
  */
 export class MergedProgress {
-  private readonly parts = new Map<number, { done: number; total: number }>();
+  private readonly parts = new Map<number, { done: number; total: number; label: string }>();
   private next = 0;
+  /** The count last reported. */
+  private shown = 0;
 
   constructor(private readonly report: (event: ProgressEvent) => void, private readonly label: string) {}
 
@@ -66,23 +71,27 @@ export class MergedProgress {
     this.report({ step: "review_read", label: this.label });
   }
 
-  /** A sink for one more command; its counted lines join the sum, its other lines are left out. */
-  sink(): (event: ProgressEvent) => void {
+  /**
+   * Run one more command, handing it the sink for its progress lines; counted lines are merged, others left
+   * out. The command stops counting when it ends: one that stopped early (a file it could not read) would
+   * otherwise stay "the slowest" and freeze the line while the others work.
+   */
+  follow<T>(call: (sink: (event: ProgressEvent) => void) => Promise<T>): Promise<T> {
     const id = this.next++;
-    return (event) => {
-      // Only counted lines add up; a label-only line of one command would hide the others' count.
-      if (event.total === undefined) {
+    return call((event) => {
+      // Only counted lines can be compared; a label-only line of one command would hide the others' count.
+      if (!event.total) {
         return;
       }
-      this.parts.set(id, { done: event.done ?? 0, total: event.total });
-      let done = 0;
-      let total = 0;
-      for (const part of this.parts.values()) {
-        done += part.done;
-        total += part.total;
-      }
-      this.report({ step: "review_read", label: this.label, done, total });
-    };
+      this.parts.set(id, { done: event.done ?? 0, total: event.total, label: event.label || this.label });
+      // A narrowed read has fewer languages, so reads are compared by the share each has done.
+      const all = [...this.parts.values()];
+      const total = Math.max(...all.map((p) => p.total));
+      const slowest = all.reduce((a, b) => (b.done / b.total < a.done / a.total ? b : a));
+      // Multiplied before dividing: (1 / 49) * 49 is just under 1 and would round down to "0 of 49".
+      this.shown = Math.min(total, Math.max(this.shown, Math.floor((slowest.done * total) / slowest.total)));
+      this.report({ step: "review_read", label: slowest.label, done: this.shown, total });
+    }).finally(() => this.parts.delete(id));
   }
 }
 
@@ -101,19 +110,19 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   const merged = new MergedProgress(ctx.progress, "Reading the texts to review");
   merged.start();
   const pending = {
-    a: ctx.cli(attentionArgs(folder), merged.sink()),
-    l: ctx.cli(levelsListArgs(folder), merged.sink()),
+    a: merged.follow((sink) => ctx.cli(attentionArgs(folder), sink)),
+    l: merged.follow((sink) => ctx.cli(levelsListArgs(folder), sink)),
     // Narrow the list: the problem and English-changed filters make the tool list fewer texts, so they are
     // read as a second list and used for the approved and locked groups only (the whole list stays whole).
-    n: filters.hasFinding || filters.sourceChanged ? ctx.cli(levelsListArgs(folder, filters), merged.sink()) : null,
-    p: ctx.cli(projectsListArgs(), merged.sink()),
-    s: ctx.cli(previewArgs(folder, filters), merged.sink()),
+    n: filters.hasFinding || filters.sourceChanged ? merged.follow((sink) => ctx.cli(levelsListArgs(folder, filters), sink)) : null,
+    p: merged.follow((sink) => ctx.cli(projectsListArgs(), sink)),
+    s: merged.follow((sink) => ctx.cli(previewArgs(folder, filters), sink)),
     // Fix (code review): the Translate home's "N translations fail a newer check" read the list above, so it
     // followed Review's --since/--check choices. While one is on, the whole list is read as well, for that count;
     // without one the list above is already whole and is not read twice.
-    w: filters.since !== null || filters.check !== null ? ctx.cli(previewArgs(folder), merged.sink()) : null,
-    b: ctx.cli(restoreListArgs(folder), merged.sink()),
-    g: ctx.cli(oldGeneratorArgs(folder), merged.sink()),
+    w: filters.since !== null || filters.check !== null ? merged.follow((sink) => ctx.cli(previewArgs(folder), sink)) : null,
+    b: merged.follow((sink) => ctx.cli(restoreListArgs(folder), sink)),
+    g: merged.follow((sink) => ctx.cli(oldGeneratorArgs(folder), sink)),
   };
   const a = await pending.a;
   const attention: AttentionData | null = a.code === 0 ? parseAttention(a.json ?? a.stdout) : null;

@@ -139,14 +139,14 @@
 
   /**
    * The headline: counts, what the order is for, and the idle runs' state with Open Settings when they are
-   * off or cannot start. checkedAt: left out under a "Last good check" label, which already says the time.
+   * off or cannot start.
    */
-  function head(state, ctx, checkedAt) {
+  function head(state, ctx) {
     const on = state.rows.filter(function (r) { return r.on; }).length;
     // The sentence about the order must not promise idle runs while they are off; an empty list has no order.
     const detail = state.rows.length ? t(state.idleOn === false ? "projects.headline.detail_off" : "projects.headline.detail") : null;
     return [
-      kit.headline({ tone: "info", title: tp("projects.headline", state.rows.length, { on: on }), detail: detail, checkedAt: checkedAt }),
+      kit.headline({ tone: "info", title: tp("projects.headline", state.rows.length, { on: on }), detail: detail }),
       // Neutral: idle runs being off is a choice, not a fault; the way to change it is named beside it.
       state.idleOn === false ? noteLine(null, t("projects.idle.off"), settingsButton(ctx)) : null,
       // One line for what stops every idle run; Settings names the cause and its fix. No row claims to wait.
@@ -185,7 +185,7 @@
     return kit.failure(Object.assign(words, { fixButton: words.fixButton || trying ? [words.fixButton, trying] : null,
       retry: state.retrying ? null : { label: t("projects.retry"), onClick: function () { ctx.op("recheck"); } },
       onOpenLog: logRef ? function () { ctx.openRef(logRef); } : null,
-      lastGood: state.status === "ok" ? { at: state.checkedAt, node: el("div", { class: "projects-slot" }, head(state, ctx, null)) } : null }));
+      lastGood: state.status === "ok" ? { at: state.checkedAt, node: el("div", { class: "projects-slot" }, head(state, ctx)) } : null }));
   }
 
   /** Python or the tool files are missing: nothing here can be read until Setup > Engine fixes it. */
@@ -282,12 +282,13 @@
       const listed = !off && state.status !== "failed";
       // A failed recheck keeps the last good list under the failure card (style guide 4).
       const bad = !off && (state.status === "failed" || state.lastGood);
+      // checkedAt is in the key for the failed card, whose "Last good check" label shows it.
       const headParts = [state.rows.length, state.rows.map(function (r) { return r.on; }), state.checkedAt, state.idleOn, state.idleBlocked];
       slots.off.draw(off ? state.prereq : null, function () { return off ? unavailable(ctx) : null; });
       slots.failed.draw(bad ? [state.status, state.error, state.retrying, headParts] : null,
         function () { return bad ? failed(state, ctx) : null; });
       // With a last good list the headline sits inside the failure card, under its label.
-      slots.head.draw(listed && !bad ? headParts : null, function () { return listed && !bad ? head(state, ctx, state.checkedAt) : null; });
+      slots.head.draw(listed && !bad ? headParts : null, function () { return listed && !bad ? head(state, ctx) : null; });
       slots.list.draw(listed ? [state.rows, state.busy, state.note, state.canOpen] : null,
         function () { return listed ? listCard(state, ctx) : null; });
       // After the host's own redraw steps, which park focus on the panel when the focused control is gone.

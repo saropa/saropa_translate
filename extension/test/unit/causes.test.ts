@@ -49,6 +49,17 @@ describe("failure causes: words and fixes", () => {
     assert.equal(text.action?.tab, "engines");
   });
 
+  it("a model that did not fit on the card says needed against room, and how much to free", () => {
+    const cause: Cause = { code: "not_resident", facts: { model: "m:9b", need_bytes: 6 * 1024 ** 3, free_bytes: 5 * 1024 ** 3 } };
+    const text = causeText(t, cause, "benchmark");
+    assert.equal(text.line, "m:9b needs 6.0 GB of graphics memory; the card had room for 5.0 GB.");
+    assert.match(text.fix, /Free 1024 MB or more/);
+    // Never the download advice: the model is on this PC.
+    assert.doesNotMatch(`${text.line} ${text.fix}`, /[Dd]ownload/);
+    // Without numbers the plain sentence stays.
+    assert.equal(causeText(t, { code: "not_resident", facts: { model: "m:9b" } }, "benchmark").line, "m:9b did not fit fully on the graphics card.");
+  });
+
   it("an unknown cause quotes one cleaned line, never a class path", () => {
     const card = causeCard({ t, project: null, ref: () => "r" }, { code: "unknown", facts: { detail: "TypeError: boom" } });
     assert.deepEqual(card, { reason: "Reason: boom." });

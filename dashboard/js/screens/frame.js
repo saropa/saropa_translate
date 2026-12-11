@@ -436,8 +436,11 @@
         freshWords = "";
       }
       if (failed) {
-        // The failure takes the place of "Checked": the last good result's time is on its own card below.
+        // The failure takes the place of "Checked": when the headline's own check failed, the last good
+        // result's time is on its card below. When another check failed, the tab's numbers are as fresh as
+        // before and the header is the only place that says so.
         failedNodes(failed).forEach(function (node) { freshness.appendChild(node); });
+        if (failed.keepTime && !first) { freshness.appendChild(kit.relTime(f.checkedAt, "kit.header.checked")); }
       } else if (!busy) {
         // Fix (owner): "Checked 1 hour ago" stood beside a running check and contradicted it, so the last
         // check's time (or "Not checked yet") shows only while nothing runs.

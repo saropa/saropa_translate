@@ -526,10 +526,7 @@
       // there is truly no next step.
       // W3: while steps block the first run, the detail says how many are left (UX redesign 7.2).
       detail: done && !filesWait && !finishFiles() ? t("translate.head.done_detail")
-        : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : null,
-      // Fix (owner): "Checked 1 hour ago" showed in the header and again here. The header says it; only a failed
-      // count keeps it here, since the header then shows the failure in its place.
-      checkedAt: state.error ? state.checkedAt : null
+        : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : null
     });
     // Inside the headline card, beside what it holds back.
     kit.append(headline, [approval]);
@@ -1648,6 +1645,10 @@
         kit.causeProps(error, ctx, { line: t("translate.failed.line"), fix: t("translate.failed.fix") }), { log: error.log,
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
         retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
+      // The counts below are from the last count that worked; the header shows the failure, so their age is here.
+      if (state.lastGoodAt) {
+        view.failure.appendChild(el("p", { class: "kit-last-good-label" }, kit.relTime(state.lastGoodAt, "kit.state.last_good")));
+      }
     }
     // The first count is still under way: a plain fact, not a warning (nothing needs doing), since Translate works
     // without it (owner ruling, contacts report).

@@ -1482,6 +1482,7 @@
   "{model} is not downloaded.": "{model} is not downloaded.",
   "{model} needs llama.cpp build {min} or newer.": "{model} needs llama.cpp build {min} or newer.",
   "{model} needs {need} GB of free memory; {free} GB is free.": "{model} needs {need} GB of free memory; {free} GB is free.",
+  "{model} needs {need} GB of graphics memory; the card had room for {free} GB.": "{model} needs {need} GB of graphics memory; the card had room for {free} GB.",
   "{model} was not loaded: free graphics memory could not be read.": "{model} was not loaded: free graphics memory could not be read.",
   "{model} was not loaded: too little free graphics memory.": "{model} was not loaded: too little free graphics memory.",
   "{model} was not started: too little free memory.": "{model} was not started: too little free memory.",

@@ -21,6 +21,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from hub.adapters import base  # noqa: E402
 
@@ -39,7 +40,7 @@ def refs_of(adapter, root, cfg):
     return sources, {r.locale: r for r in refs if not r.is_source}
 import json  # noqa: E402
 
-from hub.adapters import html_tm  # noqa: E402
+from hub.adapters import _catalog, html_tm  # noqa: E402
 
 CFG = {"catalogs": "i18n_data/catalogs/*.json", "pattern": "i18n_data/tm/{file_tag}.json",
        "locales": ["de", "pt-BR"], "file_tags": {"pt-BR": "pt-br"}}
@@ -106,6 +107,59 @@ class HtmlTmTests(unittest.TestCase):
         self.assertEqual(html_tm.provenance_path("i18n_data/tm/de.json"), "i18n_data/tm/de.prov.json")
         with self.assertRaises(base.AdapterConfigError):
             html_tm.provenance_path("i18n_data/tm/de.txt")
+
+
+class EnglishCacheTests(unittest.TestCase):
+    """English files are parsed once however many languages read them, within a size limit."""
+
+    def test_many_catalogs_are_each_parsed_once_across_languages(self):
+        """Twelve catalogs and three languages: every English file is parsed once, not once per language."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "i18n_data" / "catalogs").mkdir(parents=True)
+            (root / "i18n_data" / "tm").mkdir()
+            for n in range(12):
+                (root / "i18n_data" / "catalogs" / f"p{n}.json").write_text(json.dumps({f"k{n}": f"Page {n}"}), "utf-8")
+            for tag in ("de", "fr", "ja"):
+                (root / "i18n_data" / "tm" / f"{tag}.json").write_text(json.dumps({"k0": tag}), "utf-8")
+            sources, locales = refs_of(html_tm, root, {**CFG, "locales": ["de", "fr", "ja"], "file_tags": {}})
+            parsed: list[str] = []
+            real = _catalog.JsonDoc.parse
+
+            def counting(data, label):
+                """The real parse, noting which file it was asked for."""
+                parsed.append(label)
+                return real(data, label)
+
+            with mock.patch.object(_catalog.JsonDoc, "parse", side_effect=counting):
+                for ref in locales.values():
+                    for source in sources:
+                        html_tm.read(root, ref, source)
+            english = [label for label in parsed if "catalogs" in label]
+            self.assertEqual(len(english), 12)
+
+    def test_the_cache_stays_within_its_size_and_still_hits_when_not_everything_fits(self):
+        """Three files, room for two, read in the same order again and again: the two kept are reused."""
+        files = [json.dumps({"k": str(n) * 20}).encode() for n in range(3)]
+        now = [0.0]
+        cache = _catalog._SourceCache(len(files[0]) * 2, clock=lambda: now[0])
+        first = [cache.parse(data, str(n)) for n, data in enumerate(files)]
+        again = [cache.parse(data, str(n)) for n, data in enumerate(files)]
+        self.assertEqual([a is b for a, b in zip(first, again)], [True, True, False])
+        self.assertLessEqual(cache.used, cache.budget)
+
+    def test_idle_files_make_room_and_an_edited_file_replaces_itself(self):
+        """A file unused for a while is dropped for a new one; a changed file is parsed afresh, counted once."""
+        files = [json.dumps({"k": str(n) * 20}).encode() for n in range(3)]
+        now = [0.0]
+        cache = _catalog._SourceCache(len(files[0]) * 2, clock=lambda: now[0])
+        old = cache.parse(files[0], "a")
+        cache.parse(files[1], "b")
+        now[0] += _catalog._IDLE_SECONDS
+        cache.parse(files[2], "c")
+        self.assertEqual(list(cache._docs), ["b", "c"])
+        self.assertIsNot(cache.parse(files[0], "c"), old)
+        self.assertEqual(cache.used, len(files[1]) + len(files[0]))
 
 
 if __name__ == "__main__":

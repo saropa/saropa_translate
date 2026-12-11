@@ -255,6 +255,8 @@ export interface TranslateState {
   /** Set when the languages could not be counted. The command's own words stay in the log. */
   error: LogView | null;
   checkedAt: string | null;
+  /** When the older counts still shown were taken, after a failed count; null otherwise. */
+  lastGoodAt: string | null;
   /** False in a build without translation runs. */
   translation: boolean;
   /** Whether the tool may write this project; "needed" shows Allow Changes in the headline. */
@@ -1157,6 +1159,9 @@ export function translateState(ctx: TabContext): TranslateState {
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
     error: uncounted ? logView(ctx, log, check && !check.ok ? check.error?.cause : facts?.planCause, "cause:count") : null,
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
+    // Set only while the counts shown are older than the failed run. A run that ended but could not plan the texts
+    // has no older counts, so it must not claim a last good check.
+    lastGoodAt: check && !check.ok ? check.lastGood?.at || null : null,
     translation: ctx.translation,
     approval: approvalState(ctx),
     // A click with an outdated token changed nothing: the line under the button says so (no dead click).
@@ -2259,6 +2264,16 @@ export const controller: TabController = {
   // here); git counts the changed translation files the last-run card offers to review on Finish (item 14).
   // W9: history carries Progress over time for the language table (Overview's chart, moved here).
   checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history"],
+  // The waiting-text count in the headline comes from the flutter check, and the header is the only place its
+  // time shows, so the header must speak for that check and not for "project". A project with no translation
+  // files, or English only, has no such count: its card says what the project check found. Before the first count
+  // ends, the languages listed come from the project check too.
+  // Fix: the header said "Not checked yet" until the count had run once, although the project had been checked.
+  freshness: (ctx) => {
+    const why = unavailableReason(ctx);
+    const uncounted = !ctx.check("flutter") && !!ctx.check("project");
+    return why === "no_files" || why === "only_english" || uncounted ? "project" : "flutter";
+  },
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },

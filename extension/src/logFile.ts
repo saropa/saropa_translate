@@ -205,6 +205,7 @@ export interface LogHeader {
   project?: string | null;
   command?: string;
   cwd?: string;
+  /** The process that writes this log and its footer; this one when not given. */
   pid?: number;
 }
 
@@ -230,8 +231,11 @@ export class LiveLog {
 
   constructor(readonly path: string, header: LogHeader, private readonly env: Record<string, string | undefined> = {},
               now: Date = new Date(), private readonly extra: (text: string) => string = (x) => x) {
+    // Fix: screen runs, the helper log and the update log gave no process id, so the header said "pid: -" and a run
+    // still going read as "Ended without a result". The id is the writer's own (this process writes the footer), as
+    // Python's RunLog writes os.getpid(): when the writer is gone, no footer can ever follow.
     const head = [HEADER_MARK, `what: ${header.what}`, `project: ${header.project || "-"}`, `command: ${header.command || "-"}`,
-      `cwd: ${header.cwd || "-"}`, `pid: ${header.pid ?? "-"}`, `started: ${localIso(now)}`, "--- output ---"];
+      `cwd: ${header.cwd || "-"}`, `pid: ${header.pid ?? process.pid}`, `started: ${localIso(now)}`, "--- output ---"];
     this.append(head.join("\n") + "\n");
   }
 

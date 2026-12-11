@@ -289,9 +289,20 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
         return EXIT_OK
 
     item = find_item(items, args.item_id)
+    # Fix: a Start Ollama button drawn from an older check was clicked after Ollama had started, and failed with
+    # "ollama.running has no fix the hub can apply now". What the button was for is already true, so that is
+    # the answer, and the run succeeds. A neutral item was never checked, so it does not count as done.
+    if item is not None and item.state == OK and not item.neutral:
+        text = ctx.t("setup.cli.already_ok", detail=ctx.t(item.detail, **item.params))
+        out.write(text + "\n")
+        # The screen reads the last stdout line as JSON and shows this sentence instead of "Start command sent".
+        if clicked:
+            out.write(json.dumps({"follow_up": {"state": "already", "level": "ok", "text": text}},
+                                 ensure_ascii=False) + "\n")
+        return EXIT_OK
     # Only a fixable item has changes to show or apply.
     if item is None or item.state != FIXABLE:
-        return refuse(ctx.t("setup.cli.no_preview", item_id=args.item_id))
+        return refuse(_why_not(ctx, item, args.item_id))
     # The settings may have moved since the screen listed the change: do only what was confirmed.
     expect = getattr(args, "expect", None)
     if expect is not None and expect != " ".join(item.preview):
@@ -329,6 +340,18 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     else:
         out.write(ctx.t(result.reason, **result.params) + "\n")
     return EXIT_OK
+
+
+def _why_not(ctx: SetupContext, item, item_id: str) -> str:
+    """Why nothing can be applied, as one sentence that says what to do (the screen shows only this line)."""
+    # The item has its own steps: they are the answer, not "run setup check for them".
+    if item is not None and item.instructions:
+        return ctx.t("setup.cli.by_hand", steps=" ".join(item.instructions))
+    # The server neither answered nor refused (busy, or another program on its port): starting it could run a
+    # second server, so the person restarts it.
+    if item is not None and item.item_id == "ollama.running" and item.state == UNKNOWN:
+        return ctx.t("setup.cli.ollama_no_answer")
+    return ctx.t("setup.cli.no_preview", item_id=item_id)
 
 
 def _print_follow_up(ctx: SetupContext, follow_up: dict, out, *, as_json: bool) -> None:

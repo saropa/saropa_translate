@@ -393,6 +393,59 @@ class MeasuredSizeTest(unittest.TestCase):
         self.assertEqual([s["model"] for s in executor.skipped], [QWEN])
 
 
+class _BusyCard(_bench_env.FakeClient):
+    """Another client's model is on the card for the first two /api/ps reads; llama.cpp fits only once it is gone."""
+
+    def __init__(self):
+        """Nothing of ours pulled in Ollama; the llama.cpp model is checked by check_fits."""
+        super().__init__(pulled=[QWEN])
+        self.busy_reads = 2
+
+    def ps(self):
+        """The other client's model until its turn is over."""
+        if self.busy_reads:
+            self.busy_reads -= 1
+            return [{"name": "other:7b"}]
+        return []
+
+    def check_fits(self, model):
+        """A busy card pushes more of the model into system memory, so the check refuses while it is busy."""
+        from hub.engines.ollama import LoadRefused  # noqa: PLC0415 - the base of every llama.cpp refusal
+        if self.busy_reads:
+            raise LoadRefused("too little free memory", model=model)
+
+
+class BusyCardPreflightTest(unittest.TestCase):
+    """Compare Models waits for a busy graphics card before it checks a llama.cpp model's memory."""
+
+    def test_waits_for_the_card_before_the_memory_check(self):
+        """Fix: the check ran while another model held the card, so the run was refused instead of waiting."""
+        lines = []
+        executor = runner.Executor(_plan(cands=("Q4",)), _BusyCard(), _folder(), _bench_env.FakeSampler,
+                                   log=lines.append, wait_s=60, sleep=lambda _s: None)
+        self.assertEqual(executor.preflight(), [])
+        executor.close()
+        self.assertTrue(any(line.startswith(bench_run.WAIT_PREFIX) for line in lines))
+
+
+class SpilledModelTest(unittest.TestCase):
+    """A model that does not fit on the card is reported as that, never as "not downloaded"."""
+
+    def test_the_cause_names_needed_and_free_memory(self):
+        """Fix: a skip without an error object was sent as not_pulled, with advice to download it."""
+        client = _bench_env.FakeClient(pulled=[QWEN], fits=False)
+        executor = runner.Executor(_plan(), client, _folder(), _bench_env.FakeSampler, log=lambda _m: None)
+        executor.run()
+        stderr = io.StringIO()
+        with mock.patch.object(bench_run.causes, "report") as report, contextlib.redirect_stderr(stderr):
+            bench_run.report_unrunnable(executor.skipped, before=False)
+        self.assertEqual(report.call_args.args[0], "not_resident")
+        facts = report.call_args.kwargs
+        self.assertGreater(facts["need_bytes"], facts["free_bytes"])
+        self.assertIn("graphics memory", stderr.getvalue())
+        self.assertNotIn("Download", stderr.getvalue())
+
+
 class SlotLabelTest(unittest.TestCase):
     """2 and 4 slot rows are never reported as plain throughput."""
 

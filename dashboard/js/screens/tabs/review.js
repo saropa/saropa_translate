@@ -623,13 +623,12 @@
       const heldBack = (state.chips.find(function (c) { return c.id === "held_back"; }) || {}).count || 0;
       // A failed recheck already says so in red; the last good list keeps a plain headline.
       const tone = state.lastGood ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
-      const checkedAt = state.lastGood ? null : state.checkedAt;
       // Plan 5.7: held-back texts are the critical fact, so the headline says how many a check stopped,
       // once, in plain words; the chips and groups below stay uncolored.
       const spec = state.total
         ? { tone: tone, title: tp("review.head.waiting", state.total),
-          detail: heldBack ? t("review.head.held_back", { count: kit.number(heldBack) }) : null, checkedAt: checkedAt }
-        : { tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail"), checkedAt: checkedAt };
+          detail: heldBack ? t("review.head.held_back", { count: kit.number(heldBack) }) : null }
+        : { tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail") };
       // The same headline is kept while it says the same, so the primary button inside it keeps its focus.
       const key = JSON.stringify(spec);
       if (!p.headline || p.headKey !== key) {

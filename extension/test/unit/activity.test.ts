@@ -64,6 +64,10 @@ describe("the activity line", () => {
     assert.equal(activityLine(counted, 134000, t, String), "Looking for unused text (3 of 7) · 2:14");
     const bare = checkActivity("flutter", null, null, t);
     assert.equal(activityLine(bare, null, t, String), "Checking: Flutter text list");
+    // The bare name travels with it, for a screen that writes its own "Checking ..." lead-in; a reported
+    // step needs none.
+    assert.equal(bare.name, "Flutter text list");
+    assert.equal(counted.name, undefined);
     assert.equal(spent(3723000), "1:02:03");
     // Every kind has a name of its own.
     assert.equal(new Set(CHECK_KINDS.map((k) => checkName(k, t))).size, CHECK_KINDS.length);

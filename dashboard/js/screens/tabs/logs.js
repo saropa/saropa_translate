@@ -18,9 +18,11 @@
   // How often a running log's new lines are read, and how often the list is read again otherwise.
   const TAIL_MS = 2000;
   const LIST_MS = 5000;
-  // Outcome to status level: done green, failed red, running a spinner, ended yellow (its row says what to do),
-  // stopped and unknown neutral (the person's own act, or nothing recorded: nothing to fix).
-  const LEVELS = { done: "ok", failed: "problem", running: "checking", ended: "attention", stopped: "neutral", unknown: "neutral" };
+  // Outcome to status level: done green, failed red, running a spinner; ended, stopped and unknown neutral (nothing
+  // to fix). Fix: "ended" was yellow, but the Ollama server and engine events logs never get an end line, so once
+  // their starter closed they warned forever with nothing that could clear it (style guide 7.11). The browser
+  // dashboard's Logs page (pages.js LOG_TONES) shows the same neutral.
+  const LEVELS = { done: "ok", failed: "problem", running: "checking", ended: "neutral", stopped: "neutral", unknown: "neutral" };
 
   /** A holder that redraws only when the data it shows changes (as reports.js). */
   function slot(className) {
@@ -54,11 +56,11 @@
   }
 
   /**
-   * The second line of a failed or ended row: its cause and where to read more. A failed run without a recorded cause,
-   * and every ended run, still say what to do (style guide 7.11: no warning without its fix).
+   * The second line of a failed row: its cause and where to read more. A failed run without a recorded cause still
+   * says what to do (style guide 7.11: no warning without its fix). An ended row is neutral and has no second line.
    */
   function rowHelp(row) {
-    if (row.outcome !== "failed" && row.outcome !== "ended") { return null; }
+    if (row.outcome !== "failed") { return null; }
     const text = row.cause ? t("logs.tab.row_cause", { cause: row.cause }) : t("logs.tab.row_no_cause");
     return el("span", { class: "logs-row-help kit-muted", text: text });
   }
@@ -105,12 +107,16 @@
     ]);
   }
 
-  /** The chosen log's head: what ran with its outcome, the cause and fix of a failure, the file and its buttons. */
+  /**
+   * The chosen log's head: what ran with its outcome, the cause and fix of a failure (or, for a log with no end line,
+   * the plain fact), the file and its buttons.
+   */
   function viewerHead(s, ctx) {
-    const fix = s.outcome === "failed" ? t("logs.tab.failed_fix") : s.outcome === "ended" ? t("logs.tab.ended_fix") : null;
+    const fix = s.outcome === "failed" ? t("logs.tab.failed_fix") : s.outcome === "ended" ? t("logs.tab.ended_note") : null;
     return [
       el("div", { class: "logs-viewer-title" }, [mark(s.outcome), el("h3", { class: "logs-title", text: s.what })]),
-      // A failure's cause and its fix are one line, so the warning and what clears it sit together.
+      // A failure's cause and its fix are one line, so the warning and what clears it sit together. An ended log's
+      // line is information only.
       fix ? el("p", { class: "logs-help", text: (s.cause ? t("logs.tab.row_cause", { cause: s.cause }) + " " : "") + fix }) : null,
       el("p", { class: "kit-muted logs-path", text: t("logs.tab.path", { path: s.path }) }),
       el("div", { class: "kit-actions" }, [

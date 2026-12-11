@@ -344,7 +344,9 @@ function state(ctx: TabContext): FinishView {
   const waitsPush = data.ahead !== null ? data.ahead > 0 : !!last && !pushed;
   const pending = readPending(ctx.kept?.get(keptKey("pending", ctx.project.folder)));
   return {
-    ...base, status: "ok", checkedAt: result.at, error, lastGood: !result.ok, branch: data.branch,
+    // Fix: after a failed read the failed attempt's time stood for the older files still listed.
+    ...base, status: "ok", checkedAt: result.ok ? result.at : result.lastGood?.at || null, error, lastGood: !result.ok,
+    branch: data.branch,
     ...patternsOf(ctx), ...writes, settingsFile: settingsFileOf(ctx),
     files, history: history.map((f) => row(f, own[f.path] === true)),
     message: defaultMessage(ctx.t, translation.filter((f) => own[f.path] !== false), names),

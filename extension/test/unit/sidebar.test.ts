@@ -491,7 +491,10 @@ describe("hub folder (owner F5 report)", () => {
     // The picker and its confirmation say that Python code from the chosen folder will run.
     assert.ok(EXTENSION_TS.includes('t("Python code from {folder} will run on this PC each time a screen runs a command.'));
     assert.ok(EXTENSION_TS.includes('t("Locate the Saropa Translate tool (the saropa_translate download), not your project. Python code from it will run on this PC.")'));
-    assert.ok(!/modal: true|createTerminal|createOutputChannel/.test(EXTENSION_TS));
+    assert.ok(!/modal: true|createTerminal/.test(EXTENSION_TS));
+    // One Output log channel is allowed (style guide 2.6, owner ruling "No output window"), never opened by itself.
+    assert.deepEqual(EXTENSION_TS.match(/createOutputChannel\([^)]*\)/g), ['createOutputChannel("Saropa Translate", { log: true })']);
+    assert.ok(!/channel\.show\(/.test(EXTENSION_TS));
   });
 
   it("the folder notice is shown at most once per session, and again only after a new folder", () => {

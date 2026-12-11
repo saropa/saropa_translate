@@ -264,7 +264,9 @@ describe("Issues screen", () => {
     s.show(model({ checks: { issues: failed } }));
     const text = s.panel().textContent;
     assert.ok(text.includes("The issue database cannot be read."));
-    assert.ok(text.includes("Last good list"));
+    // The list's age is said above it (the header shows the failure), and no second "Checked" line.
+    assert.ok(text.includes("Last good check"));
+    assert.ok(!text.includes("Checked "), text);
     assert.equal(rowNumbers(s.panel()).length, 6);
     buttons(s.panel(), "Update Issue List")[0].click();
     assert.equal(s.ops().pop()!.op, "sync");

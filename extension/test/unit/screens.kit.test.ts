@@ -584,6 +584,18 @@ describe("tab states (stub tabs)", () => {
     assert.equal(one(p, "kit-first-text").textContent, "Checking for the first time: Reading French (2 of 8)");
   });
 
+  it("not checked yet with no reported step: the check is named without a second \"Checking\"", () => {
+    const l = audit({ stub: true, frame: { ...FRAME, checkedAt: null, rechecking: { label: "Checking: Project texts", name: "Project texts" } } });
+    assert.equal(one(panel(l, "issues"), "kit-first-text").textContent, "Checking for the first time: Project texts");
+  });
+
+  it("no headline shows a check time, whatever a tab passes: the header says it once", () => {
+    const l = audit({ stub: true });
+    l.send({ type: "tab", tab: "issues", version: 1, state: { status: "success", headline: "All clean",
+      checkedAt: "2026-12-01T10:00:00.000Z" } });
+    assert.ok(!one(panel(l, "issues"), "kit-headline").textContent.includes("Checked"));
+  });
+
   it("success and attention: headline with icon, one primary button, op sent with the tab", () => {
     const l = audit({ stub: true });
     l.send({ type: "tab", tab: "issues", version: 1, state: { status: "attention", headline: "162 broken texts",

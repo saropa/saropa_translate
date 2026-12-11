@@ -74,6 +74,11 @@ export function leadingCheck(kinds: readonly CheckKind[], checks: RunningChecks)
 export interface Activity {
   /** The step the check reports, else "Checking: <the check's name>". */
   label: string;
+  /**
+   * The check's name alone, only when the label is that name with "Checking:" in front. A screen with its own
+   * lead-in ("Checking for the first time: ...", kit.js firstCheck) uses it, so "Checking" is said once.
+   */
+  name?: string;
   done?: number;
   total?: number;
   /** ISO time the work began; absent when unknown, and then no elapsed time is shown. */
@@ -83,10 +88,12 @@ export interface Activity {
 /** The activity of a running check, from its newest progress line. */
 export function checkActivity(kind: CheckKind, progress: ProgressEvent | null, since: string | null, t: Translate): Activity {
   const counted = progress && progress.total !== undefined;
+  const name = checkName(kind, t);
   return {
     // A reported step is already a whole statement ("Reading German translations"). A check's name alone is not,
     // so only then is "Checking:" added; always adding it gave "Checking: Reading ..." (owner report).
-    label: progress?.label || t("Checking: {step}", { step: checkName(kind, t) }),
+    // The bare name travels beside it, or the first-check card read "Checking for the first time: Checking: ...".
+    ...(progress?.label ? { label: progress.label } : { label: t("Checking: {step}", { step: name }), name }),
     // Counts only with a total: "3 of unknown" says nothing.
     ...(counted ? { done: progress.done ?? 0, total: progress.total } : {}),
     ...(since ? { since } : {}),

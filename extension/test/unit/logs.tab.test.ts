@@ -296,6 +296,16 @@ describe("logs: the screen", () => {
     assert.deepEqual(s.posted.slice(before), [{ type: "op", tab: "logs", op: "tail", args: null }]);
   });
 
+  // Style guide 7.11: the server and engine event logs never get an end line, so "ended" is information, not a warning.
+  it("an ended log is neutral, with no warning and no advice to run it again", () => {
+    const base = state(false);
+    const s = screen({ ...base, rows: [{ ...base.rows[0], what: "Ollama server", outcome: "ended", cause: null }],
+      selected: { ...state(true).selected!, what: "Ollama server", outcome: "ended" } });
+    assert.ok(s.root.textContent.includes("This log has no end line."));
+    assert.ok(!s.root.textContent.includes("run it again"));
+    assert.equal(s.root.findAll((n) => /attention|problem/.test(n.getAttribute("class") || "")).length, 0);
+  });
+
   it("names where logs appear when there are none", () => {
     const s = screen({ folders: [path.resolve("my_app", "reports")], rows: [], selected: null, note: null });
     assert.ok(s.root.textContent.includes(`They appear in ${path.resolve("my_app", "reports")}`));
