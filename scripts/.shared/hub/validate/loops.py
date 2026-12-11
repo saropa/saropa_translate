@@ -34,6 +34,24 @@ _CHAR_LOOP = re.compile(r"([^\W\d_]|[̀-ͯـ])\1{5,}")
 _LETTER = re.compile(r"[^\W\d_]")
 
 
+# Words of a text, punctuation and spacing ignored.
+_WORDS = re.compile(r"\w+")
+
+
+def _english_copies(english: str, unit: int) -> int:
+    """The most times the English says one run of *unit* words in a row (1 when it repeats nothing)."""
+    words = [w.casefold() for w in _WORDS.findall(english)]
+    best = 1
+    for start in range(len(words) - unit + 1):
+        phrase = words[start:start + unit]
+        count = 1
+        # Count the copies that follow this one immediately.
+        while words[start + count * unit:start + (count + 1) * unit] == phrase:
+            count += 1
+        best = max(best, count)
+    return best
+
+
 def run_span(english: str, value: str) -> tuple[int, int, int] | None:
     """Where the value says a word or phrase three or more times in a row and English does not.
 
@@ -46,8 +64,15 @@ def run_span(english: str, value: str) -> tuple[int, int, int] | None:
         return None
     for m in _WORD_LOOP.finditer(value):
         # Groups of digits recur by right; only words are a loop.
-        if _LETTER.search(m.group(1)):
-            return m.start(1), m.end(1), m.end()
+        if not _LETTER.search(m.group(1)):
+            continue
+        # An English that repeats a word of that length ("Knock knock!") may be sounded out one copy longer
+        # ("Toc, toc, toc !"): not a loop unless the value repeats it more than one copy beyond the English.
+        unit = len(_WORDS.findall(m.group(1)))
+        copies = len(_WORDS.findall(m.group())) // unit
+        if copies <= _english_copies(english, unit) + 1 and _english_copies(english, unit) >= 2:
+            continue
+        return m.start(1), m.end(1), m.end()
     return None
 
 
