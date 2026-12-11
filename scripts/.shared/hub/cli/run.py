@@ -510,6 +510,19 @@ def run(args) -> int:
     # Accepting a preview sends nothing to a model and plans nothing: it writes the kept answers.
     if getattr(args, "accept_preview", None):
         return accept_preview(args, root)
+    # Fix: a real run built its plan (on saropa.com a scan of 19k+ texts over 25 locales, about 2 min 50 s,
+    # and the plan step can also fix files) and printed the estimate before the approval check at the end,
+    # so an unapproved, protected or folder-named project was refused only after the wait. A real run
+    # (not --dry-run, not --preview: neither writes into the project) is now refused here, instantly.
+    if not args.dry_run and not getattr(args, "preview", False):
+        try:
+            refusal = _common.write_refusal(_common.resolve_project(args.project, root), root)
+        except (LookupError, registry.RegistryError, ConfigError, OSError, ValueError) as exc:
+            _common.err(t("engine.run.error", error=str(exc)))
+            return EXIT_USAGE
+        if refusal:
+            _common.err(refusal)
+            return EXIT_USAGE
     plan_progress()
     try:
         project, settings, plan = build_plan(args, root)

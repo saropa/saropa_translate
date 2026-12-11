@@ -11,6 +11,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -249,7 +250,10 @@ class DryRunTests(_ProjectCase):
         name = wp.approve(self.hub, self.project, approved=False)
         before = tree(self.tmp)
         for project, words in ((name, "not approved yet"), (str(self.project.root), "named by its folder")):
-            code, _out, err = self.cli("--locale", "de", "--model", "m:1", project=project)
+            # Fix: the refusal came only after the slow plan was built; the plan builder must never run now.
+            with mock.patch.object(run_cli, "build_plan", side_effect=AssertionError("plan built")) as built:
+                code, _out, err = self.cli("--locale", "de", "--model", "m:1", project=project)
+            built.assert_not_called()
             self.assertEqual(code, run_cli.EXIT_USAGE)
             self.assertIn(words, err)
             # Refused before the go-ahead: no model client is ever asked for.
