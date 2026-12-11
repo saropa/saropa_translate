@@ -32,7 +32,7 @@ export interface HelperOutcome {
   ok: boolean;
   /** Why it did not work; "" when it did. "exited": it started and ended at once (detail and log say why). */
   why: "" | "no_tool" | "not_started" | "elsewhere" | "exited";
-  /** For a failed start: the system's or the helper's own last line, with its exit code when it had one. */
+  /** For a failed start: the system's or the helper's own last line, when it printed one. */
   detail?: string;
   /** The helper's log file, when one was written. */
   log?: string;
@@ -204,8 +204,9 @@ export class HelperService implements HelperControl {
           this.child = null;
         }
         // Ended inside the settle time: the start failed, and the helper's own last line says why.
-        answer({ ok: false, why: "exited", detail: last ? `${last} (exit code ${code ?? "none"})` : `exit code ${code ?? "none"}`,
-          ...(log ? { log: log.path } : {}) });
+        // Only the helper's own words: the exit code means nothing to a person (style guide 7.15) and stays in the
+        // log. With nothing printed the screen says so in its own words.
+        answer({ ok: false, why: "exited", ...(last ? { detail: last } : {}), ...(log ? { log: log.path } : {}) });
       });
     });
     // Cleared whichever way the start ends, so the next click after a failure tries again.

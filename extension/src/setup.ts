@@ -95,7 +95,9 @@ export function terminalText(parts: readonly string[]): string {
 
 /** The consent text for one fix: its preview lines and, for a download, the size, before any click. */
 export function consentText(item: SetupItem, t: Translate): string {
-  const lines = [t("Fix {item}?", { item: item.item_id })].concat(item.preview.map((l) => "• " + l));
+  // The preview lines say what changes; the item's id is the tool's own name for it and is never shown (style
+  // guide 7.15).
+  const lines = [t("Apply this setup fix?")].concat(item.preview.map((l) => "• " + l));
   const size = typeof item.params.size === "string" ? item.params.size : "";
   if (item.download_bytes !== null && size) {
     lines.push(t("Download size: {size}", { size }));
