@@ -156,10 +156,26 @@ class NotResident(LoadRefused):
 
     code = "not_resident"
 
-    def __init__(self, model: str, *, measured_dropped: bool = False) -> None:
-        """The message and the tag."""
-        super().__init__(f"{model} is not fully on the GPU (size_vram < size); unloaded", model=model,
+    def __init__(self, model: str, *, measured_dropped: bool = False, need_bytes: int | None = None,
+                 card_bytes: int | None = None) -> None:
+        """The message and the tag.
+
+        *need_bytes* is the loaded model's size and *card_bytes* the part the card had room for (/api/ps
+        ``size`` and ``size_vram``); both or neither are kept, so a screen can say needed against free.
+        """
+        known = isinstance(need_bytes, int) and isinstance(card_bytes, int) and need_bytes > card_bytes
+        numbers = (f": it needs {need_bytes / GIB:.2f} GB of graphics memory and the card had room for "
+                   f"{card_bytes / GIB:.2f} GB") if known else " (size_vram < size)"
+        super().__init__(f"{model} is not fully on the GPU{numbers}; unloaded", model=model,
                          measured_dropped=measured_dropped)
+        self.need_bytes, self.free_bytes = (need_bytes, card_bytes) if known else (None, None)
+
+    def facts(self) -> dict:
+        """Needed and free bytes when known, plus the dropped measurement."""
+        out = super().facts()
+        if self.need_bytes is not None:
+            out.update(need_bytes=self.need_bytes, free_bytes=self.free_bytes)
+        return out
 
 
 class VramUnknown(LoadRefused):

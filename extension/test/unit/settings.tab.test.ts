@@ -725,6 +725,32 @@ describe("settings screen", () => {
     assert.equal(row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
   });
 
+  // The Start Ollama card as the setup check sends it while the server is down.
+  const startItem = { item_id: "ollama.running", state: "fixable", detail: "setup.ollama.not_running", params: {},
+    needs_admin: false, preview: ["Start the Ollama server: \"D:\\Ollama\\ollama app.exe\""], instructions: [], steps: [],
+    fix_kind: "start_ollama" };
+  /** An engine check that began after the PC check (18:00) and found Ollama running or not. */
+  const engines = (running: boolean, at = "2026-11-30T19:00:00Z") =>
+    ({ kind: "engines" as CheckKind, at, startedAt: at, ok: true, data: { ollama: { running } }, lastGood: null });
+
+  it("Start Ollama is not offered once a newer engine check says Ollama is running", () => {
+    const pc = good("pc", { ...pcData(), setup: [startItem] });
+    const open = (results: Partial<Record<CheckKind, CheckResult>>) => rig({ results }).state().pc.setup.open.length;
+    assert.equal(open({ pc, engines: engines(true) }), 0);
+    // Still offered when the engine check says it is down, or is older than the setup list.
+    assert.equal(open({ pc, engines: engines(false) }), 1);
+    assert.equal(open({ pc, engines: engines(true, "2026-11-30T17:00:00Z") }), 1);
+  });
+
+  it("a Start Ollama click after Ollama started shows the tool's sentence as done", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [startItem] }) },
+      outcome: { json: { follow_up: { state: "already", level: "ok", text: "Nothing to do. The Ollama server is running." } } } });
+    await r.op("fix", { id: "ollama.running" });
+    await r.click();
+    const done = r.state().fixResult;
+    assert.deepEqual([done.level, done.line], ["ok", "Nothing to do. The Ollama server is running."]);
+  });
+
   // The card the tool sends once the OLLAMA_MODELS write is done and only the restart is left.
   const restartPreview = ["Quit Ollama: ollama app.exe and ollama.exe.",
     "Start the Ollama server: \"C:\\Ollama\\ollama.exe\" serve",

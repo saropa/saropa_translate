@@ -8,6 +8,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
+import { describeLog } from "../../src/logFile";
 import { OWNER_GO_ENV } from "../../src/pageGate";
 import { HELPER_LOG_ENV, HelperService, HelperServiceDeps, agentMarkers } from "../../src/services/helper";
 import { FakeChild, FakeSpawn, flush } from "./fakeChild";
@@ -109,6 +110,8 @@ describe("HelperService", () => {
     const file = (r.spawn.last.options.env as Record<string, string>)[HELPER_LOG_ENV];
     assert.ok(file && fs.existsSync(file), file);
     child.emit("spawn");
+    // Fix: the header had no process id, so the Logs view read the running helper's log as ended.
+    assert.equal(describeLog(file).outcome, "running");
     child.err("Traceback (most recent call last):\nOSError: port 8765 is in use by another program\n");
     child.emit("exit", 1);
     const out = await started;

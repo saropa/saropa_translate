@@ -269,9 +269,20 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Restart the PC, or reinstall the NVIDIA driver.")));
     case "not_pulled":
       return made(t("{model} is not downloaded.", { model }), then(t("Download it on Setup > Engine.")), engines());
-    case "not_resident":
-      return made(t("{model} did not fit fully on the graphics card.", { model }),
-        then(t("Close apps that use the graphics card, such as browsers.")));
+    case "not_resident": {
+      // Needed against free, when the tool measured them (Compare Models and a run both can).
+      const need = typeof f.need_bytes === "number" ? f.need_bytes : null;
+      const free = typeof f.free_bytes === "number" ? f.free_bytes : null;
+      if (need === null || free === null) {
+        return made(t("{model} did not fit fully on the graphics card.", { model }),
+          then(t("Close apps that use the graphics card, such as browsers.")));
+      }
+      const gib = (n: number) => (n / (MIB * 1024)).toFixed(1);
+      // Rounded up, so freeing the stated amount is always enough.
+      const short = Math.ceil((need - free) / MIB);
+      return made(t("{model} needs {need} GB of graphics memory; the card had room for {free} GB.", { model, need: gib(need), free: gib(free) }),
+        then(t("Free {short} MB or more: close apps that use the graphics card, such as browsers.", { short })));
+    }
     case "ram": {
       // A llama.cpp model refused for too little free system memory (hub NotEnoughRam). Fix (owner: "again not
       // useful errors"): it read as load_failed, which blamed Ollama. Now: needed vs free, the apps to close when

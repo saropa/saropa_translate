@@ -15,7 +15,9 @@ Owner ruling: everything is logged to dated folders and files,
 A log is opened when the work STARTS and appended live (``RunLog``), so a
 run that hangs or crashes still leaves a file with everything it printed.
 Its header names what ran, the project, the command line (never the
-environment), the process id and the start time; the footer, written when
+environment), the process id of the log's writer (the process that will
+write the footer; both twins default to their own) and the start time; the
+footer, written when
 the work ends, holds the exit code, the cause and the duration. A log with
 no footer whose process is gone ended without a result (crashed or killed).
 
