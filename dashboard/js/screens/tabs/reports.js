@@ -124,7 +124,7 @@
     if (r.unusedPending) { extra.push(t("reports.release.unused_pending")); }
     if (r.state === "ready") {
       // A report to share is the next step of a ready release (style guide 3.2).
-      return kit.headline({ tone: "ok", title: tp("reports.release.ready", r.languages), checkedAt: r.checkedAt,
+      return kit.headline({ tone: "ok", title: tp("reports.release.ready", r.languages),
         detail: [t("reports.release.ready_detail")].concat(extra).join(" ") });
     }
     if (r.state === "blocked") {
@@ -133,12 +133,11 @@
       // Fix: the headline gave no number, and with no rows it still said "Fix the items below". The count
       // leads (plan 5.7); with nothing listed the detail says how to get the list.
       const count = sum(r.blockers, function () { return true; });
-      return kit.headline({ tone: hard ? "bad" : "warn", checkedAt: r.checkedAt,
+      return kit.headline({ tone: hard ? "bad" : "warn",
         title: r.blockers.length ? tp("reports.release.blocked", count) : t("reports.release.blocked_unlisted"),
         detail: [t(r.blockers.length ? "reports.release.blocked_detail" : "reports.release.unlisted_detail")].concat(extra).join(" ") });
     }
-    return kit.headline({ tone: "warn", title: t("reports.release." + r.state), detail: t("reports.release." + r.state + "_detail"),
-      checkedAt: r.checkedAt });
+    return kit.headline({ tone: "warn", title: t("reports.release." + r.state), detail: t("reports.release." + r.state + "_detail") });
   }
 
   /** Switch to another tab of this screen. */

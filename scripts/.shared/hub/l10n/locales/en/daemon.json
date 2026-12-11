@@ -41,7 +41,7 @@
   "daemon.reason.power": "running on battery",
   "daemon.reason.ram": "not enough free memory",
   "daemon.reason.repo_state": "the project is mid-merge, mid-rebase or generating code",
-  "daemon.reason.retry": "the translation engine did not answer; the job tries again by itself",
+  "daemon.reason.retry": "the translation engine did not answer; trying again",
   "daemon.reason.signals": "this PC's activity signals cannot be read",
   "daemon.reason.user_input": "the PC is in use",
   "daemon.reason.vram": "not enough free GPU memory",

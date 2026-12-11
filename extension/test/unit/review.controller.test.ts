@@ -213,13 +213,22 @@ describe("review check kind", () => {
     // A tick for the launches: none has been answered yet.
     await Promise.resolve();
     assert.equal(release.length, 6);
-    // Two reads count their language files; a label-only line of a third adds nothing.
+    // Two reads count their languages; a label-only line of a third adds nothing.
     sinks[0]({ step: "read_language", label: "Reading the stored de texts", done: 3, total: 10 });
     sinks[1]({ step: "read_language", label: "Reading the stored fr texts", done: 1, total: 10 });
     sinks[3]({ step: "x", label: "no count" });
     sinks[0]({ step: "read_language", label: "Reading the stored ja texts", done: 4, total: 10 });
+    sinks[1]({ step: "read_language", label: "Reading the stored ko texts", done: 6, total: 10 });
+    // The total stays the number of languages (never 20 for two reads of 10); the words are those of the slowest
+    // read; the count never goes back when the second, slower read first reports.
     assert.deepEqual(events.map((e) => [e.label, e.done, e.total]), [["Reading the texts to review", undefined, undefined],
-      ["Reading the texts to review", 3, 10], ["Reading the texts to review", 4, 20], ["Reading the texts to review", 5, 20]]);
+      ["Reading the stored de texts", 3, 10], ["Reading the stored fr texts", 3, 10], ["Reading the stored fr texts", 3, 10],
+      ["Reading the stored ja texts", 4, 10]]);
+    // The slow read ends: it no longer holds the line back.
+    release[1]();
+    await new Promise((resolve) => setImmediate(resolve));
+    sinks[0]({ step: "read_language", label: "Reading the stored zh texts", done: 9, total: 10 });
+    assert.deepEqual([events.at(-1)!.label, events.at(-1)!.done], ["Reading the stored zh texts", 9]);
     release.forEach((r) => r());
     const data = await done;
     assert.equal(data.attention.items.length, 5);

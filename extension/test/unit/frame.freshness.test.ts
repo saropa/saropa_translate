@@ -78,6 +78,15 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     assert.equal(l.spinner(), spinner);
   });
 
+  it("a failure of another check keeps the time; a failure of the headline's own check replaces it", () => {
+    const failed = { name: "Git", at: CHECKED };
+    const l = load({ ...idle(), failed });
+    assert.ok(!l.fresh().textContent.includes("Checked "), l.fresh().textContent);
+    l.send({ type: "frame", frame: { ...idle(), failed: { ...failed, keepTime: true } } });
+    assert.ok(l.fresh().textContent.includes("Checked 2 min ago"), l.fresh().textContent);
+    assert.ok(l.fresh().textContent.includes("Check failed: Git"));
+  });
+
   it("busy to idle removes the spinner and keeps the checked time", () => {
     const l = load(busy(1));
     l.send({ type: "frame", frame: idle() });

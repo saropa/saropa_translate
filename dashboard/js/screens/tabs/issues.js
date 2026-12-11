@@ -384,7 +384,9 @@
       [slots.summaryCard, slots.listCard, slots.formCard, slots.dev.node].forEach(function (n) { n.hidden = off; });
       // Under a failure the parts below are the last good list: said once, above them.
       slots.stale.hidden = !(status === "failed" && state.stale);
-      slots.stale.textContent = t("issues.stale");
+      // With its time when known: the header shows the failure, so the list's age is said only here.
+      slots.stale.replaceChildren(state.checkedAt ? kit.relTime(state.checkedAt, "kit.state.last_good")
+        : el("span", { text: t("issues.stale") }));
       if (off) { return; }
       // A failure with nothing good before it has no list to show.
       const none = status === "failed" && !state.stale;
@@ -586,7 +588,7 @@
           onClick: function () { ctx.op("sync"); } }))]) : null;
       return [
         el("div", { class: "is-critical" }, [
-          kit.headline({ tone: state.status === "failed" ? "info" : tone, title: title, detail: detail, checkedAt: state.checkedAt }),
+          kit.headline({ tone: state.status === "failed" ? "info" : tone, title: title, detail: detail }),
           button ? el("div", { class: "kit-actions is-lead" }, button) : null]),
         // Why Allow Changes is the button here, and why the last click on it changed nothing.
         leadBlocked() ? el("p", { class: "is-note", text: t("issues.approval.needed") }) : null,

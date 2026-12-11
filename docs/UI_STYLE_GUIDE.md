@@ -54,7 +54,9 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 3. **The project is the folder open in the window.** No screen asks for or switches the project. Setup >
    Projects is the one tool-wide list.
 4. **Every screen header** reads "Saropa Translate · Section", then the project folder, the last check time, a
-   Refresh icon and an Expand All icon (hidden when nothing is closed).
+   Refresh icon and an Expand All icon (hidden when nothing is closed). That is the only "Checked {time}" on the
+   screen: no headline or card repeats it. It is the time of the check behind the tab's numbers. Only an older
+   result shown under a failure carries its own "Last good check" time.
 5. **No pop-up dialogs.** Confirmations are inline bars. The only exception is VS Code's own file or folder
    picker, opened by a button that says it picks one.
 6. **No terminals or extra bottom tabs.** Logs go to `reports\YYYYMMDD\YYYYMMDD_HHMMSS_<what>.log` (the project's,
@@ -120,7 +122,7 @@ Every visible string comes from a string bundle. No text is built from fragments
 | Rechecking | The last result at full strength; a spinner and "<step> (<done> of <total>) · <time spent>" in the header, in place of "Checked {time}". Done and total count the same unit; a language is named, never shown as its code | What is being done, once |
 | Running | The run bar: spinner, step, done of total, bar, percent, **Stop** (translation also **Pause**, words a minute, expected end; shown by the sidebar run row, see the run panel below) | "Measuring speed..." until measured |
 | Paused | The run bar with a pause icon, done of total, **Resume**, **Stop** (a translation: the sidebar run row) | That written texts are kept |
-| Success | Green check icon and a one-line headline with the time | The next action as the primary button, or "Nothing to do" |
+| Success | Green check icon and a one-line headline; the time is the header's "Checked {time}" only | The next action as the primary button, or "Nothing to do" |
 | Run finished | Check icon, what was translated, when it ended and how long it took | The verdict and next step as the primary (**Review 24 Texts** when checks held texts back, else **Commit 23 Files**), **Undo This Run** beside it, the log folded |
 | Needs attention | Warning icon on the headline; the primary button names the fix | Counts and where they are |
 | Failed | Error icon, one plain line, the log path, **Open Log**; the last good result below it | The fix if known, else **Try Again** |

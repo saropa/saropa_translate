@@ -192,17 +192,17 @@
       return kit.headline({ tone: "info", title: t("finish.patterns.reading") });
     }
     if (p === "none") {
-      return [kit.headline({ tone: "info", title: t("finish.patterns.none"), detail: noneLine(s), checkedAt: state.checkedAt }),
+      return [kit.headline({ tone: "info", title: t("finish.patterns.none"), detail: noneLine(s) }),
         el("div", { class: "kit-actions" }, languagesButton(ctx))];
     }
     if (n) {
-      return [kit.headline({ tone: "info", title: tp("finish.files.headline", n), checkedAt: state.checkedAt,
+      return [kit.headline({ tone: "info", title: tp("finish.files.headline", n),
         detail: state.branch ? t("finish.files.detail", { branch: state.branch }) : t("finish.files.detail_detached") }),
       state.writing ? noteLine(null, t("finish.writing.changed"), translateButton(ctx)) : null,
       state.rereading ? noteLine(null, t("finish.writing.rereading")) : null];
     }
     if (state.writing) {
-      return [kit.headline({ tone: "info", title: t("finish.writing.none"), detail: t("finish.writing.none_detail"), checkedAt: state.checkedAt }),
+      return [kit.headline({ tone: "info", title: t("finish.writing.none"), detail: t("finish.writing.none_detail") }),
         el("div", { class: "kit-actions" }, translateButton(ctx))];
     }
     // Fix: after a failed read the older, empty list still said every file matched, under the failure line,
@@ -214,7 +214,7 @@
     if (state.rereading) {
       return kit.headline({ tone: "info", title: t("finish.writing.rereading") });
     }
-    return kit.headline({ tone: "ok", title: t("finish.files.none"), detail: t("finish.files.none_detail"), checkedAt: state.checkedAt });
+    return kit.headline({ tone: "ok", title: t("finish.files.none"), detail: t("finish.files.none_detail") });
   }
 
   /** The files card: headline, both lists, the message, Commit and the result line. */
@@ -448,7 +448,11 @@
         state.settingsFile];
       slots.files.draw(files, function () {
         return [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
-          retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } } }) : null, filesCard(state, ctx)];
+          retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } } }) : null,
+        // The lists below are from the last read that worked, so their age is said above them.
+        state.lastGood && state.checkedAt
+          ? el("p", { class: "kit-last-good-label" }, kit.relTime(state.checkedAt, "kit.state.last_good")) : null,
+        filesCard(state, ctx)];
       });
       slots.last.draw([state.last, state.push, state.busy, state.note, state.files.length], function () { return lastCard(state, ctx); });
     },
