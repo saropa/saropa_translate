@@ -23,7 +23,11 @@ export const MAX_QUEUED = 200;
 
 /** The first Capture release with API version 3, named when an older one is installed. */
 export const MIN_CAPTURE_RELEASE = "9.11.0";
-/** A Python traceback frame: `File "C:\path\x.py", line 12`. Capture does not link this shape from the text. */
+/**
+ * A Python traceback frame: `File "<full path of x.py>", line 12`. Capture does not link this shape from the text.
+ * The example holds no drive letter on purpose: this comment ships in the compiled file, and the packaging
+ * check refuses a drive path there.
+ */
 const TRACEBACK_FRAME = /File "((?:[A-Za-z]:[\\/]|\/)[^"]+)", line (\d+)/;
 
 /** One thing waiting to be sent: a log line or a marker, with the time it happened. */
