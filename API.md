@@ -65,7 +65,7 @@ which validates, backs up and records provenance.
 
 ## 2. Daemon loopback API
 
-Started by `translate.py daemon serve`. Code: [scripts/.shared/daemon/api.py](scripts/.shared/daemon/api.py)
+Started by `translate.py daemon serve` (exit code 3 when another helper already runs); `translate.py daemon stop` ends the running one, whoever started it, and `daemon status --json` reports `running` and `waiting_jobs` (jobs a person queued that wait for a helper). Code: [scripts/.shared/daemon/api.py](scripts/.shared/daemon/api.py)
 (contract), `server.py` (server), `status.py` (status document). Clients: the dashboard
 (`dashboard/js/data.js`) and the extension (`extension/src/daemonClient.ts`).
 
@@ -122,7 +122,7 @@ after the token check, and refuses a body that carries one.
 | `keyscan.remove` | `project`, `keys` | |
 | `jobs.queue` | `project`, `locales`, `levels` (`missing`, `failed`, `outdated`), `window` (`now`, `idle`, `overnight`) | `keys`, `priority`, `limits` (`max_strings`, `max_gpu_hours`, `max_attempts`), `expires_at` |
 | `jobs.cancel_idle` | none | Cancels the unfinished jobs the idle switch queued (job `origin` `idle_switch`; one the person pressed Run now on is kept). Answer: `canceled` (job ids). Sent when the switch is turned off. The helper also cancels such a job when its project is left out, loses Allow Changes or its language limit narrows, and drops waiting ones when it starts |
-| `jobs.queue_idle` | none | One idle job per registered project that is included in background runs, allows changes, has no unfinished job and has missing texts. Answer: `queued` (`project`, `locales`, `job_id`) and `skipped` (`project`, `why`: `not_included`, `changes_not_allowed`, `already_queued`, `unreadable`, `nothing_missing`). One check runs at a time: an ask made during one is refused at once (`refused`, "already checking"). The check reads every project, so allow 60 seconds for the answer |
+| `jobs.queue_idle` | none | One idle job per registered project that is included in background runs, allows changes, has no unfinished job and has missing texts. Answer: `queued` (`project`, `locales`, `job_id`) and `skipped` (`project`, `why`: `not_included`, `changes_not_allowed`, `already_queued`, `unreadable`, `nothing_missing`). One check runs at a time: an ask made during one is refused at once (`refused`, "already checking"). The check reads every project and can outlast a request: `GET /api/status` carries `idle_check` (`instance`, `running`, `finished`: checks ended, `result`: the last answer or null, `refused`: `agent_session` or null) |
 | `jobs.run_now`, `jobs.pause`, `jobs.resume`, `jobs.cancel` | `job_id` | |
 | `jobs.priority` | `job_id`, `priority` (whole number, 0 or more) | |
 | `jobs.reorder` | `job_id`, `position` (whole number, 0 or more) | |

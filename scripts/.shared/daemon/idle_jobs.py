@@ -36,9 +36,13 @@ standing switch, so the job is canceled when the switch no longer covers it:
   an extension with the switch on asks for new jobs again).
 
 A job the person pressed Run now on is their own run and is never dropped.
+
+A check can take longer than a client waits for its answer, so the status
+document says whether one runs and how the last one ended (``CheckState``).
 """
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -61,6 +65,53 @@ IDLE_LEVELS = ("missing",)
 # Idle jobs sit behind owner-started jobs (priority 0): the queue starts only its first job, so an idle job
 # ahead of a "now" job would hold it until the PC is idle.
 IDLE_PRIORITY_BASE = 100
+# ``idle_check.refused`` of a helper that will refuse every idle ask: it was started from an AI agent session.
+# A code, so the extension never has to read the refusal's words (idleRuns.ts, helperClick.ts).
+REFUSED_AGENT_SESSION = "agent_session"
+
+
+class CheckState:
+    """The ``idle_check`` block of the status document: is a check running, and how did the last one end.
+
+    Why: the client gives up an ask after a time limit while the check goes on. It follows the check here and
+    reads the outcome here, so a check of any length ends in an answer and a busy helper never reads as hung.
+    """
+
+    def __init__(self):
+        """No check yet."""
+        # Names this helper process, so a client can tell a replacement helper from the one it asked.
+        self.instance = uuid.uuid4().hex
+        # (running, checks finished, last answer or None when it failed), replaced whole: a status request on
+        # another thread never sees "finished" without its answer.
+        self._state: tuple[bool, int, dict | None] = (False, 0, None)
+
+    def begin(self) -> None:
+        """A check starts; the last answer stays until this one ends."""
+        _, finished, result = self._state
+        self._state = (True, finished, result)
+
+    def end(self, result: dict | None) -> None:
+        """The check ended with *result* (``queued`` and ``skipped``), or None when it was refused or failed."""
+        self._state = (False, self._state[1] + 1, result)
+
+    def doc(self, refused: str | None) -> dict:
+        """The block; *refused* is the code of a standing reason this helper refuses every check, or None."""
+        running, finished, result = self._state
+        return {"instance": self.instance, "running": running, "finished": finished, "result": result,
+                "refused": refused}
+
+
+def owner_waiting(entries: Iterable, now: datetime) -> int:
+    """Waiting jobs a person queued or scheduled themselves. That is their go-ahead, so a helper is wanted.
+
+    Left out: the idle switch's own jobs (the switch says whether they run, and a starting helper drops them),
+    an assistant's jobs, and a job that can never start (expired, or no valid owner record).
+    """
+    entries = list(entries)
+    switch = {e.job_id for e in switch_jobs(entries)}
+    return sum(1 for e in entries
+               if e.state == st.QUEUED and e.job_id not in switch and q.agent_label(e.job) is None
+               and not schema.is_expired(e.job, now) and not schema.check_owner(e.job.get("owner")))
 
 
 def priority_for(rank: int) -> int:

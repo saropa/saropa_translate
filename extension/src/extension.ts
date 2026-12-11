@@ -75,7 +75,7 @@ import { LookupContext, LookupService } from "./services/lookup";
 import { failureOutcome, FINAL_JOB_STATES, jobPickItem } from "./services/cancelStuck";
 import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
-import { ensureHelper } from "./services/helperEnsure";
+import { HelperReport, ensureHelper, startForQueuedJobs } from "./services/helperEnsure";
 import { HelperMonitor } from "./services/helperMonitor";
 import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
@@ -334,6 +334,7 @@ class Extension {
       starting: () => this.helperService.starting(),
       now: () => Date.now(),
       poll: () => void this.refresh(false),
+      asking: () => this.idleRuns.checkUnderWay(),
       changed: () => this.screens.sendTab("settings", true),
     });
     // The switch is read at each poll, so turning it on or off takes effect at the next status answer
@@ -346,7 +347,8 @@ class Extension {
       poll: () => void this.refresh(false),
       // Offered on the card when this window has no log file of its own.
       logFolder: () => this.helperLogFolder(),
-      silent: () => this.helperMonitor.state() === "no_answer",
+      silent: () => this.helperMonitor.silent(),
+      busy: () => this.helperMonitor.busy(),
       stopped: () => this.helperMonitor.stopped(),
       now: () => Date.now(),
       // Setup > Projects shows each project's idle state too, so it is redrawn with Settings.
@@ -1955,6 +1957,7 @@ class Extension {
     this.markSettings();
     // Counts, icons, badge and status bar follow every check, whether or not a screen is open.
     const results = this.scheduler.onResult((result) => {
+      this.startQueuedWork(result);
       // New tool settings may change the job notification switches (B30-B32), so the limits follow them.
       if (TRANSLATION_FEATURES && result.kind === "settings") {
         this.limiter.configure(this.limits());
@@ -2719,6 +2722,8 @@ class Extension {
         answers: () => this.client.status().then(() => true, () => false),
         start: () => this.helperService.start(),
         pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        // The wait is bounded by the clock too: a hung helper's checks are slow ones.
+        now: () => Date.now(),
       }));
     // The poll fills lastStatus, which the action reads next.
     await this.refresh(false);
@@ -2737,6 +2742,28 @@ class Extension {
       await this.openFile(result.log);
     }
     return false;
+  }
+
+  /** True once the first PC check of this window was looked at for waiting jobs. */
+  private queueLooked = false;
+
+  /**
+   * After this window's first PC check: start the helper when jobs the owner queued wait for one (a helper
+   * ends with the window that started it, so after a restart nothing else would run them).
+   */
+  private startQueuedWork(result: CheckResult): void {
+    // Fixture mode serves recorded documents, so nothing real waits there.
+    if (this.queueLooked || result.kind !== "pc" || !result.ok || this.scheduler.frozen) {
+      return;
+    }
+    this.queueLooked = true;
+    const report = (result.data as { helper?: HelperReport | null } | null)?.helper;
+    if (!startForQueuedJobs(report, this.config().get<boolean>("run.backgroundWhenIdle", false) === true)) {
+      return;
+    }
+    this.log.appendLine(`queued jobs wait (${String(report?.waiting_jobs)}): starting the background helper`);
+    // The same start a job action uses: progress while it comes up, and Try Again and Open Log when it does not.
+    void this.helperUp();
   }
 
   /** Where the helper's logs are written (services/helper.ts and cmd_daemon.py both use the hub's reports folder). */

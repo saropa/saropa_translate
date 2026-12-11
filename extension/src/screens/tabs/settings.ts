@@ -29,7 +29,7 @@ import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
 import { ollamaUpSince } from "../ollamaStart";
 import { approvalKey, approvalStaleFor, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
-import { helperStop, helperView } from "./helperClick";
+import { HelperView, helperStop, helperView } from "./helperClick";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -112,6 +112,8 @@ const controls: ControlSpec[] = [
   { fn: "projects.approve", label: "Allow Changes (this project)", gate: "write" },
   // Background and idle runs (UI plan 4.3 section 2): stop this window's helper while the idle switch is off.
   { fn: "daemon.serve", label: "Stop Background Helper", gate: "write" },
+  // The same button for a helper started elsewhere, which is stuck or running with the idle switch off.
+  { fn: "daemon.stop", label: "Stop Background Helper", gate: "write" },
   { fn: "build.full", label: "Check and Test", gate: "dev" },
   { fn: "build.check", label: "Check Only", gate: "dev" },
   { fn: "build.test", label: "Test Only", gate: "dev" },
@@ -155,6 +157,8 @@ interface Memory {
   confirmAt?: string;
   /** The setup item the open confirmation is about, so the bar appears in its row. */
   confirmItem?: string | null;
+  /** The last Stop Background Helper click did not stop it. */
+  stopFailed?: boolean;
   /** The setup item whose fix is running now. */
   fixing?: string | null;
   /** How the last fix ended, shown in the item's row (at the top of the list once the item is gone). */
@@ -1309,6 +1313,13 @@ function isIdleRow(row: RowView): boolean {
   return BACKGROUND_ROWS.indexOf(row.id.split(":")[0]) >= 0;
 }
 
+/** The helper's line on the "Background and idle runs" card, with a failed Stop while its button still shows. */
+function backgroundView(ctx: TabContext): HelperView & { stopFailed: boolean } {
+  const view = helperView(ctx);
+  // Once there is nothing left to stop, the old failure is no longer true.
+  return { ...view, stopFailed: view.stop && !!memoryOf(ctx).stopFailed };
+}
+
 /** The "Translate when the PC is idle" switch as the "Background and idle runs" card draws it, with its status. */
 export interface IdleSwitchView {
   /** The card's catalog rows: the idle switch, then the overnight window (BACKGROUND_ROWS). */
@@ -2026,7 +2037,7 @@ function state(ctx: TabContext) {
     },
     // "Background and idle runs" (UI plan 4.3 section 2): the one line about the background helper with its
     // buttons, for everyone. Its own section, above the app-wide fold.
-    background: helperView(ctx),
+    background: backgroundView(ctx),
     dev: developer(ctx),
   };
 }
@@ -2574,7 +2585,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   } else if (op === "testSpeed") {
     return testSpeed(ctx);
   } else if (op === "recheck") {
-    ctx.requestCheck("pc", "re-check");
+    // The setup list's Re-check reads this PC; a failed check card's Try Again names which check failed.
+    ctx.requestCheck(a.part === "settings" ? "settings" : "pc", "re-check");
   } else if (op === "recheckFolder" && typeof a.id === "string") {
     await recheckFolder(ctx, a.id);
   } else if (op === "fixFolders") {
@@ -2653,7 +2665,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   } else if (op === "helperStop") {
     // The background card's Stop, offered only with the idle switch off. There is no Start: the switch starts it.
-    await helperStop(ctx);
+    // A failed stop is said on the card, under the button that was pressed.
+    memoryOf(ctx).stopFailed = !(await helperStop(ctx));
+    ctx.refresh();
     return;
   } else if (op === "release" && ctx.dev) {
     // Writes the install file into the tool folder and runs every test, so it asks first. It uploads nothing.

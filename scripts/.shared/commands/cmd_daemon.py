@@ -7,6 +7,7 @@ Usage:
     py -3 scripts/translate.py daemon status                            # the status file as JSON
     py -3 scripts/translate.py daemon status --json                     # whether it runs, plus that file
     py -3 scripts/translate.py daemon signals                           # each signal and the start verdict (read only)
+    py -3 scripts/translate.py daemon stop                              # end the running helper, whoever started it
 
 ``serve`` runs until Ctrl+C. It serves the dashboard on 127.0.0.1 only
 (D27), keeps the job queue and writes ``status.json``. Jobs run through the
@@ -32,7 +33,8 @@ from pathlib import Path
 _SHARED = Path(__file__).resolve().parents[1]
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
-from daemon import admission, api, locks, service, signals_windows  # noqa: E402
+from daemon import admission, api, idle_jobs, locks, service, signals_windows  # noqa: E402
+from daemon import journal as daemon_journal, queue as daemon_queue  # noqa: E402
 from daemon import settings as daemon_settings  # noqa: E402
 from daemon import clock as daemon_clock  # noqa: E402
 from hub.l10n import t  # noqa: E402
@@ -40,6 +42,9 @@ from hub.settings import paths  # noqa: E402
 from hub.translate import jobs as run_jobs  # noqa: E402
 
 OK, FAILED, USAGE = 0, 1, 2
+# ``serve`` found another helper holding the lock. Its own code, so the extension (helper.ts
+# EXIT_ALREADY_RUNNING) can tell "another window's helper won" from a helper that crashed.
+ALREADY_RUNNING = 3
 # A poll that raised waits this long before the next, doubling to the most (seconds).
 TICK_PAUSE_FIRST = 5.0
 TICK_PAUSE_MAX = 60.0
@@ -59,6 +64,7 @@ def _parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help=t("daemon.cli.status.help"))
     status.add_argument("--json", action="store_true", help=t("daemon.cli.opt.json"))
     sub.add_parser("signals", help=t("daemon.cli.signals.help"))
+    sub.add_parser("stop", help=t("daemon.cli.stop.help"))
     return parser
 
 
@@ -191,7 +197,7 @@ def _serve_logged(root: Path, args) -> int:
         pid = (exc.holder or {}).get("pid")
         print(t("daemon.cli.already_running", pid=pid) if pid else t("daemon.cli.already_running_unknown"),
               file=sys.stderr)
-        return FAILED
+        return ALREADY_RUNNING
     print(t("daemon.cli.serving", port=svc.port))
     print(t("daemon.cli.link", url=url))
     # The browser gets the one-time link; the token itself is never on screen.
@@ -254,8 +260,31 @@ def _status_json(root: Path) -> int:
             print(t("daemon.cli.status_damaged", path=str(path)), file=sys.stderr)
             return FAILED
     # l10n-ignore: machine output (JSON)
-    print(json.dumps({"schema": "daemon-status.v1", "running": running, "status": status}, indent=2,
-                     ensure_ascii=False))
+    print(json.dumps({"schema": "daemon-status.v1", "running": running, "status": status,
+                      # With no helper: jobs a person queued that wait for one (the extension then starts it).
+                      "waiting_jobs": 0 if running else _waiting_jobs(folder)}, indent=2, ensure_ascii=False))
+    return OK
+
+
+def _waiting_jobs(folder: Path) -> int:
+    """Owner jobs waiting in the journal (``idle_jobs.owner_waiting``); reads only, starts nothing."""
+    clock = daemon_clock.SystemClock()
+    try:
+        queue = daemon_queue.JobQueue.open(folder / service.JOURNAL, clock)
+    except (daemon_journal.JournalError, OSError, ValueError, KeyError) as exc:
+        # A damaged journal stops the helper too; starting one for it would only fail. Said on stderr.
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 0
+    return idle_jobs.owner_waiting(queue.entries.values(), clock.now())
+
+
+def _stop(root: Path) -> int:
+    """End the running helper (``locks.stop_holder``): the fix for one whose window or terminal is gone."""
+    outcome = locks.stop_holder(service.daemon_folder(root), session_file=service.SESSION)
+    if outcome == locks.NOT_STOPPED:
+        print(t("daemon.cli.stop.failed"), file=sys.stderr)
+        return FAILED
+    print(t("daemon.cli.stop.done" if outcome == locks.STOPPED else "daemon.cli.not_running"))
     return OK
 
 
@@ -297,6 +326,8 @@ def main(argv: list[str] | None = None) -> int:
         return _open(root)
     if args.action == "signals":
         return _signals(root)
+    if args.action == "stop":
+        return _stop(root)
     return _status_json(root) if args.json else _status(root)
 
 

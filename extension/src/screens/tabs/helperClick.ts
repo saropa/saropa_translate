@@ -22,7 +22,13 @@ export type HelperCode =
   | "waiting" | "nothing"
   // Something is wrong. "_own": this window started the helper, so it can restart it; "_other": it cannot.
   | "no_tool" | "start_failed" | "stopped_unexpected" | "silent_own" | "silent_off" | "silent_other"
-  | "outdated_own" | "outdated_other" | "refused_own" | "refused_other" | "no_projects";
+  | "outdated_own" | "outdated_other" | "refused_own" | "refused_other" | "agent_session" | "no_projects";
+
+/** The helper's code for "started from an AI agent session" (daemon/idle_jobs.py REFUSED_AGENT_SESSION). */
+export const AGENT_SESSION = "agent_session";
+
+/** Lines about a helper this window did not start, which Stop Background Helper ends (`daemon stop`). */
+const STOPS_ELSEWHERE: readonly HelperCode[] = ["silent_other", "outdated_other", "refused_other", "agent_session"];
 
 /** The card's line and the buttons that belong to it. */
 export interface HelperView {
@@ -71,12 +77,15 @@ function runningCode(idle: IdleRunsView | null, owned: boolean): HelperCode {
       return owned ? "outdated_own" : "outdated_other";
     }
     if (idle.why === "refused") {
+      // Fix (7.11): a restart from this VS Code gives the new helper the same environment, so Try Again could
+      // never clear this refusal. Its own line says the one thing that does, whoever started the helper.
+      if (idle.refusal === AGENT_SESSION) {
+        return "agent_session";
+      }
       return owned ? "refused_own" : "refused_other";
     }
-    if (idle.why === "no_answer") {
-      return owned ? "silent_own" : "silent_other";
-    }
     // "helper_down" or "not_started" while it answers: another window's helper came up and has not been asked.
+    // "Not answering" is never said here: the helper answers, however long its check takes.
   }
   return "asking";
 }
@@ -123,11 +132,26 @@ function levelOf(code: HelperCode, on: boolean): StatusLevel | null {
   return code === "off" || !on ? null : "attention";
 }
 
+/**
+ * Whether the line has a Stop button. This window's own helper: only with the switch off (with it on, the
+ * helper would be started again at once). A helper started elsewhere: whenever it is stuck, since stopping it
+ * lets a fresh one start, and when it runs with the switch off, so there is always a way to restart one.
+ */
+function canStop(ctx: TabContext, code: HelperCode, on: boolean, owned: boolean): boolean {
+  if (owned) {
+    return !on && (code === "running" || code === "silent_off");
+  }
+  return !!ctx.helper?.stopElsewhere && (STOPS_ELSEWHERE.includes(code) || (!on && code === "running"));
+}
+
 /** The card's data: the one line and its buttons. */
 export function helperView(ctx: TabContext): HelperView {
   const idle = ctx.idleRuns?.view() ?? null;
   const owned = !!ctx.helper?.owned();
-  const code = helperCode(ctx.helperStatus?.state() ?? "checking", idle, owned);
+  const found = helperCode(ctx.helperStatus?.state() ?? "checking", idle, owned);
+  // This window's start lost the lock and still nothing answers: another helper holds it without serving.
+  // "Check that Python is installed" would be wrong, and stopping that helper is what clears it.
+  const code = found === "start_failed" && ctx.helper?.lostLock?.() ? "silent_other" : found;
   // This window's log file is only about this window's helper; another's problem gets the logs folder.
   const log = LOGGED.includes(code) && !code.endsWith("_other") ? ctx.helper?.logFile?.() ?? null : null;
   return {
@@ -138,8 +162,7 @@ export function helperView(ctx: TabContext): HelperView {
     waiting: idle?.waiting ?? 0,
     skipped: code === "no_projects" ? idle?.skipped ?? [] : [],
     retry: !!ctx.idleRuns && !!idle?.on && RETRIES.includes(code),
-    // Stop only with the switch off: with it on, the helper would be started again at once.
-    stop: !idle?.on && owned && (code === "running" || code === "silent_off"),
+    stop: canStop(ctx, code, !!idle?.on, owned),
     openProjects: code === "no_projects",
     changeTool: code === "no_tool",
     logRef: log ? ctx.ref(log) : null,
@@ -147,13 +170,17 @@ export function helperView(ctx: TabContext): HelperView {
   };
 }
 
-/** Stop this window's helper, and show it as stopped at once. */
-export async function helperStop(ctx: TabContext): Promise<void> {
+/**
+ * Stop the helper (this window's, or one started elsewhere) and show it as stopped at once. False when it
+ * could not be stopped, so the card can say so.
+ */
+export async function helperStop(ctx: TabContext): Promise<boolean> {
   // A stale click (the helper ended meanwhile) finds nothing to stop; the redraw shows the state either way.
-  const outcome = await ctx.helper?.stop();
+  const outcome = ctx.helper?.owned() ? await ctx.helper.stop() : await ctx.helper?.stopElsewhere?.();
   if (outcome?.ok) {
     ctx.helperStatus?.stopped();
   }
   ctx.helperStatus?.poll();
   ctx.refresh();
+  return !!outcome?.ok;
 }

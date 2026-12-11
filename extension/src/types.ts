@@ -75,8 +75,26 @@ export interface AlertRow {
   text: string;
 }
 
+/**
+ * The helper's account of idle checks (daemon/idle_jobs.py CheckState). A check can outlast the request that
+ * asked for it, so its progress and outcome are read here.
+ */
+export interface IdleCheck {
+  /** Names the helper process: another value means a replacement helper. */
+  instance: string;
+  running: boolean;
+  /** Checks ended since the helper started; one more than at an ask means that check has ended. */
+  finished: number;
+  /** The last ended check's answer (queued, skipped), or null when it was refused or failed. */
+  result: { queued?: unknown; skipped?: unknown } | null;
+  /** A standing reason the helper refuses every check ("agent_session"), or null. */
+  refused: string | null;
+}
+
 /** The daemon status document served at GET /api/status. */
 export interface StatusDoc {
+  /** Absent from a helper older than this field. */
+  idle_check?: IdleCheck;
   schema: "jobs.v1";
   generated_at: string;
   daemon: DaemonBlock;

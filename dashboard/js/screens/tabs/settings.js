@@ -995,6 +995,8 @@
         busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } }) : null
     ].filter(Boolean);
     if (buttons.length) { parts.push(el("div", { class: "set-row" }, buttons)); }
+    // A Stop that did not work says so here, under its button, with what to do.
+    if (h.stopFailed) { parts.push(el("p", { class: "set-row", role: "alert", text: t("settings.helper.stop_failed") })); }
     return parts;
   }
 
@@ -1641,9 +1643,12 @@
    */
   function paintFailures(state) {
     failures.replaceChildren();
-    [state.settings || {}, state.pc || {}].filter(function (p) { return p.phase === "failed"; }).forEach(function (p) {
+    [["settings", state.settings || {}], ["pc", state.pc || {}]].filter(function (e) { return e[1].phase === "failed"; }).forEach(function (e) {
+      const p = e[1];
       failures.appendChild(kit.failure(Object.assign(kit.causeProps(p, context, { line: p.line, fix: t("settings.head.failed_detail") }),
-        { log: p.log, onOpenLog: p.logRef ? function () { context.openRef(p.logRef); } : null })));
+        { log: p.log, onOpenLog: p.logRef ? function () { context.openRef(p.logRef); } : null,
+          // Fix (7.11): the card said the check runs again by itself, with nothing to press; this runs it now.
+          retry: { label: t("settings.helper.try_again"), onClick: function () { context.op("recheck", { part: e[0] }); } } })));
     });
   }
 

@@ -496,6 +496,9 @@ export class Scheduler {
    * For a kind whose result holds for the whole PC: take the result any window stored last, when it is still
    * within maxAgeMs and not older than this window's own. True means the kind need not run for an automatic
    * trigger (start-up, focus, the repeat timer). Without this, every open window ran the same engine check.
+   *
+   * Assumed: all windows share one data folder, and a machineWide result is the same whatever project is open
+   * (each definition says when it is not). Windows on another build never read it (cache.ts build stamp).
    */
   private useShared(def: CheckDefinition): boolean {
     const kind = def.kind;
@@ -668,7 +671,10 @@ export class Scheduler {
       this.results.set(kind, result);
       this.deps.cache?.write(result);
       // A good result that holds for the whole PC is also left where the other windows look for it.
-      if (result.ok && def.machineWide?.(result.data)) {
+      // Fix: a newer result that cannot be shared (Go back offered, or the check failed) left the older
+      // shared one in place, and other windows took it as fresh: they showed the previous default model and
+      // skipped their own check. The newer one now overwrites it, and useShared rejects it, so they check.
+      if (def.machineWide && ((result.ok && def.machineWide(result.data)) || this.deps.cache?.readShared(kind))) {
         this.deps.cache?.writeShared(result);
       }
       this.emitResult(result);

@@ -205,6 +205,28 @@ describe("window focus and shared results", () => {
     assert.equal(b.engines.runs, 1);
   });
 
+  it("a newer result that cannot be shared replaces the older shared one, so other windows check", async () => {
+    const { a, b, timers } = windows();
+    // Shareable only while the data says so, as engines is while Go back is not offered.
+    a.engines.def.machineWide = (data) => !(data as { own?: boolean } | null)?.own;
+    b.engines.def.machineWide = a.engines.def.machineWide;
+    a.s.request("prereq", "test");
+    b.s.request("prereq", "test");
+    await flush();
+    a.s.request("engines", "test");
+    await flush();
+    a.engines.resolve({ from: "old" });
+    await flush();
+    timers.advance(MIN);
+    a.s.request("engines", "default model changed");
+    await flush();
+    a.engines.resolve({ own: true });
+    await flush();
+    b.s.focus();
+    await flush();
+    assert.equal(b.engines.runs, 1, "the outdated shared result is not taken");
+  });
+
   it("start-up uses a shared result; one about its own project is not shared", async () => {
     const shared = windows();
     shared.a.s.request("prereq", "test");

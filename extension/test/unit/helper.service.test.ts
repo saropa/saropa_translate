@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { describeLog } from "../../src/logFile";
 import { OWNER_GO_ENV } from "../../src/pageGate";
-import { HELPER_LOG_ENV, HelperService, HelperServiceDeps, agentMarkers } from "../../src/services/helper";
+import { EXIT_ALREADY_RUNNING, HELPER_LOG_ENV, HelperService, HelperServiceDeps, agentMarkers } from "../../src/services/helper";
 import { FakeChild, FakeSpawn, flush } from "./fakeChild";
 
 /** A starter over a fake spawn, with the kill recorded instead of done. */
@@ -71,6 +71,34 @@ describe("HelperService", () => {
     assert.equal(r.service.owned(), false);
     assert.deepEqual(await r.service.stop(), { ok: false, why: "elsewhere" });
     assert.equal(r.killed.length, 1);
+  });
+
+  it("a start that ends because another helper holds the lock says so, until the next start", async () => {
+    const r = rig();
+    const first = r.service.start();
+    r.spawn.last.child.emit("spawn");
+    await first;
+    assert.equal(r.service.lostLock(), false);
+    r.spawn.last.child.emit("exit", EXIT_ALREADY_RUNNING);
+    await flush(3);
+    assert.deepEqual([r.service.owned(), r.service.lostLock()], [false, true]);
+    const again = r.service.start();
+    assert.equal(r.service.lostLock(), false);
+    r.spawn.last.child.emit("spawn");
+    await again;
+  });
+
+  it("stops a helper started elsewhere with daemon stop, and reports a stop that failed", async () => {
+    const r = rig();
+    const stopped = r.service.stopElsewhere();
+    assert.deepEqual(r.spawn.last.args.slice(-2), ["daemon", "stop"]);
+    r.spawn.last.child.emit("exit", 0);
+    assert.deepEqual(await stopped, { ok: true, why: "" });
+    const failed = r.service.stopElsewhere();
+    r.spawn.last.child.emit("exit", 1);
+    assert.equal((await failed).why, "not_stopped");
+    // Nothing of this window's was killed: the command ends the process, after checking it is the helper.
+    assert.equal(r.killed.length, 0);
   });
 
   it("a helper that ends by itself frees the slot, so the next Start launches it again", async () => {

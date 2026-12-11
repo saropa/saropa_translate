@@ -8,8 +8,8 @@ import { describe, it } from "node:test";
 
 import { TIMEOUT_PROBLEM } from "../../src/daemonClient";
 import { HelperControl, HelperOutcome } from "../../src/services/helper";
-import { ensureHelper } from "../../src/services/helperEnsure";
-import { HelperMonitor } from "../../src/services/helperMonitor";
+import { ensureHelper, startForQueuedJobs } from "../../src/services/helperEnsure";
+import { CHECK_SILENCE_LIMIT_MS, HelperMonitor } from "../../src/services/helperMonitor";
 import { ANSWER_LIMIT_MS, IdleRuns, RESTART_DELAYS_MS, STABLE_MS } from "../../src/services/idleRuns";
 import { HubError, StatusDoc } from "../../src/types";
 
@@ -53,6 +53,19 @@ describe("HelperMonitor", () => {
     assert.equal(m.state(), "starting");
     facts.now = ANSWER_LIMIT_MS;
     m.heard(null, GONE);
+    assert.equal(m.state(), "no_answer");
+  });
+
+  it("polls that time out while the helper checks the projects do not read as not answering", () => {
+    const { m, facts } = monitor();
+    const busy: StatusDoc = { ...DOC, idle_check: { instance: "h", running: true, finished: 0, result: null, refused: null } };
+    const timeout = new HubError("offline", "offline", [TIMEOUT_PROBLEM]);
+    m.heard(busy, null);
+    m.heard(null, timeout);
+    assert.deepEqual([m.state(), m.silent(), m.busy()], ["running", true, true]);
+    // Silence far past any check is a hung helper after all.
+    facts.now = CHECK_SILENCE_LIMIT_MS;
+    m.heard(null, timeout);
     assert.equal(m.state(), "no_answer");
   });
 
@@ -124,15 +137,38 @@ describe("idle runs restart a helper that dies, with growing waits", () => {
   });
 });
 
+describe("a window that just started and finds queued jobs", () => {
+  it("starts the helper only when the switch is off, none runs and jobs wait", () => {
+    assert.equal(startForQueuedJobs({ running: false, waiting_jobs: 2 }, false), true);
+    assert.equal(startForQueuedJobs({ running: false, waiting_jobs: 0 }, false), false);
+    assert.equal(startForQueuedJobs({ running: true, waiting_jobs: 2 }, false), false);
+    // With the switch on, idle runs start it.
+    assert.equal(startForQueuedJobs({ running: false, waiting_jobs: 2 }, true), false);
+    // A tool older than the count says nothing, so nothing is started.
+    assert.equal(startForQueuedJobs({ running: false }, false), false);
+    assert.equal(startForQueuedJobs(null, false), false);
+  });
+});
+
 describe("ensureHelper", () => {
   /** A helper that answers from the given check on. */
   const run = async (answersFrom: number, outcome: HelperOutcome = { ok: true, why: "" }) => {
     let checks = 0;
     let starts = 0;
     const result = await ensureHelper({ answers: () => { checks += 1; return Promise.resolve(checks >= answersFrom); },
-      start: () => { starts += 1; return Promise.resolve(outcome); }, pause: () => Promise.resolve() });
+      start: () => { starts += 1; return Promise.resolve(outcome); }, pause: () => Promise.resolve(), now: () => 0 });
     return { result, starts };
   };
+
+  it("a hung helper's slow checks end the wait by the clock, not after every try", async () => {
+    let clock = 0;
+    let checks = 0;
+    // Each check waits out the 5 second request limit without an answer.
+    const result = await ensureHelper({ answers: () => { checks += 1; clock += 5000; return Promise.resolve(false); },
+      start: () => Promise.resolve({ ok: true, why: "" }), pause: () => Promise.resolve(), now: () => clock });
+    assert.equal(result.ok, false);
+    assert.ok(checks <= 6, `${checks} checks`);
+  });
 
   it("starts nothing when a helper answers", async () => {
     assert.deepEqual(await run(1), { result: { ok: true }, starts: 0 });

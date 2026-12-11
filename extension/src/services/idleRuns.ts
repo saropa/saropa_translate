@@ -19,6 +19,13 @@
  * PC user, so a workspace value would make one window queue the jobs that another window, reading the switch
  * as off, cancels.
  *
+ * A check of the projects can take longer than the request that asks for it. The helper's status says whether
+ * one runs and how the last one ended (types.ts IdleCheck), so this service follows it there. Whether the helper
+ * "does not answer" is decided by the status poll alone (helperMonitor.ts), never by a slow check.
+ *
+ * Assumed: every window runs the same extension build as the helper's tool. A helper without the `idle_check`
+ * status still works, but a check that outlasts the request is only asked again after REQUEUE_MS.
+ *
  * The switch is the owner's go-ahead for those scheduled jobs (project CLAUDE.md: a job the owner
  * schedules). This service never sets the run go-ahead variable: the helper starter removes it, and
  * each job carries the helper's owner record instead (daemon/schema.py check_owner).
@@ -34,9 +41,9 @@ import { Action, HubError, JobRow, StatusDoc } from "../types";
 export const REQUEUE_MS = 30 * 60 * 1000;
 
 /**
- * How long the helper may take to give its first answer (its status, then the queue request) before idle runs
- * read failed. Long enough for a cold Python start on a busy PC; without a limit a helper that is alive but
- * never answers read "starting" forever, with nothing to click.
+ * How long a helper may take to give its first status before idle runs read failed. Long enough for a cold
+ * Python start on a busy PC; without a limit a helper that is alive but never answers read "starting" forever,
+ * with nothing to click. It does not limit the check of the projects, which may take any time.
  */
 export const ANSWER_LIMIT_MS = 60 * 1000;
 
@@ -52,12 +59,6 @@ export const STABLE_MS = 5 * 60 * 1000;
 /** The helper's refusal while another ask's check runs, word for word (daemon/hub_backend.py IDLE_BUSY). */
 export const IDLE_BUSY = "The background helper is already checking the projects for idle runs. "
   + "Nothing to do: that check queues the jobs.";
-
-/**
- * How long "already checking" answers may stand in for a real one before the wait counts against the answer
- * limit again, so a check that hangs for good does not read "starting" forever with nothing to click.
- */
-export const BUSY_LIMIT_MS = 5 * ANSWER_LIMIT_MS;
 
 /** The action that asks the helper for idle jobs (daemon/api.py ACTIONS). */
 export const QUEUE_IDLE: Action = { kind: "jobs.queue_idle" };
@@ -104,6 +105,8 @@ export interface IdleRunsView {
   problems: string[];
   /** Why "refused": the request that failed (method, address, action). */
   request?: string;
+  /** Why "refused": the helper's code for a standing reason ("agent_session"), or null. */
+  refusal?: string | null;
   /** Why "refused": true when this window started the helper, so Restart can stop it. */
   owned?: boolean;
   /** Why "refused": the log file of the helper this window started; null for one started elsewhere. */
@@ -135,6 +138,8 @@ export interface IdleRunsDeps {
   logFolder?(): string;
   /** True when a helper is there but does not answer (helperMonitor.ts): starting a second one cannot help. */
   silent?(): boolean;
+  /** True while polls go unanswered only because the helper is busy checking the projects (helperMonitor.ts). */
+  busy?(): boolean;
   /** This service stopped the helper to start a fresh one. */
   stopped?(): void;
   /** Milliseconds now; injected so tests move time. */
@@ -213,8 +218,13 @@ export class IdleRuns implements IdleRunsControl {
   private asking: number | null = null;
   /** Since when (ms) idle runs have waited for the helper to answer; null while it has answered. */
   private waitingSince: number | null = null;
-  /** Since when (ms) every ask has been answered "already checking"; null after any other outcome. */
-  private busySince: number | null = null;
+  /**
+   * A check whose answer is still to come (the request timed out, or another window's check was under way):
+   * how many checks the helper had ended before it. Null when none is awaited.
+   */
+  private awaited: number | null = null;
+  /** The helper process last heard (IdleCheck.instance); "" before one said. */
+  private instance = "";
   /** The state last seen by a tick (phase and reason), so a change that only time or a poll made is redrawn. */
   private shown = "";
   private answer: QueueAnswer | null = null;
@@ -246,7 +256,9 @@ export class IdleRuns implements IdleRunsControl {
    * it is needed and asks it for jobs when due. Never throws: a failure becomes the view's reason.
    */
   async tick(doc: StatusDoc | null): Promise<void> {
-    this.doc = doc;
+    // While the helper is busy checking and leaves a poll unanswered, its last status stands (helperMonitor.ts),
+    // so Setup > Projects never warns about a helper the Settings card calls running.
+    this.doc = doc ?? (this.deps.busy?.() ? this.doc : null);
     const on = this.deps.enabled();
     if (!on) {
       // Turned off: forget everything, so turning it on again starts afresh. Only a helper this
@@ -274,15 +286,22 @@ export class IdleRuns implements IdleRunsControl {
       this.cancelRefused.clear();
       this.wasOn = true;
     }
-    // The wait for an answer starts when none is in hand and ends when the helper gives one.
-    if (doc && (this.answer || this.failure)) {
-      this.waitingSince = null;
-    } else {
+    // The wait for a helper starts when none answers and ends when one does (heardUp).
+    if (!this.doc) {
       this.waitingSince ??= this.deps.now();
     }
     // Time alone turns "starting" into failed, and a poll alone can clear it: neither has an event of its own.
     this.redrawIfChanged();
+    // Only a helper this window started is stopped by the switch; one that lost the lock was never the helper.
+    if (this.deps.helper.lostLock?.()) {
+      this.startedHere = false;
+    }
     if (!doc) {
+      // Fix: one status poll that timed out (a busy helper) cleared askedAt, so the next poll asked again and
+      // the 30-minute back-off was gone. A quiet helper is still there: everything known about it stays.
+      if (this.deps.silent?.() === true) {
+        return;
+      }
       // Fix: a refusal outlived the helper that gave it, so the next helper was not asked for up to
       // REQUEUE_MS and the card kept the old error. No helper: the next one is asked at its first answer.
       // The helper that refused is gone (stopped elsewhere, as the card asks): a new one is due at once.
@@ -293,14 +312,65 @@ export class IdleRuns implements IdleRunsControl {
       this.failure = null;
       this.askedAt = null;
       this.upSince = null;
+      // The awaited check went with that helper.
+      this.awaited = null;
       await this.startWhenDue();
       return;
     }
     this.heardUp();
+    this.followCheck(doc);
+    // While a check runs, its outcome is on the way: asking again would only be refused.
+    if (doc.idle_check?.running) {
+      return;
+    }
     const due = this.askedAt === null || this.deps.now() - this.askedAt >= REQUEUE_MS;
     if (due && this.asking !== this.generation) {
       await this.ask();
     }
+  }
+
+  /** True while this window's own ask is on its way. */
+  checkUnderWay(): boolean {
+    return this.asking === this.generation;
+  }
+
+  /**
+   * Follow the helper's account of its checks: notice a replacement helper, and take the outcome of a check
+   * whose request this window gave up on, or that another window asked for.
+   */
+  private followCheck(doc: StatusDoc): void {
+    const check = doc.idle_check;
+    if (!check) {
+      return;
+    }
+    // A helper replaced between two polls was never asked by this window.
+    if (this.instance && check.instance !== this.instance) {
+      this.askedAt = null;
+      this.awaited = null;
+      this.failure = null;
+    }
+    this.instance = check.instance;
+    if (check.running) {
+      // A check someone else asked for answers this window too, when it has no answer of its own.
+      if (!this.answer) {
+        this.awaited ??= check.finished;
+      }
+      return;
+    }
+    if (this.awaited === null || check.finished <= this.awaited) {
+      return;
+    }
+    this.awaited = null;
+    this.askedAt = this.deps.now();
+    if (check.result) {
+      this.answer = parseAnswer(check.result);
+      this.failure = null;
+      this.deps.log?.(`idle runs: check ended, ${this.answer.queued} job(s) queued, ${this.answer.skipped.length} project(s) skipped`);
+    } else {
+      this.failure = { why: "refused", problems: [] };
+      this.deps.log?.("idle runs: the check ended without an answer; the helper log says why");
+    }
+    this.deps.changed?.();
   }
 
   /** A helper answers: an earlier failed start no longer matters, and one that lasts clears the delay. */
@@ -308,6 +378,8 @@ export class IdleRuns implements IdleRunsControl {
     const now = this.deps.now();
     this.upSince ??= now;
     this.startWhy = "";
+    // An answering helper also settles an earlier wait for one.
+    this.waitingSince = null;
     if (now - this.upSince >= STABLE_MS) {
       this.attempts = 0;
       this.lastStartAt = null;
@@ -334,7 +406,7 @@ export class IdleRuns implements IdleRunsControl {
     }
   }
 
-  /** Still waiting for the first answer: "starting", or failed once the wait passed its limit. */
+  /** Still waiting for a helper to answer: "starting", or failed once the wait passed its limit. */
   private waitingPhase(): { phase: "starting" | "blocked"; why: IdleBlock } {
     const late = this.waitingSince !== null && this.deps.now() - this.waitingSince >= ANSWER_LIMIT_MS;
     return late ? { phase: "blocked", why: "no_answer" } : { phase: "starting", why: "" };
@@ -348,6 +420,10 @@ export class IdleRuns implements IdleRunsControl {
       return { ...base, phase: "off", why: "" };
     }
     if (!this.doc) {
+      // Another window's helper took the lock: it is on its way, so this one's exit is no failure.
+      if (this.deps.helper.lostLock?.()) {
+        return { ...base, ...this.waitingPhase() };
+      }
       // The starter's own reason wins. A helper that ended right after it started did not start either.
       if (this.startWhy === "no_tool") {
         return { ...base, phase: "blocked", why: "no_tool" };
@@ -366,10 +442,13 @@ export class IdleRuns implements IdleRunsControl {
       // A refusal carries what the card needs to name it: the request, the log, and whether Restart can work.
       const owned = this.deps.helper.owned();
       return { ...base, phase: "blocked", why: this.failure.why, request: this.failure.request ?? "", owned,
+        refusal: this.doc.idle_check?.refused ?? null,
         log: owned ? this.deps.helper.logFile?.() ?? null : null };
     }
     if (!this.answer) {
-      return { ...base, ...this.waitingPhase() };
+      // Fix: a check slower than the request limit read "not answering", with a Try Again that killed the
+      // healthy helper. The helper answers the status poll, so the check is simply still under way.
+      return { ...base, phase: "starting", why: "" };
     }
     if (nothingCanRun(this.answer, base.waiting)) {
       return { ...base, phase: "blocked", why: "no_projects" };
@@ -392,7 +471,8 @@ export class IdleRuns implements IdleRunsControl {
     // the screen's sentence says so. Fix: a refusal only re-sent the same request to the same helper.
     const why = this.view().why;
     const stuck = why === "old_helper" || why === "no_answer" || why === "refused" || this.deps.silent?.() === true;
-    const restart = stuck && this.deps.helper.owned();
+    // A helper that is checking the projects is healthy, whatever a late click says.
+    const restart = stuck && this.deps.helper.owned() && !this.doc?.idle_check?.running;
     this.reset();
     try {
       if (restart) {
@@ -423,7 +503,7 @@ export class IdleRuns implements IdleRunsControl {
     this.failure = null;
     // A fresh try gets the full wait again.
     this.waitingSince = null;
-    this.busySince = null;
+    this.awaited = null;
   }
 
   /**
@@ -509,6 +589,8 @@ export class IdleRuns implements IdleRunsControl {
   private async ask(): Promise<void> {
     const generation = this.generation;
     this.asking = generation;
+    // How many checks had ended before this one, to know its outcome if the request is given up.
+    const before = this.doc?.idle_check?.finished ?? null;
     try {
       const answer = parseAnswer(await this.deps.act(QUEUE_IDLE));
       // Fix (review): an answer that lands after the switch went off (or after Check Again) belongs to
@@ -521,7 +603,7 @@ export class IdleRuns implements IdleRunsControl {
       this.answer = answer;
       this.failure = null;
       this.waitingSince = null;
-      this.busySince = null;
+      this.awaited = null;
       this.askedAt = this.deps.now();
       this.deps.log?.(`idle runs: ${this.answer.queued} job(s) queued, ${this.answer.skipped.length} project(s) skipped`);
     } catch (err) {
@@ -531,15 +613,15 @@ export class IdleRuns implements IdleRunsControl {
         return;
       }
       if (hub?.code === "refused" && hub.problems.includes(IDLE_BUSY)) {
-        this.heardBusy();
+        this.heardBusy(before);
         return;
       }
-      this.busySince = null;
       if (hub?.code === "offline" && hub.problems.includes(TIMEOUT_PROBLEM)) {
         // Fix (memory leak): a timeout read as "helper gone" and left askedAt unset, so every poll asked again
         // while the helper was still working on the earlier asks. The helper is there but slow: wait the full
-        // REQUEUE_MS. With no answer in hand the card turns to "no answer", with its fix, at ANSWER_LIMIT_MS.
+        // REQUEUE_MS, and take the outcome from its status when the check ends (followCheck).
         this.askedAt = this.deps.now();
+        this.awaited = before;
       } else if (hub?.code === "offline") {
         // The helper went away between the status and the ask: the next poll sees it down.
         this.doc = null;
@@ -565,17 +647,14 @@ export class IdleRuns implements IdleRunsControl {
 
   /**
    * The helper is busy with another ask's check (another window's, or one this window gave up on). Not an
-   * error and not offline. With an answer in hand, that check covers this round. With none, the next poll asks
-   * again (the refusal costs the helper nothing) and the card keeps reading "starting".
+   * error and not offline. With an answer in hand, that check covers this round. With none, its outcome is
+   * taken from the status (followCheck); a helper without that status is asked again at the next poll.
    */
-  private heardBusy(): void {
-    const now = this.deps.now();
-    this.busySince ??= now;
+  private heardBusy(before: number | null): void {
     if (this.answer) {
-      this.askedAt = now;
-    } else if (now - this.busySince < BUSY_LIMIT_MS) {
-      // The helper did answer, so the wait for it starts over; past the limit it is allowed to run out.
-      this.waitingSince = null;
+      this.askedAt = this.deps.now();
+    } else {
+      this.awaited = before;
     }
     this.deps.log?.("idle runs: the helper is already checking the projects");
   }

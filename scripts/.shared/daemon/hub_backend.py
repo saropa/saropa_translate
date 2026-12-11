@@ -73,6 +73,8 @@ class HubBackend:
         # Two windows may ask for idle jobs at once (the server is threaded); one check at a time, and an ask
         # that finds one running is refused at once (``_jobs``), never queued behind it.
         self._idle_lock = threading.Lock()
+        # Whether a check runs and how the last one ended, for the status document.
+        self.idle_check = idle_jobs.CheckState()
 
     # ---- pages ---------------------------------------------------------
 
@@ -150,8 +152,10 @@ class HubBackend:
         return load_strings(locale or None)[1]
 
     def status(self) -> Mapping:
-        """The daemon status document."""
-        return self._status()
+        """The daemon status document, plus ``idle_check`` (``idle_jobs.CheckState``)."""
+        # Read without the idle lock: the status must answer while a check holds it.
+        refused = idle_jobs.REFUSED_AGENT_SESSION if self.agent_env() else None
+        return {**self._status(), "idle_check": self.idle_check.doc(refused)}
 
     # ---- logs (owner: "those logs should be surfaced in the web views") ----
 
@@ -441,9 +445,15 @@ class HubBackend:
             # whatever this ask would have queued.
             if not self._idle_lock.acquire(blocking=False):
                 raise ActionError(api.ERR_REFUSED, [IDLE_BUSY])
+            result = None
             try:
-                return self._queue_idle()
+                self.idle_check.begin()
+                result = self._queue_idle()
+                return result
             finally:
+                # Ended before the lock is free, so the next check's "running" is not overwritten. A refusal
+                # or a failure ends it with no result.
+                self.idle_check.end(result)
                 # Released on a refusal or a failure too, or every later ask would read busy for good.
                 self._idle_lock.release()
         if kind == "jobs.cancel_idle":
@@ -494,7 +504,7 @@ class HubBackend:
                 continue
         decided = idle_jobs.plan(projects, self._idle_rows, idle_jobs.open_projects(entries),
                                  owner, self.clock.now())
-        queued =[{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
+        queued = [{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
                    "job_id": self.queue.add(job).job_id} for job in decided.jobs]
         return {"queued": queued, "skipped": decided.skipped}
 
