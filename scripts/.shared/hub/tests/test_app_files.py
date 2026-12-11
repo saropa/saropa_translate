@@ -29,7 +29,7 @@ from unittest import mock  # noqa: E402
 from hub import cli, project_config  # noqa: E402
 from hub.after_run import app_files  # noqa: E402
 
-SETTINGS = ".saropa-translate/config.yaml"
+SETTINGS = ".saropa/translate/config.yaml"
 ENGLISH = {"@@locale": "en", "hello": "Hello", "bye": "Goodbye", "thanks": "Thanks",
            "@hello": {"description": "greeting"}}
 

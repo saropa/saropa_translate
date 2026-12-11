@@ -642,7 +642,8 @@ describe("button looks (style guide 5.2)", () => {
    * an inline count that opens the place it names (style guide 5.2, UI plan 4.6: Overview's cause counts and
    * its headline's language count).
    */
-  const LINK_KEY = /(?:show|hide|more|fewer|learn|details|open_review|overview\.row\.cause|overview\.headline\.lang_link)/;
+  // kit.explain is the shared toggle that opens a setting's explanation inline (style guide 5.2).
+  const LINK_KEY = /(?:show|hide|more|fewer|learn|details|open_review|kit\.explain|overview\.row\.cause|overview\.headline\.lang_link)/;
   /**
    * A navigation link (style guide 5.2, UX redesign 7.5 / W10): a step that only opens another tab or editor is a
    * text link so the tab's one blue button acts on its own list. Its labels are computed counts ("Fix 3 Texts in

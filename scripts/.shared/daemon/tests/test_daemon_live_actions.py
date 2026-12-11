@@ -189,7 +189,7 @@ class KeyScanTests(LiveActions):
 
     def share_english(self, key_scan: dict) -> None:
         """Add a web resource on the same English file, with its own German file."""
-        path = self.arb / ".saropa-translate" / "config.json"
+        path = self.arb / ".saropa/translate" / "config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         config["resources"].append({"name": "web", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                                     "pattern": "lib/l10n/web_{file_tag}.arb", "locales": ["de"],
@@ -218,7 +218,7 @@ class KeyScanTests(LiveActions):
 
     def test_clash_refusal_says_what_to_change(self):
         """A language file read in two formats is refused with the settings change that clears it."""
-        path = self.arb / ".saropa-translate" / "config.json"
+        path = self.arb / ".saropa/translate" / "config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         config["resources"].append({"name": "flat", "adapter": "web_json", "source": "lib/l10n/app_en.arb",
                                     "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de"],

@@ -301,7 +301,7 @@ body.vscode-reduce-motion .ov-row-chevron,
 body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }
 
 /*
- * The project choices (settings UI plan 4.5). The rows reuse the shared set-* row, (i) and switch
+ * The project choices (settings UI plan 4.5). The rows reuse the shared set-* row, Explain toggle and switch
  * styles of settings.css; only the layout of the picks and ticks is this tab's own. Tokens only; rows
  * wrap so nothing scrolls sideways at 380 px.
  */

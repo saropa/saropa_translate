@@ -4,7 +4,7 @@ The open folder is the project (owner ruling: no control chooses it). This
 module answers, for that folder:
 
 * its name and whether the tool's data folder knows it (``registered``);
-* its settings: the project's own ``.saropa-translate/config.*`` first, then
+* its settings: the project's own ``.saropa/translate/config.*`` first, then
   the copy the tool keeps in its data folder, then what detection finds;
 * what kind of project it is (Flutter, VS Code extension, web JSON).
 

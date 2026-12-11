@@ -4,7 +4,7 @@ For every string with a value (``hub.audit.levels.collect``), the source is
 looked up in this order:
 
 1. **hub**: the newest record in the project's hub provenance
-   (``.saropa-translate/provenance/<locale>.jsonl``) whose value hash equals
+   (``.saropa/translate/provenance/<locale>.jsonl``) whose value hash equals
    the shipped value. It names the exact engine and model the hub used.
 2. **old_cache**: an entry of an old generator's cache whose value equals the
    shipped value exactly (``oldcache.matching_hit``). It names the engine

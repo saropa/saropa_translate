@@ -2,7 +2,7 @@
 
 `translate.py projconf <folder> save --preview|--apply --json [--backup-root DIR]`
 
-Writes the tool's copy into `<folder>/.saropa-translate/config.yaml`. Needs the project's write
+Writes the tool's copy into `<folder>/.saropa/translate/config.yaml`. Needs the project's write
 approval.
 
 Exit code: `0` previewed, written, or nothing to write; `1` `--apply` refused (document printed);

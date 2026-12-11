@@ -22,7 +22,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | Keys present | Every field listed in a schema is always present unless the schema says "only when". |
 | Unknown fields | Readers ignore fields they do not know. |
 | `reason_key` | A stable id from the command's catalog (`hub/l10n/locales/en/<area>.json`). `reason` beside it is that text in the UI language. Code branches on `reason_key`; a screen may show `reason`. |
-| Project argument | `<folder>` is a folder path. `<project>` is a registered name or a folder holding `.saropa-translate/`. |
+| Project argument | `<folder>` is a folder path. `<project>` is a registered name or a folder holding `.saropa/translate/`. |
 
 ## New in the screen rebuild
 

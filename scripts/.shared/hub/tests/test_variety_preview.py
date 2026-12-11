@@ -3,7 +3,7 @@
 A pt + pt-PT project (WS09's ``write_project`` builder, as
 ``test_variants_generate.py`` uses it). Pinned here: the preview rows are
 exactly the writes and removals ``apply_varieties`` then makes; no project
-file and nothing under ``.saropa-translate/`` changes (bytes and
+file and nothing under ``.saropa/translate/`` changes (bytes and
 modification times); no engine is called and no go-ahead is needed; an
 adapt-on language says the model step is not previewed; word diffs;
 ``--limit`` / ``--offset`` paging; the ``variety-preview.v1`` shape.
@@ -42,7 +42,7 @@ ENGLISH = {"a": "Open the file of the user", "b": "Open", "c": "Close"}
 
 def _configure(project: ProjectRef, *, fallback: str | None = None, adapt: bool = False) -> ProjectRef:
     """*project* reloaded with an explicit pt-BR base (WS27 active) and the resource's fallback."""
-    path = Path(project.root) / ".saropa-translate" / "config.json"
+    path = Path(project.root) / ".saropa/translate" / "config.json"
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg["varieties"] = {"pt": {"base": "pt-BR", **({"adapt": True} if adapt else {})}}
     if fallback is not None:

@@ -265,7 +265,8 @@ describe("overview screen", () => {
     const items = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
     // Remove Language moved to Setup > Languages; Change Languages links there (UI plan 4.3a). W9: Translate Missing
     // became the row's Translate Only, and the repair and cleanup items moved to Problems.
-    assert.deepEqual(items, ["Review Waiting German Texts", "Open German Problems", "Export German Report", "Change Languages"]);
+    // Every item names the row's language, so it reads on its own.
+    assert.deepEqual(items, ["Review Waiting German Texts", "Open Problems for German", "Export German Report", "Change Languages"]);
     l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem")[1].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "menu", args: { locale: "de", item: "show_problems" } });
     one(de, "kit-menu-button").click();
@@ -275,7 +276,7 @@ describe("overview screen", () => {
     const it_ = rows[3];
     one(it_, "kit-menu-button").click();
     const itItems = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
-    assert.deepEqual(itItems, ["Open Italian Problems", "Export Italian Report", "Change Languages"]);
+    assert.deepEqual(itItems, ["Open Problems for Italian", "Export Italian Report", "Change Languages"]);
   });
 
   // Owner report: "Broken texts" said nothing. The row names what is wrong by cause, opens those texts

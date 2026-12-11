@@ -20,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hub.project_folder import project_folder
 from hub import adapters, project_config
 from hub.adapters import base
 from hub.project_config import detect
@@ -124,7 +125,8 @@ class ProjectIndex:
     def _config(self, state: _State) -> project_config.ProjectConfig | None:
         """The project's config, or the tool's copy, or a detected one; None when there is none."""
         # Watched even when absent, so a config saved later is picked up.
-        candidates = [self._folder / project_config.CONFIG_DIR / n for n in project_config.CONFIG_NAMES]
+        own = project_folder(self._folder)
+        candidates = [own / n for n in project_config.CONFIG_NAMES]
         candidates += [self._hub_root / n for n in paths.REGISTRY_FILES]
         name, copy = self._hub_entry()
         if copy is not None:

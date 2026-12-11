@@ -43,7 +43,7 @@ and the text is protected like any owner value. The value given must equal
 the file's text, so a text changed since the screen showed it is refused.
 
 ``<project>`` is a registered project name or a folder holding
-``.saropa-translate/`` (WS07 ``resolve_project``). A damaged manual value is
+``.saropa/translate/`` (WS07 ``resolve_project``). A damaged manual value is
 refused with the reason, exactly as a machine value is (plan 3.11,
 invariant 12). The owner override ``--accept-finding`` needs ``--reason``
 and is stored in ``protected.jsonl``; the value is then protected from the

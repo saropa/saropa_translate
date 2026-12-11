@@ -239,7 +239,7 @@ class CheckCliTests(_Base):
         """Unreadable staged file or a broken config exit 2 (blocks the commit)."""
         staged = {wp.ref("de").path: b'{"a": '}
         self.assertEqual(self.run_check("--staged", git=FakeIndex(self.root, staged))[0], check_cli.EXIT_ERROR)
-        (self.root / ".saropa-translate" / "config.json").write_text('{"schema": "project-config.v1"}',
+        (self.root / ".saropa/translate" / "config.json").write_text('{"schema": "project-config.v1"}',
                                                                       encoding="utf-8")
         self.assertEqual(self.run_check()[0], check_cli.EXIT_ERROR)
 

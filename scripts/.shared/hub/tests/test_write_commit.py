@@ -168,7 +168,7 @@ class CommitTests(_Base):
         result = commit_value(project, wp.ref("de"), "a", "de", "Speichern", wp.engine(), run_id="r1")
         self.assertFalse(result.changed)
         self.assertEqual((project.root / wp.ref("de").path).read_bytes(), before)
-        self.assertFalse((project.root / ".saropa-translate" / "provenance").exists())
+        self.assertFalse((project.root / ".saropa/translate" / "provenance").exists())
 
     def test_incident_5_english_and_empty_refused(self):
         """Invariant 1: English and empty never replace a translation; bytes stay."""
@@ -402,7 +402,7 @@ def _variety_project(test: _Base, bare: dict, region: dict | None, *, base: str 
     """A pt + pt-PT project whose config has ``varieties.pt`` (explicit *base* makes WS27 active)."""
     locales = {"pt": bare} if region is None else {"pt": bare, "pt-PT": region}
     project = wp.make_project(test.tmp / sub, {"a": "Open the file", "b": "Saropa"}, locales)
-    path = Path(project.root) / ".saropa-translate" / "config.json"
+    path = Path(project.root) / ".saropa/translate" / "config.json"
     cfg = json.loads(path.read_text(encoding="utf-8"))
     # No base: the block is absent, so the language is inactive (today's behavior).
     if base is not None:
@@ -541,7 +541,7 @@ class VarietyCommitTests(_Base):
     def test_base_copy_of_english_base(self):
         """A full-file base copy of a base equal to the English (a brand) is written; other writers are not."""
         project = _variety_project(self, {"b": "Saropa"}, {})
-        project_cfg = Path(project.root) / ".saropa-translate" / "config.json"
+        project_cfg = Path(project.root) / ".saropa/translate" / "config.json"
         cfg = json.loads(project_cfg.read_text(encoding="utf-8"))
         cfg["identical_allowed"] = [{"key": "b", "locales": ["pt"]}]
         project_cfg.write_text(json.dumps(cfg), encoding="utf-8")

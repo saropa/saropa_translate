@@ -8,7 +8,7 @@
  *
  * Settings UI plan steps 4 and 5: the setting sections are the groups of the tool's settings catalog,
  * in its order, each with its status. A search box filters rows by label, explanation and group name,
- * and the "Needs attention" box beside it leaves only what needs attention; every row has an (i) button
+ * and the "Needs attention" box beside it leaves only what needs attention; every row has an Explain button
  * that opens the catalog's explanation inline; every on/off row is a switch that saves on one click.
  */
 (function (root) {
@@ -68,7 +68,7 @@
   let signatures = {};
   // The section ids in page order, as last placed (catalog groups change with the tool's catalog).
   let order = [];
-  // Rows whose (i) explanation is open, by row id; kept across redraws so a new state never closes one.
+  // Rows whose explanation is open, by row id; kept across redraws so a new state never closes one.
   let openInfo = {};
   // Where a row's confirmation bar goes (a confirm-marked switch), by row id; rebuilt with each group.
   let rowSlots = {};
@@ -243,23 +243,15 @@
   }
 
   /**
-   * The (i) button and the explanation it opens inline under the row (plan 4.7 item 2): a real button,
-   * so Enter and Space work; aria-expanded says whether it is open; focus stays on the button. The open
-   * state is kept by row id, so a redraw of the row keeps it open.
+   * The Explain toggle and the explanation it opens inline under the row (plan 4.7 item 2). The open
+   * state is kept by row id, so a redraw of the row keeps it open. *label* is the element naming the row.
    */
-  function infoParts(row) {
-    const aboutId = "set-about-" + row.id.replace(/[^A-Za-z0-9_-]/g, "_");
-    const about = el("p", { class: "set-about", id: aboutId, hidden: !openInfo[row.id], text: row.about });
-    const button = kit.iconButton("info", t("settings.info", { name: row.label }), function () {
-      const open = !openInfo[row.id];
-      openInfo[row.id] = open;
-      about.hidden = !open;
-      button.setAttribute("aria-expanded", String(open));
-    }, { class: "set-info" });
-    button.setAttribute("aria-expanded", String(Boolean(openInfo[row.id])));
-    button.setAttribute("aria-controls", aboutId);
-    button.setAttribute("data-focus", "info-" + row.id);
-    return { button: button, about: about };
+  function infoParts(row, label) {
+    const parts = kit.explain({ id: "set-about-" + row.id.replace(/[^A-Za-z0-9_-]/g, "_"), text: row.about, about: label,
+      open: openInfo[row.id], onToggle: function (open) { openInfo[row.id] = open; } });
+    // So a redraw puts the keyboard back on the same row's toggle.
+    parts.button.setAttribute("data-focus", "info-" + row.id);
+    return parts;
   }
 
   /**
@@ -980,7 +972,7 @@
     const found = [];
     // The saved settings the overnight window part reads (null before the first settings check).
     const groups = (state.settings && state.settings.groups) || null;
-    // The switch's row is a settings row like any other: its (i), its outcome and its run bar come with it. The
+    // The switch's row is a settings row like any other: its Explain toggle, its outcome and its run bar come with it. The
     // overnight window's rows follow it (moved here from "When translation runs", owner complaint): the window
     // times the helper's overnight jobs, so it belongs with the helper and the idle switch.
     const rows = (sw ? sw.rows : []).map(function (row) {
@@ -1112,12 +1104,14 @@
   }
 
   /**
-   * One setting row: its label, (i), control and the lines that belong to it (override, unsaved, the
+   * One setting row: its label, Explain, control and the lines that belong to it (override, unsaved, the
    * switch's outcome, its confirmation). Red or yellow only when the row itself is the reason; `reasons`
    * (the section's) say which row that is for the "Needs attention" view.
    */
   function drawRow(row, g, state, reasons) {
-    const info = infoParts(row);
+    // The label is made first: the Explain toggle points a screen reader at it.
+    const label = el("span", { class: "set-setting-label", text: row.label });
+    const info = infoParts(row, label);
     const status = el("span", { class: "set-row-status", role: "status" });
     let control = null;
     let below = null;
@@ -1154,7 +1148,7 @@
     // A job kind switch (B30-B32) stands indented under the master switch it depends on.
     const node = el("li", { class: row.sub ? "set-setting set-setting-sub" : "set-setting", dataset: { row: row.id } }, [
       el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
-        [el("span", { class: "set-setting-label", text: row.label }), info.button]),
+        [label, info.button]),
       // The save note stands beside the control (small, borderless), not in a line of its own below.
       el("span", { class: "set-setting-control" }, [status, control])]),
       info.about,
