@@ -317,11 +317,13 @@
       slots.search.addEventListener("input", function () { view.search = slots.search.value; draw(); });
       slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "secondary", busyOnClick: false, onClick: clearFilters });
       const tools = el("div", { class: "is-tools" }, [slots.locale, slots.source, slots.search, slots.clear]);
+      // One holder for the filter controls, so they leave together when there is nothing to filter.
+      slots.filters = el("div", { class: "is-filters" }, [slots.chips.node, tools]);
       slots.listCard = el("section", { class: "is-card", "aria-label": t("issues.list.title") }, [
         el("h3", { class: "is-title", text: t("issues.list.title") }),
         // Says what an issue is: without it an issue count beside Problems' text count reads as a mismatch.
         el("p", { class: "kit-muted is-meaning", text: t("issues.list.meaning") }),
-        slots.chips.node, tools, slots.listNote.node, slots.list.node]);
+        slots.filters, slots.listNote.node, slots.list.node]);
       slots.summaryCard = el("section", { class: "is-card", "aria-label": t("issues.summary.title") }, slots.summary.node);
       slots.formCard = buildForm();
       holder.replaceChildren(slots.state.node, slots.stale, slots.summaryCard, slots.listCard, slots.formCard, slots.dev.node);
@@ -614,7 +616,7 @@
     }
 
     /**
-     * Fix All Mechanical Issues, inside the summary card: offered for two or more tool fixes (one has its
+     * "Fix {n} Issues Automatically" (Fix All), inside the summary card: offered for two or more tool fixes (one has its
      * own button in its card). A fix with a choice gets a picker with the default selected. The question,
      * progress and each issue's result appear here.
      */
@@ -640,7 +642,8 @@
               el("span", { text: t("issues.all.pick", { number: kit.number(p.number), title: p.title }) }), shownPicks[p.number]]);
           });
           // Gray beside the top block's blue button: one blue per card (plan 5.1).
-          offer = [pickers, el("div", { class: "kit-actions" }, kit.button({ label: t("issues.all.button"), icon: "wrench",
+          // Fix: "Fix All Mechanical Issues" used a word that said nothing and no number; it names both now.
+          offer = [pickers, el("div", { class: "kit-actions" }, kit.button({ label: tp("issues.all.fix", all.count), icon: "wrench",
             // Gray always (UX redesign 5.2): the tab keeps one blue button.
             kind: "secondary",
             disabled: busy, busyOnClick: false, onClick: function () {
@@ -707,12 +710,11 @@
      * The trend strip inside the summary card (no box of its own, no status color): per check that changed
      * the list, a bar up for the issues it opened or brought back and a bar down for the ones the tool
      * fixed, on one shared scale. Up and down tell the two apart without color; the sentence under it says
-     * the totals in words and is also the chart's accessible name. Fewer than two checks: one plain line.
+     * the totals in words and is also the chart's accessible name.
      */
     function drawTrend(trend) {
-      if (!trend || !(trend.points || []).length) {
-        return el("p", { class: "is-trend-none", text: t("issues.trend.none") });
-      }
+      // Fix: with no history a line explained a chart that was not there. Nothing to chart draws nothing.
+      if (!trend || !(trend.points || []).length) { return null; }
       const points = trend.points;
       // Each count has its own plural form: one sentence with one count read "1 openings" and "1 fixes".
       const words = tp("issues.trend.summary", points.length,
@@ -746,6 +748,8 @@
     /** The segment counts, the language and kind choices, and Clear Filters. */
     function drawFilters() {
       const rows = state.issues || [];
+      // Fix: with no issue ever recorded, five filters reading 0, two drop-downs and a search box were drawn.
+      slots.filters.hidden = !rows.length;
       const count = function (segment) { return rows.filter(function (r) { return inSegment(r, segment); }).length; };
       slots.chips.update(SEGMENTS.map(function (id) {
         return { id: id, label: t("issues.filter." + id), count: count(id) };
@@ -949,11 +953,16 @@
         return kit.button({ label: label, icon: icon, kind: "secondary", disabled: busy, busyOnClick: false,
           onClick: function () { ctx.op(op, args()); } });
       };
+      // A step that only opens another tab: a link with an arrow, as in the top block (style guide 5.2).
+      // Fix: these were boxed buttons with a wrench or play icon, as if the click changed or ran something.
+      const goTo = function (label, op) {
+        return kit.button({ label: label, icon: "arrow-right", kind: "link", disabled: busy, busyOnClick: false,
+          onClick: function () { ctx.op(op, { number: d.number }); } });
+      };
       if (next.kind === "problems") {
         const only = heldAll(d);
-        // Nothing is fixed there for held texts, so the button promises only to show them.
-        const go = act(t(only ? "issues.action.show_problems" : "issues.action.problems"), "wrench", "fix",
-          function () { return { number: d.number }; });
+        // Nothing is fixed there for held texts, so the link promises only to show them.
+        const go = goTo(t(only ? "issues.action.show_problems" : "issues.action.problems"), "fix");
         // Their sentence names Setup > Languages, so that page is one click away.
         return only ? [go, languagesButton()] : [go];
       }
@@ -967,7 +976,7 @@
         }
         if (state.approval !== "ok_or_unknown") { return []; }
         const count = typeof d.translatable === "number" ? d.translatable : d.count;
-        return [act(tp("issues.action.translate", count), "play", "translate", function () { return { number: d.number }; })];
+        return [goTo(tp("issues.action.translate", count), "translate")];
       }
       if (next.kind !== "settings") { return []; }
       const own = next.choices.length > 0 && state.approval === "ok_or_unknown";
@@ -1088,10 +1097,13 @@
     function examples(d) {
       const files = d.source === "settings";
       const list = d.samples.length ? el("ul", { class: "is-list" }, d.samples.map(function (s) {
-        return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: s.label }),
+        // Fix: the place was dead text beside a bare "Open" button. The place itself opens the file now; one
+        // without a token (nothing to open) stays plain text.
+        const place = s.ref ? kit.button({ label: s.label, kind: "link", icon: "arrow-right", busyOnClick: false,
+          ariaLabel: t("issues.examples.open_aria", { place: s.label }), onClick: function () { ctx.openRef(s.ref); } })
+          : el("code", { class: "is-path", text: s.label });
+        return el("li", { class: "is-sample" }, [place,
           s.id ? el("code", { class: "kit-muted is-id", text: s.id }) : null,
-          s.ref ? kit.button({ label: t("issues.examples.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
-            ariaLabel: t("issues.examples.open_aria", { place: s.label }), onClick: function () { ctx.openRef(s.ref); } }) : null,
           s.text ? el("code", { class: "is-line", text: s.text }) : null]);
       })) : el("p", { class: "kit-muted", text: t("issues.examples.none") });
       const more = d.count > d.samples.length && d.samples.length ? el("p", { class: "kit-muted",
