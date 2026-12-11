@@ -20,6 +20,11 @@ Then it renders the new file through the adapter (C4; keys not changed stay
 byte-identical), backs the file up before its first write in the run, writes
 atomically, and records provenance, protection and the level history.
 
+A format that keeps a made-by file beside each language file (saropa.com's
+``html_tm``: ``<tag>.prov.json``) gets that file's record for the same key
+written in the same step, from the same ``Provenance`` (``_write_made_by``):
+backed up in the same run, so Undo and the run-end restore take both back.
+
 ``end_run`` (task 4) re-reads every value the run changed and restores the
 pre-run value from the backup on a mismatch.
 
@@ -41,7 +46,7 @@ from hub.project_config import ProjectConfig, Resource
 from hub.project_config import load as load_config
 from hub.memory import levels as lv
 from hub.memory import provenance as prov
-from hub.memory._common import StringId, value_hash
+from hub.memory._common import StringId, utc_now, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.validate import HARD, Finding, ValidateContext, validate
@@ -51,7 +56,7 @@ from hub.locale_tags import language_of as _language_of
 
 from . import singular_guard
 from .atomic import atomic_write_bytes
-from .backup import RunBackup, default_root, safe_name
+from .backup import BackupError, RunBackup, default_root, safe_name
 
 # Write-path refusal reasons (not C2 check ids: they are about the string's
 # state, not the value's text).
@@ -190,6 +195,9 @@ class _Change:
     file_key: str
     expected: str | None
     before_run: str | None
+    # The made-by record of the key before the run (html_tm), so a restored value gets its record back too;
+    # None when the format keeps no made-by file.
+    made_by_before: object = None
 
 
 @dataclass
@@ -203,6 +211,8 @@ class _Run:
     levels: dict[Path, lv.LevelStore] = field(default_factory=dict)
     # (project name, resource path, locale, key) -> the value before the run's first change of it.
     originals: dict[tuple[str, str, str, str], str | None] = field(default_factory=dict)
+    # Same key -> the made-by record before the run's first change of it (formats with a made-by file only).
+    made_by_originals: dict[tuple[str, str, str, str], object] = field(default_factory=dict)
 
 
 # Open runs by id. A run starts at its first commit_value and ends at end_run.
@@ -444,21 +454,28 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
         if created:
             path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(path, new_bytes)
+    made_by = None
     try:
+        # The made-by record goes with the value it describes, in the same run backup (html_tm only).
+        if changed:
+            made_by = _write_made_by(run, project, adapter, resource, adapter_base.file_key(entry), value,
+                                     provenance)
         _record(project, sid, provenance, value, previous, run_id, protected, levels, rec,
                 accept_finding, accepted_now, is_owner, value_hash(entry.english), stamps)
     except BaseException:
-        # History could not be written: put the file back so disk and
+        # History (or the made-by record) could not be written: put the files back so disk and
         # history agree, then report the failure.
         if created:
             # The file did not exist before: "back" means gone.
             path.unlink(missing_ok=True)
         elif changed:
             atomic_write_bytes(path, original)
+        _undo_made_by(project, made_by)
         raise
     if changed:
         run.changes.append(_Change(project, resource, source, key, adapter_base.file_key(entry), value,
-                                   _before_run(run, project, resource, key, previous)))
+                                   _before_run(run, project, resource, key, previous),
+                                   made_by[2] if made_by else None))
     return CommitResult(changed, resource.path, previous, value, soft, rec["level_from"] if rec else level,
                         rec["level_to"] if rec else level, backup_path)
 
@@ -874,6 +891,103 @@ def _record(project, sid, provenance, value, previous, run_id, protected, levels
         levels.append(rec)
 
 
+def _write_made_by(run: _Run, project: ProjectRef, adapter, resource, file_key: str, value: str | None,
+                   provenance: prov.Provenance) -> tuple[str, bytes | None, object] | None:
+    """Write the made-by record of *file_key* beside *resource*; ``(path, bytes before, record before run)``.
+
+    None for a format without a made-by file. Owner ruling (saropa.com
+    support, decision 6): every value the tool writes into the site's TM
+    carries a record naming the tool, its version, the engine and model, the
+    time and whether a person stands behind it; the site's own upgrade step
+    then leaves the value alone. A removal removes the record. The record is
+    built from the same ``Provenance`` the tool's own history gets, so the
+    two never disagree and no second store is kept.
+    """
+    # Only formats that declare a made-by file get one; every other format writes its language file alone.
+    if not getattr(adapter, "MADE_BY", False):
+        return None
+    # Imported on use: the version is read from the extension manifest only when a record is written.
+    from hub.tool_info import tool_version  # noqa: PLC0415
+
+    # A removal takes the record away; a value gets the tool's record built from its provenance.
+    record = adapter.ABSENT if value is None else adapter.made_by_record(
+        engine=provenance.engine, model=provenance.model, reviewed=provenance.is_human,
+        version=tool_version(), at=_utc_seconds(utc_now()))
+    run_key = (project.name, resource.path, resource.locale, file_key)
+    try:
+        # The record before the run is read once, at the key's first change, so a run-end restore can put it back.
+        if run_key not in run.made_by_originals:
+            run.made_by_originals[run_key] = adapter.made_by_entry(project.root, resource.path, file_key)
+        rel, before, after = adapter.made_by_edit(project.root, resource.path, {file_key: record})
+    except (adapter_base.AdapterError, OSError, ValueError) as exc:
+        # A damaged made-by file refuses the write like an unrenderable language file: the caller puts the
+        # language file back, so no value is left without its record.
+        raise RefusedWrite(f"cannot update the made-by file beside {resource.path}: {exc}",
+                           reasons=[MISSING_FILE]) from exc
+    # Same backup as the language file: Undo This Run restores both from it.
+    _backup(run, project).ensure(project.root, rel)
+    atomic_write_bytes(Path(project.root) / rel, after)
+    return rel, before, run.made_by_originals[run_key]
+
+
+def _utc_seconds(stamp: str) -> str:
+    """``2026-12-10T09:15:02.123456Z`` -> ``2026-12-10T09:15:02Z``: a made-by record needs no microseconds."""
+    head, dot, _rest = stamp.partition(".")
+    # A stamp without a fraction is already in seconds.
+    return head + "Z" if dot else stamp
+
+
+def _undo_made_by(project: ProjectRef, made_by: tuple[str, bytes | None, object] | None) -> None:
+    """Put a made-by file back as it was before this write (the write's history failed)."""
+    # Nothing written for this format, or the failure came before the record.
+    if made_by is None:
+        return
+    rel, before, _record_before = made_by
+    path = Path(project.root) / rel
+    # The file did not exist before this write: "back" means gone.
+    if before is None:
+        path.unlink(missing_ok=True)
+    else:
+        atomic_write_bytes(path, before)
+
+
+def _restore_made_by(change: _Change) -> None:
+    """Give a key restored at run end its made-by record from before the run (html_tm only)."""
+    adapter = get_adapter(change.resource.adapter)
+    # Formats without a made-by file have nothing beside the value to restore.
+    if not getattr(adapter, "MADE_BY", False):
+        return
+    root = Path(change.project.root)
+    rel, _before, after = adapter.made_by_edit(root, change.resource.path, {change.file_key: change.made_by_before})
+    atomic_write_bytes(root / rel, after)
+
+
+def mark_reviewed(root: Path, resource_path: str, adapter_name: str, keys, reviewed: bool) -> int:
+    """Set ``reviewed`` on the tool's made-by records of *keys*; the number of records changed.
+
+    Review's Approve (and its Undo) changes no value, so ``commit_value`` never
+    runs for it; without this the site's records would keep saying no person
+    checked a value the owner approved. Only records this tool wrote change:
+    a label the site wrote is left as the site wrote it. A format without a
+    made-by file changes nothing.
+    """
+    adapter = get_adapter(adapter_name)
+    # Formats without a made-by file keep no record to update.
+    if not getattr(adapter, "MADE_BY", False):
+        return 0
+    changes = {}
+    for key in keys:
+        record = adapter.made_by_entry(root, resource_path, key)
+        # Only the tool's own records carry "reviewed"; one already right needs no write.
+        if adapter.is_tool_record(record) and record.get("reviewed") is not reviewed:
+            changes[key] = {**record, "reviewed": reviewed}
+    # Nothing to change: the file is not rewritten.
+    if changes:
+        rel, _before, after = adapter.made_by_edit(root, resource_path, changes)
+        atomic_write_bytes(Path(root) / rel, after)
+    return len(changes)
+
+
 def _before_run(run: _Run, project, resource, key, previous):
     """The value before the run: the first change of this key in the run, else *previous*."""
     # Looked up, not searched in run.changes: walking every change for every value grew with the run.
@@ -942,7 +1056,10 @@ def _verify_one(run: _Run, change: _Change, whole_restored: set) -> str | None:
     try:
         new_bytes = adapter.render(path.read_bytes(), {change.file_key: change.before_run})
         atomic_write_bytes(path, new_bytes)
-    except (adapter_base.AdapterError, OSError):
+        # The restored value's made-by record goes back with it, so the site does not see the tool's label
+        # on a value the tool no longer stands behind.
+        _restore_made_by(change)
+    except (adapter_base.AdapterError, OSError, ValueError):
         # Rendering over the tampered file failed: fall back to the whole file.
         _restore_file(run, change)
         whole_restored.add((change.project.name, change.resource.path))
@@ -951,15 +1068,27 @@ def _verify_one(run: _Run, change: _Change, whole_restored: set) -> str | None:
 
 
 def _restore_file(run: _Run, change: _Change) -> None:
-    """Put the whole file back as it was before the run."""
+    """Put the whole file back as it was before the run (and its made-by file, when the format keeps one)."""
     backup = run.backups[change.project.name]
-    data = backup.original_bytes(change.resource.path)
-    path = Path(change.project.root) / change.resource.path
-    # The run created the file: removing it is the pre-run state.
-    if data is None:
-        path.unlink(missing_ok=True)
-        return
-    atomic_write_bytes(path, data)
+    paths = [change.resource.path]
+    adapter = get_adapter(change.resource.adapter)
+    # A whole language file restored from the backup takes its made-by file back too, so the two agree.
+    if getattr(adapter, "MADE_BY", False):
+        paths.append(adapter.provenance_path(change.resource.path))
+    for rel in paths:
+        try:
+            data = backup.original_bytes(rel)
+        except BackupError:
+            # Only the made-by file can be unsaved (its write never started); the language file always is.
+            if rel == change.resource.path:
+                raise
+            continue
+        path = Path(change.project.root) / rel
+        # The run created the file: removing it is the pre-run state.
+        if data is None:
+            path.unlink(missing_ok=True)
+            continue
+        atomic_write_bytes(path, data)
 
 
 def open_runs() -> tuple[str, ...]:

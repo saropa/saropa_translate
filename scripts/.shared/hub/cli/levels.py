@@ -527,7 +527,7 @@ def _undo(args, root: Path) -> int:
         return _common.USAGE
     try:
         action_id = _action_id(args.action_id)
-        target, _config = _load(args.project, root)
+        target, config = _load(args.project, root)
     except (LookupError, registry.RegistryError, ValueError, AuditError) as exc:
         _common.err(str(exc))
         return _common.USAGE
@@ -537,7 +537,8 @@ def _undo(args, root: Path) -> int:
         _common.err(blocked)
         return _common.FAILED
     try:
-        levels_done, findings = lvl.undo_action(target.root, action_id, reason=args.reason or "undo")
+        # The settings name each file's format, so an undone approval also clears saropa.com's "reviewed".
+        levels_done, findings = lvl.undo_action(target.root, action_id, reason=args.reason or "undo", config=config)
     except lvl.UndoRefused as exc:
         # Refused for good: the sentence says why; the code lets the screen word it and drop the button.
         if args.json:

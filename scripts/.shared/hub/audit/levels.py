@@ -261,7 +261,9 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
     effective = lv.net_history(history)
     if effective:
         level, recorded = history[-1]["level_to"], True
-    elif entry.value is None:
+    elif entry.value is None or entry.meta.get(base.ENGLISH_FALLBACK):
+        # Owner ruling (saropa.com support, decision 2): a text the site's own tool kept in English (its made-by
+        # label "english") is untranslated, so a run picks it up like a missing one; the check already counts it so.
         level, recorded = "missing", False
     else:
         level, recorded = ("failed" if hard else "translated"), False
@@ -456,7 +458,48 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
             out.done.append(row)
         except lv.TransitionRefused as exc:
             out.refused.append((row, str(exc)))
+    # A person's approval also shows in saropa.com's made-by records ("reviewed"); other formats keep none.
+    if the_plan.action == "approve":
+        _mark_reviewed(project.root, project.config, [(r.resource, r.key, r.resource_name) for r in out.done], True)
     return out
+
+
+def _mark_reviewed(root: Path, config, rows: Iterable[tuple[str, str, str | None]], reviewed: bool) -> None:
+    """Set ``reviewed`` in the made-by records of *rows* ``(language file, key, resource name)``, per file.
+
+    Approve and its Undo change only the level history; saropa.com's made-by
+    file sits beside the value and must say the same thing (owner ruling,
+    saropa.com support decision 6). Rows of formats without a made-by file
+    change nothing (``commit.mark_reviewed``). A row without a resource name
+    (an Undo reads only the history) takes the format of the first resource
+    whose files include its language file.
+    """
+    from hub.write.commit import mark_reviewed  # noqa: PLC0415 - write path only for actions
+
+    resources = list(config.resources) if config is not None else []
+    by_name = {r.name: r.adapter for r in resources}
+    by_file: dict[tuple[str, str], list[str]] = {}
+    for path, key, name in rows:
+        adapter = by_name.get(name or "") or _adapter_of_file(root, resources, path)
+        # A file no configured resource writes has no format to ask.
+        if adapter:
+            by_file.setdefault((path, adapter), []).append(key)
+    for (path, adapter), keys in by_file.items():
+        mark_reviewed(root, path, adapter, keys, reviewed)
+
+
+def _adapter_of_file(root: Path, resources, path: str) -> str | None:
+    """The adapter of the first resource whose language files include *path*, else None."""
+    for resource in resources:
+        try:
+            refs = adapters.get(resource.adapter).discover(root, resource.cfg)
+        except base.AdapterError:
+            # A resource that cannot list its files right now cannot claim this one.
+            continue
+        # Only a language file (never the English) holds a reviewed value.
+        if any(not ref.is_source and ref.path == path for ref in refs):
+            return resource.adapter
+    return None
 
 
 # Accepted check ids per string, as ``levels approve --select`` reads them: (resource, key, locale) -> ids.
@@ -557,7 +600,7 @@ class UndoRefused(ValueError):
         self.code = code
 
 
-def undo_action(root: Path, action_id: str, *, reason: str) -> tuple[int, int]:
+def undo_action(root: Path, action_id: str, *, reason: str, config: ProjectConfig | None = None) -> tuple[int, int]:
     """Take back one owner action (``levels approve``): ``(level changes undone, accepted findings taken back)``.
 
     Review's Approve offers Undo (owner ruling: a reversible action runs on its click and offers Undo). Each
@@ -590,6 +633,11 @@ def undo_action(root: Path, action_id: str, *, reason: str) -> tuple[int, int]:
             raise UndoRefused("changed", t("cli.levels.undo.changed", name=rec.get("key"), locale=rec.get("locale")))
     for rec in pending:
         store.undo(rec["id"], ACTOR_NAME, reason)
+    # *config* (when given) names each file's format: an undone person's approval is no longer "reviewed" in
+    # saropa.com's made-by records. Only approvals by a person set it, so only those are taken back.
+    undone = [(rec["resource"], rec["key"], None) for rec in pending if rec.get("action") == lv.APPROVE_NATIVE]
+    if config is not None and undone:
+        _mark_reviewed(root, config, undone, False)
     findings = protected.unaccept_action(action_id, ACTOR_KIND, reason)
     # Nothing was left of the action: said as such, so the button is not offered again.
     if not pending and not findings:

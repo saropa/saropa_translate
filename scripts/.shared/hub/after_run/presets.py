@@ -11,6 +11,12 @@ and does not copy from ``lib/l10n/``; then the publish, which uploads. The
 publish's note states what the step card must say (uploads without asking,
 deletes server files of removed languages, commits locally even after a
 failed upload); its exit codes are the README's.
+
+The saropa.com steps (owner decision 5 of ``docs/analysis/saropa_com_support.md``):
+the site's text refresh before a run (so the tool translates the current
+English) and its page build after. Both pass ``--no-git``: commits go
+through the tool's Commit tab, never the site's own branch-and-commit. The
+tool never publishes or deploys the site.
 """
 from __future__ import annotations
 
@@ -22,6 +28,12 @@ from hub.l10n import t
 
 # The file whose presence says a folder is Saropa Contacts (the preset is then suggested first).
 _CONTACTS_MARKER = ("scripts", "l10n", "setup_arb_translate.py")
+# saropa.com's page tool, inside the project (forward slashes: the step runs wherever the site is checked out).
+_SITE_SCRIPT = "scripts/setup_arb_translate.py"
+# The site's page-text extractor: present only in saropa.com, so its presence suggests the site's preset.
+_SITE_MARKER = ("scripts", "modules", "i18n", "i18n_extract.py")
+# The site's own switch that skips its branch-and-commit, so the tool's Commit tab commits instead.
+_SITE_NO_GIT = "--no-git"
 
 
 def _translation_python() -> str:
@@ -64,8 +76,31 @@ def _contacts_steps() -> list[dict]:
     ]
 
 
+def _site_steps() -> list[dict]:
+    """saropa.com's two steps: refresh the English page texts before a run, build the language pages after.
+
+    Each is a project script like the Contacts steps, so the Python is chosen
+    per PC. Neither is irreversible: the refresh rewrites only the site's
+    English text files and the build only its generated pages, both inside
+    the project, both undone with Git. Each runs only after the owner allows
+    it on this PC (owner decision 5: opt-in).
+    """
+    return [
+        {"name": t("after_run.preset.site.refresh.name"), "script": _SITE_SCRIPT,
+         "args": ["--dry-run", _SITE_NO_GIT],
+         # Before: the run must translate the English the pages hold now.
+         "when": "before", "note": t("after_run.preset.site.refresh.note")},
+        {"name": t("after_run.preset.site.build.name"), "script": _SITE_SCRIPT,
+         "args": ["--generate", _SITE_NO_GIT],
+         "when": "after", "note": t("after_run.preset.site.build.note")},
+    ]
+
+
 def presets(folder: Path) -> list[dict]:
     """Every preset: ``{"id", "name", "suggested", "steps"}``; ``suggested`` when *folder* looks like its project."""
     contacts = Path(folder).joinpath(*_CONTACTS_MARKER).is_file()
+    site = Path(folder).joinpath(*_SITE_MARKER).is_file()
     return [{"id": "saropa_contacts_upload", "name": t("after_run.preset.contacts.name"),
-             "suggested": contacts, "steps": _contacts_steps()}]
+             "suggested": contacts, "steps": _contacts_steps()},
+            {"id": "saropa_com_pages", "name": t("after_run.preset.site.name"),
+             "suggested": site, "steps": _site_steps()}]

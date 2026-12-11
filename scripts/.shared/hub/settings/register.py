@@ -71,7 +71,8 @@ def _config(folder: Path, name: str, hub_file: Path | None = None) -> tuple[str,
             return CONFIG_INVALID, [], list(exc.problems)
         return CONFIG_KEPT, [{"name": r.name, "adapter": r.adapter, "locales": list(r.locales)}
                              for r in cfg.resources], []
-    data = detect.build_config(name, detect.detect(folder))
+    # The folder lets page texts (saropa.com) bring the site's own do-not-translate names.
+    data = detect.build_config(name, detect.detect(folder), folder)
     if data is None:
         return CONFIG_NONE, [], []
     # Validated before writing, so a detection mistake never leaves a config the audit refuses.

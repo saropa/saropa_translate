@@ -1,7 +1,8 @@
 """Find a project's catalogs and build a first ``project-config.v1`` (``projects add``).
 
-Read only: this module lists folders and reads nothing but file names, and
-``build_config`` returns a dict; ``hub.settings.register`` writes it.
+Read only: this module lists folders and reads file names, plus the first
+bytes of one saropa.com catalog and the site's ``glossary.json`` (page texts
+only); ``build_config`` returns a dict; ``hub.settings.register`` writes it.
 
 Detected layouts (the ones whose English file and locale files share one
 naming pattern, so the pattern is certain from the names alone):
@@ -24,9 +25,18 @@ or parsing the project's own scripts, so nothing else is read.
 * ``vscode_en_json`` (a VS Code extension) or ``web_json`` (anything else):
   ``<dir>/en.json`` with at least one ``<dir>/<tag>.json`` beside it.
 
+* ``html_tm`` (saropa.com's page texts): a ``catalogs`` folder of
+  ``<page>.en.json`` files with a ``tm`` folder beside it holding
+  ``<tag>.json`` per language, and the first catalog's first key a 12-hex
+  hash (the site's key; one small read, so a random ``*.en.json`` folder is
+  not taken for page texts). The set names its English by a glob
+  (``catalogs``), not one ``source`` file, so ``resource_fields`` writes
+  that key instead. ``tm/en-GB.json`` is a language like any other: the
+  tool makes British English for the site.
+
 Not detected, because their English is not a file with the locales'
-naming pattern: ``html_tm`` (hash-keyed TM), ``ts_registry`` (English in
-TypeScript) and ``static_json`` (JSON data). They are added by hand.
+naming pattern: ``ts_registry`` (English in TypeScript) and
+``static_json`` (JSON data). They are added by hand.
 
 Locale tags: a file tag such as ``pt_BR`` or ``zh-cn`` becomes the hub tag
 ``pt-BR`` or ``zh-CN`` (language lower case, script title case, region upper
@@ -60,6 +70,18 @@ WIDENED_ADAPTERS = (MANIFEST_ADAPTER,)
 # Adapters whose files spell a tag with "_" (Flutter) or in lower case (VS Code).
 UNDERSCORE_ADAPTERS = ("arb",)
 LOWER_CASE_ADAPTERS = ("vscode_nls", "vscode_l10n_bundle")
+# saropa.com's page texts: English catalogs in one folder, one TM file per language in its sibling.
+PAGE_TEXTS_ADAPTER = "html_tm"
+PAGE_TEXTS_DIR = "catalogs"
+PAGE_TEXTS_TM_DIR = "tm"
+PAGE_TEXTS_SUFFIX = ".en.json"
+PAGE_TEXTS_NAME = "site"
+# The site's key: the first 12 hex digits of an MD5 of the normalized English.
+PAGE_TEXT_KEY = re.compile(r"^[0-9a-f]{12}$")
+# Bytes read from one catalog to see its first key; the key sits on the second line.
+_PEEK_BYTES = 256
+# Where the site lists its do-not-translate names (``never_translate.terms``), beside the catalogs folder.
+SITE_GLOSSARY = "glossary.json"
 
 
 @dataclass
@@ -72,6 +94,8 @@ class Detected:
     # Hub tag -> file tag, in sorted hub-tag order.
     locales: dict[str, str] = field(default_factory=dict)
     name: str = ""
+    # Page texts (html_tm): ``source`` is then the glob of the English catalogs, written as ``catalogs``.
+    catalogs: bool = False
 
 
 def hub_tag(file_tag: str) -> str:
@@ -134,12 +158,83 @@ def _is_vscode_extension(root: Path) -> bool:
     return isinstance(engines, dict) and "vscode" in engines
 
 
+def _first_key_is_hash(path: Path) -> bool:
+    """True when the JSON object in *path* starts with a 12-hex key (saropa.com's page text key)."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(_PEEK_BYTES).decode("utf-8-sig", errors="replace")
+    except OSError:
+        # Unreadable: not proof of page texts.
+        return False
+    match = re.match(r'\s*\{\s*"([^"]*)"', head)
+    # An empty catalog ({}) or another first key is not the site's layout.
+    return bool(match and PAGE_TEXT_KEY.match(match.group(1)))
+
+
+def page_texts(root: Path, folder: str, files: list[str]) -> Detected | None:
+    """saropa.com's page texts when *folder* is its ``catalogs`` folder, else None.
+
+    Needs ``<page>.en.json`` files here, a sibling ``tm`` folder and a 12-hex
+    first key. The languages are the ``tm/<tag>.json`` files, whatever other
+    files sit there (``de.prov.json``, ``integrity_baseline.json`` are no tag).
+    """
+    pages = [name for name in files if name.endswith(PAGE_TEXTS_SUFFIX)]
+    # Only the catalogs folder itself, holding at least one English catalog, can be the set.
+    if PurePosixPath(folder).name != PAGE_TEXTS_DIR or not pages:
+        return None
+    parent = PurePosixPath(folder).parent.as_posix()
+    parent = "" if parent == "." else parent
+    tm_dir = Path(root) / _join(parent, PAGE_TEXTS_TM_DIR)
+    # Without the TM folder there is nowhere to write translations.
+    if not tm_dir.is_dir() or not _first_key_is_hash(Path(root) / _join(folder, pages[0])):
+        return None
+    tm_files = sorted(p.name for p in tm_dir.iterdir() if p.is_file())
+    return Detected(PAGE_TEXTS_ADAPTER, _join(folder, "*" + PAGE_TEXTS_SUFFIX),
+                    _join(_join(parent, PAGE_TEXTS_TM_DIR), "{file_tag}.json"),
+                    _tags(tm_files, "", ".json"), PAGE_TEXTS_NAME, catalogs=True)
+
+
+def site_dnt_terms(root: Path, item: Detected) -> list[str]:
+    """The site's own do-not-translate names for a page-texts set, read once when its settings are first made.
+
+    saropa.com lists them in ``glossary.json`` (``never_translate.terms``) beside
+    its catalogs folder; reading them keeps one list instead of retyping it. The
+    owner edits them afterwards on Setup > Languages. Empty for any other set, or
+    when the file is missing or not in that shape.
+    """
+    # Only page texts have a site glossary beside them.
+    if not item.catalogs:
+        return []
+    glossary = Path(root) / PurePosixPath(item.source).parent.parent / SITE_GLOSSARY
+    try:
+        data = json.loads(glossary.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return []
+    section = data.get("never_translate") if isinstance(data, dict) else None
+    terms = section.get("terms") if isinstance(section, dict) else None
+    # Only real words: an empty string would match everywhere.
+    return list(dict.fromkeys(t.strip() for t in terms if isinstance(t, str) and t.strip())) \
+        if isinstance(terms, list) else []
+
+
+def resource_fields(item: Detected) -> dict:
+    """Where a detected set's English is, as settings keys: ``catalogs`` (page texts) or ``source``."""
+    # Page texts span many English files, named by a glob the adapter reads under "catalogs".
+    if item.catalogs:
+        return {"catalogs": [item.source]}
+    return {"source": item.source}
+
+
 def detect(root: Path) -> list[Detected]:
     """Every detected catalog set under *root*, in walk order."""
     found: list[Detected] = []
     vscode = _is_vscode_extension(root)
     for folder, files in _walk(root):
         names = set(files)
+        site = page_texts(root, folder, files)
+        # saropa.com's page texts: one set for every catalog in the folder.
+        if site is not None:
+            found.append(site)
         for name in files:
             # ARB: <prefix>_en.arb, locales as <prefix>_<tag>.arb.
             if name.endswith("_en.arb"):
@@ -228,16 +323,24 @@ def unlisted(found: list[Detected], sources) -> list[Detected]:
     return [d for d in kept(found) if widened(d) and d.source not in used]
 
 
-def build_config(name: str, found: list[Detected]) -> dict | None:
-    """A ``project-config.v1`` dict for *found*, or None when nothing has a locale file."""
+def build_config(name: str, found: list[Detected], root: Path | None = None) -> dict | None:
+    """A ``project-config.v1`` dict for *found*, or None when nothing has a locale file.
+
+    With *root*, a page-texts set (saropa.com) also brings the site's own
+    do-not-translate names (``site_dnt_terms``).
+    """
     usable = kept(found)
     if not usable:
         return None
     project_locales = sorted({tag for d in usable for tag in d.locales})
     resources = []
+    dnt: list[str] = []
     for resource_name, item in zip(_resource_names(usable), usable):
-        entry: dict = {"name": resource_name, "adapter": item.adapter, "source": item.source,
+        entry: dict = {"name": resource_name, "adapter": item.adapter, **resource_fields(item),
                        "pattern": item.pattern}
+        # The site's names come with its page texts, read once here; the owner edits them on Setup > Languages.
+        if root is not None:
+            dnt.extend(t for t in site_dnt_terms(root, item) if t not in dnt)
         if widened(item):
             # The manifest takes every project language: a missing file is reported and created,
             # and a language with no file is spelled the way VS Code looks it up.
@@ -252,4 +355,8 @@ def build_config(name: str, found: list[Detected]) -> dict | None:
         if spelled:
             entry["file_tags"] = spelled
         resources.append(entry)
-    return {"schema": SCHEMA, "name": name, "locales": project_locales, "resources": resources}
+    out = {"schema": SCHEMA, "name": name, "locales": project_locales, "resources": resources}
+    # Only written when there is a list, so every other project's first settings keep their old shape.
+    if dnt:
+        out["dnt_terms"] = dnt
+    return out
