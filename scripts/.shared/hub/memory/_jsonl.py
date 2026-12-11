@@ -1,7 +1,7 @@
 """Append-only JSON-lines files for the per-project stores (WS09 task 2, invariant 3).
 
 Used by ``protected.jsonl``, ``known_bad.jsonl``, ``provenance/<locale>.jsonl``
-and ``levels.jsonl`` under each project's ``.saropa-translate/`` folder.
+and ``levels.jsonl`` under each project's ``.saropa/translate/`` folder.
 
 Why this shape:
 

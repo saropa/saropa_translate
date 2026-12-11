@@ -9,7 +9,7 @@
  * Which files are listed: only files Git reports changed that match a translation file pattern of the
  * project (`resources[].pattern` of the settings in force and of detection, `{file_tag}` standing for the
  * language, and only where that part is a language tag or one the project spells, since a pattern matches any
- * name and the automatic commit acts on this list), never an English source file. The tool's own history files under `.saropa-translate/`
+ * name and the automatic commit acts on this list), never an English source file. The tool's own history files under `.saropa/translate/`
  * (levels.jsonl, parked.jsonl, provenance/*.jsonl) are a separate list, unticked by default: they are
  * committed only when the person ticks them.
  *
@@ -22,6 +22,7 @@
 import { FilePattern, ProjectConfig } from "../checks/types";
 import { GitResult, GitRun, PUSH_TIMEOUT_MS } from "./gitCli";
 import { isLanguageTag } from "./languageTags";
+import { PROJECT_FOLDER } from "../projectFolder";
 
 /** How Git sees one changed file. */
 export type Change = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflict";
@@ -55,8 +56,8 @@ export interface GitData {
   entries: GitEntry[];
 }
 
-/** The tool's own folder in a project (project.ts CONFIG_DIR; repeated here to keep this module free of it). */
-export const HISTORY_DIR = ".saropa-translate";
+/** Where the tool's history files are: its own folder in the project. */
+export const HISTORY_DIR = PROJECT_FOLDER;
 
 /**
  * The made-by file beside each saropa.com language file (`de.prov.json` beside `de.json`), the one suffix the tool's

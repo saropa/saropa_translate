@@ -53,7 +53,7 @@ which validates, backs up and records provenance.
 |---|---|
 | `run` (alias `translate`), `redo run` | Translated values; needs the owner's go-ahead (section 4) |
 | `set`, `import_overrides`, `variants`, `keyscan remove`, `levels --apply`, `redo restore`/`keep` | Catalog values or level history, through C6 |
-| `projects add`/`approve`/`revoke` | The hub registry and a first `.saropa-translate/config.yaml` |
+| `projects add`/`approve`/`revoke` | The hub registry and a first `.saropa/translate/config.yaml` |
 | `settings set` | Hub settings files (contract C15) |
 | `manifest` | `manifest.json` only |
 | `setup fix` | The PC, after a preview and a typed yes |

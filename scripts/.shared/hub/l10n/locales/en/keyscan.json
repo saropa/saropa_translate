@@ -2,7 +2,7 @@
   "keyscan.help": "Two-way key scan: keys used but missing, keys present but unused, dynamic keys",
   "keyscan.scan.help": "Scan a project's source files against its catalogs (read only)",
   "keyscan.remove.help": "Remove keys the scan reports unused: preview first, then a typed confirmation",
-  "keyscan.opt.project": "Registered project name, or a folder that holds .saropa-translate/",
+  "keyscan.opt.project": "Registered project name, or a folder that holds .saropa/translate/",
   "keyscan.opt.format": "Output format: md, csv or json (json is the C17 key_scan object)",
   "keyscan.opt.keys": "Catalog keys to remove",
   "keyscan.opt.resource": "Resource name from the project config, or the path of its English file",

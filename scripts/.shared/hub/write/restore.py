@@ -31,11 +31,12 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+from hub.project_folder import project_folder
 from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
 from hub.memory import _jsonl
 from hub.memory import provenance as prov
-from hub.memory._common import STATE_FOLDER, StringId, ordered, value_hash
+from hub.memory._common import StringId, ordered, value_hash
 from hub.memory.protected import PROTECT, ProtectedStore
 from hub.validate import VALIDATOR_VERSION
 
@@ -144,7 +145,7 @@ def load_run(backup_root: Path, project_name: str, run_id: str) -> RunBackup:
 
 def _writes(project_root: Path, run_id: str) -> dict[StringId, tuple[str | None, str | None]]:
     """string -> (hash before the run, hash the run left), from the provenance records of *run_id*."""
-    folder = Path(project_root) / STATE_FOLDER / prov.FOLDER
+    folder = project_folder(project_root) / prov.FOLDER
     found: dict[StringId, list[dict]] = {}
     for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else ():
         for rec in _jsonl.read_records(path):

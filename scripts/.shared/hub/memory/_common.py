@@ -11,8 +11,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-# Folder of the committed per-project state (hub plan 11).
-STATE_FOLDER = ".saropa-translate"
+from hub.project_folder import PROJECT_FOLDER
+
+# Folder of the committed per-project state (hub plan 11), relative to the project; used in messages
+# and relative paths. Build real paths with hub.project_folder.project_folder.
+STATE_FOLDER = PROJECT_FOLDER
 
 
 @dataclass(frozen=True)

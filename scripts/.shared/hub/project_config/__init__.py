@@ -1,4 +1,4 @@
-"""Per-project configuration: ``.saropa-translate/config.yaml`` loader and schema (WS07 task 3).
+"""Per-project configuration: ``.saropa/translate/config.yaml`` loader and schema (WS07 task 3).
 
 ``load(project_root)`` reads the project's config and returns a validated
 :class:`ProjectConfig`; ``parse(data)`` validates an already-parsed object.
