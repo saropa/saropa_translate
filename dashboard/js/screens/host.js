@@ -91,6 +91,27 @@
     return true;
   }
 
+  // The control the person last clicked; a "nothing opened" line is drawn in its card (style guide 7.14).
+  let clicked = null;
+
+  /**
+   * Name the clicked control's card on an open request: the run slot of the nearest block around it. Without
+   * it the extension's line about a link that opened nothing landed at the top of the screen, out of view.
+   */
+  function withCard(msg) {
+    for (let at = clicked; at && at.querySelectorAll; at = at.parentNode) {
+      const slot = at.querySelectorAll(".run-slot")[0];
+      if (slot && slot.dataset && slot.dataset.anchor) { return Object.assign(msg, { anchor: slot.dataset.anchor }); }
+    }
+    return msg;
+  }
+
+  /** Open the file or folder behind a path link in a card (kit.linkPaths). */
+  function openPath(token, node) {
+    clicked = node;
+    send(withCard({ type: "openRef", ref: token }));
+  }
+
   /** Small per-tab view memory (a collapsed group) that survives the panel being hidden and shown. */
   function uiMemory(tab) {
     return {
@@ -136,7 +157,7 @@
           onCancel: function () { ctx.cancelConfirm(spec.id); }
         });
       },
-      openRef: function (ref) { return send({ type: "openRef", ref: ref }); },
+      openRef: function (ref) { return send(withCard({ type: "openRef", ref: ref })); },
       // args only reach the extension for saropaTranslate.openScreen (a tab id, then an optional
       // focus object); protocol.ts refuses them on any other command.
       command: function (command, args) {
@@ -223,6 +244,8 @@
     // One marker per status (owner ruling): every tab's redraw is settled here, so no tab has to
     // remember to quiet a badge or border its outer card already shows.
     kit.settleMarkers(panel);
+    // Every path the redraw wrote becomes a link (style guide 7.15).
+    kit.linkPaths(panel, openPath);
     // A redraw can remove the control that had the keyboard (a confirm bar after Cancel, a row after
     // its action); focus then falls to the page and Tab starts over. The tab's panel takes it instead.
     // Fix: only when the focus is really lost. A tab that gave the focus to the right control during its
@@ -276,6 +299,8 @@
       kit.nextFrame(function () {
         queued = false;
         kit.settleMarkers(panel);
+        // A tab's own redraw (a service reply) can write a path too.
+        kit.linkPaths(panel, openPath);
         // A section opened or closed by hand, or a mark that came without a new state.
         if (frame) { frame.syncWarnings(); }
         // The classes this pass wrote are already settled; dropping their records avoids a second walk.
@@ -339,7 +364,7 @@
       // Keep Going: take back the run's pending Pause After This Language.
       onKeepGoing: function (runId) { send({ type: "keepGoing", runId: runId }); },
       onResume: function (runId) { send({ type: "resume", runId: runId }); },
-      onOpenLog: function (runId) { send({ type: "openLog", runId: runId }); },
+      onOpenLog: function (runId) { send(withCard({ type: "openLog", runId: runId })); },
       // A failed run's fix button: a file token, a Saropa tab or an allowed command (extension causes.ts).
       onFix: function (fix) {
         if (fix.ref) { send({ type: "openRef", ref: fix.ref }); return; }
@@ -352,13 +377,17 @@
         send({ type: "confirm", tab: tab, confirmId: token });
       }
     });
+    kit.setLinks(msg.links);
     // create() shows the first tab before `frame` is assigned, so that tab is mounted here.
     mount(frame.active());
+    // The header and run bar can name the project folder or a log.
+    kit.linkPaths(container, openPath);
   }
 
   /** frame: header, counts and run bar; tabs that asked for it hear about it too. */
   function onFrame(msg) {
     if (!frame) { return; }
+    kit.setLinks(msg.links);
     frame.setFrame(msg.frame);
     Object.keys(mounted).forEach(function (tab) {
       const impl = impls[tab];
@@ -375,6 +404,7 @@
       }
     });
     frame.syncWarnings();
+    kit.linkPaths(root.document.getElementById("screen"), openPath);
   }
 
   /** tab: a tab's whole view model; an older version than the one shown is ignored. */
@@ -386,6 +416,8 @@
     }
     if (version !== null) { versions[msg.tab] = version; }
     states[msg.tab] = msg.state;
+    // Before the tab draws, so its paths are known when the redraw is linked.
+    kit.setLinks(msg.links);
     deliver(msg.tab);
   }
 

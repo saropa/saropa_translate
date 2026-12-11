@@ -178,7 +178,7 @@ def _run(kind: str | None, args: dict, ctx: SetupContext) -> dict | None:
             raise RuntimeError("no command runner")
         code = ctx.command_runner.run(list(args["argv"]))
         if code != 0:
-            raise RuntimeError(f"exit code {code}")
+            raise RuntimeError("the installer did not finish; its output above says why")
         return
     # Start the Ollama server detached, so it outlives this command.
     if kind == START_OLLAMA:

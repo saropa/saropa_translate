@@ -768,7 +768,9 @@ def _powershell(script: str, env: dict | None = None) -> str:
                          capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
                          env={**os.environ, **(env or {})}, check=False)
     if out.returncode != 0:
-        raise OSError(f"powershell exit {out.returncode}")
+        # The program's own last line says why; an exit number would not (UI guide 7.15).
+        why = (out.stderr or "").strip().splitlines()
+        raise OSError(why[-1] if why else "Windows PowerShell failed and gave no reason")
     return out.stdout or ""
 
 

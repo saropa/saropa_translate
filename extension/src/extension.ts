@@ -80,6 +80,7 @@ import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
+import { OPEN_PATH_COMMAND, diskKind, linkNotification } from "./pathLinks";
 import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
 import { AutoCommit } from "./git/autoCommit";
@@ -604,8 +605,16 @@ class Extension {
     return repo ? pageStrings(dashboardFolder(repo), vscode.env.language, (f) => fs.readFileSync(f, "utf8")) : {};
   }
 
-  /** Open a file in an editor tab (Open Log, a problem's line); a failure is logged, not thrown at the screen. */
+  /**
+   * Open a file in an editor tab (Open Log, a problem's line), or show a folder in the system file manager (a
+   * path link may name either); a failure is logged, not thrown at the screen.
+   */
   private async openFile(file: string, line?: number): Promise<void> {
+    // A folder has no text editor: VS Code's own command shows it in the file manager.
+    if (diskKind(file) === "folder") {
+      await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(file));
+      return;
+    }
     const at = new vscode.Position(Math.max(0, (line || 1) - 1), 0);
     try {
       await vscode.window.showTextDocument(vscode.Uri.file(file), { selection: new vscode.Range(at, at), preview: false });
@@ -837,8 +846,12 @@ class Extension {
     } catch (err) {
       const reason = String((err as Error)?.message || err).replace(/[&<>"]/g, "");
       this.log.appendLine(`screen ${section}: ${reason}`);
+      // The page said only the raw error. It now says what failed, why and what to do (style guide 7.15). A page with
+      // no script cannot make links, so no path is promised as one.
+      const what = t("This screen could not be opened.");
+      const fix = t("Reload the window. If it stays, reinstall the Saropa Translate extension.");
       return `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'"></head>`
-        + `<body><h1>Saropa Translate</h1><p>${reason}</p></body></html>`;
+        + `<body><h1>Saropa Translate</h1><p>${what}</p><p>${reason}</p><p>${fix}</p></body></html>`;
     }
   }
 
@@ -1550,8 +1563,10 @@ class Extension {
     const file = this.writeEventLog("report", `report\n${[python[0], ...args].join(" ")}\n${problem}`, code);
     const last = lastLine(problem);
     const open = t("Open Log");
-    void vscode.window.showWarningMessage(last ? t("The report could not be written: {reason}", { reason: last })
-      : t("The report could not be written."), ...(file ? [open] : [])).then((choice) => {
+    // What failed and why, then what to do; the Open Log button holds the whole output.
+    const failed = last ? t("The report could not be written: {reason}", { reason: last }) : t("The report could not be written.");
+    void vscode.window.showWarningMessage(linkNotification(`${failed} ${t("Open the log for the cause, then write the report again.")}`,
+      this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
       if (choice === open && file) {
         void this.openFile(file);
       }
@@ -1687,7 +1702,7 @@ class Extension {
       this.openScreen(tab);
       return;
     }
-    void vscode.window.showWarningMessage(t("Unknown page."));
+    void vscode.window.showWarningMessage(t("That page does not exist. Open Saropa Translate from the activity bar."));
   }
 
   // ---- settings and paths --------------------------------------------------
@@ -1774,7 +1789,7 @@ class Extension {
     const found = suggestedRepo(this.openFolders(), fs.existsSync);
     const use = found ? t("Use Found Tool") : t("Locate Tool");
     void vscode.window.showWarningMessage(found
-      ? t("The Saropa Translate tool was found at {folder}. This sets where the tool is, not your project.", { folder: found })
+      ? linkNotification(t("The Saropa Translate tool was found at {folder}. This sets where the tool is, not your project.", { folder: found }))
       : t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project."), use).then((choice) => {
       // A dismissed message changes nothing; the status bar keeps showing that the tool is needed.
       if (choice === use) {
@@ -1805,7 +1820,7 @@ class Extension {
     if (!isRepo(folder, fs.existsSync)) {
       const again = t("Locate Tool");
       const choice = await vscode.window.showErrorMessage(
-        t("That folder does not hold the Saropa Translate tool: {folder}", { folder }), again);
+        linkNotification(`${t("That folder does not hold the Saropa Translate tool: {folder}", { folder })} ${t("Choose the saropa_translate folder.")}`), again);
       if (choice === again) {
         await this.chooseRepoFolder();
       }
@@ -1816,7 +1831,7 @@ class Extension {
     // from the tool folder, so none can be drawn before it is set.
     const use = t("Use as Tool Folder");
     const choice = await vscode.window.showWarningMessage(
-      t("Python code from {folder} will run on this PC each time a screen runs a command. Use it as the tool folder (not your project)?", { folder }),
+      linkNotification(t("Python code from {folder} will run on this PC each time a screen runs a command. Use it as the tool folder (not your project)?", { folder })),
       use, t("Cancel"));
     // Dismissed, cancelled or gone meanwhile: nothing is saved.
     if (choice !== use || !isRepo(folder, fs.existsSync)) {
@@ -1825,7 +1840,7 @@ class Extension {
     }
     // The setting is machine scoped, so it is written to the user (global) settings.
     await this.config().update("repoPath", folder, vscode.ConfigurationTarget.Global);
-    void vscode.window.showInformationMessage(t("Saropa Translate tool folder set to {folder}.", { folder }));
+    void vscode.window.showInformationMessage(linkNotification(t("Saropa Translate tool folder set to {folder}.", { folder })));
     // A later problem with the new folder deserves its own single notice.
     this.repoNotice.reset();
     this.projectChanged();
@@ -1899,6 +1914,9 @@ class Extension {
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
     register(UPDATE_COMMAND, () => this.updateExtension());
     // Reached only from the failure card, so there is always a log by then.
+    // The link inside a notification that names a file or folder (pathLinks.linkNotification).
+    this.context.subscriptions.push(vscode.commands.registerCommand(OPEN_PATH_COMMAND,
+      (file: unknown) => (typeof file === "string" ? this.openFile(file) : undefined)));
     register(OPEN_UPDATE_LOG_COMMAND, () => (this.updater.logPath ? this.openFile(this.updater.logPath) : undefined));
     // Each section's gear and its overflow actions.
     // openPage is a public deep link (WS26): {page, project?, locale?} from a sibling, or a plain page id.
@@ -2148,7 +2166,8 @@ class Extension {
       return t("Opened {file}; the line of {key} is not known. Check the project again to find it.",
         { file: target.file, key: target.key });
     } catch (err) {
-      return t("Could not open {file}: {error}", { file: target.file, error: String((err as Error)?.message || err) });
+      return t("Could not open {file}: {error}. Check that the file still exists, then try again.",
+        { file: target.file, error: String((err as Error)?.message || err).replace(/\.$/, "") });
     }
   }
 
@@ -2290,7 +2309,7 @@ class Extension {
     this.queueView();
     if (fromCommand) {
       void vscode.window.showInformationMessage(doc ? t("Status refreshed: {state}.", { state: model.state })
-        : t("The translation daemon is not running; reports are read only."));
+        : t("The background helper is not running, so reports are read only. Start it on the Translate tab."));
     }
   }
 
@@ -2545,7 +2564,7 @@ class Extension {
    */
   private async jobCommand(kind: string, jobId?: string): Promise<void> {
     if (!this.lastStatus) {
-      void vscode.window.showWarningMessage(t("Job controls need the translation daemon, which is not running."));
+      void vscode.window.showWarningMessage(t("Jobs cannot be changed: the background helper is not running. Start it on the Translate tab, then try again."));
       return;
     }
     const jobs = this.jobsFor(kind).filter((j) => jobId === undefined || j.job_id === jobId);
@@ -2581,17 +2600,19 @@ class Extension {
     // The helper may have stopped while the person was choosing; then the action is refused in words.
     const bridge = this.bridge();
     if (!bridge) {
-      void vscode.window.showWarningMessage(t("Job controls need the translation daemon, which is not running."));
+      void vscode.window.showWarningMessage(t("Jobs cannot be changed: the background helper is not running. Start it on the Translate tab, then try again."));
       return;
     }
     const answer = await bridge.handle({ type: "act", id: 0, request: action });
     if (answer?.ok) {
-      void vscode.window.showInformationMessage(t("Done: {action} for {job}.", { action: kind, job: pick.label }));
+      // The job's own words, never the action's id ("jobs.pause"), which means nothing to a person.
+      void vscode.window.showInformationMessage(t("Done: {job}.", { job: pick.label }));
       void this.refresh(false);
     } else {
       const failed = failureOutcome(answer, t, this.helperLogPlace());
       const show = failed.severity === "error" ? vscode.window.showErrorMessage : vscode.window.showWarningMessage;
-      void show(failed.text);
+      // The helper's log is named in the words; there it is a link.
+      void show(linkNotification(failed.text));
       // A lost answer may hide a change, so the status is read again either way.
       void this.refresh(false);
     }
@@ -2633,7 +2654,8 @@ class Extension {
         ? t("The translation setup could not be checked: {reason}", { reason: last })
         : t("The translation setup could not be checked.");
       const open = t("Open Log");
-      void vscode.window.showWarningMessage(text, ...(file ? [open] : [])).then((choice) => {
+      void vscode.window.showWarningMessage(linkNotification(`${text} ${t("Open the log for the cause, then check the setup again.")}`,
+        this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
         if (choice === open && file) {
           void this.openFile(file);
         }
@@ -2701,13 +2723,16 @@ class Extension {
         request: { kind: "setup.apply", item_id: pick.item.item_id, confirmed_by: "click" } });
       const result = answer?.result as { applied?: boolean; text?: string } | undefined;
       if (answer?.ok && result?.applied) {
-        void vscode.window.showInformationMessage(result.text || t("Fixed: {item}.", { item: pick.item.item_id }));
+        void vscode.window.showInformationMessage(result.text || t("The setup fix was applied."));
       } else {
         const error = answer?.error;
-        // A request the helper could not handle names the request, the next step and the log, not its raw words alone.
-        void vscode.window.showErrorMessage(result?.text || (error && isBrokenRequest(error.code)
-          ? brokenRequestText(error, this.helperLogPlace(), t)
-          : t("Not fixed: {problems}", { problems: (error?.problems || []).join("; ") || pick.item.item_id })));
+        // A request the helper could not handle names the next step and the log, not its raw words alone. Fix: the
+        // fallback printed the item's id as the reason (style guide 7.15).
+        const problems = (error?.problems || []).join("; ");
+        const notFixed = problems ? t("Not fixed: {problems}. Check the translation setup again.", { problems })
+          : t("Not fixed, and no reason was given. Check the translation setup again.");
+        void vscode.window.showErrorMessage(linkNotification(result?.text || (error && isBrokenRequest(error.code)
+          ? brokenRequestText(error, this.helperLogPlace(), t) : notFixed)));
       }
       void this.checkSetup(false);
       return;
@@ -2717,7 +2742,9 @@ class Extension {
     const repo = this.repo()!;
     const command = terminalText(fixCommand(repo, this.python(), this.config().get<string>("dataPath", ""), pick.item.item_id, this.updates()));
     const copy = t("Copy Command");
-    if (await vscode.window.showInformationMessage(t("Run this in your own terminal: {command}", { command }), copy) === copy) {
+    // Says why a terminal is needed; the command itself is on the Copy Command button, not printed as prose.
+    if (await vscode.window.showInformationMessage(
+      t("This fix needs the background helper, which is not running. Copy the command and run it in your own terminal."), copy) === copy) {
       await vscode.env.clipboard.writeText(command);
     }
   }
@@ -2735,14 +2762,14 @@ class Extension {
   /** The words for a failed call. */
   private failText(err: unknown): string {
     if (err instanceof HubError && err.code === "offline") {
-      return t("The translation daemon is not running.");
+      return t("The background helper is not running. Start it on the Translate tab, then try again.");
     }
     // A request the helper could not handle is said with the request, what to do and where the log is.
     if (err instanceof HubError && isBrokenRequest(err.code)) {
-      return brokenRequestText(err, this.helperLogPlace(), t);
+      return linkNotification(brokenRequestText(err, this.helperLogPlace(), t));
     }
     const problems = err instanceof HubError ? err.problems.join("; ") : String((err as Error)?.message || err);
-    return t("Refused: {problems}", { problems });
+    return t("The background helper refused this: {problems}. Refresh status, then try again.", { problems });
   }
 }
 

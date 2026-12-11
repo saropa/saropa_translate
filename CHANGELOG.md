@@ -43,6 +43,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 
 ### Fixed
 
+- Errors and offers explain themselves: every file, folder and log named on a screen or notice is clickable, messages no longer show exit codes or internal IDs and say what to do, and update and install offers say what they are for.
 - Setup > Engine: everything in a section is indented under its title; the larger model is titled "Larger model" with its **Advanced model settings** inside it; **Older models** and **Too big for this PC** come last; **Change Folder** sits under a **Model folder** title.
 - An action that failed without an error message no longer reads "The action did not finish: [object Object]"; it shows the reason when one is given, else "The action did not finish."
 - **Do not show again** on a run notification now says when the setting could not be saved, with **Try Again** and **Open Settings**; before, nothing was said and the notifications kept coming.

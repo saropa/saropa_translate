@@ -221,17 +221,18 @@ def _now() -> _dt.datetime:
 
 
 def result_words(step: AfterRunStep, code: int) -> str:
-    """The exit result in plain words: done, the step's own meaning of its code, or failed with the code."""
+    """The exit result in plain words: done, the step's own meaning of its code, or failed. The number itself is
+    never shown (UI guide 7.15); the result document and the log keep it."""
     meaning = step.exit_codes.get(code)
     # The step's own words come first, for 0 too (a step may say what "done" means for it).
     if meaning:
-        return t("after_run.result.code", code=code, meaning=meaning)
+        return t("after_run.result.code", meaning=meaning)
     # A check (18b) reads as passed or found problems: its non-zero exit is a finding, not a breakdown.
     if step.when == "check":
-        return t("after_run.result.passed") if code == 0 else t("after_run.result.check_failed", code=code)
+        return t("after_run.result.passed") if code == 0 else t("after_run.result.check_failed")
     if code == 0:
         return t("after_run.result.ok")
-    return t("after_run.result.failed", code=code)
+    return t("after_run.result.failed")
 
 
 def python_problem_words(info: dict) -> str:

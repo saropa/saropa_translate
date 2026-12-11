@@ -23,14 +23,13 @@ export interface FailedRequest {
 }
 
 /**
- * One notice: what failed and the helper's answer, what to do and where, and the log's full path.
- * The helper's words are untrusted text; a notification shows them as plain text.
+ * One notice: what failed and the helper's answer, what to do and where, and the log's full path (a link
+ * where it is shown, pathLinks.ts). The request's own name stays out: it is a route the person never typed
+ * (style guide 7.15). The helper's words are untrusted text; a notification shows them as plain text.
  */
 export function brokenRequestText(error: FailedRequest, logPlace: string, t: Translate): string {
   const reason = error.problems?.length ? error.problems.join("; ") : error.code || "";
-  const first = error.request
-    ? t("The background helper could not handle the request {request}. Its answer: {reason}.", { request: error.request, reason })
-    : t("The background helper could not handle the request. Its answer: {reason}.", { reason });
+  const first = t("The background helper could not handle the request. Its answer: {reason}.", { reason });
   const fix = t("Restart the helper in Setup > Settings > Background and idle runs, then try again.");
   return [first, fix, logPlace ? t("Helper log: {path}", { path: logPlace }) : ""].filter(Boolean).join(" ");
 }

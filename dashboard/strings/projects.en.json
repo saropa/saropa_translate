@@ -29,7 +29,7 @@
   "projects.idle.blocked_unreadable": "Its translation files could not be read. Open it to see why.",
   "projects.idle.blocked_unreadable_here": "Its translation files could not be read. Open Languages to see why.",
   "projects.note.refused": "Not saved. {message}",
-  "projects.note.open_failed": "The project could not be opened.",
+  "projects.note.open_failed": "The project could not be opened. Check that its folder still exists, then press Open again.",
   "projects.note.stale": "This project is no longer in the list. The list was read again.",
   "projects.retry": "Try Again",
   "projects.retrying": "Trying...",
