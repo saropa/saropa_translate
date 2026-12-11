@@ -386,6 +386,44 @@ class MoveTests(Base):
         self.assertEqual(self.snapshot(self.target), FILES)
         self.assertFalse(self.source.with_name("Ollama" + dm.RESTORE_MARK).exists())
 
+    def test_interrupted_undo_is_recovered_both_ways(self):
+        """A killed undo is finished when the swap happened and rolled back (junction kept) when it had not."""
+        self.move()
+        staging = self.source.with_name("Ollama" + dm.RESTORE_MARK)
+        # Killed while copying back: the junction still stands, so recover removes the half copy and keeps it.
+        fake = Fake()
+        the_plan = dm.plan_undo(self.source, self.state, machine=fake.machine(), windows=True)
+
+        def killed_copy(source, target, on_bytes):
+            """The process ends after the copy was written, before it was verified."""
+            dm.shutil.copytree(source, target)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(dm, "copy_tree", killed_copy), self.assertRaises(KeyboardInterrupt):
+            dm.run_undo(fake.machine(), the_plan, self.state, quiet)
+        self.assertEqual(dm.load_journal(self.state)["op"], dm.OP_UNDO)
+        self.assertEqual(dm.recover(Fake().machine(), self.state)["recovered"], "undo_rolled_back")
+        self.assertTrue(dm.is_link(self.source))
+        self.assertFalse(staging.exists())
+        self.assertEqual(self.snapshot(self.target), FILES)
+        self.assertIsNone(dm.load_journal(self.state))
+        # Killed after the swap (at the start): the restored folder is kept and recover only starts Ollama.
+        fake = Fake()
+        the_plan = dm.plan_undo(self.source, self.state, machine=fake.machine(), windows=True)
+        machine = fake.machine()
+
+        def killed_start():
+            """The process ends when Ollama is started."""
+            raise KeyboardInterrupt
+
+        machine.start = killed_start
+        with self.assertRaises(KeyboardInterrupt):
+            dm.run_undo(machine, the_plan, self.state, quiet)
+        self.assertEqual(dm.recover(Fake().machine(), self.state)["recovered"], "undo_finished")
+        self.assertFalse(dm.is_link(self.source))
+        self.assertEqual(self.snapshot(self.source), FILES)
+        self.assertIsNone(dm.load_journal(self.state))
+
     def test_undo_with_the_destination_gone_uses_the_backup(self):
         """The far folder was deleted: the backup becomes the folder again."""
         self.move()
