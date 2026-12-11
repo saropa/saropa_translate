@@ -96,7 +96,8 @@ class WindowsProcessController:
                              creationflags=_NO_WINDOW)
         # 128 = the process is already gone (it exited between the list and now): the goal is met.
         if out.returncode not in (0, 128):
-            raise OSError(f"taskkill exit {out.returncode}")
+            why = (out.stderr or "").strip()
+            raise OSError(why or "Windows could not stop the program; close it by hand, then try again")
 
 
 def _refuse_in_agent_session() -> None:

@@ -119,5 +119,7 @@ export function failureOutcome(answer: BridgeAnswer | null, t: Translate, logPla
   }
   // Fix: an empty problem list is still a list, so "Refused:" was shown with nothing after it.
   const why = error?.problems?.length ? error.problems.join("; ") : error?.code || error?.message || "";
-  return { severity: "error", text: why ? t("Refused: {problems}", { problems: why }) : t("Refused with no reason given.") };
+  // Fix (style guide 7.15): a bare "Refused: ..." never said what failed or what to do next.
+  return { severity: "error", text: why ? t("The background helper refused this: {problems}. Refresh status, then try again.", { problems: why })
+    : t("The background helper refused this and gave no reason. Refresh status, then try again.") };
 }

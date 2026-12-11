@@ -22,6 +22,7 @@ import { FixWhere, causeText, cleanDetail, ended, screenFix } from "../causes";
 import { Scheduler } from "../checks/scheduler";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite, outdatedSentence } from "../outdated";
+import { findPathLinks } from "../pathLinks";
 import { JobRow, Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
@@ -680,11 +681,21 @@ export class ScreenHost {
   }
 
   /**
-   * A click on a link or Open Log that found nothing to open: one line on the screen's run bar (the active tab's), with
-   * the button that clears it when there is one, so the click is never without a visible outcome.
+   * A click on a link or Open Log that found nothing to open: one line in the clicked control's card (`anchor`; the
+   * screen's run bar when the card has no slot), with the button that clears it when there is one, so the click is
+   * never without a visible outcome.
    */
-  private reportGone(screen: Screen, line: string, fix?: RunFix): void {
-    this.deps.runs.report(screen.active, this.deps.t("Open"), line, null, fix);
+  private reportGone(screen: Screen, line: string, anchor: string | null, fix?: RunFix): void {
+    this.deps.runs.report(screen.active, this.deps.t("Open"), line, anchor, fix);
+  }
+
+  /**
+   * A token for every existing file or folder named in what is about to be sent, so the screen can make each
+   * one a link (pathLinks.ts, style guide 7.15). Absent when nothing names one, which keeps the message as it was.
+   */
+  private links(view: unknown): { links?: Record<string, string> } {
+    const found = findPathLinks(view, this.deps.project()?.folder ?? null);
+    return found.length ? { links: Object.fromEntries(found.map((l) => [l.text, this.refs.issue(l.file)])) } : {};
   }
 
   private async dispatch(screen: Screen, m: FromScreen): Promise<void> {
@@ -729,7 +740,7 @@ export class ScreenHost {
         // on the screen's run bar with the one place that still lists every log: the Logs tab.
         this.deps.log(`screen ${screen.section}: Open Log for run ${m.runId}, which has no log any more`);
         this.reportGone(screen, this.deps.t("The log of this run is gone (removed or moved). Open the Logs tab to see the logs that remain."),
-          { label: this.deps.t("Open Logs"), tab: "logs" });
+          m.anchor ?? null, { label: this.deps.t("Open Logs"), tab: "logs" });
         return;
       }
       case "openRef": {
@@ -741,7 +752,8 @@ export class ScreenHost {
         // Fix: an unknown token (the screen was drawn before the extension restarted, or a forged message) opened
         // nothing with no word. The click now says so on the run bar, and the tab is drawn again with fresh tokens.
         this.deps.log(`screen ${screen.section}: open link with an unknown token dropped`);
-        this.reportGone(screen, this.deps.t("This link is out of date, so nothing opened. The screen was drawn again; press the link once more."));
+        this.reportGone(screen, this.deps.t("This link is out of date, so nothing opened. The screen was drawn again; press the link once more."),
+          m.anchor ?? null);
         this.sendTab(screen.active);
         return;
       }
@@ -1175,6 +1187,7 @@ export class ScreenHost {
       strings: this.deps.strings(), lang: this.deps.lang,
       // A reopened screen gets the sections as the user left them.
       folds: this.deps.folds ? this.deps.folds.all() : { ...this.localFolds },
+      ...this.links(initFrame),
     });
     this.sendTab(screen.active);
   }
@@ -1189,7 +1202,7 @@ export class ScreenHost {
         return;
       }
       this.lastFrames.set(section, json);
-      screen.handle.post({ type: "frame", frame });
+      screen.handle.post({ type: "frame", frame, ...this.links(frame) });
     }
   }
 
@@ -1223,7 +1236,7 @@ export class ScreenHost {
     this.lastStates.set(tab, json);
     const version = (this.versions.get(tab) || 0) + 1;
     this.versions.set(tab, version);
-    screen.handle.post({ type: "tab", tab, state, version });
+    screen.handle.post({ type: "tab", tab, state, version, ...this.links(state) });
   }
 
   // ---- internals -------------------------------------------------------------------

@@ -239,9 +239,9 @@ class RunTests(_Base):
         self.cli("enable", "Bad", click=True)
         code, doc, _ = self.cli("run", "Lock", "--json", click=True)
         self.assertEqual((code, doc["runs"][0]["status"], doc["runs"][0]["result"]),
-                         (1, "failed", "Exit code 2: lock held"))
+                         (1, "failed", "lock held"))
         doc = self.cli("run", "Bad", "--json", click=True)[1]
-        self.assertEqual(doc["runs"][0]["result"], "Failed with exit code 5")
+        self.assertEqual(doc["runs"][0]["result"], "Failed. The step's log shows why.")
 
     def test_missing_program_is_said_not_raised(self):
         """A program that does not exist gives a not-started result."""
@@ -542,7 +542,7 @@ class ProjectScriptTests(_Base):
         self.assertEqual((code, [r["name"] for r in doc["runs"]]), (0, ["Before"]))
         code, doc, _ = self.cli("run-auto", "--json")
         self.assertEqual((code, [r["name"] for r in doc["runs"]]), (1, ["After", "Check1", "Check2"]))
-        self.assertEqual(doc["runs"][1]["result"], "Found problems (exit code 3)")
+        self.assertEqual(doc["runs"][1]["result"], "Found problems. The step's log lists them.")
         self.assertEqual(doc["runs"][2]["result"], "Passed")
         self.assertEqual(doc["skipped"], [])
 
@@ -656,7 +656,7 @@ class ReviewHardeningTests(_Base):
         self.settings([{"name": "Four", "command": line, "exit_codes": {"4": "four"}}])
         self.cli("enable", "Four", click=True)
         code, doc, _ = self.cli("run", "Four", "--json", click=True)
-        self.assertEqual((code, doc["runs"][0]["exit_code"], doc["runs"][0]["result"]), (1, 4, "Exit code 4: four"))
+        self.assertEqual((code, doc["runs"][0]["exit_code"], doc["runs"][0]["result"]), (1, 4, "four"))
 
     def test_child_env_drops_every_signal_in_any_case(self):
         """The go-ahead in lower case, the test target and the machine-translation switch never reach a step."""
