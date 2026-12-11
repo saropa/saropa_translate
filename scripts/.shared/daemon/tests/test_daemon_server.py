@@ -117,6 +117,20 @@ class AppTests(unittest.TestCase):
         big = self.req("POST", "/api/action", body={"kind": "jobs.pause", "job_id": "x" * server.MAX_BODY})
         self.assertEqual(big.status, 413)
 
+    def test_unreadable_action_names_the_request_and_is_logged(self):
+        """The old answer was the bare "body is not JSON"; a chunked body is now refused by its real reason."""
+        base = {"host": HOST, "content-type": "application/json", api.TOKEN_HEADER.lower(): "tok-123"}
+        for headers, status, word in (({"transfer-encoding": "chunked"}, 411, "Content-Length"),
+                                      ({}, 400, "(0 bytes) is not valid JSON")):
+            with self.subTest(status=status), self.assertLogs("saropa.daemon.server", "WARNING") as logged:
+                resp = self.app.handle(server.Request("POST", "/api/action", {**base, **headers}, b""))
+                problem = json.loads(resp.body)["error"]["problems"][0]
+                self.assertEqual(resp.status, status)
+                self.assertIn("POST /api/action", problem)
+                self.assertIn(word, problem)
+                self.assertIn(problem, logged.output[0])
+        self.assertEqual(self.backend.actions, [])
+
     def test_host_check_blocks_rebinding(self):
         for host in ("evil.example:47123", "127.0.0.1:1", "", None):
             with self.subTest(host=host):

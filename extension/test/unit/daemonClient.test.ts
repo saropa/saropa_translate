@@ -1,5 +1,7 @@
 /* The daemon client against a fake HTTP layer (WS13 tasks 1, 2, 4; D27 loopback and token rules). */
 import * as assert from "node:assert/strict";
+import * as http from "http";
+import { AddressInfo } from "net";
 import { describe, it } from "node:test";
 
 import { DaemonClient, HttpCall, HttpRequest, checkSession, readSession } from "../../src/daemonClient";
@@ -34,6 +36,34 @@ describe("session file", () => {
   });
 });
 
+// Regression ("body is not JSON"): the fake HTTP layer below never showed how Node frames a body, so this one
+// goes through the real transport to a throwaway loopback server.
+describe("the real transport", () => {
+  it("sends an action with its length in bytes, never chunked, as the helper's server reads it", async () => {
+    const seen: { headers: http.IncomingHttpHeaders; body: string }[] = [];
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        seen.push({ headers: req.headers, body: Buffer.concat(chunks).toString("utf8") });
+        res.end("{}");
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      // Non-ASCII text: its byte length differs from its character count.
+      const action = { kind: "jobs.pause", job_id: "caf\u00e9" };
+      await new DaemonClient(() => ({ ...SESSION, url: `http://127.0.0.1:${port}`, port })).act(action);
+      assert.equal(seen[0].headers["transfer-encoding"], undefined);
+      assert.equal(Number(seen[0].headers["content-length"]), Buffer.byteLength(JSON.stringify(action)));
+      assert.deepEqual(JSON.parse(seen[0].body), action);
+    } finally {
+      server.close();
+    }
+  });
+});
+
 describe("requests", () => {
   it("sends the token in the header, never in the URL, with the loopback Host", async () => {
     const f = fake(() => ({ status: 200, body: STATUS }));
@@ -59,7 +89,9 @@ describe("requests", () => {
   it("a refused action keeps the envelope's code and problems", async () => {
     const f = fake(() => ({ status: 409, body: { ok: false, kind: "settings.change", error: { code: "refused", problems: ["no", 3] } } }));
     await assert.rejects(new DaemonClient(() => SESSION, f.request).act({ kind: "settings.change", request: {} }),
-      (e: HubError) => e.code === "refused" && e.status === 409 && e.problems.length === 1 && e.problems[0] === "no");
+      (e: HubError) => e.code === "refused" && e.status === 409 && e.problems.length === 1 && e.problems[0] === "no"
+        // The failure names its request, so a screen can.
+        && e.request === `POST ${SESSION.url}/api/action (settings.change)`);
   });
 
   it("no session or a refused connection is offline", async () => {

@@ -180,6 +180,37 @@ describe("IdleRuns", () => {
     assert.deepEqual([refused.service.view().why, refused.service.view().problems], ["refused", ["owner: agent variables"]]);
   });
 
+  it("a refusal names the request, and its fix restarts a helper this window started", async () => {
+    let refuse = true;
+    const r = rig({ answer: () => {
+      if (refuse) { throw new HubError("http-400", "invalid", ["bad"], 400, "POST x (jobs.queue_idle)"); }
+      return { queued: [{ project: "p" }], skipped: [] };
+    } });
+    await r.service.tick(null);
+    await r.service.tick(doc());
+    const view = r.service.view();
+    assert.deepEqual([view.why, view.request, view.owned], ["refused", "POST x (jobs.queue_idle)", true]);
+    refuse = false;
+    await r.service.retry();
+    assert.deepEqual([r.helper.stops, r.helper.starts], [1, 2]);
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "ready");
+  });
+
+  it("a refusal goes away with the helper that gave it, so the next helper is asked at once", async () => {
+    let refuse = true;
+    const r = rig({ answer: () => {
+      if (refuse) { throw new HubError("http-409", "refused", ["no"]); }
+      return { queued: [{ project: "p" }], skipped: [] };
+    } });
+    await r.service.tick(doc());
+    refuse = false;
+    // The helper started elsewhere is stopped there; this window starts one, which answers.
+    await r.service.tick(null);
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "ready");
+  });
+
   it("Check Again starts a down helper again and polls so the helper is asked again", async () => {
     const r = rig();
     await r.service.tick(null);

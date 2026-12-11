@@ -6,6 +6,7 @@
   "action.clear": "Clear",
   "action.counting": "Counting the strings this affects...",
   "action.failed": "The action failed; nothing was changed.",
+  "action.restart_helper": "Restart the background helper in VS Code, Setup > Settings > Background and idle runs, then try again. Its log is in the reports folder of the Saropa Translate data folder.",
   "action.queue": "Queue",
   "action.refused": "The hub refused the action; nothing was changed.",
   "action.reject": "Reject",

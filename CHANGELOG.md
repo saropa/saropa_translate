@@ -70,6 +70,8 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 ### Fixed
 
 - Running translation on a project whose changes are not approved now says so at once instead of first spending minutes counting every text.
+- Idle runs and the background helper's job buttons work again: the helper received every request from VS Code empty and answered "body is not JSON".
+- When the background helper rejects a request, the **Background and idle runs** card and the notices now name the request, the helper's answer and the log file, with **Restart Background Helper** and **Open Log**.
 - Language table in a narrower window: the percent was drawn over the "to translate" count, a code such as "pt-BR" ran into the progress bar, a long model name pushed the **...** menu onto its own line, and a row with two long links scrolled the page sideways.
 - Language table: a "May be wrong" language with texts still to translate offered only **Translate**, which does not clear the warning; its row now shows **Check** first, then **Translate**.
 - Language table: a "Not in project" language with doubtful or untranslated texts had no **Change Languages** on its row; it now shows it first.
@@ -112,6 +114,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Internal
 
+- `daemonClient.nodeRequest` sends `Content-Length` (Node sent bodies chunked, which `daemon/server.py` does not read); the server now refuses a chunked or unreadable action by its real reason and logs it; new `services/helperFailure.ts` words broken requests.
 - A test in `settings.tab.test.ts` fails when a subdivision flag code (such as `es-ct`) has no `SUBDIVISIONS` entry in `settings.js` or no name in `settings.en.json`.
 - `hub.validate.memo`: one record file per fingerprint (`validate_memo-<hash>.sqlite3`), the fingerprint ignores the Python build flags (3.14 and 3.14t share it), and records unopened for 7 days are removed.
 - `hub.after_run.app_files` (detection, record `after_run/app_files.json`, per-language comparison cache `after_run/app_files_cache.json`), `hub.repair.retranslate` (the run's plan for `repair.v1` `retranslate`), new check kind `app_files`; contracts `after-run.v1` and `repair.v1` updated; tests `test_app_files.py`, `test_retranslate_selection.py`.

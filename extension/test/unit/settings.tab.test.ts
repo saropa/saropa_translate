@@ -1440,6 +1440,25 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     assert.equal(idle.retries, 1);
   });
 
+  it("a refusal names the request and the log, with Restart Background Helper and Open Log", () => {
+    const refused = { phase: "blocked" as const, why: "refused" as const, problems: ["bad"],
+      request: "POST http://127.0.0.1:1/api/action (jobs.queue_idle)" };
+    const own = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ ...refused, owned: true, log: "D:\\hub\\helper.log" }) }).state());
+    const text = own.root.textContent;
+    assert.ok(text.includes("Request: POST http://127.0.0.1:1/api/action (jobs.queue_idle)"));
+    assert.ok(text.includes("The helper's answer: bad"));
+    assert.ok(text.includes("Helper log: D:\\hub\\helper.log"));
+    // Counted on the Background and idle runs card only: other sections have log buttons of their own.
+    const buttons = (l: ReturnType<typeof screen>, label: string) => l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0]
+      .findAll((e) => e.tagName === "button" && e.textContent.includes(label)).length;
+    assert.deepEqual([buttons(own, "Restart Background Helper"), buttons(own, "Open Log"), buttons(own, "Check Again")], [1, 1, 0]);
+    // A helper started elsewhere cannot be restarted here: the card says where to stop it and names the logs folder.
+    const other = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ ...refused, owned: false, log: null, logFolder: "D:\\hub\\reports" }) }).state());
+    assert.ok(other.root.textContent.includes("Stop it in the terminal or VS Code window that started it"));
+    assert.ok(other.root.textContent.includes("Helper logs are in D:\\hub\\reports"));
+    assert.equal(buttons(other, "Restart Background Helper"), 0);
+  });
+
   it("no project can run: each project's reason names where its fix is, with Check Again", () => {
     const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_projects",
       skipped: [{ project: "app_one", why: "not_included" }] }) }).state());
