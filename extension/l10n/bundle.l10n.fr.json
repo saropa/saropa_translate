@@ -1148,6 +1148,7 @@
   "Run {step} now? It runs: {command}": "Lancer {step} maintenant ? Il exécute : {command}",
   "Run {step} with the Python at {path}?": "Exécuter {step} avec Python à {path} ?",
   "Running the steps after translation": "Exécuter les étapes après la traduction",
+  "Running the steps before the commit": "Exécuter les étapes avant le commit",
   "Running the steps before translation": "Exécution des étapes avant la traduction",
   "Running {step}": "Exécution de {step}",
   "Saropa Translate: What Is Running": "Saropa Translate : Qu'est-ce qui s'exécute",

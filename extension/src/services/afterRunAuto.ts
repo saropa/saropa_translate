@@ -4,8 +4,13 @@
  * When a run started from the extension writes translation files and ends well (Translate, Review, or a write from
  * the Problems or Overview screen: the same runs the automatic commit follows), the steps the owner set to "Run
  * automatically after a run" are run with `translate.py after_run <folder> run-auto --json`:
- *   - with the project's automatic commit after review Off, at once;
- *   - with it On, after the Git step (UI plan 9.6: "after the Git step, when one is on"): the automatic commit
+ *   - with the project's automatic commit after review Off, at once, the before-commit steps first
+ *     (`--when written`), so the files are ready for a commit made by hand;
+ *   - with it On, the before-commit steps at once (`--when before_commit`), and the automatic commit is held until
+ *     they end (preparing()); a failed one stops the commit and the later steps. Fix: a project's cleanup that its
+ *     commit check needs could only run after the Git step, so the check refused the commit and the cleanup, being
+ *     behind a failed Git step, never ran;
+ *   - with it On, the other steps after the Git step (UI plan 9.6: "after the Git step, when one is on"): the automatic commit
  *     reports its end through gitStepEnded(). A commit (and push, when asked) that went through, or nothing to
  *     commit, lets the steps run; a refused commit or a failed push stops them, the way a failed step stops the
  *     steps after it, and the Languages page says so with the way to Finish.
@@ -49,8 +54,11 @@ export function ranNothing(out: RunOutcome): boolean {
   return out.ok && nothingSet(out.json);
 }
 
-/** The store key of one project's values (one key per folder, case-folded so Windows spellings agree). */
-export function afterRunKey(what: "waiting" | "last", folder: string): string {
+/**
+ * The store key of one project's values (one key per folder, case-folded so Windows spellings agree).
+ * "prepare": before-commit steps still owed, which hold the automatic commit; kept, so a closed window keeps the hold.
+ */
+export function afterRunKey(what: "waiting" | "last" | "prepare", folder: string): string {
   return `afterRun.${what}:${folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
 }
 
@@ -59,6 +67,8 @@ export interface AfterRunWaiting {
   /** ISO time the writing run ended, or the steps were put off. */
   endedAt: string;
   on?: "run";
+  /** With `on: "run"`: "written" when the put-off steps include the before-commit ones (no automatic commit). */
+  when?: "written";
 }
 
 /** The outcome of the last automatic run, for the Languages card. */
@@ -105,6 +115,11 @@ export interface AfterRunAutoDeps {
   log(line: string): void;
   /** The kept values changed: redraw Languages. */
   changed(): void;
+  /**
+   * The before-commit steps of a project ended: with no `failure` the automatic commit may go on; with one (the
+   * failed step and its result, in the tool's words) it must not commit.
+   */
+  prepared?(folder: string, failure?: string): void;
 }
 
 /** Runs the project's automatic steps after a translation run, after the Git step when one is on. */
@@ -140,26 +155,96 @@ export class AfterRunAuto {
       return;
     }
     if (readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview) {
+      const endedAt = run.endedAt || this.deps.now().toISOString();
       // The Git step is on: the steps wait for its end (gitStepEnded), which may be after Review is done.
-      this.deps.kept.set(afterRunKey("waiting", folder), { endedAt: run.endedAt || this.deps.now().toISOString() } satisfies AfterRunWaiting);
+      this.deps.kept.set(afterRunKey("waiting", folder), { endedAt } satisfies AfterRunWaiting);
+      // The before-commit steps do not wait for it: they are owed now, and hold the commit until they end. Set before
+      // anything is awaited, so a Review check arriving at once already finds the hold.
+      this.deps.kept.set(afterRunKey("prepare", folder), { endedAt } satisfies AfterRunWaiting);
       this.deps.changed();
+      void this.prepare(folder);
       return;
     }
-    void this.runAuto(folder);
+    void this.runAuto(folder, "written");
+  }
+
+  /** True while before-commit steps are owed or running: the automatic commit waits for them. */
+  preparing(folder: string): boolean {
+    return !!readWaiting(this.deps.kept.get(afterRunKey("prepare", folder)));
+  }
+
+  /**
+   * Run the owed before-commit steps. While other work is under way they stay owed (and the commit held) and start
+   * when it ends. A failure stops the commit and the steps after it, as any failed step stops the later ones.
+   */
+  async prepare(folder: string): Promise<void> {
+    const key = afterRunKey("prepare", folder);
+    const owed = readWaiting(this.deps.kept.get(key));
+    // Nothing owed, a run of these steps already going, or a click still writing the files they would clean.
+    if (!owed || this.busy || this.deps.acting?.()) {
+      return;
+    }
+    this.busy = true;
+    let refused = false;
+    try {
+      const out = await this.deps.start(request(this.deps.t("Running the steps before the commit"), folder, "before_commit"));
+      this.deps.log(`after_run: run-auto before commit ended (${out.reason}, exit ${out.code})`);
+      // Another run holds Setup: still owed, started when it ends.
+      if (out.reason === "busy") {
+        refused = true;
+        return;
+      }
+      const result = ranNothing(out) ? null : lastOf(out, this.deps.now());
+      if (result) {
+        this.deps.kept.set(afterRunKey("last", folder), result);
+      }
+      // A newer write ended while these ran: its files are not cleaned yet, so the steps stay owed for it.
+      if (readWaiting(this.deps.kept.get(key))?.endedAt !== owed.endedAt) {
+        return;
+      }
+      this.deps.kept.set(key, undefined);
+      if (result && result.outcome !== "done") {
+        // The later steps (an upload, say) must not run on files the failed cleanup left.
+        this.deps.kept.set(afterRunKey("waiting", folder), undefined);
+        this.deps.prepared?.(folder, failureOf(result));
+      } else {
+        this.deps.prepared?.(folder);
+      }
+    } finally {
+      this.busy = false;
+      if (!refused) {
+        this.deps.requestCheck("after_run", "steps before the commit ran");
+        // The cleanup changes files, so the list of what to commit is read again.
+        this.deps.requestCheck("git", "steps before the commit ran");
+        this.deps.changed();
+        this.startPutOff();
+      }
+    }
   }
 
   /** Start the open project's steps that were put off until the work under way ended. */
   startPutOff(): void {
     const folder = this.deps.folder();
-    if (folder && readWaiting(this.deps.kept.get(afterRunKey("waiting", folder)))?.on === "run") {
+    if (!folder) {
+      return;
+    }
+    // Owed before-commit steps go first: the commit, and the steps behind it, wait on them.
+    if (this.preparing(folder)) {
+      void this.prepare(folder);
+      return;
+    }
+    const wait = readWaiting(this.deps.kept.get(afterRunKey("waiting", folder)));
+    if (wait?.on === "run") {
       this.deps.kept.set(afterRunKey("waiting", folder), undefined);
-      void this.runAuto(folder);
+      void this.runAuto(folder, wait.when ?? "after");
     }
   }
 
   /** Keep the steps as waiting for the work under way; kept, so a closed window does not lose them. */
-  private putOff(folder: string): void {
-    this.deps.kept.set(afterRunKey("waiting", folder), { endedAt: this.deps.now().toISOString(), on: "run" } satisfies AfterRunWaiting);
+  private putOff(folder: string, phase: "after" | "written"): void {
+    this.deps.kept.set(afterRunKey("waiting", folder), { endedAt: this.deps.now().toISOString(), on: "run",
+      // Remembered so the put-off pass still includes the before-commit steps.
+      ...(phase === "written" ? { when: phase } : {}) } satisfies AfterRunWaiting);
     this.deps.changed();
   }
 
@@ -196,6 +281,12 @@ export class AfterRunAuto {
    */
   checkDone(_result: CheckResult): void {
     const folder = this.deps.folder();
+    // Before-commit steps still owed (put off, or the window was closed before they ran) are started here, and
+    // nothing behind them is released until they have run.
+    if (folder && this.preparing(folder)) {
+      void this.prepare(folder);
+      return;
+    }
     if (!folder || !readWaiting(this.deps.kept.get(afterRunKey("waiting", folder)))) {
       return;
     }
@@ -206,12 +297,15 @@ export class AfterRunAuto {
     }
   }
 
-  /** Run every automatic step once; the outcome is kept for the Languages card, never thrown. */
-  async runAuto(folder: string): Promise<void> {
+  /**
+   * Run every automatic step once; the outcome is kept for the Languages card, never thrown. "written" runs the
+   * before-commit steps first (no automatic commit ran them); "after" is what follows the Git step.
+   */
+  async runAuto(folder: string, phase: "after" | "written" = "after"): Promise<void> {
     // Fix: a write ending while earlier steps ran was dropped, and steps could start between two writes of one
     // click (a list of rows), before the click had written everything.
     if (this.busy || this.deps.acting?.()) {
-      this.putOff(folder);
+      this.putOff(folder, phase);
       return;
     }
     // These steps cover anything put off earlier.
@@ -224,20 +318,11 @@ export class AfterRunAuto {
     // Set when Setup was taken: nothing ran, so nothing is rechecked (a recheck would only ask again at once).
     let refused = false;
     try {
-      const out = await this.deps.start({ tab: "languages", label: t("Running the steps after translation"), script: "translate",
-        args: ["after_run", folder, "run-auto", "--json"], log: "always", anchor: AFTER_RUN_ANCHOR,
-        // No click: the owner's opt-in per step is the consent, and run-auto asks for none.
-        click: false, auto: true,
-        // The steps' own output streams into the card's bar while they run (UI plan 9.6).
-        liveOutput: true,
-        // With no step on, the ask leaves no bar, log or notice behind.
-        quietWhen: nothingSet,
-        // A step runs the project's own command in its folder (Contacts regenerates and commits its files).
-        writesProject: true, writesLocales: "all" });
+      const out = await this.deps.start(request(t("Running the steps after translation"), folder, phase));
       if (out.reason === "busy") {
         // Another run holds Setup: the steps start when it ends, rather than being reported as failed.
         refused = true;
-        this.putOff(folder);
+        this.putOff(folder, phase);
       } else if (!ranNothing(out)) {
         // Nothing set to run leaves the last outcome as it was.
         this.deps.kept.set(afterRunKey("last", folder), lastOf(out, this.deps.now()));
@@ -253,6 +338,28 @@ export class AfterRunAuto {
       }
     }
   }
+}
+
+/** One automatic run of the project's steps for a moment, as the run service starts it. */
+function request(label: string, folder: string, phase: "after" | "written" | "before_commit"): RunRequest {
+  return { tab: "languages", label, script: "translate",
+    // "after" is the tool's default moment, so it is not named.
+    args: ["after_run", folder, "run-auto", ...(phase === "after" ? [] : ["--when", phase]), "--json"],
+    log: "always", anchor: AFTER_RUN_ANCHOR,
+    // No click: the owner's opt-in per step is the consent, and run-auto asks for none.
+    click: false, auto: true,
+    // The steps' own output streams into the card's bar while they run (UI plan 9.6).
+    liveOutput: true,
+    // With no step on, the ask leaves no bar, log or notice behind.
+    quietWhen: nothingSet,
+    // A step runs the project's own command in its folder (Contacts regenerates and commits its files).
+    writesProject: true, writesLocales: "all" };
+}
+
+/** What failed, in the tool's own words: the failed steps and their results, else its refusal or summary lines. */
+function failureOf(result: AfterRunLast): string {
+  const failed = result.runs.filter((r) => r.status !== "done").map((r) => `${r.name}: ${r.result}`);
+  return (failed.length ? failed : result.lines).join(" ");
 }
 
 /** The kept outcome from the run's answer. */
