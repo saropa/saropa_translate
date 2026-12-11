@@ -48,6 +48,7 @@ Screens are easier to read, errors say what to do and link the files they name, 
 
 ### Fixed
 
+- Make Default and Go Back on Setup > Engine now hold their own Stop guard, so a Stop during the save never starts the follow-up step of turning the llama.cpp model off.
 - A project cleanup that its commit check needs can now run before the commit: set the step's "When it runs by itself" to "Before a commit" on Setup > Languages. It runs right after translations are written, the automatic commit waits for it, and a failed cleanup stops the commit. The Saropa Contacts ready-made step uses this; a step added earlier keeps "After translations are written" until changed.
 - Choosing another default model on Setup > Engine (including Undo and Go Back) now takes effect while the larger llama.cpp model is in use; if that model cannot be turned off, the same card says why and offers Try Again and the log.
 - **Setup > Compare Models** is rebuilt around one question, which model should translate: pick the 40 sample texts or this project's texts and one language, and press **Compare**. Each model is listed once with its size, as downloaded or not; only a downloaded model that can run can be ticked, the others offer **Download** or say what to do (a memory shortfall is temporary: close other apps, then **Check Again**). Fixed: a model that was not downloaded showed no size, stayed ticked and was treated as runnable.
