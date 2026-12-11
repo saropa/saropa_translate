@@ -280,7 +280,8 @@
       staleLine(ctx, view, node)
     // main also hangs the inline-slot placeholder under the ollama and models cards; keep it with dedup's detail line.
     ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models"
-      ? [refused, node.id === "models" ? tooOldIn(ctx, view, "models", confirming(view, "models"), node.level === "attention" || node.level === "problem") : null, slot(node.id)] : []);
+      ? [refused, node.id === "models" ? tooOldIn(ctx, view, "models", confirming(view, "models"), node.level === "attention" || node.level === "problem") : null,
+        node.id === "models" ? llamaKeptIn(ctx, view, "models", node.level === "attention" || node.level === "problem") : null, slot(node.id)] : []);
     const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
     return card;
@@ -433,6 +434,31 @@
     return view.tooOld && view.tooOld.anchor === anchor ? tooOldBlock(ctx, view, view.tooOld, asking, marked) : null;
   }
 
+  /**
+   * A default that was saved while the llama.cpp model could not be turned off, in the card the click was made in
+   * (*anchor*), else null: what failed, why, what to do, Try Again and Open Log (style guide 7.11 and 7.15).
+   * *marked*: the card already carries a warning icon, so no second one is drawn.
+   */
+  function llamaKeptIn(ctx, view, anchor, marked) {
+    const k = view.llamaKept;
+    if (!k || k.anchor !== anchor) { return null; }
+    const title = ctx.t("engines.llama_kept.title");
+    const fixes = [actionButton(ctx, view, k.retry)];
+    // The log is offered only when one was written.
+    if (k.logRef) {
+      fixes.push(kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(k.logRef); } }));
+    }
+    return el("div", { class: "engines-baseline engines-too-old", role: "group", "aria-label": title }, [
+      el("p", { class: "engines-baseline-title" }, [marked ? null : kit.icon("warning"), el("span", { text: title })]),
+      el("p", { role: "status", text: ctx.t("engines.llama_kept.what", { version: k.version }) }),
+      // The tool's own words say why.
+      el("p", { class: "kit-muted", text: k.reason }),
+      el("p", { text: ctx.t(k.logRef ? "engines.llama_kept.help" : "engines.llama_kept.help_no_log") }),
+      el("div", { class: "kit-actions" }, fixes)
+    ]);
+  }
+
   /** The upgrade card: current and suggested side by side, measured numbers, one step, Not Now (plan 8). */
   function upgradeCard(ctx, view, card, asking) {
     const pair = el("div", { class: "engines-upgrade-pair" }, [
@@ -465,6 +491,7 @@
       facts,
       card.command ? commandBox(ctx, card.command) : null,
       tooOldIn(ctx, view, "upgrade", asking),
+      llamaKeptIn(ctx, view, "upgrade"),
       // While the card's confirmation is open the question takes the buttons' place (in the slot below).
       asking ? null : el("div", { class: "kit-actions" }, [
         actionButton(ctx, view, card.step),
@@ -1226,7 +1253,9 @@
     // A warning of the Ollama row holds a Download on either way, so its run bar must not open under closed Advanced.
     const rowWarning = v.warnings.some(function (w) { return w.row; });
     const ollamaUp = Boolean(whole) && (v.way === "ollama" || rowWarning || asked === "llamacppOllama" || Boolean(tooOld));
-    body.push(tooOld, v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
+    // A default clicked here that the llama.cpp model still outranks says so beside the card's buttons.
+    const kept = llamaKeptIn(ctx, view, "llamacppOllama", warns(v.level));
+    body.push(tooOld, kept, v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
     const advanced = kit.fold({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engines-llama-advanced",
       children: llamaAdvanced(ctx, v, whole, locked, drawnOps, ollamaUp).filter(Boolean) });
     const box = el("div", { class: "engines-blobs engines-llama", "aria-label": ctx.t("engines.llamacpp.title", { name: v.name }) },
@@ -1845,7 +1874,7 @@
             retry: { label: ctx.t("engines.action.try_again"), onClick: function () { ctx.op("recheckCard", { kind: "engines" }); } } })),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
-      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, error: Boolean(view.error), primary: view.primary, asked: asked, tooOld: view.tooOld } : null, function () {
+      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, error: Boolean(view.error), primary: view.primary, asked: asked, tooOld: view.tooOld, kept: view.llamaKept } : null, function () {
         const steps = stepNodes(view);
         return [flowHead(ctx, view),
           // An ordered list: the step numbers carry the order, with nothing drawn between the steps.
@@ -1858,20 +1887,22 @@
       const flowLevel = chainLevel(view);
       const flowWarn = view.flow.length && view.status !== "failed" && (flowLevel === "problem" || flowLevel === "attention");
       kit.statusFrame(part("flow"), flowWarn ? flowLevel : null);
-      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, tooOld: view.tooOld } : null,
+      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, tooOld: view.tooOld, kept: view.llamaKept } : null,
         function (d) { return upgradeCard(ctx, view, d.card, asked === "upgrade"); });
       // One click applies Make Default (no confirm bar): this notice in the step's own area is the
       // feedback, with an inline Undo back to the previous default. It clears on Dismiss, Undo or the
       // next change (the controller drops it).
       redraw("changed", view.defaultChange, function (c) { return defaultChanged(ctx, view, c); });
-      redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
+      // A failed Go Back follow-through stands above the closed section, so it is never hidden inside it.
+      redraw("follow", view.followUps ? { f: view.followUps, kept: view.llamaKept } : null,
+        function (d) { return [llamaKeptIn(ctx, view, "follow"), followUps(ctx, view, d.f)]; });
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
-      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo }, function () {
+      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo, kept: view.llamaKept }, function () {
         // A refused download of a table row says so above the slot, so its Update question and run bar open under it.
         // Under the slot: the Undo of the newest per-language model change (plan 9.8), where that change ran.
-        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table"),
+        return [tooOldIn(ctx, view, "table", asked === "table"), llamaKeptIn(ctx, view, "table"), slot("table"),
           view.localeUndo ? kit.undoLine(view.localeUndo, ctx) : null];
       });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
@@ -1959,7 +1990,7 @@
       // The larger model's card, under the model table; its confirmation anchor is in the key, as the program card's.
       const llamaAsked = asked === "llamacpp" || asked === "llamacppOllama" ? asked : null;
       redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && withSettings(wholeRow),
-        tooOld: view.tooOld, primary: view.primary } : null,
+        tooOld: view.tooOld, kept: view.llamaKept, primary: view.primary } : null,
         function (d) { return llamaPart(ctx, view, d.llamacpp, d.asked, d.row ? { row: d.row, menuFor: menuFor(ctx) } : null); });
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
       redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
@@ -1997,6 +2028,8 @@
       if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
       // A refused download of a table row or of the larger model's card opens the closed Models section, so its fix is in view.
       if (view.tooOld && (view.tooOld.anchor === "table" || view.tooOld.anchor === "llamacppOllama")) { sections.models.open(); }
+      // The same for a default the llama.cpp model still outranks.
+      if (view.llamaKept && (view.llamaKept.anchor === "table" || view.llamaKept.anchor === "llamacppOllama")) { sections.models.open(); }
       // Another screen's "Show Model Folders": open the section at the cleanup list, once per request.
       if (view.showFolders && view.showFolders !== shownFolders) {
         shownFolders = view.showFolders;
