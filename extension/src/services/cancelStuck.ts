@@ -10,6 +10,7 @@
  */
 import { BridgeAnswer } from "../bridge";
 import { Action, HubError, JobRow, StatusDoc, Translate } from "../types";
+import { brokenRequestText, isBrokenRequest } from "./helperFailure";
 
 /** Job states that never change again (daemon/status.py FINAL_STATES). */
 export const FINAL_JOB_STATES: ReadonlySet<string> = new Set(["done", "failed", "stopped"]);
@@ -106,11 +107,15 @@ export async function cancelStuckJob(offered: JobRow, deps: CancelDeps): Promise
 }
 
 /** What to say for an action the helper did not carry out; used by every job control. */
-export function failureOutcome(answer: BridgeAnswer | null, t: Translate): CancelOutcome {
+export function failureOutcome(answer: BridgeAnswer | null, t: Translate, logPlace = ""): CancelOutcome {
   const error = answer?.error;
   // No answer at the send: the helper may have acted before the connection failed.
   if (error?.code === "offline") {
     return { severity: "warning", text: t("The background helper did not answer. Refresh status to see whether the job changed.") };
+  }
+  // A request the helper could not handle is not a refusal of the job: it is said with the request and the log.
+  if (error && isBrokenRequest(error.code)) {
+    return { severity: "error", text: brokenRequestText(error, logPlace, t) };
   }
   // Fix: an empty problem list is still a list, so "Refused:" was shown with nothing after it.
   const why = error?.problems?.length ? error.problems.join("; ") : error?.code || error?.message || "";

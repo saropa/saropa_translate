@@ -1316,6 +1316,15 @@ export interface IdleSwitchView {
 }
 
 /**
+ * What the idle service says, with the helper log's Open Log reference when there is a log file: the screen
+ * never gets a path it may open by itself. Null without a host service.
+ */
+function idleCard(ctx: TabContext) {
+  const view = ctx.idleRuns?.view();
+  return view ? { ...view, logRef: view.log ? ctx.ref(view.log) : null } : null;
+}
+
+/**
  * The idle switch and what the card says about it (UI plan 4.3 section 2 and 9.2). The row comes from the
  * catalog (none from a tool that sent no catalog); the level from the idle service: blocked is yellow with its
  * fix under the switch, ready is green, a refused write is red, and everything else is neutral.
@@ -1986,7 +1995,7 @@ function state(ctx: TabContext) {
       // The catalog groups with their rows and status (plan step 4); null from an older tool.
       catalog: data ? catalogView(ctx, data) : null,
       // "Translate when the PC is idle": what runs, what stops it and its fix (plan 9.2); null without a host service.
-      idle: ctx.idleRuns ? ctx.idleRuns.view() : null,
+      idle: idleCard(ctx),
       // The switch itself, on the same card as that status (UI plan 4.3 section 2).
       idleSwitch: idleSwitchView(ctx, data ?? null),
       // The open project's own settings, drawn first; everything in `catalog` is app-wide (owner ruling).

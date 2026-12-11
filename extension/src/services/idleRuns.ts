@@ -81,6 +81,14 @@ export interface IdleRunsView {
   skipped: IdleSkip[];
   /** The helper's own words for a refusal (why "refused"); shown as untrusted text. */
   problems: string[];
+  /** Why "refused": the request that failed (method, address, action). */
+  request?: string;
+  /** Why "refused": true when this window started the helper, so Restart can stop it. */
+  owned?: boolean;
+  /** Why "refused": the log file of the helper this window started; null for one started elsewhere. */
+  log?: string | null;
+  /** Why "refused" with no log file: the folder the helper's logs are written to. */
+  logFolder?: string;
   /** True while a Check Again click is being acted on. */
   busy: boolean;
 }
@@ -102,6 +110,8 @@ export interface IdleRunsDeps {
   act(action: Action): Promise<unknown>;
   /** Ask for a fresh helper status now (the extension's poll); the answer comes back through tick(). */
   poll?(): void;
+  /** The folder the helper's logs are written to, named when this window has no log file of its own. */
+  logFolder?(): string;
   /** Milliseconds now; injected so tests move time. */
   now(): number;
   /** Redraw what shows the state (the Settings screen). */
@@ -178,7 +188,7 @@ export class IdleRuns implements IdleRunsControl {
   private shown = "";
   private answer: QueueAnswer | null = null;
   /** A refusal of the last ask, kept until the next ask works. */
-  private failure: { why: "old_helper" | "refused"; problems: string[] } | null = null;
+  private failure: { why: "old_helper" | "refused"; problems: string[]; request?: string } | null = null;
   /** The helper's last status, null while none answers. */
   private doc: StatusDoc | null = null;
   private busy = false;
@@ -242,6 +252,14 @@ export class IdleRuns implements IdleRunsControl {
     // Time alone turns "starting" into failed, and a poll alone can clear it: neither has an event of its own.
     this.redrawIfChanged();
     if (!doc) {
+      // Fix: a refusal outlived the helper that gave it, so the next helper was not asked for up to
+      // REQUEUE_MS and the card kept the old error. No helper: the next one is asked at its first answer.
+      // The helper that refused is gone (stopped elsewhere, as the card asks): this window may start one again.
+      if (this.failure) {
+        this.startTried = false;
+      }
+      this.failure = null;
+      this.askedAt = null;
       await this.startOnce();
       return;
     }
@@ -285,7 +303,10 @@ export class IdleRuns implements IdleRunsControl {
       return { ...base, phase: "blocked", why: "helper_down" };
     }
     if (this.failure) {
-      return { ...base, phase: "blocked", why: this.failure.why };
+      // A refusal carries what the card needs to name it: the request, the log, and whether Restart can work.
+      const owned = this.deps.helper.owned();
+      return { ...base, phase: "blocked", why: this.failure.why, request: this.failure.request ?? "", owned,
+        log: owned ? this.deps.helper.logFile?.() ?? null : null, logFolder: this.deps.logFolder?.() ?? "" };
     }
     if (!this.answer) {
       return { ...base, ...this.waitingPhase() };
@@ -306,10 +327,11 @@ export class IdleRuns implements IdleRunsControl {
     // The fix button of every blocked state: a fresh start try and a fresh ask at the next answer.
     this.busy = true;
     this.deps.changed?.();
-    // An older helper, or one that never answered, that this window started is stopped first, so the new
-    // start runs a fresh one. One started elsewhere cannot be stopped from here; the screen's sentence says so.
+    // An older helper, one that never answered, or one that refused the request, that this window started is
+    // stopped first, so the new start runs a fresh one. One started elsewhere cannot be stopped from here;
+    // the screen's sentence says so. Fix: a refusal only re-sent the same request to the same helper.
     const why = this.view().why;
-    const restart = (why === "old_helper" || why === "no_answer") && this.deps.helper.owned();
+    const restart = (why === "old_helper" || why === "no_answer" || why === "refused") && this.deps.helper.owned();
     this.reset();
     try {
       if (restart) {
@@ -440,10 +462,12 @@ export class IdleRuns implements IdleRunsControl {
         this.failure = { why: "old_helper", problems: [] };
         this.askedAt = this.deps.now();
       } else {
-        this.failure = { why: "refused", problems: hub ? hub.problems : [String((err as Error)?.message || err)] };
+        this.failure = { why: "refused", problems: hub ? hub.problems : [String((err as Error)?.message || err)],
+          request: hub?.request ?? "" };
         this.askedAt = this.deps.now();
       }
-      this.deps.log?.(`idle runs: ask failed: ${hub ? hub.code : String(err)}`);
+      // The whole failure goes to the extension's log: the code alone ("invalid") could not be diagnosed.
+      this.deps.log?.(`idle runs: ask failed: ${hub ? `${hub.code} ${hub.request} ${hub.problems.join("; ")}` : String(err)}`);
     } finally {
       // A newer ask (after a reset) owns the flag now; this one must not clear it.
       if (this.asking === generation) {

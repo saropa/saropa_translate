@@ -398,8 +398,12 @@
    */
   function failed(err) {
     const problems = (err && Array.isArray(err.problems)) ? err.problems : [];
+    // A request the helper could not read or crashed on (not a refusal with its own reason): the raw words
+    // alone said nothing to do, so one sentence names the fix and where it is.
+    const broken = Boolean(err) && (err.code === "invalid" || err.code === "unavailable");
     return el("div", null, [ui.outcome("bad", t(err && err.code === "refused" ? "action.refused" : "action.failed"))]
-      .concat(problems.map(function (p) { return el("p", { class: "detail", text: p }); })));
+      .concat(problems.map(function (p) { return el("p", { class: "detail", text: p }); }),
+        broken ? [el("p", { class: "detail", text: t("action.restart_helper") })] : []));
   }
 
   /** Lines for the parts of an action the hub refused (each a reason), under its outcome. */

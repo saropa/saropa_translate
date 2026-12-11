@@ -73,6 +73,7 @@ import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
 import { failureOutcome, FINAL_JOB_STATES, jobPickItem } from "./services/cancelStuck";
+import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
 import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
@@ -331,6 +332,8 @@ class Extension {
       helper: this.helperService,
       act: (action) => this.client.act(action),
       poll: () => void this.refresh(false),
+      // Named on the card when the helper refuses and this window has no log file of its own.
+      logFolder: () => this.helperLogFolder(),
       now: () => Date.now(),
       // Setup > Projects shows each project's idle state too, so it is redrawn with Settings.
       changed: () => (["settings", "projects"] as const).forEach((tab) => this.screens.sendTab(tab, true)),
@@ -2507,7 +2510,7 @@ class Extension {
       void vscode.window.showInformationMessage(t("Done: {action} for {job}.", { action: kind, job: pick.label }));
       void this.refresh(false);
     } else {
-      const failed = failureOutcome(answer, t);
+      const failed = failureOutcome(answer, t, this.helperLogPlace());
       const show = failed.severity === "error" ? vscode.window.showErrorMessage : vscode.window.showWarningMessage;
       void show(failed.text);
       // A lost answer may hide a change, so the status is read again either way.
@@ -2621,8 +2624,11 @@ class Extension {
       if (answer?.ok && result?.applied) {
         void vscode.window.showInformationMessage(result.text || t("Fixed: {item}.", { item: pick.item.item_id }));
       } else {
-        void vscode.window.showErrorMessage(result?.text || t("Not fixed: {problems}", {
-          problems: (answer?.error?.problems || []).join("; ") || pick.item.item_id }));
+        const error = answer?.error;
+        // A request the helper could not handle names the request, the next step and the log, not its raw words alone.
+        void vscode.window.showErrorMessage(result?.text || (error && isBrokenRequest(error.code)
+          ? brokenRequestText(error, this.helperLogPlace(), t)
+          : t("Not fixed: {problems}", { problems: (error?.problems || []).join("; ") || pick.item.item_id })));
       }
       void this.checkSetup(false);
       return;
@@ -2637,10 +2643,24 @@ class Extension {
     }
   }
 
+  /** Where the helper's logs are written (services/helper.ts and cmd_daemon.py both use the hub's reports folder). */
+  private helperLogFolder(): string {
+    return path.join(this.data(), LOG_FOLDER);
+  }
+
+  /** The helper's log to name in a failure: this window's own log file, else the logs folder. */
+  private helperLogPlace(): string {
+    return this.helperService.logFile() ?? this.helperLogFolder();
+  }
+
   /** The words for a failed call. */
   private failText(err: unknown): string {
     if (err instanceof HubError && err.code === "offline") {
       return t("The translation daemon is not running.");
+    }
+    // A request the helper could not handle is said with the request, what to do and where the log is.
+    if (err instanceof HubError && isBrokenRequest(err.code)) {
+      return brokenRequestText(err, this.helperLogPlace(), t);
     }
     const problems = err instanceof HubError ? err.problems.join("; ") : String((err as Error)?.message || err);
     return t("Refused: {problems}", { problems });

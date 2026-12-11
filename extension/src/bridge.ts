@@ -32,7 +32,7 @@ export interface BridgeAnswer {
   id: number;
   ok: boolean;
   result?: unknown;
-  error?: { message: string; code: string; problems: string[]; status: number };
+  error?: { message: string; code: string; problems: string[]; status: number; request?: string };
 }
 
 /** Kinds that need a matching preview first, and the preview kind for each. */
@@ -207,7 +207,9 @@ export class Bridge {
 /** The error fields the webview transport rebuilds into an Error (code and problems as data.js has them). */
 function errorFields(err: unknown): NonNullable<BridgeAnswer["error"]> {
   if (err instanceof HubError) {
-    return { message: err.message, code: err.code, problems: err.problems, status: err.status };
+    // The failed request goes along when one was sent, so the page can name it.
+    return { message: err.message, code: err.code, problems: err.problems, status: err.status,
+      ...(err.request ? { request: err.request } : {}) };
   }
   // An unexpected failure keeps its message only; no stack or body reaches the page.
   return { message: String((err as Error)?.message || err), code: "", problems: [], status: 0 };

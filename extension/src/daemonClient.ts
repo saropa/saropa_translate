@@ -64,7 +64,12 @@ export function checkSession(data: unknown): Session | null {
 
 /** The default HTTP layer: Node's http module, loopback only, with a timeout and a size cap. */
 export const nodeRequest: HttpRequest = (call) => new Promise((resolve, reject) => {
-  const req = http.request(call.url, { method: call.method, headers: call.headers, timeout: TIMEOUT_MS }, (res) => {
+  // Fix ("body is not JSON"): without Content-Length, Node sends a written body chunked. The helper's server
+  // (Python http.server, daemon/server.py) reads only Content-Length bytes, so it parsed an empty body and
+  // refused every action. The length is in bytes, not characters, so non-ASCII text is not cut short.
+  const headers = call.body === undefined ? call.headers
+    : { ...call.headers, "Content-Length": String(Buffer.byteLength(call.body)) };
+  const req = http.request(call.url, { method: call.method, headers, timeout: TIMEOUT_MS }, (res) => {
     const chunks: Buffer[] = [];
     let size = 0;
     res.on("data", (chunk: Buffer) => {
@@ -117,7 +122,8 @@ export class DaemonClient {
 
   /** POST /api/action with one action body; the answer is the result itself (server.py _action). */
   act(action: Action): Promise<unknown> {
-    return this.call("POST", "/api/action", JSON.stringify(action));
+    // The action's kind goes along, so a failure can name the request that failed.
+    return this.call("POST", "/api/action", JSON.stringify(action), String(action.kind));
   }
 
   /** POST /api/open_code: a one-time link that opens the live dashboard in a browser (no token in it). */
@@ -132,7 +138,7 @@ export class DaemonClient {
   }
 
   /** One request; a refused answer rejects with the daemon's envelope code and problems. */
-  private async call(method: "GET" | "POST", route: string, body?: string): Promise<unknown> {
+  private async call(method: "GET" | "POST", route: string, body?: string, kind = ""): Promise<unknown> {
     const session = this.session();
     // No session file: no daemon is running for this user.
     if (!session) {
@@ -158,17 +164,18 @@ export class DaemonClient {
     if (answer.status >= 200 && answer.status < 300) {
       return parsed;
     }
-    throw envelopeError(answer.status, parsed);
+    // The full request, for the screens: which address was asked and, for an action, which one. No token in it.
+    throw envelopeError(answer.status, parsed, `${method} ${session.url}${route.split("?")[0]}${kind ? ` (${kind})` : ""}`);
   }
 }
 
 /** The HubError for a non-2xx answer, keeping the daemon's {ok: false, error: {code, problems}}. */
-export function envelopeError(status: number, body: unknown): HubError {
+export function envelopeError(status: number, body: unknown, request = ""): HubError {
   const detail = body && typeof body === "object" && (body as { ok?: unknown }).ok === false
     ? (body as { error?: { code?: unknown; problems?: unknown } }).error : undefined;
   const code = typeof detail?.code === "string" ? detail.code : "http";
   // Problems are untrusted text; only strings pass, and the pages show them with textContent.
   const problems = Array.isArray(detail?.problems)
     ? (detail!.problems as unknown[]).filter((p): p is string => typeof p === "string") : [];
-  return new HubError("http-" + status, code, problems, status);
+  return new HubError("http-" + status, code, problems, status, request);
 }

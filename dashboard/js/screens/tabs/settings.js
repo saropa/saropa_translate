@@ -625,19 +625,36 @@
           return el("li", { text: s.project + ": " + (known ? t("settings.idle.skip." + s.why) : s.why) });
         })));
       }
-      // The helper's own refusal words are untrusted text, shown as text only.
-      (idle.problems || []).forEach(function (p) { lines.push(el("p", { class: "kit-muted", text: p })); });
-      // A helper that is down or did not start: the button starts it. One that never answered: the button
-      // restarts it. Every other reason is cleared elsewhere (the sentence above names where), and Check Again
-      // asks the helper again afterwards.
-      const restarts = idle.why === "no_answer";
+      // Fix: a refusal showed the helper's raw words alone ("body is not JSON"), naming no request and no
+      // file. It now names the request, labels the answer and gives the log's full path. The helper's words
+      // are untrusted, shown as text only.
+      if (idle.why === "refused") {
+        const detail = function (key, values) { lines.push(el("p", { class: "kit-muted", text: t(key, values) })); };
+        if (idle.request) { detail("settings.idle.refused.request", { request: idle.request }); }
+        const answer = (idle.problems || []).join("; ");
+        detail(answer ? "settings.idle.refused.answer" : "settings.idle.refused.no_answer", { answer: answer });
+        if (idle.log) {
+          detail("settings.idle.refused.log", { path: idle.log });
+        } else if (idle.logFolder) {
+          detail("settings.idle.refused.log_folder", { path: idle.logFolder });
+        }
+        // A helper this window did not start cannot be restarted from here: say what to do and where.
+        if (!idle.owned) { detail("settings.idle.refused.elsewhere"); }
+      }
+      // A helper that is down or did not start: the button starts it. One that never answered, or one this
+      // window started that refused: the button restarts it. Every other reason is cleared elsewhere (the
+      // sentence above names where), and Check Again asks the helper again afterwards.
+      const restarts = idle.why === "no_answer" || (idle.why === "refused" && Boolean(idle.owned));
       const starts = restarts || idle.why === "helper_down" || idle.why === "not_started" || idle.why === "old_helper";
       if (idle.why !== "no_tool") {
         // Starting the helper clears the warning and runs no model by itself, so it is the blue fix (UI guide 5.2).
         const label = restarts ? "settings.idle.restart" : starts ? "settings.idle.start" : "settings.idle.retry";
-        lines.push(el("div", { class: "set-row" }, kit.button({ label: t(label),
+        lines.push(el("div", { class: "set-row" }, [kit.button({ label: t(label),
           kind: starts ? "action" : "secondary", icon: restarts ? "debug-restart" : starts ? "debug-start" : "refresh", disabled: idle.busy,
-          onClick: function () { context.op("idleRetry"); } })));
+          onClick: function () { context.op("idleRetry"); } }),
+        // The log the card just named, one click away.
+        idle.why === "refused" && idle.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file",
+          busyOnClick: false, onClick: function () { context.openRef(idle.logRef); } }) : null]));
       }
       return lines;
     },

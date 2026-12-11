@@ -330,6 +330,14 @@ class App:
             return _error(404, "", api.ERR_NOT_FOUND, ["no log with that id; open the Logs page again"])
         return _json(200, found)
 
+    def _unreadable(self, status: int, why: str) -> Response:
+        """Refuse a request that could not be read, and say so in the helper log the screens point at.
+
+        Fix: such a refusal was only answered, never logged, so the log held nothing about it.
+        """
+        _log.warning("request rejected: %s", why)
+        return _error(status, "", api.ERR_INVALID, [why])
+
     def _action(self, req: Request) -> Response:
         """Check and dispatch one action; the answer body is the result itself (as data.js expects)."""
         # A JSON body only: a form post from another site cannot be JSON without a preflight.
@@ -337,10 +345,16 @@ class App:
             return _error(415, "", api.ERR_INVALID, ["content type must be application/json"])
         if len(req.body) > MAX_BODY:
             return _error(413, "", api.ERR_INVALID, ["body too large"])
+        # Fix: the shell reads Content-Length bytes only, so a chunked body arrives here empty and was reported as
+        # "body is not JSON", which said nothing about the cause. It is now refused by its real reason.
+        if "chunked" in (req.headers.get("transfer-encoding") or "").lower():
+            return self._unreadable(411, "POST /api/action was sent in chunks without a Content-Length header, "
+                                         "so its content was not read")
         try:
             action = json.loads(req.body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
-            return _error(400, "", api.ERR_INVALID, ["body is not JSON"])
+            # The size tells an empty request from a damaged one; the content itself is never repeated.
+            return self._unreadable(400, f"the content of POST /api/action ({len(req.body)} bytes) is not valid JSON")
         kind = action.get("kind", "") if isinstance(action, Mapping) else ""
         problems = api.check_action(action)
         if problems:

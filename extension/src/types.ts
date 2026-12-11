@@ -121,7 +121,8 @@ export interface Backend {
  */
 export class HubError extends Error {
   constructor(message: string, public readonly code: string, public readonly problems: string[] = [],
-              public readonly status = 0) {
+              public readonly status = 0, public readonly request = "") {
+    // request: the method, address and action that failed ("" when nothing was sent), so a screen can name it.
     super(message);
     this.name = "HubError";
   }

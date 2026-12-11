@@ -46,6 +46,8 @@ export interface HelperControl {
   stop(): Promise<HelperOutcome>;
   /** True while the helper this window started is still alive. */
   owned(): boolean;
+  /** The log file of the helper this window last started; null when it started none or wrote no log. */
+  logFile?(): string | null;
 }
 
 /** What the starter needs from the extension; every member is replaceable in tests. */
@@ -99,10 +101,17 @@ export class HelperService implements HelperControl {
    */
   private starting: Promise<HelperOutcome> | null = null;
 
+  /** The last start's log file, kept so a screen can name it when a request to the helper fails. */
+  private lastLog: string | null = null;
+
   constructor(private readonly deps: HelperServiceDeps) {}
 
   owned(): boolean {
     return this.child !== null;
+  }
+
+  logFile(): string | null {
+    return this.lastLog;
   }
 
   start(): Promise<HelperOutcome> {
@@ -135,6 +144,7 @@ export class HelperService implements HelperControl {
         log = openLiveLog(root, { what: "Background helper", file: "helper", command: [file, ...args].join(" "), cwd: repo },
           new Date(), env);
         env[HELPER_LOG_ENV] = log.path;
+        this.lastLog = log.path;
       } catch (err) {
         // The helper still starts; the channel says why it has no log.
         this.deps.log?.(`helper log could not be opened: ${String((err as Error)?.message || err)}`);
