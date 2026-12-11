@@ -151,6 +151,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - `test_cli_levels` no longer fails by test order: its fake adapter replaces only `audit.levels`'s lookup, so a write-path module first imported during a test cannot keep the fake.
 - Two extension tests that stopped packaging pass again: the multi-step guard no longer reads a callback parameter as the screen action of the same name, and the screen host test's fake scheduler has `blockedBy`.
 - Packaging no longer refuses the install file over an example Windows path in a code comment of the Saropa Log Capture integration.
+- `build.py` and `publish.py` run only the test files that cover what changed since the last release tag (Python and extension), say how many were selected and why, and run the full suite with `--all-tests` (publish menu 3 too); the progress total no longer reads 100% early when a suite cannot be counted.
 
 ---
 

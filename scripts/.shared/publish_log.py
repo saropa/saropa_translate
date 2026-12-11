@@ -298,10 +298,14 @@ class RawStream:
 _NODE_TEST = re.compile(r"^\s*(?:it|test)(?:\.\w+)?\(", re.MULTILINE)
 
 
-def count_node_tests(folder: Path) -> int:
-    """Estimated test count of ``<folder>/test``: node cannot list tests without running them."""
+def count_node_tests(folder: Path, only: list[str] | None = None) -> int:
+    """Estimated test count of ``<folder>/test``: node cannot list tests without running them.
+
+    *only* names the selected test files (repo-relative); the bar's total then covers just those.
+    """
     total = 0
-    for path in (folder / "test").rglob("*.test.ts"):
+    paths = (folder / "test").rglob("*.test.ts") if only is None else [folder.parent / name for name in only]
+    for path in paths:
         total += len(_NODE_TEST.findall(path.read_text(encoding="utf-8", errors="replace")))
     return total
 
@@ -316,11 +320,12 @@ def node_env(env: dict[str, str]) -> dict[str, str]:
     return result
 
 
-def run_npm_test(npm: str, folder: Path, env: dict[str, str], stream=None) -> int:
-    """``npm test`` under a publish: output marked as log-only, progress as events."""
+def run_npm_test(npm: str, folder: Path, env: dict[str, str], stream=None,
+                 command: list[str] | None = None) -> int:
+    """``npm test`` (or *command*, the selected tests) under a publish: log-only output, progress as events."""
     stream = stream or sys.stdout
     emit("current", stream, name="extension")
-    code = pump([npm, "test"], str(folder), node_env(env), lambda line: forward(line, stream))
+    code = pump(command or [npm, "test"], str(folder), node_env(env), lambda line: forward(line, stream))
     if code:
         emit("broke", stream, name="extension", code=code)
     return code
