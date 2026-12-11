@@ -149,7 +149,7 @@ export class Bridge {
   private async act(request: unknown): Promise<unknown> {
     // Read-only pages: nothing is written without the daemon (open item 4).
     if (!this.backend.live) {
-      throw new HubError("static", "static", ["read only: the translation daemon is not running"]);
+      throw new HubError("static", "static", ["read only: the background helper is not running"]);
     }
     const problems = checkAction(request);
     const action = request as Action;

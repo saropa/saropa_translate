@@ -1386,6 +1386,89 @@
     return note;
   }
 
+  // ---------------------------------------------------------------- clickable files, folders and logs
+
+  /*
+   * Style guide 7.15: every file, folder and log a screen mentions is a link. The extension finds the
+   * paths in what it sends (src/pathLinks.ts) and gives a token for each; linkPaths turns that text into a
+   * link wherever a tab drew it, so no card builds its own link and none can forget to.
+   */
+  // Path text as shown to the token that opens it; tokens stay valid while the extension runs.
+  const pathTokens = new Map();
+  // Inside these a link would fight the control's own click, or cannot be drawn at all.
+  const NO_LINK_TAGS = ["a", "button", "option", "select", "textarea", "input", "svg", "script", "style"];
+
+  /** Remember the {path text: token} pairs that came with a message. */
+  function setLinks(links) {
+    Object.keys(links || {}).forEach(function (text) { pathTokens.set(text, links[text]); });
+  }
+
+  /** True when the match at `at` is a whole path, not a piece of a longer name ("app.arb" in "app.arbx"). */
+  function wholePath(text, at, length) {
+    const before = at > 0 ? text.charAt(at - 1) : "";
+    const after = text.slice(at + length, at + length + 2);
+    return !/[\w\\/@-]/.test(before) && !/^(?:[\w\\/@-]|\.\w)/.test(after);
+  }
+
+  /** The first (and, there, longest) known path in text at or after `from`; null when there is none. */
+  function nextPath(text, from) {
+    let best = null;
+    pathTokens.forEach(function (token, path) {
+      let at = text.indexOf(path, from);
+      while (at >= 0 && !wholePath(text, at, path.length)) { at = text.indexOf(path, at + 1); }
+      if (at >= 0 && (!best || at < best.at || (at === best.at && path.length > best.path.length))) {
+        best = { at: at, path: path, token: token };
+      }
+    });
+    return best;
+  }
+
+  /** A text node's words as text and links; null when it names no known path. */
+  function linkedPieces(doc, text, open) {
+    const pieces = [];
+    let from = 0;
+    for (let hit = nextPath(text, from); hit; hit = nextPath(text, from)) {
+      if (hit.at > from) { pieces.push(doc.createTextNode(text.slice(from, hit.at))); }
+      pieces.push(pathLink(hit.path, hit.token, open));
+      from = hit.at + hit.path.length;
+    }
+    if (!pieces.length) { return null; }
+    if (from < text.length) { pieces.push(doc.createTextNode(text.slice(from))); }
+    return pieces;
+  }
+
+  /** One clickable path. It stops the click, so a link in a row or a section header does not also act on it. */
+  function pathLink(path, token, open) {
+    const node = el("a", { class: "kit-pathlink", href: "#", title: t("kit.path.open"), text: path });
+    node.addEventListener("click", function (event) {
+      if (event && event.preventDefault) { event.preventDefault(); }
+      if (event && event.stopPropagation) { event.stopPropagation(); }
+      open(token, node);
+    });
+    return node;
+  }
+
+  /** Turn every known path under `scope` into a link; open(token, node) asks the extension to open it. */
+  function linkPaths(scope, open) {
+    if (!scope || !pathTokens.size) { return; }
+    const nodes = Array.prototype.slice.call(scope.childNodes || scope.children || []);
+    if (NO_LINK_TAGS.indexOf(String(scope.tagName || "").toLowerCase()) >= 0) { return; }
+    let changed = false;
+    const next = [];
+    nodes.forEach(function (child) {
+      const pieces = child.nodeType === 3 ? linkedPieces(scope.ownerDocument, child.textContent || "", open) : null;
+      if (pieces) {
+        changed = true;
+        Array.prototype.push.apply(next, pieces);
+      } else {
+        next.push(child);
+        if (child.nodeType === 1) { linkPaths(child, open); }
+      }
+    });
+    // Rewritten only when something became a link, so an untouched card keeps its focus.
+    if (changed) { scope.replaceChildren.apply(scope, next); }
+  }
+
   // ---------------------------------------------------------------- one marker per status
 
   /*
@@ -2339,6 +2422,7 @@
   }
 
   root.SaropaKit = {
+    setLinks: setLinks, linkPaths: linkPaths,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,

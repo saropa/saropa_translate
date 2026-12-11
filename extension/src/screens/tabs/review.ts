@@ -27,7 +27,7 @@
  * C8) is loaded on use and replaceable through `reviewHooks`, so the tests run without VS Code.
  */
 import { ollamaBlocked } from "../ollamaStart";
-import { CauseCard, ScreenFix, causeCard, screenFix } from "../../causes";
+import { CauseCard, ScreenFix, causeCard, cleanDetail, ended, screenFix } from "../../causes";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
@@ -1637,7 +1637,9 @@ function exportForTranslator(ctx: TabContext, args: unknown): void {
       t("Saved 1 text for a translator: {file}. Send it, then use Import Corrections on the returned file.", shown),
       t("Saved {count} texts for a translator: {file}. Send it, then use Import Corrections on the returned file.", shown)), ref: ctx.ref(file), refLabel: t("Open File") });
   } catch (err) {
-    notify(ctx, { tone: "problem", text: t("The export could not be saved: {reason}", { reason: String((err as Error).message || err) }) });
+    // What failed, why (the error's first line, cleaned) and what to do (style guide 7.15).
+    const reason = ended(cleanDetail(String((err as Error).message || err).split("\n")[0]));
+    notify(ctx, { tone: "problem", text: `${t("The export could not be saved: {reason}", { reason })} ${t("Close the file if it is open, then export again.")}` });
   }
 }
 
