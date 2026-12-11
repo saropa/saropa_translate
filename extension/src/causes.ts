@@ -158,12 +158,30 @@ export function ended(text: string): string {
 }
 
 /**
+ * The words a thrown value carries; empty when it carries none. Anything can be thrown, so an object is
+ * read field by field and never turned into text itself: that gave "[object Object]" on screen.
+ */
+function thrownText(err: unknown): string {
+  // A thrown string or number is its own message; null, undefined and the like say nothing.
+  if (!err || typeof err !== "object") {
+    return String(err || "");
+  }
+  const { message, error, reason, code } = err as { message?: unknown; error?: unknown; reason?: unknown; code?: unknown };
+  // Best first: the message, then the fields other libraries use for it, then a named code ("EACCES").
+  // `error` may itself be an object with the message inside ({ error: { message } }).
+  const nested = (error as { message?: unknown } | null | undefined)?.message;
+  const found = [message, error, nested, reason, code].find((v): v is string => typeof v === "string" && !!v.trim());
+  return found ?? "";
+}
+
+/**
  * What a thrown error becomes on a row: its first line, cleaned, after "The action did not finish".
  * The full error still goes to the extension log at the call site.
  */
 export function thrownReason(t: Translate, err: unknown): string {
   // Only the first line: later lines of a thrown error are stack or context, which stay in the log.
-  const first = String((err as Error)?.message || err || "").split(/\r?\n/)[0];
+  // Trimmed first, so a message that opens with a line break is not read as empty.
+  const first = thrownText(err).trim().split(/\r?\n/)[0];
   const detail = ended(cleanDetail(first));
   return detail ? t("The action did not finish: {detail}", { detail }) : t("The action did not finish.");
 }

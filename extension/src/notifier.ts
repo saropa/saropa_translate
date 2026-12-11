@@ -31,6 +31,7 @@
  *
  * Everything here is pure with an injected clock, so the limits have unit tests.
  */
+import { thrownReason } from "./causes";
 import { ProjectCheck } from "./checks/types";
 import { RunState, TabId, sidebarRun } from "./screens/protocol";
 import { AlertRow, JobRow, StatusDoc, Translate } from "./types";
@@ -75,6 +76,45 @@ export class NoticeGate {
     };
     // A failed show must not block every later notification.
     void this.show(notice.severity, notice.text, notice.actions.map((a) => a.label)).then(closed, () => closed());
+  }
+}
+
+// ---- Do not show again ---------------------------------------------------------------
+
+/** What turning the run notices off needs from the window (no vscode import here, so it has unit tests). */
+export interface RunNoticeOff {
+  /** Save the run-end option as off. */
+  save(): PromiseLike<unknown>;
+  /** Show a warning with these buttons; resolves with the clicked label, or undefined when closed. */
+  warn(text: string, labels: string[]): PromiseLike<string | undefined>;
+  /** Open VS Code's Settings at the run-end option. */
+  openSettings(): unknown;
+  /** One line for the extension log. */
+  log(line: string): void;
+}
+
+/**
+ * "Do not show again" on a run notice. Fix: a save that failed (a settings file with a syntax error, or
+ * read-only) was dropped silently, so the notices kept coming with nothing said. A failure now shows a
+ * warning where the click was, with Try Again and Open Settings. A save that works says nothing.
+ * The warning is not put through the NoticeGate, which may drop a waiting notice for a newer one.
+ */
+export async function turnOffRunNotice(t: Translate, host: RunNoticeOff): Promise<void> {
+  try {
+    await host.save();
+  } catch (err) {
+    // The log keeps the whole error; the notification gets its first line only.
+    host.log(`turn off run notices: ${String((err as Error)?.message || err)}`);
+    const retry = t("Try Again");
+    const settings = t("Open Settings");
+    const picked = await host.warn(t("Run notifications are still on. {reason} Try again, or turn them off in Settings.",
+      { reason: thrownReason(t, err) }), [retry, settings]);
+    // Try Again that fails shows this warning again; closing it leaves the notices on.
+    if (picked === retry) {
+      await turnOffRunNotice(t, host);
+    } else if (picked === settings) {
+      await host.openSettings();
+    }
   }
 }
 

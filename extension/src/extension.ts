@@ -34,7 +34,7 @@ import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
-  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyRows } from "./notifier";
+  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyRows, turnOffRunNotice } from "./notifier";
 import { checkRows, helperJobOn, helperRows, runRows, sidebarRuns } from "./running";
 import { plainLanguageName } from "./screens/tabs/overview";
 import { showRunning } from "./services/runningView";
@@ -1218,8 +1218,7 @@ class Extension {
     // Fix (owner report 2026-12-04): "Do not show again" on a failed run's notice silenced every later
     // failure too. Only a successful run's notice offers it; the sidebar gear turns it back on.
     if (run.phase !== "failed") {
-      actions.push({ label: t("Do not show again"),
-        run: () => this.config().update("run.notifyOnEnd", false, vscode.ConfigurationTarget.Global) });
+      actions.push({ label: t("Do not show again"), run: () => this.stopRunNotices() });
     }
     this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions });
   }
@@ -2408,9 +2407,23 @@ class Extension {
     }
     actions.push({ label: t("Open Review"), run: () => this.openScreen("review") },
       { label: t("Show Details"), run: () => this.showRunDetails(run) },
-      { label: t("Do not show again"), run: () => this.config().update("run.notifyOnEnd", false, vscode.ConfigurationTarget.Global) });
+      { label: t("Do not show again"), run: () => this.stopRunNotices() });
     void vscode.window.showInformationMessage(notice.text, ...actions.map((a) => a.label))
       .then((label) => actions.find((a) => a.label === label)?.run(), () => undefined);
+  }
+
+  /**
+   * Do not show again, for both run notices: turns run.notifyOnEnd off (the sidebar gear turns it back on).
+   * One method, so a failed save is reported the same way from either button (notifier.turnOffRunNotice).
+   */
+  private stopRunNotices(): Promise<void> {
+    return turnOffRunNotice(t, {
+      save: () => this.config().update("run.notifyOnEnd", false, vscode.ConfigurationTarget.Global),
+      warn: (text, labels) => vscode.window.showWarningMessage(text, ...labels),
+      // Filtered to the one option, so the person lands on the switch itself.
+      openSettings: () => vscode.commands.executeCommand("workbench.action.openSettings", "saropaTranslate.run.notifyOnEnd"),
+      log: (line) => this.log.appendLine(line),
+    });
   }
 
   /**
