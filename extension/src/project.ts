@@ -124,11 +124,44 @@ export function toolRecord(toolFolder: string, python: string): string {
 /** A log of one run (date, time, a number for a second run in that second), or the daily engines log. */
 const LOG_NAME = /^(\d{8}(?:_\d{6}(?:_\d+)?)?)_saropa_translate\.log$/;
 
-/** The newest of some log files (full paths), by the date and time in the name; null when none is a log. */
-export function newestLog(files: readonly string[]): string | null {
+/** A date folder inside reports/ (logs get sorted into reports/YYYYMMDD/). */
+const DATE_FOLDER = /^\d{8}$/;
+
+/**
+ * Every file of a reports folder and of its date folders. `list` names a folder's entries; a folder that cannot be
+ * read has none. Fix: only the top folder was read, so every log filed under reports/YYYYMMDD/ was never found.
+ */
+export function logFiles(folder: string, list: (dir: string) => string[]): string[] {
+  const read = (dir: string): string[] => {
+    try {
+      return list(dir);
+    } catch {
+      // No such folder yet: no logs from there.
+      return [];
+    }
+  };
+  return read(folder).flatMap((name) => (DATE_FOLDER.test(name)
+    ? read(path.join(folder, name)).map((inner) => path.join(folder, name, inner)) : [path.join(folder, name)]));
+}
+
+/**
+ * True for the log of a repair run, from its first lines: the second line is the command (runService writes label,
+ * command, times). Repair and Fix Plural Texts are the two repair commands.
+ */
+export function isRepairLog(head: string): boolean {
+  return /^translate (repair|plural_forms) /.test(head.split(/\r?\n/)[1] || "");
+}
+
+/** The log files among some paths, newest first by the date and time in the name. */
+export function logsNewestFirst(files: readonly string[]): string[] {
   const stamped = files.map((file) => ({ file, stamp: LOG_NAME.exec(path.basename(file))?.[1] }))
     .filter((x): x is { file: string; stamp: string } => !!x.stamp);
   // Numeric order, so the tenth run of a second comes after the second one.
-  stamped.sort((a, b) => a.stamp.localeCompare(b.stamp, "en", { numeric: true }));
-  return stamped.pop()?.file || null;
+  stamped.sort((a, b) => b.stamp.localeCompare(a.stamp, "en", { numeric: true }));
+  return stamped.map((x) => x.file);
+}
+
+/** The newest of some log files (full paths), by the date and time in the name; null when none is a log. */
+export function newestLog(files: readonly string[]): string | null {
+  return logsNewestFirst(files)[0] || null;
 }

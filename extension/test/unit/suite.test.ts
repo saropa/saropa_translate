@@ -443,10 +443,12 @@ describe("Saropa Diagnostic Envelope (WS26 task 3)", () => {
 });
 
 describe("siblings (WS26 task 4)", () => {
-  it("Capture: version 2 with registerIntegrationProvider only", () => {
+  it("Capture: version 2 or later with registerIntegrationProvider only", () => {
     assert.equal(usableCapture(undefined), null);
     assert.equal(usableCapture({ apiVersion: 1, registerIntegrationProvider: () => ({ dispose() {} }) }), null);
     assert.ok(usableCapture({ apiVersion: 2, registerIntegrationProvider: () => ({ dispose() {} }) }));
+    // Version 3 only adds to version 2.
+    assert.ok(usableCapture({ apiVersion: 3, registerIntegrationProvider: () => ({ dispose() {} }) }));
   });
 
   it("Capture: missing-translation lines become keys with counts and languages", () => {

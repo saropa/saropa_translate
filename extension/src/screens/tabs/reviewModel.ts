@@ -130,6 +130,12 @@ export interface ReviewCheck {
   /** Texts a newer check fails; null or absent when that list could not be read. */
   stricter?: PreviewItem[] | null;
   /**
+   * The newer-check list read without Narrow the list's --since/--check; present only while one of those is on
+   * (otherwise `stricter` is already whole). The Translate home counts this one, so its number never follows a
+   * choice made on Review. null when it could not be read.
+   */
+  stricterWhole?: PreviewItem[] | null;
+  /**
    * The levels list read again with Narrow the list's problem and English-changed filters; present only
    * while one is on. It replaces `levels` for the approved and locked groups alone, so the counts and
    * texts everything else uses stay whole.
@@ -269,6 +275,11 @@ export interface PreviewItem {
   /** The texts, which the levels list does not carry for a plain translated row; absent from an older tool. */
   english?: string;
   value?: string;
+  /**
+   * The newer checks this text fails (`checks` of the preview row). Approve accepts exactly these, so a problem
+   * the row never showed is never accepted with it (fix, code review). Absent from an older tool.
+   */
+  checks?: string[];
 }
 
 /** The newer-check list; null when the output is not it. */
@@ -283,7 +294,9 @@ export function parsePreview(output: unknown): PreviewItem[] | null {
     return { project: String(r.project ?? ""), resource: String(r.resource ?? ""), key: String(r.key ?? ""),
       locale: String(r.locale ?? ""), level: String(r.level ?? ""),
       ...(typeof r.english === "string" ? { english: r.english } : {}),
-      ...(typeof r.value === "string" ? { value: r.value } : {}) };
+      ...(typeof r.value === "string" ? { value: r.value } : {}),
+      // Only a list of names: Approve sends them back as the problems to accept.
+      ...(Array.isArray(r.checks) ? { checks: strings(r.checks) } : {}) };
   });
 }
 
@@ -401,6 +414,8 @@ export interface Row {
   reasons: string[];
   /** The project's name, only in the every-project view. */
   project?: string;
+  /** The newer checks the text fails, set for a row of the "Fails a newer check" group (what Approve accepts). */
+  newerChecks?: string[];
 }
 
 /** A row for a text known only from the level records (no engine, redo or reason known). */
@@ -420,13 +435,16 @@ function addStricter(rows: Map<string, Row>, levels: readonly LevelRow[], items:
     const identity = { resource: p.resource, key: p.key, locale: p.locale, ...(every ? { project: p.project } : {}) };
     const id = itemId(identity);
     const known = rows.get(id);
+    // The checks the row shows travel with it, so Approve accepts these and no other problem of the text.
+    const checks = p.checks?.length ? { newerChecks: [...p.checks] } : {};
     if (known) {
       known.chips.push("stricter");
+      Object.assign(known, checks);
       continue;
     }
     const text = texts.get(id);
-    rows.set(id, levelRow(text ?? { ...identity, level: p.level, english: p.english ?? "", value: p.value ?? null,
-      sourceChanged: null }, ["stricter"]));
+    rows.set(id, { ...levelRow(text ?? { ...identity, level: p.level, english: p.english ?? "", value: p.value ?? null,
+      sourceChanged: null }, ["stricter"]), ...checks });
   }
 }
 
@@ -642,8 +660,22 @@ export function madeBy(row: { engine: string; model: string; notes: string[] }):
 // ---- the selection file ---------------------------------------------------------------------------
 
 /** The selection file content the CLI reads with --select (levels and redo). */
-export function selectionJson(items: readonly { resource: string; key: string; locale: string }[]): string {
-  return JSON.stringify(items.map((i) => ({ resource: i.resource, key: i.key, locale: i.locale })));
+export function selectionJson(items: readonly { resource: string; key: string; locale: string }[],
+                              accept?: (item: { resource: string; key: string; locale: string }) => readonly string[] | null | undefined): string {
+  // `accept` names, per item, the checks whose problems `levels approve` accepts with the approval
+  // ("accept_findings": [ids]); only Approve passes it, for the texts of the "Fails a newer check" group.
+  // Fix (code review): the item said `true`, and the tool accepted every problem of the text, also ones the row
+  // never showed. An item with no checks named gets no marker, so approve refuses a text with a problem as before.
+  return JSON.stringify(items.map((i) => {
+    const ids = accept ? accept(i) : null;
+    return { resource: i.resource, key: i.key, locale: i.locale, ...(ids && ids.length ? { accept_findings: [...ids] } : {}) };
+  }));
+}
+
+/** The checks Approve accepts for a row: those the "Fails a newer check" group showed on it, else none. */
+export function acceptedChecks(row: { chips: readonly ChipId[]; newerChecks?: readonly string[] }): readonly string[] | null {
+  // Only that group's rows carry problems Approve may accept; any other row keeps approve's usual refusal.
+  return row.chips.includes("stricter") && row.newerChecks?.length ? row.newerChecks : null;
 }
 
 // ---- command lines (translate.py arguments) ------------------------------------------------------
@@ -794,8 +826,67 @@ export function queueArgs(project: string, selectFile: string): string[] {
 }
 
 /** Approve, lock, unlock, or use English (removes the translation) for the chosen rows. */
-export function levelArgs(what: "approve" | "block" | "unblock" | "clear", project: string, selectFile: string): string[] {
-  return ["levels", what, project, "--select", selectFile, "--reason", SCREEN_REASON, "--apply"];
+export function levelArgs(what: "approve" | "block" | "unblock" | "clear", project: string, selectFile: string,
+                          actionId?: string): string[] {
+  // Approve names its action, so the Undo it offers takes back exactly that action (levels undo --action-id),
+  // and asks for the JSON report, so the screen says what was really written and skipped (fix, code review).
+  return ["levels", what, project, "--select", selectFile, "--reason", SCREEN_REASON,
+    ...(actionId ? ["--action-id", actionId, "--json"] : []), "--apply"];
+}
+
+/** One text `levels approve --json` skipped or refused, with the code the screen words (audit.levels.SKIP_CODES). */
+export interface ApproveSkip {
+  project: string;
+  key: string;
+  locale: string;
+  /** findings, outdated, locked, already, missing, failed or refused. */
+  code: string;
+}
+
+/** What one `levels approve --json` really did (its report document). */
+export interface ApproveReport {
+  /** Texts that changed: a level record, or a new acceptance on an approved text. */
+  written: number;
+  /** Texts the plan left alone, then texts refused while writing. */
+  skipped: ApproveSkip[];
+  refused: ApproveSkip[];
+  /** The tool's own sentences for a project-wide refusal or an unreadable file (they name their fix). */
+  problems: string[];
+}
+
+/** The report of `levels approve --json`; null when the output is not one (the screen then claims nothing). */
+export function parseApproveReport(output: unknown): ApproveReport | null {
+  const raw = record(jsonOf(output));
+  // The written count is the one fact the line is built from: without it, the document is not the report.
+  if (!raw || typeof raw.written !== "number" || !Array.isArray(raw.skipped) || !Array.isArray(raw.refused)) {
+    return null;
+  }
+  const items = (list: unknown[]): ApproveSkip[] => list.map((x) => record(x) || {})
+    .map((r) => ({ project: String(r.project ?? ""), key: String(r.key ?? ""), locale: String(r.locale ?? ""),
+      code: String(r.code ?? "refused") }));
+  return { written: raw.written, skipped: items(raw.skipped), refused: items(raw.refused), problems: strings(raw.problems) };
+}
+
+/** The counts `levels undo --json` answers: level changes taken back and accepted problems flagged again. */
+export function undoCounts(docs: readonly unknown[]): { levels: number; findings: number } | null {
+  let levels = 0;
+  let findings = 0;
+  let any = false;
+  for (const doc of docs) {
+    const raw = record(jsonOf(doc));
+    // Only a finished undo's document counts; a refusal or another shape adds nothing.
+    if (raw && raw.ok === true && typeof raw.levels === "number" && typeof raw.findings === "number") {
+      levels += raw.levels;
+      findings += raw.findings;
+      any = true;
+    }
+  }
+  return any ? { levels, findings } : null;
+}
+
+/** Take back one Approve: its level changes and the findings it accepted (Review's Undo after Approve). */
+export function levelsUndoArgs(project: string, actionId: string): string[] {
+  return ["levels", "undo", project, "--action-id", actionId, "--reason", SCREEN_REASON, "--json"];
 }
 
 /** Put the old values of redone rows back. */

@@ -45,7 +45,7 @@ import { causeText } from "./causes";
 import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runEndMs, statusModel, Trend } from "./statusBar";
-import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
+import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, isRepairLog, logFiles, logsNewestFirst, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
   openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
@@ -57,6 +57,8 @@ import { SettingsMarks } from "./settingsMarks";
 import { Scheduler, runCheckChild } from "./checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
+import { CAPTURE_EXTENSIONS } from "./siblings/capture";
+import { CaptureLog } from "./siblings/captureLog";
 import { hoverProviders, kindWords } from "./hover";
 import { LOG_FOLDER, LiveLog, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
@@ -122,6 +124,9 @@ const MULTI_LANGUAGE_RUN_CONTEXT = "saropaTranslate.multiLanguageRun";
 /** The context key the Run menu reads to show Keep Going: a run waits to pause after its language. */
 const PAUSE_AFTER_LANGUAGE_CONTEXT = "saropaTranslate.pauseAfterLanguagePending";
 
+/** The context key that shows Open Captured Log: Saropa Log Capture is installed and takes lines. */
+const CAPTURE_LOG_CONTEXT = "saropaTranslate.logCaptureAvailable";
+
 /** Run a hub command without a shell, collecting its standard output. */
 const runner: Runner = (file, args, env, timeoutMs) => new Promise((resolve, reject) => {
   execFile(file, args, { env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHide: true, encoding: "utf8" },
@@ -149,6 +154,18 @@ class Extension {
   private sessionLog: LiveLog | null = null;
   /** True once the session log could not be opened, so it is not tried on every line. */
   private sessionLogFailed = false;
+  /** The check lines, also sent to Saropa Log Capture when it is installed (siblings/captureLog.ts). */
+  private readonly captureLog = new CaptureLog({
+    extension: () => vscode.extensions.getExtension(CAPTURE_EXTENSIONS[0]),
+    // Capture writes into the window's first folder; a protected project is never written.
+    allowed: () => {
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      return !!folder && !isProtectedFolder(folder, this.repo(), this.python());
+    },
+    now: () => new Date(),
+    available: (on) => void vscode.commands.executeCommand("setContext", CAPTURE_LOG_CONTEXT, on),
+    note: (line) => this.log.appendLine(line),
+  });
   private readonly log = {
     appendLine: (line: string) => this.diag("info", line),
     info: (line: string) => this.diag("info", line),
@@ -273,7 +290,12 @@ class Extension {
       now: () => new Date(),
       folder: () => this.projectFolder(),
       failureLog: (kind, text) => this.checkFailureLog(kind, text),
-      log: (line) => this.log.appendLine(line),
+      // The checks' lines go to this extension's log and, when installed, to Saropa Log Capture.
+      log: (line) => {
+        this.log.appendLine(line);
+        this.captureLog.write(line);
+      },
+      mark: (text) => this.captureLog.mark(text),
       frozen: fixtures ? fixtures.checks : null,
     });
     this.runs = new RunService({
@@ -663,6 +685,26 @@ class Extension {
     const tool = repo && writableRoot(repo, this.context.extensionPath, this.data(), fs.existsSync);
     return logFolders({ project: this.projectFolder(), tool, data: this.data(),
       isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()) });
+  }
+
+  /** Open the file Saropa Log Capture writes the check lines to; says so when there is none yet. */
+  private async openCaptureLog(): Promise<void> {
+    // Turned off, Capture writes nothing, so no later check would start a log: offer the setting.
+    if (!vscode.workspace.getConfiguration("saropaCapture").get<boolean>("enabled", true)) {
+      const settings = t("Open Settings");
+      const pick = await vscode.window.showInformationMessage(t("Saropa Log Capture is turned off."), settings);
+      if (pick === settings) {
+        await vscode.commands.executeCommand("workbench.action.openSettings", "saropaCapture.enabled");
+      }
+      return;
+    }
+    const file = this.captureLog.logFile();
+    // Capture opens its log with the first line, so right after start-up there may be none.
+    if (!(file instanceof vscode.Uri)) {
+      void vscode.window.showInformationMessage(t("Saropa Log Capture has no log yet. One starts with the next check."));
+      return;
+    }
+    await vscode.commands.executeCommand("vscode.open", file);
   }
 
   /**
@@ -1348,19 +1390,41 @@ class Extension {
     await vscode.env.openExternal(vscode.Uri.file(folder));
   }
 
-  /** The newest log of the project's and the tool's reports folders, in an editor tab. */
-  private async openLastLog(): Promise<void> {
+  /** Every log of the project's and the tool's reports folders, their date folders included. */
+  private allLogs(): string[] {
     // The project's own reports folder (any project tab's runs log there; W9: "translate" stands for them now that
     // Overview is gone) and the tool's.
-    const files = [...new Set([this.logFolder("translate"), this.logFolder("engines")])].flatMap((folder) => {
+    return [...new Set([this.logFolder("translate"), this.logFolder("engines")])]
+      .flatMap((folder) => logFiles(folder, (dir) => fs.readdirSync(dir)));
+  }
+
+  /** The newest log of a repair run, in an editor tab. */
+  private async openLastRepairLog(): Promise<void> {
+    const log = logsNewestFirst(this.allLogs()).find((file) => {
       try {
-        return fs.readdirSync(folder).map((name) => path.join(folder, name));
+        const handle = fs.openSync(file, "r");
+        try {
+          // The command is on the second line: the first 4 KB hold it, so a large log is never read whole.
+          const head = Buffer.alloc(4096);
+          return isRepairLog(head.toString("utf8", 0, fs.readSync(handle, head, 0, head.length, 0)));
+        } finally {
+          fs.closeSync(handle);
+        }
       } catch {
-        // No reports folder yet: no logs from there.
-        return [];
+        // A log that cannot be read is passed over; an older repair log may still open.
+        return false;
       }
     });
-    const log = newestLog(files);
+    if (!log) {
+      void vscode.window.showInformationMessage(t("No repair log has been written yet."));
+      return;
+    }
+    await this.openFile(log);
+  }
+
+  /** The newest log of the project's and the tool's reports folders, in an editor tab. */
+  private async openLastLog(): Promise<void> {
+    const log = newestLog(this.allLogs());
     if (!log) {
       void vscode.window.showInformationMessage(t("No log has been written yet."));
       return;
@@ -1789,6 +1853,8 @@ class Extension {
     register("saropaTranslate.openDataFolder", () => this.openDataFolder());
     register("saropaTranslate.openReport", () => this.openReport());
     register("saropaTranslate.openLastLog", () => this.openLastLog());
+    register("saropaTranslate.openCaptureLog", () => this.openCaptureLog());
+    register("saropaTranslate.openLastRepairLog", () => this.openLastRepairLog());
     register("saropaTranslate.getStarted", () => this.getStarted());
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
     register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown, from?: unknown) => this.openScreen(target, focus, from));
@@ -1890,6 +1956,9 @@ class Extension {
       // An update installed between the window's start and this activation shows at once (R-P16).
       this.checkOutdated();
       this.suite.connectSiblings();
+      // Found now so Open Captured Log shows before the first line; installs and removals are followed.
+      void this.captureLog.connect();
+      this.context.subscriptions.push(vscode.extensions.onDidChange(() => this.captureLog.extensionsChanged()));
     }, STARTUP_DELAY_MS);
     this.context.subscriptions.push({ dispose: () => clearTimeout(timer) });
   }

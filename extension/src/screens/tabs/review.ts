@@ -44,9 +44,10 @@ import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runU
 import { ProjectWrites, RunOutcome, StepItem, WritesLocales, localesOf } from "../runService";
 import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
-  REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows,
+  REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows, acceptedChecks,
+  ApproveReport, parseApproveReport, undoCounts,
   chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows, keepAsIsArgs,
-  ImportOrigin, exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
+  ImportOrigin, exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, levelsUndoArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
   parsePastRedos, parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoReviewArgs, redoRunArgs,
   restorable, restoreArgs, restoreCalls, restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
 } from "./reviewModel";
@@ -223,6 +224,8 @@ export const reviewHooks = {
     fs.writeFileSync(file, body, "utf8");
     return file;
   },
+  /** A new action id for one Approve (32 hex characters, as the tool's own), so its Undo names exactly it. */
+  newActionId: (): string => crypto.randomBytes(16).toString("hex"),
   removeTemp: (file: string): void => {
     try {
       fs.unlinkSync(file);
@@ -526,6 +529,8 @@ function state(ctx: TabContext): ReviewView {
 
 /** The ctx.memory key of the card whose Undo this tab shows: only the newest write's Undo is offered. */
 const UNDO_CARD = "reviewUndoCard";
+/** The ctx.memory key of the view ("this" or "every") the newest Undo was offered in. */
+const UNDO_SCOPE = "reviewUndoScope";
 
 /** The card of the newest offered Undo, or null. */
 function undoCardOf(ctx: TabContext): string | null {
@@ -545,6 +550,8 @@ function offerReviewUndo(ctx: TabContext, card: string, offer: Parameters<typeof
     clearUndo(ctx, previous);
   }
   ctx.memory[UNDO_CARD] = card;
+  // Fix (code review): the every-project view hid every Undo, so its Approve had none; each view now shows its own.
+  ctx.memory[UNDO_SCOPE] = mem(ctx).scope;
   offerUndo(ctx, card, offer);
 }
 
@@ -564,8 +571,9 @@ function undoAnchor(card: string, shown: readonly Row[]): string {
 function undoView(ctx: TabContext, shown: readonly Row[]): ReviewView["undo"] {
   const card = undoCardOf(ctx);
   const line = card ? undoLine(ctx, card) : null;
-  // The every-project view lists other projects' texts; an Undo of this project's write is not shown there.
-  if (!card || !line || mem(ctx).scope === "every") {
+  // An Undo shows only in the view it was made in: the every-project view lists other projects' texts, so an Undo
+  // of this project's write is not shown there, and the every-project Approve's Undo not on this project's list.
+  if (!card || !line || (ctx.memory[UNDO_SCOPE] ?? "this") !== mem(ctx).scope) {
     return null;
   }
   return { anchor: undoAnchor(card, shown), line };
@@ -759,6 +767,109 @@ type Action =
 /** The level changes the every-project view offers. */
 type EveryWhat = "approve" | "block" | "unblock" | "clear" | "queue";
 
+/**
+ * The checks Approve accepts per chosen row (the ones its "Fails a newer check" row showed), looked up by the very
+ * row objects handed to selectionJson, so a large Approve stays one pass.
+ */
+function acceptedOf(chosen: readonly Row[]): (item: object) => readonly string[] | null {
+  const by = new Map<object, readonly string[] | null>(chosen.map((r) => [r, acceptedChecks(r)]));
+  return (item) => by.get(item) ?? null;
+}
+
+/** The sentence for texts Approve left alone, by the tool's code (audit.levels.SKIP_CODES), with what to do next. */
+function approveSkipLine(ctx: TabContext, code: string, n: number): string {
+  const t = ctx.t;
+  const count = { count: n };
+  switch (code) {
+    case "findings":
+      return pl(n, t("1 text also fails other checks. Edit or redo it, then approve it again."),
+        t("{count} texts also fail other checks. Edit or redo them, then approve them again.", count));
+    case "outdated":
+      return pl(n, t("1 text has changed English. Redo or edit it first."),
+        t("{count} texts have changed English. Redo or edit them first.", count));
+    case "locked":
+      return pl(n, t("1 text is locked. Unlock it first."), t("{count} texts are locked. Unlock them first.", count));
+    case "already":
+      return pl(n, t("1 text was already approved."), t("{count} texts were already approved.", count));
+    case "missing":
+      return pl(n, t("1 text has no translation to approve. Translate it first."),
+        t("{count} texts have no translation to approve. Translate them first.", count));
+    case "failed":
+      return pl(n, t("1 text is held back as broken. Redo or edit it first."),
+        t("{count} texts are held back as broken. Redo or edit them first.", count));
+    default:
+      // Refused while writing: the text changed in the meantime, so the next try reads it again.
+      return pl(n, t("1 text changed while it was being approved. Approve it again."),
+        t("{count} texts changed while they were being approved. Approve them again.", count));
+  }
+}
+
+/** The done line of Approve's Undo, worded from what `levels undo --json` answered (fix 7 of the code review). */
+function approveUndoneLine(ctx: TabContext, docs: readonly unknown[]): string | null {
+  const t = ctx.t;
+  const c = undoCounts(docs);
+  // No count in the answers: the offer's plain done line.
+  if (!c) {
+    return null;
+  }
+  const lines: string[] = [];
+  // Only texts whose approval was recorded by this Approve are said to be no longer approved.
+  if (c.levels) {
+    lines.push(pl(c.levels, t("Undone: 1 text is no longer approved."), t("Undone: {count} texts are no longer approved.", { count: c.levels })));
+  }
+  // Texts that were approved already only had problems accepted; those show again.
+  if (c.findings) {
+    lines.push(c.levels
+      ? pl(c.findings, t("1 accepted problem shows again."), t("{count} accepted problems show again.", { count: c.findings }))
+      : pl(c.findings, t("Undone: 1 accepted problem shows again."), t("Undone: {count} accepted problems show again.", { count: c.findings })));
+  }
+  return lines.length ? lines.join(" ") : null;
+}
+
+/**
+ * Say what Approve really did, in the clicked card, from the tool's report of each project it ran in. Fix (code
+ * review): the line said "Approved N texts." from the count sent, although the tool skips some (an outdated text)
+ * and still succeeds, and no Undo was offered after a partly refused Approve that had written other texts. Now:
+ * any text written offers Undo with the real count; what was skipped is said by reason with what to do next; with
+ * nothing written there is no Undo, only that line. A project without a report claims nothing (runFor's line stays).
+ */
+function approveResult(ctx: TabContext, chosen: readonly Row[], card: string, actionId: string,
+                       runs: { project: string; report: ApproveReport | null }[]): void {
+  const t = ctx.t;
+  const m = mem(ctx);
+  const reports = runs.filter((r): r is { project: string; report: ApproveReport } => r.report !== null);
+  // No report at all (the tool did not start, or an older tool): nothing is claimed beyond runFor's own lines.
+  if (!reports.length) {
+    return;
+  }
+  // The report says it per reason below, so runFor's one failure line on every chosen row would repeat it wrongly.
+  chosen.forEach((r) => { delete m.errors[r.id]; });
+  const written = reports.reduce((sum, r) => sum + r.report.written, 0);
+  const problems = [...new Set(reports.flatMap((r) => r.report.problems))];
+  const left = reports.flatMap((r) => [...r.report.skipped, ...r.report.refused]);
+  const byCode = new Map<string, number>();
+  for (const item of left) {
+    byCode.set(item.code, (byCode.get(item.code) ?? 0) + 1);
+  }
+  // A project-wide refusal is said in the tool's own sentence (it names the fix); its texts are not counted again.
+  if (problems.length) {
+    byCode.delete("refused");
+  }
+  const lines = [...[...byCode].map(([code, n]) => approveSkipLine(ctx, code, n)), ...problems];
+  if (written > 0) {
+    // Undo takes back exactly this action in every project that wrote something.
+    const commands = reports.filter((r) => r.report.written > 0).map((r) => levelsUndoArgs(r.project, actionId));
+    offerReviewUndo(ctx, card, { run: actionId, project: reports[0].project, recheck: ["review"], commands,
+      text: [pl(written, t("Approved 1 text."), t("Approved {count} texts.", { count: written })), ...lines].join(" "),
+      done: t("Undone."), doneOf: (docs) => approveUndoneLine(ctx, docs) });
+    ctx.refresh();
+    return;
+  }
+  // Nothing written: no Undo. Only "already approved" is plain information; any other reason names its fix.
+  const attention = [...byCode.keys()].some((code) => code !== "already") || problems.length > 0;
+  notify(ctx, { tone: attention ? "attention" : "neutral", text: [t("Nothing was approved."), ...lines].join(" ") });
+}
+
 /** Run one change. Rows are looked up again: one may have left the list while the bar was open. */
 async function perform(ctx: TabContext, a: Action): Promise<void> {
   // A confirmed change is one action: the restore's parts and the backup read after them, or one run per
@@ -794,8 +905,21 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         block: pl(n, t("Locking 1 text"), t("Locking {count} texts", { count: n })),
         unblock: pl(n, t("Unlocking 1 text"), t("Unlocking {count} texts", { count: n })),
         clear: pl(n, t("Showing English for 1 text"), t("Showing English for {count} texts", { count: n })) };
-      const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
-      await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, name!, temp), { writes: levelWrites(a.what, chosen), temp });
+      // Fix (code review): Approve of a "Fails a newer check" text was refused (its hard finding) and recorded no
+      // acceptance, so the text stayed in that group and the Translate home kept counting it. Those texts now name
+      // the checks their row showed, so the approval accepts exactly those problems and no other.
+      const approving = a.what === "approve";
+      const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen, approving ? acceptedOf(chosen) : undefined));
+      // Approve is reversible (level history and acceptances), so it offers Undo (owner ruling: Undo, not confirm).
+      const actionId = approving ? reviewHooks.newActionId() : undefined;
+      const outcome = await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, name!, temp, actionId),
+        { writes: levelWrites(a.what, chosen), temp });
+      // Only Approve reports what it wrote; the other level changes keep runFor's lines.
+      if (actionId) {
+        // The result shows in the card of the click (style guide 7.14); without one, the row or the action bar.
+        approveResult(ctx, chosen, ctx.anchor ?? (n === 1 ? "row:" + chosen[0].id : "actions"), actionId,
+          [{ project: name!, report: parseApproveReport(outcome.json) }]);
+      }
       return;
     }
     case "edit": {
@@ -1043,14 +1167,23 @@ async function performEvery(ctx: TabContext, a: Extract<Action, { op: "every" }>
   const projects = [...new Set(chosen.map((r) => r.project!))];
   // Each project is one item of the summary after Stop, named before the first run (steps.ts).
   plan(ctx, projects.map((project) => ({ id: project, name: project })));
+  // Fix (code review): Approve here sent no accepted checks and no action id, so a "Fails a newer check" text was
+  // refused and nothing offered Undo. One action id covers every project of this click, as on the one-project view.
+  const actionId = a.what === "approve" ? reviewHooks.newActionId() : undefined;
+  const runs: { project: string; report: ApproveReport | null }[] = [];
   for (const project of projects) {
     const part = chosen.filter((r) => r.project === project);
-    const temp = reviewHooks.writeTemp("select.json", selectionJson(part));
+    const temp = reviewHooks.writeTemp("select.json", selectionJson(part, actionId ? acceptedOf(part) : undefined));
     // The registered name, not a folder: only a name may be written to (D30).
-    const args = a.what === "queue" ? queueArgs(project, temp) : levelArgs(a.what, project, temp);
+    const args = a.what === "queue" ? queueArgs(project, temp) : levelArgs(a.what, project, temp, actionId);
     // One project refused (not allowed yet) does not stop the others; its rows show why.
-    await runFor(ctx, part, everyLabel(ctx, a.what, part.length), args,
+    const outcome = await runFor(ctx, part, everyLabel(ctx, a.what, part.length), args,
       { writes: levelWrites(a.what, part), writesIn: writesIn(ctx, a.what, part), temp, item: { id: project, name: project } });
+    runs.push({ project, report: actionId ? parseApproveReport(outcome.json) : null });
+  }
+  // Approve says what it wrote in every project, with one Undo over all of them.
+  if (actionId) {
+    approveResult(ctx, chosen, ctx.anchor ?? "actions", actionId, runs);
   }
 }
 
@@ -1853,6 +1986,8 @@ const controls: ControlSpec[] = [
   { fn: "set.value", label: "Edit", gate: "write" },
   // WS27: Keep As Is is set --keep-as-is of the same text (pinned as a flag of set.value).
   { fn: "levels.approve", label: "Approve", gate: "write" },
+  // The Undo line after Approve takes back its level changes and accepted findings (levels undo --action-id).
+  { fn: "levels.undo", label: "Undo", gate: "write" },
   { fn: "levels.block", label: "Lock", gate: "write" },
   { fn: "levels.unblock", label: "Unlock", gate: "write" },
   { fn: "levels.clear", label: "Use English Instead", gate: "delete" },
@@ -1963,11 +2098,28 @@ export const controller: TabController = {
    * Land on one group (Translate's regional Review fix hands over {chip: "english_changed"}), or on the group
    * that holds one language's texts (Overview's Review Waiting Texts hands over {locale}). Selection only:
    * nothing is changed. The value comes from another tab, so only a known chip id or a plain tag is kept.
+   *
+   * {whole: true} (Translate's Review Them beside "N translations fail a newer check") also shows the group whole:
+   * this project, every language and no Narrow the list choice, since the count it was opened from is taken
+   * over all of them.
    */
   focus(args, ctx) {
-    const a = (args || {}) as { chip?: unknown; locale?: unknown };
+    const a = (args || {}) as { chip?: unknown; locale?: unknown; whole?: unknown };
     // A new request replaces a language still waiting for its list.
     delete ctx.memory.focusLocale;
+    if (a.whole === true) {
+      // Fix (code review): a language, every-project scope or narrowing chosen earlier on Review was kept, so the
+      // group could be empty or hold a different number than the Translate home said. All three are reset here.
+      const m = mem(ctx);
+      m.language = "";
+      m.scope = "this";
+      const folder = ctx.project?.folder;
+      // Only a narrowed list is read again (the review check follows the choices); an unnarrowed one is already whole.
+      if (folder && narrowedOn(filtersOf(folder))) {
+        setFilters(folder, NO_FILTERS);
+        ctx.requestCheck("review", "opened on the whole newer-check group");
+      }
+    }
     if (typeof a.chip === "string" && (CHIPS as readonly string[]).includes(a.chip)) {
       requestChip(ctx, a.chip as ChipId);
     } else if (typeof a.locale === "string" && /^[A-Za-z0-9_-]{1,35}$/.test(a.locale)) {

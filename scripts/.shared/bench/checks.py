@@ -19,8 +19,12 @@ from dataclasses import dataclass
 
 from bench import icu
 from bench import spans as sp
+from hub.spans import SpanParseError
+from hub.spans import parse as hub_parse
 from hub.spans.pairing import by_argument
 from hub.validate import cldr_plurals
+# The hub's Flutter exact-form check, run on ARB answers (_exact_shared); aliased beside bench's own icu.
+from hub.validate import icu as hub_icu
 
 HARD = "hard"
 SOFT = "soft"
@@ -191,7 +195,27 @@ def _icu(english: str, translation: str, en_spans, tr_spans, locale: str, flutte
         # so the full list is kept when the partners do not account for every block.
         if len(partnered) == len(tr_nodes):
             en_nodes = partnered
-    return out + _compare_complex(en_nodes, tr_nodes, locale, flutter)
+    out += _compare_complex(en_nodes, tr_nodes, locale, flutter)
+    # ARB rows only: Flutter shows an "=N" text for its keyword's whole category (gen-l10n).
+    if flutter:
+        out += _exact_shared(translation, locale)
+    return out
+
+
+def _exact_shared(translation: str, locale: str) -> list[Finding]:
+    """Hub ``icu.exact_form_shared`` for an ARB answer: a fixed-number text Flutter also shows for other counts.
+
+    Fix (review): with the =N kept, ``required(..., flutter=True)`` drops its
+    keyword, so a Russian "=1{один файл}" with no "one" passed here although
+    Flutter shows it for 21 and 31 (French: for 0), and the hub rejects it.
+    The hub's own function judges it, so request, check and re-score agree.
+    """
+    try:
+        parsed = hub_parse(translation, "arb")
+    except SpanParseError:
+        # An answer the hub cannot parse is already icu_parse (or a skeleton finding) above.
+        return []
+    return [Finding("icu_exact_form_shared", HARD, f.detail) for f in hub_icu.exact_spread(parsed, locale)]
 
 
 def _pair_key(node) -> tuple[str, str]:
@@ -223,7 +247,7 @@ def _compare_complex(en_list, tr_list, locale: str, flutter: bool) -> list[Findi
             en_body = en_br.get(selector, en_br.get("other"))
             if en_body is None:
                 continue
-            out += _branch_spans(en_node, selector, en_body, tr_body)
+            out += _branch_spans(en_node, selector, en_body, tr_body, flutter)
             out += _compare_complex(icu.complex_nodes(en_body), icu.complex_nodes(tr_body), locale, flutter)
     return out
 
@@ -233,6 +257,11 @@ def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str, flutter: bool
     out = []
     en_exact = {s for s in en_br if s.startswith("=")}
     tr_exact = {s for s in tr_br if s.startswith("=")}
+    # Fix (review): an ARB "=N" that Flutter also shows for other counts (Russian "=1": 21, 31; French "=1": 0)
+    # is asked for as its keyword (adapters/base.icu_instructions, from hub.prompts.units), so the correct
+    # answer "one{# файл}" failed here as a lost selector. The hub validator's own rule decides the swap.
+    if flutter and node.kind == "plural":
+        en_exact -= cldr_plurals.flutter_swapped(locale, sorted(en_exact), list(tr_br))
     if en_exact != tr_exact:
         out.append(Finding("icu_skeleton", HARD, f"{node.name}: explicit selectors {sorted(en_exact)} became {sorted(tr_exact)}"))
     # selectordinal uses the ordinal table, plural the cardinal one (WS15 task 6).
@@ -264,12 +293,17 @@ def _branch_text(body: list) -> str:
     return "".join(icu.render([n]) for n in body if not isinstance(n, icu.Complex))
 
 
-def _branch_spans(node, selector: str, en_body: list, tr_body: list) -> list[Finding]:
-    """Spans per branch match English, except the plural argument in category branches."""
+def _branch_spans(node, selector: str, en_body: list, tr_body: list, flutter: bool = False) -> list[Finding]:
+    """Spans per branch match English, except the plural argument in category branches (and ARB ``=N`` ones)."""
     skip = _EDGE_TYPES | _NEWLINE_TYPES | {"icu"}
     want = sp.multiset(sp.tokenize(_branch_text(en_body)), skip)
     got = sp.multiset(sp.tokenize(_branch_text(tr_body)), skip)
-    if node.kind != "select" and not selector.startswith("="):
+    # Fix (review): in an ARB plural an "=N" text kept as "=N" may write the count, and must where Flutter
+    # shows it for other counts too ("=1{{n} файл}"; hub icu.exact_form_shared), so the count is exempt there
+    # as the hub validator exempts it (parity's exempt_argument, no "#" count for "=N"). Before, the hub's
+    # correct answer failed here as icu_branch_spans or icu_pound.
+    count_free = node.kind != "select" and (flutter or not selector.startswith("="))
+    if count_free:
         # A category such as 'one' covers 1, 21, 31 ... in some locales, so
         # the translation may show or omit the number there (plan 3.7 item 5
         # allows the omission; adding it is the same exception reversed).
@@ -280,8 +314,9 @@ def _branch_spans(node, selector: str, en_body: list, tr_body: list) -> list[Fin
     if want != got:
         out.append(Finding("icu_branch_spans", HARD, f"{node.name} {selector}: spans differ"))
     # '#' counts must match in explicit =N branches. In category branches the
-    # same number exception as the plural argument applies, for the same reason.
-    if node.kind != "select" and selector.startswith("="):
+    # same number exception as the plural argument applies, for the same reason;
+    # in ARB rows for "=N" branches too (see the fix above).
+    if node.kind != "select" and selector.startswith("=") and not count_free:
         want_pound = sum(isinstance(n, icu.Pound) for n in en_body)
         got_pound = sum(isinstance(n, icu.Pound) for n in tr_body)
         if want_pound != got_pound:

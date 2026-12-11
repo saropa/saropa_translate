@@ -850,7 +850,8 @@ describe("run service (contract C-C)", () => {
     const { s, spawn } = service({ onChange: (_s, run) => marks.push(run.wroteNothing) });
     const run = s.start({ tab: "problems", label: "T", script: "translate", args: ["run", "p"], log: "onFailure" });
     spawn.last.child.err('saropa-progress: {"v":1,"step":"translate","label":"Translating","done":0,"total":0}\n').close(0);
-    await run;
+    // The tab that started it gets the same answer on its outcome (a repair's retranslation records no write then).
+    assert.equal((await run).wroteNothing, true);
     assert.equal(marks[marks.length - 1], true);
   });
 

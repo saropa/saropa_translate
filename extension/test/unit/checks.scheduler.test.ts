@@ -10,8 +10,9 @@ import { describe, it } from "node:test";
 import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
+import { kind as appFilesKind } from "../../src/checks/kinds/appFiles";
 import { TRANSLATION_FILES } from "../../src/checks/kinds/project";
-import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliLogLine, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
+import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliLogLine, cliTroubleLines, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
 import { globToRegExp, isIgnored, matchesAny, relativeTo } from "../../src/checks/watch";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
@@ -284,6 +285,8 @@ describe("check scheduler (contract C-C)", () => {
     assert.equal(r.ok, false);
     assert.equal(r.data, null);
     assert.deepEqual(r.lastGood?.data, { broken: 3 });
+    // The good run's start is kept with its data: a reader tells by it whether the run saw a later write.
+    assert.ok(r.lastGood?.startedAt);
     // Not a CheckFailed: its words are code wording, so the screen gets the fixed line.
     assert.deepEqual(r.error, { line: "The check did not finish.", log: "reports/project.log" });
     assert.equal(logs.length, 1);
@@ -603,6 +606,7 @@ describe("check child", () => {
 
   it("a kind whose command times out stops its spinner, logs the command and stores a failure", async () => {
     const logs: string[] = [];
+    const marks: string[] = [];
     const timedOut: CliResult = { code: null, stdout: "", stderr: "", json: null, reason: "timeout" };
     // A Review-like kind: its one command hangs until the time limit, and the kind fails on that answer.
     const def: CheckDefinition = { kind: "review", needsFolder: true, triggers: {}, run: async (ctx) => {
@@ -613,6 +617,7 @@ describe("check child", () => {
     const { s } = make([def], {
       context: () => ({ cli: async () => timedOut } as unknown as CheckContext),
       log: (line) => logs.push(line),
+      mark: (text) => marks.push(text),
     });
     s.onProgress((kind, e) => { if (kind === "review") { progress.push(e ? e.label : null); } });
     s.request("prereq", "test");
@@ -625,12 +630,54 @@ describe("check child", () => {
     const result = s.get("review")!;
     assert.equal(result.ok, false);
     assert.equal(result.error?.cause?.code, "timeout");
-    assert.ok(logs.some((l) => l === "check review: levels preview timeout in 0.0 s"), logs.join("\n"));
+    // Start of the check and of the command, how it ended, why, and the check's failure; in that order.
+    assert.deepEqual(logs.filter((l) => l.includes("check review")), [
+      "check review: started (test)",
+      "check review: levels preview started",
+      "check review: levels preview timeout in 0.0 s",
+      "Warning: check review: levels preview did not answer within the time limit and was stopped",
+      "Error: check review failed: The tool did not answer.",
+    ]);
+    assert.deepEqual(marks.filter((m) => m.includes("review")), ["check review started", "check review failed"]);
   });
 
   it("the command log line names the subcommand and how it ended, never a path", () => {
     const r: CliResult = { code: 1, stdout: "", stderr: "", json: null, reason: "exit" };
     assert.equal(cliLogLine("review", ["T\\scripts\\translate.py", "levels", "preview", "D:/src/x", "--format", "json"], r, 2500),
       "check review: levels preview exit 1 in 2.5 s");
+  });
+
+  it("a failed command logs the end of its error output without secrets; exit 0 adds nothing", () => {
+    const stderr = Array.from({ length: 12 }, (_v, i) => `line ${i}`).concat("api_key=abcdefgh12345678").join("\n");
+    const failed: CliResult = { code: 2, stdout: "", stderr, json: null, reason: "exit" };
+    const lines = cliTroubleLines("review", ["levels", "list"], failed);
+    assert.equal(lines.length, 9);
+    assert.equal(lines[0], "Warning: check review: levels list ended with exit code 2");
+    assert.equal(lines[1], "check review: levels list stderr: line 5");
+    assert.equal(lines[8], "check review: levels list stderr: api_key=[removed]");
+    // Exit 1 is a normal answer of several commands: no warning.
+    assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, code: 1, stderr: "" }), []);
+    assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, code: 0 }), []);
+    assert.deepEqual(cliTroubleLines("review", ["levels", "list"], { ...failed, reason: "spawn", stderr: "" }),
+      ["Error: check review: levels list could not start"]);
+  });
+});
+
+describe("app files check follows the project check", () => {
+  // Fix: a repair or translation run pauses the file watch and asks only for the project check at its end, so the
+  // comparison with the app's files was never read again after the run that changed them.
+  it("runs again after each project check, with no file change", async () => {
+    const project = new ManualKind("project");
+    const appFiles = new ManualKind("app_files", appFilesKind.triggers);
+    const { s } = make([project.def, appFiles.def]);
+    s.request("prereq", "test");
+    await flush();
+    const before = appFiles.runs;
+    // What the run service asks for when a writing run ends.
+    s.request("project", "run ended");
+    await flush();
+    project.resolve();
+    await flush();
+    assert.equal(appFiles.runs, before + 1);
   });
 });

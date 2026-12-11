@@ -61,7 +61,7 @@ const button = (panel: FakeElement, label: string) => {
   return found[0];
 };
 /**
- * A visible button by its accessible name. The language table's row links have short labels ("Fix 2",
+ * A visible button by its accessible name. The language table's row links have short labels ("View 2",
  * "Translate") that repeat from row to row; the accessible name names the language, so a row's own
  * button is found by it.
  */
@@ -156,7 +156,7 @@ describe("translate screen states", () => {
     button(l.panel, "Translate 114 Texts").click();
     button(l.panel, "Preview Texts").click();
     // W9 (UX redesign 7.2): a row with broken texts carries Fix {n}, not the tab's primary.
-    const fix = button(l.panel, "Fix 2");
+    const fix = button(l.panel, "View 2");
     assert.ok(!fix.classList.contains("btn-primary"));
     fix.click();
     const ops = l.posted.filter((m) => m.type === "op").map((m) => m.op);
@@ -366,6 +366,28 @@ describe("translate screen states", () => {
     assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
   });
 
+  // After the checking rules change: how many stored translations now fail, with the way to them in the same line.
+  it("translations failing a newer check: a warning line with Review Them; none draws nothing", () => {
+    const l = show("ready", { stricter: 1234 });
+    assert.match(l.panel.textContent, /1,234 translations fail a newer check\.Review Them/);
+    const line = button(l.panel, "Review Them");
+    // It only opens another tab: never the tab's blue button, which stays Translate.
+    assert.ok(!line.classList.contains("btn-primary"));
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
+    line.click();
+    assert.equal(l.posted.at(-1)!.op, "reviewStricter");
+    // The warning carries its one icon on the line itself.
+    assert.ok(line.parentNode!.querySelectorAll(".kit-status.level-attention").length === 1, "warning icon on the line");
+    const one = show("ready", { stricter: 1 });
+    assert.match(one.panel.textContent, /1 translation fails a newer check\./);
+    // Zero, or a host that sends no count: no line, no button and no green "0".
+    for (const extra of [{ stricter: 0 }, {}]) {
+      const none = show("ready", extra);
+      assert.doesNotMatch(none.panel.textContent, /newer check/);
+      assert.equal(none.panel.querySelectorAll("button").filter((b) => b.textContent === "Review Them" && visible(b, none.panel)).length, 0);
+    }
+  });
+
   it("a run that wrote texts offers Review Changes in {n} Files, which opens Finish", () => {
     const base = json(path.join(STATES, "finished_held", "tabs", "translate.json"));
     const l = show("finished_held", { changedFiles: 3 });
@@ -409,7 +431,7 @@ describe("translate screen states", () => {
     named(l.panel, "Translate Only German").click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "tok:only:de" });
     // A row with broken texts has Fix {n} on the closed row, beside its Translate.
-    assert.equal(button(l.panel, "Fix 2").textContent, "Fix 2");
+    assert.equal(button(l.panel, "View 2").textContent, "View 2");
     named(l.panel, "Translate Only Portuguese (Brazil)").click();
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "translateOnly", args: { locale: "pt-BR" } });
     // No row offers the repair or cleanup items: they moved to Problems.

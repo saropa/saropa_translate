@@ -1356,8 +1356,15 @@
        */
       function languageCard(data) {
         if (!view.locale) { return data; }
+        // The card kept after the last repair lists no language: it is about the whole project's app files.
+        if (!(data.languages || []).length) { return data; }
         const mine = (data.languages || []).filter(function (l) { return l.locale === view.locale; });
-        if (!mine.length) { return null; }
+        if (!mine.length) {
+          // That language's last broken text may just have been fixed: the card stays, listing no language, while it
+          // holds the repair's result (with Undo) or something about the app's files. Fix: all of it vanished.
+          const app = (state.repairs && state.repairs.app) || {};
+          return data.result || app.update || app.result ? Object.assign({}, data, { languages: [], total: 0, more: false }) : null;
+        }
         return Object.assign({}, data, { languages: mine, total: mine[0].count, more: false, only: view.locale });
       }
       // Named `repairs`, not `view`: languageCard reads the screen's own view choices (view.locale), which a local
@@ -1369,7 +1376,9 @@
         // The card reads the approval, the busy flag and the open question the way Overview's cards did.
         const cardState = { approval: repairs.approval, approvalSwitch: repairs.approvalSwitch || null, busy: repairs.busy,
           confirm: state.confirm || null, confirmFor: state.confirm && state.confirm.anchor ? state.confirm.anchor : repairs.confirmFor,
-          placed: true };
+          placed: true, app: repairs.app || null,
+          // "View Suggestions" shows exactly the rows with a suggestion to read, as the action bar's button does.
+          onSuggestions: function () { view.fix = "check"; draw(); } };
         (repairs.cards || []).forEach(function (raw) {
           // Fix (W10): the home's per-language Write Safe Fixes and Retranslate were folded into this card (W9), which
           // always acted on every language. With one language chosen ("Fix {n} in Problems" from the home sets it), the
@@ -2585,6 +2594,11 @@
       // A clean result says there is no next step (style guide 4, Success).
       if (state.status === "success") {
         parts.actions.appendChild(el("p", { class: "kit-muted", text: t("kit.state.nothing") }));
+        // With nothing left there is no Repairs needed card, and the last repair's log must stay reachable.
+        if (!((state.repairs && state.repairs.cards) || []).length) {
+          parts.actions.appendChild(kit.button({ label: t("overview.card.repairs.last_log"), kind: "secondary", icon: "output",
+            busyOnClick: false, onClick: function () { ctx.command("saropaTranslate.openLastRepairLog"); } }));
+        }
         return;
       }
       // A failed check with no earlier list has nothing to act on or export: the failure card holds Try Again (item 9).

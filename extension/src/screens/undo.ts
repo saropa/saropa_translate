@@ -50,6 +50,19 @@ export interface UndoOffer {
    */
   command?: string[];
   /**
+   * Several such commands, run in order, for one write that reached several projects (Review's Approve in the
+   * every-project view: one `levels undo <project> --action-id ID` per project it wrote to). Each that is done
+   * leaves the list; a refusal for good drops its own command and the others still run; any other failure stops
+   * and keeps the rest for another press. Same contract as `command`.
+   */
+  commands?: string[][];
+  /**
+   * The done line worded from what the Undo commands answered (their JSON documents, one per command run), for a
+   * write whose Undo may take back less than it wrote (fix, code review: Review's Approve said "N texts are no
+   * longer approved" for texts whose level never changed). null or absent: `done`.
+   */
+  doneOf?: (docs: readonly unknown[]) => string | null;
+  /**
    * The sentence for each refusal code a command answers in `refused_reason` without words of its own (the saved
    * translations' Undo), so the card says it in the screen's language. Absent: the tool's own sentence.
    */
@@ -205,7 +218,8 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
   // the tool's own records (offer.command) writes no project file, as the write it takes back did not.
   // Fix: the Undo of a settings-copy change (toolCopyOnly) was refused on an unapproved or read-only project,
   // although the change itself ran there and restore needs no approval for it.
-  const approval = offer.command || offer.toolCopyOnly ? "ok_or_unknown" : approvalState(ctx);
+  // Several Undo commands (offer.commands) are the same kind: the tool answers for each project itself.
+  const approval = offer.command || offer.commands || offer.toolCopyOnly ? "ok_or_unknown" : approvalState(ctx);
   if (approval !== "ok_or_unknown") {
     // A read-only project can never be allowed: that line is plain information, not a warning without a fix.
     // Fix: the shared refusal said "Press Allow Changes at the top of this tab", a button many tabs that draw
@@ -219,6 +233,11 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
   // Undo This Run (W7): the parts, newest first, each by its own command; the first that fails stops the rest.
   if (offer.parts && offer.parts.length) {
     await runParts(ctx, data.card, offer);
+    return;
+  }
+  // One Undo command per project the write reached (Review's Approve).
+  if (offer.commands && offer.commands.length) {
+    await runCommands(ctx, data.card, offer);
     return;
   }
   const outcome = offer.command
@@ -247,6 +266,54 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     // and nothing can clear it, so those lines are plain information (UI style guide 7.11: no warning without its fix).
     const tone = reason === "already" || reason === "bad_backup" || reason === "unknown" ? "neutral" : "bad";
     held(ctx)[data.card] = { offer: reason ? null : offer, result: { tone, text, ...(logRef ? { logRef } : {}) } };
+  }
+  for (const kind of offer.recheck) {
+    ctx.requestCheck(kind, "undo");
+  }
+  ctx.refresh();
+}
+
+/**
+ * Undo by several commands of the tool's own records (UndoOffer.commands), in order. A command that answers a
+ * refusal for good (`ok: false` with its reason) is dropped with its sentence kept, and the others still run, since
+ * one project's later change must not keep another project's approval. A failure without a refusal (the tool could
+ * not start, a file held open) stops: the offer keeps that command and the rest, so a second press retries only them.
+ */
+async function runCommands(ctx: TabContext, card: string, offer: UndoOffer): Promise<void> {
+  const left = [...(offer.commands || [])];
+  const docs: unknown[] = [];
+  const refusals: { text: string; code: string }[] = [];
+  let failed: { text: string; logRef?: string } | null = null;
+  while (left.length) {
+    const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: left[0], log: "onFailure", resultInTab: true });
+    const doc = (outcome.json || null) as { refused_reason?: unknown; ok?: unknown; reason?: unknown } | null;
+    const refusal = doc?.ok === false && typeof doc.reason === "string" && doc.reason ? doc.reason : null;
+    if (refusal) {
+      // Refused for good: this command would only refuse again, so it leaves the list.
+      refusals.push({ text: refusal, code: typeof doc?.refused_reason === "string" ? doc.refused_reason : "changed" });
+      left.shift();
+      continue;
+    }
+    if (!outcome.ok) {
+      // A cause that can be cleared: this command and the ones after it stay offered.
+      const logRef = outcome.log ? ctx.ref(outcome.log) : undefined;
+      failed = { text: outcome.message || outcome.summary, ...(logRef ? { logRef } : {}) };
+      break;
+    }
+    docs.push(outcome.json);
+    left.shift();
+  }
+  // What was taken back, worded from the answers; nothing taken back has no done line.
+  const done = docs.length ? (offer.doneOf?.(docs) ?? offer.done) : "";
+  if (failed) {
+    held(ctx)[card] = { offer: { ...offer, commands: left }, result: { tone: "bad", text: [done, failed.text].filter(Boolean).join(" "),
+      ...(failed.logRef ? { logRef: failed.logRef } : {}) } };
+  } else if (refusals.length) {
+    // As for one command: only "changed" is a warning (its sentence names the fix); the rest is plain information.
+    const tone = refusals.some((r) => r.code === "changed") ? "bad" : "neutral";
+    held(ctx)[card] = { offer: null, result: { tone, text: [done, ...refusals.map((r) => r.text)].filter(Boolean).join(" ") } };
+  } else {
+    held(ctx)[card] = { offer: null, result: { tone: "ok", text: done } };
   }
   for (const kind of offer.recheck) {
     ctx.requestCheck(kind, "undo");

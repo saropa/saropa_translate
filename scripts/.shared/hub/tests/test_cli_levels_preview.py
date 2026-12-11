@@ -355,5 +355,140 @@ class AllProjectsTests(_Base):
         self.assertIn("No active project", err)
 
 
+class ApproveAcceptsTests(_Base):
+    """Review's Approve on a "Fails a newer check" text clears it from the preview, and its Undo puts it back.
+
+    Fix (code review): approve recorded no finding acceptance (and refused a text with a hard finding), so the
+    text stayed in the newer-check list and the Translate home kept counting it after the owner approved it.
+    """
+
+    ACTION = "0123456789abcdef0123456789abcdef"
+
+    def select(self, accept: bool | list[str], key: str = "greeting") -> str:
+        """A selection file naming one German text (the greeting holds the seeded parity.count failure).
+
+        *accept* True names the check its row shows (parity.count), as Review sends it; a list names those ids.
+        """
+        ids = ["parity.count"] if accept is True else (accept or [])
+        item = {"resource": DE, "key": key, "locale": "de", **({"accept_findings": ids} if ids else {})}
+        path = self.tmp / "select.json"
+        path.write_text(json.dumps([item]), encoding="utf-8")
+        return str(path)
+
+    def approve(self, accept: bool | list[str] = True, key: str = "greeting", *extra: str) -> tuple[int, str, str]:
+        """Approve one text as Review does (selection, reason, named action); *extra* adds options (--json)."""
+        return self.cli("approve", "seeded_app", "--select", self.select(accept, key), "--reason", "Review screen",
+                        "--action-id", self.ACTION, "--apply", *extra)
+
+    def undo(self) -> tuple[int, str, str]:
+        """Review's Undo of the approval above."""
+        return self.cli("undo", "seeded_app", "--action-id", self.ACTION, "--reason", "Review screen", "--json")
+
+    def queue_greeting(self) -> tuple[int, str, str]:
+        """Mark the German greeting for a redo, as Review's Redo does with translation runs off."""
+        return self.cli("queue", "seeded_app", "--select", self.select(False), "--reason", "Review screen", "--apply")
+
+    def test_approve_json_reports_what_was_written_and_skipped(self):
+        """--json counts only real writes and names a skipped text with its code (fix: Review claimed them all).
+
+        An outdated level has no approve row in C12, so approve skips it and still exits 0; Review used to say
+        "Approved 1 text." and offer Undo for it.
+        """
+        LevelStore.for_project(self.root).transition(StringId(DE, "title", "de"), "outdate", "scan", "test",
+                                                     source_hash_before="a", source_hash_after="b",
+                                                     initial="translated")
+        code, out, err = self.approve(False, "title", "--json")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual((doc["ok"], doc["applied"], doc["written"], doc["levels"]), (True, True, 0, 0))
+        self.assertEqual([(s["key"], s["code"]) for s in doc["skipped"]], [("title", "outdated")])
+        # The console lines moved to stderr, so stdout is the one document.
+        self.assertIn("title", err)
+        code, out, _ = self.approve(True, "greeting", "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["written"], doc["levels"], doc["skipped"]), (0, 1, 1, []))
+
+    def test_approve_accepts_only_the_checks_the_row_showed(self):
+        """A text with another hard finding stays failing; nothing of it is written (fix: all were accepted)."""
+        de = json.loads((self.root / DE).read_text(encoding="utf-8"))
+        de["greeting"] = "Hallo ⁇"
+        (self.root / DE).write_text(json.dumps(de, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(set(self.preview()["greeting", "de"]["checks"]), {"parity.count", "residue.qmark"})
+        code, out, err = self.approve(["parity.count"], "greeting", "--json")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual(doc["written"], 0)
+        self.assertEqual([(s["code"], s["checks"]) for s in doc["skipped"]], [("findings", ["residue.qmark"])])
+        sid = StringId(DE, "greeting", "de")
+        self.assertEqual(ProtectedStore.for_project(self.root).accepted_findings(sid, "Hallo ⁇"), frozenset())
+        self.assertEqual(self.preview()["greeting", "de"]["level"], "failed")
+        # Naming both checks (both rows' worth of problems shown) approves it.
+        code, out, _ = self.approve(["parity.count", "residue.qmark"], "greeting", "--json")
+        self.assertEqual((code, json.loads(out)["written"]), (0, 1))
+        self.assertNotIn(("greeting", "de"), self.preview())
+
+    def test_undo_returns_the_store_to_unrecorded(self):
+        """After Approve and Undo the store reads the original state, so a redo can be queued (fix: refused)."""
+        self.assertEqual(self.approve()[0], 0)
+        self.assertEqual(self.undo()[0], 0)
+        sid = StringId(DE, "greeting", "de")
+        # The store gives back the caller's derived level, as before any record, not the lifted "translated".
+        self.assertEqual(LevelStore.for_project(self.root).level(sid, "failed"), "failed")
+        code, out, err = self.queue_greeting()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(LevelStore.for_project(self.root).history(sid)[-1]["action"], "queue")
+
+    def test_approve_and_undo_twice_reads_failed(self):
+        """Any number of approve-and-undo pairs leaves the text unrecorded (fix: only one pair was matched)."""
+        for _ in range(2):
+            self.assertEqual(self.approve()[0], 0)
+            self.assertEqual(self.undo()[0], 0)
+        self.assertEqual(self.preview()["greeting", "de"]["level"], "failed")
+        self.assertEqual(self.preview()["greeting", "de"]["recorded"], False)
+        self.assertEqual(self.queue_greeting()[0], 0)
+
+    def test_approve_removes_it_from_preview_and_undo_restores_it(self):
+        """Approve accepts the finding (the text leaves the preview); levels undo takes both changes back."""
+        self.assertIn(("greeting", "de"), self.preview())
+        code, out, err = self.approve()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn(("greeting", "de"), self.preview())
+        self.assertIn(("title", "fr"), self.preview())
+        # Approved under the named action, and no protection was added (an approval is not a human value).
+        sid = StringId(DE, "greeting", "de")
+        self.assertEqual(LevelStore.for_project(self.root).level(sid), "native_approved")
+        self.assertIsNone(ProtectedStore.for_project(self.root).protection(sid))
+        code, out, err = self.cli("undo", "seeded_app", "--action-id", self.ACTION, "--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), {"ok": True, "levels": 1, "findings": 1})
+        self.assertIn(("greeting", "de"), self.preview())
+        self.assertEqual(self.preview()["greeting", "de"]["level"], "failed")
+        # A second Undo is refused for good with its code, so the screen drops the button.
+        code, out, _ = self.cli("undo", "seeded_app", "--action-id", self.ACTION, "--json")
+        self.assertEqual((code, json.loads(out)["ok"], json.loads(out)["refused_reason"]), (1, False, "already"))
+
+    def test_without_the_flag_approve_still_refuses_a_failing_text(self):
+        """Not marked for acceptance: approve skips a text with a hard finding, as before."""
+        code, out, _ = self.approve(accept=False)
+        self.assertEqual(code, 0)
+        self.assertIn("cannot be approved", out)
+        self.assertIn(("greeting", "de"), self.preview())
+
+    def test_undo_refuses_after_a_later_change(self):
+        """A later level change of the text refuses the whole Undo; nothing is taken back."""
+        self.assertEqual(self.approve()[0], 0)
+        LevelStore.for_project(self.root).transition(StringId(DE, "greeting", "de"), "block", "owner", "test",
+                                                     reason="later")
+        code, out, _ = self.cli("undo", "seeded_app", "--action-id", self.ACTION, "--json")
+        self.assertEqual((code, json.loads(out)["refused_reason"]), (1, "changed"))
+        self.assertNotIn(("greeting", "de"), self.preview())
+
+    def test_bad_action_id_is_usage(self):
+        """A malformed id never reaches the history files."""
+        code, _, err = self.cli("approve", "seeded_app", "--select", self.select(True), "--action-id", "x", "--apply")
+        self.assertEqual(code, 2)
+        self.assertIn("32 hexadecimal", err)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,16 @@ Commands (``scripts/translate.py after_run ...``)::
     after_run <folder> run-auto [--when after|before] [--json]
     after_run <folder> interpreters [--json]
     after_run <folder> python STEP PATH|default [--json]
+    after_run <folder> app-files [--json]
+    after_run <folder> app-files-link SET PATTERN|none|auto [--json]
+
+``app-files`` compares each set of translation files with the app's own copy
+of it (``hub.after_run.app_files``): per language, the texts the copy does not
+hold as the translation file has them. It reads the project only; the copy it
+finds is kept in the tool's data folder, never in the project.
+``app-files-link`` keeps the owner's pick of that copy (Setup > Languages);
+``none`` says the app has no copy, ``auto`` finds it again. Neither runs a
+step or needs a click: they change only what the tool compares.
 
 Project scripts (work item 18b) are steps with ``script`` (a Python file in
 the project) instead of ``command``. ``interpreters`` lists the Pythons on
@@ -57,6 +67,7 @@ import os
 import sys
 from pathlib import Path
 
+from hub.after_run import app_files as _app_files
 from hub.after_run import presets as _presets
 from hub.after_run import python as _python
 from hub.after_run import runner, steps
@@ -90,6 +101,10 @@ MANUAL_ONLY = "after_run.refused.manual_only"
 NOT_SCRIPT = "after_run.refused.not_script"
 NOT_PYTHON = "after_run.refused.not_python"
 INTERPRETERS_SCHEMA = "after-run-interpreters.v1"
+# app-files-link refusals: a set the settings do not list; a path that is not a folder inside the project.
+UNKNOWN_SET = "after_run.refused.unknown_set"
+BAD_PATTERN = "after_run.refused.bad_pattern"
+OWN_FOLDER = "after_run.refused.own_folder"
 ON_OFF = ("on", "off")
 # The moments run-auto serves: "after" a translation run (the after steps, then the checks), "before" one.
 PHASES = ("after", "before")
@@ -131,6 +146,14 @@ def configure(parser) -> None:
     pick.add_argument("step", help=t("after_run.opt.step"))
     pick.add_argument("path", help=t("after_run.opt.python_path"))
     pick.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    # The tag placeholder is passed as a value: the catalog substitutes names only, and {file_tag} is literal here.
+    tag = _app_files.base.FILE_TAG_FIELD
+    compare = actions.add_parser("app-files", help=t("after_run.app_files.help"))
+    compare.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    link = actions.add_parser("app-files-link", help=t("after_run.app_files_link.help", tag=tag))
+    link.add_argument("resource", help=t("after_run.opt.resource"))
+    link.add_argument("pattern", help=t("after_run.opt.app_pattern", tag=tag))
+    link.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
 
 
 def _reason(key: str, **values) -> dict:
@@ -296,6 +319,49 @@ def _interpreters(hub: Path) -> dict:
             "interpreters": [i.view() for i in _python.detect()]}
 
 
+def _app_link(hub: Path, folder: Path, args) -> tuple[dict, int]:
+    """``app-files-link SET PATTERN|none|auto``: keep the owner's pick, then answer as ``app-files`` does.
+
+    Writes only the tool's own record. No click is asked for: the pick changes what the tool compares, never
+    what runs or what the project holds.
+    """
+    config, _problem = _app_files.load_config(hub, folder)
+    refused: dict | None = None
+    wanted = args.pattern.strip()
+    if args.resource not in _app_files.resource_names(config):
+        # A set the settings do not list (renamed since the page was drawn), or settings that cannot be read.
+        refused = _reason(UNKNOWN_SET, name=args.resource)
+    elif wanted.lower() == _app_files.AUTO_WORD:
+        # Find Again: the kept pick goes, and the next read detects as for a new project.
+        _app_files.forget_link(hub, folder, args.resource)
+    elif wanted.lower() == _app_files.NONE_WORD:
+        _app_files.keep_link(hub, folder, args.resource, None, _app_files.CHOSEN)
+    else:
+        try:
+            pattern = _app_files.valid_pattern(folder, wanted, config)
+        except _app_files.TranslationFolderError as exc:
+            # Its own words: the folder exists and looks right, so "not a folder" would not say what to do.
+            refused = _reason(OWN_FOLDER, folder=exc.folder)
+        else:
+            if pattern is None:
+                refused = _reason(BAD_PATTERN, path=wanted, tag=_app_files.base.FILE_TAG_FIELD)
+            else:
+                _app_files.keep_link(hub, folder, args.resource, pattern, _app_files.CHOSEN)
+    doc = _app_files.answer(hub, folder)
+    doc["refused"] = [refused] if refused else []
+    return doc, _common.FAILED if refused else _common.OK
+
+
+def _print_app_files(doc: dict) -> None:
+    """The console's lines: one per set with texts not in the app's files, or the line that no copy is known."""
+    if not doc["links"]:
+        print(t("after_run.app_files.none"))
+    for link in doc["links"]:
+        print(t("after_run.app_files.line", name=link["resource"], count=link["pending"], app=link["app"] or "-"))
+        for language in link["languages"]:
+            print(f"  {language['locale']}: {language['pending']}")
+
+
 def _result_doc(project: steps.Project, runs: list[dict], refused: list[dict], skipped: list[dict]) -> dict:
     """The ``after-run-result.v1`` document."""
     return {"schema": RESULT_SCHEMA, "project": project.name, "runs": runs, "refused": refused, "skipped": skipped}
@@ -440,6 +506,18 @@ def run(args) -> int:
         if args.action == "python":
             doc, code = _choose_python(hub, project, args)
             _common.print_json(doc)
+            return code
+        if args.action in ("app-files", "app-files-link"):
+            # Reads the project only; the copy it finds or the owner picks is kept in the tool's data folder.
+            if args.action == "app-files":
+                doc = _app_files.answer(hub, folder)
+                code = _common.FAILED if doc["error"] else _common.OK
+            else:
+                doc, code = _app_link(hub, folder.resolve(), args)
+            if args.json:
+                _common.print_json(doc)
+            else:
+                _print_app_files(doc)
             return code
         # The output goes to stderr with --json, so stdout holds only the result document.
         sink = runner.stderr_sink if args.json else runner.console_sink

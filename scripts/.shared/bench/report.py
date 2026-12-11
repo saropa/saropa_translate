@@ -33,8 +33,10 @@ THRESHOLDS = {
 }
 # ICU structure finding IDs: the benchmark's own, then the hub validator's
 # (WS15 task 7), so a re-scored run folder is counted the same way.
+# The ARB exact-form finding is in both forms so a live run and its re-score count it alike.
 ICU_IDS = frozenset({"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid", "icu_pound",
-                     "icu_category_missing", "icu.parse", "icu.skeleton", "icu.categories", "icu.hash_count", "icu.keyword_translated"})
+                     "icu_category_missing", "icu_exact_form_shared", "icu.parse", "icu.skeleton", "icu.categories",
+                     "icu.hash_count", "icu.keyword_translated", "icu.exact_form_shared"})
 # Prompt-leak finding IDs, benchmark and hub forms.
 LEAK_IDS = frozenset({"prompt_leak", "leak.prompt"})
 BASELINE = "A"

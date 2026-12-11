@@ -1709,11 +1709,156 @@ describe("problems screen: the Repairs needed card follows the chosen language",
       .filter((b) => !b.classList.contains("tool-btn"))[0].click();
     s.show(m);
     press();
-    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs" });
+    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", act: "fix" });
     const one = data.languages[0].locale;
     s.show({ ...m, focus: { seq: 1, locale: one, severity: "broken" } });
     assert.equal(card().findAll((el) => el.tagName === "li").length, 1, "only the chosen language is listed");
     press();
-    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", locale: one });
+    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", act: "fix", locale: one });
+  });
+});
+
+// Owner report ("Repair has never seemed to work"): the card says what can be fixed now and what needs retranslation,
+// each with its own button, and after a repair whether the app's files were updated.
+/** Texts not in the app's files: German has two (one changed, one missing), French one in a file the app lacks. */
+const TEXTS = { pending: 3, folders: ["assets/l10n"], languages: [
+  { locale: "de", name: "German", pending: 2, appMissing: false, more: 0, texts: [
+    { key: "hello", english: "Hello", translation: "Hallo!", app: "Hallo" },
+    { key: "bye", english: "Goodbye", translation: "Tschuss", app: null }] },
+  { locale: "fr", name: "French", pending: 1, appMissing: true, more: 0, texts: [
+    { key: "hello", english: "Hello", translation: "Bonjour", app: null }] }] };
+
+describe("problems screen: the Repairs needed card's counts and the app's files", () => {
+  /** The card, drawn with these counts for its first language and this app-files view. */
+  const drawn = (split: Record<string, number> | null, app: Record<string, unknown> = { update: null, result: null }) => {
+    const s = screen();
+    const m = model() as unknown as { repairs: { cards: { languages: { locale: string }[]; split?: unknown }[]; app?: unknown } };
+    const data = m.repairs.cards[0];
+    data.split = split && Object.fromEntries(data.languages.map((l, i) => [l.locale, i ? { fix: 0, check: 0, retranslate: 0 } : split]));
+    m.repairs.app = app;
+    s.show(m as unknown as ProblemsState);
+    const card = () => s.panel().findAll((el) => el.getAttribute("data-card") === "repairs" && shown(el))[0];
+    return { s, card };
+  };
+
+  it("shows each count with its own button", () => {
+    const { s, card } = drawn({ fix: 235, check: 0, retranslate: 6816 });
+    assert.match(card().textContent, /235 can be fixed now/);
+    assert.match(card().textContent, /6,816 need retranslation/);
+    buttons(card(), "Fix Texts")[0].click();
+    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", act: "fix" });
+    const again = drawn({ fix: 235, check: 0, retranslate: 6816 });
+    buttons(again.card(), "Retranslate")[0].click();
+    assert.deepEqual(again.s.ops().at(-1)!.args, { id: "repairs", act: "retranslate" });
+  });
+
+  it("offers no Fix button when no rule can fix anything", () => {
+    const { card } = drawn({ fix: 0, check: 0, retranslate: 4 });
+    assert.match(card().textContent, /0 can be fixed now/);
+    assert.equal(buttons(card(), "Fix Texts").length, 0);
+    assert.equal(buttons(card(), "Retranslate").length, 1);
+  });
+
+  it("warns that the app files are not updated, with Run Update in the same card", () => {
+    const { s, card } = drawn({ fix: 1, check: 0, retranslate: 0 },
+      { update: { state: "needed", step: "Update app", allowed: true, token: null, texts: TEXTS }, result: null });
+    assert.match(card().textContent, /App files not updated/);
+    buttons(card(), "Run Update")[0].click();
+    assert.equal(s.ops().at(-1)!.op, "runUpdate");
+  });
+
+  it("says how many texts are not in the app's files, by language, with each language's texts closed", () => {
+    const { card } = drawn(null, { update: { state: "needed", step: "Update app", allowed: true, token: null, texts: TEXTS }, result: null });
+    assert.match(card().textContent, /3 translated texts are not in assets\/l10n yet\./);
+    assert.match(card().textContent, /German/);
+    assert.match(card().textContent, /2 texts/);
+    // The texts are in the page but hidden until Show Texts: the card never opens as a raw list.
+    const list = card().findAll((el) => el.getAttribute("class") === "ov-app-texts")[0];
+    assert.equal(list.hidden, true);
+    buttons(card(), "Show Texts")[0].click();
+    assert.equal(list.hidden, false);
+    assert.match(list.textContent, /Hallo!/);
+    assert.match(list.textContent, /app's file: Hallo/);
+    assert.match(list.textContent, /not in the app's file/);
+  });
+
+  it("keeps the card when the chosen language has no broken text left but the card still says something", () => {
+    const stale = { update: { state: "needed", step: "Update app", allowed: true, token: null, texts: { ...TEXTS, languages: [] } }, result: null };
+    const quiet = { update: null, result: null };
+    /** The card with a language chosen that it does not list. */
+    const filtered = (app: Record<string, unknown>, result: unknown) => {
+      const s = screen();
+      const m = model();
+      m.repairs.app = app as never;
+      m.repairs.cards[0].result = result as never;
+      s.show({ ...m, focus: { seq: 1, locale: "zz", severity: "broken" } });
+      return s.panel().findAll((el) => el.getAttribute("data-card") === "repairs" && shown(el))[0];
+    };
+    const warned = filtered(stale, null);
+    assert.match(warned.textContent, /App files not updated/);
+    assert.equal(buttons(warned, "Run Update").length, 1);
+    assert.equal(warned.findAll((el) => el.tagName === "li").length, 0, "no other language is listed");
+    assert.match(filtered(quiet, { level: "ok", line: "1 safe fix written." }).textContent, /1 safe fix written\./);
+    assert.equal(filtered(quiet, null), undefined, "nothing to say: no card");
+  });
+
+  it("does not call the card the last repair while the check is unread", () => {
+    const s = screen();
+    const m = model();
+    Object.assign(m.repairs.cards[0], { languages: [], total: 0, unchecked: true });
+    m.repairs.app = { update: { state: "needed", step: "Update app", allowed: true, token: null, texts: TEXTS }, result: null };
+    s.show(m);
+    const card = s.panel().findAll((el) => el.getAttribute("data-card") === "repairs" && shown(el))[0];
+    assert.match(card.textContent, /Repair results/);
+    assert.doesNotMatch(card.textContent, /Last repair(?! Log)/);
+    assert.equal(buttons(card, "Run Update").length, 1);
+  });
+
+  it("points a step that is not allowed, or missing, to Setup > Languages", () => {
+    const blocked = drawn(null, { update: { state: "needed", step: "Update app", allowed: false, token: null, texts: TEXTS }, result: null });
+    assert.equal(buttons(blocked.card(), "Run Update").length, 0);
+    assert.equal(buttons(blocked.card(), "Open Languages").length, 1);
+    assert.match(blocked.card().textContent, /Update app is not allowed on this PC yet/);
+    // Texts differ and no step updates the app: a warning whose fix is adding the step.
+    const missing = drawn(null, { update: { state: "no_step", texts: TEXTS }, result: null });
+    assert.match(missing.card().textContent, /App files not updated/);
+    assert.match(missing.card().textContent, /No step updates them/);
+    assert.equal(buttons(missing.card(), "Open Languages").length, 1);
+    // No copy known: neutral information that closes, never the warning.
+    const none = drawn(null, { update: { state: "no_copy" }, result: null });
+    assert.match(none.card().textContent, /No copy of the translation files was found/);
+    assert.doesNotMatch(none.card().textContent, /App files not updated/);
+    assert.equal(buttons(none.card(), "Open Languages").length, 1);
+  });
+});
+
+describe("problems screen: the Repairs needed card, review fixes", () => {
+  /** The card drawn with this split for its first language and this app-files view. */
+  const drawn = (split: Record<string, number | null>, app: Record<string, unknown>) => {
+    const s = screen();
+    const m = model() as unknown as { repairs: { cards: { languages: { locale: string }[]; split?: unknown }[]; app?: unknown } };
+    const data = m.repairs.cards[0];
+    data.split = Object.fromEntries(data.languages.map((l, i) => [l.locale, i ? { fix: 0, check: 0, retranslate: 0 } : split]));
+    m.repairs.app = app;
+    s.show(m as unknown as ProblemsState);
+    return { s, card: s.panel().findAll((el) => el.getAttribute("data-card") === "repairs" && shown(el))[0] };
+  };
+
+  it("names a file that cannot be read, with Open File in the same card", () => {
+    const texts = { pending: 0, folders: ["assets/l10n"], languages: [], unreadable: [
+      { name: "French", file: "assets/l10n/app_fr.arb", ref: "ref1" }, { name: "web", file: null, ref: null }] };
+    const { s, card } = drawn({ fix: 1, check: 0, retranslate: 0 }, { update: { state: "unreadable", texts }, result: null });
+    assert.match(card.textContent, /French: assets\/l10n\/app_fr\.arb cannot be read/);
+    assert.equal(buttons(card, "Open Languages").length, 1, "a set with no file to name points to the settings");
+    assert.doesNotMatch(card.textContent, /Comparing the app's files|App files not updated/);
+    buttons(card, "Open File")[0].click();
+    assert.ok(s.posted.some((m) => (m as { type?: string; ref?: string }).type === "openRef" && (m as { ref?: string }).ref === "ref1"));
+  });
+
+  it("says retranslation is not counted yet, and keeps its button", () => {
+    const { card } = drawn({ fix: 2, check: 0, retranslate: null }, { update: null, result: null });
+    assert.match(card.textContent, /Not counted yet: how many need retranslation\./);
+    assert.match(card.textContent, /2 can be fixed now/);
+    assert.equal(buttons(card, "Retranslate").length, 1);
   });
 });

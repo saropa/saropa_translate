@@ -249,6 +249,16 @@
         "category": "%command.category%"
       },
       {
+        "command": "saropaTranslate.openCaptureLog",
+        "title": "%command.openCaptureLog%",
+        "category": "%command.category%"
+      },
+      {
+        "command": "saropaTranslate.openLastRepairLog",
+        "title": "%command.openLastRepairLog%",
+        "category": "%command.category%"
+      },
+      {
         "command": "saropaTranslate.getStarted",
         "title": "%command.getStarted%",
         "category": "%command.category%"
@@ -482,6 +492,10 @@
     },
     "menus": {
       "commandPalette": [
+        {
+          "command": "saropaTranslate.openCaptureLog",
+          "when": "saropaTranslate.logCaptureAvailable"
+        },
         {
           "command": "saropaTranslate.refreshSetup",
           "when": "false"
