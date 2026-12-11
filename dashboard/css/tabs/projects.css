@@ -12,9 +12,6 @@
   gap: 8px;
   min-width: 0;
 }
-/* Flat section (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
-.projects-card + .projects-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
-.projects-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
 
 .projects-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 /* Rows wrap at 380 px: place and name first, then the switch, the arrows and Open. */

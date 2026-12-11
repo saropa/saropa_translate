@@ -116,7 +116,8 @@ describe("HelperService", () => {
     child.emit("exit", 1);
     const out = await started;
     assert.deepEqual([out.ok, out.why, out.log], [false, "exited", file]);
-    assert.ok(out.detail!.includes("port 8765 is in use") && out.detail!.includes("exit code 1"), out.detail);
+    // The helper's own words, and never the exit code (style guide 7.15); the log keeps the code.
+    assert.ok(out.detail!.includes("port 8765 is in use") && !out.detail!.includes("exit code"), out.detail);
     const body = fs.readFileSync(file, "utf8");
     assert.ok(body.includes("OSError: port 8765") && body.includes("ended: exit 1"), body);
     assert.ok(lines.some((l) => l.includes("helper ended with code 1")));

@@ -15,6 +15,7 @@
  *   - the list could not be read: Try Again (a new settings check) and Open Log when one was written;
  *   - Python or the tool files missing: Open Engine;
  *   - a save refused: the tool's reason in the row, with Try Again (the same click again);
+ *   - a window that did not open: said in the row, with Try Again;
  *   - idle runs on but unable to start: one line with Open Settings, where the idle card names the cause;
  *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open (another project) or
  *     Open Languages (this window's), where it is fixed.
@@ -22,7 +23,7 @@
  *
  * No vscode import: the host hands in openProject (extension.ts) and the tests a fake.
  */
-import { CauseCard, causeCard } from "../../causes";
+import { CauseCard, causeCard, thrownReason } from "../../causes";
 import { ListedProject, SettingsData } from "../../checks/kinds/settings";
 import { projectKey } from "../runService";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -240,7 +241,8 @@ async function save(ctx: TabContext, name: string, what: "include" | "move", arg
     }
   } catch (err) {
     ctx.log?.(`projects ${args.join(" ")} threw: ${String((err as Error)?.message || err)}`);
-    ctx.memory[NOTE] = { name, code: "refused", text: String((err as Error)?.message || err), logRef: null, retry } satisfies ProjectsNote;
+    // Plain words around the error's first line (style guide 7.15); the raw error went to the log above.
+    ctx.memory[NOTE] = { name, code: "refused", text: thrownReason(ctx.t, err), logRef: null, retry } satisfies ProjectsNote;
   } finally {
     ctx.memory[BUSY] = null;
     // Translate (and Languages) show the same value read-only, from the same check.

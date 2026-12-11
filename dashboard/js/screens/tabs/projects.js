@@ -68,6 +68,7 @@
   function openButton(row, state, ctx, kind) {
     if (!state.canOpen) { return null; }
     const busy = state.busy && state.busy.name === row.name && state.busy.what === "open";
+    // The label says what opens and where: a bare "Open" named neither.
     return kit.button({ label: busy ? t("projects.row.opening") : t("projects.row.open"), icon: "folder-opened", kind: kind || "secondary",
       ariaLabel: t("projects.row.open_name", { name: row.name }), disabled: Boolean(state.busy),
       onClick: function () { ctx.op("open", { name: row.name }); } });
@@ -162,8 +163,9 @@
     if (!state.rows.length) {
       return [kit.empty(t("projects.empty"), { label: t("projects.empty.open_folder"), onClick: function () { ctx.command("vscode.openFolder"); } }), note];
     }
+    // No title of its own: the tab and the headline above ("2 projects") already name the list, and a third
+    // "Projects" said the same thing again. The name stays for screen readers.
     return el("section", { class: "projects-card", "aria-label": t("projects.title") }, [
-      el("h3", { class: "projects-title", text: t("projects.title") }),
       el("ul", { class: "projects-list" }, state.rows.map(function (r) { return projectRow(r, state, ctx); })),
       // A click on a project that left the list: said once under the list (nothing changed).
       note
@@ -189,8 +191,10 @@
   }
 
   /** Python or the tool files are missing: nothing here can be read until Setup > Engine fixes it. */
-  function unavailable(ctx) {
-    return kit.unavailable({ title: t("projects.unavailable.title"), why: t("projects.unavailable.why"),
+  function unavailable(prereq, ctx) {
+    // Which of the three is missing: "Python or the tool files" left the reader to guess.
+    const why = prereq === "no_python" || prereq === "old_python" ? prereq : "no_tool";
+    return kit.unavailable({ title: t("projects.unavailable.title"), why: t("projects.unavailable." + why),
       action: { label: t("projects.unavailable.open_engine"), onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } } });
   }
 
@@ -284,7 +288,7 @@
       const bad = !off && (state.status === "failed" || state.lastGood);
       // checkedAt is in the key for the failed card, whose "Last good check" label shows it.
       const headParts = [state.rows.length, state.rows.map(function (r) { return r.on; }), state.checkedAt, state.idleOn, state.idleBlocked];
-      slots.off.draw(off ? state.prereq : null, function () { return off ? unavailable(ctx) : null; });
+      slots.off.draw(off ? state.prereq : null, function () { return off ? unavailable(state.prereq, ctx) : null; });
       slots.failed.draw(bad ? [state.status, state.error, state.retrying, headParts] : null,
         function () { return bad ? failed(state, ctx) : null; });
       // With a last good list the headline sits inside the failure card, under its label.

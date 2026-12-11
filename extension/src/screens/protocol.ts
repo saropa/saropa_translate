@@ -413,8 +413,9 @@ export type FromScreen =
   /** The run bar's Keep Going: take back a pending Pause After This Language. */
   | { type: "keepGoing"; runId: string }
   | { type: "resume"; runId: string }
-  | { type: "openLog"; runId: string }
-  | { type: "openRef"; ref: string }
+  /** `anchor`: the run slot of the clicked control's card, where "nothing opened" is said. */
+  | { type: "openLog"; runId: string; anchor?: string }
+  | { type: "openRef"; ref: string; anchor?: string }
   | { type: "op"; tab: TabId; op: string; args: unknown }
   | { type: "confirm"; tab: TabId; confirmId: string }
   | { type: "cancelConfirm"; tab: TabId; confirmId: string }
@@ -549,14 +550,19 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
     }
     case "stop":
     case "resume":
-    case "keepGoing":
-    case "openLog": {
+    case "keepGoing": {
       const runId = id(m.runId);
       return runId ? { type: m.type, runId } : null;
     }
+    case "openLog": {
+      const runId = id(m.runId);
+      const anchor = id(m.anchor);
+      return runId ? { type: "openLog", runId, ...(anchor ? { anchor } : {}) } : null;
+    }
     case "openRef": {
       const ref = id(m.ref);
-      return ref ? { type: "openRef", ref } : null;
+      const anchor = id(m.anchor);
+      return ref ? { type: "openRef", ref, ...(anchor ? { anchor } : {}) } : null;
     }
     case "op": {
       const op = id(m.op);

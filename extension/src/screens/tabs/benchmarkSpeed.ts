@@ -153,7 +153,7 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: "speedSheets" | "s
     script: "translate", args, log: "always" });
   ctx.requestCheck("bench", kind);
   say(ctx, outcome.ok ? { level: "ok", key: kind === "speedSheets" ? "benchmark.note.sheets" : "benchmark.note.report" }
-    : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+    : { level: "problem", key: "benchmark.note.tool_failed", params: { reason: outcome.summary } });
 }
 
 /** One click of the card (every op starts with "speed"). */
@@ -237,5 +237,5 @@ export async function speedConfirm(pending: SpeedPending, ctx: TabContext, data:
   // run goes (W6, model_busy): the bar carries its line and Show It, and a note here would say it twice.
   say(ctx, outcome.ok ? { level: "ok", key: "benchmark.speed.note.done" }
     : ollamaBlocked(outcome) || outcome.cause?.code === "model_busy" ? null
-      : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+      : { level: "problem", key: "benchmark.speed.note.failed", params: { reason: outcome.summary } });
 }

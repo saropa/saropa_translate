@@ -88,7 +88,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 - At most 20 words, one idea each, no first person ("I", "we", "our").
 - A status report says what happened, when, and what to do next.
-- Errors say what failed in plain words, then the fix, then the log path. Never a stack trace or exit code.
+- Errors say what failed, why and what to do (7.15).
 
 ### 3.3 Banned on screens
 
@@ -109,6 +109,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 | levels, blind_approved, native_approved | approved by a model, approved by a person |
 | VRAM | graphics card memory |
 | CLI terms: flags, options, arguments, exit code, stdout | (never shown) |
+| command IDs, job action IDs, setup item IDs, request names, error codes | the thing's name in words |
 
 A unit test scans the string bundles for these words. The store rating prompt's "Finding Saropa Translate
 helpful?" is the one allowed use of "finding".
@@ -129,7 +130,7 @@ Every visible string comes from a string bundle. No text is built from fragments
 | Success | Green check icon and a one-line headline; the time is the header's "Checked {time}" only | The next action as the primary button, or "Nothing to do" |
 | Run finished | Check icon, what was translated, when it ended and how long it took | The verdict and next step as the primary (**Review 24 Texts** when checks held texts back, else **Commit 23 Files**), **Undo This Run** beside it, the log folded |
 | Needs attention | Warning icon on the headline; the primary button names the fix | Counts and where they are |
-| Failed | Error icon, one plain line, the log path, **Open Log**; the last good result below it | The fix if known, else **Try Again** |
+| Failed | Error icon, one plain line, the log path as a link, **Open Log**; the last good result below it | The fix if known, else **Try Again** |
 | Not available | Title, one line why, one button to fix it | Never a disabled screen without a reason |
 
 **The run panel.** A translation run (or a Redo, whichever tab started it) is shown, while it runs or waits
@@ -334,7 +335,18 @@ except a spinner. Under reduce motion nothing moves.
     a button show in that button's own card or step, directly under it: never at the top of the screen, in a banner or
     in another block. A card keeps its slot while the screen redraws; a card that left the screen hands its line to the
     nearest list of actions. While a tab says a run's result itself, the run bar shows only the progress. The one
-    exception is a translation run, drawn in the run panel (4).
+    exception is a translation run, drawn in the run panel (4). A link or **Open Log** that finds nothing to open says
+    so in its own card too. An action with no card (a Command Palette or status menu pick) answers in a notification.
+15. **Every error and offer explains itself**, on screens, in notifications, in tooltips and in the tool's own output:
+    - An error says in plain words what failed, why, and what to do. No command IDs, exit codes or raw paths as
+      prose: a path is named only so it can be opened, and a shell command goes on a **Copy Command** button or its own
+      code line, never inside the sentence of a failure.
+    - Every file, folder and log it mentions is clickable: a file opens, a folder is shown in the file manager. On
+      screens this is automatic (`extension/src/pathLinks.ts` finds the paths in every state sent, `kit.linkPaths`
+      draws the links), so a card only has to put the path in its words. In a notification, pass the sentence through
+      `linkNotification`.
+    - Anything offered (an update, an install, a download) says in the same card what it is and why it is offered
+      ("llama.cpp, the program that runs this model, is not installed"), not only its name and a button.
 
 ## 8. Before a screen goes to the owner
 
@@ -343,3 +355,4 @@ except a spinner. Under reduce motion nothing moves.
 - [ ] Text sizes and spacing from the scale tokens only; controls 26 px, rows 22 px
 - [ ] Banned-word, raw-color, button-look and marker guard tests pass
 - [ ] Every warning on the tab names its fix inline (7.11); list each warning and its fix in the hand-over
+- [ ] Every error is in its card, in plain words, with its paths clickable; every offer says what and why (7.14, 7.15)
