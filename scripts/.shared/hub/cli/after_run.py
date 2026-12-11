@@ -8,7 +8,7 @@ Commands (``scripts/translate.py after_run ...``)::
     after_run <folder> disable STEP
     after_run <folder> auto STEP on|off [--confirm-irreversible]
     after_run <folder> run STEP [--confirm-irreversible] [--json]
-    after_run <folder> run-auto [--when after|before] [--json]
+    after_run <folder> run-auto [--when after|before|before_commit|written] [--json]
     after_run <folder> interpreters [--json]
     after_run <folder> python STEP PATH|default [--json]
     after_run <folder> app-files [--json]
@@ -28,7 +28,11 @@ this PC with their versions; ``python`` keeps the one a script runs with
 (the owner's act, like ``enable``: a Python is what runs). Every step has a
 ``when``: ``after`` (default; ``run-auto`` runs these, then the ``check``
 steps), ``before`` (``run-auto --when before``, before a translation run;
-a failure there stops the run) or ``manual`` (Run Now only).
+a failure there stops the run), ``before_commit`` (``run-auto --when
+before_commit``, right after translations are written and before any commit:
+the project's own cleanup that its commit check needs) or ``manual`` (Run Now
+only). ``run-auto --when written`` is the whole chain after a write when no
+automatic commit sits between: before_commit, then after, then check.
 
 The steps are listed in the project's settings (``after_run``; added with
 ``projconf <folder> change --op add-after-step``). A settings file is not the
@@ -106,8 +110,16 @@ UNKNOWN_SET = "after_run.refused.unknown_set"
 BAD_PATTERN = "after_run.refused.bad_pattern"
 OWN_FOLDER = "after_run.refused.own_folder"
 ON_OFF = ("on", "off")
-# The moments run-auto serves: "after" a translation run (the after steps, then the checks), "before" one.
-PHASES = ("after", "before")
+# The moments run-auto serves, each as the step moments (``when``) it runs, in that order. "after" a translation run
+# (the after steps, then the checks); "before" one; "before_commit" (the cleanup a commit needs, run on its own when
+# the tool's automatic commit follows); "written" (everything after a write, when no automatic commit follows).
+PHASE_STEPS = {
+    "after": ("after", "check"),
+    "before": ("before",),
+    "before_commit": ("before_commit",),
+    "written": ("before_commit", "after", "check"),
+}
+PHASES = tuple(PHASE_STEPS)
 # The word that puts a script back on the default Python (the one running the tool).
 DEFAULT_PYTHON = "default"
 
@@ -398,9 +410,8 @@ def _chain(project: steps.Project, record: dict, phase: str) -> list:
     what the after steps left, so it goes last. Whether each still may run is
     decided when its turn comes.
     """
-    wanted = ("after", "check") if phase == "after" else (phase,)
     chain = []
-    for when in wanted:
+    for when in PHASE_STEPS[phase]:
         for step in project.steps:
             kept = record.get(step.name.casefold())
             if step.when == when and isinstance(kept, dict) and kept.get("auto") is True:
@@ -437,7 +448,7 @@ def _run_auto(hub: Path, project: steps.Project, sink, phase: str = "after") -> 
     if refused is not None:
         return _result_doc(project, [], [refused], []), _common.FAILED
     runs: list[dict] = []
-    # Set by a failed before or after step only: a failed check is a finding, so the other checks still run.
+    # Set by any failed step but a check: a failed check is a finding, so the other checks still run.
     stopped = False
     skipped: list[dict] = []
     code = _common.OK

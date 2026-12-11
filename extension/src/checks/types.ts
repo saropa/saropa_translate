@@ -624,7 +624,8 @@ export interface AfterRunStep {
   /**
    * Work item 18b (project scripts). Optional: a hub older than 18b sends none, and the card then draws the step
    * as a command that runs after a translation run, as before.
-   *   when: after (default), before a translation run, check (reads as Passed / Found problems), manual (Run Now only);
+   *   when: after (default), before a translation run, before_commit (the cleanup a commit needs: right after
+   *     translations are written, ahead of the Git step), check (reads as Passed / Found problems), manual (Run Now only);
    *   kind: "script" for a Python file in the project, run by the Python chosen on this PC;
    *   python: that Python, its version and whether it meets requires_python (null for a command step).
    */
@@ -638,7 +639,7 @@ export interface AfterRunStep {
 }
 
 /** When a project step runs by itself (18b); every step can also run on demand. */
-export type AfterRunWhen = "after" | "before" | "check" | "manual";
+export type AfterRunWhen = "after" | "before" | "before_commit" | "check" | "manual";
 
 /** The Python a project script runs with on this PC (after-run-steps.v1 `python`, 18b). */
 export interface AfterRunPython {

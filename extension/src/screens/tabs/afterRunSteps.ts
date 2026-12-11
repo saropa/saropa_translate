@@ -160,8 +160,8 @@ const DRAFT = "afterRun.draft";
 const PICKED = "afterRun.appPick";
 const GENERAL = "";
 
-/** The four moments of a step, in the order the form offers them. */
-const WHENS: readonly AfterRunWhen[] = ["after", "before", "check", "manual"];
+/** The moments of a step, in the order the form offers them. */
+const WHENS: readonly AfterRunWhen[] = ["after", "before_commit", "before", "check", "manual"];
 
 /** What a confirm or one-click button of this section carries back. */
 export interface AfterRunConfirm {
@@ -216,8 +216,12 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   const last = folder ? readLastRun(ctx.kept?.get(afterRunKey("last", folder))) : null;
   // A wait for the Git step is shown unless the list shows no step that runs after a run: the wait is recorded even
   // when the list was not read in this window (run-auto decides then), and must not claim steps that are all off.
-  const afterOn = !data || data.list.steps.some((s) => s.auto && (s.when ?? "after") !== "before");
-  const wait = folder && afterOn ? readWaiting(ctx.kept?.get(afterRunKey("waiting", folder))) : null;
+  // A before-commit step runs ahead of the Git step, so it alone never waits for the commit; it can still be put
+  // off until the work under way ends.
+  const kept = folder ? readWaiting(ctx.kept?.get(afterRunKey("waiting", folder))) : null;
+  const held = kept?.on === "run" ? ["before"] : ["before", "before_commit"];
+  const afterOn = !data || data.list.steps.some((s) => s.auto && !held.includes(s.when ?? "after"));
+  const wait = afterOn ? kept : null;
   // Waiting for the work under way is told apart from waiting for the commit: only the latter has Finish to open.
   const auto = { waiting: !!wait, ...(wait?.on === "run" ? { forRun: true as const } : {}),
     last: last ? { ...last, logRef: last.log ? ctx.ref(last.log) : null } : null };

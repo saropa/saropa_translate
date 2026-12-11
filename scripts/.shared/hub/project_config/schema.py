@@ -34,7 +34,7 @@ Fields (``schema`` and ``resources`` are required)::
                     "note": "...", "exit_codes": {"2": "Lock held"}},
                    {"name": "Check keys", "script": "tools/check_keys.py",  # a project script (18b)
                     "args": ["--strict"], "cwd": "tools", "requires_python": ">=3.10",
-                    "when": "check"}],                     # after | before | check | manual
+                    "when": "check"}],                     # after | before | before_commit | check | manual
      "context": {"description": "A contact manager for small teams",   # optional: sent in every
                  "audience": "Office staff, not technical"}}           # translation request
     A resource may also set ``"variety_fallback": "full" | "base"`` (WS27).
@@ -136,7 +136,7 @@ AFTER_RUN_KEYS = ("name", "command", "irreversible", "note", "exit_codes",
                   "when", "script", "args", "cwd", "requires_python")
 # When a project script is offered to run by itself (work item 18b). Every script can also run on demand;
 # "manual" means only on demand. "after" is the default, so a step written before 18b keeps its meaning.
-STEP_WHEN = ("after", "before", "check", "manual")
+STEP_WHEN = ("after", "before", "before_commit", "check", "manual")
 # A version requirement such as ">=3.10", "3.12" (that version or newer) or ">=3.10,<3.14".
 _PYTHON_SPEC = re.compile(r"\s*(?:(>=|<=|==|!=|>|<)\s*)?\d{1,2}(?:\.\d{1,3}){0,2}\s*")
 # Longest step name and note: a name is a card title, a note a few sentences on the card.
