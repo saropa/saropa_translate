@@ -195,7 +195,6 @@
   "settings.setup.note": "Use the fix on each item inside.",
   "settings.setup.unreadable_note": "Use Re-check inside.",
   "settings.failed_note": "This check failed. See the card at the top.",
-  "settings.info": "What {name} does",
   "settings.saving": "Saving…",
   "settings.recommended": "{value} (recommended)",
   "settings.override": "{name} is set on this PC, so the choice here is not used.",

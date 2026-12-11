@@ -447,11 +447,12 @@ describe("settings inventory (plan step 10)", () => {
     }
   });
 
-  it("every tab that draws catalog rows draws an (i) button with its explanation", () => {
-    // The per-tab tests check the (i) of each row; this keeps a tab from dropping the button entirely.
+  it("every tab that draws catalog rows draws the shared Explain toggle", () => {
+    // The per-tab tests check the toggle of each row; this keeps a tab from dropping it or building its own.
     for (const file of ["engines.js", "overview.js", "problems.js", "review.js", "translate.js", "settings.js"]) {
       const js = repoFile("dashboard", "js", "screens", "tabs", file);
-      assert.ok(js.includes("set-info") && js.includes("aria-expanded") && js.includes("set-about"), `${file}: no (i)`);
+      assert.ok(js.includes("kit.explain("), `${file}: no explanation toggle`);
+      assert.ok(!js.includes("iconButton(\"info\""), `${file}: an (i) icon that expands`);
     }
   });
 
