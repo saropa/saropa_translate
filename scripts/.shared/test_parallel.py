@@ -150,10 +150,14 @@ def free_memory_gb() -> float | None:
         return None
 
 
-def worker_count(units: int) -> tuple[int, str]:
-    """How many children run at once, and why: capped by cores, free memory and the files to run."""
+def worker_count(units: int, free: float | None = None) -> tuple[int, str]:
+    """How many children run at once, and why: capped by cores, free memory and the files to run.
+
+    *free* is the free memory in GB when the caller already measured it (so the
+    speed report names the same number); None measures it here.
+    """
     cores = os.cpu_count() or 1
-    free = free_memory_gb()
+    free = free_memory_gb() if free is None else free
     # Unknown memory leaves the cores as the only limit.
     by_memory = cores if free is None else int((free - MEMORY_RESERVE_GB) / MEMORY_PER_WORKER_GB)
     count = max(1, min(cores, by_memory, units))

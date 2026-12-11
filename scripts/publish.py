@@ -190,6 +190,7 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
         passed = flow.run_build(mode, tests, flow.BUILD_TEST_SUITES if mode == "full" else None)
         # Set on every attempt, so a Retry replaces the earlier attempt's skips.
         run.notes[name] = tests.get("skipped", "")
+        run.slow[name] = tests.get("slow", "")
         if not passed:
             log = publish_log.active()
             where = f"; full log: {log.path}" if log else ""

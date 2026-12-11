@@ -362,6 +362,8 @@ class TestTally:
         self.started: float | None = None
         # True when a recorded clean pass stood in for (some of) the tests.
         self.reused = False
+        # Why the run had fewer workers than it could, with the fix; "" for a full-speed run.
+        self.slow = ""
 
     def skip_note(self) -> str:
         """What a passing step must still say: suites and tests that were skipped, ``""`` for none."""
@@ -517,6 +519,9 @@ class BuildView:
                 tally.started = time.monotonic()
             self.log.line(str(event.get("text", "")))
             self._show(self.log.redact(str(event.get("text", ""))))
+        elif kind == "slow":
+            # Kept to be repeated after the result, where the long run time raises the question.
+            tally.slow = str(event.get("reason", ""))
         elif kind == "skip_suite":
             tally.skipped_suites.append((str(event.get("name", "")), str(event.get("reason", ""))))
         elif kind == "broke":
@@ -557,6 +562,8 @@ class BuildView:
                 lines.append((color, f"  tests: {tally.passed} passed, {tally.failed} failed, "
                                      f"{tally.skipped} skipped{reused}; "
                                      f"{elapsed(time.monotonic() - tally.started)}"))
+            if tally.slow:
+                lines.append(("yellow", f"  {tally.slow}"))
             for name, reason in tally.skipped_suites:
                 lines.append(("yellow", f"  SKIPPED suite {name}: {reason}"))
             if not ok:
