@@ -425,8 +425,8 @@ describe("Problems screen: row actions", () => {
     r.fire("contextmenu", { clientX: 10, clientY: 10 } as never);
     const items = s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item"));
     const labels = items.map((el) => el.textContent);
-    assert.ok(labels.includes("Keep Text in English"));
-    items.find((el) => el.textContent === "Keep Word in English")!.click();
+    assert.ok(labels.includes("Keep This Text in English"));
+    items.find((el) => el.textContent === "Keep a Word of This Text in English…")!.click();
     buttons(row(s.panel(), "p-395ab343889d3764"), "Keep \"Fahrenheit\"")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "keepWord", args: { id: "p-395ab343889d3764", word: "Fahrenheit" } });
   });
@@ -1327,7 +1327,7 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
     s.show(withSettings());
     const target = row(s.panel(), "p-07a8a3536d3d47fe");
     target.fire("contextmenu", { clientX: 10, clientY: 10 } as never);
-    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add to Glossary")[0].click();
+    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add This Text to the Glossary…")[0].click();
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
     assert.ok(r.textContent.includes("This project's glossary, kept by the tool"));
     const boxes = r.findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"));
@@ -1354,7 +1354,7 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
 
   it("every new string is in the catalog", () => {
     const catalog = strings();
-    for (const key of ["problems.button.allowDiff", "problems.action.allow_diff", "problems.action.glossary", "problems.bar.info",
+    for (const key of ["problems.button.allowDiff", "problems.action.allow_diff", "problems.action.glossary",
       "problems.bar.copy", "problems.allow.title_parity", "problems.allow.title_identical", "problems.allow.what_parity",
       "problems.allow.what_identical", "problems.allow.reason", "problems.allow.save", "problems.glossary.title",
       "problems.glossary.term", "problems.glossary.translation", "problems.glossary.save"]) {

@@ -860,14 +860,15 @@
       // The toggle names the row it opens, for a screen reader that lands on it alone.
       r.toggle.setAttribute("aria-label", t("overview.row.toggle", { language: row.name }));
       // The menu is rebuilt only when what applies changed, so an open menu is not closed for nothing.
-      const items = JSON.stringify([row.menu, row.off, state.busy, state.outdated || null, row.name]);
+      // The name is part of the key: the items say it, and a settings change can alter it.
+      const items = JSON.stringify([row.name, row.menu, row.off, state.busy, state.outdated || null]);
       if (items !== r.items) {
         r.items = items;
         r.menu.button.setAttribute("aria-label", t("overview.row.menu", { language: row.name }));
         r.menu.button.setAttribute("title", t("overview.row.menu", { language: row.name }));
         r.menu.update(MENU_ITEMS.map(function (id) {
           // Change Languages applies to every row; the rest only where the controller says so.
-          // Each item names its language ("Export German Report"): the open menu hides which row it came from.
+          // Each label names its object, the row's language: "Export Report" alone did not say of what.
           return { id: id, label: t("overview.menu." + id, { language: row.name }), icon: MENU_ICONS[id], hidden: id !== "change_languages" && row.menu.indexOf(id) < 0,
             // A run under way on this screen would refuse a second one; the item waits instead. Write Safe
             // Fixes runs repair --apply, which an outdated window may not (item 28).
@@ -1167,19 +1168,14 @@
   // ---------------------------------------------------------------- project choices (settings UI plan 4.5)
 
   /**
-   * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
-   * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set, focus kept on the button.
+   * A setting's name with its Explain toggle (kit.explain), which opens the catalog's explanation inline
+   * under it (settings UI plan 4.7 item 2).
    */
   function settingName(s) {
     const aboutId = "ov-about-" + s.id.replace(/[^A-Za-z0-9_-]/g, "_");
-    const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: s.about });
-    const button = kit.iconButton("info", t("overview.settings.info", { name: s.label }), function () {
-      about.hidden = !about.hidden;
-      button.setAttribute("aria-expanded", String(!about.hidden));
-    }, { class: "set-info" });
-    button.setAttribute("aria-expanded", "false");
-    button.setAttribute("aria-controls", aboutId);
-    return { head: el("span", { class: "set-setting-name" }, [el("span", { class: "set-setting-label", text: s.label }), button]), about: about };
+    const label = el("span", { class: "set-setting-label", text: s.label });
+    const parts = kit.explain({ id: aboutId, text: s.about, about: label });
+    return { head: el("span", { class: "set-setting-name" }, [label, parts.button]), about: parts.about };
   }
 
   /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
@@ -1190,7 +1186,7 @@
   }
 
   /**
-   * One setting row with its (i): built from one settingName call so the button opens its own text.
+   * One setting row with its Explain toggle: built from one settingName call so the button opens its own text.
    * control sits in the head (a switch); body sits under it (picks, lists, ticks).
    */
   function choiceRow(s, control, body, ctx) {

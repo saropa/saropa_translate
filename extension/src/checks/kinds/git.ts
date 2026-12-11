@@ -12,6 +12,7 @@
 import { readGitState, GitData } from "../../git/finishModel";
 import { gitRunner } from "../../git/gitCli";
 import { CheckContext, CheckDefinition, CheckFailed } from "../types";
+import { PROJECT_FOLDER } from "../../projectFolder";
 
 /** How often the state is read again while Finish is on view; a status read takes a fraction of a second. */
 const EVERY_MS = 30_000;
@@ -38,7 +39,7 @@ export const kind: CheckDefinition<GitData> = {
   run: (ctx) => runGit(ctx),
   triggers: {
     after: ["project", "review"],
-    files: [".saropa-translate/levels.jsonl", ".saropa-translate/parked.jsonl", ".saropa-translate/provenance/**"],
+    files: [`${PROJECT_FOLDER}/levels.jsonl`, `${PROJECT_FOLDER}/parked.jsonl`, `${PROJECT_FOLDER}/provenance/**`],
     focus: true,
     everyMs: EVERY_MS,
   },

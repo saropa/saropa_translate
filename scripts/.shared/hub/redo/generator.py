@@ -24,6 +24,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hub.project_folder import OLD_PROJECT_FOLDER, SHARED_FOLDER
+
 from . import oldcache
 
 # Script files an old generator is written in.
@@ -39,7 +41,7 @@ _MAX_BYTES = 2 * 1024 * 1024
 # Folders never read: build output, dependencies, version control, the
 # hub's own state folder and the cache folders themselves (data, not code).
 _SKIP_DIRS = frozenset({".git", "node_modules", ".dart_tool", "build", "dist", "out", ".venv", "venv",
-                        "__pycache__", "worktrees", ".saropa-translate", ".cache"})
+                        "__pycache__", "worktrees", SHARED_FOLDER, OLD_PROJECT_FOLDER, ".cache"})
 MAX_DEPTH = 8
 
 

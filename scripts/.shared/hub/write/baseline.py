@@ -5,7 +5,7 @@ The gate behind ``check --staged`` (pre-commit) and ``--fail-on new``
 value, and fail on any hard finding that is not in the project's baseline.
 No model, no daemon, no Ollama, no write to a catalog.
 
-``<project>/.saropa-translate/baseline.json`` lists damage that existed when
+``<project>/.saropa/translate/baseline.json`` lists damage that existed when
 the project joined the hub. It is shrink-only (plan 3.10, Q4-Q6):
 
 * a finding not in the baseline fails the gate, even when old ones remain;
@@ -36,9 +36,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from hub.project_folder import project_folder
 from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
-from hub.memory._common import STATE_FOLDER, StringId, value_hash
+from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.validate import HARD, Finding, validate
@@ -130,8 +131,8 @@ class Orphan:
 
 
 def baseline_path(project_root: Path) -> Path:
-    """``<project>/.saropa-translate/baseline.json``."""
-    return Path(project_root) / STATE_FOLDER / FILE_NAME
+    """``<project>/.saropa/translate/baseline.json``."""
+    return project_folder(project_root) / FILE_NAME
 
 
 def load(path: Path) -> frozenset[tuple]:

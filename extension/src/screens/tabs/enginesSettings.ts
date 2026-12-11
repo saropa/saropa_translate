@@ -12,7 +12,7 @@
  *     in order; one click adds or removes one.
  *   - Allow part of this model in main memory (B51): per installed model, a switch, developer view only.
  *
- * Every label and (i) text comes from the tool's settings catalog, so screen and tool never disagree.
+ * Every label and explanation text comes from the tool's settings catalog, so screen and tool never disagree.
  * Every save is `settings set shared ...`, the command the tool's allow-list checks, and its outcome
  * stands in the row that was clicked (saving, saved, or the tool's own refusal with its log).
  *
@@ -72,6 +72,8 @@ export interface ModelSettings {
   fallbacks: NamedModel[];
   /** Installed smaller models not yet in the list, for Add. */
   offered: NamedModel[];
+  /** A smaller model that is not on this PC can be downloaded; the screen says so when nothing is offered. */
+  canDownloadSmaller: boolean;
   /** Developer view: part of the model may run from main memory; null for everyone else. */
   offload: boolean | null;
   outcome: OutcomeView | null;
@@ -160,6 +162,16 @@ function smaller(cli: EnginesData["cli"] | null, row: CliModelRow): CliModelRow[
     .sort((a, b) => (b.installed_size_bytes || 0) - (a.installed_size_bytes || 0));
 }
 
+/**
+ * Whether the model table offers a download smaller than this installed model. Both sizes must be
+ * known, and a row with no offer has no Download button, so the screen never points at one.
+ */
+function downloadableSmaller(cli: EnginesData["cli"] | null, row: CliModelRow): boolean {
+  const size = row.installed_size_bytes;
+  return !!size && (cli?.models || []).some((m) => m.installed === false && m.offer !== "none"
+    && !!m.download_bytes && m.download_bytes < size);
+}
+
 /** A switch for an on/off row, or null when the row is missing or not for this view. */
 function switchOf(ctx: TabContext, data: SettingsData, id: string): EngineSwitch | null {
   const row = rowOf(data, id);
@@ -222,6 +234,7 @@ export function settingsView(ctx: TabContext, settings: CheckResult<SettingsData
     models[m.tag] = {
       fallbacks: chosen.map((tag) => named(cli, tag)),
       offered: smaller(cli, m).filter((s) => !chosen.includes(s.tag)).map((s) => named(cli, s.tag)),
+      canDownloadSmaller: downloadableSmaller(cli, m),
       offload: offloadRow ? offloaded.includes(m.tag) : null,
       outcome: lines[`${STEP_DOWN}:${m.tag}`] || lines[`${OFFLOAD}:${m.tag}`] || null,
     };

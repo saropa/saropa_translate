@@ -325,7 +325,7 @@ class ComposedTests(unittest.TestCase):
         english = {"weatherA": "Sunny",
                    "weatherNow": {"message": "Weather in {0}", "comment": ["{0} is the city name"]}}
         project = wp.make_project(Path(self._tmp.name), english, {"es-MX": {"weatherA": "Soleado"}})
-        config = Path(project.root) / ".saropa-translate" / "config.json"
+        config = Path(project.root) / ".saropa/translate" / "config.json"
         cfg = json.loads(config.read_text(encoding="utf-8"))
         # The tone names the base language only, so es-MX must inherit it (tone fix); the context is the
         # project's own description and audience (app description feature).

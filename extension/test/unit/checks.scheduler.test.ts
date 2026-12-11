@@ -80,7 +80,7 @@ describe("watch helpers (plan 4A.4)", () => {
     assert.ok(globToRegExp("**/*.arb").test("lib/l10n/app_de.arb"));
     assert.ok(globToRegExp("**/*.arb").test("app.ARB"));
     assert.ok(!globToRegExp("*.arb").test("lib/app.arb"));
-    assert.ok(globToRegExp(".saropa-translate/**").test(".saropa-translate/config.yaml"));
+    assert.ok(globToRegExp(".saropa/translate/**").test(".saropa/translate/config.yaml"));
     assert.ok(globToRegExp("package.nls*.json").test("package.nls.de.json"));
   });
 
@@ -220,7 +220,7 @@ describe("check scheduler (contract C-C)", () => {
       assert.ok(!matchesAny(file, TRANSLATION_FILES), file);
     }
     assert.ok(isSuiteFile(".SAROPA/diagnostics/lints.json"));
-    assert.ok(!isSuiteFile(".saropa-translate/config.yaml"));
+    assert.ok(!isSuiteFile(".saropa/translate/config.yaml"));
   });
 
   it("nothing runs before the prerequisite check passed; waiting kinds run when it does", async () => {

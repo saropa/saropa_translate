@@ -192,8 +192,8 @@ class _Case(unittest.TestCase):
                   "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                                  "pattern": "lib/l10n/app_{file_tag}.arb"}],
                   "dnt_terms": [], "parity_exceptions": [], "identical_allowed": []}
-        (root / ".saropa-translate").mkdir()
-        (root / ".saropa-translate" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (root / ".saropa/translate").mkdir(parents=True)
+        (root / ".saropa/translate" / "config.json").write_text(json.dumps(config), encoding="utf-8")
         self.project = ProjectRef.load(root, "app")
         self.hub = self.tmp / "hub"
         self.hub.mkdir()

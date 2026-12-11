@@ -58,7 +58,7 @@ def go_ahead() -> GoAhead:
 
 def configure(project: ProjectRef, *, adapt_on: bool = True, fallback: str | None = None) -> ProjectRef:
     """*project* reloaded with ``varieties.pt`` (explicit base pt-BR, adapt as given) and the resource fallback."""
-    path = Path(project.root) / ".saropa-translate" / "config.json"
+    path = Path(project.root) / ".saropa/translate" / "config.json"
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg["varieties"] = {"pt": {"base": "pt-BR", "adapt": adapt_on}}
     # Only when asked: absent means the adapter's default (full files).

@@ -119,7 +119,7 @@ class ProjectRef:
     @classmethod
     def load(cls, root: Path, name: str | None = None, backup_root: Path | None = None,
              fallback: Path | None = None) -> ProjectRef:
-        """Read ``<root>/.saropa-translate/config`` through WS07's loader (ConfigError on any problem).
+        """Read ``<root>/.saropa/translate/config`` through WS07's loader (ConfigError on any problem).
 
         *fallback* is the tool's own copy of the settings (``Target.hub_config``),
         read when the project has no file of its own. Integrator fix: without it,

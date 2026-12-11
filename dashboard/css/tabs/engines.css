@@ -301,14 +301,14 @@ a.btn.btn-primary.engines-primary-link:hover {
 /* A model row: name first, then the facts in a grid that becomes a list on narrow screens. */
 .engines-model {
   display: grid;
-  grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(0, 1fr));
   align-items: start;
   gap: 4px 12px;
 }
 
 /* The Ollama way of the larger model's card: no name or license column (the card says both once). */
 .engines-model.is-way {
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 /* The larger model's ways to run it: flat groups parted by space, never boxes inside the card. */
@@ -333,6 +333,12 @@ a.btn.btn-primary.engines-primary-link:hover {
   align-items: baseline;
   gap: 2px 8px;
   min-width: 0;
+}
+
+/* The "..." button sits on its model's title line, centered on it (the line itself aligns text baselines). */
+.engines-model-name .kit-menu-button,
+.engines-way-head .kit-menu-button {
+  align-self: center;
 }
 
 .engines-model-fact,
@@ -397,7 +403,7 @@ a.btn.btn-primary.engines-primary-link:hover {
 @media (max-width: 900px) {
   /* Two steps per line. */
   .engines-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .engines-model, .engines-model.is-way { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .engines-model, .engines-model.is-way { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .engines-model-name { grid-column: 1 / -1; }
 }
 

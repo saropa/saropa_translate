@@ -74,7 +74,7 @@ class _Project(unittest.TestCase):
         data = {"schema": "project-config.v1", "name": "app", "resources": [
             {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
              "pattern": "lib/l10n/app_{file_tag}.arb"}], **extra}
-        self.write(".saropa-translate/config.json", json.dumps(data))
+        self.write(".saropa/translate/config.json", json.dumps(data))
 
     def index(self, **kwargs) -> "lookup.ProjectIndex":
         """An index over the project that records warnings."""
@@ -146,7 +146,7 @@ class AnswerTests(_Project):
         """Two resources hold the key; config order decides."""
         self.write("other/en.json", '{"buttonSave": "Keep"}')
         self.write("other/de.json", '{"buttonSave": "Behalten"}')
-        self.write(".saropa-translate/config.json", json.dumps({
+        self.write(".saropa/translate/config.json", json.dumps({
             "schema": "project-config.v1", "name": "app", "locales": ["de"], "resources": [
                 {"name": "web", "adapter": "web_json", "source": "other/en.json", "pattern": "other/{file_tag}.json"},
                 {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
@@ -157,8 +157,8 @@ class AnswerTests(_Project):
 
     def test_without_a_config_the_files_are_detected(self):
         """An unconfigured project answers, and nothing is saved into it or the hub."""
-        (self.root / ".saropa-translate" / "config.json").unlink()
-        (self.root / ".saropa-translate").rmdir()
+        (self.root / ".saropa/translate" / "config.json").unlink()
+        (self.root / ".saropa/translate").rmdir()
         before = sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*"))
         reply = self.ask(self.index())
         self.assertEqual([r["locale"] for r in reply["values"]], ["de", "es"])

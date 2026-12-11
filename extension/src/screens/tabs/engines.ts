@@ -435,9 +435,10 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
     actions.push({ op: "download", args: { tag: r.tag }, label: r.download_text ? "engines.action.download_row_size" : "engines.action.download_row",
       params, gate: "download" });
   }
-  // On this PC and not the default: it can become the default (Use This Model) or be removed.
+  // On this PC and not the default: it can become the default or be removed. These are menu items, so each label
+  // names the model ("Use This Model" did not say which).
   if (r.installed && !r.is_default && r.fits !== false && !r.model_id.startsWith("local:")) {
-    actions.push({ op: "makeDefault", args: { tag: r.tag }, label: "engines.action.use", params, gate: "write" });
+    actions.push({ op: "makeDefault", args: { tag: r.tag }, label: "engines.action.make_default", params, gate: "write" });
   }
   if (r.installed && !r.model_id.startsWith("local:")) {
     actions.push({ op: "useForLanguage", args: { tag: r.tag }, label: "engines.action.use_language", params, gate: "write" });
@@ -451,7 +452,8 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   }
   // A suggested upgrade that was set aside with Not Now can be brought back from its row.
   if (role === "suggested" && dismissed && dismissed === r.tag) {
-    actions.push({ op: "showUpgrade", label: "engines.action.show_upgrade", params });
+    // Its own string: the setup step's button of the same act has no model name to fill in.
+    actions.push({ op: "showUpgrade", label: "engines.action.show_upgrade_model", params });
   }
   // A badge on the row must come with its fix on the row (owner rule: no warning without its control). The
   // "..." menu alone does not count: it hides the act. Rows without a warning get none.

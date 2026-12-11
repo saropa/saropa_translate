@@ -137,7 +137,7 @@ class GuardTests(unittest.TestCase):
     def test_source_and_other_files_allowed(self):
         """The US English source, the config and a file outside any project are allowed."""
         for path in (self.project.root / "l10n" / "bundle.l10n.json",
-                     self.project.root / ".saropa-translate" / "config.json", Path(self._tmp.name) / "notes.md"):
+                     self.project.root / ".saropa/translate" / "config.json", Path(self._tmp.name) / "notes.md"):
             self.assertIsNone(self.decide("Write", path), path)
 
     def test_no_home_or_other_tool_allows(self):

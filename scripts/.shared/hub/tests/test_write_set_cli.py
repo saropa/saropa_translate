@@ -73,7 +73,7 @@ class SetCliTests(unittest.TestCase):
             self.assertEqual(code, set_cli.EXIT_REFUSED, out)
             self.assertIn("not approved yet", out)
         self.assertEqual((self.project.root / wp.ref("de").path).read_bytes(), before)
-        self.assertFalse((self.project.root / ".saropa-translate" / "protected.jsonl").exists())
+        self.assertFalse((self.project.root / ".saropa/translate" / "protected.jsonl").exists())
 
     def test_folder_path_never_written(self):
         """An approved project named by its folder is refused: a path carries no approval (D30)."""

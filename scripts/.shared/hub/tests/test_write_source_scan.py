@@ -42,7 +42,8 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/startguard.py": "the lock file of a server start, in the system temp folder; never a catalog",
     "engines/signin.py": "the sign-in launcher's copy and its configuration in the hub folder; never a catalog",
     "engines/signin_launch.py": "the record of the last sign-in start, beside the launcher's copy; never a catalog",
-    "memory/_jsonl.py": "hub state stores under .saropa-translate/: protected, known_bad, provenance, levels (WS09)",
+    "memory/_jsonl.py": "hub state stores under .saropa/translate/: protected, known_bad, provenance, levels (WS09)",
+    "project_folder.py": "moves the hub's folder to .saropa/translate/ and keeps its .gitignore rule; never a catalog",
     "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
     "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",
     "report/render.py": "report files (md, csv, json, html) into the --out folder only (WS08)",
@@ -64,7 +65,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/online.py": "online check result cache in the hub folder (B4); never a catalog",
     "engines/upgrade.py": "engine trial summaries in the hub folder (B6); never a catalog",
     # The project's settings file is its one write into a project, behind the D30 approval.
-    "cli/projconf.py": "project settings: the hub copy, and .saropa-translate/config.yaml when approved; never a catalog",
+    "cli/projconf.py": "project settings: the hub copy, and .saropa/translate/config.yaml when approved; never a catalog",
     "health/store.py": "project check cache and change-note record in the hub folder (W2-13); never a catalog",
     "mcp/server.py": "the MCP protocol stream on this process's own stdout (WS25); never a file",
     "mcp/requests.py": "agent requests, proposals, results and log under <hub>/agents (WS25); never a catalog",
