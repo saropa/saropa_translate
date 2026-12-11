@@ -174,15 +174,15 @@ class DoctorTests(_HubFolder):
     def test_clean_project_exits_0(self):
         """A tree no rule applies to is clean."""
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / ".saropa-translate").mkdir()
+            (Path(tmp) / ".saropa/translate").mkdir(parents=True)
             code, out, _ = self.cli("doctor", "--config", tmp)
         self.assertEqual(code, 0)
         self.assertIn("no configuration findings", out)
 
     def _variant_project(self, tmp: str, **extra) -> None:
         """A minimal project config with two English variants and French."""
-        folder = Path(tmp) / ".saropa-translate"
-        folder.mkdir()
+        folder = Path(tmp) / ".saropa/translate"
+        folder.mkdir(parents=True)
         (Path(tmp) / "en.json").write_text('{"a": "Color"}', encoding="utf-8")
         config = {"schema": "project-config.v1", "name": "variants", "locales": ["en-GB", "fr", "en-AU"],
                   "resources": [{"name": "app", "adapter": "vscode_en_json", "source": "en.json",

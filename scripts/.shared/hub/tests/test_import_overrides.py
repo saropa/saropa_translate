@@ -91,7 +91,7 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(code, cli.EXIT_USAGE, out)
         self.assertIn("not approved yet", out)
         self.assertEqual((self.project.root / wp.ref("de").path).read_bytes(), before)
-        self.assertFalse((self.project.root / ".saropa-translate" / "protected.jsonl").exists())
+        self.assertFalse((self.project.root / ".saropa/translate" / "protected.jsonl").exists())
 
     def sid(self, key):
         """The StringId of a de string."""
@@ -438,14 +438,14 @@ class AiReplyArbTests(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         root = self.tmp / "tablet"
         (root / "lib" / "l10n").mkdir(parents=True)
-        (root / ".saropa-translate").mkdir()
+        (root / ".saropa/translate").mkdir(parents=True)
         self.arb(root, "en", self.ENGLISH)
         for tag, values in self.LOCALES.items():
             self.arb(root, tag, {"@@locale": tag, **values})
         cfg = {"schema": "project-config.v1", "name": "tablet", "locales": list(self.LOCALES),
                "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                               "pattern": "lib/l10n/app_{file_tag}.arb"}]}
-        (root / ".saropa-translate" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        (root / ".saropa/translate" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
         self.project = commit.ProjectRef.load(root, "tablet", backup_root=self.tmp / "backups")
         self.name = wp.approve(self.tmp / "hub", self.project)
         self.file = self.tmp / "gemini-reply.json"

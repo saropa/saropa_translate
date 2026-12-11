@@ -166,7 +166,7 @@ apart from present ones, and list repeated registry keys (`audit.duplicate_key`)
 holds that no English source has (`audit.orphan_key`). `doctor` includes `manifest.literal_string`:
 literal user-facing text under `contributes` in a VS Code extension's `package.json`.
 
-Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/hub/project_config/schema.py`):
+Optional keys of a project's `.saropa/translate/config` (full schema: `.shared/hub/project_config/schema.py`):
 
 - `english_only`: key patterns that stay English; `catalog_check --fail-on-missing` skips them.
 - `register`: one text, or a list of `{value, locales, key, resource}` rules; the last match wins.
@@ -207,7 +207,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | Command | Does | Gate |
 |---|---|---|
 | `status` | Hub status: registered projects and the last audit | none (read only) |
-| `projects` | Register projects: `add PATH...` writes the registry and a first hub config; `list`; `approve NAME` records the owner's approval to change the project's files (typed `yes`, or `--yes` after the page's confirmation; refused in an agent session and for protected projects); `revoke NAME` takes it back | `add` writes the registry and a new `.saropa-translate/config.yaml` only; `approve`/`revoke` write the registry only |
+| `projects` | Register projects: `add PATH...` writes the registry and a first hub config; `list`; `approve NAME` records the owner's approval to change the project's files (typed `yes`, or `--yes` after the page's confirmation; refused in an agent session and for protected projects); `revoke NAME` takes it back | `add` writes the registry and a new `.saropa/translate/config.yaml` only; `approve`/`revoke` write the registry only |
 | `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
 | `scan` | On-demand scan of a project's values | none; no model, no daemon |
 | `findings` | List audit findings (`list`) and the QA queue (`qa`); `qa-close` closes QA reports whose linked checks all ran and passed, and reopens ones whose check fires again; `accept` and `unaccept` dismiss or restore suspicious short label warnings | `qa-close` writes `bugs/qa_queue/qa_status.json` only; never a report or a project; `accept` writes the dismissal records (the tool's data folder for a read-only project) |

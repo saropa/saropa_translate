@@ -2,7 +2,7 @@
 
 ``Provenance`` says where a value came from; ``commit_value`` refuses a
 write without one and appends one record per write to
-``<project>/.saropa-translate/provenance/<locale>.jsonl``. A per-locale file
+``<project>/.saropa/translate/provenance/<locale>.jsonl``. A per-locale file
 keeps the contacts project's history in shards (plan 11: "check the
 contacts size before committing; shard if needed").
 
@@ -26,8 +26,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
+from hub.project_folder import project_folder
 from . import _jsonl
-from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
+from ._common import StringId, new_id, utc_now, value_hash
 
 Tier = Literal["reviewed", "manual", "rule", "adapted", "llm_api", "local_model", "legacy"]
 # WS27 task 10: ``adapted`` sits between ``rule`` and ``llm_api`` (Design 5): a model edit bounded by
@@ -88,11 +89,11 @@ class Provenance:
 
 
 def locale_file(project_root: Path, locale: str) -> Path:
-    """``<project>/.saropa-translate/provenance/<locale>.jsonl``; refuses an unsafe tag."""
+    """``<project>/.saropa/translate/provenance/<locale>.jsonl``; refuses an unsafe tag."""
     # The tag is a file name; a separator would write elsewhere.
     if not _LOCALE.match(locale):
         raise ValueError(f"locale {locale!r} is not a plain locale tag")
-    return Path(project_root) / STATE_FOLDER / FOLDER / f"{locale}.jsonl"
+    return project_folder(project_root) / FOLDER / f"{locale}.jsonl"
 
 
 def stamps_of(*, variety: str | None = None, base_hash: str | None = None,

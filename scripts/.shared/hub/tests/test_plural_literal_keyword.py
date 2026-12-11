@@ -126,8 +126,8 @@ class AcceptedTests(unittest.TestCase):
             (folder / "app_en.arb").write_text(json.dumps({"k": EN}), encoding="utf-8")
             target = folder / "app_fr.arb"
             target.write_text(json.dumps({"k": value}), encoding="utf-8")
-            (root / ".saropa-translate").mkdir()
-            (root / ".saropa-translate" / "config.yaml").write_text(json.dumps({
+            (root / ".saropa/translate").mkdir(parents=True)
+            (root / ".saropa/translate" / "config.yaml").write_text(json.dumps({
                 "schema": "project-config.v1", "name": "demo", "locales": ["fr"],
                 "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                                "pattern": "lib/l10n/app_{file_tag}.arb"}]}),
@@ -158,8 +158,8 @@ def arb_project(root, locale, value):
     folder.mkdir(parents=True)
     (folder / "app_en.arb").write_text(json.dumps({"k": EN}), encoding="utf-8")
     (folder / f"app_{locale}.arb").write_text(json.dumps({"k": value}), encoding="utf-8")
-    (root / ".saropa-translate").mkdir()
-    (root / ".saropa-translate" / "config.yaml").write_text(json.dumps({
+    (root / ".saropa/translate").mkdir(parents=True)
+    (root / ".saropa/translate" / "config.yaml").write_text(json.dumps({
         "schema": "project-config.v1", "name": "demo", "locales": [locale],
         "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                        "pattern": "lib/l10n/app_{file_tag}.arb"}]}),
@@ -205,7 +205,7 @@ class DamagedStoreTests(_Temp):
         """A flagged text (so the store is read), a cut-off store line and a registry."""
         super().setUp()
         self.config = arb_project(self.root, "fr", "{n, plural, =1{une pause} other{{n} pauses}}")
-        (self.root / ".saropa-translate" / "protected.jsonl").write_text("{", encoding="utf-8")
+        (self.root / ".saropa/translate" / "protected.jsonl").write_text("{", encoding="utf-8")
         (self.hub / "registry.json").write_text(json.dumps(
             {"schema": "registry.v1", "projects": {"demo": {"path": str(self.root)}}}), encoding="utf-8")
 

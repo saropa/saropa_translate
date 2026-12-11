@@ -2,7 +2,7 @@
 
 `translate.py projconf <folder> show --json`
 
-Read only. Note: the settings **file** `.saropa-translate/config.yaml` also says
+Read only. Note: the settings **file** `.saropa/translate/config.yaml` also says
 `"schema": "project-config.v1"`; this document is the view the screen reads, not the file.
 
 Exit code: `0`; `1` when a settings file exists and cannot be read (document printed, `error` set);

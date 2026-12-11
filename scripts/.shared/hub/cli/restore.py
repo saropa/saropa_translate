@@ -168,7 +168,7 @@ def run(args) -> int:
     hub = _common.hub_root(args)
     try:
         # A registered name resolves first (as ``manifest`` names it), so a whole-file write is found by the
-        # same name, with or without a .saropa-translate/ folder.
+        # same name, with or without a .saropa/translate/ folder.
         target = _common.resolve_project(args.project, hub)
         backup_root = args.backup_root if args.backup_root is not None else default_root()
         # A whole-file run (the Flutter text list) has no catalog values: it is undone file by file, and

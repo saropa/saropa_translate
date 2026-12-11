@@ -142,8 +142,8 @@ class StateTests(_Base):
     def test_unreadable_settings_fail_with_the_document(self):
         """Broken settings: state failed, exit 1, the document still printed with its reason."""
         self.flutter()
-        (self.project / ".saropa-translate").mkdir()
-        (self.project / ".saropa-translate" / "config.json").write_text("{not json", encoding="utf-8")
+        (self.project / ".saropa/translate").mkdir(parents=True)
+        (self.project / ".saropa/translate" / "config.json").write_text("{not json", encoding="utf-8")
         code, out, err = self.cli(str(self.project), "--json")
         doc = json.loads(out)
         self.assertEqual((code, doc["state"]), (1, "failed"))
@@ -471,7 +471,7 @@ class OldCheckTests(_Base):
         write_json(data / "catalogs" / "b.en.json", {"last": "Bye {name}", "shared": "Open {file}"})
         write_json(data / "tm" / "de.json", {"first": "Hallo {nom}", "shared": "{datei} öffnen",
                                              "last": "Tschüss {nom}"})
-        write_json(self.project / ".saropa-translate" / "config.json", {
+        write_json(self.project / ".saropa/translate" / "config.json", {
             "schema": "project-config.v1", "name": "my_app", "locales": ["de"],
             "resources": [{"name": "site", "adapter": "html_tm", "catalogs": "i18n_data/catalogs/*.en.json",
                            "pattern": "i18n_data/tm/{file_tag}.json"}]})
@@ -733,8 +733,8 @@ class SettingsInEveryStateTests(_Base):
         """Broken tool settings: failed with the settings error, and the notes beside it."""
         self.flutter()
         (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
-        (self.project / ".saropa-translate").mkdir()
-        (self.project / ".saropa-translate" / "config.json").write_text("{not json", encoding="utf-8")
+        (self.project / ".saropa/translate").mkdir(parents=True)
+        (self.project / ".saropa/translate" / "config.json").write_text("{not json", encoding="utf-8")
         code, out, _err = self.cli(str(self.project), "--json", "--doctor")
         doc = json.loads(out)
         self.assertEqual((code, doc["error"]["reason_key"]), (1, "health.error.config"))

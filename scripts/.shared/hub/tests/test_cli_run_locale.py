@@ -66,7 +66,7 @@ class MissingCountTests(unittest.TestCase):
         tmp = Path(self._tmp.name)
         english = {"a": "Save", "b": "Open", "c": "Close", "d": "Edit"}
         self.project = wp.make_project(tmp, english, {"de": {"d": "Bearbeiten"}})
-        path = self.project.root / ".saropa-translate" / "config.json"
+        path = self.project.root / ".saropa/translate" / "config.json"
         config = json.loads(path.read_text(encoding="utf-8"))
         config["english_only"] = [{"key": "b"}]
         path.write_text(json.dumps(config), encoding="utf-8")

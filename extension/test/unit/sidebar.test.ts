@@ -447,7 +447,10 @@ describe("project of this window (R37)", () => {
     const file = (name: string): DirEntry => ({ name, dir: false });
     assert.ok(hasTranslationFiles(root, tree({ "": [folder("lib")], lib: [folder("l10n")], [path.join("lib", "l10n")]: [file("app_de.arb")] })));
     assert.ok(hasTranslationFiles(root, tree({ "": [file("package.nls.de.json")] })));
+    assert.ok(hasTranslationFiles(root, tree({ "": [folder(".saropa")], ".saropa": [folder("translate")] })));
+    // A folder not yet moved still marks the project; the shared folder without ours does not.
     assert.ok(hasTranslationFiles(root, tree({ "": [folder(".saropa-translate")] })));
+    assert.ok(!hasTranslationFiles(root, tree({ "": [folder(".saropa")], ".saropa": [folder("diagnostics")] })));
     assert.ok(!hasTranslationFiles(root, tree({ "": [folder("node_modules"), file("readme.md")], node_modules: [file("a.arb")] })));
     assert.ok(!hasTranslationFiles(root, () => null));
   });

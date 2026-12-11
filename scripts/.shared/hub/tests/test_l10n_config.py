@@ -1,4 +1,4 @@
-"""Tests for this repository's own ``.saropa-translate/config.yaml`` (WS21 task 2, ruling R29).
+"""Tests for this repository's own ``.saropa/translate/config.yaml`` (WS21 task 2, ruling R29).
 
 Why: the hub is its own first consumer, so its config must name every one
 of its catalog sets and an audit must run on it. The audit runs on a temp
@@ -31,7 +31,7 @@ from hub.settings import fields  # noqa: E402
 
 # The repository root: tests/ -> hub -> .shared -> scripts -> root.
 REPO = Path(__file__).resolve().parents[4]
-CONFIG = REPO / ".saropa-translate" / "config.yaml"
+CONFIG = REPO / ".saropa/translate" / "config.yaml"
 # Catalog sets of the other two UIs (WS21 proposal table); English source files.
 OTHER_SETS = {"dashboard/strings.en.json": "web_json",
               "extension/package.nls.json": "vscode_nls",
@@ -72,7 +72,7 @@ class ConfigShapeTests(unittest.TestCase):
         for area in _english_areas():
             with self.subTest(area=area):
                 self.assertIn(f"{base}/en/{area}.json", listed,
-                              f"add a resource for {area}.json to .saropa-translate/config.yaml")
+                              f"add a resource for {area}.json to .saropa/translate/config.yaml")
 
     def test_every_resource_source_exists(self):
         """A listed English file that is missing would stop the audit."""
@@ -109,8 +109,8 @@ class AuditOnOwnCatalogsTests(unittest.TestCase):
         """Copy the config and the English catalogs into a temp project root."""
         self._tmp = tempfile.TemporaryDirectory(prefix="saropa_l10n_config_test_")
         self.root = Path(self._tmp.name)
-        (self.root / ".saropa-translate").mkdir()
-        shutil.copy(CONFIG, self.root / ".saropa-translate" / "config.yaml")
+        (self.root / ".saropa/translate").mkdir(parents=True)
+        shutil.copy(CONFIG, self.root / ".saropa/translate" / "config.yaml")
         target = self.root / DEFAULT_ROOT.relative_to(REPO) / "en"
         shutil.copytree(DEFAULT_ROOT / "en", target)
         self.locales = target.parent

@@ -12,7 +12,7 @@ warns again.
 
 Where the records live:
 
-* a normal project: ``<project>/.saropa-translate/protected.jsonl``, the
+* a normal project: ``<project>/.saropa/translate/protected.jsonl``, the
   same file every other "It's fine" is written to;
 * a protected project (``target_paths.is_protected``, read only): the same
   file format in the tool's data folder, because nothing may be written
@@ -27,7 +27,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from hub.memory._common import STATE_FOLDER, StringId
+from hub.project_folder import project_folder
+from hub.memory._common import StringId
 from hub.memory.protected import FILE_NAME, ProtectedStore
 
 from . import catalogs, store
@@ -60,7 +61,7 @@ def dismissal_store(folder: Path, hub: Path) -> ProtectedStore:
     """The store that holds this project's dismissals (see the module docstring for which)."""
     if is_protected_project(folder):
         return ProtectedStore(store.project_folder(hub, folder) / FILE_NAME)
-    return ProtectedStore(Path(folder) / STATE_FOLDER / FILE_NAME)
+    return ProtectedStore(project_folder(folder) / FILE_NAME)
 
 
 def of(judged: catalogs.Catalogs) -> list[Label]:

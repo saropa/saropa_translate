@@ -75,6 +75,10 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 - Buttons: verb first, Title Case, at most four words plus a number ("Fix 12 Broken Texts"). Never "OK",
   "Submit", "Run" or "Apply" alone.
+- **Menu items ("..." and view menus) name their object**, so each reads on its own: the model's or language's
+  name ("Copy Download Command for Qwen 3.5 9B", "Export German Report"), or "This Translation" / "This Text"
+  where the object is a text. "…" ends an item that asks for more input. The four-word limit does not apply.
+  The "..." button sits on its object's title line, and its accessible name names the object.
 - Tabs and sidebar entries: one noun. Section titles: sentence case, at most five words.
 - Numbers with thousands separators ("1,380"); percents without decimals unless between 99 and 100 ("99.6%").
 - Times: "just now", "2 min ago", "yesterday", then the date; clock times on the 12-hour clock ("2:03 PM").
