@@ -41,6 +41,17 @@ const ENGINES = ok("engines", { default: { tag: "qwen3.5:9b" }, models: [
 const NO_STEPS = { list: { schema: "after-run-steps.v1", project: "my_app", error: null, approved: true, log_folder: "L", steps: [],
   applied: false, refused: [] }, presets: [] };
 
+/**
+ * The report `levels approve --json` prints: `written` texts changed, then the skipped and refused texts by code
+ * (only the code matters to the screen; the identity fields are filled with one fixture text).
+ */
+function approveDoc(written: number, skipped: { code: string }[] = [], refused: { code: string }[] = [], problems: string[] = []) {
+  const item = (s: { code: string }) => ({ project: "my_app", resource: "lib/l10n/app_es.arb", key: "labelOk", locale: "es",
+    code: s.code, reason: "console sentence", checks: [] });
+  return { ok: refused.length === 0, applied: true, action: "approve", action_id: "ab".repeat(16), written, levels: written, accepted: 0,
+    skipped: skipped.map(item), refused: refused.map(item), problems };
+}
+
 /** A run the controller started, with the click flag the host would have filled in. */
 type Started = Omit<RunRequest, "tab"> & { click: boolean };
 
@@ -463,23 +474,58 @@ describe("review tab: other actions", () => {
   it("Approve accepts the newer-check findings of those texts only, and offers Undo of exactly that action", async () => {
     const row = m.allRows(reviewData()).find((x) => x.key === "labelOk" && x.locale === "es")!;
     const other = m.allRows(reviewData()).find((x) => x.id !== row.id && !x.chips.includes("locked"))!;
-    const stricter = [{ project: "", resource: row.resource, key: row.key, locale: row.locale, level: "translated" }];
-    const r = rig({ checks: { review: ok("review", { ...reviewData(), stricter } as m.ReviewCheck) } });
+    const stricter = [{ project: "", resource: row.resource, key: row.key, locale: row.locale, level: "translated", checks: ["parity.count"] }];
+    const r = rig({ checks: { review: ok("review", { ...reviewData(), stricter } as m.ReviewCheck) },
+      answer: (s) => (s.args[1] === "approve" ? { json: approveDoc(2) } : { json: { ok: true, levels: 2, findings: 1 } }) });
     reviewHooks.newActionId = () => "ab".repeat(16);
     await controller.handle("approve", { chip: null, ids: [row.id, other.id] }, r.ctx);
     const args = r.runs[0].args;
-    assert.deepEqual(args.slice(args.indexOf("--action-id"), args.indexOf("--action-id") + 2), ["--action-id", "ab".repeat(16)]);
-    // Only the newer-check text is marked; the other keeps approve's usual refusal of a hard finding.
-    const sent = JSON.parse([...files.temp.values()][0]) as { key: string; accept_findings?: boolean }[];
-    assert.deepEqual(sent.map((i) => [i.key, i.accept_findings === true]).sort(),
-      [[row.key, true], [other.key, false]].sort());
+    assert.deepEqual(args.slice(args.indexOf("--action-id"), args.indexOf("--action-id") + 3), ["--action-id", "ab".repeat(16), "--json"]);
+    // Only the newer-check text names checks, and only the ones its row showed (fix: every problem was accepted).
+    const sent = JSON.parse([...files.temp.values()][0]) as { key: string; accept_findings?: string[] }[];
+    assert.deepEqual(sent.map((i) => [i.key, i.accept_findings ?? null]).sort(),
+      [[row.key, ["parity.count"]], [other.key, null]].sort());
     const undo = r.view().undo!;
     assert.equal(undo.anchor, "actions");
     assert.equal(undo.line.text, "Approved 2 texts.");
     await r.clickOneClick("undo:actions");
     assert.deepEqual(r.runs[r.runs.length - 1].args,
       ["levels", "undo", "my_app", "--action-id", "ab".repeat(16), "--reason", "Review screen", "--json"]);
-    assert.deepEqual(r.view().undo!.line, { text: "Undone: 2 texts are no longer approved.", tone: "ok", token: null });
+    assert.deepEqual(r.view().undo!.line,
+      { text: "Undone: 2 texts are no longer approved. 1 accepted problem shows again.", tone: "ok", token: null });
+  });
+
+  // Code review fix 1: the line said "Approved N texts." from the count sent, though the tool skipped some.
+  it("Approve says only what the tool wrote; with nothing written it says why and offers no Undo", async () => {
+    const ids = [idOf("labelOk", "es")];
+    const none = rig({ answer: () => ({ json: approveDoc(0, [{ code: "outdated" }]) }) });
+    await controller.handle("approve", { chip: null, ids }, none.ctx);
+    assert.equal(none.view().undo, null);
+    assert.deepEqual([none.view().notice!.tone, none.view().notice!.text],
+      ["attention", "Nothing was approved. 1 text has changed English. Redo or edit it first."]);
+    const some = rig({ answer: () => ({ json: approveDoc(1, [{ code: "locked" }]) }) });
+    await controller.handle("approve", { chip: "old_engine", ids: [] }, some.ctx);
+    assert.equal(some.view().undo!.line.text, "Approved 1 text. 1 text is locked. Unlock it first.");
+  });
+
+  // Code review fix 5: a partly refused Approve exits failed, yet wrote other texts; their Undo was not offered.
+  it("a partly refused Approve still offers Undo with the real count, and no row repeats a failure line", async () => {
+    const r = rig({ answer: () => ({ ok: false, reason: "exit", code: 1, summary: "The run did not finish.",
+      json: approveDoc(1, [], [{ code: "refused" }]) }) });
+    await controller.handle("approve", { chip: "old_engine", ids: [] }, r.ctx);
+    assert.equal(r.view().undo!.line.text, "Approved 1 text. 1 text changed while it was being approved. Approve it again.");
+    assert.deepEqual(r.view().errors, {});
+  });
+
+  // Code review fix 7: the Undo said "N texts are no longer approved" for texts that were approved before.
+  it("Undo words its line from what the tool took back", async () => {
+    const r = rig({ answer: (s) => (s.args[1] === "approve" ? { json: approveDoc(2) } : { json: { ok: true, levels: 0, findings: 2 } }) });
+    reviewHooks.newActionId = () => "cd".repeat(16);
+    await controller.handle("approve", { chip: "old_engine", ids: [] }, r.ctx);
+    // Drawing the line issues the Undo button's token, as the screen does before a click.
+    assert.equal(r.view().undo!.line.text, "Approved 2 texts.");
+    await r.clickOneClick("undo:actions");
+    assert.equal(r.view().undo!.line.text, "Undone: 2 accepted problems show again.");
   });
 
   it("Unlock only touches locked texts; Use English always asks", async () => {
@@ -879,6 +925,26 @@ describe("review tab: every project and restore", () => {
     await controller.handle("unlock", { chip: "locked", ids: [] }, r.ctx);
     await r.click();
     assert.deepEqual([r.runs.at(-1)!.writesLocales, writesIn(r.runs.at(-1)!)], [[], []]);
+  });
+
+  // Code review fix 6: Approve here sent no accepted checks and no action id, so it did nothing and had no Undo.
+  it("Approve of newer-check texts over every project accepts their shown checks and offers one Undo for all", async () => {
+    const stricter = ["a", "b"].map((project) => ({ project, resource: "lib/l10n/app_de.arb", key: "s", locale: "de",
+      level: "translated", english: "Save", value: "Sichern", checks: ["parity.count"] }));
+    const every = ok("review_all", { stricter, levels: { counts: {}, strings: [] } });
+    const r = rig({ dev: true, checks: { review_all: every },
+      answer: (s) => (s.args[1] === "approve" ? { json: approveDoc(1) } : { json: { ok: true, levels: 1, findings: 1 } }) });
+    reviewHooks.newActionId = () => "ef".repeat(16);
+    await controller.handle("scope", { scope: "every" }, r.ctx);
+    await controller.handle("approve", { chip: "stricter", ids: [] }, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs.map((x) => [x.args[2], x.args[x.args.indexOf("--action-id") + 1]]), [["a", "ef".repeat(16)], ["b", "ef".repeat(16)]]);
+    const sent = [...files.temp.values()].map((body) => JSON.parse(body) as { accept_findings?: string[] }[]);
+    assert.ok(sent.every((items) => items.every((i) => JSON.stringify(i.accept_findings) === '["parity.count"]')), JSON.stringify(sent));
+    assert.equal(r.view().undo!.line.text, "Approved 2 texts.");
+    await r.clickOneClick("undo:actions");
+    assert.deepEqual(r.runs.slice(2).map((x) => x.args.slice(0, 3)), [["levels", "undo", "a"], ["levels", "undo", "b"]]);
+    assert.equal(r.view().undo!.line.text, "Undone: 2 texts are no longer approved. 2 accepted problems show again.");
   });
 
   // Adversarial review: Stop on one project's run let the next project's start.

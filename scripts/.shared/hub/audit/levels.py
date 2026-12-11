@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import fnmatch
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -230,12 +230,6 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     return rows
 
 
-def _undone_to_start(history: list[dict]) -> bool:
-    """True when the string's only change was undone: two records, the second the undo of the first."""
-    return (len(history) == 2 and history[-1].get("action") == lv.UNDO
-            and history[-1].get("undo_of") == history[0].get("id"))
-
-
 def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=None) -> Row:
     """One Row: findings, recorded or derived level, source hashes."""
     sid = StringId(ref.path, entry.key, ref.locale)
@@ -259,17 +253,20 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
                 # A damaged acceptance file stops like any unreadable file: callers word AuditError, not this.
                 raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
         hard = tuple(sorted(found))
-    # A history whose newest record undoes its first one is back where no level was recorded (Review's Undo of
-    # Approve on a text approved for the first time): the level is derived again, so a text with a hard finding
-    # reads "failed" as it did before the approval, not the "translated" the approval started from.
-    if history and not _undone_to_start(history):
+    # The store's own rule (lv.net_history, also behind LevelStore.level): a history whose every record was
+    # undone is back where no level was recorded (Review's Undo of Approve, once or many times, on a text with
+    # no record before). Fix (code review): only one approve-and-undo pair was matched here and the store still
+    # read "translated", so the list and the write path disagreed. The level is derived again, so a text with a
+    # hard finding reads "failed" as before the approval, and no undone record says which English it was based on.
+    effective = lv.net_history(history)
+    if effective:
         level, recorded = history[-1]["level_to"], True
     elif entry.value is None:
         level, recorded = "missing", False
     else:
         level, recorded = ("failed" if hard else "translated"), False
     return Row(ref.path, entry.key, ref.locale, level, recorded, entry.english, entry.value, hard,
-               value_hash(entry.english) or "", _known_source(history), resource.name)
+               value_hash(entry.english) or "", _known_source(effective), resource.name)
 
 
 @dataclass(frozen=True)
@@ -462,28 +459,42 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
     return out
 
 
-def lift_accepted(rows: Iterable[Row], accept: frozenset[tuple[str, str, str]]) -> tuple[list[Row], list[Row]]:
+# Accepted check ids per string, as ``levels approve --select`` reads them: (resource, key, locale) -> ids.
+Accepting = Mapping[tuple[str, str, str], frozenset[str]]
+
+# Why approve skipped or refused a text, as a code the screen words with its next action (``skip_code``).
+SKIP_CODES = ("findings", "outdated", "locked", "already", "missing", "failed", "refused")
+
+
+def lift_accepted(rows: Iterable[Row], accept: Accepting) -> tuple[list[Row], list[Row]]:
     """``(rows to plan, rows that only need their findings accepted)`` for ``approve`` that accepts findings.
 
     Fix (code review): approving a text of Review's "Fails a newer check" group did nothing. Its hard finding
     made ``_check`` skip it ("cannot be approved"), an unrecorded one also reads ``failed``, and nothing
     recorded the finding as accepted, so ``levels preview`` kept listing it. For each row named in *accept*
-    (``(resource, key, locale)``) the findings are taken as the owner's to accept: the row is planned as if they
-    were accepted (no findings; an unrecorded ``failed`` is ``translated``, as ``_row`` derives it without them).
+    the check ids it names are taken as the owner's to accept: the row is planned without those findings.
+
+    Fix (code review): every hard finding was lifted, so Approve also accepted older problems the row never
+    showed (a missing placeholder). Only the named ids are lifted now; a text with any other hard finding keeps
+    it, so ``plan`` still skips it ("cannot be approved") and nothing of it is written. An unrecorded ``failed``
+    reads ``translated`` only when no finding is left, as ``_row`` derives it.
     A row already ``native_approved`` has no approve transition left (C12), so it only gets the acceptance.
     Rows not in *accept* pass through unchanged, so approve still refuses a damaged text by accident.
     """
     planned: list[Row] = []
     accept_only: list[Row] = []
     for row in rows:
+        ids = accept.get((row.resource, row.key, row.locale))
         # Not named for acceptance: the usual approve rules apply, findings included.
-        if (row.resource, row.key, row.locale) not in accept:
+        if not ids:
             planned.append(row)
             continue
-        # Only a derived level came from the findings; a recorded one is history and stays.
-        level = "translated" if not row.recorded and row.level == "failed" else row.level
-        lifted = replace(row, findings=(), level=level)
-        # Already approved: the level stays, only the findings are accepted.
+        rest = tuple(f for f in row.findings if f not in ids)
+        # Only a derived level came from the findings; a recorded one is history and stays. A finding left over
+        # keeps the derived "failed", so the text is not approved past a problem it was never shown with.
+        level = "translated" if not row.recorded and row.level == "failed" and not rest else row.level
+        lifted = replace(row, findings=rest, level=level)
+        # Already approved: the level stays, only the named findings are accepted.
         if lifted.level == "native_approved":
             accept_only.append(lifted)
         else:
@@ -491,25 +502,50 @@ def lift_accepted(rows: Iterable[Row], accept: frozenset[tuple[str, str, str]]) 
     return planned, accept_only
 
 
-def accept_findings(root: Path, config: ProjectConfig, rows: Iterable[Row], *, reason: str | None,
-                    action_id: str) -> int:
-    """Accept every hard finding ``levels preview`` reports on each row's current text; returns records written.
+def skip_code(row: Row) -> str:
+    """Why ``approve`` skips *row*, as one of ``SKIP_CODES`` (the screen says it with the next action to take).
 
-    The findings come from :func:`preview` itself over every hard check, so what is accepted is exactly what
-    the preview (and the gate) would report, known-bad included, and the text leaves Review's newer-check
-    group. Recorded under *action_id* so ``levels undo`` takes them back with the level change.
+    The plan's own sentence is for a console; Review needs a fixed code to word in the screen's language.
+    A hard finding left on the text comes first: it is the reason even when the level would allow approval.
+    """
+    if row.findings:
+        return "findings"
+    # The level C12 refuses approve from; anything else (a refusal at write time) is "refused".
+    return {"outdated": "outdated", "blocked": "locked", "native_approved": "already", "missing": "missing",
+            "failed": "failed"}.get(row.level, "refused")
+
+
+def accept_findings(root: Path, config: ProjectConfig, rows: Iterable[Row], accept: Accepting, *,
+                    reason: str | None, action_id: str) -> set[tuple[str, str, str]]:
+    """Accept the named hard findings ``levels preview`` reports on each row's current text.
+
+    Returns the identities of the texts that got at least one new acceptance, so the caller counts only texts
+    that really changed. The findings come from :func:`preview` itself, so what is accepted is exactly what
+    the preview (and the gate) would report, known-bad included. Only the check ids *accept* names for that
+    text are accepted (fix, code review: every hard check was, so problems the row never showed were accepted
+    too). Recorded under *action_id* so ``levels undo`` takes them back with the level change.
     """
     rows = list(rows)
     # Nothing to accept: no file is read.
     if not rows:
-        return 0
-    wanted = {(r.resource, r.key, r.locale) for r in rows}
-    found, _ = preview(root, config, HARD_IDS, locales={r.locale for r in rows}, resources={r.resource for r in rows})
+        return set()
+    wanted = {(r.resource, r.key, r.locale): accept.get((r.resource, r.key, r.locale), frozenset()) for r in rows}
+    checks = frozenset().union(*wanted.values())
+    # No check named for any of these texts: nothing to accept, and preview would read every file for nothing.
+    if not checks:
+        return set()
+    found, _ = preview(root, config, checks, locales={r.locale for r in rows}, resources={r.resource for r in rows})
+    protected = ProtectedStore.for_project(root)
     items = [(StringId(p.resource, p.key, p.locale), p.value, check) for p in found
-             if (p.resource, p.key, p.locale) in wanted and p.value is not None for check in p.checks]
+             if (p.resource, p.key, p.locale) in wanted and p.value is not None for check in p.checks
+             # Only what this text's row showed: another text's named check is not accepted here.
+             if check in wanted[p.resource, p.key, p.locale]]
+    # Already accepted for this value: left out, so the count says only what this approval changed.
+    items = [i for i in items if i[2] not in protected.accepted_findings(i[0], i[1])]
     # The screen always sends a reason; a terminal approve without one still records why.
     why = reason if reason and reason.strip() else "approved"
-    return ProtectedStore.for_project(root).accept_for_action(items, why, ACTOR_KIND, action_id)
+    protected.accept_for_action(items, why, ACTOR_KIND, action_id)
+    return {(sid.resource, sid.key, sid.locale) for sid, _, _ in items}
 
 
 class UndoRefused(ValueError):
@@ -538,11 +574,16 @@ def undo_action(root: Path, action_id: str, *, reason: str) -> tuple[int, int]:
         raise UndoRefused("unknown", t("cli.levels.undo.unknown", action_id=action_id))
     pending: list[dict] = []
     for rec in ours:
-        latest = store.history(StringId.of(rec))[-1]
-        if latest["id"] == rec["id"]:
+        # The records of this text still in effect (the store's one rule, lv.net_history).
+        history = store.history(StringId.of(rec))
+        live = lv.net_history(history)
+        # Only the newest record can be undone (LevelStore.undo), so the record must be last in the file too.
+        if history[-1]["id"] == rec["id"]:
             pending.append(rec)
-        # Undone before (an earlier click): skipped, not a conflict.
-        elif latest.get("action") == lv.UNDO and latest.get("undo_of") == rec["id"]:
+        # Undone before (an earlier click, or an earlier approve-and-undo under the same id): skipped, not a
+        # conflict. Fix (code review): only an undo directly after the record was seen, so a second approval
+        # under the same id read as "changed again" and its Undo was refused.
+        elif all(r["id"] != rec["id"] for r in live):
             continue
         else:
             # A later level change of the same text: undoing would skip over it.
