@@ -8,9 +8,10 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from collections.abc import Callable, Iterable, MutableMapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from hub import causes, project_config, settings
 from hub.l10n import t
@@ -242,19 +243,38 @@ def progress(label: str, done: int | None = None, total: int | None = None, item
         pass
 
 
-def language_progress(config) -> Callable[[str, int, int], None]:
+# The shortest time between two lines about one language: enough to read the file name, few enough lines
+# that a screen is not redrawn for each of a thousand reads.
+PART_EVERY_SECONDS = 0.5
+
+
+def language_progress(config, clock: Callable[[], float] = time.monotonic) -> Callable[[str, int, int, str], None]:
     """The progress sink for a read of *config*'s language files: "Reading Indonesian translations", done of total.
 
     Fix (owner report 2026-12-10): Review's long reads gave no sign of life for minutes. The read-only list
     commands pass the result as ``on_file`` to ``audit.levels.collect`` and ``preview``. Without ``SAROPA_PROGRESS``
     (a person at a console) it prints nothing, like every progress line. The language is in the label, not in
     ``item``: a run screen counts ``item`` as finished texts of that language.
+
+    Fix: with the English split over many files (saropa.com: 42), the line sat still for a whole language. While
+    one language takes several reads the label also names the English file now read, at most every
+    ``PART_EVERY_SECONDS``; a new language is always said at once. A name, not a second count: two counts on one
+    line read as nonsense. *clock* is for tests.
     """
     # Lazy: only these reads need the name table, and every subcommand imports this module.
     from hub.prompts import languages  # noqa: PLC0415
 
-    def report(locale: str, done: int, total: int) -> None:
-        """One line before *locale*'s file is read."""
+    # The language of the last line sent, and when it was sent.
+    shown: tuple[str, float] | None = None
+
+    def report(locale: str, done: int, total: int, english: str = "") -> None:
+        """One line before a read of *locale*; *english* is the English file read, "" when there is only one."""
+        nonlocal shown
+        now = clock()
+        # The same language again, too soon to be read by anyone: left out.
+        if shown and shown[0] == locale and now - shown[1] < PART_EVERY_SECONDS:
+            return
+        shown = (locale, now)
         try:
             # Fix (owner report: "Reading the stored id texts"): the label showed the raw tag. The project's own
             # name for the language wins, as on the language table (health.check).
@@ -262,6 +282,8 @@ def language_progress(config) -> Callable[[str, int, int], None]:
         except languages.UnknownLanguage:
             # No name known: the tag is still an honest label, and progress never fails the work.
             name = locale
-        progress(t("audit.progress.language", language=name), done, total, step="read_language")
+        label = (t("audit.progress.language_file", language=name, file=PurePosixPath(english).name) if english
+                 else t("audit.progress.language", language=name))
+        progress(label, done, total, step="read_language")
 
     return report

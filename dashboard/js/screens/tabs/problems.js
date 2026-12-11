@@ -983,7 +983,7 @@
       if (status === "success" || (onlyLanguage && !shownCountTotal())) {
         const title = view.locale ? t("problems.head.clean_in", { language: languageName(view.locale) }) : t("problems.head.clean");
         // The clean detail carries no language count: the language list below already says how many there are.
-        parts.head.appendChild(kit.headline({ tone: "ok", title: title, checkedAt: state.checkedAt,
+        parts.head.appendChild(kit.headline({ tone: "ok", title: title,
           detail: tp("problems.head.clean_detail", totals.languages || 0) }));
         // "Nothing broken in German" links to the other languages (plan 7.5).
         if (view.locale) {
@@ -1001,7 +1001,7 @@
         : totals.missing ? ["missing", totals.missing] : ["unused", totals.unused || 0];
       parts.head.appendChild(kit.headline({
         // The title is the verdict only: every count lives on the chips just below, so none is repeated here.
-        tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1]), checkedAt: state.checkedAt
+        tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1])
       }));
     }
 
@@ -1048,9 +1048,9 @@
       return false;
     }
 
-    /** One outside-the-totals headline with its time, and its button beside it (the tab's one primary when blue). */
+    /** One outside-the-totals headline, and its button beside it (the tab's one primary when blue). */
     function appendOutside(title, tone, button) {
-      parts.head.appendChild(kit.headline({ tone: tone, title: title, checkedAt: state.checkedAt }));
+      parts.head.appendChild(kit.headline({ tone: tone, title: title }));
       if (button) {
         parts.head.appendChild(el("div", { class: "kit-actions" }, [button]));
         blockPrimary = true;

@@ -605,8 +605,7 @@
       if (models.length) {
         headline = kit.headline({ tone: passed ? "ok" : (incomplete.length ? "warn" : "info"),
           title: t("benchmark.results.passed", { passed: kit.number(passed), total: kit.number(models.length) }),
-          detail: t("benchmark.results.tested", { date: day(result.date, ctx), languages: kit.number(result.languages) }),
-          checkedAt: state.checkedAt });
+          detail: t("benchmark.results.tested", { date: day(result.date, ctx), languages: kit.number(result.languages) }) });
       }
       // Rows are kept by model, so a changed number moves its bar instead of starting over.
       const used = {};

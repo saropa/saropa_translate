@@ -7,7 +7,10 @@ name and a WS02 profile. The classes differ only in how a file maps to
 from __future__ import annotations
 
 import functools
-from collections.abc import Mapping
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from hub.adapters import base
@@ -18,8 +21,14 @@ MESSAGE = "message"
 COMMENT = "comment"
 
 
-# Parsed files kept: one English and one language file, with room for a second English file.
+# Parsed language and made-by files kept: a reader works through one language at a time, so only the one in
+# hand and its made-by file matter, with room to spare.
 _PARSED_KEPT = 4
+# English files are read again for every language, so they are kept by total size rather than by number. A parsed
+# file takes about 11 times its size in memory (measured), so 16 MiB of files stays near 200 MiB.
+_SOURCE_BYTES_KEPT = 16 * 1024 * 1024
+# A kept English file unused this long may make way for another (the background helper moves between projects).
+_IDLE_SECONDS = 300.0
 
 
 @functools.lru_cache(maxsize=_PARSED_KEPT)
@@ -32,6 +41,58 @@ def _parse(data: bytes, label: str) -> JsonDoc:
     (``render`` parses its own).
     """
     return JsonDoc.parse(data, label)
+
+
+class _SourceCache:
+    """Parsed English files, kept while their sizes fit within *budget* bytes.
+
+    Fix: saropa.com splits its English over 42 files, and the four-entry cache above had dropped each one
+    before the next language asked for it, so all 42 were parsed again for every language. A count limit
+    cannot be both large enough for many small files and safe for a few huge ones; a size limit is.
+
+    A new file only pushes out files not used for ``_IDLE_SECONDS``; otherwise it is not kept. Readers go
+    through the same files in the same order for each language, so with more files than fit, dropping the
+    least recently used one would always drop the very file needed next, and nothing would ever be reused.
+    """
+
+    def __init__(self, budget: int, clock: Callable[[], float] = time.monotonic) -> None:
+        """An empty cache holding at most *budget* bytes of file content; *clock* is for tests."""
+        self.budget = budget
+        self.used = 0
+        self._clock = clock
+        # label -> (file bytes, parsed file, when last used), least recently used first. One entry per file, so
+        # an edited file replaces its old version.
+        self._docs: OrderedDict[str, tuple[bytes, JsonDoc, float]] = OrderedDict()
+        # The background helper reads catalogs from several threads.
+        self._lock = threading.Lock()
+
+    def parse(self, data: bytes, label: str) -> JsonDoc:
+        """The parsed file, reused while its bytes are the same. *data* must fit the budget."""
+        with self._lock:
+            kept = self._docs.get(label)
+            if kept is not None and kept[0] == data:
+                self._docs[label] = (kept[0], kept[1], self._clock())
+                self._docs.move_to_end(label)
+                return kept[1]
+        # Parsed outside the lock, so one slow file does not stall other readers. A failure keeps nothing.
+        doc = JsonDoc.parse(data, label)
+        with self._lock:
+            old = self._docs.pop(label, None)
+            if old is not None:
+                self.used -= len(old[0])
+            now = self._clock()
+            # Make room only from files nothing has asked for lately.
+            while self.used + len(data) > self.budget:
+                oldest = next(iter(self._docs))
+                if now - self._docs[oldest][2] < _IDLE_SECONDS:
+                    return doc
+                self.used -= len(self._docs.pop(oldest)[0])
+            self._docs[label] = (data, doc, now)
+            self.used += len(data)
+        return doc
+
+
+_sources = _SourceCache(_SOURCE_BYTES_KEPT)
 
 
 class JsonCatalog:
@@ -85,7 +146,7 @@ class JsonCatalog:
         another parent (nested files) or written with escapes would send a
         search to the wrong line. A key the file does not hold is absent from
         the map, so the caller reports it as null. The parse is shared with
-        ``read`` (``_parse`` cache), so a caller that just read the file pays
+        ``read`` (the parse caches), so a caller that just read the file pays
         only for one pass over its line breaks.
         """
         doc = self.load(root, ref)
@@ -103,7 +164,10 @@ class JsonCatalog:
 
     def load(self, root: Path, ref: base.ResourceRef) -> JsonDoc:
         """Read and parse *ref*'s file; every failure is an AdapterReadError."""
-        doc = _parse(base.read_bytes(root, ref), f"{self.name}: {ref.path}")
+        data = base.read_bytes(root, ref)
+        # English files go to the size-limited cache; one larger than its whole budget cannot be kept there.
+        keep = _sources.parse if ref.is_source and len(data) <= _sources.budget else _parse
+        doc = keep(data, f"{self.name}: {ref.path}")
         self.check_root(doc, ref.path)
         return doc
 

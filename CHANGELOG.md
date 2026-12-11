@@ -70,9 +70,14 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Fixed
 
-- The progress line of a running check reads plainly, such as "Reading Indonesian translations (11 of 24)": it no longer counts past its total (saropa.com showed "347 of 24"), names the language instead of its code, drops the doubled "Checking:", and no longer shows "Checked 1 hour ago" beside it or twice on the Translate page.
-- The Translate page's "Checked" time is now the time of the count of waiting texts, not of another check.
+- The progress line of a running check reads plainly, such as "Reading Indonesian translations (11 of 24)": it no longer counts past its total (saropa.com showed "347 of 24"), names the language instead of its code, drops the doubled "Checking:", and no longer shows "Checked 1 hour ago" beside it.
+- Every page says when it was checked once, at the top, with the time of the check behind its numbers; an older list shown after a failed check says when it was taken.
+- The Translate page no longer says "Not checked yet" when the project has been checked but the waiting texts are not counted yet, or cannot be.
+- A running check of a project with several sets of translation files counts each language once (not "of 48" for 24 languages), Review counts languages instead of three times that many, and the line names the English file being read so it keeps moving.
 - A broken translation file in a project whose English is split over several files is reported once, not once per English file.
+- An English file deleted while it is being read stops the check, instead of listing all its texts as not translated.
+- Checks of a project whose English is split over many files are faster: each English file is read once, not once per language.
+- The background helper's "engine did not answer" status line is short enough to fit.
 - Running translation on a project whose changes are not approved now says so at once instead of first spending minutes counting every text.
 - Idle runs and the background helper's job buttons work again: the helper received every request from VS Code empty and answered "body is not JSON".
 - The background helper also accepts requests sent in chunks, as extension 0.6.6 and earlier send them, so an older extension talking to this helper no longer gets "body is not JSON".

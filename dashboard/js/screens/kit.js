@@ -1760,7 +1760,7 @@
 
   /**
    * "Checking for the first time..." with what is being read, above skeleton rows. step is the
-   * frame's rechecking label (and done/total when known). Returns {node, update(step)}.
+   * frame's rechecking value (label, name, and done/total when known). Returns {node, update(step)}.
    */
   function firstCheck(shape, step) {
     const words = el("p", { class: "kit-first-text" });
@@ -1769,10 +1769,13 @@
       skeleton(shape)]);
     /** Rewrite the words for the current step. */
     function update(next) {
-      if (next && next.label && next.total) {
-        words.textContent = t("kit.state.first_check_count", { step: next.label, done: number(next.done || 0), total: number(next.total) });
-      } else if (next && next.label) {
-        words.textContent = t("kit.state.first_check_step", { step: next.label });
+      // Fix: with no reported step the label is "Checking: <name>", so this line said "Checking" twice; the
+      // bare name is used when the frame sends one.
+      const what = next ? next.name || next.label : "";
+      if (what && next.total) {
+        words.textContent = t("kit.state.first_check_count", { step: what, done: number(next.done || 0), total: number(next.total) });
+      } else if (what) {
+        words.textContent = t("kit.state.first_check_step", { step: what });
       } else {
         words.textContent = t("kit.state.first_check");
       }
@@ -1782,8 +1785,9 @@
   }
 
   /**
-   * The headline of a result: icon and color by tone (ok, warn, bad, info), title, one detail line
-   * and the check time. Success, needs attention and failed use it (style guide 4).
+   * The headline of a result: icon and color by tone (ok, warn, bad, info), title and one detail line.
+   * Success, needs attention and failed use it (style guide 4). It shows no check time: the header says
+   * "Checked {time}" once, and a second copy here was reported as a fault (and could disagree with it).
    */
   function headline(spec) {
     const s = spec || {};
@@ -1794,8 +1798,7 @@
     const mark = level(tone) ? status({ level: tone }).node : icon(toneIcon(tone), { tone: tone });
     return statusFrame(el("div", { class: names("kit-headline", "tone-" + tone) }, [
       el("h2", { class: "kit-headline-title" }, [mark, el("span", { text: s.title })]),
-      s.detail ? el("p", { class: "kit-headline-detail", text: s.detail }) : null,
-      s.checkedAt ? el("p", { class: "kit-headline-time" }, relTime(s.checkedAt, "kit.header.checked")) : null
+      s.detail ? el("p", { class: "kit-headline-detail", text: s.detail }) : null
     ]), tone);
   }
 
@@ -2023,7 +2026,7 @@
    * One of the seven states from a plain spec, for tabs that need nothing special (and for the
    * stub tabs until Wave 2). spec.status: "not_checked" | "success" | "attention" | "failed" |
    * "unavailable" (rechecking and running are drawn by the frame over the last result).
-   * The other fields: headline, detail, checkedAt, primary {label, op, args}, error {line, fix, log,
+   * The other fields: headline, detail, primary {label, op, args}, error {line, fix, log,
    * logRef}, unavailable {title, why, action {label, op, args}}, lastGood {at, headline, detail}.
    * ctx is the tab context from host.js (op, openRef, frame).
    */
@@ -2048,7 +2051,7 @@
     }
     const tone = s.status === "attention" ? "warn" : "ok";
     return el("div", { class: "kit-state" }, [
-      headline({ tone: tone, title: s.headline, detail: s.detail, checkedAt: s.checkedAt }),
+      headline({ tone: tone, title: s.headline, detail: s.detail }),
       s.primary ? el("div", { class: "kit-actions" }, primary(s.primary.label, opClick(s.primary)))
         : el("p", { class: "kit-muted", text: t("kit.state.nothing") })
     ]);

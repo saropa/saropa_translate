@@ -31,6 +31,7 @@ from unittest import mock  # noqa: E402
 from hub import cli, project_config  # noqa: E402
 from hub.audit import levels as lvl  # noqa: E402
 from hub.memory import LevelStore  # noqa: E402
+from hub.validate import HARD_IDS  # noqa: E402
 
 SEEDED = _hub_env.fixture_dir("audit") / "seeded"
 DE = "lib/l10n/app_de.arb"
@@ -79,6 +80,31 @@ class _Project(unittest.TestCase):
     def level(self, resource: str, key: str, locale: str) -> str:
         """Current level of one string."""
         return next(r.level for r in self.rows() if (r.resource, r.key, r.locale) == (resource, key, locale))
+
+
+def _split_english(resources: int = 1):
+    """``(adapter, config)`` of fake resources, each with three English files and two languages (de, fr).
+
+    Only the loop shape of a read is under test, so every file is empty.
+    """
+    from hub.adapters import base  # noqa: PLC0415
+
+    def discover(_root, cfg):
+        """The files of the resource numbered in its settings, so two resources have different paths."""
+        at = cfg["n"]
+        return ([base.ResourceRef("fake", f"r{at}/en/{n}.json", "en", "en", True) for n in range(3)]
+                + [base.ResourceRef("fake", f"r{at}/{tag}.json", tag, tag, False) for tag in ("de", "fr")])
+
+    adapter = mock.Mock()
+    adapter.discover.side_effect = discover
+    adapter.read.return_value = []
+    listed = []
+    for at in range(resources):
+        resource = mock.Mock(adapter="fake", cfg={"n": at})
+        # "name" is Mock's own argument, so it is set after construction.
+        resource.name = f"fake{at}"
+        listed.append(resource)
+    return adapter, mock.Mock(resources=listed)
 
 
 class ListTests(_Project):
@@ -135,19 +161,167 @@ class ListTests(_Project):
         Owner report: the header read "347 of 24", one step per English file and language against a total
         of languages.
         """
-        from hub.adapters import base  # noqa: PLC0415
-
-        # A fake adapter with three English files and two languages; only the loop shape is under test.
-        adapter = mock.Mock()
-        adapter.discover.return_value = (
-            [base.ResourceRef("fake", f"en/{n}.json", "en", "en", True) for n in range(3)]
-            + [base.ResourceRef("fake", f"{tag}.json", tag, tag, False) for tag in ("de", "fr")])
-        adapter.read.return_value = []
-        config = mock.Mock(resources=[mock.Mock(adapter="fake", cfg={})])
-        seen: list[tuple[str, int, int]] = []
+        adapter, config = _split_english()
+        seen: list[tuple[str, int, int, str]] = []
         with mock.patch.object(lvl.adapters, "get", return_value=adapter):
             lvl.collect(self.root, config, hub=self.hub, on_file=lambda *call: seen.append(call))
-        self.assertEqual(seen, [("de", 1, 2), ("fr", 2, 2)])
+        # One call per read, each carrying its language's number and the English file being read.
+        self.assertEqual(seen, [(tag, done, 2, f"r0/en/{n}.json")
+                                for done, tag in enumerate(("de", "fr"), 1) for n in range(3)])
+
+    def test_two_resources_count_each_language_once(self):
+        """Two resources with the same two languages read "of 2", never "of 4", and name each language once."""
+        adapter, config = _split_english(resources=2)
+        for read in (lambda sink: lvl.collect(self.root, config, hub=self.hub, on_file=sink),
+                     lambda sink: lvl.preview(self.root, config, HARD_IDS, on_file=sink)):
+            seen: list = []
+            with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+                read(lambda *call: seen.append(call[:3]))
+            # Runs of equal steps collapse to one: German in full, then French in full.
+            self.assertEqual(list(dict.fromkeys(seen)), [("de", 1, 2), ("fr", 2, 2)])
+            self.assertEqual(seen, sorted(seen, key=lambda call: call[1]))
+
+    def test_one_english_file_is_named_by_no_one(self):
+        """With a single read per language there is nothing to tell apart, so no file name is passed."""
+        adapter, config = _split_english()
+        three = adapter.discover.side_effect
+        adapter.discover.side_effect = lambda root, cfg: three(root, cfg)[2:]
+        seen: list = []
+        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+            lvl.collect(self.root, config, hub=self.hub, on_file=lambda *call: seen.append(call))
+        self.assertEqual(seen, [("de", 1, 2, ""), ("fr", 2, 2, "")])
+
+    def test_preview_progress_counts_languages_and_only_the_files_asked_for(self):
+        """The preview has the same one-step-per-language count, and a narrowed one ends at its own total."""
+        adapter, config = _split_english()
+        for locales, expected in (((), [("de", 1, 2), ("fr", 2, 2)]), (("fr",), [("fr", 1, 1)])):
+            seen: list = []
+            with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+                lvl.preview(self.root, config, HARD_IDS, locales=locales,
+                            on_file=lambda *call: seen.append(call[:3]))
+            self.assertEqual(list(dict.fromkeys(seen)), expected, locales)
+
+    def test_rows_keep_resource_english_file_language_order(self):
+        """The languages are the outer loop of the read, but the rows still come in file-then-language order."""
+        from hub.adapters import base  # noqa: PLC0415
+
+        adapter, config = _split_english(resources=2)
+        adapter.read.side_effect = lambda _root, _ref, source: [base.Entry(source.path, "Hi", None, "generic", {})]
+        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+            rows = lvl.collect(self.root, config, hub=self.hub)
+        self.assertEqual([(r.key, r.locale) for r in rows],
+                         [(f"r{at}/en/{n}.json", tag) for at in range(2) for n in range(3) for tag in ("de", "fr")])
+
+    def test_preview_ties_follow_the_english_file_order(self):
+        """Two English files with the same ID give two rows equal in file, ID and language: config order wins."""
+        from hub.adapters import base  # noqa: PLC0415
+
+        adapter, config = _split_english()
+        # The English text tells the three rows apart; the empty value fails the "empty" check.
+        adapter.read.side_effect = lambda _root, _ref, source: [
+            base.Entry("same", f"Text of {source.path}", "", "generic", {})]
+        config.dnt_terms = ()
+        config.parity_exception.return_value = None
+        config.identical_ok.return_value = False
+        config.name = "fake"
+        config.resources[0].profile = "generic"
+        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+            rows, _ = lvl.preview(self.root, config, ("empty",), locales=("de",))
+        self.assertEqual([r.english for r in rows], [f"Text of r0/en/{n}.json" for n in range(3)])
+
+    def test_an_unreadable_language_file_is_reported_once_with_no_rows(self):
+        """One broken file was recorded once per English file; it is now one entry and gives no rows at all.
+
+        Even when only the last English file fails against it, the rows of the earlier ones are dropped.
+        """
+        from hub.adapters import base  # noqa: PLC0415
+
+        for failing in (("0", "1", "2"), ("2",)):
+            adapter, config = _split_english()
+
+            def read(_root, ref, source, failing=failing):
+                """German cannot be read against the *failing* English files; every other read has one text."""
+                if ref.locale == "de" and source.path[-6] in failing:
+                    raise base.AdapterReadError("broken")
+                return [base.Entry(source.path, "Hi", None, "generic", {})]
+
+            adapter.read.side_effect = read
+            unreadable: list = []
+            with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+                rows = lvl.collect(self.root, config, hub=self.hub, unreadable=unreadable)
+            self.assertEqual([u.locale for u in unreadable], ["de"], failing)
+            self.assertEqual({r.locale for r in rows}, {"fr"}, failing)
+
+    def test_an_english_file_that_breaks_midway_is_fatal_not_a_broken_language(self):
+        """English that reads at first and fails later must not be blamed on a translation file."""
+        from hub.adapters import base  # noqa: PLC0415
+
+        adapter, config = _split_english()
+        config.name = "fake"
+        english_reads: list = []
+
+        def read(_root, ref, source):
+            """Each English file reads once; from the first language read on, English is broken."""
+            if ref == source and len(english_reads) < 3:
+                english_reads.append(source)
+                return []
+            raise base.AdapterReadError("English changed")
+
+        adapter.read.side_effect = read
+        unreadable: list = []
+        with mock.patch.object(lvl.adapters, "get", return_value=adapter), self.assertRaises(lvl.AuditError):
+            lvl.collect(self.root, config, hub=self.hub, unreadable=unreadable)
+        self.assertEqual(unreadable, [])
+
+    def test_an_english_file_that_vanishes_midway_is_fatal_not_all_missing(self):
+        """The "file not found" of a deleted English file must not read as every text not translated."""
+        from hub.adapters import base  # noqa: PLC0415
+
+        adapter, config = _split_english()
+        config.name = "fake"
+        english_reads: list = []
+
+        def read(_root, ref, source):
+            """Each English file reads once, then is gone."""
+            if ref == source and len(english_reads) < 3:
+                english_reads.append(source)
+                return []
+            raise base.MissingResourceError("gone")
+
+        adapter.read.side_effect = read
+        with mock.patch.object(lvl.adapters, "get", return_value=adapter), self.assertRaises(lvl.AuditError):
+            lvl.collect(self.root, config, hub=self.hub)
+
+    def test_progress_label_prefers_the_projects_name_and_falls_back_to_the_tag(self):
+        """The project's own language name wins; a tag nothing names is shown as it is, never an error."""
+        from hub.cli import _common  # noqa: PLC0415
+
+        own = {"de": "Swiss German"}
+        report = _common.language_progress(mock.Mock(language_name=own.get))
+        with mock.patch.object(_common, "progress") as line:
+            report("de", 1, 2)
+            report("qqq", 2, 2)
+        self.assertEqual([c.args[0] for c in line.call_args_list],
+                         ["Reading Swiss German translations", "Reading qqq translations"])
+
+    def test_progress_names_the_english_file_and_is_not_sent_for_every_read(self):
+        """Within one language a new file name is sent after the pause; a new language is sent at once."""
+        from hub.cli import _common  # noqa: PLC0415
+
+        now = [100.0]
+        report = _common.language_progress(mock.Mock(language_name={"de": "German", "fr": "French"}.get),
+                                           clock=lambda: now[0])
+        with mock.patch.object(_common, "progress") as line:
+            report("de", 1, 2, "i18n/home.en.json")
+            now[0] += 0.1
+            report("de", 1, 2, "i18n/shop.en.json")
+            now[0] += _common.PART_EVERY_SECONDS
+            report("de", 1, 2, "i18n/help.en.json")
+            report("fr", 2, 2, "i18n/home.en.json")
+        self.assertEqual([c.args[:3] for c in line.call_args_list], [
+            ("Reading German translations for home.en.json", 1, 2),
+            ("Reading German translations for help.en.json", 1, 2),
+            ("Reading French translations for home.en.json", 2, 2)])
 
     def test_streamed_json_matches_print_json(self):
         """print_json_list writes exactly what print_json writes for the same document (it only streams)."""

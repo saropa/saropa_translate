@@ -140,29 +140,26 @@ def _known_source(history: list[dict]) -> str | None:
 # The skipped-file record lives with the adapters, so Repair and the run share it (one shape for every reader).
 Unreadable = base.UnreadableFile
 
-# Progress of a long read: ``(locale, done, total)``, called once before each language file, however many
-# English files that language is read against.
+# Progress of a long read: ``(locale, done, total, english)``. *done* and *total* count languages, however many
+# resources and English files a language is read against. Called before every read: *english* is the
+# project-relative path of the English file about to be read, or "" when the language takes one read only.
 # Fix (owner report 2026-12-10): Review sat on one step for minutes with no sign of life while these reads ran;
-# a CLI caller turns each call into a progress line (``locale`` 5 of 36), so the screen shows how far it is.
-OnFile = Callable[[str, int, int], None]
+# a CLI caller turns the calls into progress lines (German, 5 of 36), so the screen shows how far it is.
+OnFile = Callable[[str, int, int, str], None]
 
 
-def _language_files(root: Path, config: ProjectConfig,
-                    wanted: Callable[[str, base.ResourceRef], bool] | None = None) -> int:
-    """How many language files (not English) the project's resources name; 0 when one cannot be listed.
+def _by_language(targets: list[list[base.ResourceRef]]) -> dict[str, list[tuple[int, int]]]:
+    """``locale -> [(resource index, language file index), ...]`` over every resource's language files.
 
-    Only for progress counts: a resource whose discovery fails is counted as none here and raises in the
-    read itself, as before. *wanted* ``(resource name, ref)`` counts only the files a narrowed read will open.
+    Fix: progress counted language files, so a project with two resources showed "of 48" for 24 languages and
+    named each language twice. Reading one language across all resources before the next makes one step one
+    language. Languages come in the order the config first names them.
     """
-    count = 0
-    for resource in config.resources:
-        try:
-            refs = adapters.get(resource.adapter).discover(root, resource.cfg)
-            count += sum(1 for r in refs if not r.is_source and (wanted is None or wanted(resource.name, r)))
-        except base.AdapterError:
-            # The read below raises the real error; a count is never the reason a command fails.
-            continue
-    return count
+    out: dict[str, list[tuple[int, int]]] = {}
+    for ri, refs in enumerate(targets):
+        for fi, ref in enumerate(refs):
+            out.setdefault(ref.locale, []).append((ri, fi))
+    return out
 
 
 def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = None, *,
@@ -184,11 +181,9 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     it must report each one (the run does), so the error is never hidden. The
     English file stays fatal either way: without it no language can be read.
 
-    *on_file*: told ``(locale, done, total)`` before each language file is read (see :data:`OnFile`).
+    *on_file*: told ``(locale, done, total, english)`` before each read (see :data:`OnFile`).
     """
     store = store or lv.LevelStore.for_project(root)
-    # Counted up front, so the first progress line already says "1 of N".
-    total, done = _language_files(root, config) if on_file else 0, 0
     by_string: dict[StringId, list[dict]] = {}
     for rec in store.records():
         by_string.setdefault(StringId.of(rec), []).append(rec)
@@ -199,48 +194,70 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     # Findings accepted with "It's Fine" do not make a text "failed" in the list either.
     # Fix: always the default hub folder was read, so a run on another one (--settings-dir, tests) missed its own.
     accepted = labels.dismissal_store(Path(root), paths.hub_root(hub))
-    rows: list[Row] = []
+    # Every resource is listed and its English read first: the progress total (languages) needs them all.
+    listed: list[tuple] = []
     for resource in config.resources:
         adapter = adapters.get(resource.adapter)
         try:
             refs = adapter.discover(root, resource.cfg)
+            sources = [r for r in refs if r.is_source]
+            english_of = [adapter.read(root, source, source) for source in sources]
         except base.AdapterError as exc:
             raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
-        sources = [r for r in refs if r.is_source]
-        english_of = []
-        for source in sources:
-            try:
-                english_of.append(adapter.read(root, source, source))
-            except base.AdapterError as exc:
-                raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
-        # Rows are gathered per English file and joined afterwards, so they keep the documented file-then-locale
-        # order although the languages are the outer loop.
-        per_source: list[list[Row]] = [[] for _ in sources]
-        # Fix (owner report: "347 of 24"): the English files were the outer loop, so progress counted one step per
-        # English file AND language (saropa.com: 42 catalogs x 24 languages) against a total of languages only.
-        # With the language outside, one step is one language, which is what the total counts.
-        for ref in (r for r in refs if not r.is_source):
-            # A caller showing progress learns which language is read now and how far the read is.
-            if on_file:
-                done += 1
-                on_file(ref.locale, done, total)
-            for source, english, part in zip(sources, english_of, per_source):
+        listed.append((resource, adapter, sources, english_of, [r for r in refs if not r.is_source]))
+    languages = _by_language([item[4] for item in listed])
+    # Rows are gathered per (resource, English file, language file) and joined in that order afterwards, so
+    # they keep the documented order although the languages are the outer loop.
+    parts: dict[tuple[int, int, int], list[Row]] = {}
+    skipped: dict[tuple[int, int], Unreadable] = {}
+    for done, (locale, files) in enumerate(languages.items(), 1):
+        reads = sum(len(listed[ri][2]) for ri, _ in files)
+        for ri, fi in files:
+            resource, adapter, sources, english_of, targets = listed[ri]
+            ref = targets[fi]
+            # Held back until every English file was read against this language file.
+            mine: dict[tuple[int, int, int], list[Row]] = {}
+            for si, (source, english) in enumerate(zip(sources, english_of)):
+                # A caller showing progress learns which language is read now and how far the read is; the
+                # English file name keeps the line changing while one language takes many reads.
+                if on_file:
+                    on_file(locale, done, len(languages), source.path if reads > 1 else "")
                 try:
                     entries = adapter.read(root, ref, source)
                 except base.MissingResourceError:
+                    # Fix: an English file deleted mid-read raises the same error, and every one of its texts
+                    # would have been listed as not translated.
+                    _require_english(root, config, resource, adapter, source)
                     # No locale file: every key is missing (the audit reports the file).
                     entries = [base.Entry(e.key, e.english, None, e.profile, e.meta) for e in english]
                 except base.AdapterError as exc:
-                    # The caller asked to go on without this language: kept with its error, no rows.
-                    if unreadable is not None:
-                        unreadable.append(Unreadable(resource.name, ref.path, ref.locale, exc))
-                        continue
-                    raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
-                for entry in entries:
-                    part.append(_row(config, resource, ref, entry, by_string, check, accepted))
-        for part in per_source:
-            rows.extend(part)
-    return rows
+                    # Raises when the English file is what broke (changed since it was read above): that is
+                    # fatal, and must not be reported as a broken translation.
+                    _require_english(root, config, resource, adapter, source)
+                    if unreadable is None:
+                        raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
+                    # The caller asked to go on without this language: one entry with its error, and no rows
+                    # from this file at all, not even from English files already read against it. Today every
+                    # adapter fails a broken file against every English file; dropping the rows keeps the
+                    # promise even for one that would not.
+                    skipped[ri, fi] = Unreadable(resource.name, ref.path, ref.locale, exc)
+                    mine.clear()
+                    break
+                mine[ri, si, fi] = [_row(config, resource, ref, entry, by_string, check, accepted)
+                                    for entry in entries]
+            parts.update(mine)
+    # Config order, not the order the languages happened to be read in.
+    if unreadable is not None:
+        unreadable.extend(skipped[key] for key in sorted(skipped))
+    return [row for key in sorted(parts) for row in parts[key]]
+
+
+def _require_english(root: Path, config: ProjectConfig, resource, adapter, source: base.ResourceRef) -> None:
+    """AuditError when *source*, the English file, can no longer be read (no language can be judged then)."""
+    try:
+        adapter.read(root, source, source)
+    except base.AdapterError as exc:
+        raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
 
 
 def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=None) -> Row:
@@ -760,8 +777,8 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
     preview even when no string would have needed it. Raises AuditError for
     an unreadable catalog, StoreReadError or BaselineError for the rest.
     *locales* and *resources* (path or config name) narrow the files read.
-    *on_file*: told ``(locale, done, total)`` before each language file is read (see :data:`OnFile`);
-    the total counts only the files a narrowed preview opens.
+    *on_file*: told ``(locale, done, total, english)`` before each read (see :data:`OnFile`); the total
+    counts only the languages a narrowed preview opens.
     """
     # The gate's own context and baseline, loaded here so that importing
     # this module does not load the write path.
@@ -778,8 +795,6 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
             return False
         return not only_resources or ref.path in only_resources or resource_name in only_resources
 
-    # Counted up front, so the first progress line already says "1 of N".
-    total, done = _language_files(root, config, asked) if on_file else 0, 0
     levels = lv.LevelStore.for_project(root)
     protected = ProtectedStore.for_project(root)
     known_bad = KnownBadStore.for_project(root)
@@ -793,22 +808,29 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
     baseline = bl.load(bl.baseline_path(root))
     # Provenance is one file per locale: read each once, not once per string.
     tiers: dict[str, dict[tuple[StringId, str], str]] = {}
-    out: list[PreviewRow] = []
+    # Each row with its sort key.
+    found_rows: list[tuple[tuple, PreviewRow]] = []
     read = 0
+    listed: list[tuple] = []
     for resource in config.resources:
         adapter = adapters.get(resource.adapter)
         try:
             refs = adapter.discover(root, resource.cfg)
         except base.AdapterError as exc:
             raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
-        sources = [r for r in refs if r.is_source]
-        # As in collect: languages outside, so one progress step is one language, which is what the total counts.
-        for ref in (r for r in refs if not r.is_source and asked(resource.name, r)):
-            # The caller's progress line names the language now read.
-            if on_file:
-                done += 1
-                on_file(ref.locale, done, total)
-            for source in sources:
+        listed.append((resource, adapter, [r for r in refs if r.is_source],
+                       [r for r in refs if not r.is_source and asked(resource.name, r)]))
+    # As in collect: one progress step is one language, across every resource.
+    languages = _by_language([item[3] for item in listed])
+    for done, (locale, files) in enumerate(languages.items(), 1):
+        reads = sum(len(listed[ri][2]) for ri, _ in files)
+        for ri, fi in files:
+            resource, adapter, sources, targets = listed[ri]
+            ref = targets[fi]
+            for si, source in enumerate(sources):
+                # The caller's progress line names the language, and the English file when there are several.
+                if on_file:
+                    on_file(locale, done, len(languages), source.path if reads > 1 else "")
                 try:
                     entries = adapter.read(root, ref, source)
                 except base.MissingResourceError as exc:
@@ -858,12 +880,14 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
                     # Human values are never invalidated automatically (plan 8.2).
                     if protection is not None or tier in prov.HUMAN_TIERS:
                         effects.add("protected")
-                    out.append(PreviewRow(
+                    # Two English files (or resources) can hold the same ID for one language file; the config
+                    # position settles those ties, so the order never depends on how the files were looped.
+                    found_rows.append(((ref.path, entry.key, ref.locale, ri, si), PreviewRow(
                         ref.path, entry.key, ref.locale, row.level, row.recorded, tier,
                         tuple(dict.fromkeys(f.check_id for f in found)),
                         tuple(f"{f.check_id}: {f.detail}" for f in found),
-                        tuple(e for e in EFFECTS if e in effects), entry.english, entry.value))
-    return sorted(out, key=lambda r: (r.resource, r.key, r.locale)), read
+                        tuple(e for e in EFFECTS if e in effects), entry.english, entry.value)))
+    return [row for _, row in sorted(found_rows, key=lambda pair: pair[0])], read
 
 
 def _tiers(root: Path, locale: str) -> dict[tuple[StringId, str], str]:

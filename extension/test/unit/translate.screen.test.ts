@@ -93,6 +93,18 @@ describe("translate screen states", () => {
     assert.ok(!l.panel.textContent.includes("no model chosen"));
   });
 
+  it("the headline carries no check time: the header already says it", () => {
+    const l = show("ready");
+    assert.equal(l.panel.querySelectorAll(".kit-headline").length, 1);
+    assert.ok(!l.panel.querySelectorAll(".kit-headline")[0].textContent.includes("Checked"));
+  });
+
+  it("after a failed count the age of the older numbers is said; without older numbers nothing claims one", () => {
+    assert.equal(show("failed").panel.querySelectorAll(".kit-last-good-label").length, 0);
+    const l = show("failed", { lastGoodAt: "2026-11-29T12:00:00.000Z" });
+    assert.ok(l.panel.querySelectorAll(".kit-last-good-label")[0].textContent.startsWith("Last good check"));
+  });
+
   it("there is a fixture for every state the test knows, and the other way round", () => {
     assert.deepEqual(fs.readdirSync(STATES).sort(), Object.keys(EXPECTED).sort());
   });
