@@ -1055,6 +1055,8 @@
   "The list of texts is being read again after that run. Press Run Again once it is back.": "The list of texts is being read again after that run. Press Run Again once it is back.",
   "The log file could not be written.": "The log file could not be written.",
   "The log file could not be written: {reason}": "The log file could not be written: {reason}",
+  "The log folder could not be opened. It is made by the first step that runs.": "The log folder could not be opened. It is made by the first step that runs.",
+  "The log folder could not be opened. It is made when the helper first starts.": "The log folder could not be opened. It is made when the helper first starts.",
   "The log of this run is gone (removed or moved). Open the Logs tab to see the logs that remain.": "The log of this run is gone (removed or moved). Open the Logs tab to see the logs that remain.",
   "The model folder could not be read from Ollama's log. Try Re-check again.": "The model folder could not be read from Ollama's log. Try Re-check again.",
   "The model is not on this PC.": "The model is not on this PC.",

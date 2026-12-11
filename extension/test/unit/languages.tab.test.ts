@@ -285,7 +285,7 @@ describe("languages: saropa.com support", () => {
     assert.ok(text.includes("Page texts: 42 pages, 19,535 texts") && text.includes("i18n/catalogs"), "page texts line");
     assert.ok(text.includes("Names kept in English") && text.includes("Saropa"), "names card");
     assert.equal(s.buttons("Add Name").length, 1);
-    const remove = s.root.findAll((e) => e.tagName === "button" && e.getAttribute("aria-label") === "Translate Flutter again");
+    const remove = s.root.findAll((e) => e.tagName === "button" && e.getAttribute("aria-label") === "Stop keeping Flutter in English");
     assert.equal(remove.length, 1);
     remove[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "removeDnt", args: { term: "Flutter" } });
@@ -623,12 +623,23 @@ describe("languages screen", () => {
     assert.ok(locked.root.textContent.includes("These choices cannot be saved in this window."));
   });
 
-  it("the default languages line shows Keep, which sends keepDefaults; it is not drawn for the project's own list", () => {
+  it("a failed check has its own card with Try Again, and says no list is shown when there is none", () => {
+    const error = { line: "The file could not be read." };
+    const s = screen({ ...stateFor(), view: "failed", error, languages: [] });
+    assert.ok(s.root.textContent.includes("This project could not be checked"));
+    assert.ok(s.root.textContent.includes("The file could not be read."));
+    assert.ok(!s.root.textContent.includes("no languages chosen"), "no false headline");
+    s.buttons("Try Again")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "refresh" });
+    assert.ok(screen({ ...stateFor(), view: "failed", error }).root.textContent.includes("from the check before it"));
+  });
+
+  it("the default languages line shows Keep This List, which sends keepDefaults; not drawn for the project's own list", () => {
     const s = screen(stateFor({ fromDefaults: true }));
-    assert.ok(s.root.textContent.includes("From your default languages"));
-    s.buttons("Keep")[0].click();
+    assert.ok(s.root.textContent.includes("These are your default languages for new projects."));
+    s.buttons("Keep This List")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "keepDefaults", args: null });
-    assert.equal(screen(stateFor()).buttons("Keep").length, 0);
+    assert.equal(screen(stateFor()).buttons("Keep This List").length, 0);
   });
 
   it("After translation finishes: Allow Step, Run Now by token, the switch and a preset send their own messages", () => {
@@ -711,7 +722,7 @@ describe("languages: the app's files", () => {
     assert.deepEqual(state.afterRun.appFiles!.ask, { folder: "public/l10n",
       sets: [{ resource: "app", translation: "lib/l10n" }, { resource: "ext", translation: "ext/l10n" }] });
     const s = screen({ ...state, confirm: null });
-    s.buttons("Use for ext/l10n")[0].click();
+    s.buttons("Copy of ext/l10n")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAppFilesSet", args: { resource: "ext" } });
     await controller.handle("afterAppFilesSet", { resource: "ext" }, ctx);
     assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "app-files-link", "ext", "public/l10n/app_{file_tag}.arb", "--json"]);
