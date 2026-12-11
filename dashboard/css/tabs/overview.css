@@ -55,6 +55,11 @@
 .ov-card-langs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .ov-card-lang { display: flex; align-items: center; gap: 6px; }
 .ov-card-running { display: flex; align-items: center; gap: 6px; margin: 0; }
+/* The Repairs needed card: each count with its button on one line, then the lines about the app's files. No boxes. */
+.ov-split, .ov-app { display: grid; gap: var(--space-2); }
+.ov-split:empty, .ov-app:empty { display: none; }
+.ov-split[hidden], .ov-app[hidden] { display: none; }
+.ov-split-line, .ov-app-stale, .ov-app-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ov-card-state h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
 .ov-link-button { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .ov-formats { display: grid; gap: 4px; }
@@ -66,7 +71,13 @@
 /* The language list (UI plan 4.6): a fixed section of collapsed rows, the chart below it, not beside it. */
 .ov-languages { display: grid; gap: 8px; }
 .ov-languages-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.ov-languages-head .ov-section-title { display: inline-flex; align-items: center; gap: 8px; margin-top: 0; margin-right: auto; }
+.ov-languages-head .ov-section-title { margin-top: 0; }
+/* The status filter sits after the title and pushes the sort to the far end, so the two toggle groups read as
+   two controls; both wrap to their own line when the list is narrow. */
+.ov-languages-head .ov-filter { margin-right: auto; }
+/* No row under the chosen filter: one muted line with its way back. */
+.ov-filter-empty { margin: 0; }
+.ov-filter-empty > .btn-link { margin-inline-start: var(--space-2); }
 .ov-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ov-select {
   min-height: 26px;
@@ -91,10 +102,14 @@
    covered. Columns: name | bar and percent | count to translate | status | spinner | fix buttons | menu.
    Every track is in em (it scales with the font) and the name, bar and count shrink to their minimum before
    anything overflows; the container query below takes over when even the minimum does not fit. */
+/* Fix (render check at a 900px window, 13px font): the bar column could shrink to 4em while the percent inside
+   it keeps 8.5em, so "99.3% complete" was drawn over the "to translate" count beside it. The column's minimum
+   now holds the percent (8.5em, .ov-row-pct), its gap and a short bar (3.25em). The count's minimum is 7em for
+   the same check: at 4em, "6 to translate" was cut just above the width where the rows wrap. */
 .ov-rows {
   display: grid;
-  grid-template-columns: [name] minmax(9em, 14.5em) [progress] minmax(4em, 1fr) [plan] minmax(4em, 10em)
-    [status] 11em [busy] 1.25em [fix] max-content [menu] 1.75em;
+  grid-template-columns: [name] minmax(9em, 14.5em) [progress] minmax(calc(11.75em + var(--space-2)), 1fr)
+    [plan] minmax(7em, 10em) [status] 11em [busy] 1.25em [fix] max-content [menu] 1.75em;
   column-gap: var(--space-3);
   row-gap: 0;
   margin: 0;
@@ -113,6 +128,8 @@
 }
 /* The opened lines, the read-only note and the result slot take the row's full width, not one column. */
 .ov-row > * { grid-column: 1 / -1; }
+/* A row (or the whole list) the status filter hides: the grid display above would otherwise beat [hidden]. */
+.ov-row[hidden], .ov-rows[hidden] { display: none; }
 .ov-row:hover { background: var(--screen-hover); }
 .ov-row:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
 /* Fix (owner report: columns did not line up): the row was a flex line, so each part's width followed its
@@ -141,8 +158,10 @@
 .ov-row-toggle { display: inline-flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
 .ov-row-chevron { flex: none; transition: transform 150ms ease-out; }
 .ov-row-toggle[aria-expanded="true"] .ov-row-chevron { transform: rotate(90deg); }
-/* A long name wraps inside the toggle; the code never breaks ("pt-" / "BR"). */
-.ov-row-label { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+/* A long name wraps inside the toggle; the code never breaks ("pt-" / "BR"). Fix (render check at a 900px
+   window): in the narrowed name column "pt-BR" beside "Portuguese" was drawn into the bar column, so the code
+   now moves under the name when the two do not fit side by side. */
+.ov-row-label { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
 /* The closed row's fix buttons (Fix {n}, Translate), in their own column so they start at the same place
    in every row; two buttons sit side by side and never wrap under each other. */
 .ov-row-fix { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; white-space: nowrap; }
@@ -242,14 +261,20 @@
 
 /* Fix (review: the switch keyed on a 940px viewport while the columns are in em, so a larger font scrolled
    the page sideways): the switch is a container query on the language list, in em, so it follows the
-   list's real width and the font. The columns' minimums plus gaps and two text buttons come to about
-   52em; below 60em the list drops the shared columns and each row goes back to a wrapping line with the
-   bar on a line of its own (style guide 5.3: works at 380 px, no sideways scroll); the count still never
-   wraps inside itself. */
-@container ov-languages (max-width: 60em) {
+   list's real width and the font. Fix (review: the page scrolled sideways just above the old 63em switch when
+   a row had two long buttons): the columns' minimums, gaps and padding take about 48.5em, and the longest
+   pair ("Change Languages" and "Translate 11,764") about 21em more, 69em in all. Below 70em the list drops
+   the shared columns and each row goes back to a wrapping line with the bar on a line of its own (style
+   guide 5.3: works at 380 px, no sideways scroll); the count still never wraps inside itself. */
+@container ov-languages (max-width: 70em) {
   .ov-rows { grid-template-columns: minmax(0, 1fr); }
   .ov-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
   .ov-row-toggle { flex: 0 0 14.5em; }
+  /* Fix (render check at a 900px window, 16px font): a count with a model name took its whole text width and
+     pushed the "..." menu alone onto a second line. It is capped at the grid column's 10em, shrinks when
+     there is less, and cuts the model name with the ellipsis (the tooltip has the whole text). Fix (review): a
+     fixed 10em basis reserved that room for a short count too, so the buttons or the menu wrapped early. */
+  .ov-row-main > .ov-row-plan { flex: 0 1 auto; max-width: 10em; }
   .ov-row-progress { flex: 1 1 100%; order: 1; }
   .ov-row-main > .kit-menu-button { margin-inline-start: auto; }
 }
@@ -302,3 +327,11 @@ body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }
 .ov-mt-row { display: grid; gap: 2px; min-width: 0; }
 .ov-mt-row code { overflow-wrap: anywhere; white-space: pre-wrap; }
 .ov-mt-before { text-decoration: line-through; color: var(--screen-muted); }
+
+/* The texts not in the app's files (Repairs card): one closed section, a row per language, its texts opened in place.
+   Plain rows, no boxes (UI guide 5.3). */
+.ov-app-langs, .ov-app-texts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ov-app-texts { padding-left: var(--space-4); }
+.ov-app-texts[hidden] { display: none; }
+.ov-app-lang-head, .ov-app-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.ov-app-text code { font-size: var(--text-small); }

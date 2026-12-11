@@ -10,7 +10,8 @@
  * Command lines always put the options first and the positional parts after "--": a translation
  * that starts with "-" ("-5 items") must reach the tool as a value, never as an option.
  */
-import { CauseCard, ScreenFix } from "../../causes";
+import type { AppUpdateView } from "../repairStatus";
+import { CauseCard, Fix, ScreenFix } from "../../causes";
 import * as crypto from "crypto";
 
 import { BadTranslations, QaItem, QaView, RepairsData } from "../../checks/kinds/repairs";
@@ -290,7 +291,9 @@ export interface ProblemsState {
    * the open question belongs to, whether its run is under way, and the approval with its one-click Allow Changes.
    */
   repairs: { cards: SuggestionCard[]; confirmFor: string | null; busy: boolean; approval: ApprovalState;
-    approvalSwitch: ApprovalSwitch | null };
+    approvalSwitch: ApprovalSwitch | null;
+    /** Whether the app's files are behind the last repair, and Run Update's outcome (repairStatus.ts). */
+    app?: AppUpdateView };
   status: "not_checked" | "unavailable" | "failed" | "success" | "attention";
   checkedAt: string | null;
   /** Not available: the card's words and its one way out (a VS Code command from the allow-list). */
@@ -345,7 +348,9 @@ export interface ProblemsState {
     /** The log of a failed approval change, for the notice's Open Log. */
     logRef?: string;
     /** The button that clears the line (UX redesign W6: Translate Again refused while another model run goes: Show It). */
-    fix?: ScreenFix } | null;
+    fix?: ScreenFix;
+    /** In the tab's memory only: a cause's button before it is resolved into `fix` for a draw. */
+    fixOf?: Fix } | null;
   /** Every reversible action that can still be taken back, newest first: its result line with its own Undo. */
   undos: {
     /** Sent back by the line's Undo and close buttons. */

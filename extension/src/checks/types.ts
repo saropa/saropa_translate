@@ -18,7 +18,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   // Translate > Finish: what the project's Git says changed (checks/kinds/git.ts).
   "git",
   // Setup > Languages: the project's own steps after a translation run (checks/kinds/afterRun.ts).
-  "after_run"] as const;
+  "after_run",
+  // Problems' Repairs card: the translated texts the app's own copy of the files does not hold (checks/kinds/appFiles.ts).
+  "app_files"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
@@ -37,7 +39,7 @@ export interface CheckResult<T = unknown> {
   /** The data of this run; null when it failed. */
   data: T | null;
   /** The newest successful result, kept while a recheck fails (plan 4A.3 "Last good check"). */
-  lastGood: { at: string; data: T } | null;
+  lastGood: { at: string; startedAt?: string; data: T } | null;
   /** One plain line and, when one was written, the failure log (choice C6). */
   error?: { line: string; log?: string; cause?: { code: string; facts: Record<string, string | number> } };
   /**
@@ -241,7 +243,14 @@ export interface RepairPreview {
     resource: string; key: string; locale: string; before: string; after: string;
     highlight: { before: [number, number][]; after: [number, number][] }; needs_review: boolean; revalidated: boolean }[];
   /** Rows with no safe fix. `reason`, `key` and `locale` are absent from an older tool; the last two also for an id that matched nothing. */
-  skipped: { problem_id: string; reason_key: string; reason?: string; key?: string; locale?: string }[];
+  skipped: { problem_id: string; reason_key: string; reason?: string; resource?: string; key?: string; locale?: string }[];
+  /**
+   * The texts a Retranslate run (`run --level failed`) would send once the safe fixes are written: the same plan the
+   * run makes, so the count and the run agree. Only on a whole-project preview; absent from an older tool.
+   */
+  retranslate?: { resource: string; key: string; locale: string }[];
+  /** Why `retranslate` could not be listed (the run's plan failed to build); the retranslate counts are then unknown. */
+  retranslate_error?: string;
 }
 
 /** repair-apply.v1 (`translate.py repair --apply --select FILE`). */
@@ -651,6 +660,58 @@ export interface AfterRunSteps {
   steps: AfterRunStep[];
   applied: boolean;
   refused: AfterRunReason[];
+}
+
+/** One translated text the app's copy does not hold as the translation file has it (app-files.v1). */
+export interface AppFilesText {
+  key: string;
+  english: string;
+  translation: string;
+  /** The app copy's value, or null when the copy lacks the text. */
+  app: string | null;
+}
+
+/** One language of one set in app-files.v1: how many texts have not reached the app's copy, and the first of them. */
+export interface AppFilesLanguage {
+  locale: string;
+  pending: number;
+  /** The app has no file for this language yet: every translated text is pending. */
+  app_missing: boolean;
+  /** A file could not be read (the adapter's words); its texts are not counted. */
+  unreadable: string | null;
+  /** The project path of that unreadable file. */
+  file?: string | null;
+  texts: AppFilesText[];
+  /** Pending texts not listed in `texts`. */
+  more: number;
+}
+
+/**
+ * One set of translation files and the app's copy of it. `how`: "found" (the one copy, kept by the tool), "chosen"
+ * (the owner's pick on Setup > Languages), "default" (the best of several, until a pick). `app` null: no copy.
+ */
+export interface AppFilesLink {
+  resource: string;
+  translation: string;
+  app: string | null;
+  how: "found" | "chosen" | "default";
+  options: string[];
+  pending: number;
+  languages: AppFilesLanguage[];
+  /** The set could not be compared at all (unreadable English, refused settings); `file` null when unknown. */
+  error?: { detail: string; file: string | null } | null;
+}
+
+/** app-files.v1 (`translate.py after_run <folder> app-files --json`): read only, writes only the tool's data. */
+export interface AppFiles {
+  schema: "app-files.v1";
+  folder: string;
+  error: { detail: string } | null;
+  /** Every set of translation files a copy can be kept for, with its file pattern (absent from an older tool). */
+  sets?: { resource: string; translation: string }[];
+  links: AppFilesLink[];
+  pending: number;
+  refused?: AfterRunReason[];
 }
 
 /** after-run-result.v1 (`translate.py after_run <folder> run STEP|run-auto --json`). */

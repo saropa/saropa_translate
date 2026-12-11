@@ -68,8 +68,10 @@
 import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
 import { duplicatesUndoText, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
-import { controller as overview, partCtx, repairCards, setTargetLine } from "./overview";
-import { REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
+import { controller as overview, partCtx, repairCards, setTargetLine, shownResult } from "./overview";
+import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, applyMayHaveWritten, askAppUpdate, dismissAppUpdate,
+  mayHaveWritten, recordRepairWrite, repairWroteAt, runAppUpdate, splitCounts } from "../repairStatus";
+import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -462,6 +464,12 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
  * or the host issues none) the button is left out rather than offered without a way to act.
  */
 function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsState["notice"] {
+  // A cause's button is resolved on every draw: a one-click token or a file link is only good for the state it is in.
+  if (notice?.fixOf) {
+    const { fixOf, ...rest } = notice;
+    const fix = screenFix(fixOf, ctx, notice.anchor ?? null);
+    return { ...rest, ...(fix ? { fix } : {}) };
+  }
   if (!notice?.approve) {
     return notice;
   }
@@ -528,32 +536,39 @@ async function doPlurals(ctx: TabContext): Promise<void> {
   // Hardening: every language was marked as written, then (round 3) the languages of the card's preview,
   // which can be older than the files. A fresh read-only preview names the files the fix changes now, each
   // with its language; only those are marked. An unreadable preview marks every language, never none.
+  // Its log is kept: when it finds nothing to change, that log is the run's only record.
   const preview = await ctx.run({ label: ctx.t("Checking which files change"), script: "translate",
-    args: pluralPreviewArgs(projectArg(ctx)), log: "onFailure" });
-  // Stop during the preview: the write cannot start any more (stepped); returning here also keeps the card as
-  // it was instead of reading the skipped write as refused.
+    args: pluralPreviewArgs(projectArg(ctx)), log: "always" });
+  // Stop during the preview: the write cannot start any more (stepped), and nothing was written.
   if (stoppedIn(ctx)) {
+    setNotice(ctx, "neutral", ctx.t("Repair stopped. Nothing was changed."), false, preview.log);
     return;
   }
   const files = preview.ok ? pluralPreviewFiles(preview.json) : null;
   const writesLocales = files === null ? "all" : localesOf(files);
   // The files changed since the card was drawn and nothing is left to fix: said, and no write runs.
   if (files !== null && !files.length) {
-    setNotice(ctx, "neutral", ctx.t("No plural text needed a change."));
+    setNotice(ctx, "neutral", ctx.t("Nothing was changed. No plural text needed a change."), false, preview.log);
     ctx.requestCheck("repairs", "plural forms fixed");
     return;
   }
   const outcome = await ctx.run({ label: ctx.t("Fixing plural texts"), script: "translate", args: pluralApplyArgs(projectArg(ctx)),
-    writesProject: true, writesLocales, log: "always" });
-  // Stopped during the write: the run bar says so; a "bad" notice with "Stopped." would repeat it.
+    writesProject: true, writesLocales, log: "always", resultInTab: true });
+  const result = pluralApplyResult(outcome.json);
+  // Written files leave the app's own copies behind until the project's update step runs. With no answer (stopped or
+  // failed part-way) a run that started may have written. Fix: those endings were never recorded.
+  if (result ? result.texts > 0 : mayHaveWritten(outcome)) {
+    recordRepairWrite(ctx, outcome.endedAt);
+  }
+  // Stopped during the write: said here with its log (the run bar shows only progress, resultInTab).
   if (stoppedIn(ctx)) {
+    setNotice(ctx, "neutral", ctx.t("Repair stopped before it finished. The list shows what is still broken."), false, outcome.log);
     ctx.requestCheck("repairs", "plural fix stopped");
     return;
   }
-  const result = pluralApplyResult(outcome.json);
   // No document, or the project may not be written: the tool's own reason is the line.
   if (!result || result.refused) {
-    setNotice(ctx, "bad", result?.refused || refusal(ctx, outcome));
+    setNotice(ctx, "bad", result?.refused || refusal(ctx, outcome), false, outcome.log);
     return;
   }
   // Plan 9.8 (undo, not confirm): the files written are one whole-file run, so the line offers Undo. No run (an
@@ -562,13 +577,14 @@ async function doPlurals(ctx: TabContext): Promise<void> {
   // A file that was not written keeps its texts; the line names it and what to press.
   if (result.failed.length) {
     setResult(ctx, "warn", ctx.t("Plural texts fixed: {count}. Not written: {file} ({reason}). Close or save that file, then press the fix button again.",
-      { count: result.texts, file: result.failed.map((f) => f.resource).join(", "), reason: result.failed[0].reason }), result.texts ? undo : null);
+      { count: result.texts, file: result.failed.map((f) => f.resource).join(", "), reason: result.failed[0].reason }), result.texts ? undo : null,
+    "", outcome.log);
   } else {
     memoryOf(ctx).pluralsDoneAt = at;
     setResult(ctx, "ok", result.backup
       ? ctx.t("Plural texts fixed: {count}. Files changed: {files}. Backup: {name}",
         { count: result.texts, files: result.files, name: path.basename(result.backup) })
-      : ctx.t("No plural text needed a change."), result.backup ? undo : null);
+      : ctx.t("Nothing was changed. No plural text needed a change."), result.backup ? undo : null, "", outcome.log);
   }
   if (result.texts) {
     await shrinkKnown(ctx);
@@ -600,11 +616,53 @@ function cardOwned(data: unknown): boolean {
  */
 function repairsView(ctx: TabContext): ProblemsState["repairs"] {
   const inner = cardCtx(ctx);
-  const cards = repairCards(inner);
   const m = inner.memory as { confirmFor?: string | null; busy?: string };
+  const app = appUpdateView(ctx);
+  let cards = repairCards(inner);
+  // The last repair may have fixed every broken text: its result and the app-files lines still need their card.
+  const result = shownResult(inner, REPAIR_CARD);
+  if (!cards.length && (result || app.update || app.result)) {
+    // Fix: with the check not read yet, or failed, the card read "Last repair" as if nothing were broken. It is
+    // "Last repair" only when a finished check lists no broken text; else it carries the same lines as unchecked.
+    cards = [{ id: "repairs", languages: [], total: 0, more: false, model: false, off: null, busy: false, result,
+      blocked: false, ...(nothingBroken(ctx) ? {} : { unchecked: true }) }];
+  }
+  const split = repairSplit(ctx);
+  cards = cards.map((c) => ({ ...c, split }));
   // No card, no token: the approval key is shared, so a token is issued only where a card can draw its button.
   const sw = cards.length ? approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow })) : null;
-  return { cards, confirmFor: m.confirmFor ?? null, busy: !!m.busy, approval: approvalState(ctx), approvalSwitch: sw };
+  return { cards, confirmFor: m.confirmFor ?? null, busy: !!m.busy, approval: approvalState(ctx), approvalSwitch: sw, app };
+}
+
+/** True only when the newest project check finished and lists no broken text. */
+function nothingBroken(ctx: TabContext): boolean {
+  const pre = ctx.check<PrereqData>("prereq");
+  // With a prerequisite missing, an older check result says nothing about the files now.
+  if (pre?.ok && pre.data && pre.data.state !== "ok") {
+    return false;
+  }
+  const result = ctx.check<ProjectCheck>("project");
+  const data = result?.ok ? result.data : null;
+  return !!data && data.state !== "failed" && !(data.languages || []).some((l) => l.broken > 0);
+}
+
+/**
+ * The broken texts per language by what can fix them, from the newest repair preview; null while that is not known:
+ * not read yet, failed, or started before the last repair wrote (its counts may describe the old files).
+ */
+function repairSplit(ctx: TabContext): ReturnType<typeof splitCounts> | null {
+  const result = ctx.check<RepairsData>("repairs");
+  const data = result?.ok ? result.data : result?.lastGood?.data || null;
+  const wrote = repairWroteAt(ctx);
+  const stamp = result?.ok ? result : result?.lastGood;
+  // Fix: the finish time was compared, so a preview that started before the write and ended after it passed as new
+  // while it had read the old files. The start decides; a result cached without one falls back to its end.
+  const began = stamp?.startedAt ?? stamp?.at;
+  // `repair_error`: the preview did not answer, so its empty lists are not a count of zero.
+  if (!data || data.repair_error || !Array.isArray(data.repairs) || (wrote && began && Date.parse(began) < Date.parse(wrote))) {
+    return null;
+  }
+  return splitCounts(data);
 }
 
 export function problemsState(ctx: TabContext): ProblemsState {
@@ -1087,14 +1145,15 @@ function rejectSuggestion(ctx: TabContext, row: RowView | null): void {
 
 /** Set the notice line and redraw (the visible outcome of an op that ran nothing). Standing Undos are not touched. */
 function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, approve = false, log: string | null = null,
-                   fix?: ScreenFix): void {
+                   fix?: ScreenFix, fixOf?: Fix): void {
   const mem = memoryOf(ctx);
   // A newer line replaces a carried Accept as Is refusal (heldRefused), so two lines never compete for one place.
   mem.heldRefused = null;
   // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
   // `fix` (W6): the button that clears the line, drawn beside it (a tab or command, never a file, so it is kept as is).
+  // `fixOf`: a cause's own button, kept unresolved so each draw issues it a fresh token or file link (noticeView).
   mem.notice = { tone, text, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}),
-    ...(fix ? { fix } : {}) };
+    ...(fix ? { fix } : {}), ...(fixOf ? { fixOf } : {}) };
   ctx.refresh();
 }
 
@@ -1719,8 +1778,8 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   try {
     outcome = await ctx.run({ label: rows.length === 1 ? ctx.t("Writing 1 fix") : ctx.t("Writing {count} fixes", { count: rows.length }),
       script: "translate", args: repairApplyArgs(projectArg(ctx), file), log: "always",
-      // The fixes go into the chosen rows' languages.
-      writesProject: true, writesLocales: localesOf(rows) });
+      // The fixes go into the chosen rows' languages. The result is said by this tab with the run's log.
+      writesProject: true, writesLocales: localesOf(rows), resultInTab: true });
   } finally {
     problemsFiles.removeTemp(file);
   }
@@ -1734,7 +1793,7 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
     refused[row] = r.reason || ctx.t("The write was refused. Edit the text or mark it as fine instead.");
   }
   // No document at all (the run failed before writing): every row says why, none is lost silently. Stopped:
-  // the run bar says so, and a red "Stopped." on every row would repeat it.
+  // the result line says so once, and a red "Stopped." on every row would repeat it.
   if (!result && outcome.reason !== "cancel") {
     ids.forEach((id) => { refused[id] = refusal(ctx, outcome); });
   }
@@ -1743,39 +1802,68 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   if (written.length) {
     await shrinkKnown(ctx);
   }
-  reportFix(ctx, rows.filter((r) => written.includes(r.id)), Object.keys(refused).length, outcome.json);
+  const fixedFiles = fixedFromRows((outcome.json as { duplicates_fixed?: unknown } | null)?.duplicates_fixed);
+  // Written files leave the app's own copies behind until the project's update step runs. Fix: a run stopped or failed
+  // before it answered recorded nothing, although it may have written some of the fixes.
+  if (applyMayHaveWritten(outcome)) {
+    recordRepairWrite(ctx, outcome.endedAt);
+  }
+  reportFix(ctx, rows.filter((r) => written.includes(r.id)), Object.keys(refused).length, outcome, !!result);
   // Owner decision: Repair fixes a language file with duplicate texts first (backup kept) instead of skipping it. Each
   // fix gets its own result line with its own Undo (whole-file run), beside the fixes' line.
-  for (const f of fixedFromRows((outcome.json as { duplicates_fixed?: unknown } | null)?.duplicates_fixed)) {
-    setResult(ctx, "ok", fixedLine(ctx.t, f, "next"), f.run ? { kind: "files", run: f.run, what: "duplicates", locales: [f.locale] } : null);
+  for (const f of fixedFiles) {
+    setResult(ctx, "ok", fixedLine(ctx.t, f, "next"), f.run ? { kind: "files", run: f.run, what: "duplicates", locales: [f.locale] } : null,
+      "", outcome.log);
   }
 }
 
 /**
  * Say what a fix run did, in the tab itself: the run bar only says finished or not, and a refused row
  * may be below the fold. The backup is named by its folder name, never by a full path. A run that wrote
- * something and kept a backup offers Undo on the same line (R-P13), refused rows or not.
+ * something and kept a backup offers Undo on the same line (R-P13), refused rows or not. Every ending (written,
+ * partly, nothing, failed, stopped) gets a line with Open Log for this run. `answered`: the tool sent its result.
  */
-function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, json: unknown): void {
+function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, outcome: RunOutcome, answered: boolean): void {
   const written = writtenRows.length;
-  const backup = record(json).backup;
+  const backup = record(outcome.json).backup;
   // The backup folder's name is the run id restore needs; without one nothing can be undone, so no Undo is offered.
   const undo: Undo | null = written && typeof backup === "string" && backup
     ? { kind: "fix", run: path.basename(backup), ids: writtenRows.map((r) => r.id), locales: localesOf(writtenRows) } : null;
-  if (refused) {
-    // The line names the fix: each refused row says why and keeps its Edit and It's Fine buttons.
-    setResult(ctx, written ? "warn" : "bad", ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.",
-      { written, refused }), undo, subjectOf(ctx, writtenRows));
+  // Stopped before the tool answered: what was written is not known, so no count is claimed.
+  if (!answered && outcome.reason === "cancel") {
+    setNotice(ctx, "neutral", ctx.t("Repair stopped before it finished. The list shows what is still broken."), false, outcome.log);
+    ctx.requestCheck("project", "repair stopped");
     return;
   }
-  // A run that wrote nothing and refused nothing has no result to name; the redraw is enough.
+  // The tool gave no result: each row carries the reason, so this line only says the run failed.
+  if (!answered) {
+    setNotice(ctx, "bad", ctx.t("The repair did not finish. Each row says why; open the log for the details."), false, outcome.log);
+    return;
+  }
+  if (refused) {
+    // The line names the fix: each refused row says why and keeps its Edit and It's Fine buttons.
+    setResult(ctx, written ? "warn" : "bad", written
+      ? ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { written, refused })
+      : ctx.t("Nothing was changed. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { refused }),
+    undo, subjectOf(ctx, writtenRows), outcome.log);
+    return;
+  }
+  // Nothing written because a language's file could not be read: the cause and its fix are the answer. Fix: the line
+  // below claimed the texts no longer need fixing, and offered nothing to do about the file.
+  const cause = outcome.cause;
+  if (!written && cause?.code === "languages_skipped") {
+    setNotice(ctx, "warn", `${ctx.t("Nothing was changed.")} ${cause.line} ${cause.fix}`, false, outcome.log, undefined, cause.action);
+    return;
+  }
+  // Fix: a run that wrote nothing and refused nothing showed nothing at all, so the click looked dead.
   if (!written) {
-    ctx.refresh();
+    setNotice(ctx, "neutral", ctx.t("Nothing was changed. The chosen texts no longer need these fixes."), false, outcome.log);
+    ctx.requestCheck("project", "nothing to repair");
     return;
   }
   setResult(ctx, "ok", undo && undo.kind === "fix"
     ? ctx.t("Fixes written: {count}. Backup: {name}", { count: written, name: undo.run })
-    : ctx.t("Fixes written: {count}.", { count: written }), undo, subjectOf(ctx, writtenRows));
+    : ctx.t("Fixes written: {count}.", { count: written }), undo, subjectOf(ctx, writtenRows), outcome.log);
 }
 
 /**
@@ -3167,6 +3255,13 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "undo":
       await doUndo(ctx, record(args).id);
       return;
+    case "runUpdate":
+      // Run Update on a step that asks first; one that can be undone sends its one-click token instead.
+      askAppUpdate(ctx);
+      return;
+    case "dismissUpdate":
+      dismissAppUpdate(ctx);
+      return;
     case "card":
       // W9: the Repairs needed card's button, run by Overview's controller with the card's own memory.
       await overview.handle("card", args, cardCtx(ctx));
@@ -3207,7 +3302,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   id: "problems",
   section: "audit",
   // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
-  checks: ["prereq", "project", "repairs"],
+  // "after_run": the Repairs needed card says whether the step that updates the app's files ran since a repair.
+  // "app_files": which translated texts the app's own copy of the files does not hold yet (by content).
+  checks: ["prereq", "project", "repairs", "after_run", "app_files"],
   // The settings catalog names Allow This Difference and Add to Glossary with their (i) texts once it is read;
   // the issue record gives each row its issue number (both follow other checks, so neither is run here).
   // The run plan ("flutter", run-dry.v1) lists the held texts; it follows every project check by itself.
@@ -3284,6 +3381,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "loadLanguage":
       case "loadAll":
         return "actions";
+      case "runUpdate":
+        return REPAIR_CARD;
       case "card":
         // W9: the Repairs needed card's question, run bar and result open in that card.
         return typeof a.id === "string" ? "card:" + a.id : null;
@@ -3320,6 +3419,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         if (typeof args === "string" && args.startsWith(REMOVE_DUPLICATES_KEY_PREFIX)) {
           return duplicatesCard(ctx);
         }
+        // Run Update's one click: its run bar and result open in the Repairs needed card.
+        if (typeof args === "string" && args.startsWith(APP_UPDATE_KEY_PREFIX)) {
+          return REPAIR_CARD;
+        }
         // W9: the Repairs needed card's Undo button ("undo:card:repairs"): its run bar opens in that card.
         if (typeof args === "string" && args.startsWith("undo:card:")) {
           return args.slice("undo:".length);
@@ -3341,6 +3444,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
     if (!data) {
       ctx.refresh();
+      return;
+    }
+    // Run Update (the click on its button or its question): the project's own step that updates the app's files.
+    if ((data as { kind?: unknown }).kind === "appUpdate") {
+      await runAppUpdate(data as unknown as AppUpdateConfirm, ctx);
       return;
     }
     // Remove Duplicate Texts (owner report, Repair N Texts): a skipped language's file, fixed where the problem shows.

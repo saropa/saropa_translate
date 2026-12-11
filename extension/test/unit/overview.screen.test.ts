@@ -320,15 +320,15 @@ describe("overview screen", () => {
     click("Translate 4");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "translateLanguage", args: { locale: "de" } });
     const fix = () => one(row(), "ov-row-fix").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
-    assert.deepEqual(fix(), ["Fix 3"]);
+    assert.deepEqual(fix(), ["View 3"]);
     // The short label keeps the language and the place it opens in its tooltip and accessible name.
     const fixButton = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
-    assert.equal(fixButton.getAttribute("aria-label"), "Fix 3 wrong translations in German in Problems");
-    assert.equal(fixButton.getAttribute("title"), "Fix 3 wrong translations in German in Problems");
+    assert.equal(fixButton.getAttribute("aria-label"), "View 3 wrong translations in German in Problems");
+    assert.equal(fixButton.getAttribute("title"), "View 3 wrong translations in German in Problems");
     one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "broken" } });
     l.tab({ ...base, approval: "ok_or_unknown", busy: true, only: {}, languages: [{ ...german, busy: true, running: true }] });
-    assert.deepEqual(fix(), ["Fix 3"], "opening Problems writes nothing, so a run does not hold it");
+    assert.deepEqual(fix(), ["View 3"], "opening Problems writes nothing, so a run does not hold it");
     assert.match(one(row(), "ov-row-counts").textContent, /counts are from the last check/);
     // An outdated window: nothing on the home's row writes, so no Repair sentence is said there.
     const outdated = { text: "This window runs Saropa Translate 0.4.1; 0.4.2 is installed." };
@@ -374,7 +374,7 @@ describe("overview screen", () => {
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [arabic], only: { de: { token: "tok:only:de" } }, plan: {} });
     const row = () => byClass(l.panel, "ov-row")[0];
     const fix = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button");
-    assert.deepEqual(fix.map((b) => b.textContent.trim()), ["Fix 134", "Translate"]);
+    assert.deepEqual(fix.map((b) => b.textContent.trim()), ["View 134", "Translate"]);
     fix[1].click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
     one(row(), "ov-row-toggle").click();
@@ -434,6 +434,29 @@ describe("overview screen", () => {
     }
   });
 
+  // Fix pinned (review): a "Not in project" row with doubtful texts showed Check and no Change Languages, so
+  // nothing on the closed row cleared its status word. Check moves to the opened lines, drawn once.
+  it("a disk-only language with doubtful texts has Change Languages first and Check once, in its lines", () => {
+    const l = load();
+    const base = state();
+    const polish = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 2, missing: 4, running: false,
+      level: "attention" as const, listed: "disk_only" as const,
+      menu: ["translate_missing", "show_problems", "add_to_list"] as OverviewState["languages"][number]["menu"], off: {}, reasons: [] };
+    const texts = (scope: FakeElement) => scope.findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+    const row = () => byClass(l.panel, "ov-row")[0];
+    // With texts to translate, Translate follows; without, Change Languages stands alone.
+    const cases: [number, string[]][] = [[4, ["Change Languages", "Translate 4"]], [0, ["Change Languages"]]];
+    for (const [missing, expected] of cases) {
+      l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [{ ...polish, missing }] });
+      assert.equal(one(row(), "kit-status-word").textContent, "Not in project");
+      assert.deepEqual(texts(one(row(), "ov-row-fix")), expected);
+      assert.equal(texts(row()).filter((x) => x === "Check 2").length, 1, "Check is drawn once");
+      assert.equal(texts(one(row(), "ov-row-counts")).filter((x) => x === "Check 2").length, 1, "in the opened lines");
+    }
+    one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "openLanguages", args: null });
+  });
+
   // The finish card sits in a closed part and covers only nearly complete languages, so it never replaces the primary.
   // UI guide 7.11: a read-only project has nothing to press, so its rows are neutral and say what to do while closed.
   it("shows a read-only project's rows neutral with the edit-by-hand sentence on the closed row", () => {
@@ -465,6 +488,35 @@ describe("overview screen", () => {
     assert.equal(all.length, 1);
     one(row, "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "warning" } });
+  });
+
+  // Fix pinned (UI guide 7.11): a "May be wrong" row with untranslated texts offered only Translate, which does
+  // not clear its warning. Check {n} comes first on the closed row, then Translate, and neither is drawn twice.
+  it("a doubtful row with texts to translate has Check and then Translate on the closed row", () => {
+    const l = load();
+    const base = state();
+    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 2, missing: 4, running: false,
+      level: "attention" as const, menu: ["translate_missing", "show_problems"] as OverviewState["languages"][number]["menu"],
+      off: {}, reasons: [] };
+    const row = () => byClass(l.panel, "ov-row")[0];
+    const texts = (scope: FakeElement) => scope.findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+    // Both translate paths: the home's Translate Only (state.only) and the table's own Translate {n}.
+    const cases: [string, object][] = [["Translate", { only: { de: { token: "tok:only:de" } }, plan: {} }], ["Translate 4", {}]];
+    for (const [label, extra] of cases) {
+      l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german], ...extra } as OverviewState);
+      assert.equal(one(row(), "kit-status-word").textContent, "May be wrong");
+      assert.deepEqual(texts(one(row(), "ov-row-fix")), ["Check 2", label]);
+      assert.equal(texts(row()).filter((x) => x === "Check 2").length, 1, label + ": Check is not repeated in the lines");
+      assert.equal(texts(row()).filter((x) => x === label).length, 1, label + ": drawn once");
+    }
+    one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "warning" } });
+    // With wrong texts too the status word is Needs repair: Fix is its button, and Check stays in the opened lines.
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, only: { de: { token: "tok:only:de" } }, plan: {},
+      languages: [{ ...german, broken: 3, level: "problem" as const }] } as OverviewState);
+    assert.equal(one(row(), "kit-status-word").textContent, "Needs repair");
+    assert.deepEqual(texts(one(row(), "ov-row-fix")), ["View 3", "Translate"]);
+    assert.equal(texts(one(row(), "ov-row-counts")).filter((x) => x === "Check 2").length, 1);
   });
 
   it("has Save to Project on the no-files screen, and Use This File on both English file sets", () => {
@@ -501,6 +553,103 @@ describe("overview screen", () => {
     assert.deepEqual(ops(again.posted).at(-1), { type: "op", tab: TAB, op: "sort", args: { by: "complete" } });
   });
 
+  /** Four rows, one per case the filter tells apart; the names are out of completeness order on purpose. */
+  function filterRows(): OverviewState["languages"] {
+    const german = state().languages.find((r) => r.locale === "de")!;
+    const row = (locale: string, name: string, over: object) => ({ ...german, locale, name, broken: 0, warnings: 0, missing: 0,
+      running: false, listed: "both" as const, reasons: [], off: {}, ...over });
+    return [
+      row("de", "German", { broken: 3, level: "problem" as const, cleanPct: "90.0" }),
+      row("fr", "French", { missing: 4, level: "attention" as const, cleanPct: "80.0" }),
+      row("ja", "Japanese", { warnings: 2, level: "attention" as const, cleanPct: "95.0" }),
+      row("ko", "Korean", { missing: 9, level: "attention" as const, cleanPct: "10.0" }),
+    ] as OverviewState["languages"];
+  }
+  /** The filter's chips as "label count", in order. */
+  const filterChips = (panel: FakeElement) => one(panel, "ov-filter").findAll((el) => el.classList.contains("kit-chip"));
+  const chipTexts = (panel: FakeElement) => filterChips(panel).map((c) => one(c, "kit-chip-label").textContent + " " + one(c, "kit-count").textContent);
+  const shownRows = (panel: FakeElement) => byClass(panel, "ov-row").filter(visible).map((r) => r.getAttribute("data-locale"));
+
+  it("filters the rows by their status word, with a count on each choice", () => {
+    const l = load();
+    l.tab({ ...state(), languages: filterRows() });
+    assert.deepEqual(chipTexts(l.panel), ["All 4", "Needs repair 1", "Needs translation 2"]);
+    assert.deepEqual(shownRows(l.panel), ["de", "fr", "ja", "ko"]);
+    assert.ok(!visible(one(l.panel, "ov-filter-empty")));
+    // The click filters at once, before the extension answers, and is sent so the choice is kept.
+    filterChips(l.panel)[1].click();
+    assert.deepEqual(shownRows(l.panel), ["de"]);
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "statusFilter", args: { by: "problem" } });
+    assert.equal(filterChips(l.panel)[1].getAttribute("aria-pressed"), "true");
+    filterChips(l.panel)[2].click();
+    assert.deepEqual(shownRows(l.panel), ["fr", "ko"]);
+    // Every shown row carries the filter's own word.
+    for (const row of byClass(l.panel, "ov-row").filter(visible)) {
+      assert.equal(one(row, "kit-status-word").textContent, "Needs translation");
+    }
+    filterChips(l.panel)[0].click();
+    assert.deepEqual(shownRows(l.panel), ["de", "fr", "ja", "ko"], "May be wrong shows under All only");
+  });
+
+  it("says plainly when the chosen status has no row, also after a run, and Show All brings the rows back", () => {
+    const l = load();
+    const rows = filterRows();
+    l.tab({ ...state({}, { filter: "problem" }), languages: rows });
+    assert.deepEqual(shownRows(l.panel), ["de"]);
+    // A run fixed the last wrong text: the filter stays, its count is 0 and the line says why nothing is listed.
+    l.tab({ ...state({}, { filter: "problem" }), languages: rows.slice(1) });
+    assert.deepEqual(chipTexts(l.panel), ["All 3", "Needs repair 0", "Needs translation 2"]);
+    assert.deepEqual(shownRows(l.panel), []);
+    const empty = one(l.panel, "ov-filter-empty");
+    assert.ok(visible(empty));
+    assert.ok(empty.textContent.includes("No language needs repair."));
+    assert.ok(!visible(one(l.panel, "ov-rows")));
+    assert.equal(byClass(empty, "kit-status").length, 0, "information, not a warning");
+    empty.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Show All")[0].click();
+    assert.deepEqual(shownRows(l.panel), ["fr", "ja", "ko"]);
+    assert.ok(!visible(empty));
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "statusFilter", args: { by: "all" } });
+    // The other empty sentence.
+    l.tab({ ...state({}, { filter: "untranslated" }), languages: [rows[0]] });
+    assert.ok(one(l.panel, "ov-filter-empty").textContent.includes("No language needs translation."));
+  });
+
+  it("keeps a filtered-out row while it shows a result, a question or a run", () => {
+    const rows = filterRows();
+    // German's own action fixed its last wrong text: its status left the filter.
+    const fixed = (over: object) => [{ ...rows[0], broken: 0, level: "ok" as const, ...over }, ...rows.slice(1)] as OverviewState["languages"];
+    const shownWith = (over: object, more: object = {}) => {
+      const l = load();
+      l.tab({ ...state({}, { filter: "problem", ...more }), languages: fixed(over) });
+      return shownRows(l.panel);
+    };
+    assert.deepEqual(shownWith({}), [], "nothing to say: the filter hides it");
+    assert.deepEqual(shownWith({ result: { level: "ok", line: "1 safe fix written." } }), ["de"]);
+    assert.deepEqual(shownWith({ busy: true }), ["de"]);
+    assert.deepEqual(shownWith({ running: true }), ["de"]);
+    const asking = load();
+    asking.tab({ ...state({}, { filter: "problem", confirmFor: "lang:de" }), languages: fixed({}),
+      confirm: { id: "c1", text: "Retranslate German?", action: "Retranslate" } });
+    assert.deepEqual(shownRows(asking.panel), ["de"]);
+  });
+
+  it("keeps the filter with the sort, and a new panel tells the extension the remembered filter once", () => {
+    const l = load();
+    const rows = filterRows();
+    l.tab({ ...state(), languages: rows });
+    filterChips(l.panel)[2].click();
+    // The extension answers with the rows sorted by completeness: the filter holds and the shown rows follow the order.
+    l.tab({ ...state({}, { filter: "untranslated", sort: "complete" }), languages: [rows[3], rows[1], rows[0], rows[2]] });
+    assert.deepEqual(shownRows(l.panel), ["ko", "fr"]);
+    l.tab({ ...state({}, { filter: "untranslated" }), languages: rows });
+    assert.deepEqual(shownRows(l.panel), ["fr", "ko"]);
+    const again = load();
+    again.setSaved({ [TAB]: { filter: "problem", sort: "complete" } });
+    again.tab({ ...state(), languages: rows });
+    assert.deepEqual(shownRows(again.panel), ["de"], "drawn filtered at once");
+    assert.deepEqual(ops(again.posted).map((m) => [m.op, m.args]), [["sort", { by: "complete" }], ["statusFilter", { by: "problem" }]]);
+  });
+
   it("shows the suggestion cards with their languages and counts, and a click sends the card", () => {
     const l = load();
     l.tab(state());
@@ -508,9 +657,10 @@ describe("overview screen", () => {
     assert.deepEqual(cards.map((c) => c.getAttribute("data-card")), ["finish", "repairs", "cleanup"]);
     const repairs = cards[1];
     assert.deepEqual(byClass(repairs, "ov-card-lang").map((li) => li.textContent), ["German: 7", "French: 1", "Japanese: 1"]);
-    const button = repairs.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Repair 9 Texts")[0];
-    button.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "card", args: { id: "repairs" } });
+    // Not counted yet: said plainly, and the safe fixes can still be written.
+    assert.match(repairs.textContent, /Not counted yet/);
+    buttonsNamed(repairs, "Write Safe Fixes")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "card", args: { id: "repairs", act: "fix" } });
   });
 
   it("puts the confirm bar next to what asked, and a running card says so", () => {

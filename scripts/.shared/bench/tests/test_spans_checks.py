@@ -24,6 +24,15 @@ def ids(findings, severity=checks.HARD):
     return {f.id for f in findings if f.severity == severity}
 
 
+def score_ids(row: dict, locale: str, answer: str) -> list[str]:
+    """Every finding ID (any severity) the runner's own scoring gives *answer*, in order: the real call path."""
+    adapter = qwen_chat.QwenChatAdapter()
+    planned = SimpleNamespace(candidate=SimpleNamespace(adapter=adapter), row=row, locale=locale, output="plain")
+    built = SimpleNamespace(encoded=codec.encode(row["english"], "raw"))
+    _restored, found = runner.Executor._score(None, planned, built, {"message": {"content": answer}})
+    return [f.id for f in found]
+
+
 class TokenizeTest(unittest.TestCase):
     """The tokenizer finds each span type once, in priority order."""
 
@@ -152,10 +161,12 @@ class ChecksTest(unittest.TestCase):
             self.assertIn(phrase, body["messages"][-1]["content"], adapter.name)
 
     def test_arb_row_prompt_and_check_use_flutter_forms(self):
-        """A Latvian ARB row is asked for "=0" without "zero", and that answer passes the run's scoring."""
+        """A Latvian ARB row is asked for "zero" in place of "=0" (never both), and the run's scoring agrees."""
         en = "{n, plural, =0{none} one{# file} other{# files}}"
         # "=0" writes the count because Flutter shows it for 10-20 too.
-        answer = "{n, plural, =0{# x} one{# x} other{# x}}"
+        kept = "{n, plural, =0{# x} one{# x} other{# x}}"
+        # What the ARB prompt asks for: "zero" with the count in place of "=0" (hub.prompts.units).
+        swapped = "{n, plural, zero{# x} one{# x} other{# x}}"
         arb = {"english": en, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
         other = {"english": en, "icu": True, "source": {"file": "l10n/bundle.l10n.json"}}
         # Latvian is not a benchmark locale, so the adapters' language names are added for this test only.
@@ -163,21 +174,118 @@ class ChecksTest(unittest.TestCase):
                 mock.patch.dict(locales.CHINESE_NAMES, {"lv": "拉脱维亚语"}):
             for adapter in (qwen_chat.QwenChatAdapter(), index_translate.IndexTranslateAdapter(),
                             hy_mt2.HyMt2Adapter()):
-                for row, listed, unlisted in ((arb, ("=0", "one", "other"), "zero"),
+                # Fix (review): the ARB row used to list "=0, one, other"; Flutter shows that "=0" for 10-20 too.
+                for row, listed, unlisted in ((arb, ("zero", "one", "other"), "=0"),
                                               (other, ("=0", "zero", "one", "other"), None)):
                     built = adapter.build("m", {}, row, "lv", adapter.default_mode, "structured")
                     prompt = built.body["messages"][-1]["content"]
                     # English prompts join forms with ", ", Chinese ones with the ideographic comma.
                     self.assertTrue(any(sep.join(listed) in prompt for sep in (", ", "、")), (adapter.name, prompt))
+                    # The form list must not name it; the English source line at the end still does.
                     if unlisted:
-                        self.assertNotIn(unlisted, prompt, adapter.name)
-        # The runner's own scoring: only the ARB row accepts the answer without "zero".
+                        self.assertNotIn(unlisted, prompt.split(en)[0], adapter.name)
+        # The runner's own scoring: both ARB answers are clean. Elsewhere "=0" without "zero" is incomplete,
+        # and the "#" added in "=0" still counts there (the ARB-only count exemption, checks._branch_spans).
+        for row, answer, expected in ((arb, kept, []), (arb, swapped, []),
+                                      (other, kept, ["icu_category_missing", "icu_pound"])):
+            self.assertEqual(expected, score_ids(row, "lv", answer), (row["source"], answer))
+
+    def test_arb_spreading_exact_form_scored_like_the_hub(self):
+        """Russian and French ARB "=1" rows: the asked-for keyword passes, a fixed-number "=1" fails, as in the hub.
+
+        Flutter shows an "=1" text for the whole "one" category (Russian 21, 31; French 0). Each case asserts
+        the whole finding list of the run's scoring (runner.Executor._score) and the hub's hard verdict.
+        """
+        en = "{n, plural, =1{one file} other{# files}}"
+        row = {"english": en, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
+        cases = {
+            "ru": ("one, few, many, other", [
+                ("{n, plural, one{# файл} few{# файла} many{# файлов} other{# файла}}", []),
+                # "один файл" would be shown for 21 files as well.
+                ("{n, plural, =1{один файл} few{# файла} many{# файлов} other{# файла}}",
+                 ["icu_exact_form_shared"]),
+                # Kept "=1" writing the count is right for 21 and 31, and the hub accepts it (was icu_pound).
+                ("{n, plural, =1{# файл} few{# файла} many{# файлов} other{# файла}}", []),
+            ]),
+            "fr": ("one, other", [
+                ("{n, plural, one{# fichier} other{# fichiers}}", []),
+                # "un fichier" would be shown for 0 as well.
+                ("{n, plural, =1{un fichier} other{# fichiers}}", ["icu_exact_form_shared"]),
+                # The count as a placeholder in a kept "=1" (was icu_branch_spans).
+                ("{n, plural, =1{{n} fichier} other{# fichiers}}", []),
+            ]),
+        }
+        for locale, (listed, answers) in cases.items():
+            prompt = qwen_chat.QwenChatAdapter().build("m", {}, row, locale, qwen_chat.QwenChatAdapter().default_mode, "plain").body["messages"][-1]
+            self.assertIn(f"write exactly these forms, each one and no others: {listed}.", prompt["content"], locale)
+            for answer, expected in answers:
+                self.assertEqual(expected, score_ids(row, locale, answer), (locale, answer))
+                hub_hard = [f.check_id for f in validate(en, answer, ValidateContext(locale=locale, profile="arb"))
+                            if f.severity == "hard"]
+                # The same verdict as the hub validator, so a re-score does not flip it.
+                self.assertEqual(bool(expected), bool(hub_hard), (locale, answer, hub_hard))
+
+    def test_arb_count_outside_keeps_exact_form(self):
+        """A count written outside the block keeps "=1" in the request, and that answer scores clean."""
+        en = "{n} {n, plural, =1{file} other{files}}"
+        row = {"english": en, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
+        prompt = qwen_chat.QwenChatAdapter().build("m", {}, row, "ru", qwen_chat.QwenChatAdapter().default_mode, "plain").body["messages"][-1]
+        self.assertIn("no others: =1, few, many, other.", prompt["content"])
+        self.assertEqual([], score_ids(row, "ru", "{n} {n, plural, =1{файл} few{файла} many{файлов} other{файла}}"))
+
+    def test_arb_prompt_states_the_hubs_number_rules(self):
+        """The ARB prompt carries the number rules the hub's plan sends, in the hub's own words (code review fix).
+
+        Russian "=1{1 file}" is asked for as "one" from "{n} file" with the keep-the-number hint; a French
+        "one{(1 file)}" beside a count written outside gets the number-outside hint. Without them the benchmark
+        failed answers (icu_exact_form_shared) for rules its prompt never stated.
+        """
+        from hub.prompts import units  # noqa: PLC0415 - the hub's sentences the prompt must reuse
         adapter = qwen_chat.QwenChatAdapter()
-        for row, expected in ((arb, False), (other, True)):
-            planned = SimpleNamespace(candidate=SimpleNamespace(adapter=adapter), row=row, locale="lv", output="plain")
-            built = SimpleNamespace(encoded=codec.encode(en, "raw"))
+
+        def prompt(english: str, locale: str) -> str:
+            """The ARB row's prompt for *locale*."""
+            row = {"english": english, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
+            return adapter.build("m", {}, row, locale, adapter.default_mode, "plain").body["messages"][-1]["content"]
+
+        swapped = prompt("{n, plural, =1{1 file} other{{n} files}}", "ru")
+        self.assertIn('For the "one" form of n:' + units.SINGULAR_WITH_COUNT_HINT + ' English text: "{n} file"', swapped)
+        outside = prompt("{n} {n, plural, one{(1 file)} other{files}}", "fr")
+        self.assertIn('For the "one" form of n:' + units.NUMBER_OUTSIDE_HINT, outside)
+        # A plain row with no such form gets no rule line, and a non-ARB row never does.
+        self.assertNotIn("For the ", prompt("{n, plural, one{# file} other{# files}}", "de"))
+        self.assertEqual([], [x for x in base.icu_instructions("{n, plural, =1{1 file} other{{n} files}}", "ru")
+                              if x.startswith("For the ")])
+        # The Chinese prompts carry the same English rule with the hub's Chinese label for an English note.
+        zh = base.icu_instructions("{n, plural, =1{1 file} other{{n} files}}", "ru", "zh", flutter=True)
+        self.assertTrue(any(x.startswith("（英文说明）") and units.SINGULAR_WITH_COUNT_HINT in x for x in zh), zh)
+
+    def test_exact_shared_retry_names_the_number_rule(self):
+        """The retry after icu_exact_form_shared names the hub's rule: its retry line outside, the finding elsewhere."""
+        from hub.prompts import builder  # noqa: PLC0415
+
+        def shared(english: str, locale: str, answer: str) -> list[str]:
+            """The icu_exact_form_shared details the runner's own scoring gives *answer* on an ARB row."""
+            row = {"english": english, "icu": True, "source": {"file": "lib/l10n/app_en.arb"}}
+            planned = SimpleNamespace(candidate=SimpleNamespace(adapter=qwen_chat.QwenChatAdapter()), row=row,
+                                      locale=locale, output="plain")
+            built = SimpleNamespace(encoded=codec.encode(english, "raw"))
             _restored, found = runner.Executor._score(None, planned, built, {"message": {"content": answer}})
-            self.assertEqual("icu_category_missing" in ids(found), expected, row["source"])
+            return [f.detail for f in found if f.id == "icu_exact_form_shared"]
+
+        enc = codec.encode("x", "raw")
+        # The count is written outside the block: the hub's own retry line.
+        outside = shared("{n} {n, plural, one{(1 file)} other{files}}", "fr",
+                         "{n} {n, plural, one{(1 fichier)} other{fichiers}}")
+        self.assertTrue(outside)
+        self.assertIn(builder.EXACT_SHARED_LINE, base.defect_lines(enc, "x", ["icu_exact_form_shared"], outside))
+        # Elsewhere the form must become its keyword: the finding's own sentence says so, not the outside line.
+        inside = shared("{n, plural, =1{one file} other{# files}}", "ru",
+                        "{n, plural, =1{один файл} few{# файла} many{# файлов} other{# файла}}")
+        self.assertTrue(inside)
+        lines = base.defect_lines(enc, "x", ["icu_exact_form_shared"], inside)
+        self.assertIn(f"{inside[0]}.", lines)
+        self.assertNotIn(builder.EXACT_SHARED_LINE, lines)
 
     def test_prompt_unknown_locale_keeps_old_rule(self):
         """With no table entry the prompt still says to keep every selector."""

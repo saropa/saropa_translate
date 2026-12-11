@@ -21,11 +21,17 @@
  * window: Translate (a translation or a regional write), a Review redo, and the regional versions card. Idle runs of
  * the background helper run without VS Code, so no step runs before them; the step card says so.
  *
+ * App files (owner report, contacts): the section also says where the app's own copy of the translation files is
+ * (contacts: assets/l10n, merged from lib/l10n by its update step). The tool finds it itself (`after_run <folder>
+ * app-files`); with several candidates the best is used and a picker offers the others, None and Find Again, plus
+ * Choose File… for a copy the tool did not find (`after_run <folder> app-files-link`). Problems' Repairs card compares
+ * the content with it.
+ *
  * No vscode import.
  */
 import { AfterRunData } from "../../checks/kinds/afterRun";
 import { AfterRunInstall, AfterRunPython, AfterRunReason, AfterRunResult, AfterRunRun, AfterRunStep, AfterRunSteps, AfterRunWhen,
-  ProjectConfigChange } from "../../checks/types";
+  AppFiles, ProjectConfigChange } from "../../checks/types";
 import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, nothingSet, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
 import { ConfirmRequest, TabContext } from "../tab";
 import { plan, stepped } from "../steps";
@@ -118,12 +124,38 @@ export interface AfterRunView {
   draft: StepDraft | null;
   /** The host can open VS Code's file picker (Choose File… for a script, Browse… for a Python). */
   canPick: boolean;
+  /** Where the app's own copy of each set of translation files is (null until the comparison is read). */
+  appFiles: AppFilesView | null;
+}
+
+/** One set of translation files and the app's copy of it, as the picker shows it. */
+export interface AppFilesChoice {
+  resource: string;
+  /** The translation files' folder ("lib/l10n"). */
+  translation: string;
+  /** The copy's folder, or null when the app has no copy. */
+  app: string | null;
+  /** How it was decided: found by the tool, the owner's pick, or the best of several until a pick. */
+  how: "found" | "chosen" | "default";
+  /** The folders offered: each as `value` (the pattern sent back) and `label` (the folder shown). */
+  options: { value: string; label: string }[];
+}
+
+/** The App files part of the section. */
+export interface AppFilesView {
+  choices: AppFilesChoice[];
+  /** No set has a copy: the app reads the translation files as they are. */
+  none: boolean;
+  /** A picked file fits several sets: which one it is a copy of is asked here, in the section. */
+  ask: { folder: string; sets: { resource: string; translation: string }[] } | null;
 }
 
 /** Memory keys (prefixed, so they never collide with the Languages page's own keys). */
 const NOTES = "afterRun.notes";
 const ASKING = "afterRun.asking";
 const DRAFT = "afterRun.draft";
+/** The sets a picked app file fits, while the owner has not said which one. */
+const PICKED = "afterRun.appPick";
 const GENERAL = "";
 
 /** The four moments of a step, in the order the form offers them. */
@@ -149,6 +181,11 @@ function dataOf(ctx: TabContext): AfterRunData | null {
 /** The notes by step name ("" for the section). */
 function notes(ctx: TabContext): Record<string, StepNote> {
   return (ctx.memory[NOTES] as Record<string, StepNote> | undefined) ?? {};
+}
+
+/** The result line a step's last click left, or null. Read by Problems' Run Update, which draws it in its own card. */
+export function stepNote(ctx: TabContext, name: string): StepNote | null {
+  return notes(ctx)[name] ?? null;
 }
 
 /** Record one note and redraw. */
@@ -183,7 +220,8 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   const auto = { waiting: !!wait, ...(wait?.on === "run" ? { forRun: true as const } : {}),
     last: last ? { ...last, logRef: last.log ? ctx.ref(last.log) : null } : null };
   const base: AfterRunView = { state: "loading", error: null, listError: null, approved: false, logFolder: null, steps: [], presets: [],
-    unsaved, result: own[GENERAL] ?? null, asking: asking === GENERAL, auto, draft: readDraft(ctx.memory[DRAFT]), canPick: !!ctx.pickFile };
+    unsaved, result: own[GENERAL] ?? null, asking: asking === GENERAL, auto, draft: readDraft(ctx.memory[DRAFT]), canPick: !!ctx.pickFile,
+    appFiles: appFilesView(ctx) };
   if (!result) {
     return base;
   }
@@ -212,6 +250,122 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
     presets: data.presets.map((p) => ({ id: p.id, name: p.name, suggested: p.suggested,
       added: p.steps.length > 0 && p.steps.every((s) => names.has(s.name.toLowerCase())) })),
   };
+}
+
+/** The app-files comparison (this read's, or the last good one beside a failure), or null. */
+function appFilesOf(ctx: TabContext): AppFiles | null {
+  const result = ctx.check<AppFiles>("app_files");
+  return (result?.ok ? result.data : result?.lastGood?.data) ?? null;
+}
+
+/** The folder part of a file pattern ("assets/l10n/app_{file_tag}.arb" -> "assets/l10n"; "." for the project root). */
+function folderOf(pattern: string): string {
+  return pattern.replace(/\\/g, "/").split("/").slice(0, -1).join("/") || ".";
+}
+
+/** The App files part: each set's copy with its picker, or null until the comparison is read (or when it failed). */
+export function appFilesView(ctx: TabContext): AppFilesView | null {
+  const doc = appFilesOf(ctx);
+  // An answer that names a settings problem has nothing to choose from; the settings notes above say why.
+  if (!doc || doc.error) {
+    return null;
+  }
+  const choices = doc.links.map((l) => {
+    // The kept copy first, then the others found, without repeats; each shown by its folder.
+    const values = [...new Set([...(l.app ? [l.app] : []), ...l.options])];
+    return { resource: l.resource, translation: folderOf(l.translation), app: l.app ? folderOf(l.app) : null, how: l.how,
+      options: values.map((v) => ({ value: v, label: folderOf(v) })) };
+  });
+  const picked = ctx.memory[PICKED] as PickedSet[] | undefined;
+  return { choices, none: !choices.some((c) => c.app),
+    ask: picked?.length ? { folder: folderOf(picked[0].pattern),
+      sets: picked.map((p) => ({ resource: p.resource, translation: folderOf(p.translation) })) } : null };
+}
+
+/** One set a picked app file can be a copy of, with the pattern that would be kept for it. */
+export interface PickedSet {
+  resource: string;
+  translation: string;
+  pattern: string;
+}
+
+/** How many folder names two folders share at their start plus at their end ("web/l10n" and "web/assets": 1). */
+function sharedFolders(a: string, b: string): number {
+  const x = a.toLowerCase().split("/");
+  const y = b.toLowerCase().split("/");
+  const most = Math.min(x.length, y.length);
+  let head = 0;
+  while (head < most && x[head] === y[head]) {
+    head += 1;
+  }
+  // The end is counted only over what the start did not already use, so one name never counts twice.
+  let tail = 0;
+  while (tail < most - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) {
+    tail += 1;
+  }
+  return head + tail;
+}
+
+/**
+ * The sets a file the owner picked can be a copy of: those whose language files are named like it. Empty when none is
+ * (another kind of file, or the English file itself); one entry when it is clear; several when the owner must say.
+ *
+ * Fix: with two sets naming their files alike (two folders of app_{file_tag}.arb), the pick went to whichever came
+ * first. Now the set that corresponds is taken: first the one whose translation folder is the picked folder, then the
+ * one the tool's comparison of the texts already ties to that folder (`links`), then the one whose folder path is
+ * closest. Only a real tie is left to the owner.
+ */
+export function patternsForPick(sets: { resource: string; translation: string }[], relative: string,
+  links: { resource: string; app: string | null; options: string[] }[] = []): PickedSet[] {
+  const file = relative.replace(/\\/g, "/");
+  const name = file.split("/").pop() || "";
+  const folder = file.split("/").slice(0, -1).join("/");
+  const fits: PickedSet[] = [];
+  for (const set of sets) {
+    const template = set.translation.split("/").pop() || "";
+    const [before, after] = template.split("{file_tag}");
+    if (after === undefined || !name.toLowerCase().startsWith(before.toLowerCase()) || !name.toLowerCase().endsWith(after.toLowerCase())) {
+      continue;
+    }
+    const tag = name.slice(before.length, name.length - after.length);
+    // A language tag, as the tool reads one in a file name; the English file is the set itself, never its copy.
+    if (!/^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(tag) || tag.toLowerCase() === "en") {
+      continue;
+    }
+    fits.push({ resource: set.resource, translation: set.translation, pattern: folder ? `${folder}/${template}` : template });
+  }
+  if (fits.length < 2) {
+    return fits;
+  }
+  const here = folder || ".";
+  // A pick inside a set's own translation folder is that set's; the tool then refuses it with the reason.
+  const own = fits.filter((f) => samePath(folderOf(f.translation), here));
+  if (own.length === 1) {
+    return own;
+  }
+  const tied = fits.filter((f) => links.some((l) => l.resource === f.resource
+    && [...(l.app ? [l.app] : []), ...l.options].some((p) => samePath(folderOf(p), here))));
+  if (tied.length === 1) {
+    return tied;
+  }
+  const pool = tied.length ? tied : fits;
+  const scores = pool.map((f) => sharedFolders(folderOf(f.translation), here));
+  const best = Math.max(...scores);
+  return pool.filter((_f, i) => scores[i] === best);
+}
+
+/** Keep one set's app copy (a pattern, "none" or "auto"); the line goes in the section and the comparison is read again. */
+async function linkAppFiles(ctx: TabContext, resource: string, value: string): Promise<void> {
+  const folder = ctx.project!.folder;
+  const out = await ctx.run({ label: ctx.t("Keeping where the app's files are"), script: "translate",
+    args: ["after_run", folder, "app-files-link", resource, value, "--json"], log: "onFailure" });
+  const refused = refusalOf(out.json);
+  // Success is shown by the picker itself (UI guide 7.12): only a refusal or a failure gets a line.
+  setNote(ctx, GENERAL, refused ? { level: "attention", line: refused.reason }
+    : out.ok || out.reason === "cancel" ? null
+      : { level: "problem", line: out.summary || ctx.t("It did not work. Open the log, then try again."), ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
+  ctx.requestCheck("app_files", "app files chosen");
+  ctx.refresh();
 }
 
 /** Same file path, whatever the case or slash direction (Windows paths compare that way). */
@@ -503,6 +657,59 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
       ctx.memory[DRAFT] = undefined;
       ctx.refresh();
     }
+    return true;
+  }
+  if (op === "afterAppFilesSet" || op === "afterAppFilesSetCancel") {
+    // The answer to "which translation files is this a copy of": only a set that was offered, with its own pattern.
+    const chosen = (ctx.memory[PICKED] as PickedSet[] | undefined)?.find((p) => p.resource === a.resource);
+    ctx.memory[PICKED] = undefined;
+    if (op === "afterAppFilesSet" && chosen) {
+      await linkAppFiles(ctx, chosen.resource, chosen.pattern);
+      return true;
+    }
+    ctx.refresh();
+    return true;
+  }
+  if (op === "afterAppFiles") {
+    // A choice made in the list settles the question about an earlier pick.
+    ctx.memory[PICKED] = undefined;
+    // The picker's choice: a folder offered, None (the app has no copy) or Find Again (the tool decides again).
+    const resource = typeof a.resource === "string" ? a.resource : "";
+    const value = typeof a.value === "string" ? a.value : "";
+    if (!resource || !value) {
+      ctx.refresh();
+      return true;
+    }
+    await linkAppFiles(ctx, resource, value);
+    return true;
+  }
+  if (op === "afterAppFilesPick") {
+    // Choose File… for a copy the tool did not find: one of the app's language files, inside the project.
+    const folder = ctx.project.folder;
+    const picked = ctx.pickFile ? await ctx.pickFile({ title: ctx.t("Choose one of the app's language files"), action: ctx.t("Use This Folder"),
+      folder }) : null;
+    if (picked) {
+      const rel = insideProject(folder, picked);
+      const doc = appFilesOf(ctx);
+      const found = rel === null ? [] : patternsForPick(doc?.sets ?? [], rel, doc?.links ?? []);
+      ctx.memory[PICKED] = undefined;
+      if (!found.length) {
+        // Outside the project, or not named like a language file of any set: nothing is kept, and the line says what to pick.
+        setNote(ctx, GENERAL, { level: "attention", line: ctx.t("Choose a language file inside this project, named like the translation files (app_de.arb).") });
+        ctx.refresh();
+        return true;
+      }
+      if (found.length > 1) {
+        // Nothing is kept until the owner says which set; the question opens in the section (no pop-up).
+        ctx.memory[PICKED] = found;
+        setNote(ctx, GENERAL, null);
+        ctx.refresh();
+        return true;
+      }
+      await linkAppFiles(ctx, found[0].resource, found[0].pattern);
+      return true;
+    }
+    ctx.refresh();
     return true;
   }
   if (op === "afterEditCancel") {

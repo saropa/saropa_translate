@@ -22,7 +22,7 @@ from pathlib import Path
 
 from hub import causes, project_config
 from hub.l10n import t
-from hub.repair import engine
+from hub.repair import engine, retranslate
 from hub.settings import registry
 from hub.write import duplicate_keys
 from hub.write.backup import BackupError, default_root
@@ -115,9 +115,20 @@ def _preview(args, target, project: ProjectRef, select: list[str] | None) -> int
     # The screen's card names each skipped language once, with its fix (causes.ts languages_skipped).
     causes.report_skipped(skipped)
     if args.json:
+        doc = result.as_dict()
+        # retranslate (additive, hardening 2c): the texts the card's Retranslate sends, planned by the run itself, so
+        # "N need retranslation" is what `run --level failed` takes after the safe repairs. Only for a whole preview:
+        # a selection (--select) asks about chosen problems, not about a run.
+        if select is None:
+            try:
+                doc["retranslate"] = retranslate.after_safe_repairs(
+                    retranslate.run_rows(project, _common.hub_root(args), args.locale or None), doc["repairs"])
+            except Exception as exc:  # noqa: BLE001 - any planning failure only leaves the count unknown
+                # The card then says the number is not counted yet; the preview itself is still whole.
+                doc["retranslate_error"] = str(exc)
         # unreadable (additive to repair.v1): the languages left out, one row each (causes.skipped_rows).
         # Only when a language was left out, so a readable project's document is exactly as before.
-        _common.print_json({**result.as_dict(), **({"unreadable": skipped} if skipped else {})})
+        _common.print_json({**doc, **({"unreadable": skipped} if skipped else {})})
         return _common.OK
     _say_skipped(skipped, preview=True)
     for repair in result.repairs:

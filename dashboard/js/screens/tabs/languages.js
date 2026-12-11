@@ -576,6 +576,56 @@
   }
 
   /**
+   * Where the app's own copy of the translation files is (owner report, contacts: the app reads assets/l10n, which
+   * the update step merges from lib/l10n). Found by the tool; a list per set offers the folders found, None and Find
+   * Again, and Choose File… names one the tool did not find. Problems' Repairs card compares the texts with it.
+   */
+  function appFilesPart(state, ctx) {
+    const a = state.afterRun;
+    const v = a && a.appFiles;
+    if (!v) { return null; }
+    const how = { found: "languages.app.found", chosen: "languages.app.chosen", "default": "languages.app.default" };
+    const rows = v.choices.map(function (c) {
+      const pick = el("select", { class: "lang-select", "aria-label": t("languages.app.pick", { folder: c.translation }) },
+        c.options.map(function (o) { return el("option", { value: o.value, text: o.label }); }).concat([
+          el("option", { value: "none", text: t("languages.app.none_option") }),
+          el("option", { value: "auto", text: t("languages.app.auto_option") })]));
+      // The list shows what is used now: the copy's pattern, or None when the owner said the app has no copy.
+      pick.value = c.app === null ? "none" : (c.options[0] ? c.options[0].value : "none");
+      pick.disabled = Boolean(state.busy);
+      pick.addEventListener("change", function () {
+        const value = pick.value;
+        pick.disabled = true;
+        ctx.op("afterAppFiles", { resource: c.resource, value: value });
+      });
+      // Fix: with several folders found, the one shown could not be confirmed: picking the already selected entry
+      // sends no change event, so it stayed a default for good. This button keeps the folder shown.
+      const keep = c.how === "default" && c.app !== null && c.options[0] ? kit.button({ label: t("languages.app.keep"), kind: "secondary",
+        disabled: Boolean(state.busy), onClick: function () { ctx.op("afterAppFiles", { resource: c.resource, value: pick.value }); } }) : null;
+      return el("div", { class: "lang-app-row" }, [
+        el("label", { class: "lang-field" }, [el("span", { text: t("languages.app.label", { folder: c.translation }) }), pick]),
+        // How the folder was decided, in muted text: the best of several is a default the list can change.
+        el("span", { class: "kit-muted", text: t(how[c.how] || "languages.app.found") }),
+        keep]);
+    });
+    // A picked file that fits several sets of translation files: one button per set, in place (no pop-up).
+    const which = v.ask ? el("div", { class: "lang-app-ask" }, [
+      el("p", { text: t("languages.app.which", { folder: v.ask.folder }) }),
+      el("div", { class: "kit-actions" }, v.ask.sets.map(function (s) {
+        return kit.button({ label: t("languages.app.which_set", { folder: s.translation }), kind: "secondary",
+          disabled: Boolean(state.busy), onClick: function () { ctx.op("afterAppFilesSet", { resource: s.resource }); } });
+      }).concat([kit.button({ label: t("languages.app.which_cancel"), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.op("afterAppFilesSetCancel"); } })]))]) : null;
+    return el("div", { class: "lang-app" }, [
+      v.none ? el("p", { class: "kit-muted", text: t("languages.app.none") }) : null,
+      rows,
+      which,
+      // A standalone choice is a secondary button (style guide 5.2): link-kind is only for show/hide and navigation.
+      state.place && state.place.canPick || a.canPick ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.app.choose"),
+        kind: "secondary", icon: "folder-opened", disabled: Boolean(state.busy), onClick: function () { ctx.op("afterAppFilesPick"); } })) : null]);
+  }
+
+  /**
    * After translation finishes (UI plan 4.3a section 8, 9.6): the project's own steps. A failed read carries Check
    * Again; the list's own problem says what to do with Check Again; nothing here runs a step without a click.
    */
@@ -594,6 +644,7 @@
     const presets = a.presets.filter(function (p) { return !p.added; });
     return card(t("languages.after.title"), warn ? "attention" : null, [
       el("p", { class: "kit-muted", text: t("languages.after.about") }),
+      appFilesPart(state, ctx),
       failed,
       a.listError ? [afterNote({ level: "attention", line: a.listError.reason }, ctx),
         a.listError.detail ? el("p", { class: "kit-muted", text: a.listError.detail }) : null, recheck] : null,

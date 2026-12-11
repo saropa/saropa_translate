@@ -2210,13 +2210,24 @@
         "off": null,
         "busy": false,
         "result": null,
-        "blocked": false
+        "blocked": false,
+        "split": {
+          "de": {
+            "fix": 2,
+            "check": 1,
+            "retranslate": 2
+          }
+        }
       }
     ],
     "confirmFor": null,
     "busy": false,
     "approval": "ok_or_unknown",
-    "approvalSwitch": null
+    "approvalSwitch": null,
+    "app": {
+      "update": null,
+      "result": null
+    }
   },
   "rowsLocale": "",
   "snapshot": null,

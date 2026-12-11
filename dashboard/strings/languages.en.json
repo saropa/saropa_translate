@@ -123,5 +123,18 @@
   "languages.after.python": "Python",
   "languages.after.python_name": "The Python that runs {step}",
   "languages.after.python_problem": "This Python cannot run the script. Choose another one in the Python list.",
-  "languages.after.python_needs": "Needs Python {requires}."
+  "languages.after.python_needs": "Needs Python {requires}.",
+  "languages.app.label": "App's copy of {folder}",
+  "languages.app.pick": "Folder of the app's copy of {folder}",
+  "languages.app.found": "Found automatically",
+  "languages.app.chosen": "Chosen here",
+  "languages.app.default": "Closest of several: choose the right folder",
+  "languages.app.none_option": "None: the app reads the translation files",
+  "languages.app.auto_option": "Find Again",
+  "languages.app.none": "No copy of the translation files was found: the app reads them as they are.",
+  "languages.app.choose": "Choose File…",
+  "languages.app.keep": "Keep This Folder",
+  "languages.app.which": "{folder} fits more than one folder of translation files. Which one is it a copy of?",
+  "languages.app.which_set": "Use for {folder}",
+  "languages.app.which_cancel": "Cancel"
 }

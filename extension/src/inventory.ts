@@ -227,6 +227,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("levels.queue", "review"),
   control("levels.clear", "review"),
   control("levels.approve", "review"),
+  // The Undo line Approve offers: its level changes and the newer-check findings it accepted, by action id.
+  control("levels.undo", "review"),
   without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
   control("levels.block", "review"),
   control("levels.unblock", "review"),

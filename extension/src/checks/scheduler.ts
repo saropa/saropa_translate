@@ -20,6 +20,7 @@
 import { ChildProcess, SpawnOptions } from "child_process";
 
 import { pickCause } from "../causes";
+import { redact, stripAnsi } from "../logFile";
 import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
 import { CheckCache } from "./cache";
@@ -56,16 +57,48 @@ export function checkCause(r: CliResult): Cause | undefined {
   return line ? { code: "unknown", facts: { detail: line } } : undefined;
 }
 
+/** How many of a failed command's last stderr lines are logged, and the longest one kept. */
+const STDERR_LINES = 8;
+const STDERR_WIDTH = 300;
+
+/** A command's name for the log: its first two words that are not paths or options, never values. */
+function commandName(args: readonly string[]): string {
+  // The script path comes first for `cli` calls; the subcommand words are the first two that are not paths.
+  return args.filter((a) => !/[\\/]/.test(a) && !a.startsWith("-")).slice(0, 2).join(" ") || "command";
+}
+
 /**
- * One developer-console line for a finished check command: the kind, the subcommand (its first two words,
- * never paths or values), how it ended and the seconds it took. Used so a slow check can be told from a hang.
+ * One log line for a finished check command: the kind, the subcommand, how it ended and the seconds it
+ * took. Used so a slow check can be told from a hang.
  */
 export function cliLogLine(kind: CheckKind, args: readonly string[], r: CliResult, ms: number): string {
-  // The script path comes first for `cli` calls; the subcommand words are the first two that are not paths.
-  const words = args.filter((a) => !/[\\/]/.test(a) && !a.startsWith("-")).slice(0, 2).join(" ");
   // An exit names its code; a timeout, start failure or cancel names itself.
   const end = r.reason === "exit" ? `exit ${r.code ?? "?"}` : r.reason;
-  return `check ${kind}: ${words || "command"} ${end} in ${(ms / 1000).toFixed(1)} s`;
+  return `check ${kind}: ${commandName(args)} ${end} in ${(ms / 1000).toFixed(1)} s`;
+}
+
+/**
+ * The lines that explain a command that did not end well: a timeout or start failure said as such, then
+ * the end of its stderr with keys and secrets removed. Empty for exit 0. "Warning:" and "Error:" are the
+ * words Saropa Log Capture colors a line by.
+ */
+export function cliTroubleLines(kind: CheckKind, args: readonly string[], r: CliResult): string[] {
+  if (r.reason === "exit" && r.code === 0) {
+    return [];
+  }
+  const what = `check ${kind}: ${commandName(args)}`;
+  const lines: string[] = [];
+  if (r.reason === "timeout") {
+    lines.push(`Warning: ${what} did not answer within the time limit and was stopped`);
+  } else if (r.reason === "spawn") {
+    lines.push(`Error: ${what} could not start`);
+  } else if (r.reason === "exit" && r.code !== 1) {
+    // Exit 1 is how several commands say "texts were found"; any other code is a fault.
+    lines.push(`Warning: ${what} ended with exit code ${r.code ?? "unknown"}`);
+  }
+  // Redacted before it is cut: a secret split across the cut would no longer be recognized.
+  const tail = redact(stripAnsi(r.stderr), process.env).split(/\r?\n/).filter((l) => l.trim()).slice(-STDERR_LINES);
+  return lines.concat(tail.map((l) => `${what} stderr: ${l.slice(0, STDERR_WIDTH)}`));
 }
 
 /**
@@ -157,8 +190,10 @@ export interface SchedulerDeps {
   folder(): string | null;
   /** Write the log of a failed automatic check (choice C6) and return its path; undefined when none was written. */
   failureLog?(kind: CheckKind, text: string): string | undefined;
-  /** A diagnostic line for the developer console. */
+  /** A diagnostic line: the extension's own log, and Saropa Log Capture when it is installed. */
   log?(line: string): void;
+  /** A check began or ended: a separator in logs that can show one (Saropa Log Capture's markers). */
+  mark?(text: string): void;
   /** Fixture mode: these results are served and nothing ever runs. */
   frozen?: ReadonlyMap<CheckKind, CheckResult> | null;
   /** The debounce delay; the default is plan 4A.4's 2 seconds. */
@@ -264,7 +299,7 @@ export class Scheduler {
 
   // ---- triggers --------------------------------------------------------------------
 
-  /** Run a kind now, or once more after its current run. `reason` is for the developer console. */
+  /** Run a kind now, or once more after its current run. `reason` is for the log. */
   request(kind: CheckKind, reason: string): void {
     // Fixture mode never runs anything: the screenshots must show exactly the files.
     if (this.deps.frozen) {
@@ -295,7 +330,8 @@ export class Scheduler {
         return;
       }
     }
-    this.deps.log?.(`check ${kind}: ${reason}`);
+    this.deps.mark?.(`check ${kind} started`);
+    this.deps.log?.(`check ${kind}: started (${reason})`);
     void this.run(def);
   }
 
@@ -480,10 +516,14 @@ export class Scheduler {
       // The kind's own progress sink (review's merged count) is handed on unchanged.
       const data = await def.run({ ...ctx, cli: async (args, onProgress) => {
         const began = this.deps.now().getTime();
+        // Said before it runs: while a command hangs, the log names the one being waited for.
+        this.deps.log?.(`check ${kind}: ${commandName(args)} started`);
         const answer = await cli(args, onProgress);
         // Fix (owner report 2026-12-08): a slow check left no trace while it ran, so a long step could not be
         // told from a hang. Each command now logs what it ran, how it ended and how long it took.
         this.deps.log?.(cliLogLine(kind, args, answer, this.deps.now().getTime() - began));
+        // A failed command also says why: the time limit, a start failure or the end of its error output.
+        cliTroubleLines(kind, args, answer).forEach((line) => this.deps.log?.(line));
         // A command that ended well explains no failure.
         if (answer.reason !== "exit" || answer.code !== 0) {
           cause = checkCause(answer) ?? cause;
@@ -500,7 +540,8 @@ export class Scheduler {
         const line = err instanceof CheckFailed ? raw : "The check did not finish.";
         const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);
         const log = this.deps.failureLog?.(kind, `${line}\n\n${output}`);
-        const good = previous?.ok ? { at: previous.at, data: previous.data } : previous?.lastGood || null;
+        // The start time goes with the data: a reader must know whether the run saw something that happened since.
+        const good = previous?.ok ? { at: previous.at, startedAt: previous.startedAt, data: previous.data } : previous?.lastGood || null;
         result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
           error: { line, ...(log ? { log } : {}), ...(cause ? { cause } : {}) } };
         // A failure that still produced something (settings notes beside a load error) keeps it, so a
@@ -508,8 +549,15 @@ export class Scheduler {
         if (err instanceof CheckFailed && err.partial !== undefined) {
           result.partial = err.partial;
         }
-        this.deps.log?.(`check ${kind} failed: ${raw}`);
+        this.deps.log?.(`Error: check ${kind} failed: ${redact(raw, process.env)}`);
+        this.deps.mark?.(`check ${kind} failed`);
       }
+    }
+    // The whole check's end, with its time; a failure was said above.
+    if (result?.ok) {
+      const seconds = ((this.deps.now().getTime() - Date.parse(startedAt)) / 1000).toFixed(1);
+      this.deps.log?.(`check ${kind}: finished in ${seconds} s`);
+      this.deps.mark?.(`check ${kind} finished`);
     }
     // The project changed while this ran: its result and any rerun belong to the old folder.
     if (generation !== this.generation) {
