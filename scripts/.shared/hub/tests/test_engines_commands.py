@@ -421,6 +421,13 @@ class StoppedOllamaCauseTests(unittest.TestCase):
         self.assertIn("translate.py engines ollama start", summary)
         self.assertNotIn("Setup > Engine", summary)
 
+    def test_a_refused_load_sends_its_cause(self):
+        """A model that would not load reaches the page with a cause, so its card has a fix button."""
+        from hub.engines.ollama import LoadRefused
+
+        _out, err = self._failure(LoadRefused("does not fit"))
+        self.assertIn('"code":"load_failed"', err)
+
     def test_slow_ollama_sends_no_stopped_cause(self):
         """A timeout is a server that is there: no "not running" cause, and the action's own sentence stays."""
         out, err = self._failure(OllamaUnavailable("slow", timeout=True))

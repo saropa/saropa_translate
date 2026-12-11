@@ -166,6 +166,8 @@
   "benchmark.trial.default_mark": "{model} (default)",
   "benchmark.trial.none": "No model is on this PC yet. Download one on Setup > Engine.",
   "benchmark.trial.open_engine": "Open Engine",
+  "benchmark.trial.memory": "{model} needs about {need} GB of free memory; {free} GB is free. Close other apps and press Refresh, or choose a smaller size on Setup > Engine.",
+  "benchmark.trial.memory_plain": "{model} needs more free memory than is free. Close other apps and press Refresh, or choose a smaller size on Setup > Engine.",
   "benchmark.trial.open_languages": "Open Languages",
   "benchmark.trial.sample.title": "On 20 sample texts",
   "benchmark.trial.sample.intro": "Runs {model} and the default model on the same 20 texts and counts how many pass every check. Nothing is saved to any project.",
