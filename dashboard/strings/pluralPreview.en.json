@@ -15,8 +15,8 @@
   "pluralPreview.status.missing": "Missing",
   "pluralPreview.status.wrong": "Wrong",
   "pluralPreview.summary.ok": "Every form reads correctly.",
-  "pluralPreview.summary.bad.one": "{count} form needs a fix before it ships.",
-  "pluralPreview.summary.bad.other": "{count} forms need a fix before they ship.",
+  "pluralPreview.summary.bad.one": "{count} form needs a fix before it ships. Edit the translation; this preview follows as you type.",
+  "pluralPreview.summary.bad.other": "{count} forms need a fix before they ship. Edit the translation; this preview follows as you type.",
   "pluralPreview.placeholders_label": "Placeholders:",
   "pluralPreview.placeholder.ok": "kept",
   "pluralPreview.placeholder.lost": "lost",
@@ -37,8 +37,9 @@
   "pluralPreview.problem.repeats": "Words repeat over and over.",
   "pluralPreview.problem.other_broken": "Something in this translation is wrong.",
   "pluralPreview.problem.other_warning": "Something in this translation needs a look.",
-  "pluralPreview.error.bad_request": "The preview cannot be made for this text.",
-  "pluralPreview.error.english_unreadable": "The English text is damaged, so there is nothing to compare with.",
-  "pluralPreview.error.failed": "The preview cannot be made for this text.",
-  "pluralPreview.error.unavailable": "The preview is not available right now. Try again in a moment."
+  "pluralPreview.error.bad_request": "No preview for this text. It can still be edited and saved.",
+  "pluralPreview.error.english_unreadable": "The English text is damaged, so there is no preview. Fix it in the English translation file.",
+  "pluralPreview.error.failed": "The preview could not be made. Press Try Preview Again; the text can still be saved.",
+  "pluralPreview.error.unavailable": "The preview did not answer. Press Try Preview Again; the text can still be saved.",
+  "pluralPreview.retry": "Try Preview Again"
 }

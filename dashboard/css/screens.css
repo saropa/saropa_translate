@@ -750,6 +750,9 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
   color: var(--screen-fg);
   overflow-wrap: anywhere;
 }
+/* A file, folder or log named in a sentence (style guide 7.15): the editor's link look, nothing else. */
+.kit-pathlink { color: var(--screen-link); text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
+.kit-pathlink:hover { text-decoration: underline; }
 .kit-empty {
   display: flex;
   flex-wrap: wrap;

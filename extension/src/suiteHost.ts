@@ -264,7 +264,7 @@ export class SuiteHost {
   private openFinding(args: unknown): void {
     const link = parseFinding(args);
     if (!link) {
-      void vscode.window.showWarningMessage(this.deps.t("This link does not name a text to open."));
+      void vscode.window.showWarningMessage(this.deps.t("This link does not name a text to open. Find the text on the Problems page."));
       return;
     }
     if (this.useProject(link.project)) {
@@ -275,7 +275,7 @@ export class SuiteHost {
   private openProject(args: unknown): void {
     const link = parseProject(args);
     if (!link) {
-      void vscode.window.showWarningMessage(this.deps.t("This link does not name a project."));
+      void vscode.window.showWarningMessage(this.deps.t("This link does not name a project. Open the project folder in this window."));
       return;
     }
     if (this.useProject(link.folder)) {
@@ -288,7 +288,7 @@ export class SuiteHost {
   private prepareRun(args: unknown): void {
     const link = parseRun(args);
     if (!link) {
-      void vscode.window.showWarningMessage(this.deps.t("This link does not name a project."));
+      void vscode.window.showWarningMessage(this.deps.t("This link does not name a project. Open the project folder in this window."));
       return;
     }
     if (this.useProject(link.folder)) {

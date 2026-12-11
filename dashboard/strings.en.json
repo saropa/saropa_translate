@@ -378,6 +378,7 @@
   "severity.soft": "soft",
   "state.audit_error": "The audit file could not be read, so no completeness or findings can be shown.",
   "state.load_failed": "This page could not be loaded.",
+  "state.load_failed_fix": "Reason: {reason}. Reload the page to try again.",
   "state.loading": "Loading...",
   "state.no_projects": "No projects are audited yet. Register a project and run an audit.",
   "state.not_found_language": "No audited project has this language.",

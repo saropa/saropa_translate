@@ -9,6 +9,13 @@
 /* The parts one under the other, with the card gap of the other tabs. */
 .lang-body { display: flex; flex-direction: column; gap: 16px; }
 .lang-card, .lang-headline { display: flex; flex-direction: column; gap: 8px; }
+/* The tab's one headline is the one large title; every section title below it is body size. */
+.lang-headline > .kit-headline-title { font-size: var(--text-title); }
+/* Fix: a card after a closed part had no line above it, so it read as that part's content. Every section
+   after the headline starts with the same hairline and space (a fold brings its own hairline). */
+.lang-body > .lang-card:not(.lang-headline) { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+/* A subsection title is smaller and muted, so it never reads as another section. */
+.lang-sub { margin: var(--space-2) 0 0; font-size: var(--text-small); font-weight: 600; color: var(--screen-muted); }
 
 /* One language per row: flag, name, code and share on one line, the remove button at the end. */
 .lang-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

@@ -90,21 +90,6 @@
     return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle + (blocked && row.here ? "_here" : "")), fix);
   }
 
-  /**
-   * The project's folder. Where the host can show folders it is a link that opens it in the file manager.
-   * Fix: the path was plain text, so the one way to look at the folder was to type it out.
-   */
-  function folderPath(row, state, ctx) {
-    // A host that cannot show a folder gets plain text: a link that does nothing would be worse.
-    if (!state.canReveal) { return el("span", { class: "kit-muted projects-path", text: row.folder }); }
-    // The navigation-link look (style guide 5.2): the arrow says it goes elsewhere, and nothing runs.
-    const link = kit.button({ label: row.folder, kind: "link", icon: "arrow-right", ariaLabel: t("projects.row.reveal_name", { name: row.name }),
-      title: t("projects.row.reveal_name", { name: row.name }), busyOnClick: false,
-      onClick: function () { ctx.op("reveal", { name: row.name }); } });
-    link.classList.add("projects-path");
-    return link;
-  }
-
   /** The row's result line after a refused click: the tool's words, Try Again, and Open Log when one was written. */
   function rowNote(row, state, ctx) {
     const n = state.note;
@@ -141,7 +126,7 @@
         // A blocked row's Open is the one beside its warning; a second, identical one is not drawn.
         row.here || isBlocked(row) ? null : openButton(row, state, ctx)
       ]),
-      folderPath(row, state, ctx),
+      el("span", { class: "kit-muted projects-path", text: row.folder }),
       idleLine(row, state, ctx),
       rowNote(row, state, ctx)
     ]);
@@ -308,7 +293,7 @@
         function () { return bad ? failed(state, ctx) : null; });
       // With a last good list the headline sits inside the failure card, under its label.
       slots.head.draw(listed && !bad ? headParts : null, function () { return listed && !bad ? head(state, ctx) : null; });
-      slots.list.draw(listed ? [state.rows, state.busy, state.note, state.canOpen, state.canReveal] : null,
+      slots.list.draw(listed ? [state.rows, state.busy, state.note, state.canOpen] : null,
         function () { return listed ? listCard(state, ctx) : null; });
       // After the host's own redraw steps, which park focus on the panel when the focused control is gone.
       if (wanted && typeof root.setTimeout === "function") {

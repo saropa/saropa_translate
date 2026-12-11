@@ -161,6 +161,6 @@ def send(path: Path) -> None:
         raise OSError(f"not an absolute path: {path}")
     code = _send(path)
     if code != 0:
-        raise OSError(f"the Recycle Bin refused {path.name} (code {code})")
+        raise OSError(f"the Recycle Bin refused {path.name}; close programs that use it, then try again")
     if os.path.lexists(path):
         raise OSError(f"{path.name} is still in place after the move to the Recycle Bin")

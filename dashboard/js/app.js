@@ -112,8 +112,9 @@
       doc.title = t("app.title_page", { page: t("nav." + (route.name === "project" || route.name === "language"
         ? "overview" : route.name)) });
     }, function (err) {
-      // A failed load is an error state with its reason, never a blank page.
-      parts.main.replaceChildren(ui.message("error", t("state.load_failed"), String(err && err.message || err)));
+      // A failed load is an error state with its reason and what to do (UI guide 7.15), never a blank page.
+      parts.main.replaceChildren(ui.message("error", t("state.load_failed"),
+        t("state.load_failed_fix", { reason: String(err && err.message || err) })));
     });
   }
 

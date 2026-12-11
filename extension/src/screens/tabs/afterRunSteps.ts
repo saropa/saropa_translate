@@ -110,6 +110,8 @@ export interface AfterRunView {
   /** The project allows changes: logs go into its reports folder; else the tool's data folder. */
   approved: boolean;
   logFolder: string | null;
+  /** True when this window can open that folder (the Open Log Folder link). */
+  canOpenLogs?: boolean;
   steps: StepView[];
   presets: { id: string; name: string; suggested: boolean; added: boolean }[];
   /** A step change waits for Save to Project (the project has its own settings file). */
@@ -234,6 +236,7 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   const names = new Set(list.steps.map((s) => s.name.toLowerCase()));
   return {
     ...base, state: "ready", error, listError: list.error, approved: list.approved, logFolder: list.log_folder,
+    canOpenLogs: !!ctx.revealFolder,
     steps: list.steps.map((s) => ({
       name: s.name, command: s.command, irreversible: s.irreversible, note: s.note, enabled: s.enabled, changed: s.changed, auto: s.auto,
       last: s.last ? { ...s.last, logRef: ctx.ref(s.last.log) } : null,
@@ -610,6 +613,17 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
   if (op === "afterRecheck") {
     ctx.requestCheck("after_run", "check again");
     ctx.requestCheck("projconf", "check again");
+    ctx.refresh();
+    return true;
+  }
+  if (op === "afterOpenLogs") {
+    // The folder comes from the tool's own answer, never from the screen.
+    const logs = dataOf(ctx)?.list.log_folder;
+    const opened = logs && ctx.revealFolder ? await ctx.revealFolder(logs) : false;
+    // A folder that could not be opened is said in the section, so the click is never silent.
+    if (!opened) {
+      setNote(ctx, GENERAL, { level: "attention", line: ctx.t("The log folder could not be opened. It is made by the first step that runs.") });
+    }
     ctx.refresh();
     return true;
   }
