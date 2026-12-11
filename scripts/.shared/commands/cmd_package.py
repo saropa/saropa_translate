@@ -27,9 +27,6 @@ The result is ``saropa-translate-<version>.vsix`` in the repo root (git-ignored)
 built inside ``extension/`` and moved to the root only after every check has passed, so a
 refused package never reaches the root; a same-name file there is removed before building.
 
-``cmd_package.py --local FILE [--bundle]`` is the extension's Update Extension: it packages
-the already compiled extension for this PC only, without the tests and release checks.
-
 Exit codes: 0 packaged and clean; 1 a step or the content check failed.
 """
 from __future__ import annotations
@@ -122,8 +119,6 @@ ALLOWED = (
     # without the ./siblings/capture module it requires and the extension did not activate.
     # Fix (0.5.0): "git" (Translate > Finish and the automatic commit) was missing on both lists too.
     r"extension/out/src/((screens|checks|services|siblings|git)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
-    # The hash of the sources the package was built from (extension/tools/stamp.js).
-    r"extension/out/src/buildStamp\.json",
     # The one runtime dependency: the icon font the screens use, and its license.
     r"extension/node_modules/@vscode/codicons/(dist/codicon\.(css|ttf)|LICENSE)",
 )
@@ -590,38 +585,6 @@ def _npm_test(npm: str, env: dict[str, str]) -> int:
     return publish_log.run_npm_test(npm, EXTENSION, env, command=command)
 
 
-def local_package(out: Path, bundle: bool) -> int:
-    """Package the compiled extension into *out* for this PC only (the extension's Update Extension).
-
-    No tests and no release checks: the file is installed here and never shared. *bundle* puts the
-    tool inside, as the installed copy being replaced has it. The caller compiles first.
-    """
-    node = shutil.which("node")
-    if not node or not VSCE.is_file():
-        print(f"package: node on PATH and npm install in {EXTENSION} are required", file=sys.stderr)
-        return 1
-    env = {k: v for k, v in os.environ.items() if k not in DROPPED_ENV and k != "NODE_OPTIONS"}
-    license_copy = EXTENSION / "LICENSE"
-    # A leftover tool copy from an interrupted run would ship in a copy that should read the checkout.
-    shutil.rmtree(TOOL, ignore_errors=True)
-    # An older file of the same name must not look like this run's result.
-    out.unlink(missing_ok=True)
-    shutil.copyfile(REPO / "LICENSE", license_copy)
-    try:
-        if bundle:
-            print(f"package: bundling {copy_tool(REPO, TOOL, tracked_files(REPO))} tool files", flush=True)
-        # --skip-license: vsce must never stop to ask a question nobody can answer.
-        code = _run([*vsce_args(node, str(out)), "--skip-license"], env)
-    finally:
-        license_copy.unlink(missing_ok=True)
-        shutil.rmtree(TOOL, ignore_errors=True)
-    if code or not out.is_file():
-        print("package: vsce failed", file=sys.stderr)
-        return 1
-    print(f"package: {out}")
-    return 0
-
-
 def main() -> int:
     """Compile, test, package and check; exit 1 on the first failure."""
     node, npm = shutil.which("node"), shutil.which("npm")
@@ -703,7 +666,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # "--local FILE [--bundle]" is the extension's self-update; everything else is the release package.
-    if sys.argv[1:2] == ["--local"] and len(sys.argv) > 2:
-        raise SystemExit(local_package(Path(sys.argv[2]).resolve(), "--bundle" in sys.argv[3:]))
     raise SystemExit(main())
