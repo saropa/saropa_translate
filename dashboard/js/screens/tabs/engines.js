@@ -1531,6 +1531,8 @@
     let first = null;
     let lastView = null;
     let models = null;
+    // The closed model groups (Older, Too big for this PC): a list of their own, drawn after the larger model.
+    let foldedModels = null;
     let engines = null;
     // The tab's closed sections by name: models, signin, online, folders.
     const sections = {};
@@ -1659,7 +1661,11 @@
       draw();
       // Always inside a framed card: unframed, the control floated loose in the page. Neutral when the disk is fine
       // (a fact, not a status); attention only when the disk is low, and then the help below is open (its fix).
-      return kit.statusFrame(card, d.low ? "attention" : "neutral");
+      // Fix: the card had no title, so Change Folder stood alone with nothing saying which folder it changes. It has
+      // the same title and one-sentence intro as the program folder and disk space parts beside it.
+      return [el("h3", { class: "engines-section-title", text: ctx.t("engines.folder.section") }),
+        el("p", { class: "kit-muted", text: ctx.t("engines.folder.intro") }),
+        kit.statusFrame(card, d.low ? "attention" : "neutral")];
     }
 
     /** The inline language picker of "Use for One Language" (a list, never a typed field). */
@@ -1762,6 +1768,7 @@
       const blocked = view.status === "unavailable";
       parts["engines-list"].hidden = blocked;
       parts["models-list"].hidden = blocked;
+      parts["models-folded"].hidden = blocked;
       Object.keys(sections).forEach(function (name) { sections[name].node.hidden = blocked; });
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
@@ -1880,13 +1887,19 @@
       // The main group's header is hidden by the stylesheet (the "Models" section header is its title) and carries no
       // tone, since the section's own header is marked. No models: no group, so nothing says zero.
       const groups = main.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: main.length, tone: null, rows: main.map(toRow) }] : [];
+      // Fix: the closed groups were in the main list, above the larger model's block, so that block read as a stray row
+      // under "Too big for this PC". They are a second list now, last in the section.
+      const folded = [];
       if (older.length) {
-        groups.push({ id: "older", title: ctx.t("engines.models.older"), count: older.length, tone: null, collapsed: true, rows: older.map(toRow) });
+        folded.push({ id: "older", title: ctx.t("engines.models.older"), count: older.length, tone: null, collapsed: true, rows: older.map(toRow) });
       }
       if (tooBig.length) {
-        groups.push({ id: "too_big", title: ctx.t("engines.models.too_big"), count: tooBig.length, tone: null, collapsed: true, rows: tooBig.map(toRow) });
+        folded.push({ id: "too_big", title: ctx.t("engines.models.too_big"), count: tooBig.length, tone: null, collapsed: true, rows: tooBig.map(toRow) });
       }
       models.update(groups);
+      // No closed group: the whole part is left out, so it takes no space in the section.
+      parts["models-folded"].hidden = !folded.length;
+      foldedModels.update(folded);
       // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // The larger model's card, under the model table; its confirmation anchor is in the key, as the program card's.
@@ -1956,6 +1969,8 @@
         engines = kit.groupedList({ label: ctx.t("engines.engines.title") });
         // A new memory key: a main group closed under its old visible header could never be reopened.
         models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.modelgroups" });
+        // Same memory key as the main list: a group the person opened stays open.
+        foldedModels = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.modelgroups" });
         sections.models = section("models", ctx.t("engines.models.title"));
         sections.signin = section("signin", ctx.t("engines.signin.title"));
         sections.online = section("online", ctx.t("engines.engines.title"));
@@ -1963,14 +1978,18 @@
         // The headline and steps first, then what the person was just offered or told, then the closed sections.
         ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
         ["models", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
-        ["tableTop", "machine", "models-list", "llamacpp", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+        // The usable models, then the larger model under its own title, then the closed groups.
+        ["tableTop", "machine", "models-list", "llamacpp", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
         parts["models-list"].appendChild(models.node);
+        parts["models-folded"].appendChild(foldedModels.node);
         sections.signin.body.appendChild(part("signin"));
         ["enginesTop", "engines-list", "keysNote", "hiddenEngines", "settingSwitches"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
         parts["engines-list"].appendChild(engines.node);
         // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
         ["diskFolder", "program", "blobs", "aboutHead", "licenses", "list", "online"].forEach(function (name) { sections.folders.body.appendChild(part(name)); });
-        Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
+        // The list parts hold a list made once and are shown or hidden by draw(); every other part starts hidden.
+        const lists = ["engines-list", "models-list", "models-folded"];
+        Object.keys(parts).forEach(function (name) { if (lists.indexOf(name) < 0) { parts[name].hidden = true; } });
         Object.keys(sections).forEach(function (name) { sections[name].node.hidden = true; });
         first = firstCheckView(ctx);
         holder.insertBefore(first.node, holder.firstChild);
