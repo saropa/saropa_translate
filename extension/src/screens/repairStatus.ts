@@ -312,7 +312,8 @@ function appUpdate(ctx: TabContext): AppUpdate | null {
     }
     // Only the steps meant to follow written translations update the app; checks and manual tools do not. The first
     // in list order is the one that updates the app's files (a later one, such as an upload, reads what it wrote).
-    const step = data.list.steps.find((s) => (s.when ?? "after") === "after");
+    // A before-commit step also follows written translations (the cleanup that builds the app's files), so it counts.
+    const step = data.list.steps.find((s) => ["after", "before_commit"].includes(s.when ?? "after"));
     if (!step) {
       return { state: "no_step", texts };
     }

@@ -27,6 +27,7 @@
  *     file, with Choose Languages;
  *   - a translation writing now: neutral, with Open Translate; just ended: a neutral wait for the next Git read;
  *   - the automatic commit refused: its message with the Commit button of the same card;
+ *   - a step before the commit failed: its result, with Open Languages (the step's card holds its log and Run Now);
  *   - texts still waiting in Review: Open Review;
  *   - the commit check off: Add Commit Check; refused for approval: Allow Changes inline; any other
  *     refusal or an unreadable check: Check Again.
@@ -110,8 +111,11 @@ export interface FinishView {
   /** Where Push goes ("origin/main"), or null when nothing waits to be pushed. */
   push: null | { target: string | null; ahead: number | null };
   settings: FinishSettings & { canSave: boolean };
-  /** The automatic commit's state: waiting for review, or refused (with git's words). */
-  auto: null | { waiting: { count: number; languages: string[]; narrowed: boolean } | null; failed: string | null };
+  /**
+   * The automatic commit's state: waiting for review, or refused (with git's words, or with the result of the step
+   * before the commit that failed, `failedStep`).
+   */
+  auto: null | { waiting: { count: number; languages: string[]; narrowed: boolean } | null; failed: string | null; failedStep?: true };
   /** Check Before Every Commit (moved from Reports). Drawn in every state but no_folder: it needs no Git read. */
   guard: CommitCheckView;
 }
@@ -366,7 +370,7 @@ function autoOf(ctx: TabContext, pending: Pending | null, settings: FinishSettin
   const nameOf = (tag: string) => (tag ? languageName(tag, names) || tag : ctx.t("no language named"));
   return { waiting: pending.waiting && !pending.failed
     ? { count: pending.waiting.count, languages: pending.waiting.tags.map(nameOf), narrowed: !!pending.waiting.narrowed } : null,
-  failed: pending.failed?.message ?? null };
+  failed: pending.failed?.message ?? null, ...(pending.failed?.step ? { failedStep: true as const } : {}) };
 }
 
 /** The words of a thrown error: git's own message when git said no. */
