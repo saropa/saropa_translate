@@ -9,8 +9,12 @@ folder and removes the owner go-ahead and target variables; this runner sets
 the same environment up front as a second layer, so a test added without the
 import still cannot reach the real cache.
 
+Only the test files that cover what changed since the last release tag run
+(``test_select``); ``--all-tests`` (or ``SAROPA_ALL_TESTS=1``) runs every file.
+
 Usage:
-    py -3 scripts/build.py test            # all suites
+    py -3 scripts/build.py test            # all suites, the files covering the changes
+    py -3 scripts/build.py test --all-tests     # every test file
     py -3 scripts/build.py test i18n       # pipeline suite only
     py -3 scripts/build.py test tooling    # spelling/hook tooling only
     py -3 scripts/build.py test bench      # benchmark harness (fake engine, no sockets)
@@ -62,6 +66,7 @@ import publish_log  # noqa: E402
 import suite_table  # noqa: E402
 import test_parallel  # noqa: E402 - parallel children, crash and hang checks
 import test_reuse  # noqa: E402 - the recorded clean pass and its fingerprint
+import test_select  # noqa: E402 - which test files cover what changed
 # Shared console look (12-hour clock, elapsed text, color honoring NO_COLOR and pipes) and
 # the build's notes file, so a skipped suite reaches the build summary.
 from entry_console import BUILD_NOTES_ENV, add_build_note  # noqa: E402
@@ -91,9 +96,11 @@ SLOWEST_SHOWN = 15
 
 def main(argv: list[str]) -> int:
     """Run the selected suites in child processes; non-zero if any fails."""
-    # The flag may sit anywhere among the suite names.
+    # The flags may sit anywhere among the suite names.
     force = FORCE_FLAG in argv or os.environ.get(FORCE_ENV) == "1"
-    names = [word for word in argv if word != FORCE_FLAG] or list(SUITES)
+    if test_select.ALL_FLAG in argv:
+        os.environ[test_select.ALL_ENV] = "1"
+    names = [word for word in argv if word not in (FORCE_FLAG, test_select.ALL_FLAG)] or list(SUITES)
     unknown = [n for n in names if n not in SUITES]
     if unknown:
         print(f"unknown suite(s): {unknown}; choose from {list(SUITES)}", file=sys.stderr)
@@ -110,7 +117,8 @@ def main(argv: list[str]) -> int:
     with contextlib.redirect_stdout(publish_log.RawStream(stream)) if quiet else contextlib.nullcontext():
         # Only a real run reads and writes the pass record; tests of this runner call
         # _run_suites directly and leave the repository's record alone.
-        return _run_suites(names, stream if quiet else None, remember=True, force=force)
+        return _run_suites(names, stream if quiet else None, remember=True, force=force,
+                           chosen=test_select.for_repo(REPO))
 
 
 def _test_env(cache: str) -> dict[str, str]:
@@ -120,7 +128,7 @@ def _test_env(cache: str) -> dict[str, str]:
     # child a cache folder of its own on top of this one.
     env["SAROPA_TRANSLATE_CACHE_DIR"] = cache
     for name in ("SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_TARGET",
-                 "SAROPA_I18N_MACHINE_TRANSLATE", FORCE_ENV):
+                 "SAROPA_I18N_MACHINE_TRANSLATE", FORCE_ENV, test_select.ALL_ENV):
         env.pop(name, None)
     # No test child (Python or Node) may see a real engine key.
     for name in [n for n in env if n.upper().startswith(KEY_ENV_PREFIX)]:
@@ -138,22 +146,29 @@ def _test_env(cache: str) -> dict[str, str]:
     return env
 
 
-def _run_suites(names: list[str], events, remember: bool = False, force: bool = False) -> int:
+def _run_suites(names: list[str], events, remember: bool = False, force: bool = False,
+                chosen: test_select.Selection | None = None) -> int:
     """Run *names*; *events* is the stream for publish progress, None for a direct run.
 
     *remember* reads and writes the pass record and the file timings (a real
     run only); *force* runs everything even when a recorded pass matches.
+    *chosen* limits each suite to its selected files; None runs every file.
     """
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="saropa_translate_test_cache_") as tmp:
-        run = _Run(_test_env(tmp), events)
+        run = _Run(_test_env(tmp), events, chosen)
+        if chosen is not None:
+            _announce(chosen, names, events)
         if events:
             # Counting imports every test file and takes a while, so the bar says what runs.
             publish_log.emit("plan", events, total=0)
             publish_log.emit("current", events, name="counting tests")
         python = [name for name in names if name not in NPM]
         # The fingerprint is taken before anything runs: it describes the files that were tested.
-        key = test_reuse.fingerprint(REPO, python, run.env) if remember and python else None
+        # A pass of selected files must never stand in for a pass of different ones, so the
+        # selected files are part of what the fingerprint describes.
+        scope = python + sorted(f for f in chosen.files if f.endswith(".py")) if chosen else python
+        key = test_reuse.fingerprint(REPO, scope, run.env) if remember and python else None
         reused = bool(key) and not force and _reuse(run, key, python)
         if remember and python and force:
             print(paint("cyan", f"[test] {FORCE_FLAG}: every test runs; a recorded pass is not reused"), flush=True)
@@ -168,13 +183,38 @@ def _run_suites(names: list[str], events, remember: bool = False, force: bool = 
         # Only a complete clean run of the Python suites is recorded, and only when no file
         # changed while it ran (a pass must describe exactly the files it tested).
         if key and not reused and not status:
-            if test_reuse.fingerprint(REPO, python, run.env) == key:
+            if test_reuse.fingerprint(REPO, scope, run.env) == key:
                 test_reuse.record_pass(key, {"suites": sorted(python), **run.python_counts})
             else:
                 print("[test] files changed while the tests ran, so this pass is not recorded for reuse",
                       flush=True)
     _summary(run.results, time.monotonic() - started)
     return status
+
+
+def _announce(chosen: test_select.Selection, names: list[str], events) -> None:
+    """Say how many test files of the asked-for suites run, and why, before anything does.
+
+    Under a publish the line goes to the terminal (an unmarked line is shown there as
+    well as logged); the per-file reasons go to the log only.
+    """
+    wanted: set[str] = set()
+    for name in names:
+        if name in NPM:
+            wanted |= {f for f in chosen.every if f.startswith(test_select.EXTENSION_TESTS)}
+        else:
+            folder = f"scripts/.shared/{suite_table.SUITES[name]}/"
+            wanted |= {f for f in chosen.every
+                       if f.startswith(folder) and "/" not in f[len(folder):]}
+    line = f"[test] {chosen.headline(wanted)}"
+    if events:
+        events.write(line + "\n")
+        events.flush()
+    else:
+        print(line, flush=True)
+    for test in sorted(chosen.files & wanted):
+        if test in chosen.why:
+            print(f"[test]   selected {test} ({chosen.why[test]})")
 
 
 def _reuse(run: "_Run", key: str, python: list[str]) -> bool:
@@ -204,9 +244,10 @@ def _reuse(run: "_Run", key: str, python: list[str]) -> bool:
 class _Run:
     """One test run: its children, the counts they reported and the result per suite."""
 
-    def __init__(self, env: dict[str, str], events) -> None:
-        """*env* is every child's environment; *events* the publish stream or None."""
+    def __init__(self, env: dict[str, str], events, chosen: test_select.Selection | None = None) -> None:
+        """*env* is every child's environment; *events* the publish stream or None; *chosen* the files to run."""
         self.env = env
+        self.chosen = chosen
         self.events = events
         # (suite, PASS/FAIL/SKIPPED status text, seconds) per suite, for the closing summary.
         self.results: list[tuple[str, str, float]] = []
@@ -222,23 +263,38 @@ class _Run:
         estimate = 0
         for name in npm:
             skipped: list[str] = []
-            unit = _npm_unit(name, SUITES[name], self.env, skipped, self.events)
+            tests = None
+            # An extension selection that is not every file runs just those; every file stays "npm test".
+            if self.chosen and not self.chosen.all_reason:
+                tests = self.chosen.extension()
+            unit = _npm_unit(name, SUITES[name], self.env, skipped, self.events, tests)
             # A suite that cannot run is reported as SKIPPED with its reason, never as PASS.
             if unit is None:
                 self.results.append((name, f"SKIPPED ({skipped[0]})", 0.0))
                 continue
             units.append(unit)
-            estimate += publish_log.count_node_tests(SUITES[name])
+            estimate += publish_log.count_node_tests(SUITES[name], tests)
+        # suite -> the file names to run (None: every file); a suite with none selected is left out.
+        only = {name: self.chosen.python(name) if self.chosen else None for name in python}
         for name in python:
-            units += _file_units(name, SUITES[name], timings)
-        # Nothing to run (every suite reused or skipped): no bar, no workers.
+            if only[name] == set():
+                self.results.append((name, "NOT AFFECTED (no test file selected)", 0.0))
+                continue
+            units += _file_units(name, SUITES[name], timings, only[name])
+        python = [name for name in python if only[name] != set()]
+        # Nothing to run (every suite reused, skipped or unaffected): no bar, no workers.
         if not units:
             return 0
-        counted = _count(python, self.env)
+        counted = _count(python, self.env, only)
+        # A suite that could not be counted would leave the bar's total short, and the bar would
+        # read 100% with files still to run; the total is then marked as an estimate (stops at 99%).
+        uncounted = [name for name, total in counted.items() if total is None]
+        if uncounted:
+            print(f"[test] could not count {', '.join(uncounted)}; the progress total is incomplete", flush=True)
         if self.events:
             # One total for the whole run: exact for unittest files, estimated for npm.
             publish_log.emit("plan", self.events, total=sum(v for v in counted.values() if v) + estimate,
-                             estimate=bool(estimate))
+                             estimate=bool(estimate or uncounted))
             publish_log.emit("current", self.events, name=f"0 of {len(units)} files")
         # Slowest first (last run's times), so the run does not end waiting on one long file.
         units.sort(key=lambda u: _expected_seconds(u, timings), reverse=True)
@@ -353,7 +409,8 @@ def _expected_seconds(unit: test_parallel.Unit, timings: dict[str, float]) -> fl
     return seconds / int(unit.part.split("/")[1]) if unit.part else seconds
 
 
-def _file_units(name: str, start: Path, timings: dict[str, float]) -> list[test_parallel.Unit]:
+def _file_units(name: str, start: Path, timings: dict[str, float],
+                only: set[str] | None = None) -> list[test_parallel.Unit]:
     """One child per test file of a unittest suite (a slow file: one per part), each its own process.
 
     Fix (hub): one shared process let ``_hub_env``'s process-wide socket and
@@ -365,6 +422,9 @@ def _file_units(name: str, start: Path, timings: dict[str, float]) -> list[test_
     # Sorted for a stable order; an empty folder still runs discovery once so the suite
     # reports "no tests ran" instead of passing with nothing.
     files = sorted(p.name for p in start.glob("test*.py")) or ["test*.py"]
+    # A selection names the files to keep.
+    if only is not None:
+        files = [f for f in files if f in only]
     units = []
     for pattern in files:
         count = test_parallel.parts_for(timings.get(f"{name}/{pattern}"))
@@ -385,7 +445,8 @@ def _runner_command(mode: str, start: Path, pattern: str, part: str = "") -> lis
             str(start), pattern, *([part] if part else [])]
 
 
-def _count(names: list[str], env: dict[str, str]) -> dict[str, int | None]:
+def _count(names: list[str], env: dict[str, str],
+           only: dict[str, set[str] | None] | None = None) -> dict[str, int | None]:
     """Tests per unittest suite, one counting process per suite, all suites at once.
 
     None for a suite that could not be counted; running it reports why. Fix:
@@ -393,8 +454,11 @@ def _count(names: list[str], env: dict[str, str]) -> dict[str, int | None]:
     took about half a minute of every publish before the first test ran.
     """
     def one(name: str) -> int | None:
-        """Discover one suite in a child and read its count event."""
-        shown = subprocess.run(_runner_command("count", SUITES[name], "test*.py"), env=env,
+        """Discover one suite (or its selected files) in a child and read its count event."""
+        wanted = (only or {}).get(name)
+        # The counting child takes several file names joined by "|".
+        pattern = "test*.py" if wanted is None else "|".join(sorted(wanted))
+        shown = subprocess.run(_runner_command("count", SUITES[name], pattern), env=env,
                                cwd=str(SUITES[name]), check=False, capture_output=True, text=True,
                                encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
         for line in shown.stdout.splitlines():
@@ -451,7 +515,7 @@ def _summary(results: list[tuple[str, str, float]], total: float) -> None:
 
 
 def _npm_unit(name: str, start: Path, env: dict[str, str], skipped: list[str] | None = None,
-              events=None) -> test_parallel.Unit | None:
+              events=None, tests: list[str] | None = None) -> test_parallel.Unit | None:
     """The ``npm test`` child of *start*, or None (a printed skip) when it cannot run.
 
     The build never installs anything, so a checkout without ``node_modules``
@@ -471,7 +535,8 @@ def _npm_unit(name: str, start: Path, env: dict[str, str], skipped: list[str] | 
         _record_skip(name, "npm not on PATH", skipped, events)
         return None
     # Under a publish node also reports each test as an event for the bar (node_env adds the reporter).
-    return test_parallel.Unit(name, [npm, "test"], start, npm=True,
+    command = [npm, "test"] if tests is None else test_select.extension_command(tests)
+    return test_parallel.Unit(name, command, start, npm=True,
                               env=publish_log.node_env(env) if events else None)
 
 

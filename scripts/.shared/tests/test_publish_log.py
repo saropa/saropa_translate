@@ -226,10 +226,11 @@ class QuietBuildTests(unittest.TestCase):
     def test_direct_run_is_unchanged(self):
         """Without the publish switch the runner is plain unittest and emits no marker."""
         with mock.patch.dict(os.environ, {publish_log.QUIET_ENV: ""}), \
-                mock.patch.object(RUNNER, "_run_suites", return_value=0) as run:
+                mock.patch.object(RUNNER, "_run_suites", return_value=0) as run, \
+                mock.patch.object(RUNNER.test_select, "for_repo", return_value="chosen"):
             RUNNER.main(["tooling"])
-        # A real run reads the pass record; nothing forces a full run unless asked.
-        run.assert_called_once_with(["tooling"], None, remember=True, force=False)
+        # A real run reads the pass record and runs the selected files; nothing forces more unless asked.
+        run.assert_called_once_with(["tooling"], None, remember=True, force=False, chosen="chosen")
 
     def test_step_status_carries_the_skip(self):
         """The step, the summary and the verdict all name what was skipped."""

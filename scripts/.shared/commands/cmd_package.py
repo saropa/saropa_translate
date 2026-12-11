@@ -53,6 +53,7 @@ if str(REPO / "scripts" / ".shared") not in sys.path:
 
 import data_paths  # noqa: E402 - needs the path entry above
 import publish_log  # noqa: E402 - the publish's quiet test mode
+import test_select  # noqa: E402 - which test files cover what changed
 
 EXTENSION = REPO / "extension"
 # vsce's own entry script, run with node so no global install or npx lookup is involved.
@@ -571,11 +572,22 @@ def _run(args: list[str], env: dict[str, str]) -> int:
 
 
 def _npm_test(npm: str, env: dict[str, str]) -> int:
-    """``npm test`` in extension/; under a publish its report goes to the log and a progress bar."""
+    """Compile, then the extension tests that cover what changed since the last release.
+
+    The full suite (``--all-tests``) is ``npm test``. Under a publish the report goes to
+    the log and a progress bar. The publish's test step leaves the extension suite to this
+    step, so no extension test runs twice in one release.
+    """
+    chosen = test_select.for_repo(REPO)
+    tests = None if chosen.all_reason else chosen.extension()
+    wanted = {f for f in chosen.every if f.startswith(test_select.EXTENSION_TESTS)}
+    # Unmarked, so a publish shows it on the terminal.
+    print(f"[package] {chosen.headline(wanted)}", flush=True)
+    command = [npm, "test"] if tests is None else test_select.extension_command(tests)
     if not publish_log.quiet():
-        return _run([npm, "test"], env)
-    publish_log.emit("plan", total=publish_log.count_node_tests(EXTENSION), estimate=True)
-    return publish_log.run_npm_test(npm, EXTENSION, env)
+        return _run(command, env)
+    publish_log.emit("plan", total=publish_log.count_node_tests(EXTENSION, tests), estimate=True)
+    return publish_log.run_npm_test(npm, EXTENSION, env, command=command)
 
 
 def local_package(out: Path, bundle: bool) -> int:

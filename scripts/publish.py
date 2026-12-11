@@ -6,13 +6,15 @@ Run (from the repo root):
     py -3 scripts/publish.py dry-run          every check, tests and a package; nothing written or uploaded
     py -3 scripts/publish.py full             the whole release
     py -3 scripts/publish.py full --version 0.3.0 --skip-open-vsx
-    py -3 scripts/publish.py full --force-tests   every test runs, even when an identical pass is recorded
+    py -3 scripts/publish.py full --all-tests     the full suite; by default only the tests covering what
+                                                  changed since the last release tag run
+    py -3 scripts/publish.py full --force-tests   the tests run even when an identical pass is recorded
     py -3 scripts/publish.py --help
 
 Menu (on a console, no arguments):
     1. Dry run: checks, tests, package; nothing written or uploaded
     2. Full release (the default: Enter alone chooses it)
-    3. Tests only: every unit test with the same runner, progress bar and log; no publish
+    3. Tests only: every unit test (the full suite) with the same runner, progress bar and log; no publish
 
 Steps (step N of total, percent done, start time on a 12-hour clock, elapsed):
     1 preflight, 2 checks and tests (build.py full; every suite but the extension's npm
@@ -84,6 +86,7 @@ import data_paths  # noqa: E402 - tells a bundled copy from a checkout
 import publish_console as console  # noqa: E402
 import publish_flow as flow  # noqa: E402
 import publish_log  # noqa: E402
+import test_select  # noqa: E402 - the full-suite switch and its flag
 from entry_console import split_args, stdin_is_console  # noqa: E402
 
 ENTRY = "publish.py"
@@ -371,6 +374,8 @@ def tests_only(version: str | None, skip_open_vsx: bool) -> int:
     *version* and *skip_open_vsx* are unused; every mode takes the same two.
     """
     del version, skip_open_vsx
+    # This menu choice is the full suite on request; the release modes run only what the changes need.
+    os.environ[test_select.ALL_ENV] = "1"
     # Without a console a failure is recorded and named in the summary; nothing follows it.
     run = console.Run(("tests",), no_console="ignore")
     try:
@@ -517,8 +522,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--dry-run", dest="dry_flag", action="store_true", help="same as the dry-run mode")
     parser.add_argument("--version", help="release version X.Y.Z (default: one patch above the highest recorded)")
     parser.add_argument("--skip-open-vsx", action="store_true", help="no Open VSX upload from this PC (does not stop the release workflow)")
+    parser.add_argument(test_select.ALL_FLAG, action="store_true",
+                        help="run the full suite, not only the tests covering what changed since the last release")
     parser.add_argument("--force-tests", action="store_true",
-                        help="run every test even when an identical clean pass is recorded")
+                        help="run the tests even when an identical clean pass is recorded")
     return parser.parse_args(argv)
 
 
@@ -534,7 +541,7 @@ def _parse_or_ask(argv: list[str]) -> argparse.Namespace | None:
             problem = str(error)
         choice = console.ask_failure(
             "arguments not understood", [problem],
-            fix="modes: full, dry-run; options: --version X.Y.Z, --skip-open-vsx, --dry-run",
+            fix="modes: full, dry-run; options: --version X.Y.Z, --skip-open-vsx, --dry-run, --all-tests",
             ignore_effect="the arguments are dropped and the menu opens")
         if choice == "abort":
             return None
@@ -572,6 +579,8 @@ def main(argv: list[str] | None = None) -> int:
     # the test runner without a new argument on every command line in between.
     if args.force_tests:
         os.environ[flow.FORCE_TESTS_ENV] = "1"
+    if args.all_tests:
+        os.environ[test_select.ALL_ENV] = "1"
     try:
         # --dry-run wins over "full" so a cautious flag can never be overridden by the mode word.
         if args.dry_flag or args.mode == "dry-run":

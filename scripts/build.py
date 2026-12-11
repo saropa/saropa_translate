@@ -17,7 +17,9 @@ Steps:
            link matching its section's version.
     test   scripts/.shared/commands/cmd_test.py: unit tests with cache
            isolation (temporary cache folder, owner go-ahead and target
-           variables removed); no suite names means every suite.
+           variables removed); no suite names means every suite. Only the
+           test files covering what changed since the last release tag run
+           (scripts/.shared/test_select.py); --all-tests runs every file.
     package scripts/.shared/commands/cmd_package.py: compile and test the
            extension, write the .vsix and check its content. Never part of
            "full"; needs npm install in extension/.
@@ -82,6 +84,7 @@ if str(SHARED) not in sys.path:
 import data_paths  # noqa: E402 - tells a bundled copy from a checkout
 import publish_console as console  # noqa: E402 - color, clock, elapsed and the Ignore/Retry/Abort prompt
 import suite_table  # noqa: E402 - data only: the test suite names
+import test_select  # noqa: E402 - the full-suite switch and its flag
 from entry_console import BUILD_NOTES_ENV, split_args, stdin_is_console  # noqa: E402
 
 ENTRY = "build.py"
@@ -125,6 +128,9 @@ USAGE_ERROR = 2
 NO_PROMPT_FLAG = "--no-prompt"
 # Runs every test even when an identical clean pass is recorded; passed on to the test step.
 FORCE_TESTS_FLAG = "--force-tests"
+# The full suite instead of the files covering the changes. It reaches the test and package
+# steps in their child environment, since the package step takes no arguments.
+ALL_TESTS_FLAG = test_select.ALL_FLAG
 # Summary statuses that count as passed (the skip detail follows "PASS").
 PASSED = "PASS"
 
@@ -146,10 +152,12 @@ def usage() -> str:
             "  full   checks, then tests (default)\n"
             "  check  static checks only\n"
             f"  test   unit tests only; suites: {', '.join(_suite_names())} (default: all)\n"
+            "         only the test files covering what changed since the last release tag run\n"
             "  package  the private VS Code install file (.vsix) from extension/\n"
             "  screens  screenshots of the screens from VS Code; options: screens --help\n"
             f"  {NO_PROMPT_FLAG}  never ask Ignore/Retry/Abort; stop at the first failure\n"
-            f"  {FORCE_TESTS_FLAG}  run every test even when an identical clean pass is recorded\n"
+            f"  {ALL_TESTS_FLAG}  the full suite: every test file, changed or not (test, full and package)\n"
+            f"  {FORCE_TESTS_FLAG}  run the tests even when an identical clean pass is recorded\n"
             "With no arguments on a console a numbered menu opens; without a console the full build runs.\n"
             "On a console a failed step asks [I]gnore [R]etry [A]bort.")
 
@@ -203,6 +211,9 @@ def run_step(name: str, suites: list[str]) -> tuple[int, float, list[str]]:
     handle, notes_path = tempfile.mkstemp(prefix="saropa_build_notes_", suffix=".txt")
     os.close(handle)
     env = dict(os.environ, **{BUILD_NOTES_ENV: notes_path})
+    # Only the child's environment is changed; this process's stays as it was.
+    if ALL_TESTS_FLAG in suites:
+        env[test_select.ALL_ENV] = "1"
     started = time.monotonic()
     try:
         # Only a failure to start the child propagates (the caller reports "could not start").
@@ -450,14 +461,16 @@ def main(argv: list[str] | None = None) -> int:
     if mode in ("-h", "--help", "help"):
         print(usage())
         return 0
-    # Unknown mode, or extra words after "check" or "package" (which take none): usage error.
-    if mode not in MODES or (mode in ("check", "package") and rest):
+    # Unknown mode, or extra words after "check" or "package" (which take none, apart from
+    # the full-suite flag for the package step's tests): usage error.
+    if mode not in MODES or (mode == "check" and rest) or (mode == "package" and set(rest) - {ALL_TESTS_FLAG}):
         print(f"{ENTRY}: unknown mode or arguments {argv!r}\n\n{usage()}", file=sys.stderr)
         return USAGE_ERROR
     # Suite names are checked up front so a typo exits 2 without running the checks.
     # The screens step's words are its own options, checked by that step.
-    # --force-tests stays among the words: the test step (cmd_test) reads it there.
-    bad = [] if mode == "screens" else unknown_suites([word for word in rest if word != FORCE_TESTS_FLAG])
+    # The two test flags stay among the words: the test step (cmd_test) reads them there.
+    flags = (FORCE_TESTS_FLAG, ALL_TESTS_FLAG)
+    bad = [] if mode == "screens" else unknown_suites([word for word in rest if word not in flags])
     if bad:
         return _reject_suites(bad)
     return build(mode, rest, interactive=interactive)

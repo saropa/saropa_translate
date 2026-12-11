@@ -172,6 +172,27 @@ def _watch(results: list, emit, limit: float) -> None:
     threading.Thread(target=run, name="test-timeout", daemon=True).start()
 
 
+def count(start: str, pattern: str) -> int:
+    """Tests in the files of *start* that *pattern* names (a glob, or file names joined by ``|``).
+
+    One file at a time, each looked up in *start* first. Fix: one discovery over the hub
+    suite crashed, because an earlier test file puts the i18n tests on ``sys.path`` and
+    both folders have a ``test_progress.py``. The publish then had no hub count, and its
+    bar read "4365 of 4365 (100%)" with 41 files still to run.
+    """
+    if "|" in pattern:
+        names = pattern.split("|")
+    else:
+        names = sorted(p.name for p in Path(start).glob(pattern))
+    total = 0
+    for name in names:
+        # This folder wins over any a test file added, and a same-named module is loaded anew.
+        sys.path.insert(0, str(Path(start).resolve()))
+        sys.modules.pop(name.removesuffix(".py"), None)
+        total += unittest.TestLoader().discover(start, pattern=name).countTestCases()
+    return total
+
+
 def main(argv: list[str]) -> int:
     """Count or run; the exit code matches ``unittest``'s (5: no tests ran).
 
@@ -181,12 +202,12 @@ def main(argv: list[str]) -> int:
     protocol = _load_protocol(Path(shared))
     # This runner's own arguments must not reach a test that parses sys.argv.
     del sys.argv[1:]
+    if mode == "count":
+        protocol.emit("count", sys.__stdout__, total=count(start, pattern))
+        return 0
     suite = unittest.defaultTestLoader.discover(start, pattern=pattern)
     if part:
         suite = shard(suite, part[0])
-    if mode == "count":
-        protocol.emit("count", sys.__stdout__, total=suite.countTestCases())
-        return 0
 
     def emit(kind, **data):
         """Events go to the real stdout, past any test that redirects it."""
