@@ -43,6 +43,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 
 ### Fixed
 
+- **Setup > Compare Models** is rebuilt around one question, which model should translate: pick the 40 sample texts or this project's texts and one language, and press **Compare**. Each model is listed once with its size, as downloaded or not; only a downloaded model that can run can be ticked, the others offer **Download** or say what to do (a memory shortfall is temporary: close other apps, then **Check Again**). Fixed: a model that was not downloaded showed no size, stayed ticked and was treated as runnable.
 - Switching between VS Code windows no longer rechecks the engines each time: a window focus checks only when the last result is more than 5 minutes old, and open windows share one fresh engine result.
 - The Commit, Reports and Logs screens read more plainly: sections are visibly separated and sub-parts indented, buttons and report options name what they act on, each fact is said once, the result of Undo Commit stays on screen, warnings carry their fix and log button, and each log shows its outcome in words.
 - Errors and offers explain themselves: every file, folder and log named on a screen or notice is clickable, messages no longer show exit codes or internal IDs and say what to do, and update and install offers say what they are for.
@@ -63,6 +64,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 
 ### Updated
 
+- Everything else on **Setup > Compare Models** (setting variants, the full-size test, the request preview, trying one model against the one in use, earlier results, judging sheets, reports and developer choices) is in one closed **Advanced** section, and the speed test moved to a closed **Speed test** section on **Setup > Engine**, starting in German like the comparison. Comparing on a project's texts translates its first 20 texts with each ticked model, and each result has its own **Use These Translations** with **Undo**.
 - The VS Code extension no longer updates itself: the **Update Extension** button, sidebar row and command are removed, so Saropa Translate never builds, packages or installs itself.
 
 ### Internal

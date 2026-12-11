@@ -24,7 +24,8 @@ const ENGINES = path.join(FIXTURES, "screens", "engines");
 /** The merged screen strings: the kit's and this tab's. */
 function strings(): Record<string, string> {
   const read = (name: string) => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", name), "utf8"));
-  return { ...read("kit.en.json"), ...read("engines.en.json") };
+  // The Speed test section on this tab takes its words from the benchmark bundle.
+  return { ...read("kit.en.json"), ...read("engines.en.json"), ...read("benchmark.en.json") };
 }
 
 /** The view model of a fixture state, as the extension sends it. */

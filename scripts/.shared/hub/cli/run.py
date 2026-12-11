@@ -134,7 +134,7 @@ def configure(parser) -> None:
     # cleanly, and a file also works from a console (create it to pause).
     parser.add_argument("--pause-file", dest="pause_file", metavar="PATH", type=Path, default=None,
                         help=t("engine.run.opt.pause_file"))
-    # UI plan 4.8 (owner ruling): "Try on This Project's Texts" shows translations and writes nothing to the
+    # UI plan 4.8 (owner ruling): comparing on a project's texts shows translations and writes nothing to the
     # project until the person accepts them. --preview keeps the answers in the tool's data folder; the accept
     # step writes them with a backup, so the screens' shared Undo can take them back (hub.translate.preview).
     mode = parser.add_mutually_exclusive_group()
@@ -643,12 +643,14 @@ def run_preview(args, root: Path, plan: runner.RunPlan, settings: engine_setting
     preview_id = new_preview_id()
     document = preview.document(plan.project.name, preview_id, kept, "stopped" if code != EXIT_OK else None)
     ok = document["counts"]["ok"]
+    # Kept per model, so a second model's preview does not remove the first one's.
+    model = getattr(args, "model", None) or ""
     try:
         if ok:
-            preview.save(root, document)
+            preview.save(root, document, model)
         else:
-            # Nothing to accept: an older preview must not stay acceptable behind a newer empty one.
-            preview.discard(root, plan.project.name)
+            # Nothing to accept: an older preview of this model must not stay acceptable behind a newer empty one.
+            preview.discard(root, plan.project.name, model)
             document["preview"] = None
     except OSError as exc:
         # Fix: a data folder that cannot be written ended the preview in a traceback after the model had run.
@@ -711,7 +713,7 @@ def accept_preview(args, root: Path) -> int:
             _common.err(t("engine.run.preview.undo_hint", project=project.name, run=run_id))
         return EXIT_USAGE
     # Accepted once: the same answers are never written a second time over whatever comes next.
-    preview.discard(root, project.name)
+    preview.discard(root, project.name, str(data.get("slot") or ""))
     # Texts went into the project: its progress point is recorded as after any run.
     if result.written:
         record_run(root, project)

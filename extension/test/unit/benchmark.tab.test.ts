@@ -11,11 +11,14 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { BenchData, BenchFiles, CANDIDATE_IDS, benchKind, modelName, parsePlan, parseTotal } from "../../src/checks/kinds/bench";
+import { BenchData, BenchFiles, CANDIDATE_IDS, DEFAULT_LANGUAGE, MODELS, benchKind, listedModel, modelName, parsePlan,
+  parseTotal } from "../../src/checks/kinds/bench";
 import { CheckContext, CheckResult, CliResult } from "../../src/checks/types";
 import { RunOutcome } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
-import { Readiness, benchArgs, benchmarkController, defaultCandidates, knownRequests } from "../../src/screens/tabs/benchmark";
+import { benchArgs, benchmarkController, blank, knownRequests, languageOf } from "../../src/screens/tabs/benchmark";
+import { speedChanged, speedConfirm, speedHandle, speedSection } from "../../src/screens/tabs/benchmarkSpeed";
+import { controller as enginesController } from "../../src/screens/tabs/engines";
 import { REPO, t } from "./helpers";
 
 /** The text a preview prints, in the shape of runner.print_dry_run. */
@@ -67,6 +70,15 @@ function data(over: Partial<BenchData> = {}): BenchData {
   };
 }
 
+const INDEX = "index-translate:9b";
+
+/** Engine check data: which of the plan's two models are on this PC, and the one in use. */
+function status(installed: string[] = ["qwen3.5:9b", INDEX], def = "qwen3.5:9b") {
+  return { cli: { default: { tag: def }, models: [],
+    catalog: ["qwen3.5:9b", INDEX].map((tag) => ({ tag, installed: installed.includes(tag),
+      installed_size_bytes: installed.includes(tag) ? 6.6e9 : null, download_bytes: 5.8e9 })) } };
+}
+
 /** A controller context that records runs, questions and checks; `outcome` answers each run. */
 function harness(options: { total?: number | null; translation?: boolean; dev?: boolean; data?: BenchData; files?: Record<string, string>;
   outcome?: Partial<RunOutcome>; engines?: unknown } = {}) {
@@ -81,9 +93,10 @@ function harness(options: { total?: number | null; translation?: boolean; dev?: 
   const ctx: TabContext = {
     t, tab: "benchmark", project: null, dev: !!options.dev, translation: options.translation !== false,
     option: () => false,
-    // The engine check only when a test gives one: it says which models are installed and the default.
+    // The engine check says which models are downloaded; `engines: null` is "not answered yet".
     check: <T>(kind: string) => (kind === "bench" ? (result as CheckResult<T>)
-      : kind === "engines" && options.engines ? ({ kind, at: result.at, ok: true, data: options.engines, lastGood: null } as CheckResult<T>) : null),
+      : kind === "engines" && options.engines !== null
+        ? ({ kind, at: result.at, ok: true, data: options.engines || status(), lastGood: null } as CheckResult<T>) : null),
     requestCheck: (kind) => { checks.push(kind); },
     run: (request) => {
       runs.push(request);
@@ -239,7 +252,7 @@ describe("benchmark tab: the count comes before any confirm", () => {
   it("refuses a confirm after the choices changed", async () => {
     const h = harness();
     await h.op("compare");
-    await h.op("size", { value: "full" });
+    await h.op("full", { on: true });
     await h.confirm();
     assert.equal(h.runs.length, 1);
     assert.equal(h.state().note.key, "benchmark.note.changed");
@@ -249,16 +262,98 @@ describe("benchmark tab: the count comes before any confirm", () => {
     const h = harness();
     await h.op("preview");
     assert.equal(h.asked.length, 0);
-    assert.deepEqual(h.state().note, { level: "ok", key: "benchmark.note.previewed", params: { count: 80 } });
+    assert.deepEqual(h.state().note, { level: "ok", key: "benchmark.note.previewed", params: { count: 80 }, card: "count" });
+  });
+});
+
+describe("benchmark tab: the model list", () => {
+  it("lists every contestant once, as a model or as one of its settings", () => {
+    const listed = MODELS.flatMap((m) => [m.id, ...m.variants]);
+    assert.deepEqual([...listed].sort(), [...CANDIDATE_IDS].sort());
+    assert.equal(new Set(MODELS.map((m) => m.name)).size, MODELS.length);
+    assert.equal(listedModel("A0")?.name, "Qwen 3.5");
+  });
+
+  it("shows each model once with its size and whether it is downloaded; the setting variant is under Advanced", () => {
+    const v = harness({ engines: status(["qwen3.5:9b"]) }).state();
+    assert.deepEqual(v.models.map((m: Record<string, unknown>) => [m.name, m.state, m.bytes, m.inUse, m.get]),
+      [["Qwen 3.5", "downloaded", 6.6e9, true, null], ["Index-Translate", "not_downloaded", 5.8e9, false, "download"]]);
+    assert.deepEqual(v.variants.map((m: { id: string; name: string }) => [m.id, m.name]), [["A0", "Qwen 3.5 without repeat penalty"]]);
+  });
+
+  it("ticks only downloaded models: one that is not downloaded is never ticked, even when asked", async () => {
+    // Fix (owner: the screen was unusable): a model without a status row counted as runnable and stayed ticked.
+    const h = harness({ engines: status(["qwen3.5:9b"]) });
+    assert.deepEqual(h.state().models.map((m: { selected: boolean }) => m.selected), [true, false]);
+    await h.op("model", { id: "B", on: true });
+    await h.op("compare");
+    assert.deepEqual(h.runs[0].args, ["bench_run", "--size", "small", "--candidates", "A", "--dry-run"]);
+  });
+
+  it("claims nothing before the engine check answered, and Check Again reads it", async () => {
+    const h = harness({ engines: null });
+    const v = h.state();
+    assert.equal(v.engines.state, "checking");
+    assert.equal(v.selected, 0);
+    assert.equal(v.why, "unchecked");
+    await h.op("checkAgain");
+    assert.ok(h.checks.includes("engines"));
+  });
+
+  it("says why Compare is held", () => {
+    assert.equal(harness({ engines: status([]) }).state().why, "none_downloaded");
+    assert.equal(harness({ translation: false }).state().why, "off");
+    assert.equal(harness().state().why, null);
+  });
+
+  it("a row's Download asks in that row, and only its click pulls the model", async () => {
+    const h = harness({ engines: status(["qwen3.5:9b"]) });
+    await h.op("download", { id: "B" });
+    assert.equal(h.runs.length, 0);
+    assert.equal(h.asked[0].anchor, "model-B");
+    assert.match(h.asked[0].text, /Download Index-Translate, 5.8 GB/);
+    await h.confirm();
+    assert.deepEqual(h.runs[0].args, ["engines", "pull", INDEX, "--format", "jsonl"]);
+    assert.equal(h.runs[0].ownerGo, true);
+    assert.ok(h.checks.includes("engines"));
+    // A model that is already here offers no download.
+    await h.op("download", { id: "A" });
+    assert.equal(h.asked.length, 1);
+  });
+
+  it("a model short of free memory has no tick and carries the two numbers", () => {
+    const q4 = "qwen4-35b-a3b@llama.cpp";
+    const plan = { counts: { A: 40, Q4: 40 }, tags: { A: "qwen3.5:9b", Q4: q4 }, languages: ["de"] };
+    const llamacpp = { model: q4, next: "ready", in_use: false, ram: { free_gb: 4.7 },
+      quants: [{ chosen: true, download_gb: 32, downloaded: true, fits_now: false, need_now_gb: 20.5 }] };
+    const v = harness({ data: data({ plans: { small: plan, full: plan } }), engines: { ...status(), llamacpp } }).state();
+    const model = v.models.find((m: { id: string }) => m.id === "Q4");
+    assert.deepEqual([model.state, model.selected, model.blocked], ["downloaded", false, { why: "memory", needGb: 20.5, freeGb: 4.7 }]);
   });
 });
 
 describe("benchmark tab: choices", () => {
+  it("has one language, German unless changed, and passes another one to the comparison", async () => {
+    const h = harness();
+    assert.equal(h.state().languages.chosen, DEFAULT_LANGUAGE);
+    await h.op("language", { value: "ar" });
+    await h.op("compare");
+    assert.deepEqual(h.runs[0].args, ["bench_run", "--size", "small", "--candidates", "A,B", "--locales", "ar", "--dry-run"]);
+    // The small comparison has as many texts in any language, so the count stays known.
+    assert.equal(h.state().requests, 80);
+  });
+
+  it("falls back to a language the list offers", () => {
+    assert.equal(languageOf("sw", ["ar", "de"]), "de");
+    assert.equal(languageOf("sw", ["ar", "fr"]), "ar");
+    assert.equal(languageOf("fr", ["ar", "fr"]), "fr");
+  });
+
   it("ignores developer choices for ordinary users and unknown values", async () => {
     const h = harness();
     await h.op("devPick", { key: "port", value: "11435" });
     await h.op("model", { id: "ZZ", on: true });
-    await h.op("size", { value: "huge" });
+    await h.op("language", { value: "zz" });
     await h.op("compare");
     assert.deepEqual(h.runs[0].args, ["bench_run", "--size", "small", "--candidates", "A,B", "--dry-run"]);
     assert.equal(h.state().dev, null);
@@ -272,12 +367,13 @@ describe("benchmark tab: choices", () => {
     await h.op("devSet", { value: "round1.jsonl" });
     await h.op("devCombo", { id: "B", value: "native:plain" });
     assert.equal(h.state().requests, null);
-    const args = benchArgs((h.ctx.memory as any).selection, true); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const selection = (h.ctx.memory as { selection: ReturnType<typeof blank> }).selection;
+    const args = benchArgs(selection, true, ["A", "B"]);
     for (const flag of ["--modes", "--locales", "--wait-gpu-minutes", "--set", "--full-combo"]) {
       assert.ok(args.includes(flag), flag);
     }
     // After a preview of exactly these choices, their count is known.
-    assert.equal(knownRequests((h.ctx.memory as any).selection, true, data(), { signature: JSON.stringify(args), total: 7 }), 7); // eslint-disable-line @typescript-eslint/no-explicit-any
+    assert.equal(knownRequests(selection, true, data(), ["A", "B"], "de", { signature: JSON.stringify(args), total: 7 }), 7);
   });
 });
 
@@ -311,14 +407,31 @@ describe("benchmark tab: result tools", () => {
   });
 });
 
-describe("speed settings card", () => {
-  const log = path.join(path.sep, "logs", "preview.log");
+describe("speed test (Setup > Engine)", () => {
+  /** The shared harness's context with the speed test's own functions, as the Engine controller calls them. */
+  function speed(options: Parameters<typeof harness>[0] = {}) {
+    const h = harness(options);
+    const log = path.join(path.sep, "logs", "preview.log");
+    const total = options.total === undefined ? 80 : options.total;
+    const files = fakeFiles({ ...(total === null ? {} : { [log]: `   total: ${total} requests\n` }), ...(options.files || {}) });
+    return { ...h,
+      op: (op: string, args: unknown = null) => speedHandle(op, args, h.ctx, data(), files),
+      confirm: () => speedConfirm(h.asked[h.asked.length - 1].data as never, h.ctx, data(), files, () => new Date(2026, 10, 30, 14, 5, 9)),
+      view: () => speedSection(h.ctx).view as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  }
 
-  it("previews the default comparison, then only the confirm click starts the real run", async () => {
+  it("lives on the Engine tab", () => {
     const h = harness();
+    assert.equal(enginesController.anchor!("speedRun", null, h.ctx), "speed");
+    assert.ok(enginesController.controls.some((c) => c.fn === "bench_speed.real"));
+    assert.ok(enginesController.checks.includes("bench"));
+  });
+
+  it("starts with the comparison's language; only the confirm click starts the real run", async () => {
+    const h = speed();
     await h.op("speedRun");
-    assert.deepEqual(h.runs[0].args, ["bench_speed", "--slots", "1,2,4", "--batch-sizes", "1,4", "--locale", "fr", "--size", "small",
-      "--repeats", "1", "--dry-run"]);
+    assert.deepEqual(h.runs[0].args, ["bench_speed", "--slots", "1,2,4", "--batch-sizes", "1,4", "--locale", DEFAULT_LANGUAGE,
+      "--size", "small", "--repeats", "1", "--dry-run"]);
     assert.equal(h.runs.length, 1);
     assert.equal(h.runs[0].ownerGo, undefined);
     assert.equal(h.asked.length, 1);
@@ -329,144 +442,103 @@ describe("speed settings card", () => {
   });
 
   it("does not ask when the tool would refuse the slot counts, and offers the fix", async () => {
-    const h = harness({ files: { [log]: "   total: 80 requests\nWARNING: a real run would refuse: too few slots\n" }, total: null });
+    const log = path.join(path.sep, "logs", "preview.log");
+    const h = speed({ files: { [log]: "   total: 80 requests\nWARNING: a real run would refuse: too few slots\n" }, total: null });
     await h.op("speedRun");
     assert.equal(h.asked.length, 0);
-    assert.equal(h.state().speed.note.fix, "speedOne");
+    assert.equal(h.view().note.fix, "speedOne");
     await h.op("speedOne");
-    assert.deepEqual(h.state().speed.lists.slots.chosen, ["1"]);
-    assert.equal(h.state().speed.note, null);
+    assert.deepEqual(h.view().lists.slots.chosen, ["1"]);
+    assert.equal(h.view().note, null);
   });
 
-  it("refuses a confirm after the choices changed", async () => {
-    const h = harness();
+  it("refuses a confirm after the choices changed, and says so for Run Again", async () => {
+    const h = speed();
     await h.op("speedRun");
     await h.op("speedList", { key: "batches", value: "4", on: false });
     await h.confirm();
     assert.equal(h.runs.length, 1);
-    assert.equal(h.state().speed.note.key, "benchmark.speed.note.changed");
+    assert.equal(h.view().note.key, "benchmark.speed.note.changed");
+    assert.equal(speedChanged(h.asked[0].data as { args: string[] }, h.ctx), true);
   });
 
   it("ignores values it does not offer and needs a tick in each row", async () => {
-    const h = harness();
+    const h = speed();
     await h.op("speedList", { key: "slots", value: "9", on: true });
     await h.op("speedList", { key: "batches", value: "1", on: false });
     await h.op("speedList", { key: "batches", value: "4", on: false });
     await h.op("speedPreview");
-    assert.deepEqual(h.state().speed.lists.slots.chosen, ["1", "2", "4"]);
+    assert.deepEqual(h.view().lists.slots.chosen, ["1", "2", "4"]);
     assert.equal(h.runs.length, 0);
-    assert.equal(h.state().speed.note.key, "benchmark.speed.note.pick");
+    assert.equal(h.view().note.key, "benchmark.speed.note.pick");
   });
 });
 
-// Run Again of a comparison or a speed test blocked by a stopped Ollama.
+// Run Again of a comparison blocked by a stopped Ollama.
 describe("benchmark: Run Again of a blocked model run", () => {
   const blocked = { ok: false, code: 3, summary: "Ollama is not running.", cause: { code: "ollama_not_running" } as RunOutcome["cause"] };
 
-  for (const [name, op] of [["comparison", "compare"], ["speed test", "speedRun"]] as const) {
-    it(`a blocked ${name} declares its confirmation, keeps no text of its own, and runs again only on the new click`, async () => {
-      const options: { outcome?: Partial<RunOutcome> } = {};
-      const h = harness(options);
-      await h.op(op);
-      const question = h.asked[0];
-      options.outcome = blocked;
-      await h.confirm();
-      const first = h.runs[h.runs.length - 1] as { args: string[]; ownerGo?: boolean; repeat?: unknown };
-      assert.equal(first.ownerGo, true);
-      assert.equal(first.repeat, "confirm");
-      assert.ok(!JSON.stringify(h.state()).includes("Ollama is not running"));
-      const runs = h.runs.length;
-      h.controller.repeat!(question, h.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
-      assert.equal(h.runs.length, runs, "asking runs nothing");
-      assert.deepEqual(h.asked[h.asked.length - 1], question);
-      await h.confirm();
-      // The results folder is named by the clock, which this harness holds still.
-      assert.deepEqual(h.runs[h.runs.length - 1].args, first.args);
-    });
-  }
+  it("a blocked comparison declares its confirmation, keeps no text of its own, and runs again only on the new click", async () => {
+    const options: { outcome?: Partial<RunOutcome> } = {};
+    const h = harness(options);
+    await h.op("compare");
+    const question = h.asked[0];
+    options.outcome = blocked;
+    await h.confirm();
+    const first = h.runs[h.runs.length - 1] as { args: string[]; ownerGo?: boolean; repeat?: unknown };
+    assert.equal(first.ownerGo, true);
+    assert.equal(first.repeat, "confirm");
+    assert.ok(!JSON.stringify(h.state()).includes("Ollama is not running"));
+    const runs = h.runs.length;
+    h.controller.repeat!(question, h.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
+    assert.equal(h.runs.length, runs, "asking runs nothing");
+    assert.deepEqual(h.asked[h.asked.length - 1], question);
+    await h.confirm();
+    // The results folder is named by the clock, which this harness holds still.
+    assert.deepEqual(h.runs[h.runs.length - 1].args, first.args);
+  });
 
   it("changed choices are said at once instead of asking a question the click would refuse", async () => {
     const h = harness();
-    await h.op("speedRun");
+    await h.op("compare");
     const question = h.asked[0];
-    await h.op("speedList", { key: "batches", value: "4", on: false });
+    await h.op("model", { id: "B", on: false });
     h.controller.repeat!(question, h.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
     assert.equal(h.asked.length, 1);
-    assert.equal(h.state().speed.note.key, "benchmark.speed.note.changed");
+    assert.equal(h.state().note.key, "benchmark.note.changed");
   });
 });
 
-describe("Compare Models: Use {model} as Default (UI plan 4.8)", () => {
-  /** The fixture report with the first two models passing; index-translate has the better meaning score. */
-  const passing = () => data({ runs: [{ ...data().runs[0], report: { ...REPORT, models: REPORT.models.map((m: Record<string, unknown>, i: number) =>
-    (i < 2 ? { ...m, verdict: "pass" } : m)) } }] });
-  /** Engine check data: the installed tags and the default. */
-  const engines = (installed: string[], def: string) => ({ default: { model: def }, models: installed.map((tag) => ({ tag, installed: true })) });
-
+describe("Compare Models: Use This Model", () => {
   it("sits in Setup", () => {
     assert.equal(harness().controller.section, "setup");
   });
 
-  it("offers the best passing model that is on this PC and not the default", () => {
-    const h = harness({ data: passing(), engines: engines(["qwen3.5:9b", "index-translate:9b"], "qwen3.5:9b") });
-    assert.deepEqual(h.state().result.useDefault, { tag: "index-translate:9b", name: modelName("index-translate:9b") });
-    assert.equal(h.state().result.isDefault, null);
+  it("offers it on each downloaded model of the results that is not in use", () => {
+    const rows = (engines: unknown) => harness({ engines }).state().result.models
+      .map((m: { tag: string; use: string | null; inUse: boolean }) => [m.use, m.inUse]);
+    const both = rows(status());
+    assert.ok(both.some(([use]: [string | null]) => use === INDEX));
+    assert.ok(both.some(([, inUse]: [unknown, boolean]) => inUse));
+    // A model that is not downloaded is never offered.
+    assert.ok(!rows(status(["qwen3.5:9b"])).some(([use]: [string | null]) => use === INDEX));
   });
 
-  it("offers nothing when no model passed, or the best one is not installed; says so when it is the default", () => {
-    // The fixture as it is: no model passed the gate.
-    assert.equal(harness({ engines: engines(["index-translate:9b"], "qwen3.5:9b") }).state().result.useDefault, null);
-    // The best is not on this PC: a lesser model is not offered in its place.
-    assert.equal(harness({ data: passing(), engines: engines(["qwen3.5:9b"], "qwen3.5:9b") }).state().result.useDefault, null);
-    // Without an engine check nothing is known to be installed.
-    assert.equal(harness({ data: passing() }).state().result.useDefault, null);
-    const current = harness({ data: passing(), engines: engines(["index-translate:9b"], "INDEX-TRANSLATE:9b") }).state().result;
-    assert.deepEqual([current.useDefault, current.isDefault], [null, modelName("index-translate:9b")]);
-  });
-
-  it("the click runs the Engines make-default for that model only, with no go-ahead, then rechecks the engine", async () => {
-    const h = harness({ data: passing(), engines: engines(["qwen3.5:9b", "index-translate:9b"], "qwen3.5:9b") });
-    await h.op("useDefault", { tag: "index-translate:9b" });
-    assert.deepEqual(h.runs.map((r) => r.args), [["engines", "make-default", "index-translate:9b", "--format", "json"]]);
+  it("the click runs make-default for that model only, with no go-ahead, then rechecks the engine", async () => {
+    const h = harness();
+    await h.op("useDefault", { tag: INDEX, at: "results" });
+    assert.deepEqual(h.runs.map((r) => r.args), [["engines", "make-default", INDEX, "--format", "json"]]);
     assert.ok(!h.runs[0].ownerGo);
     assert.ok(h.checks.includes("engines"));
     assert.equal(h.state().note.key, "benchmark.note.default");
-    assert.equal(h.controller.anchor!("useDefault", null, h.ctx), "results");
+    assert.equal(h.controller.anchor!("useDefault", { at: "results" }, h.ctx), "results");
   });
 
-  it("a tag that is not the current suggestion starts nothing", async () => {
-    const h = harness({ data: passing(), engines: engines(["qwen3.5:9b", "index-translate:9b"], "qwen3.5:9b") });
+  it("the model in use, or a tag the list does not have, starts nothing", async () => {
+    const h = harness();
     await h.op("useDefault", { tag: "qwen3.5:9b" });
+    await h.op("useDefault", { tag: "gone:1b" });
     await h.op("useDefault", { tag: 3 });
     assert.equal(h.runs.length, 0);
-  });
-});
-
-describe("default contestants follow what this PC can run", () => {
-  /** A readiness map from [id, tag, installed, fitsNow] rows. */
-  const ready = (rows: [string, string, boolean | null, boolean | null][]) =>
-    new Map<string, Readiness>(rows.map(([id, tag, installed, fitsNow]) => [id, { tag, installed, fitsNow }]));
-
-  it("without readings the size's own defaults stand", () => {
-    assert.deepEqual(defaultCandidates("small"), ["A", "B"]);
-    assert.deepEqual(defaultCandidates("small", new Map()), ["A", "B"]);
-  });
-
-  it("a default that is not installed is replaced by another installed model, before another setting of the same one", () => {
-    // Fix (owner: "I cannot do a model compare"): B was not installed and the run skipped it silently.
-    const r = ready([["A", "qwen3.5:9b", true, true], ["A0", "qwen3.5:9b", true, true], ["B", "index:9b", false, null],
-      ["Q4", "qwen4@llama.cpp", true, true]]);
-    assert.deepEqual(defaultCandidates("small", r), ["A", "Q4"]);
-  });
-
-  it("with only one model on the PC the second contestant is another setting of it", () => {
-    const r = ready([["A", "qwen3.5:9b", true, true], ["A0", "qwen3.5:9b", true, true], ["B", "index:9b", false, null]]);
-    assert.deepEqual(defaultCandidates("small", r), ["A", "A0"]);
-  });
-
-  it("a model on the PC that does not fit the free memory now is never a default", () => {
-    const r = ready([["A", "qwen3.5:9b", true, true], ["A0", "qwen3.5:9b", true, true], ["B", "index:9b", false, null],
-      ["Q4", "qwen4@llama.cpp", true, false]]);
-    assert.deepEqual(defaultCandidates("small", r), ["A", "A0"]);
   });
 });

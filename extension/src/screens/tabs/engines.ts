@@ -37,6 +37,8 @@ import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine 
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
+import { realFiles } from "../../checks/kinds/bench";
+import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedSection } from "./benchmarkSpeed";
 import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
@@ -357,6 +359,8 @@ export interface EnginesView {
   program: ProgramView | null;
   /** The Start Ollama at sign-in card (enginesSignin.ts); null with a tool that reports no sign-in facts. */
   signin: SigninView | null;
+  /** The closed Speed test section; set by the controller (benchmarkSpeed.ts speedSection). */
+  speed?: ReturnType<typeof speedSection>;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
   defaultChange: DefaultChange | null;
   /**
@@ -971,6 +975,8 @@ type Pending =
   | { kind: "keyDelete"; engine: string }
   // The sign-in switch (enginesSignin.ts).
   | SigninPending
+  // The speed test's two questions (benchmarkSpeed.ts).
+  | SpeedPending
   // A widening switch of the settings part (enginesSettings.ts), saved from its confirm click.
   | SettingPending;
 
@@ -1435,6 +1441,10 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
   { fn: "engines.online", label: "Check Again", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
+  // The closed Speed test section (benchmarkSpeed.ts).
+  { fn: "bench_speed.dry_run", label: "Preview Speed Test", gate: "read" },
+  { fn: "bench_speed.real", label: "Run Speed Test", gate: "model" },
+  { fn: "bench_speed.report", label: "Write Speed Report", gate: "write" },
   { fn: "engines.make_default", label: "Use This Model", gate: "write" },
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
   { fn: "engines.remove", label: "Remove From This PC", gate: "delete" },
@@ -1533,8 +1543,9 @@ export const controller: TabController = {
   id: "engines",
   section: "setup",
   // The prerequisite first (plan 4A.2); the project check feeds the flowchart's translation-files node;
-  // the settings check feeds the settings beside the models (settings UI plan 4.4).
-  checks: ["prereq", "engines", "keys", "project", "settings"],
+  // the settings check feeds the settings beside the models (settings UI plan 4.4), and the bench check the
+  // closed Speed test section.
+  checks: ["prereq", "engines", "keys", "project", "settings", "bench"],
   controls: CONTROLS,
 
   state(ctx) {
@@ -1571,6 +1582,8 @@ export const controller: TabController = {
         ? { ...row, fix: row.fix ? inLlamaCard(row.fix) : row.fix, actions: row.actions.map(inLlamaCard) } : row));
     }
     view.signin = signinCard(ctx);
+    // The closed Speed test section (benchmarkSpeed.ts).
+    view.speed = speedSection(ctx);
     // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
     view.showFolders = typeof ctx.memory[SHOW_FOLDERS] === "number" ? ctx.memory[SHOW_FOLDERS] as number : 0;
     // A download Ollama refused as too old: its card says so with the lookup's result and its fix.
@@ -1607,6 +1620,10 @@ export const controller: TabController = {
    * the button the person clicked (never in a banner at the top of the screen).
    */
   anchor(op, args, ctx) {
+    // The Speed test section holds all of its own buttons, questions and run bars.
+    if (op.startsWith("speed")) {
+      return "speed";
+    }
     // The llama.cpp card owns its confirmation, run bar and result.
     if (LLAMA_OPS.includes(op)) {
       return LLAMA_ANCHOR;
@@ -1701,6 +1718,17 @@ export const controller: TabController = {
     // not take the op cannot be told from one that ran, so one stepped context covers the whole click: a Stop
     // in one part's run starts nothing in a later part (steps.ts). No handler keeps ctx past the click.
     ctx = stepped(ctx);
+    if (op.startsWith("speed")) {
+      const data = speedData(ctx);
+      // "speedCheck" is Try Again of an unreadable section; any other click without data reads it too.
+      if (!data || op === "speedCheck") {
+        ctx.requestCheck("bench", op);
+        ctx.refresh();
+        return;
+      }
+      await speedHandle(op, args, ctx, data, realFiles);
+      return;
+    }
     // Not Now: the card goes away for this suggestion; its row offers it again (plan 8).
     if (op === "notNow") {
       const tag = str(args, "tag");
@@ -1847,6 +1875,10 @@ export const controller: TabController = {
       repeatBlobs(pending, ctx);
       return;
     }
+    // A speed test whose choices changed since the blocked run is said in its section instead of asked again.
+    if (pending.kind === "speed" && speedChanged(pending, ctx)) {
+      return;
+    }
     ctx.askConfirm(request);
   },
   async confirm(_confirmId, ctx) {
@@ -1870,6 +1902,14 @@ export const controller: TabController = {
     // The program-folder card's Move Ollama and Finish Recovery confirmations (enginesProgram.ts).
     if (isProgramPending(pending)) {
       await runProgramPending(pending, ctx);
+      return;
+    }
+    // The speed test's run and its judging-sheet replacement (benchmarkSpeed.ts).
+    if (pending.kind === "speed" || pending.kind === "speedSheets") {
+      const data = speedData(ctx);
+      if (data) {
+        await speedConfirm(pending, ctx, data, realFiles, () => new Date());
+      }
       return;
     }
     // The llama.cpp card's Install and Download confirmations (enginesLlamacpp.ts).
