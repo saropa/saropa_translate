@@ -27,7 +27,9 @@ Usage:
 
 Every test file runs in a child process of its own, several at a time
 (``test_parallel``: workers capped by cores and free memory; files that cannot
-share the machine run alone, listed in ``test_parallel.SERIAL``). Each file's
+share the machine run alone, listed in ``test_parallel.SERIAL``). Before they
+start, ``machine_load`` says how many workers run and, when something will slow
+the run (low memory, a process using a full core), what to do about it. Each file's
 report is printed whole when the file ends. A child that crashes, hangs or
 reports fewer tests than it discovered fails the run.
 
@@ -62,6 +64,7 @@ SHARED = Path(__file__).resolve().parents[1]
 # second load does not stack duplicate path entries.
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
+import machine_load  # noqa: E402 - why a run will be slow, with the fix
 import publish_log  # noqa: E402
 import suite_table  # noqa: E402
 import test_parallel  # noqa: E402 - parallel children, crash and hang checks
@@ -189,6 +192,9 @@ def _run_suites(names: list[str], events, remember: bool = False, force: bool = 
                 print("[test] files changed while the tests ran, so this pass is not recorded for reuse",
                       flush=True)
     _summary(run.results, time.monotonic() - started)
+    # Repeated after the result: by now the reason printed before the tests has scrolled away.
+    if run.slow:
+        print(paint("yellow", f"[test] {run.slow}"), flush=True)
     return status
 
 
@@ -256,6 +262,8 @@ class _Run:
         self.python_counts = {"tests": 0, "passed": 0, "skipped": 0}
         self.files_total = 0
         self.files_done = 0
+        # Why this run has fewer workers than it could, with the fix; "" at full speed.
+        self.slow = ""
 
     def execute(self, python: list[str], npm: list[str], timings: dict[str, float]) -> int:
         """Count, then run every file of *python* and each suite of *npm*; 0 when all passed."""
@@ -298,7 +306,9 @@ class _Run:
             publish_log.emit("current", self.events, name=f"0 of {len(units)} files")
         # Slowest first (last run's times), so the run does not end waiting on one long file.
         units.sort(key=lambda u: _expected_seconds(u, timings), reverse=True)
-        workers, why = test_parallel.worker_count(len(units))
+        free = test_parallel.free_memory_gb()
+        workers, why = test_parallel.worker_count(len(units), free)
+        self._speed(len(units), workers, free)
         self.files_total = len(units)
         serial = sorted({u.file_label for u in units if u.file_label in test_parallel.SERIAL})
         print(paint("bold", f"[test] {len(units)} test child(ren) of {', '.join(python + npm)} on {workers} "
@@ -331,6 +341,22 @@ class _Run:
             self.results.append((name, "FAIL" if bad else "PASS", sum(o.seconds for o in mine)))
         self._slowest()
         return status
+
+    def _speed(self, units: int, workers: int, free: float | None) -> None:
+        """Before the tests start: the workers chosen and anything that will slow the run, with its fix."""
+        report = machine_load.assess(units, workers, free)
+        self.slow = report.summary
+        for color, text in report.lines:
+            shown = paint(color, text) if color else text
+            # Under a publish an unmarked line on the event stream reaches the terminal and the log.
+            if self.events:
+                publish_log.safe_write(self.events, shown + "\n")
+                self.events.flush()
+            else:
+                print(shown, flush=True)
+        # The publish repeats the reason after its test result and in its final summary.
+        if self.events and self.slow:
+            publish_log.emit("slow", self.events, reason=self.slow)
 
     def _on_event(self, unit: test_parallel.Unit, event: dict) -> None:
         """A test result from a child (called under the runner's lock): count it, pass it to the bar."""

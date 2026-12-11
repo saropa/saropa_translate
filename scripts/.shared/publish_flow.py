@@ -1178,9 +1178,9 @@ def run_build(mode: str, tests: dict[str, str] | None = None, suites: list[str] 
     """``build.py <mode> [suite ...]`` in a child process; True when it passed.
 
     With a publish log open, the child's output is piped: all of it goes to the
-    log, test reports are replaced on the terminal by a progress bar, and
-    ``tests["skipped"]`` receives what was skipped. Without a log the output
-    streams live. *suites* limits the test step (None: every suite).
+    log, test reports are replaced on the terminal by a progress bar,
+    ``tests["skipped"]`` receives what was skipped and ``tests["slow"]`` why the
+    tests ran below full speed. Without a log the output streams live. *suites* limits the test step (None: every suite).
     """
     # --no-prompt: the child inherits the console, so without it a failed step would be
     # asked about twice (by build.py, then by publish.py's question about the whole build).
@@ -1202,6 +1202,7 @@ def run_build(mode: str, tests: dict[str, str] | None = None, suites: list[str] 
     view.finish(code == 0)
     if tests is not None:
         tests["skipped"] = view.tally.skip_note()
+        tests["slow"] = view.tally.slow
     return code == 0
 
 

@@ -268,6 +268,8 @@ class Run:
         self.status: dict[str, str] = {}
         # Step name -> what a passing step still left out (skipped suites), shown with its status.
         self.notes: dict[str, str] = {}
+        # Step name -> why its tests ran below full speed, with the fix; repeated in the summary.
+        self.slow: dict[str, str] = {}
         # (what failed, first problem line) for every ignored failure, in order.
         self.ignored: list[tuple[str, str]] = []
         self.current = ""
@@ -353,6 +355,10 @@ class Run:
             print(paint("yellow", f"  ignored failures ({len(self.ignored)}):"))
             for what, reason in self.ignored:
                 print(paint("yellow", f"    - {what}: {reason}"))
+        # A throttled test run explains the total time below; the text carries its own fix.
+        for name, reason in self.slow.items():
+            if reason:
+                print(paint("yellow", f"  {name}: {reason}"))
         line = f"[publish] {verdict} at {clock()}; {elapsed(time.monotonic() - self.started)} total"
         color = "green" if ok else "red"
         # A good verdict with skipped tests repeats them, in the warning color.
