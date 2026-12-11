@@ -1166,19 +1166,14 @@
   // ---------------------------------------------------------------- project choices (settings UI plan 4.5)
 
   /**
-   * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
-   * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set, focus kept on the button.
+   * A setting's name with its Explain toggle (kit.explain), which opens the catalog's explanation inline
+   * under it (settings UI plan 4.7 item 2).
    */
   function settingName(s) {
     const aboutId = "ov-about-" + s.id.replace(/[^A-Za-z0-9_-]/g, "_");
-    const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: s.about });
-    const button = kit.iconButton("info", t("overview.settings.info", { name: s.label }), function () {
-      about.hidden = !about.hidden;
-      button.setAttribute("aria-expanded", String(!about.hidden));
-    }, { class: "set-info" });
-    button.setAttribute("aria-expanded", "false");
-    button.setAttribute("aria-controls", aboutId);
-    return { head: el("span", { class: "set-setting-name" }, [el("span", { class: "set-setting-label", text: s.label }), button]), about: about };
+    const label = el("span", { class: "set-setting-label", text: s.label });
+    const parts = kit.explain({ id: aboutId, text: s.about, about: label });
+    return { head: el("span", { class: "set-setting-name" }, [label, parts.button]), about: parts.about };
   }
 
   /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
@@ -1189,7 +1184,7 @@
   }
 
   /**
-   * One setting row with its (i): built from one settingName call so the button opens its own text.
+   * One setting row with its Explain toggle: built from one settingName call so the button opens its own text.
    * control sits in the head (a switch); body sits under it (picks, lists, ticks).
    */
   function choiceRow(s, control, body, ctx) {

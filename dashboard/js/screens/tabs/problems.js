@@ -2495,9 +2495,9 @@
     }
 
     /**
-     * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
-     * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set. Without a catalog text (the
-     * settings were not read yet) the bar's plain title stands alone.
+     * A setting's name with its Explain toggle (kit.explain), which opens the catalog's explanation inline
+     * under it (settings UI plan 4.7 item 2). Without a catalog text (the settings were not read yet) the
+     * bar's plain title stands alone.
      */
     function settingTitle(rowId, setting, fallback) {
       const label = setting ? setting.label : fallback;
@@ -2506,14 +2506,8 @@
         return { head: el("div", { class: "pr-bar-head" }, [title]), about: null };
       }
       const aboutId = "pr-about-" + String(rowId).replace(/[^A-Za-z0-9_-]/g, "_") + "-" + setting.id;
-      const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: setting.about });
-      const button = kit.iconButton("info", t("problems.bar.info", { name: label }), function () {
-        about.hidden = !about.hidden;
-        button.setAttribute("aria-expanded", String(!about.hidden));
-      }, { class: "set-info" });
-      button.setAttribute("aria-expanded", "false");
-      button.setAttribute("aria-controls", aboutId);
-      return { head: el("div", { class: "pr-bar-head set-setting-name" }, [title, button]), about: about };
+      const parts = kit.explain({ id: aboutId, text: setting.about, about: title });
+      return { head: el("div", { class: "pr-bar-head set-setting-name" }, [title, parts.button]), about: parts.about };
     }
 
     /** A one-line box of a bar that keeps its typed text in the bar (redraws reuse the node). */

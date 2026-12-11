@@ -1274,19 +1274,14 @@
    */
   function makeChoices(ctx, state) {
     /**
-     * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
-     * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set, focus kept on the button.
+     * A setting's name with its Explain toggle (kit.explain), which opens the catalog's explanation inline
+     * under it (settings UI plan 4.7 item 2).
      */
     function settingName(s) {
       const aboutId = "translate-about-" + s.id.replace(/[^A-Za-z0-9_-]/g, "_");
-      const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: s.about });
-      const button = kit.iconButton("info", t("translate.settings.info", { name: s.label }), function () {
-        about.hidden = !about.hidden;
-        button.setAttribute("aria-expanded", String(!about.hidden));
-      }, { class: "set-info" });
-      button.setAttribute("aria-expanded", "false");
-      button.setAttribute("aria-controls", aboutId);
-      return { head: el("span", { class: "set-setting-name" }, [el("span", { class: "set-setting-label", text: s.label }), button]), about: about };
+      const label = el("span", { class: "set-setting-label", text: s.label });
+      const parts = kit.explain({ id: aboutId, text: s.about, about: label });
+      return { head: el("span", { class: "set-setting-name" }, [label, parts.button]), about: parts.about };
     }
 
     /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
@@ -1297,7 +1292,7 @@
     }
 
     /**
-     * One setting row: name and (i) with the control in the head, then the explanation, the body (picks),
+     * One setting row: name and Explain toggle with the control in the head, then the explanation, the body (picks),
      * the reason a row is off, an inline question that belongs to it, and its outcome.
      */
     function choiceRow(s, control, body, extra) {
@@ -1479,7 +1474,7 @@
         : !s.description ? t("translate.settings.app.empty") : null;
       const audienceName = settingName(s.audienceText);
       return choiceRow(s, null, el("div", { class: "set-body translate-app" }, [
-        // The row's own name and (i) are in its head already; the box carries the name only for screen readers.
+        // The row's own name and Explain toggle are in its head already; the box carries the name only for screen readers.
         el("div", { class: "set-field translate-app-field" }, [description]),
         note ? el("p", { class: "kit-muted", text: note }) : null,
         el("div", { class: "set-field translate-app-field" }, [audienceName.head, audienceName.about, audience]),

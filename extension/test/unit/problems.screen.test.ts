@@ -1354,7 +1354,7 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
 
   it("every new string is in the catalog", () => {
     const catalog = strings();
-    for (const key of ["problems.button.allowDiff", "problems.action.allow_diff", "problems.action.glossary", "problems.bar.info",
+    for (const key of ["problems.button.allowDiff", "problems.action.allow_diff", "problems.action.glossary",
       "problems.bar.copy", "problems.allow.title_parity", "problems.allow.title_identical", "problems.allow.what_parity",
       "problems.allow.what_identical", "problems.allow.reason", "problems.allow.save", "problems.glossary.title",
       "problems.glossary.term", "problems.glossary.translation", "problems.glossary.save"]) {

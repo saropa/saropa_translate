@@ -224,9 +224,17 @@ describe("engines settings screen", () => {
     const info = sw.findAll((e) => e.classList.contains("set-info"))[0];
     const about = sw.findAll((e) => e.classList.contains("set-about"))[0];
     assert.equal(about.hidden, true);
+    // A disclosure with a plain word, never a sentence built around the setting's name.
+    assert.equal(info.textContent, "Explain");
+    assert.equal(info.getAttribute("title"), null);
     info.click();
     assert.equal(info.getAttribute("aria-expanded"), "true");
     assert.equal(about.hidden, false);
+    // With nothing smaller to choose, the model gets one sentence: no title, no picker, no second line.
+    const none = l.root.findAll((e) => e.getAttribute("data-row") === "B52:qwen3:8b")[0];
+    assert.match(none.textContent, /^If this model will not load, the run stops\./);
+    assert.equal(none.findAll((e) => e.tagName === "select" || e.tagName === "button").length, 0);
+    assert.ok(!text.includes("No smaller model is on this PC"));
     sw.findAll((e) => e.getAttribute("role") === "switch")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "engines", op: "setting", args: { id: "B58", on: true } });
     const add = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "fallback-qwen3.5:9b")[0];

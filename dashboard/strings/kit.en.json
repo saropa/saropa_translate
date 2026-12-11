@@ -54,6 +54,7 @@
   "kit.run.pace_words": "{wpm} words a minute",
   "kit.run.pace_end": "Ends about {time}",
   "kit.run.open_log": "Open Log",
+  "kit.explain": "Explain",
   "kit.run.output": "Output so far",
   "kit.failure.retry": "Check Again",
   "kit.run.log_label": "Log:",

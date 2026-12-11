@@ -579,19 +579,14 @@
   // ------------------------------------------------------------------ settings beside the models
 
   /**
-   * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
-   * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set, focus kept on the button.
+   * A setting's name with its Explain toggle (kit.explain), which opens the catalog's explanation inline
+   * under it (settings UI plan 4.7 item 2). The suffix keeps the ids apart when one setting is drawn per model.
    */
   function settingName(ctx, s) {
     const aboutId = "engines-about-" + s.id.replace(/[^A-Za-z0-9_-]/g, "_") + "-" + (s.suffix || "");
-    const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: s.about });
-    const button = kit.iconButton("info", ctx.t("engines.settings.info", { name: s.label }), function () {
-      about.hidden = !about.hidden;
-      button.setAttribute("aria-expanded", String(!about.hidden));
-    }, { class: "set-info" });
-    button.setAttribute("aria-expanded", "false");
-    button.setAttribute("aria-controls", aboutId);
-    return { head: el("span", { class: "set-setting-name" }, [el("span", { class: "set-setting-label", text: s.label }), button]), about: about };
+    const label = el("span", { class: "set-setting-label", text: s.label });
+    const parts = kit.explain({ id: aboutId, text: s.about, about: label });
+    return { head: el("span", { class: "set-setting-name" }, [label, parts.button]), about: parts.about };
   }
 
   /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
@@ -685,31 +680,48 @@
   }
 
   /**
-   * One installed model's settings (plan 4.4): the smaller models to try, in order, each with Remove,
-   * and Add from the smaller installed models; for developers, the main-memory switch.
+   * The backup models of one installed model (B52): the smaller models to try, in order, each with
+   * Remove, and Add from the smaller installed models. With nothing listed and nothing to add there is
+   * no choice to make, so it is one neutral sentence: what happens, and the download that would give a
+   * choice when one exists. Fix: that case drew the setting's title, its explanation, "None. The run
+   * stops..." and "No smaller model is on this PC.", four things for a feature that was not there.
    */
+  function fallbackBlock(ctx, m) {
+    const ms = m.settings;
+    const row = m.stepDown.id + ":" + m.tag;
+    // A saved list is shown even when nothing more can be added, so it can still be removed.
+    if (!ms.fallbacks.length && !ms.offered.length) {
+      return el("p", { class: "kit-muted", dataset: { row: row },
+        text: ctx.t(ms.canDownloadSmaller ? "engines.settings.stops_download" : "engines.settings.stops") });
+    }
+    const name = settingName(ctx, Object.assign({}, m.stepDown, { suffix: m.tag }));
+    // The picker exists only while there is a model left to add.
+    const add = ms.offered.length ? el("select", { class: "engines-select", "aria-label": ctx.t("engines.settings.add_fallback"),
+      dataset: { focus: "fallback-" + m.tag } }, [el("option", { value: "", text: ctx.t("engines.settings.add_fallback") })]
+      .concat(ms.offered.map(function (o) { return el("option", { value: o.tag, text: o.version }); }))) : null;
+    if (add) {
+      // The first option is only the picker's prompt and sends nothing.
+      add.addEventListener("change", function () { if (add.value) { ctx.op("fallback", { tag: m.tag, add: add.value }); } });
+    }
+    return el("div", { class: "set-setting engines-setting", dataset: { row: row } }, [
+      el("div", { class: "set-setting-head" }, [name.head]), name.about,
+      // The chosen models in order, or what an empty list means for a run.
+      ms.fallbacks.length ? el("ol", { class: "engines-fallbacks" }, ms.fallbacks.map(function (f) {
+        return el("li", { class: "set-chip" }, [el("span", { text: f.version }),
+          kit.iconButton("close", ctx.t("engines.settings.remove_fallback", { version: f.version }), function () {
+            ctx.op("fallback", { tag: m.tag, remove: f.tag });
+          }, { class: "set-chip-remove" })]);
+      })) : el("p", { class: "kit-muted", text: ctx.t("engines.settings.no_fallback") }),
+      add]);
+  }
+
+  /** One installed model's settings (plan 4.4): its backup models and, for developers, the main-memory switch. */
   function modelSettings(ctx, m) {
     const ms = m.settings;
     if (!ms) { return null; }
     const parts = [];
-    if (m.stepDown) {
-      const name = settingName(ctx, Object.assign({}, m.stepDown, { suffix: m.tag }));
-      const add = ms.offered.length ? el("select", { class: "engines-select", "aria-label": ctx.t("engines.settings.add_fallback"),
-        dataset: { focus: "fallback-" + m.tag } }, [el("option", { value: "", text: ctx.t("engines.settings.add_fallback") })]
-        .concat(ms.offered.map(function (o) { return el("option", { value: o.tag, text: o.version }); }))) : null;
-      if (add) {
-        add.addEventListener("change", function () { if (add.value) { ctx.op("fallback", { tag: m.tag, add: add.value }); } });
-      }
-      parts.push(el("div", { class: "set-setting engines-setting", dataset: { row: m.stepDown.id + ":" + m.tag } }, [
-        el("div", { class: "set-setting-head" }, [name.head]), name.about,
-        ms.fallbacks.length ? el("ol", { class: "engines-fallbacks" }, ms.fallbacks.map(function (f) {
-          return el("li", { class: "set-chip" }, [el("span", { text: f.version }),
-            kit.iconButton("close", ctx.t("engines.settings.remove_fallback", { version: f.version }), function () {
-              ctx.op("fallback", { tag: m.tag, remove: f.tag });
-            }, { class: "set-chip-remove" })]);
-        })) : el("p", { class: "kit-muted", text: ctx.t("engines.settings.no_fallback") }),
-        add || el("p", { class: "kit-muted", text: ctx.t("engines.settings.no_smaller") })]));
-    }
+    // Only when the tool's catalog has the setting.
+    if (m.stepDown) { parts.push(fallbackBlock(ctx, m)); }
     if (m.offloadText && ms.offload !== null) {
       parts.push(switchRow(ctx, Object.assign({}, m.offloadText, { on: ms.offload, confirm: null, outcome: null, suffix: m.tag }),
         "offload", { tag: m.tag }));
