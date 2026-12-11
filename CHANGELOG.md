@@ -146,6 +146,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - `levels approve|block|unblock|clear|queue --json` prints a report of texts written, skipped and refused with codes (`audit.levels.SKIP_CODES`); `--select` items carry `"accept_findings": [check ids]` instead of `true`; `memory.levels.net_history` is the one rule for a history canceled by undos (`LevelStore.level`, the level list, `undo_action`); the shared Undo takes `commands` (one per project) and `doneOf`.
 - Bench and llama.cpp tests for preflight, measured-size admission, skipped-model exit codes, the size options and the memory refusal; a reader of the apps holding system memory (`pc_profile/ram_apps.py`); causes `ram`, `llamacpp_missing` and `llamacpp_no_fit`.
 - `hub/tool_info.py` holds `tool_version()` (moved from `problems_export.build`) for the problems export and the made-by records; `html_tm.made_by_record`, `render_made_by` and `made_by_edit`; `commit.mark_reviewed`; `audit.levels.undo_action(config=)`; `detect.page_texts`, `site_dnt_terms` and `resource_fields`; `test_saropa_com_support.py`.
+- The release tests pass again: the app-copy writes moved to `hub/after_run/app_files_store.py` and the write scan lists it and `engines/detach.py`; `dashboard/strings/logs.en.json` is listed in `.saropa-translate/config.yaml`; the extension's settings fixture matches the catalog; run and setup-fix tests follow the up-front approval check and the already-done setup step.
 
 ---
 

@@ -532,18 +532,22 @@ class HeldTextTests(unittest.TestCase):
         self.assertIsNone(row["draft"])
 
     def _only_held(self):
-        """A project whose one remaining text "a" is held (parked by digest sha256:old)."""
+        """A project whose one remaining text "a" is held (parked by digest sha256:old); returns its name.
+
+        The project is registered and approved: a real run of any other is refused before it plans.
+        """
         self.project = wp.make_project(self.tmp / "one", self.ENGLISH, {"de": {"b": "Speichern"}})
         self.raw_park(hold=HOLD_NUMBER_OUTSIDE, model_digest="sha256:old")
+        return wp.approve(self.hub, self.project)
 
     def test_held_only_run_without_a_gate_contacts_nothing(self):
         """Hardening: every text held and no owner go-ahead: "Nothing to translate", no model step at all."""
-        self._only_held()
+        name = self._only_held()
         calls = []
         real = run_cli._dispatch
         run_cli._dispatch = lambda *a, **k: calls.append(a) or run_cli.EXIT_OK
         try:
-            code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), str(self.project.root),
+            code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), name,
                                                   "--locale", "de", "--model", "m:1"])
         finally:
             run_cli._dispatch = real
@@ -557,7 +561,7 @@ class HeldTextTests(unittest.TestCase):
             with self.subTest(digest=digest):
                 self._tmp.cleanup()
                 self.setUp()
-                self._only_held()
+                name = self._only_held()
                 backend = _Loading(["ok"])
                 backend.digest = digest
                 real_go, real_dispatch, real_record = run_cli._held_go, run_cli._dispatch, run_cli.record_run
@@ -567,7 +571,7 @@ class HeldTextTests(unittest.TestCase):
                 run_cli._dispatch = lambda plan, settings, _go, *_a: run_cli.run_models(plan, settings, backend, "r-h")
                 run_cli.record_run = lambda _root, project: recorded.append(project)
                 try:
-                    code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), str(self.project.root),
+                    code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), name,
                                                           "--locale", "de", "--model", "m:1"])
                 finally:
                     run_cli._held_go, run_cli._dispatch, run_cli.record_run = real_go, real_dispatch, real_record

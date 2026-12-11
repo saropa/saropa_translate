@@ -622,8 +622,8 @@
         "confirm": null,
         "set_scope": null,
         "set_path": null,
-        "label": "When a run ends and its screen is hidden",
-        "about": "When on, a notification appears as a run ends while its screen is hidden. The result is always on the run's screen.",
+        "label": "When a translation finishes or a run ends unseen",
+        "about": "When on, a notification says how many texts a finished translation translated. Any other run is announced when it ends while its screen is hidden. A failed run is always told.",
         "read_only_reason": null
       },
       {
