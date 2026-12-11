@@ -62,6 +62,10 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - A translation that finishes and writes texts says how many texts it translated (counting every part of a paused and resumed run) in a notification with Open Review, Show Details and Do not show again, once per run, and keeps the run's own notice (languages skipped, plural texts held) with its button; Show Details lists each language's translated, held-back and failed texts, with held texts opening Problems for that language and failed ones the run's log. A run that wrote nothing gets the usual run-ended notification instead. The finish notification never holds back a failure's notification, and the run-end notification setting now says it covers it.
 - After the checking rules change, the Translate home says how many stored translations now fail a newer check, with Review Them, which opens Review on that group; nothing is shown when none do.
 - With Saropa Log Capture installed, the checks log there live: each check and command as it starts, how it ended and how long it took, time limits and errors, with a marker at each check's start and end, errors and warnings in the viewer's level filters, a `saropa-translate` tag and category, and links from Python error lines to their file (needs Saropa Log Capture 9.11.0 or later). **Open Captured Log** in the Command Palette opens the file.
+- saropa.com: the tool finds the site's page texts (every page, every language, British English included), shows "Page texts: N pages, N texts" with their folder on Setup > Languages, and writes each translation into the site's translation memory with a made-by record naming the tool, its version, the engine, the model, the time and whether a person reviewed it; Review's Approve and its Undo keep that record's reviewed flag in step.
+- Setup > Languages: **Names kept in English** lists the project's do-not-translate names with **Add Name** and a remove x per name, and a removal offers Undo; for saropa.com the list starts from the site's own names.
+- After translation finishes: a saropa.com preset adds **Refresh Page Texts** (before each run) and **Build Language Pages** (after), each off until allowed on this PC; neither publishes nor deploys the site.
+- Commit lists each saropa.com made-by file beside its language file, so both go in one commit.
 
 ### Fixed
 
@@ -103,6 +107,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - Setup > Engine folds older models and models too big for this PC into closed groups, unless an older model is the one that fits.
 - The engine event log moved into the dated reports folder; Audit > Reports lists logs in the dated folders as well as the old flat ones.
 - Every run a person starts is logged, not only failures; automatic reads that end well are not kept.
+- Texts saropa.com's own tool kept in English count as missing, so a translation run picks them up.
 
 ### Internal
 
@@ -119,6 +124,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 - The review check reads `levels preview` a second time without `--since`/`--check` while one is on (`stricterWhole`); `ProtectedStore.accept_for_action` and `unaccept_action` record and take back acceptances by action id; `audit.levels.lift_accepted`, `accept_findings` and `undo_action`; a string whose only level record was undone reads as unrecorded again; bench `_number_rules` reads the rules from `units.plan`, and `defect_lines` takes the exact-form findings' details.
 - `levels approve|block|unblock|clear|queue --json` prints a report of texts written, skipped and refused with codes (`audit.levels.SKIP_CODES`); `--select` items carry `"accept_findings": [check ids]` instead of `true`; `memory.levels.net_history` is the one rule for a history canceled by undos (`LevelStore.level`, the level list, `undo_action`); the shared Undo takes `commands` (one per project) and `doneOf`.
 - Bench and llama.cpp tests for preflight, measured-size admission, skipped-model exit codes, the size options and the memory refusal; a reader of the apps holding system memory (`pc_profile/ram_apps.py`); causes `ram`, `llamacpp_missing` and `llamacpp_no_fit`.
+- `hub/tool_info.py` holds `tool_version()` (moved from `problems_export.build`) for the problems export and the made-by records; `html_tm.made_by_record`, `render_made_by` and `made_by_edit`; `commit.mark_reviewed`; `audit.levels.undo_action(config=)`; `detect.page_texts`, `site_dnt_terms` and `resource_fields`; `test_saropa_com_support.py`.
 
 ---
 
