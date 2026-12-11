@@ -160,7 +160,6 @@
   "benchmark.results.tested": "Sample texts, tested {date}: {languages}.",
   "benchmark.results.empty": "This comparison has no complete results. Press Compare to run a new one.",
   "benchmark.results.unreadable_fix": "Pick other results under Advanced, or press Compare to run a new comparison.",
-  "benchmark.result.why": "Why {model} did not pass:",
   "benchmark.advanced.title": "Advanced",
   "benchmark.advanced.variants": "Other settings",
   "benchmark.advanced.variant_needs": "{variant}: download {model} above first.",
@@ -198,5 +197,16 @@
   "benchmark.speed.checking": "Reading the last speed test.",
   "benchmark.speed.not_read": "The speed test could not be read.",
   "benchmark.speed.not_read_fix": "Press Try Again.",
-  "benchmark.speed.action.speedCheck": "Try Again"
+  "benchmark.speed.action.speedCheck": "Try Again",
+  "benchmark.model.too_big": "Too big for this PC's graphics card: needs {need} GB, the card has {card} GB. Pick another model.",
+  "benchmark.model.too_big_plain": "Too big for this PC's graphics card. Pick another model.",
+  "benchmark.table.quality": "Quality checks",
+  "benchmark.quality.fail_next": "Compare another model before using this one.",
+  "benchmark.quality.incomplete_next": "Finish the checks under Advanced before relying on it.",
+  "benchmark.trial.preview.failed": "This model did not translate any text.",
+  "benchmark.trial.preview.failed_fix": "Press Compare to try again, or untick this model.",
+  "benchmark.trial.preview.undo_first": "To use these, press Undo under {model} first.",
+  "benchmark.note.cannot_use": "That model cannot be used now, so nothing was changed. Open Engine to see why.",
+  "benchmark.note.already_used": "{model} is the model in use already.",
+  "benchmark.speed.note.nothing_run": "Nothing was run: the speed test's details were not read yet. They are being read again; then press the same button."
 }

@@ -13,8 +13,10 @@ writes nothing to the project until the person accepts them. So:
   screens' shared Undo) takes the accepted texts back.
 
 One preview per project and model is kept: a new preview replaces that model's
-older one (so several models can be compared and any of them accepted), and an
-accepted preview is removed, so the same answers are never written twice.
+older one (so several models can be compared and any of them accepted), and a
+preview that wrote texts is removed, so the same answers are never written
+twice. One that wrote nothing is kept: its answers apply again once the change
+that made them stale is undone.
 
 An answer is written only while what it was made against still holds: the
 English has the same hash and the text on disk is still the one the preview

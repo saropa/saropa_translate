@@ -17,6 +17,7 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { CheckResult } from "../../checks/types";
 import { ConfirmRequest, TabContext } from "../tab";
 import { isLlamaTag, llamaConfirm, llamaOutcome } from "./enginesLlamacpp";
+import { offloadTags } from "./enginesSettings";
 
 /** The line a click leaves in its card: a catalog key of benchmark.en.json with its values. */
 export interface Note {
@@ -45,7 +46,8 @@ export interface Facts {
   bytes: number | null;
   inUse: boolean;
   /** Why a downloaded model cannot run now; null when it can. */
-  blocked: null | { why: "memory"; needGb: number | null; freeGb: number | null } | { why: "program"; update: boolean };
+  blocked: null | { why: "memory"; needGb: number | null; freeGb: number | null } | { why: "program"; update: boolean }
+    | { why: "too_big"; needGb: number | null; cardGb: number | null };
   /**
    * What a model that is not downloaded offers: its download, llama.cpp first (the program that runs it), or why
    * this PC cannot get it. Null when downloaded or unknown.
@@ -65,8 +67,11 @@ export function inUseTag(data: EnginesData | null): string | null {
   return llama?.in_use === true ? llama.model : data?.cli?.default?.tag || null;
 }
 
-/** Everything the screen shows about one model tag. */
-export function factsOf(data: EnginesData | null, tag: string): Facts {
+/**
+ * Everything the screen shows about one model tag. `offload` lists the models (lower case) allowed to run partly in
+ * normal memory.
+ */
+export function factsOf(data: EnginesData | null, tag: string, offload: readonly string[] = []): Facts {
   const use = inUseTag(data);
   // Ollama treats tags without case, so they are compared that way everywhere.
   const same = (other: string | null | undefined) => !!other && other.toLowerCase() === tag.toLowerCase();
@@ -102,11 +107,28 @@ export function factsOf(data: EnginesData | null, tag: string): Facts {
   facts.bytes = row?.installed_size_bytes ?? listed?.installed_size_bytes ?? row?.download_bytes ?? listed?.download_bytes ?? null;
   if (installed === true) {
     facts.state = "downloaded";
+    // Fix: a model too big for the graphics card was ticked, and every comparison with it was refused at the load.
+    if (row && (row.too_big || row.fits === false) && !offload.includes(tag.toLowerCase())) {
+      facts.blocked = { why: "too_big", needGb: row.vram_need_gb ?? null, cardGb: data?.cli?.card?.total_gb ?? null };
+    }
   } else if (installed === false) {
     facts.state = "not_downloaded";
     facts.get = "download";
   }
   return facts;
+}
+
+/** The facts of one model tag from the newest engine status and settings. */
+export function factsNow(ctx: TabContext, tag: string): Facts {
+  return factsOf(enginesData(ctx), tag, offloadTags(ctx));
+}
+
+/**
+ * True when the model can be made the one that translates: on this PC, with the program that runs it, and able to
+ * load. Too little free memory right now is temporary, so it does not count against it.
+ */
+export function usable(f: Facts): boolean {
+  return f.state === "downloaded" && (!f.blocked || f.blocked.why === "memory");
 }
 
 /** True when a comparison can use the model now: on this PC and nothing holds it. */
@@ -126,7 +148,7 @@ export function readyOf(ctx: TabContext, data: BenchData, size: BenchSize): Map<
   const out = new Map<string, Facts>();
   for (const id of CANDIDATE_IDS) {
     if (engines && tags[id]) {
-      out.set(id, factsOf(engines, tags[id]));
+      out.set(id, factsNow(ctx, tags[id]));
     }
   }
   return out;
@@ -159,12 +181,11 @@ export interface ModelView extends Facts {
 
 /** The listed models and their variants, each with its facts. */
 export function modelViews(ctx: TabContext, data: BenchData, size: BenchSize, chosen: readonly string[]): ModelView[] {
-  const engines = enginesData(ctx);
   const tags = tagsOf(data, size);
   const llama = llamaOutcome(ctx);
   return CANDIDATE_IDS.filter((id) => tags[id] && listedModel(id)).map((id) => {
     const model = listedModel(id)!;
-    const facts = factsOf(engines, tags[id]);
+    const facts = factsNow(ctx, tags[id]);
     // A variant with other files than its model (a larger build) is downloaded on its own.
     const ownFiles = model.id !== id && tags[id] !== tags[model.id];
     return {

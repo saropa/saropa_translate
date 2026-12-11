@@ -420,6 +420,15 @@ describe("speed test (Setup > Engine)", () => {
       view: () => speedSection(h.ctx).view as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   }
 
+  it("a confirm with nothing read yet says in the section that nothing ran, and reads it again", async () => {
+    const h = harness();
+    const ctx: TabContext = { ...h.ctx, check: () => null, confirmData: () => ({ kind: "speed" }) };
+    await enginesController.confirm!("c1", ctx);
+    assert.equal(h.runs.length, 0);
+    assert.equal(speedSection(ctx).note?.key, "benchmark.speed.note.nothing_run");
+    assert.ok(h.checks.includes("bench"));
+  });
+
   it("lives on the Engine tab", () => {
     const h = harness();
     assert.equal(enginesController.anchor!("speedRun", null, h.ctx), "speed");
@@ -534,11 +543,55 @@ describe("Compare Models: Use This Model", () => {
     assert.equal(h.controller.anchor!("useDefault", { at: "results" }, h.ctx), "results");
   });
 
-  it("the model in use, or a tag the list does not have, starts nothing", async () => {
+  it("the model in use, or one that is not on this PC, starts nothing and says so", async () => {
     const h = harness();
     await h.op("useDefault", { tag: "qwen3.5:9b" });
-    await h.op("useDefault", { tag: "gone:1b" });
-    await h.op("useDefault", { tag: 3 });
+    assert.equal(h.state().note.key, "benchmark.note.already_used");
+    for (const tag of ["gone:1b", 3]) {
+      await h.op("useDefault", { tag });
+      assert.deepEqual([h.state().note.key, h.state().note.fix], ["benchmark.note.cannot_use", "engines"]);
+    }
     assert.equal(h.runs.length, 0);
+  });
+
+  it("is not offered for llama.cpp files whose program is missing or too old", async () => {
+    const q4 = "qwen4-35b-a3b@llama.cpp";
+    const report = { ...REPORT, models: REPORT.models.map((m: object, i: number) => (i ? m : { ...m, tag: q4 })) };
+    const base = data();
+    const runs = [{ ...base.runs[0], report }];
+    for (const next of ["install", "upgrade"]) {
+      const llamacpp = { model: q4, next, in_use: false, quants: [{ chosen: true, download_gb: 32, downloaded: true }] };
+      const h = harness({ data: data({ runs }), engines: { ...status(), llamacpp } });
+      const shown = h.state().result.models.find((m: { tag: string }) => m.tag === q4);
+      assert.ok(shown, "the result is shown");
+      assert.equal(shown.use, null, next);
+      await h.op("useDefault", { tag: q4 });
+      assert.equal(h.runs.length, 0, next);
+    }
+  });
+
+  it("a downloaded model too big for the graphics card is not ticked and not offered, unless the settings allow it", () => {
+    const engines = status();
+    const cli = engines.cli as Record<string, unknown>;
+    cli.card = { total_gb: 8 };
+    cli.models = [{ tag: INDEX, installed: true, fits: false, vram_need_gb: 12 }];
+    const h = harness({ engines });
+    const model = () => h.state().models.find((m: { id: string }) => m.id === "B");
+    assert.deepEqual([model().selected, model().blocked], [false, { why: "too_big", needGb: 12, cardGb: 8 }]);
+    assert.ok(!h.state().result.models.some((m: { use: string | null }) => m.use === INDEX));
+    // The settings let this one use normal memory too, so it loads.
+    const check = h.ctx.check;
+    const settings = { view: { catalog: { rows: [{ id: "B51", default: [] }] }, effective: { B51: { value: [INDEX] } } } };
+    h.ctx.check = <T>(kind: Parameters<TabContext["check"]>[0]) => (kind === "settings"
+      ? ({ kind, at: "x", ok: true, data: settings, lastGood: null } as unknown as CheckResult<T>) : check<T>(kind));
+    assert.equal(model().blocked, null);
+  });
+
+  it("opening from Engine before the engine status arrived keeps every model ticked", () => {
+    const options: { engines: unknown } = { engines: null };
+    const h = harness(options);
+    h.controller.focus!({ trial: INDEX }, h.ctx);
+    options.engines = status();
+    assert.deepEqual(h.state().models.filter((m: { selected: boolean }) => m.selected).map((m: { id: string }) => m.id), ["A", "B"]);
   });
 });

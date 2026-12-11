@@ -33,8 +33,8 @@ import { ollamaBlocked } from "../ollamaStart";
 import { plan, stepped } from "../steps";
 import { TabContext, TabController } from "../tab";
 import { isUndoData, runUndo } from "../undo";
-import { DownloadPending, Facts, Note, chosenModels, downloadRequest, enginesData, factsOf, inUseTag, modelCard, modelViews,
-  readyOf, runDownload, say, tagsOf } from "./benchmarkModels";
+import { DownloadPending, Facts, Note, chosenModels, downloadRequest, enginesData, factsNow, inUseTag, modelCard, modelViews,
+  readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
 import { ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
   projectName, quickView, resultCard, trialAnchor, trialChoose, trialConfirm, trialHandle } from "./benchmarkTrial";
 import { isLlamaPending, isLlamaTag, llamaUseArgs, runLlamaPending } from "./enginesLlamacpp";
@@ -233,14 +233,15 @@ function resultView(ctx: TabContext, run: BenchRun): object {
     date: report?.date ?? null,
     languages: report?.languages || [],
     models: (report?.models || []).map((m) => {
-      const facts: Facts | null = engines && m.tag ? factsOf(engines, m.tag) : null;
+      const facts: Facts | null = engines && m.tag ? factsNow(ctx, m.tag) : null;
       // "Use This Model" and "In use now" are said once per model, on its first row.
       const first = !!m.tag && !offered.has(m.tag.toLowerCase());
       offered.add(String(m.tag).toLowerCase());
       return {
         id: m.id, name: nameOf(ctx, m.id, m.tag), tag: m.tag, mode: m.mode, broken: m.broken_rate, good: m.good_rate,
         wrong: m.wrong_rate, sample: m.sample, judged: m.judged, date: m.date, verdict: m.verdict, reasons: m.reasons,
-        use: first && facts?.state === "downloaded" && !facts.inUse ? m.tag : null,
+        // Offered only for a model that can translate: not one whose program is missing or that cannot load.
+        use: first && facts && usable(facts) && !facts.inUse ? m.tag : null,
         inUse: first && !!facts?.inUse,
       };
     }),
@@ -478,27 +479,48 @@ function useCard(at: unknown): string {
   return typeof at === "string" && at.startsWith(resultCard("")) && listedModel(at.slice(resultCard("").length)) ? at : "results";
 }
 
+/** The name of a model any "Use This Model" button can offer: a listed one, else the engine status's own words. */
+function usedName(ctx: TabContext, data: BenchData, tag: string): string {
+  const tags = tagsOf(data, selectionOf(ctx).size);
+  const id = Object.keys(tags).find((k) => tags[k].toLowerCase() === tag.toLowerCase());
+  const row = enginesData(ctx)?.cli?.models?.find((m) => m.tag.toLowerCase() === tag.toLowerCase());
+  return id ? nameOf(ctx, listedModel(id)?.id || id, tag) : row?.version || modelName(tag);
+}
+
 /**
- * "Use This Model": the Engine tab's one-click make-default (owner ruling there: no confirmation). The screen's
- * tag is untrusted, so only a listed model that is on this PC and not in use is accepted; anything else redraws.
+ * "Use This Model": the Engine tab's one-click make-default (owner ruling there: no confirmation). Offered for
+ * listed models, the trial's model and the models of earlier results, so any tag the engine status says can
+ * translate is accepted. The screen's tag is untrusted: one that cannot translate starts nothing, and says so.
  */
 async function useModel(ctx: TabContext, data: BenchData, a: Record<string, unknown>): Promise<void> {
+  // Up to two runs for one click (see below): a Stop on the first ends it (steps.ts).
+  ctx = stepped(ctx);
   const card = useCard(a.at);
-  const tags = tagsOf(data, selectionOf(ctx).size);
-  const tag = Object.values(tags).find((t) => typeof a.tag === "string" && t.toLowerCase() === a.tag.toLowerCase());
-  const engines = enginesData(ctx);
-  const facts = tag && engines ? factsOf(engines, tag) : null;
-  if (!tag || !facts || facts.state !== "downloaded" || facts.inUse) {
-    say(ctx, null);
+  const tag = typeof a.tag === "string" ? a.tag : "";
+  const facts = tag ? factsNow(ctx, tag) : null;
+  // Fix: a model outside the comparison's own list was dropped without a word.
+  if (!facts || !usable(facts)) {
+    ctx.requestCheck("engines", "makeDefault");
+    say(ctx, { level: "attention", key: "benchmark.note.cannot_use", fix: "engines", card });
     return;
   }
-  const id = Object.keys(tags).find((k) => tags[k] === tag) || "";
-  const name = nameOf(ctx, listedModel(id)?.id || id, tag);
+  const name = usedName(ctx, data, tag);
+  if (facts.inUse) {
+    say(ctx, { level: "neutral", key: "benchmark.note.already_used", params: { model: name }, card });
+    return;
+  }
+  const llamaInUse = enginesData(ctx)?.llamacpp?.in_use === true;
   // An earlier note must not stand while the choice is saved.
   say(ctx, null);
-  const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: name }), script: "translate",
+  let outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: name }), script: "translate",
     // A llama.cpp model is chosen through the engine's model setting, as its Engine card does.
     args: isLlamaTag(tag) ? llamaUseArgs(tag) : ["engines", "make-default", tag, "--format", "json"], log: "always" });
+  // Fix: the engine's model setting wins over the default, so with a llama.cpp model in use the new default changed
+  // nothing while the screen said it had. The setting is cleared too.
+  if (outcome.ok && llamaInUse && !isLlamaTag(tag)) {
+    outcome = await ctx.run({ label: ctx.t("Going back to the model table's choice"), script: "translate",
+      args: llamaUseArgs(null), log: "always" });
+  }
   // Engines reads the new choice (and offers Undo there); this button goes once it has.
   ctx.requestCheck("engines", "makeDefault");
   // A failure is already on the run bar beside the button, so only success adds a line.
@@ -582,8 +604,9 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     // Setup, not Translate: comparing models is an optional setup step before the first translation.
     section: "setup",
     // The engine check says which models are downloaded; its result never replaces the benchmark's. The project
-    // and review checks give a project comparison the project's name, languages and approval.
-    checks: ["prereq", "bench", "engines", "project", "review"],
+    // and review checks give a project comparison the project's name, languages and approval; the settings check
+    // says which too-big models may still load.
+    checks: ["prereq", "bench", "engines", "project", "review", "settings"],
     controls: [
       { fn: "bench_run.real", label: "Compare", gate: "model" },
       { fn: "run.real", label: "Compare", gate: "model" },
@@ -636,7 +659,9 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       const data = dataOf(ctx);
       const id = trialChoose(tag, ctx, data ? tagsOf(data, selectionOf(ctx).size) : {});
       // A listed model is ticked too, so Compare includes it.
-      if (id && data) {
+      // Fix: before the engine status arrived nothing counted as ticked, so this stored a choice of this one model
+      // and unticked all the others. With no status nothing is stored; the usual ticks include it.
+      if (id && data && enginesData(ctx)) {
         selectionOf(ctx).models = [...new Set([...chosenNow(ctx, data), id])];
       }
       memoryOf(ctx).openAdvanced = (memoryOf(ctx).openAdvanced || 0) + 1;

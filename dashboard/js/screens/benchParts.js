@@ -130,11 +130,13 @@
    */
   function speed(section, ctx, locked) {
     const t = ctx.t;
+    // What the last click led to, also while there is nothing else to draw.
+    const left = section.note ? speedNote(section.note, ctx, false) : null;
     if (section.state === "checking") {
-      return [el("p", { class: "kit-muted", text: t("benchmark.speed.checking") })];
+      return [left, el("p", { class: "kit-muted", text: t("benchmark.speed.checking") })];
     }
     if (section.state === "failed") {
-      return [kit.failure({ line: t("benchmark.speed.not_read"), fix: t("benchmark.speed.not_read_fix"),
+      return [left, kit.failure({ line: t("benchmark.speed.not_read"), fix: t("benchmark.speed.not_read_fix"),
         onOpenLog: section.logRef ? function () { ctx.openRef(section.logRef); } : null,
         retry: { label: t("benchmark.speed.action.speedCheck"), onClick: function () { ctx.op("speedCheck"); } } })];
     }

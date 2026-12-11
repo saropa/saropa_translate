@@ -77,18 +77,30 @@ export function speedData(ctx: TabContext): BenchData | null {
  * The closed "Speed test" section of Setup > Engine: still being read, unreadable (with its line and log, and Try
  * Again as the fix), or the choices and last result.
  */
-export function speedSection(ctx: TabContext): { state: "ready" | "checking" | "failed"; translation: boolean; logRef: string | null; view: object | null } {
+export function speedSection(ctx: TabContext): { state: "ready" | "checking" | "failed"; translation: boolean; logRef: string | null;
+  note: SpeedNote | null; view: object | null } {
   const translation = ctx.translation;
   const data = speedData(ctx);
+  // With data the note is part of the view; without it the section still has to say what the last click did.
   if (data) {
-    return { state: "ready", translation, logRef: null, view: speedView(ctx, data) };
+    return { state: "ready", translation, logRef: null, note: null, view: speedView(ctx, data) };
   }
+  const note = memoryOf(ctx).speedNote || null;
   const result = ctx.check<BenchData>("bench");
   if (!result) {
-    return { state: "checking", translation, logRef: null, view: null };
+    return { state: "checking", translation, logRef: null, note, view: null };
   }
   const error = result.ok ? null : result.error;
-  return { state: "failed", translation, logRef: error?.log ? ctx.ref(error.log) : null, view: null };
+  return { state: "failed", translation, logRef: error?.log ? ctx.ref(error.log) : null, note, view: null };
+}
+
+/**
+ * A confirm click that arrived with no data to work from: say in the section that nothing ran, and read it again.
+ * Fix: such a click did nothing visible.
+ */
+export function speedNothingRun(ctx: TabContext): void {
+  ctx.requestCheck("bench", "speed confirm");
+  say(ctx, { level: "attention", key: "benchmark.speed.note.nothing_run" });
 }
 
 /** The part of that section drawn from good data. */

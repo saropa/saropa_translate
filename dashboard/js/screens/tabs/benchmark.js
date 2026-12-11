@@ -128,6 +128,13 @@
     if (blocked.why === "program") {
       return warning(ctx.t("benchmark.model.needs_program"), programButton(m, ctx, locked));
     }
+    if (blocked.why === "too_big") {
+      // Nothing on this PC can change it, so it is plain information that says what to do instead.
+      const sized = typeof blocked.needGb === "number" && typeof blocked.cardGb === "number";
+      return el("div", { class: "bench-line" }, el("span", { class: "kit-muted", text: sized
+        ? ctx.t("benchmark.model.too_big", { need: blocked.needGb.toFixed(1), card: blocked.cardGb.toFixed(1) })
+        : ctx.t("benchmark.model.too_big_plain") }));
+    }
     // Temporary: closing other apps clears it, so the sentence says that first and gives both numbers.
     const known = typeof blocked.needGb === "number" && typeof blocked.freeGb === "number";
     const text = known ? ctx.t("benchmark.model.memory", { need: blocked.needGb.toFixed(1), free: blocked.freeGb.toFixed(1) })
@@ -331,6 +338,24 @@
       log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null }) : null;
   }
 
+  /** A gate verdict in a word. */
+  function verdictWord(m, ctx) {
+    return ctx.t("benchmark.verdict." + (VERDICTS.indexOf(m.verdict) >= 0 ? m.verdict : "incomplete"));
+  }
+
+  /**
+   * Whether a model passed the quality checks, why not, and what to do, shown beside its "Use This Model". Plain
+   * information (style guide 7.11): the button stays, and the choice is the person's.
+   */
+  function qualityCell(m, ctx) {
+    if (m.verdict === "pass") { return verdictWord(m, ctx); }
+    return el("div", { class: "bench-quality" }, [
+      el("span", { text: verdictWord(m, ctx) }),
+      (m.reasons || []).map(function (r) { return el("span", { class: "kit-muted", text: plainReason(r, ctx) }); }),
+      el("span", { class: "kit-muted", text: ctx.t(m.verdict === "fail" ? "benchmark.quality.fail_next" : "benchmark.quality.incomplete_next") })
+    ]);
+  }
+
   /** The sample comparison: how often each model translated wrongly, and the button that uses one. */
   function sampleResults(state, ctx, locked) {
     const t = ctx.t;
@@ -340,15 +365,24 @@
       el("p", { class: "kit-muted", text: t("benchmark.results.tested",
         { date: day(result.date || result.started, ctx), languages: result.languages.map(languageName).join(", ") }) }),
       unreadable(result, ctx),
-      result.models.length ? table([t("benchmark.table.model"), t("benchmark.table.broken"), ""], result.models.map(function (m) {
-        return [m.name, share(m.broken, ctx), useStep(m, "results", ctx, locked) || ""];
-      })) : result.error ? null : kit.empty(t("benchmark.results.empty"))
+      result.models.length ? table([t("benchmark.table.model"), t("benchmark.table.broken"), t("benchmark.table.quality"), ""],
+        result.models.map(function (m) {
+          return [m.name, share(m.broken, ctx), qualityCell(m, ctx), useStep(m, "results", ctx, locked) || ""];
+        })) : result.error ? null : kit.empty(t("benchmark.results.empty"))
     ];
   }
 
   /** One model's translations of this project: what it found, the texts, and the step that writes them. */
   function previewBlock(p, state, ctx, locked) {
     const t = ctx.t;
+    // A model that answered nothing while others did: why, what to do and the log, under its name.
+    if (p.failed) {
+      return el("section", { class: "bench-preview" }, [
+        el("h3", { class: "bench-heading", text: p.name }),
+        kit.failure({ line: t("benchmark.trial.preview.failed"), reason: p.failed.reason, fix: t("benchmark.trial.preview.failed_fix"),
+          onOpenLog: p.failed.logRef ? function () { ctx.openRef(p.failed.logRef); } : null })
+      ]);
+    }
     let step = null;
     if (p.canAccept) {
       // Plural by the language's rules (kit.tp), so one translation never reads "These 1 Translations".
@@ -358,6 +392,8 @@
       // Read only is plain information; otherwise the one warning of the block carries its button.
       step = p.approval.neutral ? el("p", { class: "kit-muted", text: p.approval.text })
         : warning(p.approval.text, openTab(ctx, "approve-" + p.card, "languages"));
+    } else if (p.undoFirst) {
+      step = el("p", { class: "kit-muted", text: t("benchmark.trial.preview.undo_first", { model: p.undoFirst }) });
     } else if (!p.used && !p.ok) {
       step = el("p", { class: "kit-muted", text: t("benchmark.trial.preview.none_ok") });
     }
@@ -461,7 +497,7 @@
     ]);
   }
 
-  /** Every number of the shown results, why a model did not pass, and the picker of earlier results. */
+  /** Every number of the shown results, and the picker of earlier results. */
   function numbers(state, ctx) {
     const t = ctx.t;
     const result = state.result;
@@ -470,18 +506,11 @@
         const name = t("benchmark.run." + (r.size === "full" ? "full" : "small"), { date: day(r.started, ctx) });
         return [r.name, r.rescored ? t("benchmark.run.rescored", { run: name }) : name];
       }), result.name, false, function (value) { ctx.op("show", { value: value }); })]) : null;
-    const verdict = function (m) { return t("benchmark.verdict." + (VERDICTS.indexOf(m.verdict) >= 0 ? m.verdict : "incomplete")); };
-    const reasons = result.models.filter(function (m) { return m.verdict !== "pass" && (m.reasons || []).length; });
     return part(t("benchmark.advanced.numbers"), [picker, unreadable(result, ctx),
       result.models.length ? table(["model", "broken", "good", "sample", "verdict"].map(function (k) { return t("benchmark.table." + k); }),
         result.models.map(function (m) {
-          return [m.name, share(m.broken, ctx), share(m.good, ctx), kit.number(m.sample), verdict(m)];
-        })) : null,
-      // A failed gate is a measured fact (the fix is another model), so the reasons are plain text.
-      reasons.map(function (m) {
-        return el("div", {}, [el("p", { text: t("benchmark.result.why", { model: m.name }) }),
-          el("ul", { class: "bench-reasons" }, m.reasons.map(function (r) { return el("li", { text: plainReason(r, ctx) }); }))]);
-      })
+          return [m.name, share(m.broken, ctx), share(m.good, ctx), kit.number(m.sample), verdictWord(m, ctx)];
+        })) : null
     ]);
   }
 

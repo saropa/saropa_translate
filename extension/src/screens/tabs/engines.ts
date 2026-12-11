@@ -38,7 +38,7 @@ import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBl
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 import { realFiles } from "../../checks/kinds/bench";
-import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedSection } from "./benchmarkSpeed";
+import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedNothingRun, speedSection } from "./benchmarkSpeed";
 import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
@@ -1909,6 +1909,8 @@ export const controller: TabController = {
       const data = speedData(ctx);
       if (data) {
         await speedConfirm(pending, ctx, data, realFiles, () => new Date());
+      } else {
+        speedNothingRun(ctx);
       }
       return;
     }
