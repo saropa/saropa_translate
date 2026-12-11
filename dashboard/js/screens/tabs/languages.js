@@ -8,6 +8,9 @@
  *   3. Changes to this project's files: a native switch, Allowed / Not allowed, "Every change keeps a backup."
  *   4. Translation files: a fold, open only when no file was found. Choose File, the found candidates, the
  *      files left out of the settings, and (Flutter) the text list's folder and English file with Change.
+ *      For saropa.com, "Page texts: N pages, N texts" with the folder of the English page files (plain info).
+ *   4b. Names kept in English: a fold, closed, with the count. One row per name with its remove x, a field and
+ *      Add Name (owner decision 3, saropa.com support). A removal's line offers Undo. No warning: it is a choice.
  *   5. Regional English and varieties: a fold, closed.
  *   6. How this project is translated: a fold, closed, no status marker. Its languages in background runs
  *      are editable; whether the project is in background runs at all is read-only here (owner ruling: set
@@ -228,6 +231,56 @@
         onClick: function () { ctx.op(op); } }) : null]);
   }
 
+  /**
+   * saropa.com's page texts: "Page texts: 42 pages, 19,535 texts" and the folder of the English page files, so the
+   * owner sees that the whole site was read. Plain info, no status; null for every other project.
+   */
+  function pageTextsLine(state) {
+    const pt = state.pageTexts;
+    if (!pt) { return null; }
+    // One sentence per plural form of each number (style guide 3.4: no text built from fragments).
+    const pages = tp("languages.pages.count", pt.pages, { count: kit.number(pt.pages) });
+    const texts = tp("languages.pages.texts", pt.texts, { count: kit.number(pt.texts) });
+    return el("p", { class: "set-row lang-place" }, [
+      el("span", { text: t("languages.pages.line", { pages: pages, texts: texts }) }),
+      el("code", { class: "kit-path", text: pt.folder })]);
+  }
+
+  /**
+   * Names kept in English (owner decision 3, saropa.com support): the project's do-not-translate list. Each row has
+   * its remove x; the field adds one name. A change writes the tool's copy of the settings and the Save to Project bar
+   * (Languages, above) offers the write. No warning: the list is a choice, never a problem.
+   */
+  function dntPart(state, ctx) {
+    const d = state.dnt;
+    if (!d) { return null; }
+    const input = el("input", { type: "text", class: "lang-input", maxlength: "200" });
+    input.setAttribute("aria-label", t("languages.dnt.field"));
+    input.setAttribute("placeholder", t("languages.dnt.placeholder"));
+    const add = function () { ctx.op("addDnt", { term: input.value }); };
+    // Enter in the field adds, as a form would.
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } });
+    const n = d.note;
+    const fold = kit.fold({ id: "languages.dnt", title: t("languages.dnt.title"), class: "kit-card lang-fold",
+      count: d.terms.length,
+      children: [
+        el("p", { class: "kit-muted", text: t("languages.dnt.about") }),
+        d.terms.length ? el("ul", { class: "lang-list" }, d.terms.map(function (term) {
+          return el("li", { class: "lang-row" }, el("div", { class: "lang-row-main" }, [
+            el("span", { class: "lang-name", text: term }),
+            kit.iconButton("close", t("languages.dnt.remove", { name: term }), function () { ctx.op("removeDnt", { term: term }); })]));
+        })) : el("p", { text: t("languages.dnt.none") }),
+        el("div", { class: "kit-actions" }, [input, kit.button({ label: t("languages.dnt.add"), kind: "secondary",
+          disabled: Boolean(d.busy || state.busy), onClick: add })]),
+        n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
+          n.undo ? kit.button({ label: t("languages.dnt.undo"), kind: "secondary", onClick: function () { ctx.op("addDnt", { term: n.undo }); } }) : null]) : null,
+        kit.runSlot("dnt")
+      ] });
+    // A result inside must not sit in a closed part.
+    if (n) { fold.reveal(); }
+    return fold.node;
+  }
+
   /** The Translation files part: open only when no file was found, so a working setup stays out of the way. */
   function filesPart(state, ctx) {
     const p = parts();
@@ -241,6 +294,7 @@
         el("p", { class: "kit-muted", text: none ? t("languages.files.none") : t("languages.files.about") }),
         el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.pick"), icon: "folder-opened",
           disabled: Boolean(state.busy), onClick: function () { ctx.op("pickSource"); } })),
+        pageTextsLine(state),
         p.sourceChoice(state, ctx),
         p.unlistedBlock(state, ctx),
         // The Flutter text list's place (UI plan 4.4c): shown with its path, found or chosen.
@@ -682,6 +736,7 @@
       languagesPart(state, ctx),
       changesPart(state, ctx),
       filesPart(state, ctx),
+      dntPart(state, ctx),
       notesPart(state, ctx),
       regionalPart(state, ctx),
       runPart(state, ctx),

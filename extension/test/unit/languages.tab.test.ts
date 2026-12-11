@@ -239,6 +239,60 @@ describe("languages controller", () => {
   });
 });
 
+/** The usual results as saropa.com sends them: one page-texts set with its counts, and two names kept in English. */
+function siteResults(): Partial<Record<CheckKind, CheckResult>> {
+  const r = results();
+  const pc = r.projconf!.data as ProjectConfig;
+  const site = { name: "site", adapter: "html_tm", source: "i18n/catalogs/*.en.json", pattern: "i18n/tm/{file_tag}.json",
+    locales: ["de"], catalogs: "i18n/catalogs/*.en.json", pages: 42, texts: 19535 };
+  return { ...r, projconf: passed("projconf", { ...pc, detected: { ...pc.detected, resources: [site] },
+    config: { ...pc.config, dnt_terms: ["Saropa", "Flutter"] } }) };
+}
+
+describe("languages: saropa.com support", () => {
+  it("names the page texts with their folder and counts; no line for any other project", () => {
+    assert.deepEqual(languagesState(fakeCtx(siteResults()).ctx).pageTexts, { folder: "i18n/catalogs", pages: 42, texts: 19535 });
+    assert.equal(languagesState(fakeCtx(results()).ctx).pageTexts, null);
+  });
+
+  it("lists the names kept in English; Add Name and the remove x change the tool's copy in the names card", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(siteResults(), { memory });
+    assert.deepEqual(languagesState(ctx).dnt?.terms, ["Saropa", "Flutter"]);
+    assert.equal(controller.anchor!("addDnt", { term: "Isar" }, ctx), "dnt");
+    await controller.handle("addDnt", { term: " Isar " }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-dnt", "--value", "Isar", "--json"]);
+    assert.ok(!rec.runs[0].ownerGo);
+    // An add shows in the list itself: no line repeats it.
+    assert.equal(languagesState(ctx).dnt?.note, null);
+    await controller.handle("removeDnt", { term: "Flutter" }, ctx);
+    assert.deepEqual(rec.runs[1].args, ["projconf", FOLDER, "change", "--op", "remove-dnt", "--value", "Flutter", "--json"]);
+    // A removal leaves no row, so its line says it and offers Undo (adds the name back).
+    assert.equal(languagesState(ctx).dnt?.note?.undo, "Flutter");
+  });
+
+  it("an empty name runs nothing and says what to do", async () => {
+    const { ctx, rec } = fakeCtx(siteResults(), { memory: {} });
+    await controller.handle("addDnt", { term: "  " }, ctx);
+    assert.equal(rec.runs.length, 0);
+    assert.equal(languagesState(ctx).dnt?.note?.level, "problem");
+  });
+
+  it("draws the page texts line and the names card with a remove x per name and Add Name, one primary only", () => {
+    const s = screen({ ...languagesState(fakeCtx(siteResults()).ctx), confirm: null });
+    assert.deepEqual(s.errors, []);
+    const text = s.root.textContent;
+    assert.ok(text.includes("Page texts: 42 pages, 19,535 texts") && text.includes("i18n/catalogs"), "page texts line");
+    assert.ok(text.includes("Names kept in English") && text.includes("Saropa"), "names card");
+    assert.equal(s.buttons("Add Name").length, 1);
+    const remove = s.root.findAll((e) => e.tagName === "button" && e.getAttribute("aria-label") === "Translate Flutter again");
+    assert.equal(remove.length, 1);
+    remove[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "removeDnt", args: { term: "Flutter" } });
+    assert.equal(s.primaries().length, 1);
+  });
+});
+
 /** The after_run check with one reversible and one irreversible step (UI plan 9.6). */
 function withSteps(over: Record<string, unknown> = {}): Partial<Record<CheckKind, CheckResult>> {
   const step = (name: string, irreversible: boolean) => ({ name, command: `python ${name}.py`, irreversible,

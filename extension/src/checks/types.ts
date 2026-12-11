@@ -289,6 +289,13 @@ export interface DetectedResource {
   /** Where each language's file is, with {file_tag} for the language. */
   pattern: string;
   locales: string[];
+  /**
+   * Page texts (saropa.com, adapter "html_tm"): the glob of the English page files (also sent as `source`), the
+   * number of pages read and of distinct texts over them. Absent for every other set and from an older tool.
+   */
+  catalogs?: string;
+  pages?: number;
+  texts?: number;
 }
 
 /** A `{reason_key, reason}` refusal (contract common rules). */
@@ -384,6 +391,11 @@ export interface FilePattern {
   source: string;
   /** Where each language's file is, with {file_tag} for the language. */
   pattern: string;
+  /**
+   * Page texts (saropa.com): the glob of the English page files. Its language files keep a made-by file beside
+   * them (`de.prov.json` beside `de.json`), which Commit offers with them. Absent for every other set.
+   */
+  catalogs?: string;
   /**
    * The project's language tags in every spelling (added by finishModel.translationPatterns, not sent by the
    * tool): a captured file tag that is no real language tag counts only when it is one of these.
