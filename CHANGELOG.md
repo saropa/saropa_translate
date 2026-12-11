@@ -37,9 +37,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.7.1] - Unreleased
+## [0.8.0] - Unreleased
 
-Release tooling now says why a test run will be slow. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-7-1)
+Release tooling now says why a test run will be slow. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
 
 ### Internal
 
