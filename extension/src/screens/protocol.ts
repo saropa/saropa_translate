@@ -301,8 +301,8 @@ export interface Frame {
   /** When the active tab's data was last checked (ISO), or null before the first check. */
   checkedAt: string | null;
   /**
-   * A recheck under way for this screen: the activity line "Checking: <label> (<done> of <total>) · <time
-   * spent>" (activity.ts). since (ISO) is when the check began.
+   * A recheck under way for this screen: the activity line "<label> (<done> of <total>) · <time spent>"
+   * (activity.ts), shown in place of the last check's time. since (ISO) is when the check began.
    */
   rechecking: null | { label: string; done?: number; total?: number; since?: string };
   /**

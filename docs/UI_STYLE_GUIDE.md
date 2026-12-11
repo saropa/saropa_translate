@@ -117,7 +117,7 @@ Every visible string comes from a string bundle. No text is built from fragments
 | State | Look | Must show |
 |---|---|---|
 | Not checked yet | Gray skeleton rows in the result's shape | "Checking for the first time..." and what is read |
-| Rechecking | The last result at full strength; a spinner and "Checking: <step> (<done> of <total>)" in the header | The last result's time |
+| Rechecking | The last result at full strength; a spinner and "<step> (<done> of <total>) · <time spent>" in the header, in place of "Checked {time}". Done and total count the same unit; a language is named, never shown as its code | What is being done, once |
 | Running | The run bar: spinner, step, done of total, bar, percent, **Stop** (translation also **Pause**, words a minute, expected end; shown by the sidebar run row, see the run panel below) | "Measuring speed..." until measured |
 | Paused | The run bar with a pause icon, done of total, **Resume**, **Stop** (a translation: the sidebar run row) | That written texts are kept |
 | Success | Green check icon and a one-line headline with the time | The next action as the primary button, or "Nothing to do" |

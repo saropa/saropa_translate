@@ -86,7 +86,6 @@
   "Checking the tool": "Vérification de l'outil",
   "Checking {count} corrections": "Vérification de {count} corrections",
   "Checking: {step}": "Vérification : {step}",
-  "Checking: {step} ({done} of {total})": "Vérification : {step} ({done} sur {total})",
   "Choose a file inside the project folder.": "Choisissez un fichier à l'intérieur du dossier du projet.",
   "Choose a folder by its full path.": "Choisissez un dossier par son chemin complet.",
   "Choose a job": "Choisir un emploi",

@@ -69,6 +69,7 @@ Plural and ordinal forms are checked in every supported language, Compare Models
 
 ### Fixed
 
+- The progress line of a running check reads plainly, such as "Reading Indonesian translations (11 of 24)": it no longer counts past its total (saropa.com showed "347 of 24"), names the language instead of its code, drops the doubled "Checking:", and no longer shows "Checked 1 hour ago" beside it or twice on the Translate page.
 - Running translation on a project whose changes are not approved now says so at once instead of first spending minutes counting every text.
 - Idle runs and the background helper's job buttons work again: the helper received every request from VS Code empty and answered "body is not JSON".
 - When the background helper rejects a request, the **Background and idle runs** card and the notices now name the request, the helper's answer and the log file, with **Restart Background Helper** and **Open Log**.

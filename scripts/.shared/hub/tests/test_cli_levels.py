@@ -26,6 +26,7 @@ import json  # noqa: E402
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from hub import cli, project_config  # noqa: E402
 from hub.audit import levels as lvl  # noqa: E402
@@ -109,8 +110,6 @@ class ListTests(_Project):
 
         Owner report 2026-12-10: Review sat on one step for minutes with no sign of life during these reads.
         """
-        from unittest import mock  # noqa: PLC0415 - only this test changes the environment
-
         from hub.cli import _common  # noqa: PLC0415
         prefix = "saropa-progress:"
         for argv in (("list", "seeded_app", "--format", "json"), ("preview", "seeded_app", "--format", "json")):
@@ -122,10 +121,33 @@ class ListTests(_Project):
             # The seeded fixture has three language files (de, fr, ja): one line each, counted 1 to 3 of 3.
             self.assertEqual([(e["done"], e["total"]) for e in reads], [(1, 3), (2, 3), (3, 3)], argv)
             self.assertTrue(all("item" not in e for e in reads), "item is a run screen's per-language count")
-            self.assertEqual(sorted(e["label"].split()[3] for e in reads), ["de", "fr", "ja"])
+            # The label names each language; the raw tag ("id") meant nothing to the reader (owner report).
+            self.assertEqual(sorted(e["label"] for e in reads),
+                             ["Reading French translations", "Reading German translations",
+                              "Reading Japanese translations"])
         # A person at a console gets no machine lines.
         _code, _out, err = self.cli("list", "seeded_app", "--format", "json")
         self.assertNotIn(prefix, err)
+
+    def test_progress_counts_languages_when_english_is_in_several_files(self):
+        """saropa.com's English is split over many files: progress still counts one step per language.
+
+        Owner report: the header read "347 of 24", one step per English file and language against a total
+        of languages.
+        """
+        from hub.adapters import base  # noqa: PLC0415
+
+        # A fake adapter with three English files and two languages; only the loop shape is under test.
+        adapter = mock.Mock()
+        adapter.discover.return_value = (
+            [base.ResourceRef("fake", f"en/{n}.json", "en", "en", True) for n in range(3)]
+            + [base.ResourceRef("fake", f"{tag}.json", tag, tag, False) for tag in ("de", "fr")])
+        adapter.read.return_value = []
+        config = mock.Mock(resources=[mock.Mock(adapter="fake", cfg={})])
+        seen: list[tuple[str, int, int]] = []
+        with mock.patch.object(lvl.adapters, "get", return_value=adapter):
+            lvl.collect(self.root, config, hub=self.hub, on_file=lambda *call: seen.append(call))
+        self.assertEqual(seen, [("de", 1, 2), ("fr", 2, 2)])
 
     def test_streamed_json_matches_print_json(self):
         """print_json_list writes exactly what print_json writes for the same document (it only streams)."""

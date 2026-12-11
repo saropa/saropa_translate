@@ -357,7 +357,7 @@ def run(args) -> int:
             # This run's hub folder: a read-only project's accepted findings are kept there.
             # One progress line per language file: Review's second step reads every one of them (owner report 2026-12-10).
             loaded.append((target, config, lvl.collect(target.root, config, hub=root, unreadable=unreadable,
-                                                       on_file=_common.language_progress)))
+                                                       on_file=_common.language_progress(config))))
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE
@@ -605,7 +605,7 @@ def _preview(args, root: Path) -> int:
             target, config = _load(name, root)
             # As levels list: one progress line per language file, so Review's preview step shows how far it is.
             rows, files = lvl.preview(target.root, config, checks, locales=args.locale, resources=args.resource,
-                                      on_file=_common.language_progress)
+                                      on_file=_common.language_progress(config))
             # No locale file at all is a broken setup, not a pass (as in the gate).
             if not files and not (args.locale or args.resource):
                 raise AuditError(t("cli.levels.error.no_files"))

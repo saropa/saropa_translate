@@ -67,7 +67,7 @@ export function checkRows(source: CheckSource, project: string, f: Format): Runn
     const at = source.runningSince(kind);
     const activity = checkActivity(kind, source.progress(kind), at, f.t);
     // The same line the status bar and the screen header show (activity.ts), so the three never disagree.
-    const label = activityLine(activity, since(activity.since, f.nowMs), true, f.t, f.number);
+    const label = activityLine(activity, since(activity.since, f.nowMs), f.t, f.number);
     return { group: "window", id: `check:${kind}`, icon: "sync~spin", label, description: project || undefined,
       // Not "changes nothing": some checks save results in the tool's data folder. None writes a translation file.
       detail: [started(at, f), f.t("A check writes no translation files.")].filter(Boolean).join(" · "),
@@ -110,7 +110,7 @@ export function runRows(runs: readonly (RunState | null | undefined)[], project:
     // A paused run spends no time; both count every earlier part, the last part before a pause included (runWorkMs).
     const ms = runWorkMs(run, f.nowMs);
     const what = { label: run.step || run.label, ...(counted ? { done: run.done, total: run.total } : {}) };
-    const line = activityLine(what, ms, false, f.t, f.number);
+    const line = activityLine(what, ms, f.t, f.number);
     return { group: "window", id: `run:${run.tab}:${run.id}`, icon: run.phase === "paused" ? "debug-pause" : "loading~spin",
       label: run.phase === "paused" ? f.t("Paused: {activity}", { activity: line }) : line,
       description: project || undefined,

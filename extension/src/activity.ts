@@ -72,7 +72,7 @@ export function leadingCheck(kinds: readonly CheckKind[], checks: RunningChecks)
 
 /** The activity of one running check. */
 export interface Activity {
-  /** The step the check reports, else the check's name. */
+  /** The step the check reports, else "Checking: <the check's name>". */
   label: string;
   done?: number;
   total?: number;
@@ -84,7 +84,9 @@ export interface Activity {
 export function checkActivity(kind: CheckKind, progress: ProgressEvent | null, since: string | null, t: Translate): Activity {
   const counted = progress && progress.total !== undefined;
   return {
-    label: progress?.label || checkName(kind, t),
+    // A reported step is already a whole statement ("Reading German translations"). A check's name alone is not,
+    // so only then is "Checking:" added; always adding it gave "Checking: Reading ..." (owner report).
+    label: progress?.label || t("Checking: {step}", { step: checkName(kind, t) }),
     // Counts only with a total: "3 of unknown" says nothing.
     ...(counted ? { done: progress.done ?? 0, total: progress.total } : {}),
     ...(since ? { since } : {}),
@@ -108,16 +110,15 @@ export function since(iso: string | undefined, nowMs: number): number | null {
 }
 
 /**
- * The line itself, from whole sentences so each stays translatable: "Checking: Looking for unused text
- * (3 of 7) · 2:14". A run's line has no "Checking": its label already names the act.
+ * The line itself, the same for a check and a run, from whole sentences so each stays translatable:
+ * "Looking for unused text (3 of 7) · 2:14".
  */
 export function activityLine(activity: { label: string; done?: number; total?: number }, workMs: number | null,
-  checking: boolean, t: Translate, number: (value: number) => string): string {
+  t: Translate, number: (value: number) => string): string {
   const { label, done, total } = activity;
   const counted = done !== undefined && total !== undefined;
   const params = { step: label, done: counted ? number(done) : "", total: counted ? number(total) : "" };
-  const what = checking
-    ? (counted ? t("Checking: {step} ({done} of {total})", params) : t("Checking: {step}", params))
-    : (counted ? t("{step} ({done} of {total})", params) : label);
+  // Without both counts the step stands alone.
+  const what = counted ? t("{step} ({done} of {total})", params) : label;
   return workMs === null ? what : t("{activity} · {time}", { activity: what, time: spent(workMs) });
 }
