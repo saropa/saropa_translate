@@ -213,7 +213,16 @@ class DoubledWordTests(unittest.TestCase):
 
     def test_hindi_double_is_soft(self):
         """A Hindi word written twice in a row is a warning, never a refusal."""
-        self.assertEqual(found("No", "नहीं नहीं", "hi").get("loop.doubled"), SOFT)
+        # Inside a longer sentence the repeat stays a warning (below half the text, so loop.echo does not apply).
+        got = found("Remove this contact from the list now please", "इस संपर्क को हटाएं हटाएं कृपया अभी सूची", "hi")
+        self.assertEqual(got.get("loop.doubled"), SOFT)
+        self.assertNotIn("loop.echo", got)
+
+    def test_hindi_word_twice_as_the_whole_text_is_refused(self):
+        """Fix: "नहीं नहीं" for "No" is now the hard loop.echo (validator 14), which replaces the soft note."""
+        got = found("No", "नहीं नहीं", "hi")
+        self.assertEqual(got.get("loop.echo"), HARD)
+        self.assertNotIn("loop.doubled", got)
 
     def test_spans_are_not_words(self):
         """A repeated placeholder is parity's finding, not a doubled word."""
