@@ -212,7 +212,6 @@ export const reviewHooks = {
   /** The VS Code file picker (style guide 2.5: the one allowed dialog, opened by a button that says so). */
   pickFile: async (title: string, label: string): Promise<string | null> => {
     // Loaded on use: the controller module itself must load without VS Code (tests, the inventory test).
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const vscode = require("vscode");
     const picked = await vscode.window.showOpenDialog({ canSelectMany: false, openLabel: label, title,
       filters: { [title]: ["csv", "tsv", "txt", "json"] } });

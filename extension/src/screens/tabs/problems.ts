@@ -3367,15 +3367,13 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "removeUnused":
       case "meaning":
       case "retry":
-      // Accept as Is: its progress, refusal and Undo line open in the held row's own card.
-      case "acceptHeld":
+      case "acceptHeld": // Accept as Is: its progress, refusal and Undo line open in the held row's own card.
         // One row: its own row; several (a selection): the action bar above the list.
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "dismissLabels":
       case "export":
       case "importCorrections":
-      // Accept as Translated: its run bar, result and Undo open in the import's own card, where its buttons are.
-      case "acceptEnglish":
+      case "acceptEnglish": // Accept as Translated: its run bar, result and Undo open in the import's own card, where its buttons are.
       case "dismissExport":
       case "hideKnown":
       case "loadLanguage":

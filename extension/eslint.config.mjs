@@ -31,8 +31,15 @@ export default tseslint.config(
       '@typescript-eslint/no-misused-promises': 'warn',
       // `await` on something that is not a promise usually means the wrong function was called.
       '@typescript-eslint/await-thenable': 'warn',
-      // An object turned into text shows "[object Object]" to the user.
-      '@typescript-eslint/no-base-to-string': 'warn',
+      // Off: nearly all of its reports are `String(value || "")` on fields of parsed JSON, which are
+      // typed `unknown` but hold text, so the noise buries the other rules.
+      '@typescript-eslint/no-base-to-string': 'off',
+      // Off: it reports the initial values that are given to a variable before a try or a branch
+      // assigns it. Those are deliberate safe defaults, not mistakes.
+      'no-useless-assignment': 'off',
+      // `vscode` is required inside functions on purpose, so that modules load in the unit tests,
+      // where plain node has no such module. Every other require() is still reported.
+      '@typescript-eslint/no-require-imports': ['error', { allow: ['^vscode$'] }],
       // Dead names hide mistakes. A leading underscore marks one that is unused on purpose.
       '@typescript-eslint/no-unused-vars': [
         'warn',
