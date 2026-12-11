@@ -101,8 +101,10 @@ class NothingToSendTests(unittest.TestCase):
         configure(locale="en")
         with tempfile.TemporaryDirectory() as tmp:
             project = wp.make_project(Path(tmp), {"a": "Save"}, {"de": {"a": "Speichern"}})
+            # A real run is refused up front unless the project is named, registered and approved.
+            name = wp.approve(Path(tmp) / "hub", project)
             with mock.patch.dict("os.environ", {"SAROPA_PROGRESS": "json"}):
-                code, _out, err = wp.run_cli(run_cli, ["--settings-dir", str(Path(tmp) / "hub"), str(project.root),
+                code, _out, err = wp.run_cli(run_cli, ["--settings-dir", str(Path(tmp) / "hub"), name,
                                                        "--level", "missing", "--locale", "de", "--model", "fake-model:9b"])
             self.assertEqual(code, run_cli.EXIT_OK, err)
             line = next(x for x in err.splitlines() if '"step":"translate"' in x)

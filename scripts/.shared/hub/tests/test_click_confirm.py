@@ -136,8 +136,8 @@ class KeysStdinTests(ClickCase):
 class SetupFixClickTests(ClickCase):
     """setup fix with the click, using a temp root and a fake context."""
 
-    def run_fix(self, *extra):
-        """``setup fix folders.backups`` on piped stdin; return (code, output)."""
+    def run_fix(self, *extra, item="folders.backups"):
+        """``setup fix <item>`` on piped stdin; return (code, output)."""
         root = self.tmp / "root"
         for name in ("settings", "logs", "cache"):
             (root / name).mkdir(parents=True, exist_ok=True)
@@ -150,7 +150,7 @@ class SetupFixClickTests(ClickCase):
         ctx = SetupContext(localizer=Localizer(locale="en", read_os=False), registry=registry_models["models"],
                            log_path=self.log)
         out = io.StringIO()
-        code = setup_cli.main(["fix", "folders.backups", *extra, "--settings", str(settings), "--profile",
+        code = setup_cli.main(["fix", item, *extra, "--settings", str(settings), "--profile",
                                str(_hub_env.fixture_dir("setup") / "profile_fixable.json")],
                               stdin=io.StringIO(""), stdout=out, context=ctx)
         return code, out.getvalue()
@@ -201,14 +201,23 @@ class SetupFixClickTests(ClickCase):
 
     def test_clicked_refusal_reaches_stderr(self):
         """A clicked fix that does nothing says why on stderr, where the screen reads the reason."""
-        (self.tmp / "root" / "backups").mkdir(parents=True)
         self.click()
         err = io.StringIO()
+        # An id no check reports: there is nothing to apply, so the run is refused.
         with contextlib.redirect_stderr(err):
-            code, out = self.run_fix()
+            code, out = self.run_fix(item="folders.unknown")
         self.assertEqual(code, 1)
         self.assertIn("no fix the hub can apply", out)
         self.assertIn("no fix the hub can apply", err.getvalue())
+
+    def test_clicked_step_already_done_succeeds(self):
+        """A button drawn from an older check, for a step done since: success, said in the line the screen reads."""
+        (self.tmp / "root" / "backups").mkdir(parents=True)
+        self.click()
+        code, out = self.run_fix()
+        self.assertEqual(code, 0, out)
+        follow_up = json.loads(out.strip().splitlines()[-1])["follow_up"]
+        self.assertEqual((follow_up["state"], follow_up["level"]), ("already", "ok"))
 
 
 class RemoveAndApproveClickTests(ClickCase):

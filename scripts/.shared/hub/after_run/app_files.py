@@ -45,13 +45,11 @@ from hub import adapters, project_config
 from hub.adapters import base
 from hub.project_config import ConfigError
 from hub.project_config import detect as _detect
-from hub.project_config._io import JsonFileError, read_object, write_json_atomic
+from hub.project_config._io import JsonFileError, read_object
 from hub.settings import paths
 
-from . import steps
+from . import app_files_store, steps
 
-# The record of each project's app copies, beside the after-run records.
-LINK_FILE = "app_files.json"
 LINK_SCHEMA = "app-files-link.v1"
 # The answer of ``after_run <folder> app-files`` (docs/contracts/after-run.v1.md).
 RESULT_SCHEMA = "app-files.v1"
@@ -71,8 +69,6 @@ SAMPLE_LANGUAGES = 3
 LISTED_TEXTS = 20
 # Folders that hold snapshots and scratch files, never what the app reads (matched by name, any case).
 TEMP_DIRS = frozenset({"tmp", "temp"})
-# The comparison's results per language, kept until a file they came from changes (a check runs often).
-CACHE_FILE = "app_files_cache.json"
 # 2: a kept gap names its unreadable file; an older entry has no name to show, so it is computed again.
 CACHE_VERSION = 2
 # A language tag as written in a file name (same rule as the project scan).
@@ -112,20 +108,16 @@ class LanguageGap:
 # ---- the record ----------------------------------------------------------------------
 
 
-def _record_path(hub: Path) -> Path:
-    """``<data>/after_run/app_files.json``: one record for every project folder on this PC."""
-    return steps.data_folder(hub) / LINK_FILE
-
-
 def _read_record(hub: Path) -> dict:
     """The whole record; absent is empty. A damaged record raises, so a choice is never forgotten silently."""
-    path = _record_path(hub)
-    data = read_object(path, label=f"{steps.DATA_FOLDER}/{LINK_FILE}")
+    path = app_files_store.record_path(hub)
+    label = f"{steps.DATA_FOLDER}/{app_files_store.LINK_FILE}"
+    data = read_object(path, label=label)
     if data is None:
         return {"schema": LINK_SCHEMA, "projects": {}}
     # Another shape is damage: refusing beats overwriting the owner's choices with a guess.
     if data.get("schema") != LINK_SCHEMA or not isinstance(data.get("projects"), dict):
-        raise JsonFileError(f"{steps.DATA_FOLDER}/{LINK_FILE}: not an {LINK_SCHEMA} record")
+        raise JsonFileError(f"{label}: not an {LINK_SCHEMA} record")
     return data
 
 
@@ -141,7 +133,7 @@ def keep_link(hub: Path, folder: Path, resource: str, pattern: str | None, how: 
     data = _read_record(hub)
     entry = data["projects"].setdefault(steps.folder_key(folder), {"links": {}})
     entry.setdefault("links", {})[resource] = {"pattern": pattern, "how": how}
-    write_json_atomic(_record_path(hub), data)
+    app_files_store.save_record(hub, data)
 
 
 def forget_link(hub: Path, folder: Path, resource: str) -> bool:
@@ -156,7 +148,7 @@ def forget_link(hub: Path, folder: Path, resource: str) -> bool:
     # No link left: the folder's entry goes, so the file lists only real choices.
     if not links:
         data["projects"].pop(steps.folder_key(folder), None)
-    write_json_atomic(_record_path(hub), data)
+    app_files_store.save_record(hub, data)
     return True
 
 
@@ -384,15 +376,11 @@ def _compare_one(reader: _Reader, ref: base.ResourceRef, app_pattern: str) -> La
     return gap
 
 
-def _cache_path(hub: Path) -> Path:
-    """``<data>/after_run/app_files_cache.json``: the last comparison of each language, by file signatures."""
-    return steps.data_folder(hub) / CACHE_FILE
-
-
 def _read_cache(hub: Path) -> dict:
     """The cache, or an empty one when absent, damaged or of another version (it is only a cache)."""
     try:
-        data = read_object(_cache_path(hub), label=f"{steps.DATA_FOLDER}/{CACHE_FILE}")
+        data = read_object(app_files_store.cache_path(hub),
+                           label=f"{steps.DATA_FOLDER}/{app_files_store.CACHE_FILE}")
     except JsonFileError:
         data = None
     if not isinstance(data, dict) or data.get("version") != CACHE_VERSION or not isinstance(data.get("projects"), dict):
@@ -443,7 +431,7 @@ def compare(root: Path, resource: project_config.Resource, app_pattern: str,
     if hub is not None and (changed or set(fresh) != set(kept)):
         cache["projects"][steps.folder_key(root)][resource.name] = fresh
         try:
-            write_json_atomic(_cache_path(hub), cache)
+            app_files_store.save_cache(hub, cache)
         except OSError:
             # A locked cache only costs the next check a full read; the answer itself is complete.
             pass
