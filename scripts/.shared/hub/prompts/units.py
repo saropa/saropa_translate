@@ -583,7 +583,7 @@ def assemble(level: Level, answers: Mapping[tuple[str, ...], str]) -> str:
 
 @dataclass(frozen=True)
 class Split:
-    """A unit cut into sentences (ladder step 4)."""
+    """A unit cut into lines or sentences (ladder step 4)."""
 
     parts: tuple[tuple[Run | Span, ...], ...]
     gaps: tuple[str, ...] = field(default_factory=tuple)
@@ -625,6 +625,53 @@ def split_sentences(unit: Unit) -> Split | None:
     # Drop empty runs left by a gap at a run edge.
     cleaned = [tuple(i for i in p if not (isinstance(i, Run) and not i.text)) for p in parts]
     if len(cleaned) < 2 or any(not p for p in cleaned):
+        return None
+    return Split(tuple(cleaned), tuple(gaps))
+
+
+def split_lines(unit: Unit) -> Split | None:
+    """*unit* cut at its line breaks, or None when it has none, has ICU, or starts or ends with one.
+
+    The breaks and the spaces around them become the gaps, so the joined
+    answer has the English's line breaks byte for byte: the model never sees
+    them and so cannot drop them.
+    """
+    # ICU units are split by branch first; cutting through a block would break its braces.
+    if any(isinstance(i, IcuBlock) for i in unit.items):
+        return None
+    parts: list[list[Run | Span]] = [[]]
+    gaps: list[str] = []
+    gap = ""
+    for item in unit.items:
+        if isinstance(item, Span) and item.kind == "newline":
+            # Spaces before the first break of a gap belong to the gap, not to the line above.
+            if not gap and parts[-1] and isinstance(parts[-1][-1], Run):
+                run = parts[-1][-1]
+                kept = run.text.rstrip()
+                gap = run.text[len(kept):]
+                parts[-1][-1] = Run(kept, run.start, run.start + len(kept))
+            gap += item.text
+            continue
+        if gap:
+            # Spaces after the break (indentation) belong to the gap too.
+            if isinstance(item, Run):
+                rest = item.text.lstrip()
+                pad = item.text[:len(item.text) - len(rest)]
+                gap += pad
+                # Only spacing, as between two breaks: the gap goes on.
+                if not rest:
+                    continue
+                item = Run(rest, item.start + len(pad), item.end)
+            gaps.append(gap)
+            parts.append([])
+            gap = ""
+        parts[-1].append(item)
+    # No break at all, or a break left open at the end with no line after it.
+    if gap or not gaps:
+        return None
+    cleaned = [tuple(i for i in p if not (isinstance(i, Run) and not i.text)) for p in parts]
+    # A text starting with a break has an empty first line.
+    if any(not p for p in cleaned):
         return None
     return Split(tuple(cleaned), tuple(gaps))
 

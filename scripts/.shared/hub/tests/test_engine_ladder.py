@@ -116,6 +116,24 @@ class LadderStepTests(unittest.TestCase):
         # The split parts were sent alone.
         self.assertTrue(any(c.unit_text.startswith("Third") for c in backend.calls))
 
+    def test_step4_line_split_keeps_the_breaks(self):
+        """A short text whose paragraphs the model folds into one is sent line by line and rejoined exactly."""
+        def fold(call):
+            """A translation with every line break turned into a space."""
+            return pseudo_translate(" ".join(call.unit_text.split()), call.forms)
+
+        english = "First part. \n\nSecond part.\nThird {a}."
+        result, backend = run([fold], english, "vscode_l10n")
+        self.assertEqual((result.status, result.step), (eb.OK, 4))
+        self.assertEqual(result.value, pseudo_translate("First part.", ()) + " \n\n"
+                         + pseudo_translate("Second part.", ()) + "\n" + pseudo_translate("Third {a}.", ("{a}",)))
+        self.assertTrue(all("\n" not in c.unit_text for c in backend.calls[-3:]))
+
+    def test_no_words_needs_no_model_and_is_not_an_english_copy(self):
+        """Placeholders and punctuation only: the English is the value, with no model call."""
+        result, backend = run(["ok"], "{symbol} - {code}", "vscode_l10n")
+        self.assertEqual((result.status, result.value, backend.calls), (eb.OK, "{symbol} - {code}", []))
+
     def test_step5_park_keeps_findings_and_writes_nothing(self):
         """Nothing passes: parked with the findings, no value."""
         result, _ = run(["drop"])

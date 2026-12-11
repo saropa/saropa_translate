@@ -50,6 +50,7 @@ from hub.memory._common import StringId, utc_now, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.validate import HARD, Finding, ValidateContext, validate
+from hub.validate.format import has_words
 from hub.variants import varieties as _varieties
 from hub.locale_tags import fold as _fold
 from hub.locale_tags import language_of as _language_of
@@ -689,7 +690,9 @@ def _judge(project, res, sid, entry, value, known_bad, copy_of_base: str | None 
     blocking_ids = [f.check_id for f in hard]
     # Invariant 1 / plan 3.9: English is not a translation, unless the
     # config's identical_allowed covers the key (brand names, codes).
+    # A text with nothing to translate ("{symbol} {code}") is rightly the same in every language.
     if (value.strip() and value.strip() == entry.english.strip()
+            and has_words(entry.english, ctx.profile)
             and not project.config.identical_ok(res.name, sid.key, sid.locale)
             and not (copy_of_base is not None and value == copy_of_base)):
         blocking_ids.append(ENGLISH_COPY)

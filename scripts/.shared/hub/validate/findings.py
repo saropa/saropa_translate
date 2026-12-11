@@ -46,7 +46,9 @@ from typing import Literal
 # 12: plural and ordinal rows for 19 more languages (bg ... ta), so their
 #    missing forms (icu.categories) and ARB exact forms (icu.exact_form_shared)
 #    are judged; before, both were skipped for them
-VALIDATOR_VERSION: str = "12"
+# 13: an ARB "=0" added beside "=1" is no changed selector where the
+#    language's "one" serves 0 and 1 (French, Hindi, Bengali)
+VALIDATOR_VERSION: str = "13"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"

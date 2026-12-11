@@ -13,6 +13,10 @@ its whole category, `cldr_plurals.FLUTTER_RULE`):
   0) and says the same words as `=N` with the number placeholder where `=N` writes its number
   ("1 file", "{count} file"), or both forms have the same text. The keyword text then reads right for
   every count it is shown for.
+- `one` becomes `=0` (`write.plural_forms.zero_split`), where `one` serves exactly 0 and 1 (French,
+  Portuguese, Hindi, Bengali, Persian), is worded unlike `=1`, `=1` is worded unlike `other`, and
+  the English has `=1` and no `=0`. `=1` is then shown for 1 alone. `=0` keeps the `one` text when
+  it writes the count, else it gets the `other` text.
 - Neither, where the wider keyword is worded in any other way (it may be plural wording, so `=N` may
   be the only correct singular), where an exact `=N` is worded like `other` and its keyword is not,
   and for an unknown language. Such a

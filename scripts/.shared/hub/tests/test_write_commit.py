@@ -329,6 +329,12 @@ class CommitTests(_Base):
             commit_value(project, wp.ref("de"), "a", "de", "Save", wp.engine(), run_id="ri")
         self.assertEqual(wp.locale_values(project, "de"), {"brand": "Saropa"})
 
+    def test_text_with_nothing_to_translate_may_equal_english(self):
+        """Placeholders and punctuation only: the same text in every language, written without an override."""
+        project = self.project({"a": "{symbol} - {code}"}, {"de": {}})
+        commit_value(project, wp.ref("de"), "a", "de", "{symbol} - {code}", wp.engine(), run_id="rw")
+        self.assertEqual(wp.locale_values(project, "de"), {"a": "{symbol} - {code}"})
+
     def test_bad_targets_refused(self):
         """English file, unknown key, unconfigured file and missing locale file are refused."""
         project = self.project({"a": "Save"}, {"de": {}, "fr": None})
