@@ -62,9 +62,9 @@ export async function helperClick(ctx: TabContext, start: boolean): Promise<void
   const detail = outcome.detail ? outcome.detail.replace(/\s+/g, " ").trim() : "";
   ctx.memory.helperNotice = outcome.why === "no_tool" ? ctx.t("The Saropa Translate tool files are not on this PC.")
     : outcome.why === "not_started" ? (detail
-      ? ctx.t("The background helper could not be started: {reason}. Check that Python is installed, then press Start again.", { reason: detail })
+      ? ctx.t("The background helper could not be started: {reason}. Check that Python is installed, then press Start Background Helper again.", { reason: detail })
       : ctx.t("The background helper could not be started. Check that Python is installed."))
-    : outcome.why === "exited" ? ctx.t("The background helper stopped right after it started: {reason}. Open Log shows its whole output; fix that cause, then press Start again.",
+    : outcome.why === "exited" ? ctx.t("The background helper stopped right after it started: {reason}. Open Log shows its whole output; fix that cause, then press Start Background Helper again.",
       { reason: detail || ctx.t("no reason was printed") })
     : outcome.why === "elsewhere" ? ctx.t("This helper was started somewhere else. Stop it there.") : "";
   // The notice's Open Log goes through a token, as every file a screen can open does.

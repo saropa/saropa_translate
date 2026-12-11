@@ -39,10 +39,14 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.8.0] - Unreleased
 
-Release tooling now says why a test run will be slow. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
+Screens are easier to read, errors say what to do and link the files they name, and the extension no longer updates itself. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
 
 ### Fixed
 
+- The translation history stays in git when a project's `.gitignore` excludes `.saropa/`, `.saropa/*` or `.saropa/**`, and **Commit** also lists the history files removed from the old `.saropa-translate/` folder.
+- A step or setting that fails without a reason from the tool now says what did not happen and what to do, and a missing Python package is named in plain words with a **Copy Command** button.
+- Paths in status bar and sidebar tooltips are links, a chosen model or work folder has an **Open Folder** button, drive roots, one-name Flutter text folders and folder names ending in a parenthesis link correctly, and messages name buttons and screens as they are labeled now.
+- A link or **Open Log** that opens nothing now says so in the card that was clicked; the blocked idle runs card's **Change Tool Location** opens the tool folder picker; a log folder that cannot be opened says what to do; and messages name the **Refresh List** and **Remove This Translation** buttons as they are labeled.
 - The Commit, Reports and Logs screens read more plainly: sections are visibly separated and sub-parts indented, buttons and report options name what they act on, each fact is said once, the result of Undo Commit stays on screen, warnings carry their fix and log button, and each log shows its outcome in words.
 - Errors and offers explain themselves: every file, folder and log named on a screen or notice is clickable, messages no longer show exit codes or internal IDs and say what to do, and update and install offers say what they are for.
 - **Setup > Languages** and **Setup > Settings** are clearer: every part has a title and subsections look like subsections; buttons name what they change (**Choose English File…**, **Keep This List**, **Change Folder…**); a failed check shows why with **Try Again**; blocked idle runs and log folders have a button that opens the right place; and outdated or jargon wording is rewritten.

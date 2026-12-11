@@ -80,7 +80,7 @@
   "overview.card.running": "Working on these texts.",
   "overview.card.info_word": "For information",
   "overview.card.read_only": "Saropa Translate never changes this project: edit the translation files by hand.",
-  "overview.save.read_only": "Saropa Translate never changes this project, so these changes stay in the tool's copy and cannot be saved.",
+  "overview.save.read_only": "Saropa Translate never changes this project, so these changes stay in Saropa Translate's settings copy and cannot be saved.",
   "overview.off.translation_off": "Translation runs are off in this build.",
   "overview.filter.label": "Filter languages by status",
   "overview.filter.all": "All",

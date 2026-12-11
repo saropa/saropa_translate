@@ -29,6 +29,8 @@ export interface Fix {
   /** Or open this file; relative paths are inside the open project. */
   file?: string;
   line?: number;
+  /** Or put this command on the clipboard: a shell command is never part of a failure's sentence (guide 7.15). */
+  copy?: string;
   /**
    * Or act in place (screens/ollamaStart.ts START_OLLAMA_OP): the screen gets a one-click token, so the
    * fix runs where the cause is shown instead of sending the person to another tab (owner bug report).
@@ -97,6 +99,8 @@ export interface ScreenFix {
   tab?: TabId;
   command?: string;
   ref?: string;
+  /** A command the button copies. */
+  copy?: string;
   /** A one-click token: the screen sends it back as a confirm from a real click (Start Ollama in place). */
   token?: string;
   /** Why the last click on this button started nothing, shown under it; absent otherwise. */
@@ -455,9 +459,19 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("This PC ran out of memory."), then(t("Close other apps.")));
     case "python_missing":
       return made(t("Python could not be started."), then(t("Check Python on Setup > Settings.")), settings());
-    case "python_package_missing":
-      return made(t("A Python package is missing: {module}.", { module: word("module") || raw }),
-        then(t("In a console, type: py -3 -m pip install {module}", { module: word("module") })));
+    case "python_package_missing": {
+      const name = word("module");
+      const line = name || raw ? t("A Python package is missing: {module}.", { module: name || raw })
+        : t("A Python package is missing.");
+      // Only a plain package name goes into a command a person will run; anything else (or no name, which
+      // used to give "pip install " with nothing after it) points at the Python in use instead.
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name)) {
+        return made(line, then(t("Install it for the Python shown on Setup > Settings.")), settings());
+      }
+      // Fix (guide 7.15): the pip command sat inside the sentence; it is now on the button.
+      return made(line, then(t("Press Copy Command and run it in a terminal.")),
+        { label: t("Copy Command"), copy: `py -3 -m pip install ${name}` });
+    }
     case "tool_missing":
       return made(t("The Saropa Translate tool files are not on this PC."), then(t("Reinstall the Saropa Translate extension.")));
     case "tool_settings_damaged":
@@ -643,6 +657,10 @@ export function screenFix(action: Fix | undefined, where: FixWhere, anchor: stri
       return { label: action.label, token, ...(note ? { note } : {}) };
     }
     return screenFix(action.fallback, where, anchor);
+  }
+  // A command to copy needs nothing from the extension: the screen puts it on the clipboard itself.
+  if (action.copy) {
+    return { label: action.label, copy: action.copy };
   }
   if (action.file) {
     const token = fileToken(where, action.file, action.line);

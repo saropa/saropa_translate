@@ -68,7 +68,7 @@
   "languages.git.push": "Push after committing",
   "languages.git.push_about": "Pushes the commit the tool just made.",
   "languages.git.push_needs_commit": "Applies only when the automatic commit above is on.",
-  "languages.git.history": "The tool's history files are never committed by themselves. Translate > Commit lists them, unticked.",
+  "languages.git.history": "Saropa Translate's record files are never committed by themselves. Translate > Commit lists them, unticked.",
   "languages.git.saving": "Saving...",
   "languages.git.values_only": "These choices cannot be saved in this window.",
   "languages.defaults.line": "These are your default languages for new projects. This project has no list of its own yet.",

@@ -33,6 +33,8 @@ import os
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
+from hub.project_folder import keep_committed_for
+
 from ._common import StringId, ordered
 
 
@@ -186,12 +188,18 @@ def append_records(path: Path, records: list[Mapping]) -> None:
     # Validates the whole file: appending to a damaged store would hide the damage.
     _validate(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Asked before the write: only a new file needs the ignore rules checked, not every string of a run.
+    created = not path.exists()
     # Binary append keeps LF on Windows (text mode would write CRLF and make
     # the store differ by platform).
     with path.open("ab") as handle:
         handle.write("".join(encode(r) + "\n" for r in records).encode("utf-8"))
         handle.flush()
         os.fsync(handle.fileno())
+    # Fix: history written into a project that ignores .saropa/ was silently left out of git, because only
+    # saving the settings adjusted the ignore rule.
+    if created:
+        keep_committed_for(path)
 
 
 def _validate(path: Path) -> None:

@@ -96,5 +96,8 @@ export function foundManifestPlace(config: ProjectConfig | null): ManifestPlace 
   }
   // Project-relative paths with forward slashes, as the tool writes them; "." means the project folder itself.
   const dir = path.posix.dirname((arb.pattern || arb.source).replace(/\\/g, "/"));
-  return { folder: dir === "." ? null : dir, template: arb.source || null };
+  // A folder of one name ("l10n") is written "./l10n": without a separator it reads as a plain word, so the
+  // screen could not make it a link (pathLinks.ts, style guide 7.15). It is only shown, never passed to the tool.
+  const folder = dir === "." ? null : dir.includes("/") ? dir : `./${dir}`;
+  return { folder, template: arb.source || null };
 }

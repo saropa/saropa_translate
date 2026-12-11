@@ -366,9 +366,20 @@ async function linkAppFiles(ctx: TabContext, resource: string, value: string): P
   // Success is shown by the picker itself (UI guide 7.12): only a refusal or a failure gets a line.
   setNote(ctx, GENERAL, refused ? { level: "attention", line: refused.reason }
     : out.ok || out.reason === "cancel" ? null
-      : { level: "problem", line: out.summary || ctx.t("It did not work. Open the log, then try again."), ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
+      : { level: "problem", line: out.summary || unexplained(ctx, ctx.t("Where the app's files are was not saved, and the tool gave no reason."), out.log),
+        ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
   ctx.requestCheck("app_files", "app files chosen");
   ctx.refresh();
+}
+
+/**
+ * The line for a run that failed and sent no words of its own: *what* says what did not happen and that no reason
+ * came, then what to do. Fix: these places all read "It did not work", which named neither. The log is only
+ * mentioned when one was written, so the line never sends the person to a button that is not there.
+ */
+function unexplained(ctx: TabContext, what: string, log: string | null | undefined): string {
+  const next = log ? ctx.t("Try again. If it fails again, press Open Log.") : ctx.t("Try again.");
+  return `${what} ${next}`;
 }
 
 /** Same file path, whatever the case or slash direction (Windows paths compare that way). */
@@ -522,7 +533,8 @@ async function switchAct(ctx: TabContext, step: AfterRunStep, args: string[], la
   setNote(ctx, step.name, refused ? { level: "attention", line: refused.reason }
     : out.ok ? { level: "ok", line: done }
       : out.reason === "cancel" ? null
-        : { level: "problem", line: out.summary || ctx.t("It did not work. Open the log, then try again."), ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
+        : { level: "problem", line: out.summary || unexplained(ctx, ctx.t("{step} was not changed, and the tool gave no reason.", { step: step.name }), out.log),
+          ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
   ctx.requestCheck("after_run", "step changed");
   ctx.refresh();
 }
@@ -572,8 +584,11 @@ async function changeSteps(ctx: TabContext, op: "add-after-step" | "remove-after
       script: "translate", args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure", item: items[index] });
     const refused = (out.json as ProjectConfigChange | null)?.refused;
     if (refused?.length || !out.ok) {
+      // Used only when the tool sent no words: it names which of the two changes did not happen.
+      const what = op === "add-after-step" ? ctx.t("The step was not added, and the tool gave no reason.")
+        : ctx.t("The step was not removed, and the tool gave no reason.");
       setNote(ctx, GENERAL, out.reason === "cancel" ? null : { level: refused?.length ? "attention" : "problem",
-        line: refused?.length ? refused[0].reason : out.summary || ctx.t("It did not work. Open the log, then try again."),
+        line: refused?.length ? refused[0].reason : out.summary || unexplained(ctx, what, out.log),
         ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
       ctx.requestCheck("projconf", "steps changed");
       ctx.refresh();
@@ -620,9 +635,10 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
     // The folder comes from the tool's own answer, never from the screen.
     const logs = dataOf(ctx)?.list.log_folder;
     const opened = logs && ctx.revealFolder ? await ctx.revealFolder(logs) : false;
-    // A folder that could not be opened is said in the section, so the click is never silent.
+    // A folder that could not be opened is said in the section, so the click is never silent. The sentence
+    // ends with what to do, because no button can make the folder (style guide 7.11).
     if (!opened) {
-      setNote(ctx, GENERAL, { level: "attention", line: ctx.t("The log folder could not be opened. It is made by the first step that runs.") });
+      setNote(ctx, GENERAL, { level: "attention", line: ctx.t("The log folder could not be opened. It is made by the first step that runs: run a step, then press Open Log Folder again.") });
     }
     ctx.refresh();
     return true;

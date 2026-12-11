@@ -306,5 +306,6 @@
   "settings.background.elsewhere": "Started outside this window. Stop it where it was started.",
   "settings.background.no_starter": "It cannot be started from this page. Open the project in VS Code and start it there.",
   "settings.background.start": "Start Background Helper",
-  "settings.background.stop": "Stop Background Helper"
+  "settings.background.stop": "Stop Background Helper",
+  "settings.folders.open": "Open Folder"
 }

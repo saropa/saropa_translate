@@ -20,6 +20,7 @@ import { INVENTORY } from "../../src/inventory";
 import { childEnvFor } from "../../src/pageGate";
 import { RunOutcome } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
+import { parseFromScreen } from "../../src/screens/protocol";
 import { cleanValue, controller, ollamaCommand } from "../../src/screens/tabs/settings";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -544,6 +545,11 @@ function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Reco
   const posted: Any[] = [];
   win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
     setState: () => undefined });
+  // The fake document ignores listeners; the host's "which control was clicked" one is kept so press() can run it.
+  const clickWatchers: ((event: unknown) => void)[] = [];
+  (doc as unknown as { addEventListener(type: string, fn: (event: unknown) => void): void }).addEventListener = (type, fn) => {
+    if (type === "click") { clickWatchers.push(fn); }
+  };
   const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   win.advance(0);
@@ -558,7 +564,12 @@ function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Reco
     send({ type: "tab", tab: "settings", version: 1, state });
   }
   const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
-  return { win, root, posted, buttons, send };
+  /** A click as the page gets it: the document's watchers first (capture), then the control's own handler. */
+  const press = (control: FakeElement): void => {
+    clickWatchers.forEach((fn) => fn({ target: control }));
+    control.click();
+  };
+  return { win, root, posted, buttons, send, press };
 }
 
 describe("settings screen", () => {
@@ -1464,6 +1475,50 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "idleRetry", args: null });
     await r.op("idleRetry", {});
     assert.equal(idle.retries, 1);
+  });
+
+  it("missing tool files offer Change Tool Location, which opens the tool folder picker", () => {
+    const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_tool" }) }).state());
+    const change = l.buttons("Change Tool Location");
+    assert.equal(change.length, 1);
+    change[0].click();
+    const sent = l.posted.at(-1);
+    assert.deepEqual(sent, { type: "command", command: "saropaTranslate.chooseRepoFolder" });
+    // The extension accepts it: a command outside its allow-list would be dropped and the click would do nothing.
+    assert.ok(parseFromScreen(sent));
+  });
+
+  it("a link and a button that open something name the clicked card, so \"nothing opened\" is said there", () => {
+    const state = rig({ vscode: vscodeDefaults() }).state() as Any;
+    const folder = "D:\\models";
+    state.settings.groups.speeds = [{ folder, read: 1, write: 1, share: 50, skipped: null }];
+    state.settings.groups.folders = state.settings.groups.folders.map((f: Any) => ({ ...f, chosen: 0, choices: [{ folder, read: null }] }));
+    const l = screen(null);
+    l.send({ type: "tab", tab: "settings", version: 1, state, links: { [folder]: "t1" } });
+    const link = l.root.findAll((e) => e.tagName === "a" && e.textContent === folder)[0];
+    assert.ok(link, "the drive speed's folder is a link");
+    link.click();
+    const byLink = l.posted.at(-1);
+    assert.equal(byLink.type, "openRef");
+    assert.equal(byLink.ref, "t1");
+    assert.ok(byLink.anchor, "the link names its card");
+    // A list choice cannot be a link, so the chosen folder has its own button; its card is found the same way.
+    const open = l.buttons("Open Folder")[0];
+    assert.ok(open, "the chosen folder can be opened");
+    l.press(open);
+    const byButton = l.posted.at(-1);
+    assert.equal(byButton.ref, "t1");
+    assert.ok(byButton.anchor, "the button names its card");
+    // The card named is one that holds the clicked control.
+    const holds = (control: FakeElement, anchor: string): boolean => {
+      for (let at: Any = control; at; at = at.parentNode) {
+        const slot = at.findAll?.((e: FakeElement) => e.classList.contains("run-slot"))[0];
+        if (slot) { return slot.getAttribute("data-anchor") === anchor; }
+      }
+      return false;
+    };
+    assert.ok(holds(link, byLink.anchor));
+    assert.ok(holds(open, byButton.anchor));
   });
 
   it("a refusal names the request and the log, with Restart Background Helper and Open Log", () => {

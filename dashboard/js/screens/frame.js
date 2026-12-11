@@ -381,6 +381,8 @@
 
     /** One button of the failure line: an in-place fix goes out as the shown tab's one-click token. */
     function headFix(fix) {
+      // A command to copy acts in the page itself; the kit's button does it, as on a card.
+      if (fix.copy) { return kit.fixButton(fix, {}); }
       if (fix.token) {
         return kit.fixButton(fix, { confirm: function (token) { if (o.onFixToken) { o.onFixToken(active, token); } } });
       }
@@ -541,6 +543,8 @@
     /** The fix button of an ended run, or null. */
     function fixNode(run) {
       if (!run || run.phase === "running" || !run.fix) { return null; }
+      // A command to copy acts in the page itself; sent to onFix it would reach the extension as no command.
+      if (run.fix.copy) { return kit.fixButton(run.fix, {}); }
       // A fix that acts in place (Start Ollama, a one-click token of the run's tab) is sent only for a
       // person's click, and waits busy until the run it starts replaces this bar.
       if (run.fix.token) {

@@ -93,6 +93,11 @@
 
   // The control the person last clicked; a "nothing opened" line is drawn in its card (style guide 7.14).
   let clicked = null;
+  // Recorded for every click, before any handler redraws the control away. Fix: only a path link set it, so
+  // an Open Log or open-file button sent no card, or the card of the last path link clicked.
+  if (root.document && typeof root.document.addEventListener === "function") {
+    root.document.addEventListener("click", function (event) { clicked = event.target; }, true);
+  }
 
   /**
    * Name the clicked control's card on an open request: the run slot of the nearest block around it. Without
@@ -367,7 +372,8 @@
       onOpenLog: function (runId) { send(withCard({ type: "openLog", runId: runId })); },
       // A failed run's fix button: a file token, a Saropa tab or an allowed command (extension causes.ts).
       onFix: function (fix) {
-        if (fix.ref) { send({ type: "openRef", ref: fix.ref }); return; }
+        // The file button names its card too, so a file that is gone is reported where it was clicked.
+        if (fix.ref) { send(withCard({ type: "openRef", ref: fix.ref })); return; }
         if (fix.tab) { send({ type: "command", command: "saropaTranslate.openScreen", args: fix.tab }); return; }
         send({ type: "command", command: fix.command });
       },
