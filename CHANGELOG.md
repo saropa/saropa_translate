@@ -43,6 +43,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 
 ### Fixed
 
+- The tool's folder in a project is now `.saropa/translate/` instead of `.saropa-translate/`. An existing folder is moved there the first time the tool reads the project, without overwriting any file, and a `.gitignore` that excluded all of `.saropa/` is narrowed so the settings and history are still committed.
 - Setup > Engine: everything in a section is indented under its title; the larger model is titled "Larger model" with its **Advanced model settings** inside it; **Older models** and **Too big for this PC** come last; **Change Folder** sits under a **Model folder** title.
 - An action that failed without an error message no longer reads "The action did not finish: [object Object]"; it shows the reason when one is given, else "The action did not finish."
 - **Do not show again** on a run notification now says when the setting could not be saved, with **Try Again** and **Open Settings**; before, nothing was said and the notifications kept coming.
