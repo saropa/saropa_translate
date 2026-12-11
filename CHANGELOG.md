@@ -441,6 +441,7 @@ A translation of a large project can be started and watched again: the Translate
 - Problems: the line kept after a refused **Accept as Is** shows only once a newer held list no longer has the text (not while a check failed or before it finished), and once closed it does not come back.
 - Problems: a held text whose file still holds the text the hold kept is labeled **Kept text** for every kind of hold, not only the one-item plural hold.
 - `translate.py set --accept-held`: the refusals for a newer held answer or a text changed since the card showed it name the fix the card has (Write by Hand or Edit, or the card's own fix) instead of an **Accept as Is** that is not offered.
+- `translate.py set --accept-held`: the newer-held-answer refusal text itself now says to use the fix the card offers; the shipped string still named **Accept as Is** or Edit.
 
 ### Updated
 
