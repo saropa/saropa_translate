@@ -37,9 +37,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.6.7] - Unreleased
+## [0.7.0] - Unreleased
 
-Plural and ordinal forms are checked in every supported language, Compare Models starts when the models really fit and names any model that cannot run with its fix, and the larger model offers every size that suits this PC. Every run, check, helper job and engine call now writes a dated log you can read on screen, and every failure says why and opens its log. The language table stays readable in a narrower window. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-7)
+Plural and ordinal forms are checked in every supported language, Compare Models starts when the models really fit and names any model that cannot run with its fix, and the larger model offers every size that suits this PC. Every run, check, helper job and engine call now writes a dated log you can read on screen, and every failure says why and opens its log. The language table stays readable in a narrower window. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-7-0)
 
 ### Added
 
