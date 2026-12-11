@@ -7,7 +7,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
+import { CheckCache, cacheFile, projectHash, sharedFile } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
 import { kind as appFilesKind } from "../../src/checks/kinds/appFiles";
@@ -87,6 +87,148 @@ describe("watch helpers (plan 4A.4)", () => {
   it("relative paths only inside the project", () => {
     assert.equal(relativeTo(FOLDER, path.join(FOLDER, "lib", "a.arb")), "lib/a.arb");
     assert.equal(relativeTo(FOLDER, path.resolve("other", "a.arb")), null);
+  });
+});
+
+describe("window focus and shared results", () => {
+  const MIN = 60_000;
+
+  it("focus runs a kind only once its result is older than maxAgeMs", async () => {
+    const engines = new ManualKind("engines", { focus: true, maxAgeMs: 5 * MIN }, false);
+    const { s, timers } = make([engines.def]);
+    s.request("prereq", "test");
+    await flush();
+    s.focus();
+    await flush();
+    assert.equal(engines.runs, 1, "no result yet");
+    engines.resolve();
+    await flush();
+    timers.advance(5 * MIN);
+    s.focus();
+    await flush();
+    assert.equal(engines.runs, 1, "still fresh");
+    timers.advance(1);
+    s.focus();
+    await flush();
+    assert.equal(engines.runs, 2);
+  });
+
+  it("a focus during a run queues nothing, while a request still does", async () => {
+    const engines = new ManualKind("engines", { focus: true, maxAgeMs: 5 * MIN }, false);
+    const { s } = make([engines.def]);
+    s.request("prereq", "test");
+    await flush();
+    s.request("engines", "test");
+    await flush();
+    s.focus();
+    engines.resolve();
+    await flush();
+    assert.equal(engines.runs, 1);
+    // Refresh and state changes run at once, fresh result or not, and queue behind a run.
+    s.request("engines", "refresh");
+    s.request("engines", "refresh");
+    await flush();
+    assert.equal(engines.runs, 2);
+    engines.resolve();
+    await flush();
+    assert.equal(engines.runs, 3);
+  });
+
+  it("a kind without maxAgeMs runs on every focus", async () => {
+    const git = new ManualKind("git", { focus: true });
+    const { s } = make([git.def]);
+    s.request("prereq", "test");
+    await flush();
+    for (const n of [1, 2]) {
+      s.focus();
+      await flush();
+      assert.equal(git.runs, n);
+      git.resolve();
+      await flush();
+    }
+  });
+
+  it("an unmet prerequisite is checked again on focus however fresh", async () => {
+    let runs = 0;
+    const missing = prereqData({ state: "no_python", python: { found: false, version: null, path: null, ok: false, command: ["py"] } });
+    let data = missing;
+    const prereq: CheckDefinition = { kind: "prereq", triggers: { focus: true, maxAgeMs: MIN }, needsFolder: false,
+      run: () => { runs += 1; return Promise.resolve(data); } };
+    const { s } = make([], { definitions: [prereq] });
+    s.focus();
+    await flush();
+    data = prereqData();
+    s.focus();
+    await flush();
+    assert.equal(runs, 2, "Python was installed in between");
+    s.focus();
+    await flush();
+    assert.equal(runs, 2, "passed and fresh");
+  });
+
+  /** Two windows on different projects over one data folder. */
+  function windows(shareable = true) {
+    const store = new Map<string, string>();
+    const fsx = { read: (f: string) => store.get(f) ?? null, write: (f: string, b: string) => { store.set(f, b); } };
+    const timers = new FakeTimers();
+    const open = (folder: string) => {
+      const engines = new ManualKind("engines", { startup: true, focus: true, maxAgeMs: 5 * MIN }, false);
+      engines.def.machineWide = () => shareable;
+      const { s } = make([engines.def], { cache: new CheckCache(fsx, () => "D", () => folder), timers, now: () => new Date(timers.now) });
+      return { s, engines };
+    };
+    return { store, timers, a: open("one"), b: open("two") };
+  }
+
+  it("another window takes a fresh shared result instead of running", async () => {
+    const { store, timers, a, b } = windows();
+    a.s.request("prereq", "test");
+    b.s.request("prereq", "test");
+    await flush();
+    a.s.request("engines", "test");
+    await flush();
+    a.engines.resolve({ from: "a" });
+    await flush();
+    assert.ok(store.has(sharedFile("D", "engines")));
+    const seen: CheckKind[] = [];
+    b.s.onResult((r) => seen.push(r.kind));
+    b.s.focus();
+    b.s.focus();
+    await flush();
+    assert.equal(b.engines.runs, 0);
+    assert.deepEqual(b.s.get("engines")?.data, { from: "a" });
+    assert.equal(seen.filter((k) => k === "engines").length, 1, "screens are told once");
+    // Once it is old, the next window to look runs the check itself.
+    timers.advance(5 * MIN + 1);
+    b.s.focus();
+    await flush();
+    assert.equal(b.engines.runs, 1);
+  });
+
+  it("start-up uses a shared result; one about its own project is not shared", async () => {
+    const shared = windows();
+    shared.a.s.request("prereq", "test");
+    await flush();
+    shared.a.s.request("engines", "test");
+    await flush();
+    shared.a.engines.resolve();
+    await flush();
+    shared.b.s.start();
+    await flush();
+    assert.equal(shared.b.engines.runs, 0);
+
+    const own = windows(false);
+    own.a.s.request("prereq", "test");
+    own.b.s.request("prereq", "test");
+    await flush();
+    own.a.s.request("engines", "test");
+    await flush();
+    own.a.engines.resolve();
+    await flush();
+    assert.ok(!own.store.has(sharedFile("D", "engines")));
+    own.b.s.focus();
+    await flush();
+    assert.equal(own.b.engines.runs, 1);
   });
 });
 

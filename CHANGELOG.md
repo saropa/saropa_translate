@@ -43,6 +43,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 
 ### Fixed
 
+- Switching between VS Code windows no longer rechecks the engines each time: a window focus checks only when the last result is more than 5 minutes old, and open windows share one fresh engine result.
 - The Commit, Reports and Logs screens read more plainly: sections are visibly separated and sub-parts indented, buttons and report options name what they act on, each fact is said once, the result of Undo Commit stays on screen, warnings carry their fix and log button, and each log shows its outcome in words.
 - Errors and offers explain themselves: every file, folder and log named on a screen or notice is clickable, messages no longer show exit codes or internal IDs and say what to do, and update and install offers say what they are for.
 - **Setup > Languages** and **Setup > Settings** are clearer: every part has a title and subsections look like subsections; buttons name what they change (**Choose English File…**, **Keep This List**, **Change Folder…**); a failed check shows why with **Try Again**; blocked idle runs and log folders have a button that opens the right place; and outdated or jargon wording is rewritten.

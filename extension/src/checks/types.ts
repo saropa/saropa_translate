@@ -105,7 +105,10 @@ export interface CheckContext {
 export interface CheckTriggers {
   /** Once when the extension starts, after start-up settles. */
   startup?: boolean;
-  /** When the VS Code window regains focus (plan 4.2: no "check again" button after an install). */
+  /**
+   * When the VS Code window regains focus (plan 4.2: no "check again" button after an install). With
+   * maxAgeMs, only once the result is older than that; without it, on every focus.
+   */
   focus?: boolean;
   /** Glob patterns, relative to the project folder, whose changes rerun the kind (debounced). */
   files?: readonly string[];
@@ -113,7 +116,7 @@ export interface CheckTriggers {
   after?: CheckKind[];
   /** Rerun this often while a screen that shows the kind is visible. */
   everyMs?: number;
-  /** A cached result older than this counts as stale when a tab opens. */
+  /** A cached result older than this counts as stale when a tab opens or the window regains focus. */
   maxAgeMs?: number;
 }
 
@@ -124,6 +127,11 @@ export interface CheckDefinition<T = unknown> {
   triggers: CheckTriggers;
   /** True when the kind reads the project and cannot run with no folder open. */
   needsFolder?: boolean;
+  /**
+   * True for data that holds for the whole PC and says nothing about the open project: other windows then
+   * use it while it is within maxAgeMs instead of running the check again. Absent: never shared.
+   */
+  machineWide?(data: T | null): boolean;
 }
 
 /**
