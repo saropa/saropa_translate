@@ -25,8 +25,9 @@ Security (D27: owner only, loopback only, per-session token):
   script carrying a fresh CSP nonce. The token never appears in a URL. The
   extension reads the token from the session file (``session_file``),
   which only the logged-on user can read.
-* **Hardening.** Bodies over ``MAX_BODY`` are refused; only GET and POST
-  exist; static files come from an allowlist of extensions inside the
+* **Hardening.** Bodies over ``MAX_BODY`` are refused, whether sized by
+  ``Content-Length`` or sent chunked; malformed chunking is refused; only GET
+  and POST exist; static files come from an allowlist of extensions inside the
   dashboard folder; every answer carries ``nosniff`` and a CSP that allows
   only this origin and no framing.
 """
@@ -36,6 +37,7 @@ import hmac
 import html
 import json
 import logging
+import re
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -43,7 +45,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Protocol
+from typing import BinaryIO, Protocol
 from urllib.parse import parse_qs, urlsplit
 
 from . import api
@@ -55,6 +57,10 @@ DASHBOARD = Path(__file__).resolve().parents[3] / "dashboard"
 COOKIE = "saropa_session"
 OPEN_CODE_SECONDS = 120
 MAX_BODY = 1024 * 1024
+# Chunked framing bounds: the longest size or trailer line, and how many trailer lines are read.
+MAX_CHUNK_LINE = 1024
+MAX_TRAILERS = 32
+_HEX = re.compile(rb"[0-9A-Fa-f]+")
 # Static files the pages need; anything else is 404.
 STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
@@ -345,11 +351,7 @@ class App:
             return _error(415, "", api.ERR_INVALID, ["content type must be application/json"])
         if len(req.body) > MAX_BODY:
             return _error(413, "", api.ERR_INVALID, ["body too large"])
-        # Fix: the shell reads Content-Length bytes only, so a chunked body arrives here empty and was reported as
-        # "body is not JSON", which said nothing about the cause. It is now refused by its real reason.
-        if "chunked" in (req.headers.get("transfer-encoding") or "").lower():
-            return self._unreadable(411, "POST /api/action was sent in chunks without a Content-Length header, "
-                                         "so its content was not read")
+        # The body arrives decoded whatever its framing (read_body), so there is nothing to check about it here.
         try:
             action = json.loads(req.body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -381,6 +383,86 @@ def resolve_view(bundle: Mapping, name: str, params: Mapping) -> object:
     return views.get(name)
 
 
+class BodyError(Exception):
+    """A request body that cannot be read: the HTTP status to answer and the reason to show and log."""
+
+    def __init__(self, status: int, why: str):
+        """Keep the status and the reason; the reason never repeats the body."""
+        super().__init__(why)
+        self.status = status
+        self.why = why
+
+
+def _chunk_line(stream: BinaryIO) -> bytes:
+    """One CRLF-ended line of the chunk framing, without the CRLF."""
+    # The limit stops a sender that never ends a line from filling memory.
+    line = stream.readline(MAX_CHUNK_LINE + 1)
+    if len(line) > MAX_CHUNK_LINE:
+        raise BodyError(400, "bad chunked body: a framing line is too long")
+    # No CRLF at the end means the connection ended mid-line, or the sender used a bare newline.
+    if not line.endswith(b"\r\n"):
+        raise BodyError(400, "bad chunked body: a framing line does not end with CRLF")
+    return line[:-2]
+
+
+def read_chunked(stream: BinaryIO) -> bytes:
+    """Decode a ``Transfer-Encoding: chunked`` body (RFC 9112 section 7.1), at most ``MAX_BODY`` bytes.
+
+    Why: extension builds up to 0.6.6 send every POST this way (Node does when no Content-Length is set), and
+    ``http.server`` does not decode it.
+    """
+    body = bytearray()
+    while True:
+        # A chunk starts with its size in hex; anything after ";" is an extension, which is ignored.
+        size_text = _chunk_line(stream).split(b";", 1)[0].strip(b" \t")
+        # int(x, 16) alone would also take "-1", "+1", "0x1" and "1_0".
+        if not _HEX.fullmatch(size_text):
+            raise BodyError(400, "bad chunked body: a chunk size is not a hexadecimal number")
+        size = int(size_text, 16)
+        # Size 0 is the last chunk.
+        if size == 0:
+            break
+        # Same limit as Content-Length, checked before the chunk is read into memory.
+        if len(body) + size > MAX_BODY:
+            raise BodyError(413, "body too large")
+        data = stream.read(size)
+        # A short read means the sender stopped early; a partial action must not run.
+        if len(data) != size:
+            raise BodyError(400, "bad chunked body: it ended inside a chunk")
+        # The CRLF after the data proves the announced size was right.
+        if stream.read(2) != b"\r\n":
+            raise BodyError(400, "bad chunked body: a chunk is not followed by CRLF")
+        body += data
+    # Optional trailer headers end with an empty line; they are read and dropped, and their number is bounded.
+    for _ in range(MAX_TRAILERS + 1):
+        if not _chunk_line(stream):
+            return bytes(body)
+    raise BodyError(400, "bad chunked body: too many trailer lines")
+
+
+def read_body(headers: Mapping, stream: BinaryIO) -> bytes:
+    """The request body by its framing: chunked, or ``Content-Length`` bytes, or none.
+
+    *headers* is looked up by the names ``Content-Length`` and ``Transfer-Encoding`` (the handler's own
+    headers object ignores case).
+    """
+    coding = (headers.get("Transfer-Encoding") or "").strip().lower()
+    # No Transfer-Encoding: the length header says how much to read.
+    if not coding:
+        length = int(headers.get("Content-Length") or 0)
+        # Refuse before reading: a huge body is never pulled into memory.
+        if length > MAX_BODY:
+            raise BodyError(413, "body too large")
+        return stream.read(length) if length else b""
+    # Only plain chunked is decoded; a compressed coding would reach the JSON reader as garbage.
+    if coding != "chunked":
+        raise BodyError(501, "the only transfer encoding this helper reads is chunked")
+    # Two framings that can disagree are the classic request smuggling input, so the request is refused.
+    if headers.get("Content-Length") is not None:
+        raise BodyError(400, "a request must not have both Content-Length and Transfer-Encoding")
+    return read_chunked(stream)
+
+
 class _Handler(BaseHTTPRequestHandler):
     """Reads one request, hands it to ``App.handle``, writes the answer."""
 
@@ -389,12 +471,15 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _serve(self) -> None:
         """Common path for GET and POST."""
-        length = int(self.headers.get("Content-Length") or 0)
-        # Refuse before reading: a huge body is never pulled into memory.
-        if length > MAX_BODY:
-            resp = _error(413, "", api.ERR_INVALID, ["body too large"])
+        # Fix ("body is not JSON"): only Content-Length bytes were read, so a chunked body arrived empty.
+        # Host and token are still checked by App.handle, the same for both framings.
+        try:
+            body = read_body(self.headers, self.rfile)
+        except BodyError as exc:
+            # An unreadable body never reaches the app; the reason goes to the caller and the helper log.
+            _log.warning("request rejected: %s", exc.why)
+            resp = _error(exc.status, "", api.ERR_INVALID, [exc.why])
         else:
-            body = self.rfile.read(length) if length else b""
             req = Request(self.command, self.path, {k.lower(): v for k, v in self.headers.items()}, body)
             resp = self.server.app.handle(req)
         self.send_response(resp.status)
