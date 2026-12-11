@@ -68,6 +68,7 @@
   function openButton(row, state, ctx, kind) {
     if (!state.canOpen) { return null; }
     const busy = state.busy && state.busy.name === row.name && state.busy.what === "open";
+    // The label says what opens and where: a bare "Open" named neither.
     return kit.button({ label: busy ? t("projects.row.opening") : t("projects.row.open"), icon: "folder-opened", kind: kind || "secondary",
       ariaLabel: t("projects.row.open_name", { name: row.name }), disabled: Boolean(state.busy),
       onClick: function () { ctx.op("open", { name: row.name }); } });
@@ -87,6 +88,21 @@
       : openButton(row, state, ctx);
     // Waiting and nothing-to-do are neutral info; a blocked row is a warning.
     return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle + (blocked && row.here ? "_here" : "")), fix);
+  }
+
+  /**
+   * The project's folder. Where the host can show folders it is a link that opens it in the file manager.
+   * Fix: the path was plain text, so the one way to look at the folder was to type it out.
+   */
+  function folderPath(row, state, ctx) {
+    // A host that cannot show a folder gets plain text: a link that does nothing would be worse.
+    if (!state.canReveal) { return el("span", { class: "kit-muted projects-path", text: row.folder }); }
+    // The navigation-link look (style guide 5.2): the arrow says it goes elsewhere, and nothing runs.
+    const link = kit.button({ label: row.folder, kind: "link", icon: "arrow-right", ariaLabel: t("projects.row.reveal_name", { name: row.name }),
+      title: t("projects.row.reveal_name", { name: row.name }), busyOnClick: false,
+      onClick: function () { ctx.op("reveal", { name: row.name }); } });
+    link.classList.add("projects-path");
+    return link;
   }
 
   /** The row's result line after a refused click: the tool's words, Try Again, and Open Log when one was written. */
@@ -125,7 +141,7 @@
         // A blocked row's Open is the one beside its warning; a second, identical one is not drawn.
         row.here || isBlocked(row) ? null : openButton(row, state, ctx)
       ]),
-      el("span", { class: "kit-muted projects-path", text: row.folder }),
+      folderPath(row, state, ctx),
       idleLine(row, state, ctx),
       rowNote(row, state, ctx)
     ]);
@@ -162,8 +178,9 @@
     if (!state.rows.length) {
       return [kit.empty(t("projects.empty"), { label: t("projects.empty.open_folder"), onClick: function () { ctx.command("vscode.openFolder"); } }), note];
     }
+    // No title of its own: the tab and the headline above ("2 projects") already name the list, and a third
+    // "Projects" said the same thing again. The name stays for screen readers.
     return el("section", { class: "projects-card", "aria-label": t("projects.title") }, [
-      el("h3", { class: "projects-title", text: t("projects.title") }),
       el("ul", { class: "projects-list" }, state.rows.map(function (r) { return projectRow(r, state, ctx); })),
       // A click on a project that left the list: said once under the list (nothing changed).
       note
@@ -189,8 +206,10 @@
   }
 
   /** Python or the tool files are missing: nothing here can be read until Setup > Engine fixes it. */
-  function unavailable(ctx) {
-    return kit.unavailable({ title: t("projects.unavailable.title"), why: t("projects.unavailable.why"),
+  function unavailable(prereq, ctx) {
+    // Which of the three is missing: "Python or the tool files" left the reader to guess.
+    const why = prereq === "no_python" || prereq === "old_python" ? prereq : "no_tool";
+    return kit.unavailable({ title: t("projects.unavailable.title"), why: t("projects.unavailable." + why),
       action: { label: t("projects.unavailable.open_engine"), onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } } });
   }
 
@@ -284,12 +303,12 @@
       const bad = !off && (state.status === "failed" || state.lastGood);
       // checkedAt is in the key for the failed card, whose "Last good check" label shows it.
       const headParts = [state.rows.length, state.rows.map(function (r) { return r.on; }), state.checkedAt, state.idleOn, state.idleBlocked];
-      slots.off.draw(off ? state.prereq : null, function () { return off ? unavailable(ctx) : null; });
+      slots.off.draw(off ? state.prereq : null, function () { return off ? unavailable(state.prereq, ctx) : null; });
       slots.failed.draw(bad ? [state.status, state.error, state.retrying, headParts] : null,
         function () { return bad ? failed(state, ctx) : null; });
       // With a last good list the headline sits inside the failure card, under its label.
       slots.head.draw(listed && !bad ? headParts : null, function () { return listed && !bad ? head(state, ctx) : null; });
-      slots.list.draw(listed ? [state.rows, state.busy, state.note, state.canOpen] : null,
+      slots.list.draw(listed ? [state.rows, state.busy, state.note, state.canOpen, state.canReveal] : null,
         function () { return listed ? listCard(state, ctx) : null; });
       // After the host's own redraw steps, which park focus on the panel when the focused control is gone.
       if (wanted && typeof root.setTimeout === "function") {

@@ -112,7 +112,7 @@ describe("projects screen", () => {
 
   it("says once that idle runs cannot start, with Open Settings", () => {
     const d = show(view({ idleOn: true, idleBlocked: true }));
-    assert.match(d.screen.textContent, /Idle runs cannot start\./);
+    assert.match(d.screen.textContent, /Background runs cannot start while the PC is idle\./);
     d.buttons("Open Settings")[0].click();
     assert.deepEqual(d.last(), { type: "switchTab", tab: "settings" });
   });
@@ -143,6 +143,13 @@ describe("projects screen", () => {
       { name: "b", folder: "D:\\src\\b", rank: 2, on: true, here: false, canUp: true, canDown: false, idle: null },
     ] }));
     assert.equal(d.doc.activeElement?.getAttribute("aria-label"), "Background runs for a");
+  });
+
+  it("a project's folder path is a link that shows the folder; without that ability it is plain text", () => {
+    const d = show(view({ canReveal: true }));
+    d.byLabel("Show the folder of b in the file manager")[0].click();
+    assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "reveal", args: { name: "b" } });
+    assert.equal(show(view()).byLabel("Show the folder of b in the file manager").length, 0);
   });
 
   it("an empty list says how a project is added, with Open Folder", () => {
