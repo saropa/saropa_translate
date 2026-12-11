@@ -75,6 +75,8 @@
 /* The status filter sits after the title and pushes the sort to the far end, so the two toggle groups read as
    two controls; both wrap to their own line when the list is narrow. */
 .ov-languages-head .ov-filter { margin-right: auto; }
+/* The sort chips with the words that say what they do. */
+.ov-sort { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 /* No row under the chosen filter: one muted line with its way back. */
 .ov-filter-empty { margin: 0; }
 .ov-filter-empty > .btn-link { margin-inline-start: var(--space-2); }
@@ -299,7 +301,7 @@ body.vscode-reduce-motion .ov-row-chevron,
 body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }
 
 /*
- * The project choices (settings UI plan 4.5). The rows reuse the shared set-* row, (i) and switch
+ * The project choices (settings UI plan 4.5). The rows reuse the shared set-* row, Explain toggle and switch
  * styles of settings.css; only the layout of the picks and ticks is this tab's own. Tokens only; rows
  * wrap so nothing scrolls sideways at 380 px.
  */
@@ -332,6 +334,8 @@ body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }
    Plain rows, no boxes (UI guide 5.3). */
 .ov-app-langs, .ov-app-texts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .ov-app-texts { padding-left: var(--space-4); }
+/* "Texts by language" is a part of the Repairs card, not a section of the page: indented, no hairline. */
+.ov-card .ov-app-fold { margin-left: var(--space-4); border-top: 0; }
 .ov-app-texts[hidden] { display: none; }
 .ov-app-lang-head, .ov-app-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .ov-app-text code { font-size: var(--text-small); }

@@ -5,7 +5,7 @@ part of the hub (``commit_value``, the CLI actions of WS07, the daemon of
 WS11) asks ``LevelStore.transition`` and gets a history record or a
 ``TransitionRefused``.
 
-History lives in ``<project>/.saropa-translate/levels.jsonl`` (the C12
+History lives in ``<project>/.saropa/translate/levels.jsonl`` (the C12
 proposal) until the translation memory's ``events`` table exists (WS12,
 blocked on D19-D21). Append-only: undo writes a new record and never
 deletes one.
@@ -21,10 +21,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from hub.project_folder import project_folder
 from hub.validate.levels import APPROVED, IMPORT, LEVELS
 
 from . import _jsonl
-from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
+from ._common import StringId, new_id, utc_now, value_hash
 
 FILE_NAME = "levels.jsonl"
 SCHEMA = "levels.v1"
@@ -207,8 +208,8 @@ class LevelStore:
 
     @classmethod
     def for_project(cls, project_root: Path) -> LevelStore:
-        """The store at ``<project>/.saropa-translate/levels.jsonl``."""
-        return cls(Path(project_root) / STATE_FOLDER / FILE_NAME)
+        """The store at ``<project>/.saropa/translate/levels.jsonl``."""
+        return cls(project_folder(project_root) / FILE_NAME)
 
     def records(self) -> list[dict]:
         """Every record in history order; StoreReadError on a damaged file or level."""

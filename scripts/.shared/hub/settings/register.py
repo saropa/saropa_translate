@@ -8,7 +8,7 @@ Two writes, both atomic JSON (``project_config._io``):
    kept as they are. ``add`` never sets ``migration_approved``: the owner
    approves each project's migration (ruling D30) with ``projects approve``,
    which calls ``set_approval``.
-2. ``<project>/.saropa-translate/config.yaml``, built from the catalogs
+2. ``<project>/.saropa/translate/config.yaml``, built from the catalogs
    ``project_config.detect`` finds, only when the project has no config
    yet. An existing config is never overwritten; it is validated and its
    problems are reported.
@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hub.project_folder import keep_committed, project_folder
 from hub.project_config import CONFIG_DIR, ConfigError, config_path, detect, parse
 from hub.project_config import load as load_config
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
@@ -81,7 +82,10 @@ def _config(folder: Path, name: str, hub_file: Path | None = None) -> tuple[str,
     except ConfigError as exc:
         return CONFIG_INVALID, [], list(exc.problems)
     # *hub_file* keeps the project untouched until the person saves the settings into it.
-    write_json_atomic(hub_file or folder / CONFIG_DIR / CONFIG_FILE, data)
+    write_json_atomic(hub_file or project_folder(folder) / CONFIG_FILE, data)
+    # A file written into the project must not be hidden by an ignored .saropa/ folder.
+    if hub_file is None:
+        keep_committed(folder)
     return CONFIG_HUB if hub_file else CONFIG_WRITTEN, [{"name": r["name"], "adapter": r["adapter"], "locales": r.get("locales", data["locales"])}
                             for r in data["resources"]], []
 

@@ -2,7 +2,7 @@
  * The UI kit of the editor screens (plan 7, style guide 3 to 6): every piece a tab draws with, so the
  * nine tabs look and behave as one product. Loaded by dashboard/screens.html after js/i18n.js.
  *
- *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
+ *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, explain, clearBusy, chips, filterChips,
  *     groupedList (summary rows, paging, compact rows), skeleton, firstCheck, headline, failure, unavailable, approvalLine, allowButton, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, duration, runWorkMs, runPace, refreshTimes, tp,
  *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning }
@@ -407,7 +407,41 @@
   }
 
   /**
-   * A quiet toolbar icon button ("...", (i), x, Refresh): the label is its accessible name and tooltip.
+   * A setting's explanation as a disclosure (style guide 5.2): a text button with a chevron and the word
+   * "Explain", and the paragraph it opens inline. spec: {id (the paragraph's DOM id), text, about (the
+   * element naming the setting), open, onToggle(open)}. Returns {button, about}; the caller places both.
+   * Fix: this was an (i) icon button built six times, which did not look like something that expands, and
+   * whose tooltip was a sentence templated from the setting's name ("What If this model will not load,
+   * try does"). The name now reaches a screen reader through aria-describedby, so no sentence is built.
+   * The class names set-info and set-about are the hooks of the styles and tests.
+   */
+  function explain(spec) {
+    let open = Boolean(spec.open);
+    const about = el("p", { class: "set-about", id: spec.id, hidden: !open, text: spec.text });
+    const node = button({ label: t("kit.explain"), kind: "link", icon: open ? "chevron-down" : "chevron-right",
+      onClick: function () {
+        open = !open;
+        about.hidden = !open;
+        node.setAttribute("aria-expanded", String(open));
+        // The chevron points down while the text is shown, as every fold on these screens does.
+        node.children[0].classList.remove(open ? "codicon-chevron-right" : "codicon-chevron-down");
+        node.children[0].classList.add(open ? "codicon-chevron-down" : "codicon-chevron-right");
+        // A tab that redraws its rows keeps the open state itself.
+        if (typeof spec.onToggle === "function") { spec.onToggle(open); }
+      } });
+    node.classList.add("set-info");
+    node.setAttribute("aria-expanded", String(open));
+    node.setAttribute("aria-controls", spec.id);
+    // "Explain" repeats on every row, so the setting's own name is read after it.
+    if (spec.about) {
+      spec.about.setAttribute("id", spec.id + "-name");
+      node.setAttribute("aria-describedby", spec.id + "-name");
+    }
+    return { button: node, about: about };
+  }
+
+  /**
+   * A quiet toolbar icon button ("...", x, Refresh): the label is its accessible name and tooltip.
    * Look (style guide 5.2, plan 5.2): VS Code's own toolbar icon, the native .tool-btn (no fill, the icon
    * color, the toolbar hover). It used to be the filled blue .btn, so a row of (i) and x squares had the
    * weight of an alert badge and outranked the real actions.
@@ -2426,7 +2460,7 @@
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,
-    icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton,
+    icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton, explain: explain,
     setBusy: setBusy, clearBusy: clearBusy,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
     groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections,

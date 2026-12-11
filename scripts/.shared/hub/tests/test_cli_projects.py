@@ -71,7 +71,7 @@ class _Folders(unittest.TestCase):
 
     def config(self) -> dict:
         """The written project config."""
-        return json.loads((self.project / ".saropa-translate/config.yaml").read_text(encoding="utf-8"))
+        return json.loads((self.project / ".saropa/translate/config.yaml").read_text(encoding="utf-8"))
 
 
 class DetectTests(_Folders):
@@ -164,7 +164,7 @@ class AddTests(_Folders):
         # when registered. It now writes nothing into the project either; projconf save --apply saves.
         self.assertEqual(self.cli("projects", "add", str(self.project))[0], 0)
         self.assertEqual({p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}, before)
-        self.assertFalse((self.project / ".saropa-translate").exists())
+        self.assertFalse((self.project / ".saropa/translate").exists())
 
     def test_catalogs_untouched(self):
         """Registering changes no catalog byte."""
@@ -176,15 +176,15 @@ class AddTests(_Folders):
         """The same folder again: already registered, registry and config unchanged."""
         register.add(self.root, self.project)
         reg = (self.root / "registry.yaml").read_bytes()
-        cfg = (self.project / ".saropa-translate/config.yaml").read_bytes()
+        cfg = (self.project / ".saropa/translate/config.yaml").read_bytes()
         result = register.add(self.root, self.project, "other_name")
         self.assertEqual((result.status, result.name, result.config), (register.ALREADY, "app", register.CONFIG_KEPT))
         self.assertEqual((self.root / "registry.yaml").read_bytes(), reg)
-        self.assertEqual((self.project / ".saropa-translate/config.yaml").read_bytes(), cfg)
+        self.assertEqual((self.project / ".saropa/translate/config.yaml").read_bytes(), cfg)
 
     def test_existing_config_kept(self):
         """A hand-written config is never overwritten; its problems are reported."""
-        path = self.project / ".saropa-translate/config.yaml"
+        path = self.project / ".saropa/translate/config.yaml"
         _write(path, {"schema": "project-config.v1", "resources": []})
         before = path.read_bytes()
         result = register.add(self.root, self.project)
@@ -209,7 +209,7 @@ class AddTests(_Folders):
                                              "projects": {"app": {"path": str(self.root)}}})
         result = register.add(self.root, self.project)
         self.assertEqual(result.status, register.REFUSED)
-        self.assertFalse((self.project / ".saropa-translate").exists())
+        self.assertFalse((self.project / ".saropa/translate").exists())
 
     def test_damaged_registry_stops(self):
         """A registry that is not JSON raises and is left as it is."""

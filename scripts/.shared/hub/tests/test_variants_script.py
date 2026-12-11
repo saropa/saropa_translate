@@ -51,7 +51,7 @@ def rule_set(*pairs) -> rules.RuleSet:
 
 def configure(project: ProjectRef, active: bool = True) -> ProjectRef:
     """*project* reloaded with (or without) ``varieties.zh`` holding the explicit base zh-CN."""
-    path = Path(project.root) / ".saropa-translate" / "config.json"
+    path = Path(project.root) / ".saropa/translate" / "config.json"
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg.pop("varieties", None)
     # Only an explicit base switches WS27 on (the activation gate).

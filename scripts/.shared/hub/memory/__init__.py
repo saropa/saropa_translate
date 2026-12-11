@@ -1,7 +1,7 @@
 """Per-project hub memory files (WS09): protected values, known-bad outputs, provenance, quality levels.
 
 Every store is an append-only JSON-lines file under the project's committed
-``.saropa-translate/`` folder (hub plan 11), read loudly (an unreadable
+``.saropa/translate/`` folder (hub plan 11), read loudly (an unreadable
 line stops the caller; invariant 3). ``tm_client.py`` (the Python client of
 the translation memory service) belongs to WS12 and is not imported here.
 """

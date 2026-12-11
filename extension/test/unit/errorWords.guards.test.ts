@@ -26,13 +26,10 @@ function englishStrings(): [string, string][] {
     .map(([key, value]): [string, string] => [`${path.basename(file)} ${key}`, value]));
 }
 
-// The self-update message is being rewritten separately; its entry leaves this list with that work.
-const PENDING = /^bundle\.l10n\.json Update failed: /;
-
 describe("error words guard", () => {
   it("no English string shows an exit code, a command ID or a job action ID", () => {
     const banned = /exit(?:ed with)? code|\bsaropaTranslate\.[a-z]\w+|\bjobs\.[a-z_]+\b|\{command_id\}/i;
-    const bad = englishStrings().filter(([where, text]) => !PENDING.test(where) && banned.test(text));
+    const bad = englishStrings().filter(([, text]) => banned.test(text));
     assert.deepEqual(bad, []);
   });
 });

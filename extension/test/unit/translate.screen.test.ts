@@ -61,7 +61,7 @@ const button = (panel: FakeElement, label: string) => {
   return found[0];
 };
 /**
- * A visible button by its accessible name. The language table's row links have short labels ("View 2",
+ * A visible button by its accessible name. The language table's row links have short labels ("View 2 Errors",
  * "Translate") that repeat from row to row; the accessible name names the language, so a row's own
  * button is found by it.
  */
@@ -75,7 +75,7 @@ const named = (panel: FakeElement, ariaLabel: string) => {
 const EXPECTED: Record<string, string | null> = {
   not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
   better_model: "Translate 114 Texts", engine_missing: "Start Ollama", translation_off: "Create Regional English",
-  running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
+  running: null, finished_held: "Review 12 Held-Back Texts", stopped: "Translate 114 Texts", nothing_to_do: null,
   // Owner ruling (contacts report): a failed count leaves Translate on and blue, without a number.
   failed: "Translate Texts", not_available: "Choose Languages", confirm: "Translate 114 Texts",
   not_approved: "Allow Changes", read_only: null,
@@ -168,7 +168,7 @@ describe("translate screen states", () => {
     button(l.panel, "Translate 114 Texts").click();
     button(l.panel, "Preview Texts").click();
     // W9 (UX redesign 7.2): a row with broken texts carries Fix {n}, not the tab's primary.
-    const fix = button(l.panel, "View 2");
+    const fix = button(l.panel, "View 2 Errors");
     assert.ok(!fix.classList.contains("btn-primary"));
     fix.click();
     const ops = l.posted.filter((m) => m.type === "op").map((m) => m.op);
@@ -176,7 +176,7 @@ describe("translate screen states", () => {
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1)!.args, { locale: "ja", severity: "broken" });
     assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
     const held = show("finished_held");
-    button(held.panel, "Review 12 Held Back").click();
+    button(held.panel, "Review 12 Held-Back Texts").click();
     assert.deepEqual(held.posted[held.posted.length - 1], { type: "switchTab", tab: "review" });
   });
 
@@ -311,12 +311,12 @@ describe("translate screen states", () => {
   it("a resumed translation run (no running languages on the tab) still points to the sidebar", () => {
     const l = show("running", { running: null });
     assert.match(l.panel.textContent, /Progress, Pause and Stop are in the sidebar, under Translate\./);
-    assert.doesNotMatch(l.panel.textContent, /Another run is under way on this screen\./);
+    assert.doesNotMatch(l.panel.textContent, /Another run is under way\. Translate returns when it ends\./);
     // A run the page itself draws (not pausable: a preview) keeps the busy reason.
     const other = show("running", { running: null });
     const run = { ...json(path.join(STATES, "running", "frame.json")).run, pausable: false };
     other.send({ type: "frame", frame: { ...json(path.join(STATES, "running", "frame.json")), tabs: [], run } });
-    assert.match(other.panel.textContent, /Another run is under way on this screen\./);
+    assert.match(other.panel.textContent, /Another run is under way\. Translate returns when it ends\./);
   });
 
   // Review fix: the early return for a run drawn by the sidebar skipped the screen reader's "started" announcement.
@@ -365,14 +365,16 @@ describe("translate screen states", () => {
 
   it("the languages, model and background lines are read-only, each with the button that changes it", () => {
     const l = show("ready", { modelLine: { main: "Qwen 3.5 9B", others: [{ language: "French", model: "Gemma 3 12B" }] }, background: false });
-    assert.match(l.panel.textContent, /Languages:French, German and 2 moreChange Languages/);
+    // With the language table drawn there is no second list of the languages: the table's head holds the button.
+    assert.doesNotMatch(l.panel.textContent, /Languages:/);
+    assert.match(l.panel.textContent, /Run settingsModel:/);
     assert.match(l.panel.textContent, /Model:Qwen 3\.5 9B \(French: Gemma 3 12B\)Change Model/);
-    assert.match(l.panel.textContent, /Background runs:This project is not included\.Change in Projects/);
+    assert.match(l.panel.textContent, /Background runs:This project is not included\.Change Background Runs/);
     button(l.panel, "Change Languages").click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "openLanguages", args: null });
     button(l.panel, "Change Model").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
-    button(l.panel, "Change in Projects").click();
+    button(l.panel, "Change Background Runs").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "projects" });
     // None of them is the tab's primary: Translate stays the one primary.
     assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
@@ -381,8 +383,8 @@ describe("translate screen states", () => {
   // After the checking rules change: how many stored translations now fail, with the way to them in the same line.
   it("translations failing a newer check: a warning line with Review Them; none draws nothing", () => {
     const l = show("ready", { stricter: 1234 });
-    assert.match(l.panel.textContent, /1,234 translations fail a newer check\.Review Them/);
-    const line = button(l.panel, "Review Them");
+    assert.match(l.panel.textContent, /1,234 translations fail a check added after they were made\.Review Failing Translations/);
+    const line = button(l.panel, "Review Failing Translations");
     // It only opens another tab: never the tab's blue button, which stays Translate.
     assert.ok(!line.classList.contains("btn-primary"));
     assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
@@ -391,12 +393,12 @@ describe("translate screen states", () => {
     // The warning carries its one icon on the line itself.
     assert.ok(line.parentNode!.querySelectorAll(".kit-status.level-attention").length === 1, "warning icon on the line");
     const one = show("ready", { stricter: 1 });
-    assert.match(one.panel.textContent, /1 translation fails a newer check\./);
+    assert.match(one.panel.textContent, /1 translation fails a check added after it was made\./);
     // Zero, or a host that sends no count: no line, no button and no green "0".
     for (const extra of [{ stricter: 0 }, {}]) {
       const none = show("ready", extra);
-      assert.doesNotMatch(none.panel.textContent, /newer check/);
-      assert.equal(none.panel.querySelectorAll("button").filter((b) => b.textContent === "Review Them" && visible(b, none.panel)).length, 0);
+      assert.doesNotMatch(none.panel.textContent, /check added after/);
+      assert.equal(none.panel.querySelectorAll("button").filter((b) => b.textContent === "Review Failing Translations" && visible(b, none.panel)).length, 0);
     }
   });
 
@@ -443,7 +445,7 @@ describe("translate screen states", () => {
     named(l.panel, "Translate Only German").click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "tok:only:de" });
     // A row with broken texts has Fix {n} on the closed row, beside its Translate.
-    assert.equal(button(l.panel, "View 2").textContent, "View 2");
+    assert.equal(button(l.panel, "View 2 Errors").textContent, "View 2 Errors");
     named(l.panel, "Translate Only Portuguese (Brazil)").click();
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "translateOnly", args: { locale: "pt-BR" } });
     // No row offers the repair or cleanup items: they moved to Problems.
@@ -473,7 +475,7 @@ describe("translate screen states", () => {
     const l = show("ready", { regional: { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 } });
     assert.doesNotMatch(l.panel.textContent, /Overview tab/);
     // UI plan 4.4c: the fix opens Setup > Languages, never a Check page.
-    button(l.panel, "Open Languages").click();
+    button(l.panel, "Add Regional English").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 });
@@ -515,7 +517,7 @@ describe("translate screen: regional ticks and the text list place", () => {
     const chosen = show("ready", { manifest: { stale: false, differences: [] }, ...place({ folder: "D:/p/lib/l10n" }) });
     assert.match(chosen.panel.textContent, /D:\/p\/lib\/l10n/);
     assert.ok(button(chosen.panel, "Update Flutter Text List"));
-    button(chosen.panel, "Find Them Automatically").click();
+    button(chosen.panel, "Find Files Automatically").click();
     assert.deepEqual(chosen.posted[chosen.posted.length - 1], { type: "op", tab: "translate", op: "manifestReset", args: null });
   });
 
@@ -542,8 +544,8 @@ describe("translate screen: every warning has its fix", () => {
 
   it("a stopped run says to press the button again and keeps its sentence out of other states", () => {
     const l = show("stopped");
-    assert.match(l.panel.textContent, /Press the button again to finish\. Texts already written are kept\./);
-    assert.doesNotMatch(show("ready").panel.textContent, /Press the button again to finish/);
+    assert.match(l.panel.textContent, /Start the run again to finish it\. Texts already written are kept\./);
+    assert.doesNotMatch(show("ready").panel.textContent, /Start the run again to finish it/);
   });
 
   it("an uncounted result offers Count Again inside the result card", () => {
@@ -556,10 +558,10 @@ describe("translate screen: every warning has its fix", () => {
   it("a failed run with no log reachable says what to do; with a log it offers Open Log instead", () => {
     const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
     const bare = show("stopped", { result: { ...base.result, phase: "failed", level: "problem", log: null, logRef: null } });
-    assert.match(bare.panel.textContent, /Press the button again to finish/);
+    assert.match(bare.panel.textContent, /Start the run again to finish it/);
     const logged = show("stopped", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x" } });
-    assert.doesNotMatch(logged.panel.textContent, /Press the button again to finish/);
-    assert.match(logged.panel.textContent, /Read the log, then press the button again\./);
+    assert.doesNotMatch(logged.panel.textContent, /Start the run again to finish it/);
+    assert.match(logged.panel.textContent, /Read the log, then start the run again\./);
     assert.ok(button(logged.panel, "Open Log"));
   });
 
@@ -676,7 +678,7 @@ describe("translate screen: every warning has its fix", () => {
       // W3 owner brief: a setup act is never the prominent button of a work card, so it is the gray secondary.
       assert.ok(buttons[0].classList.contains("btn-secondary") && !buttons[0].classList.contains("btn-primary"));
     }
-    assert.doesNotMatch(needed.panel.textContent, /Press Allow Changes at the top of this tab first\./);
+    assert.doesNotMatch(needed.panel.textContent, /Press Allow Changes below first\./);
     const ro = show("read_only");
     assert.equal(cardsOf(ro.panel).reduce((n, c) => n + allowIn(c).length, 0), 0);
     // Read-only: nothing can clear Regional English or the list, so neither carries a warning level.
@@ -700,7 +702,7 @@ describe("translate screen: language handed over from Problems", () => {
       const l = show("ready", { focus: { locale: lang.locale, name: lang.name, seq: 1 } });
       assert.ok(l.panel.textContent.includes("Only " + lang.name + " is in the next run."));
       // Its way back sits beside it: the note is never a state without its fix.
-      button(l.panel, "Translate All Languages").click();
+      button(l.panel, "Include All Languages").click();
       assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "allLanguages", args: null });
       assert.deepEqual(scrolled, [lang.locale]);
       const before = l.posted.length;
@@ -744,11 +746,11 @@ describe("translate screen: regional varieties and Regional differences (WS27)",
     const l = show("ready", { regional, varieties: varieties(ready) });
     assert.match(l.panel.textContent, /Regional Varieties/);
     assert.match(l.panel.textContent, /4 texts wait until you say what the existing Portuguese texts were written in\./);
-    button(l.panel, "Mark as Portuguese (Portugal)").click();
+    button(l.panel, "Mark Texts as Portuguese (Portugal)").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "varietyFix",
       args: { fix: "writtenIn", locale: "pt", tag: "pt-PT" } });
     // The fix needs Allow Changes: the note says where it is instead of a button.
-    assert.match(l.panel.textContent, /2 adapted texts are outdated[^]*Press Allow Changes at the top of this tab first\./);
+    assert.match(l.panel.textContent, /2 adapted texts are outdated[^]*Press Allow Changes below first\./);
     assert.match(l.panel.textContent, /9 texts are the same as the base\./);
     button(l.panel, "Create Regional Varieties");
   });
@@ -762,8 +764,8 @@ describe("translate screen: regional varieties and Regional differences (WS27)",
     assert.equal(del.textContent, "ônibus");
     assert.equal(ins.textContent, "autocarro");
     assert.equal(ins.getAttribute("aria-label"), "Added: autocarro");
-    assert.match(l.panel.textContent, /Now: ônibus \(made by the engines\)/);
-    button(l.panel, "Show more").click();
+    assert.match(l.panel.textContent, /Now: ônibus \(translated by a model\)/);
+    button(l.panel, "Show More Differences").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "varietyMore", args: { tag: "pt-PT" } });
     // One pick per version; a pick sends varietyPick.
     const pick = l.panel.querySelectorAll("button.kit-chip").filter((b) => (b.textContent || "").includes("es-MX"))[0];
@@ -815,10 +817,10 @@ describe("translate screen: handover walk fixes", () => {
     assert.match(l.panel.textContent, /Translate 114 texts\? The paused run is replaced and cannot be resumed\./);
   });
 
-  it("a handed-over language with nothing left makes Translate All Languages the primary", () => {
+  it("a handed-over language with nothing left makes Include All Languages the primary", () => {
     const base = stateOf("ready");
     const l = show("ready", { focus: { locale: "de", name: "German", seq: 1 }, selected: { texts: 0, languages: 0 }, languages: base.languages });
-    assert.deepEqual(labels(l.panel), ["Translate All Languages"]);
+    assert.deepEqual(labels(l.panel), ["Include All Languages"]);
     assert.match(l.panel.textContent, /Nothing is left to translate in the chosen languages\./);
   });
 
@@ -838,7 +840,7 @@ describe("translate screen: handover walk fixes", () => {
     button(lost.panel, "Count Again");
     const refused = show("stopped", { result: { ...base.result, phase: "failed", level: "attention", written: 0, left: 0, fixInLine: true,
       line: "Click the button again.", log: null, logRef: null } });
-    assert.doesNotMatch(refused.panel.textContent, /Press the button again to finish/);
+    assert.doesNotMatch(refused.panel.textContent, /Start the run again to finish it/);
   });
 
   // Owner ruling (contacts report): the count is information only. A failed count keeps its card (reason, Count Again,
@@ -854,7 +856,7 @@ describe("translate screen: handover walk fixes", () => {
     const go = button(blind.panel, "Translate Texts");
     assert.equal(go.disabled, false, "no count, still on");
     assert.ok(go.classList.contains("btn-primary"));
-    assert.match(blind.panel.textContent, /The run finds its own texts, since they are not counted yet\./);
+    assert.match(blind.panel.textContent, /The texts are not counted yet, so the run finds them\./);
     const counting = show("ready", { status: "counting", counted: false, total: 0, languages: [], selected: { texts: 0, languages: 0 } });
     assert.equal(button(counting.panel, "Translate Texts").disabled, false, "a count still running does not hold it");
     assert.match(counting.panel.textContent, /Translate does not wait for the count\./);
@@ -956,7 +958,7 @@ describe("translate screen: handover walk fixes", () => {
     // Also running: the helper's job with its control, sent as the tab's job op.
     button(l.panel, "Run Next").click();
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "job", args: { id: "j1", action: "jobs.run_now" } });
-    assert.ok(button(l.panel, "Open Last Log"));
+    assert.ok(button(l.panel, "Open Last Run Log"));
     // On Review nothing of the run is drawn either: no compact line (the sidebar shows the run on every tab).
     // The tab buttons by their tab id: a label alone could match another button's words.
     const tabButton = (id: string) => doc.querySelectorAll("button").filter((b: FakeElement) => b.getAttribute("data-tab") === id)[0];

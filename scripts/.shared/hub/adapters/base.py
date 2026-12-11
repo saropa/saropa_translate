@@ -21,7 +21,7 @@ Why the contract looks like this:
   the key, so the app shows English (ruling D14).
 
 Config keys every adapter reads (one resource entry of
-``.saropa-translate/config.yaml``; adapters add their own, listed in each
+``.saropa/translate/config.yaml``; adapters add their own, listed in each
 module):
 
 ``source``

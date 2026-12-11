@@ -287,9 +287,9 @@ class ApplyTests(_Case):
         self.assertEqual((values["d"], values["f"]), (GERMAN["d"], GERMAN["f"]))
         self.assertEqual(self.preview()["repairs"], [])
         # Written as a machine "rule" value; the copied plural form says it needs review.
-        prov = (self.project.root / ".saropa-translate" / "provenance" / "de.jsonl").read_text(encoding="utf-8")
+        prov = (self.project.root / ".saropa/translate" / "provenance" / "de.jsonl").read_text(encoding="utf-8")
         self.assertIn('"tier": "rule"', prov.replace('"tier":"rule"', '"tier": "rule"'))
-        levels = (self.project.root / ".saropa-translate" / "levels.jsonl").read_text(encoding="utf-8")
+        levels = (self.project.root / ".saropa/translate" / "levels.jsonl").read_text(encoding="utf-8")
         self.assertIn("add_plural_form (needs review)", levels)
 
     def test_select_by_problem_id(self):

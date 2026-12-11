@@ -9,6 +9,7 @@ import * as fs from "fs";
 
 import { LINTS_FILE, envelopeFile, readLintsStrings } from "../../envelope";
 import { CheckContext, CheckDefinition, CheckFailed, CliResult, ProjectCheck } from "../types";
+import { PROJECT_FOLDER } from "../../projectFolder";
 
 /**
  * Files whose change reruns the project check, relative to the project: translation files of the
@@ -22,7 +23,7 @@ export const TRANSLATION_FILES: readonly string[] = [
   "**/i18n/**/*.json",
   "package.nls*.json",
   "l10n.yaml",
-  ".saropa-translate/**",
+  `${PROJECT_FOLDER}/**`,
   // Fix: Saropa Lints' envelope (.saropa/diagnostics/lints.json) is no longer a trigger. Lints rewrites
   // it on every settled VS Code diagnostics change, with a new time stamp each write, so on a project
   // with Lints installed it changed during nearly every 7-minute project check; each change queued one

@@ -1,4 +1,4 @@
-"""Schema of ``.saropa-translate/config.yaml`` (hub plan section 11; WS07 tasks 1 and 3).
+"""Schema of ``.saropa/translate/config.yaml`` (hub plan section 11; WS07 tasks 1 and 3).
 
 File format: JSON for now. PyYAML is a new dependency that needs the
 owner's permission (WS07 task 1); JSON is valid YAML, so the same file keeps
@@ -114,11 +114,13 @@ from pathlib import Path
 
 from hub import adapters
 from hub.project_config._io import JsonFileError, read_object
+from hub.project_folder import PROJECT_FOLDER, project_folder
 from hub.spans.profiles import PROFILES as _SPAN_PROFILES
 from hub.variants import varieties as _varieties
 
 SCHEMA = "project-config.v1"
-CONFIG_DIR = ".saropa-translate"
+# The hub's folder inside a project; defined once in hub.project_folder.
+CONFIG_DIR = PROJECT_FOLDER
 CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
@@ -456,8 +458,10 @@ class ProjectConfig:
 
 def config_path(project_root: Path) -> Path | None:
     """The project's config file (first of ``CONFIG_NAMES`` that exists), or None."""
+    # Moves a folder from the old location first.
+    folder = project_folder(project_root)
     for name in CONFIG_NAMES:
-        path = Path(project_root) / CONFIG_DIR / name
+        path = folder / name
         # First existing name wins; a second file is ignored, not merged.
         if path.is_file():
             return path
