@@ -142,6 +142,29 @@ describe("benchmark screen", () => {
     assert.deepEqual(s.last(), op("useDefault", { tag: "other:9b", at: "results" }));
   });
 
+  // The button stays; the verdict, its reason and what to do are plain text beside it.
+  it("says beside Use This Model that a model did not pass the quality checks, and why", () => {
+    const state = fixture("success");
+    state.result.models[1] = { ...state.result.models[1], use: "other:9b", inUse: false, verdict: "fail",
+      reasons: ["hard failures after retry: FAIL (3.7%)"] };
+    const results = show(state).all("bench-results")[0];
+    const cell = results.findAll((e) => e.classList.contains("bench-quality"))[0];
+    assert.match(cell.textContent, /Not passed/);
+    assert.match(cell.textContent, /Compare another model before using this one\./);
+    assert.ok(cell.findAll((e) => e.classList.contains("kit-muted")).length >= 2, "the reason and the next step");
+    assert.equal(cell.findAll((e) => e.classList.contains("kit-status")).length, 0, "no warning mark");
+    assert.equal(results.findAll((e) => e.tagName === "button" && e.textContent === "Use This Model").length, 1);
+  });
+
+  it("a model too big for the graphics card says why and what to do, with no warning mark", () => {
+    const state = fixture("success");
+    state.models = state.models.map((m: { name: string }) => (m.name === "Qwen 4"
+      ? { ...m, blocked: { why: "too_big", needGb: 22, cardGb: 8 } } : m));
+    const row = rowOf(show(state), "Qwen 4");
+    assert.match(row.textContent, /needs 22\.0 GB, the card has 8\.0 GB\. Pick another model\./);
+    assert.equal(row.findAll((e) => e.classList.contains("kit-status")).length, 0);
+  });
+
   it("gives each result a verdict word and says not tested instead of zero, under Advanced", () => {
     const text = show(fixture("attention")).screen.textContent;
     assert.match(text, /Not passed/);
@@ -217,6 +240,21 @@ describe("benchmark screen: this project's texts", () => {
     assert.deepEqual(s.last(), { type: "switchTab", tab: "languages" });
   });
 
+  it("a result held by another model's written translations says to press Undo first", () => {
+    const s = show(project({ canAccept: false, undoFirst: "Qwen 3.5" }));
+    assert.equal(s.buttons("Use 1 Translation").length, 0);
+    assert.match(s.screen.textContent, /press Undo under Qwen 3\.5 first/);
+  });
+
+  it("a model that answered nothing shows why, what to do and its log", () => {
+    const s = show(project({ canAccept: false, ok: 0, held: 0, rows: [], inUse: false,
+      failed: { reason: "The model did not load.", logRef: "ref:log" } }));
+    assert.match(s.screen.textContent, /did not translate any text/);
+    assert.match(s.screen.textContent, /The model did not load\./);
+    assert.match(s.screen.textContent, /Press Compare to try again/);
+    s.buttons("Open Log")[0].click();
+  });
+
   it("keeps the Undo of used translations under that model", () => {
     const s = show(project({ used: true, canAccept: false, rows: [],
       undo: { text: "1 translation written into the project. A backup is kept.", tone: "neutral", token: "tok-1" } }));
@@ -264,6 +302,13 @@ describe("speed test section", () => {
       complete: true, best: "slots1-batch4", rows: [row(1, 1, 100), row(1, 4, 150)] } }) });
     assert.match(s.box.textContent, /1 at once, 4 per request, 1\.5 times the speed/);
     assert.match(s.box.textContent, /Rate the meaning/);
+  });
+
+  it("says that a confirm ran nothing, also before the details are read", () => {
+    const note = { level: "attention", key: "benchmark.speed.note.nothing_run" };
+    for (const state of ["checking", "failed"]) {
+      assert.match(draw({ state, translation: true, logRef: null, note, view: null }).box.textContent, /Nothing was run/, state);
+    }
   });
 
   it("an unreadable result says so with Try Again", () => {

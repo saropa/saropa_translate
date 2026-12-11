@@ -257,6 +257,22 @@ class CliTests(_Case):
         with self.assertRaises(preview.PreviewError):
             preview.load(self.hub, self.project.name, "preview-second")
 
+    def test_accept_that_writes_nothing_keeps_the_preview(self):
+        """Fix: accepting a second model's answers for the same texts wrote nothing and still removed them."""
+        wp.approve(self.hub, self.project)
+        _report, kept = self.keep(["ok"], keys=["a"])
+        preview.save(self.hub, preview.document(self.project.name, "preview-first", kept, None), "model-a:1b")
+        preview.save(self.hub, preview.document(self.project.name, "preview-second", kept, None), "model-b:1b")
+        self.assertEqual(self.cli("--accept-preview", "preview-first", "--json")[0], run_cli.EXIT_OK)
+        before = tree(self.project.root)
+        # The first accept changed the text the second preview was made against, so every row of it is stale.
+        code, out, _err = self.cli("--accept-preview", "preview-second", "--json")
+        self.assertEqual(code, run_cli.EXIT_OK)
+        counts = json.loads(out)["counts"]
+        self.assertEqual((counts["written"], counts["stale"]), (0, 1))
+        self.assertEqual(tree(self.project.root), before)
+        self.assertEqual(preview.load(self.hub, self.project.name, "preview-second")["slot"], "model-b:1b")
+
     def test_accept_refused_without_approval(self):
         """Accepting writes into the project, so it needs the approval every write needs."""
         wp.approve(self.hub, self.project, approved=False)

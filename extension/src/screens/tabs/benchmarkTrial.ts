@@ -22,9 +22,10 @@ import { approvalName, approvalRefusal, approvalState } from "../approval";
 import { ollamaBlocked } from "../ollamaStart";
 import { plan, stepped } from "../steps";
 import { TabContext } from "../tab";
-import { UndoLine, backupRunOf, clearUndo, offerUndo, undoKey, undoLine } from "../undo";
-import { enginesData, say } from "./benchmarkModels";
+import { UndoLine, backupRunOf, clearUndo, offerUndo, offeredRun, undoKey, undoLine } from "../undo";
+import { enginesData, factsNow, say, usable } from "./benchmarkModels";
 import { isLlamaTag } from "./enginesLlamacpp";
+import { offloadTags } from "./enginesSettings";
 
 /** The card of the one-model trial under Advanced: its question, run bar and note open there. */
 export const QUICK_CARD = "quick";
@@ -59,6 +60,8 @@ export interface PreviewMemory {
   rows: PreviewRow[];
   /** True once its translations were written: the block then holds only the Undo line. */
   used: boolean;
+  /** Set when the model answered nothing and a later model's run took over the run bar: why, and the log. */
+  failed?: { reason: string; log: string | null };
 }
 
 interface TrialMemory {
@@ -105,7 +108,10 @@ function trialModels(ctx: TabContext): TrialModel[] {
   const llama = data?.llamacpp;
   // The engine's model setting naming the llama.cpp model puts it in use over the model table's default.
   const llamaInUse = llama?.in_use === true;
-  const list: TrialModel[] = (data?.cli?.models || []).filter((m) => m.installed === true && !m.too_big)
+  const offload = offloadTags(ctx);
+  // A model too big for the graphics card loads only when the settings let it use normal memory too.
+  const fits = (m: { tag: string; too_big?: boolean }) => !m.too_big || offload.includes(m.tag.toLowerCase());
+  const list: TrialModel[] = (data?.cli?.models || []).filter((m) => m.installed === true && fits(m))
     .map((m) => ({ tag: m.tag, name: m.version || m.tag, inUse: !!m.is_default && !llamaInUse }));
   // The llama.cpp model (split across card and memory) once llama.cpp and its files are on this PC.
   if (llama && llama.next === "ready") {
@@ -165,20 +171,32 @@ export function previewViews(ctx: TabContext, inUse: string | null): object[] {
   const project = projectName(ctx);
   const approval = approvalState(ctx);
   // Another project's results are not what this screen now shows choices for.
-  return (memoryOf(ctx).previews || []).filter((p) => p.project === project).map((p) => {
+  const shown = (memoryOf(ctx).previews || []).filter((p) => p.project === project);
+  // The model whose translations are in the project now: the others were made for the texts as they were before.
+  const applied = appliedPreview(ctx, shown);
+  return shown.map((p) => {
     const card = resultCard(p.model);
     const writable = !!p.id && p.ok > 0 && !p.used;
+    const isInUse = !!inUse && inUse.toLowerCase() === p.tag.toLowerCase();
     return {
       card, name: p.name, id: p.id, ok: p.ok, held: p.held, stopped: p.stopped, rows: p.used ? [] : p.rows, used: p.used,
+      failed: p.failed ? { reason: p.failed.reason, logRef: p.failed.log ? ctx.ref(p.failed.log) : null } : null,
       // Accepting writes the project: only offered while the project's changes are allowed.
-      canAccept: writable && approval === "ok_or_unknown",
-      approval: writable && approval !== "ok_or_unknown" ? { neutral: approval === "read_only", text: approvalLine(ctx, approval) } : null,
-      // "Use This Model" for a model that is not the one in use already.
-      use: inUse && inUse.toLowerCase() === p.tag.toLowerCase() ? null : p.tag,
-      inUse: !!inUse && inUse.toLowerCase() === p.tag.toLowerCase(),
+      canAccept: writable && !applied && approval === "ok_or_unknown",
+      approval: writable && !applied && approval !== "ok_or_unknown" ? { neutral: approval === "read_only", text: approvalLine(ctx, approval) } : null,
+      // Held until that model's Undo: its translations stand where these would go.
+      undoFirst: writable && applied ? applied.name : null,
+      // "Use This Model" for a model that can translate and is not the one in use already.
+      use: !p.failed && !isInUse && usable(factsNow(ctx, p.tag)) ? p.tag : null,
+      inUse: !p.failed && isInUse,
       undo: undoLine(ctx, card) as UndoLine | null,
     };
   });
+}
+
+/** The result whose translations are written and can still be undone, if any. */
+function appliedPreview(ctx: TabContext, previews: readonly PreviewMemory[]): PreviewMemory | undefined {
+  return previews.find((p) => p.used && offeredRun(ctx, resultCard(p.model)) !== null);
 }
 
 /** The card a click on one of these results belongs to, or null when the click names none. */
@@ -234,27 +252,36 @@ async function runPreviews(pending: Extract<TrialPending, { kind: "trialPreview"
   // Named first, so a Stop lists the models not yet run (steps.ts).
   plan(ctx, pending.models.map((m) => ({ id: m.tag, name: label(m) })));
   const locale = pending.locale ? ["--locale", pending.locale] : [];
-  for (const model of pending.models) {
+  for (const [index, model] of pending.models.entries()) {
     const outcome = await ctx.run({ label: label(model), script: "translate",
       args: ["run", pending.project, "--preview", "--limit", String(PREVIEW_SIZE), "--model", model.tag, ...locale, "--json"],
       ownerGo: true, repeat: "confirm", log: "always", item: { id: model.tag, name: label(model) } });
     const doc = outcome.json as { schema?: unknown; preview?: unknown; counts?: { ok?: unknown; held?: unknown }; stopped?: unknown } | null;
-    if (doc?.schema === "run-preview.v1") {
-      const rows = rowsOf(doc);
-      // No rows: the project has nothing left to translate, which is true for every model.
-      if (!rows.length) {
-        say(ctx, { level: "neutral", key: "benchmark.trial.note.nothing_to_preview", card: "setup" });
-        return;
-      }
-      memory.previews.push({ model: model.id, name: model.name, tag: model.tag, project: pending.project,
-        id: typeof doc.preview === "string" ? doc.preview : null,
+    const answered = doc?.schema === "run-preview.v1";
+    const rows = answered ? rowsOf(doc) : [];
+    // A run that ended well with no rows: the project has nothing left to translate, which is true for every model.
+    // Fix: a run that failed or was stopped before its first answer has no rows either, and was reported the same way.
+    if (answered && !rows.length && outcome.ok && !doc.stopped) {
+      say(ctx, { level: "neutral", key: "benchmark.trial.note.nothing_to_preview", card: "setup" });
+      return;
+    }
+    const entry = { model: model.id, name: model.name, tag: model.tag, project: pending.project, used: false };
+    if (answered && rows.length) {
+      memory.previews.push({ ...entry, id: typeof doc.preview === "string" ? doc.preview : null,
         ok: typeof doc.counts?.ok === "number" ? doc.counts.ok : 0, held: typeof doc.counts?.held === "number" ? doc.counts.held : 0,
-        stopped: !!doc.stopped, rows, used: false });
+        stopped: !!doc.stopped, rows });
       ctx.refresh();
     }
     // The run bar says why; the next model would meet the same stop (Ollama down, busy, the user's Stop).
     if (!outcome.ok && (outcome.reason === "cancel" || outcome.reason === "busy" || ollamaBlocked(outcome))) {
       break;
+    }
+    // This model's own failure: the next one still runs, and its run bar replaces this one's, so the failure is
+    // kept as this model's result. The last model's failure stays on the run bar.
+    if (!rows.length && index < pending.models.length - 1) {
+      memory.previews.push({ ...entry, id: null, ok: 0, held: 0, stopped: false, rows: [],
+        failed: { reason: outcome.ok ? "" : outcome.message || outcome.summary, log: outcome.log } });
+      ctx.refresh();
     }
   }
   ctx.refresh();
@@ -314,8 +341,8 @@ async function accept(ctx: TabContext, id: unknown): Promise<void> {
     return;
   }
   const card = resultCard(kept.model);
-  // The block already shows the approval line with its button; the click only redraws.
-  if (approvalState(ctx) !== "ok_or_unknown") {
+  // The block already shows why it is held (the approval line, or another model's Undo); the click only redraws.
+  if (approvalState(ctx) !== "ok_or_unknown" || appliedPreview(ctx, memoryOf(ctx).previews || [])) {
     ctx.refresh();
     return;
   }
@@ -330,14 +357,18 @@ async function accept(ctx: TabContext, id: unknown): Promise<void> {
     ctx.refresh();
     return;
   }
-  // Accepted once: the tool removed its kept copy, so the block keeps only the Undo.
-  kept.id = null;
-  kept.used = true;
   const doc = outcome.json as { counts?: { written?: unknown; refused?: unknown; stale?: unknown } } | null;
   const written = typeof doc?.counts?.written === "number" ? doc.counts.written : 0;
   const skipped = (typeof doc?.counts?.refused === "number" ? doc.counts.refused : 0)
     + (typeof doc?.counts?.stale === "number" ? doc.counts.stale : 0);
   const run = backupRunOf(outcome.json);
+  // Fix: a result whose texts had all changed wrote nothing and still lost its button. Nothing written, nothing
+  // used: the tool keeps its copy, and so does the screen.
+  if (written) {
+    // Accepted once: the tool removed its kept copy, so the block keeps only the Undo.
+    kept.id = null;
+    kept.used = true;
+  }
   if (run) {
     // One translation and several are separate sentences, so neither reads "1 translations" (style guide 3.4).
     offerUndo(ctx, card, { run, project: kept.project, recheck: ["project", "review"],

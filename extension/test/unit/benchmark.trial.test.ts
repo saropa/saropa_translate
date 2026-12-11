@@ -134,11 +134,53 @@ describe("Compare Models: this project's texts", () => {
     assert.deepEqual([h.runs[2].writesProject, h.runs[2].writesLocales], [true, ["de"]]);
     const [used, other] = h.state().previews;
     assert.deepEqual([used.used, used.canAccept, used.rows.length], [true, false, 0], "accepted once");
-    assert.equal(other.canAccept, true, "the other model's translations can still be used");
+    assert.deepEqual([other.canAccept, other.undoFirst], [false, used.name], "held until the written ones are undone");
+    await h.op("trialAccept", { preview: "preview-r" });
+    assert.equal(h.runs.length, 3, "a held result writes nothing");
     assert.equal(used.undo.token, `token:${undoKey("trial-A")}`);
     assert.equal(h.controller.anchor!("oneClick", undoKey("trial-A"), h.ctx), "trial-A");
     await h.oneClick({ kind: "undo", card: "trial-A", run: "run-9" });
     assert.deepEqual(h.runs[3].args, ["restore", "my_app", "--run", "run-9", "--apply", "--json"]);
+    assert.deepEqual([h.state().previews[1].canAccept, h.state().previews[1].undoFirst], [true, null], "free again after Undo");
+  });
+
+  it("an accept that writes nothing keeps that result and its button", async () => {
+    const nothing = { schema: "run-accept.v1", counts: { written: 0, unchanged: 0, refused: 0, stale: 1 }, backup_run: null };
+    const h = harness({ outcomes: [{ json: previewDoc("preview-a") }, { json: previewDoc("preview-r") }, { json: nothing }] });
+    await h.compareProject();
+    await h.op("trialAccept", { preview: "preview-a" });
+    const [p] = h.state().previews;
+    assert.deepEqual([p.used, p.id, p.canAccept, p.rows.length], [false, "preview-a", true, 2]);
+    assert.equal(h.state().note.key, "benchmark.trial.note.skipped");
+  });
+
+  /** What run --preview prints when it stopped before the first answer. */
+  const empty = { ...previewDoc("x"), preview: null, counts: { ok: 0, held: 0 }, items: [], stopped: "stopped" };
+
+  it("a model that fails before its first answer stays visible, and the next model still runs", async () => {
+    const h = harness({ outcomes: [{ ok: false, code: 1, summary: "The model did not load.", json: empty },
+      { json: previewDoc("preview-r") }] });
+    await h.compareProject();
+    assert.equal(h.runs.length, 2);
+    const [first, second] = h.state().previews;
+    assert.equal(first.failed.reason, "The model did not load.");
+    assert.deepEqual([first.canAccept, first.use], [false, null]);
+    assert.equal(second.id, "preview-r");
+    assert.equal(h.state().note, null, "never reported as nothing left to translate");
+  });
+
+  it("a stop before the first answer ends the comparison without saying there is nothing to translate", async () => {
+    const h = harness({ outcomes: [{ ok: false, code: 1, reason: "cancel", summary: "Stopped.", json: empty }] });
+    await h.compareProject();
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.state().note, null);
+  });
+
+  it("a finished run with no texts says there is nothing left to translate", async () => {
+    const h = harness({ outcomes: [{ json: { ...empty, stopped: null } }] });
+    await h.compareProject();
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.state().note.key, "benchmark.trial.note.nothing_to_preview");
   });
 
   it("without the project's approval a result offers no write, only the line naming Setup > Languages", async () => {
@@ -186,6 +228,30 @@ describe("Compare Models: try one model against the one in use (Advanced)", () =
     await h.op("useDefault", { tag: NEW, at: "quick" });
     assert.deepEqual(h.runs[0].args, ["engines", "make-default", NEW, "--format", "json"]);
     assert.equal(h.state().note.card, "quick");
+  });
+
+  it("Use This Model works for a tried model the comparison does not list", async () => {
+    const e = engines();
+    e.cli.models.push(row("other:7b", "Other, 7B"));
+    const h = harness({ engines: e });
+    await h.op("useDefault", { tag: "other:7b", at: "quick" });
+    assert.deepEqual(h.runs.map((r) => r.args), [["engines", "make-default", "other:7b", "--format", "json"]]);
+    assert.deepEqual(h.state().note.params, { model: "Other, 7B" });
+  });
+
+  it("with a llama.cpp model in use, Use This Model also clears it so the new default counts", async () => {
+    const h = harness({ engines: { ...engines(), llamacpp: llama("ready", true) } });
+    await h.op("useDefault", { tag: NEW, at: "quick" });
+    assert.deepEqual(h.runs.map((r) => r.args), [["engines", "make-default", NEW, "--format", "json"],
+      ["settings", "set", "shared", "shared.engine.model", "null"]]);
+    assert.equal(h.state().note.key, "benchmark.note.default");
+  });
+
+  it("a failed make-default leaves the llama.cpp model in use", async () => {
+    const h = harness({ engines: { ...engines(), llamacpp: llama("ready", true) }, outcomes: [{ ok: false, code: 1 }] });
+    await h.op("useDefault", { tag: NEW, at: "quick" });
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.state().note, null);
   });
 
   it("a failed trial whose model in use is not on this PC says so, with the button that opens Engine", async () => {

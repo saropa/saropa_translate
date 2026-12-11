@@ -31,7 +31,9 @@ and any of their previews accepted.
 ## Accept
 
 `run <project> --accept-preview ID --json` sends nothing to a model and needs the project's approval. It writes every
-`ok` answer of preview `ID` through the write path under a new run id, then removes the kept preview.
+`ok` answer of preview `ID` through the write path under a new run id, then removes the kept preview if any text was
+written. A preview that wrote nothing (every text stale or refused), or whose writes the run-end check put back, is
+kept: it can be accepted after the change that blocked it is undone.
 
 ```json
 {"schema": "run-accept.v1", "project": "my_app", "preview": "preview-20261204T140500Z-1a2b3c4d",

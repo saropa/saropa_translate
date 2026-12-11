@@ -713,7 +713,11 @@ def accept_preview(args, root: Path) -> int:
             _common.err(t("engine.run.preview.undo_hint", project=project.name, run=run_id))
         return EXIT_USAGE
     # Accepted once: the same answers are never written a second time over whatever comes next.
-    preview.discard(root, project.name, str(data.get("slot") or ""))
+    # Fix: it was removed even when nothing was written (another model's answers had been accepted, so every text
+    # had changed), which lost answers that apply again after that accept is undone. A run whose writes were all
+    # put back by the end check counts as nothing written.
+    if result.written and not result.restored:
+        preview.discard(root, project.name, str(data.get("slot") or ""))
     # Texts went into the project: its progress point is recorded as after any run.
     if result.written:
         record_run(root, project)

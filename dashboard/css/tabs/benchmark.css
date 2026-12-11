@@ -68,6 +68,9 @@
 .bench-preview .bench-table { width: 100%; }
 .bench-preview .bench-table td { overflow-wrap: anywhere; }
 
+/* A verdict, its reasons and what to do, one under the other in their table cell. */
+.bench-quality { display: flex; flex-direction: column; gap: 4px; }
+
 /* Each model's translations of this project: one flat block, parted from the next by a hairline. */
 .bench-preview { display: flex; flex-direction: column; gap: var(--space-2); }
 .bench-preview + .bench-preview { padding-top: var(--space-3); border-top: 1px solid var(--screen-border); }
@@ -76,5 +79,4 @@
 .bench-advanced > .kit-fold-body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3) 0 0 var(--space-4); }
 .bench-part { display: flex; flex-direction: column; gap: var(--space-2); }
 .bench-part + .bench-part { padding-top: var(--space-3); border-top: 1px solid var(--screen-border); }
-.bench-reasons { margin: 4px 0 0; padding-left: 20px; }
 .bench-tools { flex-wrap: wrap; }
