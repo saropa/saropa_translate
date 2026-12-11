@@ -360,8 +360,6 @@ export const GEAR_OPTIONS: Readonly<Record<string, boolean>> = {
   "audit.warningsAsProblems": false,
   "run.notifyOnEnd": true,
   "run.confirmWrites": false,
-  // Disabled with its reason until owner ruling O3.
-  "run.backgroundWhenIdle": false,
 };
 
 /** The inline confirmation bar of a tab (reserved key `confirm` in every tab state; see screenPanel). */

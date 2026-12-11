@@ -9,6 +9,8 @@
  *   - one run of each kind at a time; a trigger while it runs marks it to run once more at the end,
  *     so triggers never stack up; a change only to the suite's `.saropa/` folder during a run marks
  *     the kind stale instead, so sibling tools' envelope writes cannot chain runs end to end;
+ *   - a window focus runs a kind only when its result is due, and never queues behind a run;
+ *   - a result that holds for the whole PC (engines) is shared between windows while it is fresh;
  *   - file changes are debounced (watch.ts) and only rerun kinds whose patterns match;
  *   - a kind whose `after` lists another reruns when that one succeeds (history after project);
  *   - a failed run keeps the last good data beside the failure line;
@@ -397,9 +399,30 @@ export class Scheduler {
     this.byTrigger((d) => !!d.triggers.startup, "startup");
   }
 
-  /** The window regained focus: kinds marked focus rerun (a just-installed Python is noticed). */
+  /**
+   * The window regained focus: kinds marked focus rerun when their result is due (a just-installed Python
+   * is noticed).
+   *
+   * Fix: every focus ran every focus kind, and a focus during a run queued one more run after it. Switching
+   * between several windows kept the engine check (about 15 s, three Python processes) running nearly all
+   * the time. A focus now runs a kind only when its result is due, and never queues behind a running one.
+   * Refresh and state changes still use request(), which runs at once.
+   */
   focus(): void {
-    this.byTrigger((d) => !!d.triggers.focus, "focus");
+    // Fixture mode never runs anything, and must not take another window's result either.
+    if (this.deps.frozen) {
+      return;
+    }
+    for (const def of this.defs.values()) {
+      // A run under way answers this focus; a focus is not news that would make its result out of date.
+      if (!def.triggers.focus || this.running.has(def.kind)) {
+        continue;
+      }
+      // Another window's fresh result is taken first, even over an own result that is not yet old.
+      if (!this.useShared(def) && this.dueOnFocus(def)) {
+        this.request(def.kind, "focus");
+      }
+    }
   }
 
   /**
@@ -447,10 +470,59 @@ export class Scheduler {
 
   private byTrigger(pick: (d: CheckDefinition) => boolean, reason: string): void {
     for (const def of this.defs.values()) {
-      if (pick(def)) {
+      // A machine-wide kind another window just ran is not run again.
+      if (pick(def) && !this.useShared(def)) {
         this.request(def.kind, reason);
       }
     }
+  }
+
+  /** True when a focus should run the kind now. */
+  private dueOnFocus(def: CheckDefinition): boolean {
+    // No maxAgeMs means the result has no age at which it is still good enough (git: work done outside
+    // VS Code changes no watched file, and the read takes a fraction of a second), so every focus reads it.
+    if (def.triggers.maxAgeMs === undefined) {
+      return true;
+    }
+    // While the prerequisite check has not passed, the person is installing what is missing and coming
+    // back: it must notice at once, not after its result has aged.
+    if (def.kind === "prereq" && !prereqReady(this.get("prereq"))) {
+      return true;
+    }
+    return this.isStale(def.kind);
+  }
+
+  /**
+   * For a kind whose result holds for the whole PC: take the result any window stored last, when it is still
+   * within maxAgeMs and not older than this window's own. True means the kind need not run for an automatic
+   * trigger (start-up, focus, the repeat timer). Without this, every open window ran the same engine check.
+   */
+  private useShared(def: CheckDefinition): boolean {
+    const kind = def.kind;
+    const maxAge = def.triggers.maxAgeMs;
+    // Only a kind that says its result is shareable, with an age limit; never over a run under way.
+    if (this.deps.frozen || !def.machineWide || maxAge === undefined || this.running.has(kind)) {
+      return false;
+    }
+    const shared = this.deps.cache?.readShared(kind);
+    // A failure is never shared, nor a result that says something about the other window's project.
+    if (!shared?.ok || !def.machineWide(shared.data) || this.deps.now().getTime() - Date.parse(shared.at) > maxAge) {
+      return false;
+    }
+    const own = this.get(kind);
+    // This window checked more recently (say after a state change, or its newer run failed): keep its own.
+    if (own && Date.parse(own.at) > Date.parse(shared.at)) {
+      return false;
+    }
+    // The same time means this window already holds it; screens are only told about a new one.
+    if (own?.at !== shared.at) {
+      this.deps.log?.(`check ${kind}: using the result another window made at ${shared.at}`);
+      this.results.set(kind, shared);
+      this.deps.cache?.write(shared);
+      this.emitResult(shared);
+      this.afterSuccess(kind);
+    }
+    return true;
   }
 
   /** A debounced batch of changed files (relative paths). */
@@ -483,7 +555,10 @@ export class Scheduler {
       if (!this.repeats.has(kind)) {
         return;
       }
-      this.request(kind, "repeat");
+      // Skipped when any window's result is still fresh; the next turn of the timer looks again.
+      if (!this.useShared(this.defs.get(kind)!)) {
+        this.request(kind, "repeat");
+      }
       this.repeat(kind);
     }, ms));
   }
@@ -592,6 +667,10 @@ export class Scheduler {
       result.startedAt = startedAt;
       this.results.set(kind, result);
       this.deps.cache?.write(result);
+      // A good result that holds for the whole PC is also left where the other windows look for it.
+      if (result.ok && def.machineWide?.(result.data)) {
+        this.deps.cache?.writeShared(result);
+      }
       this.emitResult(result);
     }
     if (result?.ok) {

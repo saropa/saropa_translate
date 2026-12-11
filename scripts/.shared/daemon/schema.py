@@ -208,7 +208,7 @@ def agent_refusal(names: Iterable[str], *, helper: bool = True) -> str:
     listed = f"{shown} {'is' if len(found) == 1 else 'are'} set"
     if helper:
         return (f"Refused: the background helper was started from an AI agent session ({listed}). "
-                "Start the helper from VS Code yourself: Translate tab > Start Background Helper.")
+                "Open VS Code from the Start menu, then turn on Translate when the PC is idle in Setup > Settings.")
     return (f"Refused: the job was queued from an AI agent session ({listed}). "
             "Queue it from VS Code or from your own terminal instead.")
 
