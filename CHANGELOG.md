@@ -51,6 +51,7 @@ Release tooling now says why a test run will be slow. [log](https://saropa.com/d
 - **Setup > Engine** no longer draws an arrow before the model name that looked like an expander, and the Ollama version and model name are the same text size as the rest of their step; count tiles on the browser dashboard use that size too.
 - **Translate** screen and its language list: parts have titles (**Run settings**, **Progress by language**), labels name what they act on (**View 3 Errors**, **Check 2 Warnings**, **Export German Report**, **Include All Languages**), the preview opens under its button, status marks no longer read "Not tested" where nothing is tested, and the languages are no longer listed twice.
 - A setting's explanation now opens from an **Explain** toggle instead of an (i) icon with a garbled tooltip, and on **Setup > Engine** a model with no smaller backup on this PC says in one sentence that the run stops if it will not load.
+- **Setup > Projects** and **Setup > Compare Models** are clearer: a project's folder opens from its path, **Open in New Window** says what it opens, each result or error appears in the section of the button that caused it, sections and buttons name what they act on, and **Open Engine** replaces a settings button that fixed nothing when Python is missing.
 
 ### Updated
 

@@ -9,12 +9,13 @@
  *
  * Plus Open, which opens the project's folder in a new VS Code window, because every granular setting of a
  * project is set inside that project (the ruling): a project screen never sets another project's options,
- * and this page sets nothing else.
+ * and this page sets nothing else. A project's folder path is a link that shows it in the file manager.
  *
  * Warnings and their fixes (style guide 7.11):
  *   - the list could not be read: Try Again (a new settings check) and Open Log when one was written;
  *   - Python or the tool files missing: Open Engine;
  *   - a save refused: the tool's reason in the row, with Try Again (the same click again);
+ *   - a window that did not open or a folder that could not be shown: said in the row, with Try Again;
  *   - idle runs on but unable to start: one line with Open Settings, where the idle card names the cause;
  *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open (another project) or
  *     Open Languages (this window's), where it is fixed.
@@ -50,7 +51,7 @@ export interface ProjectRow {
 /** The result line of the last click on a row (codes the screen turns into words; `text` is the tool's reason). */
 export interface ProjectsNote {
   name: string;
-  code: "refused" | "open_failed" | "stale";
+  code: "refused" | "open_failed" | "reveal_failed" | "stale";
   text?: string;
   logRef?: string | null;
   /** The op to repeat on Try Again, so the fix is the same click. */
@@ -83,6 +84,8 @@ export interface ProjectsView {
   idleBlocked: boolean;
   /** False when this host cannot open a folder window: Open is then not drawn. */
   canOpen: boolean;
+  /** False when this host cannot show a folder in the file manager: the path is then plain text. */
+  canReveal: boolean;
 }
 
 /** Memory keys of this tab. */
@@ -179,7 +182,8 @@ function state(ctx: TabContext): ProjectsView {
   const idleSetting = ctx.setting ? ctx.setting(IDLE_SETTING) : undefined;
   const base: ProjectsView = { status: "loading", prereq: null, checkedAt: null, error: null, lastGood: false, retrying: false,
     rows: [], busy: (ctx.memory[BUSY] as ProjectsView["busy"]) ?? null, note: (ctx.memory[NOTE] as ProjectsNote | undefined) ?? null,
-    idleOn: typeof idleSetting === "boolean" ? idleSetting : null, idleBlocked: idleBlockedNow(ctx), canOpen: !!ctx.openProject };
+    idleOn: typeof idleSetting === "boolean" ? idleSetting : null, idleBlocked: idleBlockedNow(ctx), canOpen: !!ctx.openProject,
+    canReveal: !!ctx.revealFolder };
   // Fix: without Python or the tool files the settings check never runs, so the screen stayed a skeleton.
   // "no_folder" is not a reason here: this page is about every project, not the one open in the window.
   const pre = ctx.check<{ state: string }>("prereq");
@@ -311,6 +315,14 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         ctx.memory[NOTE] = opened ? null : { name: project.name, code: "open_failed", retry: { op: "open", args: { name: project.name } } } satisfies ProjectsNote;
         ctx.refresh();
       }
+      return;
+    }
+    case "reveal": {
+      // The folder the tool listed, never a path from the screen. The file manager window is the outcome;
+      // only a refusal needs a line in the row.
+      const shown = ctx.revealFolder ? await ctx.revealFolder(project.path) : false;
+      ctx.memory[NOTE] = shown ? null : { name: project.name, code: "reveal_failed", retry: { op: "reveal", args: { name: project.name } } } satisfies ProjectsNote;
+      ctx.refresh();
       return;
     }
     default:

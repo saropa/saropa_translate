@@ -4,10 +4,11 @@
  * Top to bottom: what to compare (size, the chosen models, the request count) with the one primary
  * button, the inline confirmation, then the last results as two bars per model with the gate verdict,
  * and the results' forward step "Use {model} as Default" when the best passing model is not the default.
+ * The line a click leaves behind is drawn in the card of that button, never between the cards.
  * The full model list, the exact model tags and the tools that work on results are folded away, so the
  * last results are in view when the tab opens. Developer choices are one closed block.
  *
- * Below the results, the "Try a Model" card (UI plan 4.8, work item 16; extension benchmarkTrial.ts): one model on
+ * Below the results, the "Try a model" card (UI plan 4.8, work item 16; extension benchmarkTrial.ts): one model on
  * 20 sample texts against the default (moved from Setup > Engine), and on this project's first texts as a preview
  * that writes nothing until "Use These {n} Translations", which then offers the shared Undo in the same card.
  *
@@ -133,7 +134,8 @@
     const chosen = state.models.filter(function (m) { return m.selected; });
     // Ticked models that cannot run now (extension benchmark.ts blockedRows): not on this PC, or short of free memory.
     const blocked = state.blocked || [];
-    const list = el("fieldset", { class: "bench-set" }, [el("legend", { text: t("benchmark.models.title") }),
+    // The legend is for screen readers: on screen the section header "Choose models" already says it.
+    const list = el("fieldset", { class: "bench-set" }, [el("legend", { class: "sr-only", text: t("benchmark.models.title") }),
       state.modelsListed ? null : el("p", { class: "kit-muted", text: t("benchmark.models.unlisted") }),
       state.models.map(function (m) {
         // Two contestants can be one model with different settings; the second line tells them apart.
@@ -172,7 +174,8 @@
               : t("benchmark.blocked.memory_plain", { model: b.name }) });
         })),
         el("div", { class: "kit-actions" }, [
-          kit.button({ label: t("benchmark.blocked.leave_out"), kind: "secondary", busyOnClick: false, disabled: locked,
+          // The label says what is left out; "Leave Them Out" read as nothing on its own.
+          kit.button({ label: kit.tp("benchmark.blocked.leave_out", blocked.length), kind: "secondary", busyOnClick: false, disabled: locked,
             onClick: function () { ctx.op("dropBlocked"); } }),
           // Fix (UX redesign 5.2): gray, not the blue "action" kind; Run Comparison is the tab's one blue button.
           kit.button({ label: t("benchmark.blocked.open_engine"), kind: "secondary", busyOnClick: false,
@@ -209,7 +212,9 @@
         pick("dev-set", t("benchmark.dev.set"), [["", standard]].concat(dev.sets.values.map(function (v) { return [v, v]; })),
           dev.sets.chosen, locked, function (value) { ctx.op("devSet", { value: value }); }),
         dev.fullCombo.map(function (row) {
-          return pick("dev-combo-" + row.id, t("benchmark.dev.combo", { id: row.id }),
+          // The model's name, not the tool's letter for it ("A"), says whose method this is.
+          const model = state.models.filter(function (m) { return m.id === row.id; })[0];
+          return pick("dev-combo-" + row.id, t("benchmark.dev.combo", { id: model ? fullName(model, ctx) : row.id }),
             [["", standard]].concat(dev.combos.map(function (v) { return [v, v]; })), row.chosen, locked,
             function (value) { ctx.op("devCombo", { id: row.id, value: value }); });
         })
@@ -270,7 +275,9 @@
           whyFold = kit.fold({ id: "benchmark.why." + m.id + "." + m.mode, title: ctx.t("benchmark.result.why"), class: "bench-why" });
           why.appendChild(whyFold.node);
         }
-        whyFold.update({ count: (m.reasons || []).length || null });
+        // The header says what is inside: a bare "Details" did not, and a passed model has no "why not".
+        const heading = m.verdict === "pass" ? "benchmark.result.details" : m.verdict === "fail" ? "benchmark.result.why" : "benchmark.result.missing";
+        whyFold.update({ title: ctx.t(heading), count: (m.reasons || []).length || null });
         whyFold.body.replaceChildren(el("ul", {}, (m.reasons || []).map(function (r) { return el("li", { text: plainReason(r, ctx) }); })),
           el("p", { class: "bench-tag", text: m.tag }));
         node.setAttribute("aria-label", ctx.t("benchmark.result.aria", {
@@ -402,8 +409,8 @@
           select("size", "benchmark.speed.size", speed.picks.size, function (v) { return t("benchmark.speed.size." + v); }),
           select("repeats", "benchmark.speed.repeats", speed.picks.repeats, function (v) { return v; })
         ]),
+        // Translation features off is said once, in the first card, for the whole screen.
         speed.ready ? null : el("p", { class: "kit-muted", text: t("benchmark.speed.note.pick") }),
-        state.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
         el("div", { class: "kit-actions" }, [run, preview]),
         // The note sits under the buttons that caused it; its fix button is in the same place.
         note ? speedNote(note, ctx, locked) : null,
@@ -430,10 +437,9 @@
       problem: el("div", { class: "bench-slot" }),
       setup: el("div", { class: "kit-card bench-card" }),
       confirm: el("div", { class: "bench-slot" }),
-      note: el("div", { class: "bench-slot", role: "status" }),
-      results: el("div", { class: "kit-card bench-card" }),
+      results: el("div", { class: "kit-card bench-card bench-results" }),
       trial: el("div", { class: "kit-card bench-card bench-trial" }),
-      speed: el("div", { class: "kit-card bench-card" }),
+      speed: el("div", { class: "bench-slot" }),
       dev: null
     };
     // The developer choices: one section whose body is redrawn, so the section itself stays put.
@@ -472,8 +478,9 @@
   /** The size, models, count and the two buttons. */
   function drawSetup(state, ctx, locked) {
     const t = ctx.t;
+    const note = noteCard(state.note) === "setup" ? state.note : null;
     const data = [state.size, state.models, state.requests, state.translation, state.selected, state.blocked, locked,
-      Boolean(state.confirm)];
+      Boolean(state.confirm), note];
     // A ticked model that cannot run holds the run; the line above the buttons says which and offers the fixes.
     const held = Boolean(state.blocked && state.blocked.length);
     redraw("setup", data, function () {
@@ -494,12 +501,40 @@
         el("p", { class: "bench-count", role: "status", text: count }),
         state.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
         el("div", { class: "kit-actions" }, [run, preview]),
+        // What the last click of this card led to, under its buttons.
+        note ? noteLine(note, state, ctx) : null,
         // The comparison's run bar and its "send N requests" question appear here, beside the buttons.
         kit.runSlot("setup")
       ];
     });
     // Translation features off is a build flag nothing here can change, so the card stays neutral (7.11).
     kit.statusFrame(parts.setup, null);
+  }
+
+  // The lines left by the results card's buttons; every other one belongs to the first card.
+  const RESULT_NOTES = ["sheets", "report", "rescored", "sent", "default", "no_results", "tool_failed"];
+
+  /** The card whose button caused a note: "results", "setup", or null without a note. */
+  function noteCard(note) {
+    if (!note) { return null; }
+    return RESULT_NOTES.indexOf(String(note.key).replace("benchmark.note.", "")) >= 0 ? "results" : "setup";
+  }
+
+  /**
+   * The line a click leaves in its card.
+   * Fix: it sat in a slot of its own between the two cards, away from the button, belonging to neither.
+   */
+  function noteLine(n, state, ctx) {
+    const params = Object.assign({}, n.params || {});
+    if (typeof params.count === "number") { params.count = kit.number(params.count); }
+    // A neutral note is plain text: no icon and no frame, so it cannot read as a warning without a fix.
+    const mark = n.level === "neutral" ? null : n.level;
+    // "The report is written" names a file, so the file is one click away.
+    const ref = n.key === "benchmark.note.report" && state.result ? state.result.reportRef : null;
+    return kit.statusFrame(el("p", { class: "bench-note", role: "status" },
+      [mark ? kit.status({ level: mark, compact: true }).node : null, el("span", { text: ctx.t(n.key, params) }),
+        ref ? kit.button({ label: ctx.t("benchmark.open.report"), kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.openRef(ref); } }) : null]), mark);
   }
 
   /** The tools that work on the shown results. */
@@ -513,13 +548,15 @@
     const open = function (ref, key) {
       return ref ? kit.button({ label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
     };
-    return [
+    // Inside the section: what a judging sheet is, then where the ratings stand, then the buttons.
+    // Fix: the status line stood outside, with no title, and repeated the "Meaning is not rated yet" line above.
+    return fold("judge", t("benchmark.tools.title"), [
+      el("p", { class: "kit-muted", text: t("benchmark.tools.intro") }),
       el("p", { class: "kit-muted", text: !result.sheets ? t("benchmark.sheets.none")
         : result.judged ? t("benchmark.sheets.judged", { count: kit.number(result.judged) }) : t("benchmark.sheets.empty") }),
-      fold("judge", t("benchmark.tools.title"),
-        el("div", { class: "kit-actions bench-tools" }, [act("sheets"), act("report"), act("rescore"), act("send"),
-          open(result.sheetRef, "benchmark.open.sheet"), open(result.reportRef, "benchmark.open.report")]))
-    ];
+      el("div", { class: "kit-actions bench-tools" }, [act("sheets"), act("report"), act("rescore"), act("send"),
+        open(result.sheetRef, "benchmark.open.sheet"), open(result.reportRef, "benchmark.open.report")])
+    ]);
   }
 
   /** True for a model whose gate could not finish (unknown verdicts count too): the only verdict with a fix. */
@@ -576,7 +613,9 @@
       const button = kit.button({ label: t("benchmark.action.use_default", { model: pick.name }), kind: "secondary", disabled: locked,
         onClick: function () { ctx.op("useDefault", { tag: pick.tag }); } });
       button.dataset.key = "use-default";
-      return el("div", { class: "kit-actions" }, [button]);
+      // A sentence above the button says why this model is offered.
+      return el("div", { class: "bench-best-step" }, [el("p", { text: t("benchmark.results.best", { model: pick.name }) }),
+        el("div", { class: "kit-actions" }, [button])]);
     }
     return result.isDefault ? el("p", { class: "kit-muted", text: t("benchmark.results.is_default", { model: result.isDefault }) }) : null;
   }
@@ -585,16 +624,20 @@
   function drawResults(state, ctx, locked) {
     const t = ctx.t;
     const result = state.result;
+    const note = noteCard(state.note) === "results" ? state.note : null;
     if (!result) {
-      redraw("results", ["none"], function () {
-        return [el("h2", { class: "bench-title", text: t("benchmark.results.title") }), kit.empty(t("benchmark.results.none"))];
+      redraw("results", ["none", note], function () {
+        return [el("h2", { class: "bench-title", text: t("benchmark.results.title") }), kit.empty(t("benchmark.results.none")),
+          note ? noteLine(note, state, ctx) : null];
       });
       kit.statusFrame(parts.results, null);
       return;
     }
     const models = result.models;
     const passed = models.filter(function (m) { return m.verdict === "pass"; }).length;
-    redraw("results", [state.runs, result, state.checkedAt, locked], function () {
+    // "Now the default" answers the Use as Default button under the headline, so it takes that button's place.
+    const madeDefault = Boolean(note && note.key === "benchmark.note.default");
+    redraw("results", [state.runs, result, state.checkedAt, locked, note], function () {
       const picker = state.runs.length > 1 ? pick("run", t("benchmark.results.from"), state.runs.map(function (r) {
         const name = t("benchmark.run." + (r.size === "full" ? "full" : "small"), { date: day(r.started, ctx) });
         return [r.name, r.rescored ? t("benchmark.run.rescored", { run: name }) : name];
@@ -626,15 +669,16 @@
           log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null }) : null,
         headline,
         // Right under the headline: what the comparison found is what this button acts on.
-        defaultStep(result, ctx, locked),
+        // Not both: "X is now the default" and "X is already the default" are one fact.
+        madeDefault ? noteLine(note, state, ctx) : defaultStep(result, ctx, locked),
         incomplete.length ? nextStep(result, incomplete, ctx, locked) : null,
         !result.error && !models.length ? kit.empty(t("benchmark.results.empty")) : null,
-        // The headline says how many passed; the bars per model and the table are detail, closed,
-        // with the worst verdict on the header.
-        models.length ? fold("results", t("benchmark.results.by_model"), list, { count: models.length,
-          level: incomplete.length ? "attention" : "ok" }) : null,
+        // The headline says how many passed; the bars per model and the table are detail, closed.
+        // Fix: the header carried a second status icon for the headline's own fact (green even when none passed).
+        models.length ? fold("results", t("benchmark.results.by_model"), list, { count: models.length }) : null,
         models.length ? fold("table", t("benchmark.table.title"), table(models, ctx), { class: "bench-as-table" }) : null,
         tools(result, ctx, locked),
+        note && !madeDefault ? noteLine(note, state, ctx) : null,
         // The tools' run bar and file-write questions appear under the tools that started them.
         kit.runSlot("results")
       ];
@@ -791,16 +835,19 @@
     if (state.status !== "ready") {
       parts = null;
       if (state.status === "unavailable") {
-        // One button to fix it (style guide 4): the settings name the Python and the tool folder.
+        // One button to fix it (style guide 4): Setup > Engine installs or finds Python and the tool.
+        // Fix: "Open Settings" opened VS Code's whole settings editor, which fixes neither.
         holder.replaceChildren(kit.unavailable({ title: t("benchmark.unavailable.title"),
-          why: t("benchmark.unavailable." + state.prereq), action: { label: t("benchmark.unavailable.settings"),
-            onClick: function () { ctx.command("workbench.action.openSettings"); } } }));
+          why: t("benchmark.unavailable." + state.prereq), action: { label: t("benchmark.blocked.open_engine"),
+            onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } } }));
       } else if (state.status === "failed") {
         const f = state.failure || {};
-        holder.replaceChildren(kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.line, fix: t("benchmark.failed.fix") }),
+        holder.replaceChildren(kit.failure(Object.assign(kit.causeProps(f, ctx,
+          { line: f.line || t("benchmark.results.unavailable_line"), fix: t("benchmark.failed.fix") }),
           { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })));
-        // With nothing else to show, opening the log is the tab's one next step.
-        Array.prototype.slice.call(holder.querySelectorAll("button")).forEach(function (b) {
+        // With nothing else to show, the first button (the cause's fix, else Open Log) is the next step.
+        // Fix: every button was painted blue, so a cause with its own fix showed two primaries.
+        Array.prototype.slice.call(holder.querySelectorAll("button")).slice(0, 1).forEach(function (b) {
           b.classList.remove("btn-secondary");
           b.classList.add("btn-primary");
         });
@@ -814,22 +861,13 @@
     const locked = Boolean(state.confirm) || running(ctx);
     redraw("problem", state.failure, function () {
       const f = state.failure;
-      return f ? [kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.line, fix: ctx.t("benchmark.failed.fix") }),
+      return f ? [kit.failure(Object.assign(kit.causeProps(f, ctx,
+        { line: f.line || ctx.t("benchmark.results.unavailable_line"), fix: ctx.t("benchmark.failed.fix") }),
         { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })),
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
     drawSetup(state, ctx, locked);
     drawSpeed(state, ctx, locked);
-    redraw("note", state.note, function () {
-      const n = state.note;
-      if (!n) { return null; }
-      const params = Object.assign({}, n.params || {});
-      if (typeof params.count === "number") { params.count = kit.number(params.count); }
-      // A neutral note is plain text: no icon and no frame, so it cannot read as a warning without a fix.
-      const mark = n.level === "neutral" ? null : n.level;
-      return kit.statusFrame(el("p", { class: "bench-note" },
-        [mark ? kit.status({ level: mark, compact: true }).node : null, el("span", { text: t(n.key, params) })]), mark);
-    });
     drawResults(state, ctx, locked);
     drawTrial(state, ctx, locked);
     // The question opens inside the card of the button clicked (its slot exists only after the cards
