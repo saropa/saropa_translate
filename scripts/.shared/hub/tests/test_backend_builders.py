@@ -82,7 +82,10 @@ class BackendBuilderTests(unittest.TestCase):
             return 0
 
         with mock.patch.object(run_cli, "run_models", fake_run_models):
-            code = run_cli._dispatch(object(), self.settings, object())
+            # _dispatch reads plan.run_id (the id shared with texts recovered from the holding database); a stub
+            # plan without one falls back to a new id, as a plan built outside a writing run does.
+            plan = type("StubPlan", (), {"run_id": None})()
+            code = run_cli._dispatch(plan, self.settings, object())
         self.assertEqual(code, 0)
         self.assert_real_resources(seen["backend"])
 
