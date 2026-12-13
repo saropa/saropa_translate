@@ -63,6 +63,10 @@ MAX_CAUSES = 100
 MAX_REFUSALS = 20
 MAX_TAIL = 10
 MAX_TAIL_CHARS = 300
+# Most characters of the child's stdout kept to read its JSON document from (a run's --json result), and the largest
+# document kept in the result: the screen that queued a preview or a trial reads its rows from it (Step 6).
+MAX_OUT_CHARS = 4_000_000
+MAX_JSON_CHARS = 512_000
 # The flag Compare Models, the speed test and trials need beside the variable (bench/gates.py).
 I_SAID_RUN_IT = "--i-said-run-it"
 # Kinds whose child gets the go-ahead flag as well as the variable.
@@ -166,6 +170,9 @@ class Reading:
     causes: list = field(default_factory=list)
     refusals: list = field(default_factory=list)
     tail: list = field(default_factory=list)
+    # The child's stdout, when it is read apart from stderr: the --json document a screen reads (Step 6).
+    out: list = field(default_factory=list)
+    out_chars: int = 0
 
     def take(self, kind: str, record: Mapping) -> None:
         """Fold one parsed line into the reading."""
@@ -220,8 +227,8 @@ def kill_tree(process) -> None:
 
 
 def spawn_child(argv: list[str], env: Mapping[str, str], cwd: Path):
-    """Start the child with stderr piped (progress lines) and stdout to the same pipe, in its own process group."""
-    kwargs: dict = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL,
+    """Start the child with stderr (progress lines) and stdout (its --json document) on two pipes, in its own group."""
+    kwargs: dict = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "stdin": subprocess.DEVNULL,
                     "env": dict(env), "cwd": str(cwd), "text": True, "encoding": "utf-8", "errors": "replace"}
     if sys.platform == "win32":
         # A new group, so taskkill /T reaches what it started and a console Ctrl-C does not.
@@ -229,6 +236,24 @@ def spawn_child(argv: list[str], env: Mapping[str, str], cwd: Path):
     else:
         kwargs["start_new_session"] = True
     return subprocess.Popen(argv, **kwargs)  # noqa: S603 - argv list from a checked job record, no shell
+
+
+def json_document(reading: Reading) -> object:
+    """The JSON document the child printed on stdout (whole, else its last line, as the screens read it), or None.
+
+    None too when stdout was not read apart, was cut at MAX_OUT_CHARS, or the document passes MAX_JSON_CHARS: a
+    result is journaled, and a screen that gets no document says the run gave no result rather than a wrong one.
+    """
+    text = "".join(reading.out).strip()
+    if not text or reading.out_chars >= MAX_OUT_CHARS or len(text) > MAX_JSON_CHARS:
+        return None
+    for candidate in (text, text.splitlines()[-1]):
+        try:
+            doc = json.loads(candidate)
+        except ValueError:
+            continue
+        return doc if isinstance(doc, (dict, list)) else None
+    return None
 
 
 @dataclass
@@ -286,8 +311,15 @@ class ChildRunner:
             # Python missing or the script gone: the job fails with the reason; the helper goes on.
             return ChildOutcome(st.FAILED, "spawn", {"code": None}, cause=f"The command could not start: {exc}",
                                 cause_code="unknown")
-        reader = threading.Thread(target=self._read, args=(process, reading, entry, log_line), daemon=True)
-        reader.start()
+        # stderr carries the machine lines and the plain error lines; stdout, when it is a pipe of its own, the --json
+        # document. A child whose two streams are one (a test's fake process) is read as one.
+        errors = getattr(process, "stderr", None)
+        readers = [threading.Thread(target=self._read, args=(process.stdout, reading, entry, log_line, errors is not None),
+                                    daemon=True)]
+        if errors is not None:
+            readers.append(threading.Thread(target=self._read, args=(errors, reading, entry, log_line, False), daemon=True))
+        for reader in readers:
+            reader.start()
         asked: str | None = None
         asked_at = 0.0
         while process.poll() is None:
@@ -315,7 +347,8 @@ class ChildRunner:
                 if asked_at >= PAUSE_GRACE_SECONDS:
                     log_line("the run did not pause in time; its processes are ended")
                     self.kill(process)
-        reader.join(timeout=5)
+        for reader in readers:
+            reader.join(timeout=5)
         code = process.returncode
         if pause_file is not None:
             pause_file.unlink(missing_ok=True)
@@ -331,11 +364,19 @@ class ChildRunner:
         return current.state, current.reason
 
     @staticmethod
-    def _read(process, reading: Reading, entry: q.JobEntry, log_line: Callable[[str], None]) -> None:
-        """Read every line the child prints: machine lines update the job, all lines go to the log."""
-        for line in process.stdout:
+    def _read(stream, reading: Reading, entry: q.JobEntry, log_line: Callable[[str], None], keep: bool) -> None:
+        """Read every line of one stream: machine lines update the job, all lines go to the log.
+
+        *keep*: the stream is stdout on a pipe of its own, kept (up to MAX_OUT_CHARS) for its JSON document. Plain lines
+        of any other stream are the child's own words, whose newest few say why a failure happened.
+        """
+        for line in stream:
             parsed = parse_line(line)
-            if parsed is None and line.strip():
+            if keep:
+                if reading.out_chars < MAX_OUT_CHARS:
+                    reading.out.append(line)
+                    reading.out_chars += len(line)
+            elif parsed is None and line.strip():
                 # The newest plain lines: a failure's own words (the screen picks its reason line from them).
                 reading.tail = [*reading.tail, line.strip()[:MAX_TAIL_CHARS]][-MAX_TAIL:]
             if parsed is not None:
@@ -361,7 +402,9 @@ class ChildRunner:
                   # Every part's backup run, oldest first: a resumed job's Undo This Run takes back all of them.
                   "parts": parts,
                   # The child's cause and refusal lines and its last plain lines, for the screen that queued it.
-                  "causes": reading.causes, "refusals": reading.refusals, "tail": reading.tail}
+                  "causes": reading.causes, "refusals": reading.refusals, "tail": reading.tail,
+                  # The child's --json document (a preview's rows, a trial's counts), when small enough to keep.
+                  "json": json_document(reading)}
         if asked == "stop":
             return ChildOutcome(st.STOPPED, q.CANCELED, dict(result, verdict="stopped"))
         if asked == "pause" or cause_code == CAUSE_PAUSED:

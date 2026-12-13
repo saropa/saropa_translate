@@ -201,6 +201,25 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(outcome.result["refusals"], [{"model": "qwen", "reason": "too big"}])
         self.assertEqual(outcome.result["tail"], ["Traceback line"])
 
+    def test_stdout_apart_gives_the_json_document_and_stderr_the_machine_lines(self):
+        # Step 6: a preview or a trial queued from a screen reads its rows from the child's --json document (stdout),
+        # printed with an indent, while its progress and plain error lines come on stderr.
+        rig = Rig(self, lines=['{\n', '  "schema": "run-preview.v1",\n', '  "rows": [1, 2]\n', '}\n'])
+        rig.process.stderr = io.StringIO(progress(done=1, total=1, item="de", key="a", outcome="written")
+                                         + "a plain note\n")
+        outcome = rig.run(rig.add())
+        self.assertEqual(outcome.result["json"], {"schema": "run-preview.v1", "rows": [1, 2]})
+        self.assertEqual(outcome.result["written"], 1)
+        self.assertEqual(outcome.result["tail"], ["a plain note"], "stdout lines are no reason line")
+        # Every line of both streams reaches the log.
+        self.assertIn('  "schema": "run-preview.v1",', rig.lines)
+        self.assertIn("a plain note", rig.lines)
+
+    def test_a_document_too_large_to_journal_is_left_out(self):
+        rig = Rig(self, lines=['{"big": "' + "x" * (runner.MAX_JSON_CHARS + 10) + '"}\n'])
+        rig.process.stderr = io.StringIO("")
+        self.assertIsNone(rig.run(rig.add()).result["json"])
+
     def test_pause_writes_the_pause_file_for_a_translation(self):
         rig = Rig(self, lines=[runner.CAUSE_PREFIX + ' {"v":1,"code":"run_paused"}\n'], code=1, polls=3)
         entry = rig.add()
