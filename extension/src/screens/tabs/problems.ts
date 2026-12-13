@@ -857,8 +857,11 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     .filter((g) => g.count > 0)
     // The spread over every row held here: the screen is sent only part of a big group (screenRows).
     .map((g) => {
-      const locales = new Set(rows.filter((r) => r.group === g.id).map((r) => r.locale));
-      return locales.size ? { ...g, languages: locales.size } : g;
+      const mine = rows.filter((r) => r.group === g.id && !r.known);
+      const locales = new Set(mine.map((r) => r.locale));
+      // The group's Fix button acts on every text of the group (rowsOf by group), so it counts them all here.
+      const ruleFix = countTexts(splitFixes(mine).byRule);
+      return { ...g, ...(locales.size ? { languages: locales.size } : {}), ...(ruleFix ? { ruleFix } : {}) };
     });
   const known = rows.filter((r) => r.known).length;
   return {

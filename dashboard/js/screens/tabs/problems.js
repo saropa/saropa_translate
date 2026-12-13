@@ -1971,11 +1971,27 @@
         return { id: g.id, title: t("problems.kind." + g.kind), detail: groupDetail(g, mine),
           tone: g.kind === MAYBE_USED || g.severity === "broken" ? null : SEVERITY_TONES[g.severity],
           count: count, countLabel: g.kind === MAYBE_USED ? null : countUnit(count),
-          // The group's own Fix button is a second Fix: the one primary does it (History open keeps it for a filtered view).
-          fix: view.history ? groupFix(mine) : null, rows: mine.map(toRow) };
+          // History open keeps the per-row Fix of a filtered view; otherwise each cause carries its own one button.
+          fix: view.history ? groupFix(mine) : null, action: view.history ? null : causeButton(g), rows: mine.map(toRow) };
         // Fix: a cause the check counted but whose texts were not listed yet (a big project's list is cut) vanished, so
         // 3,847 broken texts were not on the screen at all. A group with a count stays, also while its rows load.
       }).filter(function (g) { return g.rows.length || g.count; });
+    }
+
+    /**
+     * One cause's one gray action on its summary row (plan 5.3; owner: fix what the tool can, hand over what it cannot).
+     * Fix N writes the cause's rule fixes, for every text of the cause and not only those on screen (the extension acts
+     * on the group). A cause with no rule fix gets Hand Over: every text of the cause in one file for an AI or a person,
+     * whose answers come back through Import Fixes. Null for maybe used and unused (nothing to fix or hand over).
+     */
+    function causeButton(g) {
+      if (g.kind === MAYBE_USED || g.severity === "unused" || g.severity === "missing") { return null; }
+      if (g.ruleFix && !writeOff()) {
+        return kit.button({ label: tp("problems.group.fix", g.ruleFix, { count: kit.number(g.ruleFix) }), kind: "secondary", icon: "wrench",
+          title: t("problems.cause.fix_tip"), onClick: function () { ctx.op("fix", { group: g.id }); } });
+      }
+      return kit.button({ label: t("problems.cause.hand_over"), kind: "secondary", icon: "export", title: t("problems.cause.hand_over_tip"),
+        onClick: function () { ctx.op("export", { filters: { severity: g.severity, kind: g.kind } }); } });
     }
 
     /** The unit of a group's count, as its tooltip (plan 4.7b: a bare number does not say what it counts). */

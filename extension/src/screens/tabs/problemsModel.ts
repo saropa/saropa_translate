@@ -297,6 +297,8 @@ export interface GroupView {
   count: number;
   /** How many languages its rows are in, counted over every row the extension holds; absent before rows are known. */
   languages?: number;
+  /** Texts of the group a rule fixes with no checking (the group's Fix button), over every row held; absent for none. */
+  ruleFix?: number;
 }
 
 /** One reported bug (a report in the tool's QA queue). */

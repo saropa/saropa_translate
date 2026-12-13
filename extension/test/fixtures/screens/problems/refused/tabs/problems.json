@@ -59,14 +59,15 @@
       "severity": "broken",
       "kind": "placeholder_changed",
       "count": 3,
-      "languages": 2
+      "languages": 2,
+      "ruleFix": 1
     },
     {
       "id": "broken:plural_broken",
       "severity": "broken",
       "kind": "plural_broken",
       "count": 2,
-      "languages": 2
+      "languages": 1
     },
     {
       "id": "broken:markup_broken",

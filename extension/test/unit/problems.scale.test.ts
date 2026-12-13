@@ -65,4 +65,21 @@ describe("Problems at scale", () => {
     const locales = new Set(r.state().rows.filter((x) => x.group === g.id).map((x) => x.locale));
     assert.equal(g.languages, locales.size);
   });
+
+  it("Hand Over exports every text of one cause, by its severity and kind", async () => {
+    const base = fixture<ProjectCheck>("project-check.ok.json");
+    const r = rig({ checks: { project: passed("project", base) } });
+    await controller.handle("export", { filters: { severity: "broken", kind: "placeholder_changed" } }, r.ctx);
+    const run = r.runs.find((x) => x.args[0] === "problems_export")!;
+    assert.ok(run, "the export ran");
+    assert.deepEqual(run.args.slice(run.args.indexOf("--severity"), run.args.indexOf("--severity") + 4), ["--severity", "broken", "--kind", "placeholder_changed"]);
+    assert.ok(!run.args.includes("--select"));
+  });
+
+  it("each group says how many of its texts a rule fixes", () => {
+    const base = fixture<ProjectCheck>("project-check.ok.json");
+    const r = rig({ checks: { project: passed("project", base) } });
+    const g = r.state().groups.find((x) => x.id === "broken:placeholder_changed")!;
+    assert.equal(g.ruleFix, 1);
+  });
 });
