@@ -60,6 +60,22 @@ class GateError(RuntimeError):
     """The gate cannot judge: no files, an unreadable file, a broken config (fails the commit)."""
 
 
+# The severity word of a gate line: "error" fails the gate; "warning" only prints (findings surfacing item 5).
+LEVEL_ERROR = "error"
+LEVEL_WARNING = "warning"
+
+
+def gate_line(file: str, line: int | None, text: str, level: str = LEVEL_ERROR) -> str:
+    """``path:line: level: text`` (``path: level: text`` when the line is unknown), the compiler-style form.
+
+    Why: terminals, editors and CI logs turn ``path:line:`` into a link, so a stopped commit or publish opens
+    at the place. *text* is the line as it was before, kept whole after the severity word, so a reader that
+    searched the old text still finds it.
+    """
+    where = file if line is None else f"{file}:{line}"
+    return f"{where}: {level}: {text}"
+
+
 @dataclass(frozen=True)
 class Item:
     """One hard finding on one stored value."""
@@ -81,7 +97,8 @@ class Item:
     def line(self) -> str:
         """One report line (no absolute paths, C5 rule): ``file:line`` when the line is known."""
         where = self.resource if self.at_line is None else f"{self.resource}:{self.at_line}"
-        return f"{where} {self.key} [{self.locale}] {self.finding.check_id}: {self.finding.detail}"
+        return gate_line(self.resource, self.at_line,
+                         f"{where} {self.key} [{self.locale}] {self.finding.check_id}: {self.finding.detail}")
 
 
 @dataclass(frozen=True)
@@ -96,7 +113,8 @@ class Missing:
 
     def line(self) -> str:
         """One report line, in the same order as :meth:`Item.line`."""
-        return f"{self.resource} {self.key} [{self.locale}] missing"
+        # No line: the key is not in the file, so the link opens the file itself.
+        return gate_line(self.resource, None, f"{self.resource} {self.key} [{self.locale}] missing")
 
 
 @dataclass(frozen=True)
@@ -112,7 +130,8 @@ class Duplicate:
     def line(self) -> str:
         """One report line naming every defining file."""
         texts = "the same text" if self.same_text else "different texts"
-        return f"{self.paths[-1]} {self.key} repeated: defined in {', '.join(self.paths)} with {texts}"
+        return gate_line(self.paths[-1], self.at_line,
+                         f"{self.paths[-1]} {self.key} repeated: defined in {', '.join(self.paths)} with {texts}")
 
 
 @dataclass(frozen=True)
@@ -127,7 +146,7 @@ class Orphan:
 
     def line(self) -> str:
         """One report line, in the same order as :meth:`Item.line`."""
-        return f"{self.resource} {self.key} [{self.locale}] orphan"
+        return gate_line(self.resource, self.at_line, f"{self.resource} {self.key} [{self.locale}] orphan")
 
 
 def baseline_path(project_root: Path) -> Path:

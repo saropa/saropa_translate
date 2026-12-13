@@ -535,6 +535,15 @@ export interface FocusView extends FocusArgs {
   seq: number;
 }
 
+/**
+ * The rows a problem list shows by default: known problems (the project's known-problems list) left out. Accepted
+ * ("fine") problems never reach a document (the tool drops them), so this is the one remaining filter. Shared by the
+ * Problems screen's bulk counts and VS Code's Problems panel (findings surfacing item 3), so their counts cannot drift.
+ */
+export function listedProblems<T extends { known?: boolean }>(rows: readonly T[]): T[] {
+  return rows.filter((r) => !r.known);
+}
+
 /** Parse untrusted focus arguments: only short plain strings for the known fields are kept. */
 export function parseFocus(args: unknown): FocusArgs | null {
   if (!args || typeof args !== "object" || Array.isArray(args)) {

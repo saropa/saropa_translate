@@ -38,7 +38,7 @@ PACKAGE = _hub_env.REPO / "extension" / "package.json"
 # B60 (protected folders) was added by plan step 9 (ruling O-S5); B61 is the Ollama model folder; C12 the nearby
 # texts switch (issue 4 of the prompt review). B62 is "Always remove broken translations" (C12 points 1-2).
 # D13 and D14 are the product description and audience every translation request carries.
-EXPECTED = {"A": 22, "B": 62, "C": 12, "D": 14, "E": 3, "F": 1, "G": 28, "H": 1}
+EXPECTED = {"A": 25, "B": 62, "C": 12, "D": 14, "E": 3, "F": 1, "G": 28, "H": 1}
 # Style guide 3.3 words banned on everyone's screens. "key" is left out: it names the service access
 # codes the Engines screen already calls keys. Developer-only rows are allowed these words (guide 3.3).
 BANNED = ("audit", "scan", "doctor", "hub", "registry", "register", "registered", "locale", "catalog",
@@ -70,7 +70,7 @@ class CatalogShapeTests(unittest.TestCase):
         cls.text = _english()
 
     def test_row_count_per_store_matches_plan(self):
-        """143 rows with ids A1-A22, B1-B62, C1-C12 ... H1, none twice, none missing."""
+        """146 rows with ids A1-A25, B1-B62, C1-C12 ... H1, none twice, none missing."""
         ids = [r.id for r in self.rows]
         self.assertEqual(len(ids), len(set(ids)), "a row id is listed twice")
         expected = {f"{letter}{n}" for letter, count in EXPECTED.items() for n in range(1, count + 1)}
@@ -193,7 +193,7 @@ class ProgressNeverTests(unittest.TestCase):
 
 
 class VsCodeRowsTests(unittest.TestCase):
-    """Rows A1-A22 match the extension's package.json, both ways."""
+    """Rows A1-A25 match the extension's package.json, both ways."""
 
     def test_package_settings_match_catalog(self):
         """Every saropaTranslate.* setting is a catalog row with the same default, and no extra rows exist."""
@@ -296,7 +296,7 @@ class EffectiveTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertIn("effective", data)
         rows = {r["id"]: r for r in data["catalog"]["rows"]}
-        self.assertEqual(len(rows), 143)
+        self.assertEqual(len(rows), 146)
         self.assertEqual(rows["B10"]["label"], "Graphics card hours per night")
         self.assertTrue(rows["B10"]["about"].startswith("The most hours"))
         # Developer status is inherited from the group, and read-only rows carry their reason text.

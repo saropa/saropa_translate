@@ -35,9 +35,19 @@ staged). The baseline and ``--fail-on`` do not cover it.
 are complete. The baseline never covers a missing key.
 ``--fail-on-orphans`` is opt-in the same way, and the baseline never covers an orphan.
 
-Exit codes: 0 pass, 1 new hard findings, repeated keys or (when asked) missing or orphan keys, 2 cannot judge (no files,
-unreadable file, broken config or baseline, git failure). A commit is
-blocked by 1 and by 2.
+Critical project settings notes fail it too (findings surfacing item 5): only the rules whose severity is
+``critical`` run, so a commit does not walk the tree for every rule. With ``--staged`` a note fails only when
+its evidence file is staged (a commit is stopped for what it touches, so an old note does not block every
+commit); without it (the publish check) every critical note fails. High and lower notes never fail it. The
+settings rules read the working tree, as the project check does. The tool's own repository is skipped, as
+the project check skips it.
+
+Text lines read ``path:line: error: <text>`` (``path: error: <text>`` without a line), so terminals and logs
+link them.
+
+Exit codes: 0 pass, 1 new hard findings, repeated keys, critical settings notes or (when asked) missing or
+orphan keys, 2 cannot judge (no files, unreadable file, broken config or baseline, git failure, a critical
+settings rule that could not run). A commit is blocked by 1 and by 2.
 """
 from __future__ import annotations
 
@@ -46,6 +56,8 @@ import sys
 from pathlib import Path
 
 from hub.adapters import get as get_adapter
+from hub.configcheck import runner as config_rules
+from hub.health import check as health_check
 from hub.health import labels
 from hub.health.catalogs import ReadError
 from hub.l10n import t
@@ -127,8 +139,47 @@ def _say(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
+def _settings(project: ProjectRef, staged: set[str] | None) -> list[dict]:
+    """The critical settings notes that fail the gate: ``{rule_id, severity, detail, file, line, evidence}``.
+
+    Only the critical rules run (the gate runs on every commit, so it never walks the tree for every rule).
+    *staged* None (the publish check): every critical note. A set (``--staged``): only notes whose evidence
+    file is staged, so an old note blocks the commit that touches its file, not every commit.
+    A rule that raises is a GateError: "could not judge" must never read as a pass.
+    """
+    # The tool's own repository is not a user project; the project check skips its settings notes too.
+    if health_check.is_hub_repo(project.root):
+        return []
+    # A commit that stages nothing can touch no evidence file: no tree walk at all.
+    if staged is not None and not staged:
+        return []
+    chosen = [r for r in config_rules.all_rules() if r.severity == "critical"]
+    failures: list[tuple[str, str]] = []
+    found = config_rules.run(project.root, project.name, rules=chosen, failures=failures)
+    # A critical rule that could not run leaves the verdict unknown.
+    if failures:
+        rule_id, error = failures[0]
+        raise bl.GateError(f"settings rule {rule_id} could not run: {error}")
+    out: list[dict] = []
+    for f in found:
+        file, line = config_rules.split_evidence(f.evidence)
+        # At commit time only a note on a staged file stops it (the plan's item 5 step 3).
+        if staged is not None and file not in staged:
+            continue
+        out.append({"rule_id": f.rule_id, "severity": f.severity, "detail": f.detail, "file": file, "line": line,
+                    "evidence": f.evidence})
+    return out
+
+
+def _settings_line(note: dict) -> str:
+    """One gate line of a critical settings note; ``path:line: error:`` like the catalog items."""
+    text = f"{note['evidence']} {note['rule_id']}: {note['detail']}"
+    # A note always names a file (its evidence); the rule id stands in only if one ever names none.
+    return bl.gate_line(note["file"] or note["rule_id"], note["line"], text)
+
+
 def _document(args, project: ProjectRef, path: Path, *, checked: int, action: dict | None, failing: list,
-              missing: list, orphans: list, repeated: list) -> dict:
+              missing: list, orphans: list, repeated: list, settings: list | None = None) -> dict:
     """The ``catalog-check.v1`` document (docs/contracts/catalog-check.v1.md).
 
     The baseline is read again here, so after --init-baseline or
@@ -136,10 +187,10 @@ def _document(args, project: ProjectRef, path: Path, *, checked: int, action: di
     """
     return {"schema": "catalog-check.v1", "project": project.name,
             # True exactly when the exit code is 0.
-            "ok": not (failing or missing or orphans or repeated), "staged": args.staged, "checked": checked,
+            "ok": not (failing or missing or orphans or repeated or settings), "staged": args.staged, "checked": checked,
             "baseline": {"exists": path.exists(), "entries": len(bl.load(path))}, "action": action,
             "counts": {"failing": len(failing), "missing": len(missing), "orphans": len(orphans),
-                       "repeated": len(repeated)},
+                       "repeated": len(repeated), "settings": len(settings or [])},
             # Every item carries the file and 1-based line an editor or log should open (null when the key
             # is not in the file, as for a missing key); the line comes from the adapter that read the file.
             "failing": [{"resource": i.resource, "key": i.key, "locale": i.locale, "check_id": i.finding.check_id,
@@ -150,7 +201,9 @@ def _document(args, project: ProjectRef, path: Path, *, checked: int, action: di
                          "line": o.at_line} for o in orphans],
             # A repeated key points at the last defining file, the one its text line names.
             "repeated": [{"key": d.key, "paths": list(d.paths), "same_text": d.same_text, "file": d.paths[-1],
-                          "line": d.at_line} for d in repeated]}
+                          "line": d.at_line} for d in repeated],
+            # Critical project settings notes (findings surfacing item 5); file and line from the one evidence parser.
+            "settings": [{k: n[k] for k in ("rule_id", "severity", "detail", "file", "line")} for n in settings or []]}
 
 
 def run(args) -> int:
@@ -201,11 +254,17 @@ def run(args) -> int:
                 return ref.path in staged or any(s.path in staged for s in sources)
 
             checked = _count(project, only)
-            # Nothing staged that the gate covers: pass fast (the hook runs on every commit).
+            # Baseline maintenance never runs with --staged (refused above), so the notes are always looked at.
+            notes = _settings(project, staged)
+            # Nothing staged that the gate covers: pass fast (the hook runs on every commit), unless a staged
+            # file carries a critical settings note.
             if checked == 0:
+                if notes:
+                    return _report(args, project, path, as_json, checked=0, action=None, failing=[], gaps=[],
+                                   stale=[], repeated=[], notes=notes)
                 if as_json:
                     _common.print_json(_document(args, project, path, checked=0, action=None, failing=[],
-                                                 missing=[], orphans=[], repeated=[]))
+                                                 missing=[], orphans=[], repeated=[], settings=[]))
                 else:
                     _say(t("write.check.nothing_staged"))
                 return EXIT_OK
@@ -214,6 +273,8 @@ def run(args) -> int:
         else:
             items = bl.scan(project, missing=missing, duplicates=repeated, orphans=orphaned)
             checked = _count(project, None)
+            # Baseline maintenance changes the known list only; its run is not the publish check.
+            notes = [] if args.init or args.shrink else _settings(project, None)
         # The known-problems list also covers the project check's short-label warnings. They are only
         # listed or kept here: the gate itself never fails on them.
         warned = (labels.baseline_items(project.root, project.config, _common.hub_root(args))
@@ -240,22 +301,29 @@ def run(args) -> int:
         failing = []
     else:
         failing = items if args.fail_on == "any" else bl.new_items(items, baseline)
-    gaps = missing or []
-    stale = orphaned or []
+    return _report(args, project, path, as_json, checked=checked, action=action, failing=failing,
+                   gaps=missing or [], stale=orphaned or [], repeated=repeated, notes=notes)
+
+
+def _report(args, project: ProjectRef, path: Path, as_json: bool, *, checked: int, action: dict | None,
+            failing: list, gaps: list, stale: list, repeated: list, notes: list) -> int:
+    """Print the verdict (text or catalog-check.v1) and return the exit code; one place for both forms."""
     # Same verdict and exit code as the text form; only the output differs.
     if as_json:
         try:
             doc = _document(args, project, path, checked=checked, action=action, failing=failing, missing=gaps,
-                            orphans=stale, repeated=repeated)
+                            orphans=stale, repeated=repeated, settings=notes)
         except bl.BaselineError as exc:
             _common.err(t("write.check.baseline_error", error=str(exc)))
             return EXIT_ERROR
         _common.print_json(doc)
         return EXIT_OK if doc["ok"] else EXIT_FINDINGS
     # Findings and gaps are listed together and counted apart, so each total stays exact.
-    if failing or gaps or stale or repeated:
+    if failing or gaps or stale or repeated or notes:
         for item in [*failing, *gaps, *stale, *repeated]:
             _say(item.line())
+        for note in notes:
+            _say(_settings_line(note))
         if failing:
             _say(t("write.check.failed", count=len(failing)))
         if gaps:
@@ -264,6 +332,8 @@ def run(args) -> int:
             _say(t("write.check.orphans", count=len(stale)))
         if repeated:
             _say(t("write.check.repeated", count=len(repeated)))
+        if notes:
+            _say(t("write.check.settings", count=len(notes)))
         return EXIT_FINDINGS
     # After init the "initialized" line is the whole report.
     if not args.init:

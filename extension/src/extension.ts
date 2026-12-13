@@ -60,6 +60,7 @@ import { REAL_TIMERS } from "./checks/watch";
 import { CAPTURE_EXTENSIONS } from "./siblings/capture";
 import { CaptureLog } from "./siblings/captureLog";
 import { hoverProviders, kindWords } from "./hover";
+import { PanelController, readChoices, registerProblemsPanel } from "./problemsPanel";
 import { LOG_FOLDER, LiveLog, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
@@ -1558,6 +1559,8 @@ class Extension {
 
   /** The mark on the failing line of a damaged project settings file; set once the checks are wired. */
   private settingsMarks: SettingsMarks | null = null;
+  /** VS Code's Problems panel entries of the project check (findings surfacing item 3); set once checks start. */
+  private panel: PanelController | null = null;
 
   private openFolders(): string[] {
     return (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
@@ -1633,6 +1636,8 @@ class Extension {
       this.screens.projectChanged();
       // The old project's mark must not stay on the screen of the new one.
       this.settingsMarks?.reset();
+      // Nor its entries in the Problems panel.
+      this.panel?.folderChanged(folder);
       this.recheckSettings();
       // The new folder's last check is what "new broken text" is measured against.
       this.seedBroken();
@@ -1970,9 +1975,18 @@ class Extension {
     });
     this.seedBroken();
     this.markSettings();
+    // The Problems panel: one collection fed from the results below, never a run of its own.
+    const panel = registerProblemsPanel(() => readChoices((key, def) => this.config().get(key, def)), t);
+    this.panel = panel.controller;
+    // The newest stored result fills the panel at once, before the start-up check finishes.
+    const stored = this.scheduler.get("project");
+    if (stored) {
+      this.panel.onResult(stored, this.projectFolder());
+    }
     // Counts, icons, badge and status bar follow every check, whether or not a screen is open.
     const results = this.scheduler.onResult((result) => {
       this.startQueuedWork(result);
+      this.panel?.onResult(result, this.projectFolder());
       // New tool settings may change the job notification switches (B30-B32), so the limits follow them.
       if (TRANSLATION_FEATURES && result.kind === "settings") {
         this.limiter.configure(this.limits());
@@ -2003,7 +2017,7 @@ class Extension {
       // An update installed in this window, or in another one while this was in the background (R-P16).
       vscode.extensions.onDidChange(() => { this.checkOutdated(); }),
       vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.checkOutdated(); } }),
-      ...hoverProviders(),
+      ...hoverProviders(), ...panel.disposables,
       { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); this.helperService.dispose(); } },
       { dispose: () => this.suite.dispose() });
     // Siblings are joined after start-up settles too: none of it is needed for the first drawing.
@@ -2222,6 +2236,10 @@ class Extension {
     // Another tool, data folder or Python: check them again, which also rewrites tool.json.
     if (["repoPath", "dataPath", "pythonPath"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
       this.scheduler.request("prereq", "settings changed");
+    }
+    // The panel choices (and the settings-check gear option they follow) redraw the panel from the newest result.
+    if (["problemsPanel", "audit.includeSettingsCheck"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
+      this.panel?.choicesChanged(this.scheduler.get("project"));
     }
     // The screens read the gear options and the developer flag at init, so they start again.
     this.screens.optionsChanged();

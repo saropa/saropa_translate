@@ -1,0 +1,38 @@
+{
+  "schema": "guard.v1",
+  "target": "publish",
+  "installed": false,
+  "hook": "scripts/release.py",
+  "step": "scripts/release.py",
+  "steps": [
+    {
+      "id": "package.json#publish",
+      "file": "package.json",
+      "kind": "package_json",
+      "supported": true,
+      "installed": false
+    },
+    {
+      "id": "scripts/release.py",
+      "file": "scripts/release.py",
+      "kind": "other",
+      "supported": false,
+      "installed": false
+    }
+  ],
+  "preview": {
+    "action": "install",
+    "file": "scripts/release.py",
+    "lines": [
+      "git -c \"alias.saropa-translate-check=!sh .git/hooks/saropa-translate-check --publish .\" saropa-translate-check"
+    ],
+    "chains_existing": true,
+    "by_hand": true
+  },
+  "refused": [
+    {
+      "reason_key": "guard.refused.unsupported_step",
+      "reason": "This publish step cannot be changed safely. Add the line shown by hand."
+    }
+  ]
+}

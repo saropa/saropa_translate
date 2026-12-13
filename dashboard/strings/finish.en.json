@@ -119,5 +119,17 @@
   "finish.push.title": "Commits to push",
   "finish.guard.failed_log_fix": "Open the log for the cause, then try again.",
   "finish.guard.approve_failed": "Changes could not be allowed. Click Allow Changes to try again.",
+  "finish.publish.title": "Check before every publish",
+  "finish.publish.on": "On. The publish step in {file} stops when texts are translated wrongly.",
+  "finish.publish.off": "Off. Add the check to {file} to stop a publish with texts translated wrongly.",
+  "finish.publish.unknown_body": "The publish check could not be read.",
+  "finish.publish.none": "This project has no publish, release or deploy step to add the check to.",
+  "finish.publish.install": "Add Publish Check",
+  "finish.publish.remove": "Remove Publish Check",
+  "finish.publish.installed": "The publish check was added.",
+  "finish.publish.removed": "The publish check was removed.",
+  "finish.publish.failed": "The publish check could not be changed.",
+  "finish.publish.pick": "Publish step:",
+  "finish.publish.by_hand": "This step cannot be changed safely. Add this line to {file} by hand:",
   "finish.no_git.get": "Get Git"
 }
