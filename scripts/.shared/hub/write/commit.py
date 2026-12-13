@@ -661,9 +661,12 @@ def _revalidate(project, res, sid, entry, value, level, provenance, protected, k
 def _empty_catalog(project: ProjectRef, resource: adapter_base.ResourceRef, source: adapter_base.ResourceRef) -> bytes:
     """The bytes a new locale file starts from, with the English file's line endings (``create.empty_catalog``)."""
     # Imported late: create.py imports this module, so a top-level import would be circular.
-    from .create import empty_catalog  # noqa: PLC0415
+    from .create import empty_catalog, refuse_array_shape  # noqa: PLC0415
 
-    newline = "\r\n" if b"\r\n" in adapter_base.read_bytes(project.root, source) else "\n"
+    source_bytes = adapter_base.read_bytes(project.root, source)
+    newline = "\r\n" if b"\r\n" in source_bytes else "\n"
+    # A static_json English file with arrays cannot seed a same-shaped new file: refuse before any write.
+    refuse_array_shape(resource.adapter, source_bytes, resource.path)
     return empty_catalog(resource.adapter, resource, newline)
 
 
