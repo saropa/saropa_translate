@@ -591,7 +591,7 @@ describe("translate tab view model", () => {
     assert.equal(result.line, "", "the cause says it once");
     assert.equal(result.level, "attention");
     assert.equal(result.cause!.line, "A translation is running.");
-    assert.deepEqual(result.cause!.action, { label: "Show It", tab: "problems" });
+    assert.deepEqual(result.cause!.action, { label: "Show It", tab: "activity" });
     // The run bar of this screen says nothing: the card is the one place (ownFix).
     assert.equal(r.runs.state("run"), null);
     child.close(0);
