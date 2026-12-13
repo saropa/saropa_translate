@@ -307,6 +307,11 @@ export interface QueueSubmit {
   locales: string[];
   /** Put it at the front of the line (Run Next): a model download a waiting translation needs (RunRequest.queueFirst). */
   first?: boolean;
+  /**
+   * Step 8: the job runs by the owner's own switch, not a click (the steps after translation): it is queued with the
+   * schedule's go-ahead, so its child gets no owner go-ahead, as when it ran here.
+   */
+  byItself?: boolean;
 }
 
 /**
@@ -325,7 +330,7 @@ export interface RunQueue {
 
 /** The job kinds a screen's click puts in the helper's line (daemon/schema.py CHILD_KINDS). */
 export type QueueKind = "translate" | "redo" | "compare" | "speed_test" | "trial" | "meaning_check" | "download_model"
-  | "remove_model" | "install_engine";
+  | "remove_model" | "install_engine" | "after_run";
 
 /**
  * The helper job kind of a run a person clicks, or null for a run that stays in this window (Activity plan Steps 5 to
@@ -339,6 +344,10 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
     return null;
   }
   const [command, action, step] = request.args;
+  // Step 8: the project's steps after translation, run by themselves after a run that wrote (afterRunAuto.ts).
+  if (command === "after_run" && step === "run-auto") {
+    return "after_run";
+  }
   // Step 7: downloads, removals and installs, each a fixed command (they load no model, so isModelRun leaves them out).
   if ((command === "engines" && action === "pull") || (command === "llamacpp" && action === "download")) {
     return "download_model";
@@ -375,7 +384,7 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
 
 /** The project a queued run names, as the helper lists it: a run's or redo's project argument, else its --project. */
 function projectOfArgs(kind: QueueKind, args: readonly string[]): string | null {
-  const named = kind === "redo" ? args[2] : kind === "translate" ? args[1] : undefined;
+  const named = kind === "redo" ? args[2] : kind === "translate" || kind === "after_run" ? args[1] : undefined;
   if (named !== undefined) {
     return named && !named.startsWith("-") ? named : null;
   }
@@ -1392,7 +1401,10 @@ export class RunService {
     // time, so the helper's own work is not in its way. A model run of this window that has not moved to the line yet
     // (Compare Models, the meaning check) still is: the helper cannot see it.
     const queue = this.deps.queue;
-    const kind = queue && request.ownerGo ? queueKind(request) : null;
+    // A click's go-ahead queues its job; the steps after translation, set by the owner to run by themselves, join the
+    // line with no go-ahead (QueueSubmit.byItself). Anything else without a click stays a quick action here.
+    const found = queue ? queueKind(request) : null;
+    const kind = found && (request.ownerGo || found === "after_run") ? found : null;
     const queued = kind !== null;
     // UX redesign W6 (B7, owner decision D7): one model run at a time in this window, from any screen, and none while
     // the background helper translates this project. Two would load two models on one graphics card. Refused, not
@@ -2038,7 +2050,8 @@ export class RunService {
     this.forgetOld(section, id);
     this.deps.onChange(section, { ...state });
     const submit: QueueSubmit = { kind, script: request.script, args: [...request.args], label: request.label,
-      project: projectOfArgs(kind, request.args), locales: localesOfArgs(request.args), ...(request.queueFirst ? { first: true } : {}) };
+      project: projectOfArgs(kind, request.args), locales: localesOfArgs(request.args), ...(request.queueFirst ? { first: true } : {}),
+      ...(request.ownerGo ? {} : { byItself: true }) };
     return queue.submit(submit).then(async (sent) => {
       if ("problem" in sent) {
         return this.endQueued(live, null, sent.problem);
@@ -2107,6 +2120,15 @@ export class RunService {
     live.log = log;
     state.log = log || undefined;
     delete state.waiting;
+    // Nothing to do and it ended well (RunRequest.quietWhen: no step after translation was on): no bar is left behind,
+    // as for a run here. The helper's job still lists it on Activity.
+    if (ok && request.quietWhen?.(json)) {
+      state.quiet = true;
+      if (this.latest.get(section) === state.id) {
+        this.latest.delete(section);
+      }
+      this.live.delete(state.id);
+    }
     if (ok && state.writesTranslations && wroteNothing({ args: request.args, json, causes, nothingToSend: false })) {
       state.wroteNothing = true;
     }

@@ -197,6 +197,26 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(line.submitted.length, 0, "a count runs no model and stays a quick action");
   });
 
+  // Step 8: the steps after translation run in the line too, with the owner's switch as their go-ahead (no click).
+  it("queues the steps after translation without a go-ahead, and leaves no bar when no step was on", async () => {
+    const { s, line, spawn } = service();
+    const request: RunRequest = { tab: "after", label: "Running the steps after translation", script: "translate",
+      args: ["after_run", PROJECT, "run-auto", "--json"], log: "always", click: false, auto: true, writesProject: true,
+      writesLocales: "all", quietWhen: (json) => (json as { runs?: unknown[] } | null)?.runs?.length === 0 };
+    const pending = s.start(request);
+    await flush();
+    assert.equal(spawn.calls.length, 0);
+    assert.deepEqual(line.submitted[0], { kind: "after_run", script: "translate", args: ["after_run", PROJECT, "run-auto", "--json"],
+      label: "Running the steps after translation", project: PROJECT, locales: [], byItself: true });
+    line.move("j1", { state: "done", result: { code: 0, json: { runs: [] } } });
+    const outcome = await pending;
+    assert.deepEqual(outcome.json, { runs: [] });
+    assert.equal(s.state("setup"), null, "nothing ran, so no bar is left behind");
+    // Any other run without a click stays a quick action here.
+    void s.start({ ...TRANSLATE, ownerGo: false, args: ["after_run", PROJECT, "list", "--json"] });
+    assert.equal(line.submitted.length, 1);
+  });
+
   it("reads the languages of a command line in every spelling", () => {
     assert.deepEqual(localesOfArgs(["run", "p", "--locale", "de", "--locale=fr", "--key=a"]), ["de", "fr"]);
     assert.deepEqual(localesOfArgs(["semantic_check", "--project", "p", "--locales", "de,fr", "--json"]), ["de", "fr"]);
