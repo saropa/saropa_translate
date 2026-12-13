@@ -44,6 +44,6 @@ of types found by no check goes down by the number of checks below with a confir
 ## Also to see on the PC
 
 1. Problems tab (extension and dashboard): an `outdated` row shows the kind name "English changed since
-   translated" and its group; the screens give it no "It's fine" button yet. Until they do,
-   `translate.py findings accept <project> --all --check text.outdated --reason "<why>"` marks them fine.
+   translated" and its group, and It's Fine on it hides the row, with Undo bringing it back
+   (`findings accept`/`unaccept --check text.outdated` underneath).
 2. Each new settings note on the Overview shows its own title and fix sentence (not the generic one).
