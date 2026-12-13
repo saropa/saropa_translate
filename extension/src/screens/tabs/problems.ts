@@ -96,7 +96,7 @@ import {
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   runPreviewArgs, runPreview, runListArgs, listedRuns,
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
-  retryCheckArgs, retryPlan, acceptHeldArgs,
+  retryCheckArgs, retryPlan, acceptHeldArgs, removalsView,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
@@ -864,6 +864,7 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name,
       missing: Math.max(0, (l.missing || 0) - all.filter((r) => gone.has(r.id) && r.severity === "missing" && r.locale === l.locale).length) })),
     groups, rows, known,
+    removals: removalsView(data.removals, data.languages || []),
     path: pathOf(mem, data, checkRows, rows, heldBroken),
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
     canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
@@ -3249,6 +3250,17 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   }
   switch (op) {
+    case "showRemoved": {
+      // The Removed translations card's Show Text: focus that text's row (the same request as a link from another
+      // screen), so its Edit and Add to Glossary are one click away. Nothing is written.
+      const focus = parseFocus(args);
+      if (focus?.key) {
+        mem.focus = { key: focus.key, ...(focus.locale ? { locale: focus.locale } : {}) };
+        mem.focusSeq += 1;
+      }
+      ctx.refresh();
+      return;
+    }
     case "fixAll": {
       // The primary button without a one-click token (a host with none): the question is the preview, with the counts.
       if (outdatedRefused(ctx) || writeBlocked(ctx)) {

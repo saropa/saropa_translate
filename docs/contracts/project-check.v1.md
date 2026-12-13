@@ -39,6 +39,7 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `report_left_out` | list | `{kind, texts}` of what Reports > Export Report does not show. Empty today: every report format lists the audit file's `old_findings`, `missing_texts` and key scan lists under "Also on the Problems screen" (`report_other_problems.csv` in CSV) and names each list the audit file did not record. Kept so a future kind the reports cannot show is named |
 | `extra_keys` | object | `count`, `items`: at most 500 of `{resource, locale, key, file, line}`, keys a language file holds that no English file has (`resource` is the language file; `file`, `line` see [Key lines](#key-lines)) |
 | `saved_translations` | object or null | `checked`, `found`: the old tool's saved translations of these texts and how many are bad (what `bad_translations --check` counts); null when they cannot be read, and when `state` is not `ok` |
+| `removals` | object | Every translation removed from the project (contract C12 points 1-2): by a click, by the setting "Always remove broken translations" (shared settings `always_remove_broken`, default off) or as a rejected meaning. See [`removals`](#removals). Always present; empty in every state but `ok` |
 | `issues_error` | object | Only when the check finished (`ok`) but the tool's issue list ([issues.v1](issues.v1.md)) was not updated: `reason_key` (`issues.error.sync_failed`), `line`. Never changes `state` or the exit code. Absent otherwise |
 
 For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
@@ -101,6 +102,23 @@ Fixed ids, in this order. W2-13 maps each validator check to one:
 
 A check is `broken` when the validator calls it hard and `warning` when soft.
 
+### `removals`
+
+Read from the project's level history (`.saropa/translate/levels.jsonl`: `remove_failed`, `clear` and `reject`
+records still in effect; an undone one is not counted). Reads only: the check never writes the project.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `texts` | integer | Texts (per language) removed at least once |
+| `removals` | integer | Removals in all |
+| `repeats` | integer | Texts removed at least twice: they keep breaking |
+| `by_setting` | integer | Removals the setting made (their action id starts `always-remove-`) |
+| `rows` | list | At most 200 of `{resource, key, locale, count, by_setting, by_click, rejected, last_at, checks, last_value, repeat, help}`, most removals first, then newest. `help` is `["another_model", "glossary", "by_hand"]` for a repeat, `[]` otherwise |
+| `truncated` | boolean | True when rows were left out; the counts stay exact |
+| `always_remove` | boolean | The setting is on |
+| `auto_ready` | boolean | The setting is on and the project, by its registered name, allows changes: the screens then run `levels remove-broken <project> --apply --json` after a check with broken text |
+| `error` | string or null | `unreadable` when the history could not be read (never shown as nothing removed) |
+
 ### `problems[]`
 
 One row per (`resource`, `key`, `locale`, `kind`). Unused texts are only in `unused`, not here.
@@ -117,6 +135,7 @@ One row per (`resource`, `key`, `locale`, `kind`). Unused texts are only in `unu
 | `detail` | string | One line of English from the validator; `""` for `missing`. For logs and expanders, not a headline |
 | `known` | boolean | In the project's known-problems list |
 | `found_by` | list of strings | `verify_locales`, `garbage_scan`: set only on rows the validators did not report (see "Old checks"); else `[]` |
+| `removed` | object or null | `{count, by_setting, repeat}` when this text in this language was removed before (see `removals`); null otherwise. Absent from an older tool |
 | `blowup` | object or null | `limit` and `length` (characters) of the row's `length.blowup` check, from the finding itself; null when the row has no such check. The Problems tab's long-value list reads it |
 | `fix` | object | `available` (boolean: `repair` has a safe repair for this row), `id` (its `r-` id in [repair.v1](repair.v1.md), or null) |
 | `where` | list | Up to 5 `{file, line}` where code uses the text (project-relative, line from 1); `[]` when unknown |

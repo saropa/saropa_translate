@@ -216,6 +216,8 @@ GROUPS: tuple[Group, ...] = (
     Group("screens", PLACE_SETTINGS),
     Group("updates", PLACE_SETTINGS),
     Group("automatic", PLACE_SETTINGS),
+    # Contract C12 points 1-2: what happens to a translation that fails a hard check (B62).
+    Group("broken_texts", PLACE_SETTINGS),
     Group("this_pc", PLACE_SETTINGS),
     Group("engine_tuning", PLACE_DEVELOPER, developer=True),
     Group("helper", PLACE_DEVELOPER, developer=True),
@@ -272,7 +274,7 @@ def _vscode_rows() -> list[Row]:
 
 
 def _shared_rows() -> list[Row]:
-    """Rows B1-B59: the tool's shared settings (plan 2.2), defaults from the code that applies them."""
+    """Rows B1-B62: the tool's shared settings (plan 2.2), defaults from the code that applies them."""
     # Imported here, as fields.py does: only building the catalog loads these modules.
     from daemon import admission  # noqa: PLC0415
     from daemon import scheduler  # noqa: PLC0415
@@ -280,6 +282,7 @@ def _shared_rows() -> list[Row]:
     from hub.engines import settings as engine_settings  # noqa: PLC0415
     from hub.keystore import store as keystore  # noqa: PLC0415
     from hub.mcp import access  # noqa: PLC0415
+    from hub.memory import removals  # noqa: PLC0415
     from hub.memory import tm_settings  # noqa: PLC0415
 
     import data_paths  # noqa: PLC0415  (scripts/.shared on sys.path; names the protected folders setting)
@@ -412,6 +415,10 @@ def _shared_rows() -> list[Row]:
         # restart the person does). One value: Setup > Engine "Use this folder for Ollama" writes the same row.
         Row("B61", s, "engine.ollama_models", "ollama", "folder", copy.deepcopy(engine["ollama_models"]),
             "hub.engines.settings.DEFAULTS['ollama_models']"),
+        # Contract C12 points 1-2 (owner ruling 2026-12-13): remove broken values on detection, default off. It lets
+        # the tool change project files without a click, so turning it on confirms first.
+        Row("B62", s, removals.SETTING, "broken_texts", CONTROL_TOGGLE, removals.DEFAULT,
+            "hub.memory.removals.DEFAULT", confirm="always_remove_broken"),
     ]
     return rows
 
