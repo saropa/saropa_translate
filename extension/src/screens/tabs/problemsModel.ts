@@ -295,6 +295,8 @@ export interface GroupView {
   kind: RowKind;
   /** The exact count (rows may be fewer when the check left some out). */
   count: number;
+  /** How many languages its rows are in, counted over every row the extension holds; absent before rows are known. */
+  languages?: number;
 }
 
 /** One reported bug (a report in the tool's QA queue). */
@@ -438,6 +440,11 @@ export interface ProblemsState {
    */
   /** reason: the refusal's own sentence when the read never started (another run, runs off, no tool). */
   rowsFailed?: { locale: string; name: string; logRef: string | null; reason?: string | null } | null;
+  /**
+   * True when the screen was sent only part of the rows (screenRows): a project with hundreds of thousands of texts
+   * would otherwise send a message of hundreds of megabytes, which stops the screen. Counts stay exact.
+   */
+  rowsTrimmed?: boolean;
   /** Target languages in project order; `missing` is that language's exact count of texts not translated yet. */
   languages: { locale: string; name: string; missing: number }[];
   groups: GroupView[];
@@ -1802,4 +1809,37 @@ export function actionSettings(data: SettingsData | null): ActionSettings {
     return row && row.label ? { id: row.id, label: row.label, about: row.about || "" } : null;
   };
   return { parity: text(PARITY_ROW), identical: text(IDENTICAL_ROW), glossary: text(GLOSSARY_ROW) };
+}
+
+/** The most rows of one group the screen is sent; it shows 50 a page, so this is several pages. */
+export const SCREEN_GROUP_ROWS = 500;
+
+/** The most texts not translated yet the screen is sent per language (the Missing view lists a few as examples). */
+export const SCREEN_MISSING_ROWS = 100;
+
+/**
+ * The state as sent to the screen: at most SCREEN_GROUP_ROWS rows per group and SCREEN_MISSING_ROWS missing rows per
+ * language (unused texts are never trimmed). Fix: on a project of 27,000 texts in 28 languages the uncut list held 330,000 rows (170 MB), and the screen
+ * stopped drawing. The extension keeps every row, so a group's buttons still act on all of its texts. Rows the person
+ * is working on (busy, refused, or named by the guided path) are always kept.
+ */
+export function screenRows(state: ProblemsState): ProblemsState {
+  const keep = new Set<string>([...state.busy, ...Object.keys(state.errors || {}), ...(state.path?.steps || []).flatMap((s) => s.ids || [])]);
+  const used = new Map<string, number>();
+  let trimmed = false;
+  const rows = state.rows.filter((r) => {
+    // Unused texts stay whole: Remove Unused Text acts on the ones the screen lists, and they are small.
+    if (keep.has(r.id) || r.severity === "unused") {
+      return true;
+    }
+    const slot = r.severity === "missing" ? `missing:${r.locale}` : r.group;
+    const n = used.get(slot) || 0;
+    if (n >= (r.severity === "missing" ? SCREEN_MISSING_ROWS : SCREEN_GROUP_ROWS)) {
+      trimmed = true;
+      return false;
+    }
+    used.set(slot, n + 1);
+    return true;
+  });
+  return trimmed ? { ...state, rows, rowsTrimmed: true } : state;
 }

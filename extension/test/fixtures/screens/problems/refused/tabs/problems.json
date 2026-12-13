@@ -58,73 +58,85 @@
       "id": "broken:placeholder_changed",
       "severity": "broken",
       "kind": "placeholder_changed",
-      "count": 3
+      "count": 3,
+      "languages": 2
     },
     {
       "id": "broken:plural_broken",
       "severity": "broken",
       "kind": "plural_broken",
-      "count": 2
+      "count": 2,
+      "languages": 2
     },
     {
       "id": "broken:markup_broken",
       "severity": "broken",
       "kind": "markup_broken",
-      "count": 1
+      "count": 1,
+      "languages": 1
     },
     {
       "id": "broken:garbage",
       "severity": "broken",
       "kind": "garbage",
-      "count": 1
+      "count": 1,
+      "languages": 1
     },
     {
       "id": "broken:brand_changed",
       "severity": "broken",
       "kind": "brand_changed",
-      "count": 1
+      "count": 1,
+      "languages": 1
     },
     {
       "id": "broken:script_wrong",
       "severity": "broken",
       "kind": "script_wrong",
-      "count": 1
+      "count": 1,
+      "languages": 1
     },
     {
       "id": "warning:plural_broken",
       "severity": "warning",
       "kind": "plural_broken",
-      "count": 1
+      "count": 1,
+      "languages": 1
     },
     {
       "id": "warning:english_left",
       "severity": "warning",
       "kind": "english_left",
-      "count": 2
+      "count": 2,
+      "languages": 2
     },
     {
       "id": "warning:garbage",
       "severity": "warning",
       "kind": "garbage",
-      "count": 1
+      "count": 1,
+      "languages": 1
     },
     {
       "id": "missing:missing",
       "severity": "missing",
       "kind": "missing",
-      "count": 48
+      "count": 48,
+      "languages": 8
     },
     {
       "id": "unused:unused",
       "severity": "unused",
       "kind": "unused",
-      "count": 1
+      "count": 1,
+      "languages": 1
     },
     {
       "id": "unused:maybe_used",
       "severity": "unused",
       "kind": "maybe_used",
-      "count": 1
+      "count": 1,
+      "languages": 1
     }
   ],
   "rows": [

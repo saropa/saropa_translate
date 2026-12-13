@@ -439,9 +439,10 @@
           openTickedSuggestions(ids);
           drawActions();
         } });
-      // Before the Missing view and the saved-translations card, also when the list is rebuilt for
-      // another grouping: the broken and warning texts come first, as the worst.
-      parts.body.insertBefore(parts.list.node, parts.missing);
+      // Fix: Missing moved behind the History toggle (parts.more), and inserting before it in parts.body threw in every
+      // real browser, so the whole Problems screen stayed blank. The groups stay in view, last in the body, under the
+      // action bar and its lines.
+      parts.body.appendChild(parts.list.node);
     }
 
     /**
@@ -1064,7 +1065,10 @@
       const view_ = state.fixAll || null;
       // Texts not translated yet are the Translate screen's job, said once as a link below; they are no "problem" here.
       const shown = (state.rows || []).filter(function (r) { return !r.known && r.kind !== MAYBE_USED && !isMissing(r); });
-      const total = textCount(shown);
+      // Fix: with the list cut short (truncated) or trimmed for the screen, this counted only the rows sent, so
+      // a project with 7,354 broken texts read "1,500 problems". The check's own totals are exact.
+      const totals = state.totals || {};
+      const total = state.truncated || state.rowsTrimmed ? (totals.broken || 0) + (totals.warnings || 0) : textCount(shown);
       if (!total && !view_) { return false; }
       const fixable = view_ ? view_.count : 0;
       const line = fixable
@@ -1969,7 +1973,9 @@
           count: count, countLabel: g.kind === MAYBE_USED ? null : countUnit(count),
           // The group's own Fix button is a second Fix: the one primary does it (History open keeps it for a filtered view).
           fix: view.history ? groupFix(mine) : null, rows: mine.map(toRow) };
-      }).filter(function (g) { return g.rows.length; });
+        // Fix: a cause the check counted but whose texts were not listed yet (a big project's list is cut) vanished, so
+        // 3,847 broken texts were not on the screen at all. A group with a count stays, also while its rows load.
+      }).filter(function (g) { return g.rows.length || g.count; });
     }
 
     /** The unit of a group's count, as its tooltip (plan 4.7b: a bare number does not say what it counts). */
@@ -1986,7 +1992,9 @@
       if (g.kind === MAYBE_USED || g.severity === "unused" || !mine.length) { return meaning; }
       const languages = {};
       mine.forEach(function (r) { languages[r.locale] = true; });
-      const spread = tp("problems.group.spread", Object.keys(languages).length, { count: kit.number(Object.keys(languages).length) });
+      // Unfiltered, the extension's count over every row: the screen holds only part of a big group.
+      const n = !filtered() && g.languages ? g.languages : Object.keys(languages).length;
+      const spread = tp("problems.group.spread", n, { count: kit.number(n) });
       return spread + " " + meaning;
     }
 
