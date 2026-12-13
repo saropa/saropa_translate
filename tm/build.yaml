@@ -1,0 +1,9 @@
+# Drift code generator options: store DateTime as ISO text is not used (times
+# are plain text columns); named parameters keep generated companions readable.
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          named_parameters: true
+          store_date_time_values_as_text: true

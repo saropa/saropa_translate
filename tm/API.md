@@ -1,21 +1,20 @@
-# saropa_tm API version 1 and transport (WS12 task 1 proposal)
+# saropa_tm API version 1 and transport
 
-Status: proposal for the owner, implemented on the Python side by
-`scripts/.shared/hub/memory/tm_client.py` and tested against an in-memory fake
-(`scripts/.shared/hub/tests/_tmclient_fake.py`). The Dart service (tasks 2, 3 and 7) implements
-this document. Hub plan sections 7.2, 7.3, 7.4 and 7.6 are the source of every rule here.
+Status: implemented. The Python side is `scripts/.shared/hub/memory/tm_client.py` (tested against the
+in-memory fake `scripts/.shared/hub/tests/_tmclient_fake.py`); the Dart service is `tm/` (WS12 tasks
+2, 3 and 7, see [README.md](README.md)), tested against this document and checked against the Python
+client over a real loopback socket on 2026-12-13. Hub plan sections 7.2, 7.3, 7.4 and 7.6 are the
+source of every rule here.
 
-## Who writes the database (decision D19, open)
+## Who writes the database (decision D19, decided)
 
-This API is built on the plan 7.2 recommendation: **option A with B-ro reads**. The Dart service
-`saropa_tm` is the only writer and owns the Drift migrations; the Python core writes only through
-the calls below, after the hub validators have passed the value; audits, reports and the dashboard
-open the file read-only (`mode=ro`) and check `PRAGMA user_version`.
+**Option A with B-ro reads** (owner, 2026-11-29). The Dart service `saropa_tm` is the only writer and
+owns the Drift migrations; the Python core writes only through the calls below, after the hub
+validators have passed the value; audits, reports and the dashboard open the file read-only
+(`mode=ro`) and check `PRAGMA user_version`.
 
-If the owner decides D19 another way, only the transport changes. Every caller uses `TmClient`,
-which talks to a `Transport` (one method: `call(name, payload) -> result`). Option B or C would add
-a Python transport that runs the same calls against SQLite directly; option A over a named pipe
-would add a pipe transport. The calls, records, error codes and tests stay the same.
+Every caller uses `TmClient`, which talks to a `Transport` (one method: `call(name, payload) -> result`),
+so a second transport (for example a named pipe) changes no call, record, error code or test.
 
 ## Transport: loopback HTTP with a per-start token
 
@@ -76,9 +75,11 @@ A success uses HTTP 200. An error uses the status below and always carries a `co
 | `not_found` | 404 | unknown id or call |
 | `protected` | 409 | a `machine` or `validated` value would replace a `reviewed` or `manual` row |
 | `value_marked_bad` | 409 | the value equals a row marked `bad` for that source and locale (plan 7.4 rule 5) |
+| `too_large` | 413 | the request body is over 8 MiB |
 | `wrong_host` | 421 | Host check failed |
 | `writes_stopped` | 423 | row count fell more than 1% below the manifest; writes wait for the owner (plan 7.6) |
 | `database_refused` | 503 | file missing, unreadable, failed `quick_check`, or unknown schema (plan 7.6); the service answers only `health` |
+| `internal` | 500 | a defect in the service; the message names only the error type |
 
 ## Hashes and ids
 
@@ -193,6 +194,7 @@ start, and a settings change that points at an empty place is refused (WS12 task
 
 ## Schema version
 
-The first Drift schema (task 2) is `PRAGMA user_version = 1`. Python readers accept the versions in
+The first Drift schema (task 2) is `PRAGMA user_version = 1`; task 7 made it 2 (`translations.level`
+and the C12 history columns on `events`; columns added only). Python readers accept the versions in
 `tm_client.READER_SCHEMA_VERSIONS`; a migration that changes what readers see adds its number there
-in the same change.
+in the same change. The versions are listed in [README.md](README.md).
