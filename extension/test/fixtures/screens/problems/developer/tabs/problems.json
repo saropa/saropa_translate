@@ -2345,6 +2345,7 @@
   "snapshotFailed": null,
   "rowsCut": null,
   "rowsFailed": null,
+  "removals": null,
   "path": {
     "level": "broken",
     "total": 9,

@@ -547,6 +547,22 @@ describe("review tab: other actions", () => {
     assert.match(r.confirms[0].text, /so the app shows English/);
   });
 
+  // C12 point 3 (owner ruling 2026-12-13): Reject Meaning removes the text, records why, and the next run translates it.
+  it("Reject Meaning asks first, then runs levels reject with its reason and declares the language written", async () => {
+    const r = rig();
+    await controller.handle("rejectMeaning", { chip: null, ids: [idOf("labelOk", "es")] }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.match(r.confirms[0].text, /Reject the meaning of 1 text\? .*US English.*translates it again/);
+    assert.equal(r.confirms[0].action, "Reject 1 Text");
+    await r.click();
+    const run = r.runs[0];
+    assert.deepEqual(run.args.slice(0, 2), ["levels", "reject"]);
+    assert.equal(run.args[run.args.indexOf("--reason") + 1], m.REJECT_REASON);
+    assert.ok(run.args.includes("--apply"));
+    assert.deepEqual(run.writesLocales, ["es"]);
+    assert.equal(inventoryEntry("levels.reject")?.reach, "control");
+  });
+
   it("Restore Old asks, then puts back the journal entries", async () => {
     const r = rig();
     await controller.handle("restore", { chip: "redone", ids: [] }, r.ctx);

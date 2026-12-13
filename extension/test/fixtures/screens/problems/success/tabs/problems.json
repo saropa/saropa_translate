@@ -183,6 +183,7 @@
   "snapshotFailed": null,
   "rowsCut": null,
   "rowsFailed": null,
+  "removals": null,
   "path": null,
   "removeUnusedClick": null,
   "fixAll": null
