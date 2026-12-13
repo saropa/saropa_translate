@@ -145,6 +145,11 @@ interface Memory {
   /** A line about the last click that the run bar cannot show (a refused or failed save). */
   notice?: string | null;
   /**
+   * The log of the failed save the notice reports. Kept with the notice's own words, so a later notice (which
+   * replaces the words) never shows an old save's log.
+   */
+  noticeLog?: { notice: string; ref: string } | null;
+  /**
    * The open project's own Allow Changes (the "This project" section). `refusal`:
    * the tool's reason for the last refused click, drawn under that button. `note`: a click that changed
    * nothing (an outdated or token-less click), said beside the button so no click looks dead.
@@ -1748,18 +1753,21 @@ async function edit(ctx: TabContext, data: SettingsData, path: string, value: un
 
 /**
  * Write one tool setting that has no catalog row of its own (the language and word chips, the times and
- * the folder lists) with `settings set`. The run bar shows the progress and the tool's refusal with its
- * log; the notice says Saved, or the real reason, so the click always ends in a visible line.
+ * the folder lists) with `settings set`. The run bar shows the progress; the notice says Saved, or the real
+ * reason with its log, so the click always ends in one visible line.
  */
 async function saveShared(ctx: TabContext, path: string, value: unknown): Promise<boolean> {
   const memory = memoryOf(ctx);
   // The screen redraws now, so the held value shows while the child runs.
   ctx.refresh();
   const outcome = await ctx.run({ label: ctx.t("Saving settings"), script: "translate",
-    args: ["settings", "set", "shared", path, JSON.stringify(value)], log: "always" });
+    // The notice says the result with the log and the cause button, so the run bar steps aside after the run
+    // instead of saying the same sentence above it (bugs: run failure causes, remaining gaps).
+    args: ["settings", "set", "shared", path, JSON.stringify(value)], log: "always", resultInTab: true });
   if (!outcome.ok) {
     // The tool's own last message is the reason; a run that never started says why in its summary.
     memory.notice = ctx.t("Not saved. {reason}", { reason: outcome.message || outcome.summary });
+    memory.noticeLog = outcome.log ? { notice: memory.notice, ref: ctx.ref(outcome.log) } : null;
     return false;
   }
   memory.notice = ctx.t("Saved.");
@@ -2008,6 +2016,8 @@ function state(ctx: TabContext) {
   return {
     status: "ready",
     notice: memory.notice || null,
+    // Open Log beside the notice: the run bar of a row-less save steps aside once it ends (resultInTab).
+    noticeLog: memory.notice && memory.noticeLog?.notice === memory.notice ? memory.noticeLog.ref : null,
     confirmAt: memory.confirmAt || null,
     confirmItem: memory.confirmItem || null,
     fixing: memory.fixing || null,

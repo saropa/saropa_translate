@@ -1252,7 +1252,8 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
   // `auto`: opening or changing the section (or a finished restore) reads this by itself, so it is not a
   // use of the tool. Fix: it was counted toward the rating request like a run the user asked for.
   const outcome = await ctx.run({ label: ctx.t("Reading the backup"), script: "translate",
-    args: restorePreviewArgs(folder, run), log: "onFailure", auto: true });
+    // The card's status line says a failed read with Read Backup Again and its log, so the run bar steps aside.
+    args: restorePreviewArgs(folder, run), log: "onFailure", auto: true, resultInTab: true });
   // The read was not started because the restore before it was stopped (steps.ts): the old preview no longer
   // matches the files, so it is dropped and the line names the fix (the section's Read Backup Again button reads it again).
   if (skipped(outcome)) {
@@ -1287,7 +1288,8 @@ async function loadPast(ctx: TabContext, args: unknown): Promise<void> {
   ctx.refresh();
   // `auto`: opening the card or changing a filter reads by itself; it is not a use of the tool.
   const outcome = await ctx.run({ label: ctx.t("Reading the earlier redos"), script: "translate",
-    args: redoReviewArgs(folder, run, decision || null), log: "onFailure", auto: true });
+    // The card's status line says a failed read with Try Again and its log, so the run bar steps aside.
+    args: redoReviewArgs(folder, run, decision || null), log: "onFailure", auto: true, resultInTab: true });
   const entries = outcome.ok ? parsePastRedos(outcome.json) : null;
   // The runs the card offers come from reads of every run, so a filtered read never shortens the list.
   const seen = new Set(m.past.runs);
@@ -1422,7 +1424,8 @@ async function askRedo(ctx: TabContext, name: string, chosen: Row[], options: ()
     // The preview names the count the run will really do and what the project's own generator would undo.
     const outcome = await ctx.run({ label: pl(chosen.length, t("Preparing the redo of 1 text"),
       t("Preparing the redo of {count} texts", { count: chosen.length })),
-      script: "translate", args: redoPreviewArgs(name, temp, model, narrow), log: "always", keepOffer: again });
+      // A refusal is said on the tab's own line with Open Log (below), so the run bar steps aside after the run.
+      script: "translate", args: redoPreviewArgs(name, temp, model, narrow), log: "always", keepOffer: again, resultInTab: true });
     if (outcome.ok && outcome.log) {
       try {
         facts = previewFacts(reviewHooks.readText(outcome.log));

@@ -410,7 +410,8 @@ export function patternsForPick(sets: { resource: string; translation: string }[
 async function linkAppFiles(ctx: TabContext, resource: string, value: string): Promise<void> {
   const folder = ctx.project!.folder;
   const out = await ctx.run({ label: ctx.t("Keeping where the app's files are"), script: "translate",
-    args: ["after_run", folder, "app-files-link", resource, value, "--json"], log: "onFailure" });
+    // The section's line says a failure with its log, so the run bar steps aside after the run.
+    args: ["after_run", folder, "app-files-link", resource, value, "--json"], log: "onFailure", resultInTab: true });
   const refused = refusalOf(out.json);
   // Success is shown by the picker itself (UI guide 7.12): only a refusal or a failure gets a line.
   setNote(ctx, GENERAL, refused ? { level: "attention", line: refused.reason }
@@ -577,7 +578,8 @@ function refusalOf(json: unknown): AfterRunReason | null {
 /** Run one switch act (enable, disable, auto on/off) and record its line; the list is read again. */
 async function switchAct(ctx: TabContext, step: AfterRunStep, args: string[], label: string, done: string): Promise<void> {
   const folder = ctx.project!.folder;
-  const out = await ctx.run({ label, script: "translate", args: ["after_run", folder, ...args, "--json"], log: "onFailure" });
+  // The step's line says the result with its log, so the run bar steps aside after the run.
+  const out = await ctx.run({ label, script: "translate", args: ["after_run", folder, ...args, "--json"], log: "onFailure", resultInTab: true });
   const refused = refusalOf(out.json);
   setNote(ctx, step.name, refused ? { level: "attention", line: refused.reason }
     : out.ok ? { level: "ok", line: done }
@@ -630,7 +632,10 @@ async function changeSteps(ctx: TabContext, op: "add-after-step" | "remove-after
   const folder = ctx.project!.folder;
   for (const [index, value] of values.entries()) {
     const out = await ctx.run({ label: op === "add-after-step" ? ctx.t("Adding a step after translation") : ctx.t("Removing a step after translation"),
-      script: "translate", args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure", item: items[index] });
+      // The section's line says a failure with its log, so the run bar steps aside after the run (a Stop still
+      // shows the bar with what was done and what not, stopNote).
+      script: "translate", args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure", item: items[index],
+      resultInTab: true });
     const refused = (out.json as ProjectConfigChange | null)?.refused;
     if (refused?.length || !out.ok) {
       // Used only when the tool sent no words: it names which of the two changes did not happen.

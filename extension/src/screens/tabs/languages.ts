@@ -130,7 +130,8 @@ export interface LanguagesState {
    */
   fromDefaults: boolean;
   /** The outcome of the last Keep click, drawn by that line. */
-  defaultsNote: { level: "ok" | "problem"; line: string } | null;
+  /** The Keep result; a failure carries its log (the run bar steps aside once the run ends, resultInTab). */
+  defaultsNote: { level: "ok" | "problem"; line: string; logRef?: string | null } | null;
   /**
    * The project's steps after a run, as one line that points to Setup > After Translating: how many there are and how many
    * run by themselves. Null while the list has not been read (the line is then not drawn: nothing is known to say).
@@ -167,7 +168,7 @@ export interface PageTextsView {
 export interface DntView {
   terms: string[];
   /** The last add or remove: a refusal, or a removal with Undo (re-adds the name). */
-  note: { level: "ok" | "problem"; line: string; undo: string | null } | null;
+  note: { level: "ok" | "problem"; line: string; undo: string | null; logRef?: string | null } | null;
   busy: boolean;
 }
 
@@ -228,15 +229,18 @@ async function keepDefaults(ctx: TabContext): Promise<void> {
     return;
   }
   const out = await ctx.run({ label: ctx.t("Keeping the default languages"), script: "translate",
-    args: ["projconf", folder, "change", "--op", "use-default-languages", "--value", "keep", "--json"], log: "onFailure" });
+    // The line under Keep says the result (with the cause button and the log), so the run bar steps aside after
+    // the run instead of repeating the same sentence (bugs: run failure causes, remaining gaps).
+    args: ["projconf", folder, "change", "--op", "use-default-languages", "--value", "keep", "--json"], log: "onFailure", resultInTab: true });
   const refused = (out.json as ProjectConfigChange | null)?.refused;
   if (out.reason === "cancel") {
-    // Stopped by the person: the run bar says so; no line repeats it.
+    // Stopped by the person: no line, the click undid nothing and the list is read again.
     ctx.memory.defaultsNote = null;
   } else if (refused && refused.length) {
     ctx.memory.defaultsNote = { level: "problem", line: refused[0].reason };
   } else if (!out.ok) {
-    ctx.memory.defaultsNote = { level: "problem", line: out.summary || ctx.t("The languages could not be kept. Open the log, then try again.") };
+    ctx.memory.defaultsNote = { level: "problem", line: out.summary || ctx.t("The languages could not be kept. Open the log, then try again."),
+      logRef: out.log ? ctx.ref(out.log) : null };
   } else {
     ctx.memory.defaultsNote = { level: "ok", line: ctx.t("Kept as this project's languages. Save to the project to keep it.") };
   }
@@ -294,12 +298,14 @@ async function changeDnt(ctx: TabContext, op: "add-dnt" | "remove-dnt", term: un
   ctx.memory.dntBusy = false;
   const refused = (out.json as ProjectConfigChange | null)?.refused;
   if (out.reason === "cancel") {
-    // Stopped by the person: the run bar says so; no line repeats it.
+    // Stopped by the person: no line, the list is read again and shows what is kept.
     ctx.memory.dntNote = null;
   } else if (refused && refused.length) {
     ctx.memory.dntNote = { level: "problem", line: refused[0].reason, undo: null };
   } else if (!out.ok) {
-    ctx.memory.dntNote = { level: "problem", line: out.summary || ctx.t("The name could not be changed. Open the log, then try again."), undo: null };
+    // The run bar stepped aside (resultInTab), so the line carries the log it named.
+    ctx.memory.dntNote = { level: "problem", line: out.summary || ctx.t("The name could not be changed. Open the log, then try again."), undo: null,
+      logRef: out.log ? ctx.ref(out.log) : null };
   } else if (op === "remove-dnt") {
     // A removal leaves no row to show it, so the line says it and offers the way back.
     ctx.memory.dntNote = { level: "ok", line: ctx.t("{name} is translated again. Save to the project to keep it.", { name: value }), undo: value };
