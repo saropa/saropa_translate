@@ -6,6 +6,7 @@
  */
 import * as assert from "node:assert/strict";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { describe, it } from "node:test";
 
@@ -13,7 +14,7 @@ import { CheckKind, CheckResult, OverviewHistory, PrereqData, ProjectCheck, Proj
 import { GEAR_OPTIONS, TabId } from "../../src/screens/protocol";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
-import { CONTROLS, OverviewState, createOverview, menuFor, overviewState, primaryOf, sortRows } from "../../src/screens/tabs/overview";
+import { CONTROLS, OverviewState, createOverview, menuFor, notePlace, overviewState, primaryOf, sortRows } from "../../src/screens/tabs/overview";
 import { inventoryEntry } from "../../src/inventory";
 import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
 import { Scheduler } from "../../src/checks/scheduler";
@@ -260,7 +261,7 @@ describe("overview state from the checks", () => {
     assert.equal(s1.view, "no_files");
     // The kind, its title and its fix travel with the note (an older tool sends no fix: empty, the screen words one).
     assert.deepEqual(s1.notes, [{ level: "attention", detail: "Empty values", evidence: "Site/Pages.resx",
-      ruleId: "resx.default_empty_value", title: "resx.default_empty_value", fix: "" }]);
+      ruleId: "resx.default_empty_value", title: "resx.default_empty_value", fix: "", ref: null, gone: false }]);
     // Only English: the same.
     const english = { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [red] };
     const s2 = stateOf({ ...results(), project: passed("project", english) });
@@ -281,6 +282,34 @@ describe("overview state from the checks", () => {
     // The gear option still hides them in every view.
     assert.equal(stateOf({ ...results(), project: passed("project", noFiles) },
       { options: { "audit.includeSettingsCheck": false } }).notes, null);
+  });
+
+  it("gives each settings note a link at the tool's file and line, says when the file is gone, and keeps old notes as text", () => {
+    // Findings surfacing item 4: the evidence opens at its line; only the tool's file and line are read.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ov-notes-"));
+    try {
+      fs.mkdirSync(path.join(dir, "scripts"));
+      fs.writeFileSync(path.join(dir, "scripts", "engine.py"), "a\nb\n");
+      const refs: { file: string; line?: number }[] = [];
+      const { ctx } = fakeCtx({});
+      const local = { ...ctx, project: { name: "p", folder: dir }, ref: (file: string, line?: number) => { refs.push({ file, line }); return "ref:" + refs.length; } };
+      // A file with a line: a token for that file at that line.
+      assert.deepEqual(notePlace({ file: "scripts/engine.py", line: 2 }, local), { ref: "ref:1", gone: false });
+      assert.deepEqual(refs[0], { file: path.join(dir, "scripts", "engine.py"), line: 2 });
+      // A bare path (null line) opens the file at the top.
+      assert.deepEqual(notePlace({ file: "scripts/engine.py", line: null }, local), { ref: "ref:2", gone: false });
+      assert.equal(refs[1].line, undefined);
+      // A file removed since the check: no dead link, the card says it is gone.
+      assert.deepEqual(notePlace({ file: "scripts/old.py", line: 4 }, local), { ref: null, gone: true });
+      // A folder cannot open in an editor: plain text, not gone.
+      assert.deepEqual(notePlace({ file: "scripts", line: null }, local), { ref: null, gone: false });
+      // An older document (no file field) and a failed-check note (null file): plain text, no second parser.
+      assert.deepEqual(notePlace({}, local), { ref: null, gone: false });
+      assert.deepEqual(notePlace({ file: null, line: null }, local), { ref: null, gone: false });
+      assert.equal(refs.length, 2, "no token for a note that opens nothing");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("flags the tool's own folder (hub_repo) beside null notes, and only when the settings part is on", () => {
