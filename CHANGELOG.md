@@ -43,6 +43,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Added
 
+- Check Before Every Publish (Translate > Finish, under the commit check; `guard <folder> ... --target publish [--step ID]`): adds the same read-only check to a project's package.json publish, release or deploy script, or its `.sh` or `.ps1` publish script, through a one-off git alias that works in cmd, PowerShell and sh; other step kinds show the line to add by hand, and remove restores the file byte for byte
 - The commit and publish check (`catalog_check`) prints each line as `path:line: error: ...`, so terminals and logs open the place, and critical project settings notes now stop it (at commit time only when the commit stages the note's file); JSON gains `settings` and `counts.settings`, and Reports says when setting notes stop a release
 - VS Code's Problems panel lists the project check's problems at the translation file and line (broken as errors, warnings, setting notes at their line, unused texts faded), with one quick fix, Show in Saropa Translate; settings `saropaTranslate.problemsPanel.level`, `.unused` and `.settingsNotes`
 - Settings notes carry the evidence's `file` and `line` (one hub parser, `configcheck.split_evidence`); the settings notes card opens each place at its line, says when the file is gone, and shows an older tool's note as plain text

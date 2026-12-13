@@ -1,0 +1,33 @@
+{
+  "schema": "guard.v1",
+  "target": "publish",
+  "installed": false,
+  "hook": "package.json",
+  "step": "package.json#publish",
+  "steps": [
+    {
+      "id": "package.json#publish",
+      "file": "package.json",
+      "kind": "package_json",
+      "supported": true,
+      "installed": false
+    },
+    {
+      "id": "scripts/release.py",
+      "file": "scripts/release.py",
+      "kind": "other",
+      "supported": false,
+      "installed": false
+    }
+  ],
+  "preview": {
+    "action": "install",
+    "file": "package.json",
+    "lines": [
+      "git -c \"alias.saropa-translate-check=!sh .git/hooks/saropa-translate-check --publish .\" saropa-translate-check && "
+    ],
+    "chains_existing": true,
+    "by_hand": false
+  },
+  "refused": []
+}

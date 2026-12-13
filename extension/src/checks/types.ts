@@ -776,9 +776,16 @@ export interface GuardStatus {
   installed: boolean;
   /** Project-relative hook file; null when there is no repository. */
   hook: string | null;
-  /** Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. */
-  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean } | null;
+  /**
+   * Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. `by_hand`
+   * (publish target): the lines are for the person to add, the step kind cannot be changed safely.
+   */
+  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean; by_hand?: boolean } | null;
   refused: Refusal[];
+  /** Publish target only (findings surfacing item 6); absent from the commit output and from older tools. */
+  target?: "commit" | "publish";
+  step?: string | null;
+  steps?: { id: string; file: string; kind: string; supported: boolean; installed: boolean }[];
 }
 
 /** coverage-readme.v1 (`translate.py coverage_report --readme --project PATH [--preview] --json`). */
@@ -825,6 +832,9 @@ export interface ReportsData {
   guard: GuardStatus | null;
   /** The preview of the one change the commit check button would make (install or remove). */
   guardChange: GuardStatus | null;
+  /** Check Before Every Publish: the chosen step's state, and the preview of the one change its button makes. */
+  publish?: GuardStatus | null;
+  publishChange?: GuardStatus | null;
   /** The preview of the README progress table; null when it could not be read. */
   readme: CoverageReadme | null;
   /** What the release check (`catalog_check`) stops with, under the rules the user ticked; null when unreadable. */
