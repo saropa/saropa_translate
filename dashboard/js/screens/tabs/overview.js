@@ -394,9 +394,6 @@
     c.off = el("p", { class: "kit-muted" });
     // Said when the project is read-only: the card's write cannot run and nothing here can change that.
     c.readOnly = el("p", { class: "kit-muted", text: t("overview.card.read_only") });
-    // The run bar with progress and Stop sits in this card's own slot (below); this line only shows
-    // that the card's run is under way, without sending the reader to another place.
-    c.running = el("p", { class: "ov-card-running" }, [kit.spinner(), el("span", { text: t("overview.card.running") })]);
     c.actions = el("div", { class: "kit-actions" });
     // The Repairs needed card's counts with their buttons, and its lines about the app's own files.
     c.split = el("div", { class: "ov-split" });
@@ -410,7 +407,7 @@
       el("h3", { class: "kit-headline-title" }, [c.status.node, c.title]),
       // The repairs card's own lines say what it does, so it has no sentence of its own above them.
       id === "repairs" ? null : el("p", { class: "ov-card-detail", text: t("overview.card." + id + ".detail") }),
-      c.list, c.more, c.split, c.off, c.readOnly, c.actions, c.app, c.running, c.slot]);
+      c.list, c.more, c.split, c.off, c.readOnly, c.actions, c.app, c.slot]);
     c.key = null;
     /** Redraw from the card's state. */
     c.update = function (data, state) {
@@ -446,7 +443,9 @@
       c.more.hidden = !data.more;
       c.off.hidden = !data.off;
       c.off.textContent = data.off ? t("overview.off." + data.off) : "";
-      c.running.hidden = !data.busy;
+      // Activity plan surface 10: no spinner of its own while the card's run goes; the run's one line in this card's
+      // slot says it runs, with Show in Activity.
+      c.node.setAttribute("aria-busy", String(Boolean(data.busy)));
       // The approval is part of the key: the Allow button inside a held card must follow the approval.
       // `only` (W10, Problems with one language chosen) is in the key too, so the button never acts on a language
       // the card no longer shows.
@@ -768,7 +767,6 @@
     // W9: what the next run would translate in this language ("134 to translate"), from the home's run plan.
     r.plan = el("span", { class: "ov-row-plan kit-muted", hidden: true });
     r.status = kit.status({});
-    r.busy = el("span", { class: "ov-row-busy", hidden: true }, kit.spinner());
     r.slot = el("div", { class: "ov-slot" });
     // Where this language's run bar (progress, failure) appears, under its row.
     r.runSlot = kit.runSlot("lang:" + locale);
@@ -802,7 +800,7 @@
       el("div", { class: "ov-row-main" }, [
         r.toggle,
         el("span", { class: "ov-row-progress" }, [r.meter.node, r.pct]), r.plan,
-        r.status.node, r.busy, r.fix]),
+        r.status.node, r.fix]),
       r.readOnly,
       r.sub,
       r.slot]);
@@ -856,7 +854,7 @@
       r.readOnly.hidden = !(state.approval === "read_only" && row.broken + row.warnings + row.missing > 0);
       r.status.update({ level: row.level, word: rowWord(row) });
       // One signal per status: the badge above; no colored border around the row.
-      r.busy.hidden = !row.busy;
+      // Activity plan surface 10: no row spinner; aria-busy says it, and the run's line sits in the row's slot.
       r.node.setAttribute("aria-busy", String(Boolean(row.busy)));
       r.node.setAttribute("aria-label", row.name + ", " + r.pct.textContent + ", " + rowWord(row));
       // The toggle names the row it opens, for a screen reader that lands on it alone.
