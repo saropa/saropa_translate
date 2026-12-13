@@ -172,6 +172,21 @@
     return /^[a-z0-9]+([_.:-][a-z0-9]+)+$/i.test(String(detail));
   }
 
+  /**
+   * The hub's plural finding (hub icu checks; the row carries its English detail, not the check id) -> the string of
+   * its plain sentence. Tried in order; the first pattern found in the detail is said.
+   */
+  const PLURAL_FOUND = [
+    [/ needs \[/, "problems.plural.needs"],
+    [/ is also shown for /, "problems.plural.exact_shared"],
+    [/ are one form in Flutter/, "problems.plural.overlap"],
+    [/explicit selectors/, "problems.plural.skeleton"],
+    [/ does not use \[/, "problems.plural.extra"],
+  ];
+  /** Plural form name -> its plain word. */
+  const PLURAL_FORM_WORDS = { zero: "problems.plural.form.zero", one: "problems.plural.form.one", two: "problems.plural.form.two",
+    few: "problems.plural.form.few", many: "problems.plural.form.many", other: "problems.plural.form.other" };
+
   /** The tab implementation registered with the host. */
   function create() {
     let ctx = null;
@@ -1078,8 +1093,7 @@
       if (fixable) {
         const off = writeOff();
         const label = tp("problems.fixall.button", fixable, { count: kit.number(fixable) });
-        const preview = t("problems.fixall.preview", { rules: kit.number(view_.rules), reverts: kit.number(view_.reverts || 0), unused: kit.number(view_.unused),
-          bad: kit.number(view_.bad), files: kit.number(view_.files) });
+        const preview = fixPreview(view_);
         const run = function () {
           // The click is the tool's yes for the removals where the host issues a token; otherwise the question asks first.
           if (view_.token) {
@@ -1109,6 +1123,17 @@
       if (!parts.head.contains(parts.blockSlot)) { parts.head.appendChild(parts.blockSlot); }
       blockKind = null;
       return true;
+    }
+
+    /**
+     * What Fix N Problems changes, naming only the parts it has. Fix: the line listed every part with its count, so
+     * it read "removes 0 unused texts and 0 bad saved translations, and makes 0 project file fixes".
+     */
+    function fixPreview(v) {
+      const parts = [["rules", "problems.fixall.part.rules"], ["reverts", "problems.fixall.part.reverts"], ["unused", "problems.fixall.part.unused"],
+        ["bad", "problems.fixall.part.bad"], ["files", "problems.fixall.part.files"]].filter(function (p) { return v[p[0]]; })
+        .map(function (p) { return tp(p[1], v[p[0]], { count: kit.number(v[p[0]]) }); });
+      return t("problems.fixall.preview_parts", { parts: parts.join(" ") });
     }
 
     /** The one History toggle under the top: it opens the record of earlier problems and the tools (filters, export). */
@@ -2113,6 +2138,21 @@
     }
 
     /**
+     * A plural check's finding in plain words, or null for any other row. Fix (owner: "something about plural" that
+     * could not be understood): the card showed the check's own line, such as "restCount: de does not use ['few']".
+     */
+    function pluralFound(row) {
+      if (row.kind !== "plural_broken") { return null; }
+      const detail = String(row.detail || "");
+      const pick = PLURAL_FOUND.filter(function (p) { return p[0].test(detail); })[0];
+      if (!pick) { return null; }
+      const listed = /\[([^\]]*)\]/.exec(detail);
+      const forms = listed ? listed[1].split(",").map(function (f) { return f.replace(/['"\s]/g, ""); }).filter(Boolean)
+        .map(function (f) { return PLURAL_FORM_WORDS[f] ? t(PLURAL_FORM_WORDS[f]) : f; }).join(", ") : "";
+      return t(pick[1], { language: languageName(row.locale), forms: forms });
+    }
+
+    /**
      * The id of the first action a row offers as a button, or undefined. Fix (item 1, R-P14): a suggestion to check
      * led with Accept on its closed line, which showed only the kind, so it could be written unseen. Its line now
      * leads with Read Suggestion, which opens the card with the before, the after and Accept.
@@ -2577,7 +2617,7 @@
           el("span", { class: "pr-text kit-muted", text: heldWhy(row) })]));
       } else if (row.file && row.detail && !isCode(row.detail)) {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.found") }),
-          el("span", { class: "pr-text kit-muted", lang: "en", text: row.detail })]));
+          el("span", { class: "pr-text kit-muted", lang: "en", text: pluralFound(row) || row.detail })]));
       }
       // The compact line already carries the first action (item 31): its card does not repeat that button.
       const buttons = ROW_BUTTONS.filter(function (a) { return rowOffers(row, a) && a !== (opts && opts.skip); }).map(function (action) {

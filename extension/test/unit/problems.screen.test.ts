@@ -1618,3 +1618,25 @@ describe("Problems screen: the Failed translations card", () => {
     assert.equal(s.panel().findAll((el) => el.classList.contains("pr-failed")).length, 0);
   });
 });
+
+describe("Problems screen: plural findings in plain words", () => {
+  it("says a plural finding as a sentence with the language name, not the check's own line", () => {
+    const s = screen();
+    const m = model();
+    const target = m.rows.find((r) => r.file && r.severity === "broken")!;
+    Object.assign(target, { kind: "plural_broken", locale: "de", detail: "count: de needs ['few', 'many']" });
+    s.show(m);
+    const text = row(s.panel(), target.id).textContent;
+    assert.ok(text.includes("German needs more wordings for numbers than this translation has. Missing: few, many."), text);
+    assert.ok(!text.includes("['few'"));
+  });
+
+  it("keeps the check's line for a finding it has no sentence for", () => {
+    const s = screen();
+    const m = model();
+    const target = m.rows.find((r) => r.file && r.severity === "broken")!;
+    Object.assign(target, { kind: "plural_broken", locale: "de", detail: "count: something new" });
+    s.show(m);
+    assert.ok(row(s.panel(), target.id).textContent.includes("count: something new"));
+  });
+});
