@@ -405,13 +405,25 @@
       p.restoreButton = kit.button({ label: "", icon: "history", onClick: function () {
         ctx.op("restoreBackup", { ids: Object.keys(restoreTicked), includeProtected: restoreProtected });
       } });
+      // Restore Dropped Singular Wording: drawn only when the tool's preview found something (drawSingular).
+      p.singularHint = el("p", { class: "kit-muted" });
+      p.singularList = el("ul", { class: "review-restore-list" });
+      p.singularStatus = el("div", { class: "review-restore-status", role: "status" });
+      p.singularNeeds = el("div", { class: "review-restore-status", role: "status" });
+      p.singularButton = kit.button({ label: t("review.singular.button"), icon: "history", onClick: function () {
+        ctx.op("restoreSingular", null);
+      } });
+      p.singular = el("div", { class: "review-singular", hidden: true }, [
+        el("p", { class: "review-restore-title", text: t("review.singular.title") }),
+        p.singularHint, p.singularList, p.singularNeeds, p.singularStatus,
+        el("div", { class: "kit-actions" }, [p.singularButton])]);
       // A titled part of "More tools" (opening that fold reads the newest backup's preview by itself).
       p.restoreSection = toolSection("review-restore", t("review.restore.title"), [
         el("p", { class: "kit-muted", text: t("review.restore.hint") }),
         el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.restore.run") }), p.restoreRun]),
         p.restoreStatus, p.restoreList,
         el("label", { class: "review-restore-option" }, [personal, el("span", { text: t("review.restore.personal") })]),
-        el("div", { class: "kit-actions" }, [p.restoreButton]), p.restoreSlot]);
+        el("div", { class: "kit-actions" }, [p.restoreButton]), p.singular, p.restoreSlot]);
       p.restore = p.restoreSection.node;
       p.restore.hidden = true;
     }
@@ -626,6 +638,57 @@
         if (item.id === heldId && can) { box.focus(); }
       });
       drawRestoreButton(items, r);
+      drawSingular(r);
+    }
+
+    /**
+     * The dropped singular wording of the picked backup: the texts the button would write (now and after), the
+     * texts a person must write, or why the read failed. Nothing is drawn when the tool found nothing, so the
+     * button never shows beside nothing; it is also hidden while the project refuses writes, where the
+     * refusal above carries its own Allow Changes fix.
+     */
+    function drawSingular(r) {
+      const sing = r.singular || null;
+      p.singular.hidden = !sing;
+      if (!sing) { return; }
+      p.singularList.replaceChildren();
+      p.singularStatus.replaceChildren();
+      p.singularNeeds.replaceChildren();
+      p.singularHint.hidden = !sing.items.length;
+      if (sing.items.length) {
+        p.singularHint.textContent = tp("review.singular.hint", sing.items.length);
+      }
+      const shown = function (value) { return value === null ? t("review.row.none") : value; };
+      sing.items.forEach(function (item) {
+        const where = t("review.restore.where", { language: languageName(item.locale), key: item.key });
+        p.singularList.appendChild(el("li", { class: "review-restore-item" }, [
+          el("div", { class: "review-restore-text" }, [
+            el("p", { class: "review-id", text: where }),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.restore.now") }),
+              el("span", { class: "review-text", dir: "auto", text: shown(item.current) })]),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.singular.after") }),
+              el("span", { class: "review-text", dir: "auto", text: item.after })])])]));
+      });
+      if (sing.needs.length) {
+        // Neutral information with its action in words: no button can write these texts for a person.
+        kit.append(p.singularNeeds, [kit.status({ level: "neutral" }).node,
+          el("span", { text: tp("review.singular.needs", sing.needs.length) })]);
+        sing.needs.forEach(function (need) {
+          const where = t("review.restore.where", { language: languageName(need.locale), key: need.key });
+          p.singularList.appendChild(el("li", { class: "review-restore-item" }, [
+            el("span", { class: "review-id", text: where }),
+            need.file ? kit.button({ label: need.fileName, kind: "link", icon: "go-to-file", busyOnClick: false,
+              onClick: function () { ctx.openRef(need.file); } }) : el("span", { class: "kit-muted", text: need.fileName })]));
+        });
+      }
+      if (sing.error) {
+        kit.append(p.singularStatus, [kit.status({ level: "problem" }).node, el("span", { text: sing.error })]);
+        // The failure carries its fix: read the same backup again, and the log for the full reason (7.11).
+        p.singularStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "secondary", busyOnClick: false,
+          onClick: function () { restoreAsked = r.run; ctx.op("restoreOpen", { run: r.run }); } }));
+        if (sing.logRef) { p.singularStatus.appendChild(logButton(sing.logRef)); }
+      }
+      p.singularButton.hidden = !sing.items.length || Boolean(r.refused) || r.loading || Boolean(state.confirm);
     }
 
     /** The restore button: the ticked texts, or every one that can be put back. */

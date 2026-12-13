@@ -292,7 +292,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Problems' Undo on a Fix result line restores that Fix run (plan 4.7a R-P13). Compare Models' Undo restores an
   // accepted project preview (UI plan 4.8, work item 16).
   control("restore", "review", { also: ["problems", "benchmark"], flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
-    { flag: "--locale", by: "screens/tabs/reviewModel.ts" }, { flag: "--resource", by: "screens/tabs/reviewModel.ts" }] }),
+    { flag: "--locale", by: "screens/tabs/reviewModel.ts" }, { flag: "--resource", by: "screens/tabs/reviewModel.ts" },
+    // Restore Dropped Singular Wording: the preview loads itself and the button applies (singularApplyArgs).
+    { flag: "--singular", by: "screens/tabs/reviewModel.ts" }] }),
 
   // ---- Setup > Compare Models (tab id benchmark) ----
   control("bench_run.dry_run", "benchmark"),

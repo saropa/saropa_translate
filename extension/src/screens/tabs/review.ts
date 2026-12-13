@@ -50,6 +50,7 @@ import {
   ImportOrigin, exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, levelsUndoArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
   parsePastRedos, parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoReviewArgs, redoRunArgs,
   restorable, restoreArgs, restoreCalls, restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
+  SingularPreview, parseSingularApplied, parseSingularPreview, singularApplyArgs, singularPreviewArgs,
 } from "./reviewModel";
 // The glossary value and the projconf command line are shared with Problems: one definition of each.
 import { NO_FILTERS, ReviewFilters, cleanCheck, cleanSince, filtersOf, knownChecks, narrowed as narrowedOn,
@@ -89,8 +90,26 @@ export interface RestoreRowView {
   before: string | null;
 }
 
+/**
+ * Restore Dropped Singular Wording, drawn inside Restore From Backup. Present only when the preview found texts
+ * to put back, texts that need a person, or failed to read: a card with nothing to say is not drawn, and the
+ * button exists only beside texts it would write (a warning never appears without its fix).
+ */
+export interface SingularView {
+  /** The texts the button would write: where, what they say now and what they would say. */
+  items: { id: string; key: string; locale: string; current: string | null; after: string }[];
+  /** The texts that lost singular wording but have no digit to turn into the count; a person writes them. */
+  needs: { id: string; key: string; locale: string; fileName: string; file?: string }[];
+  /** Why the preview could not be read, in plain words; null when it was read. */
+  error: string | null;
+  /** The log of that failed read, opened by token; absent when there is none. */
+  logRef?: string;
+}
+
 /** Restore From Backup. */
 export interface RestoreView {
+  /** The dropped singular wording of the picked run; absent when the preview found nothing. */
+  singular?: SingularView;
   runs: { run: string; savedAt: string; files: string }[];
   /** The run picked (the newest until another is chosen). */
   run: string;
@@ -275,6 +294,8 @@ interface Memory {
   notice: Notice | null;
   scope: Scope;
   restore: { run: string; preview: RestorePreview | null; loading: boolean; error: string | null; log?: string | null };
+  /** The singular-wording preview of `restore.run`: what was read, or why it could not be. */
+  singular: { run: string; preview: SingularPreview | null; error: string | null; log?: string | null };
   /** The earlier redos: the filters, what was read for them and every run seen so far (a filtered read lists fewer). */
   past: { run: string; decision: RedoDecision | ""; entries: PastRedo[] | null; loading: boolean; error: string | null; runs: string[];
     log?: string | null };
@@ -303,6 +324,7 @@ function mem(ctx: TabContext): Memory {
   // option off drops a choice made earlier.
   m.scope = ctx.dev ? m.scope || "this" : "this";
   m.restore = m.restore || { run: "", preview: null, loading: false, error: null };
+  m.singular = m.singular || { run: "", preview: null, error: null };
   m.past = m.past || { run: "", decision: "", entries: null, loading: false, error: null, runs: [] };
   m.notes = m.notes || {};
   m.language = typeof m.language === "string" ? m.language : "";
@@ -383,12 +405,41 @@ function restoreView(ctx: TabContext, data: ReviewCheck | null): RestoreView | n
   const run = runs.some((r) => r.run === m.restore.run) ? m.restore.run : runs[0].run;
   // A preview of another run (the picked one left the list) is not shown as this one's.
   const preview = m.restore.preview?.run === run ? m.restore.preview : null;
+  const singular = singularView(ctx, run);
   return {
+    ...(singular ? { singular } : {}),
     runs: runs.map((r) => ({ run: r.run, savedAt: r.savedAt, files: r.files.join(", ") })),
     run, loading: m.restore.loading, error: m.restore.error, refused: preview?.refused ?? null,
     ...(m.restore.error && m.restore.log ? { logRef: ctx.ref(m.restore.log) } : {}),
     items: preview ? preview.items.map((i) => ({ id: itemId(i), key: i.key, locale: i.locale, status: i.status,
       current: i.current, before: i.before })) : null,
+  };
+}
+
+/**
+ * The singular-wording card of the picked run, or undefined when it has nothing to show: no dropped wording and
+ * no text for a person means no card at all (and so no button). A failed read is shown, since silence would hide
+ * why a card that should be there is not.
+ */
+function singularView(ctx: TabContext, run: string): SingularView | undefined {
+  const s = mem(ctx).singular;
+  const folder = ctx.project?.folder;
+  // A read of another run (the picked one changed) is not this run's.
+  if (s.run !== run) {
+    return undefined;
+  }
+  if (s.error) {
+    return { items: [], needs: [], error: s.error, ...(s.log ? { logRef: ctx.ref(s.log) } : {}) };
+  }
+  if (!s.preview || (!s.preview.items.length && !s.preview.needs.length)) {
+    return undefined;
+  }
+  return {
+    items: s.preview.items.map((i) => ({ id: itemId(i), key: i.key, locale: i.locale, current: i.current, after: i.after })),
+    // The translation file opens from its text (a project-relative path joined to the open folder).
+    needs: s.preview.needs.map((i) => ({ id: itemId(i), key: i.key, locale: i.locale, fileName: path.basename(i.resource),
+      ...(folder ? { file: ctx.ref(path.join(folder, i.resource)) } : {}) })),
+    error: null,
   };
 }
 
@@ -1250,6 +1301,8 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
   // Only a run the check listed is read: the webview cannot name any other.
   const run = runs.some((r) => r.run === wanted) ? wanted : runs[0].run;
   m.restore = { run, preview: null, loading: true, error: null };
+  // The singular-wording read belongs to the same backup; the old one is dropped so a card never shows another run's texts.
+  m.singular = { run, preview: null, error: null };
   ctx.refresh();
   // `auto`: opening or changing the section (or a finished restore) reads this by itself, so it is not a
   // use of the tool. Fix: it was counted toward the rating request like a run the user asked for.
@@ -1269,6 +1322,73 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
   const preview = outcome.ok ? parseRestorePreview(outcome.json) : null;
   m.restore = { run, preview, loading: false, error: preview ? null : outcome.summary, log: preview ? null : outcome.log };
   ctx.refresh();
+  // Only a readable backup can have dropped singular wording to put back.
+  if (preview) {
+    await loadSingular(ctx, run);
+  }
+}
+
+/**
+ * Read what Restore Dropped Singular Wording would put back for one backup (read only). Asked by itself after the
+ * backup is read, so the card and its button appear only when the tool found texts: a button for nothing, or a
+ * warning without its fix, is never drawn.
+ */
+async function loadSingular(ctx: TabContext, run: string): Promise<void> {
+  const m = mem(ctx);
+  const folder = ctx.project?.folder;
+  if (!folder) {
+    return;
+  }
+  // `auto`: read by itself, not a use of the tool (as the backup read above).
+  const outcome = await ctx.run({ label: ctx.t("Reading the dropped singular wording"), script: "translate",
+    args: singularPreviewArgs(folder, run), log: "onFailure", auto: true });
+  // The section moved to another backup meanwhile: this answer is not for it.
+  if (m.restore.run !== run) {
+    return;
+  }
+  // A read skipped because a restore was stopped (steps.ts) is no failure: the next backup read asks again.
+  if (skipped(outcome)) {
+    m.singular = { run, preview: null, error: null };
+    ctx.refresh();
+    return;
+  }
+  const preview = outcome.ok ? parseSingularPreview(outcome.json) : null;
+  m.singular = { run, preview, error: preview ? null : outcome.summary, log: preview ? null : outcome.log };
+  ctx.refresh();
+}
+
+/**
+ * Put back the dropped singular wording of the picked backup: one click, one backup, then Undo in the same card
+ * (owner ruling: a reversible write runs on its click and offers Undo). The write is a run of its own, so Undo
+ * takes back exactly these texts and leaves the rest of the backup's run alone.
+ */
+async function applySingular(ctx: TabContext): Promise<void> {
+  const t = ctx.t;
+  const m = mem(ctx);
+  const name = writeNameOf(ctx);
+  const preview = m.singular.preview;
+  // The Restore button is drawn only with texts to put back; a click after the list changed says so.
+  if (!name || !preview || !preview.items.length || m.singular.run !== m.restore.run) {
+    if (name) {
+      notify(ctx, { tone: "neutral", text: t("Nothing to put back: the dropped singular wording is no longer listed."), anchor: "restore" });
+    }
+    return;
+  }
+  const count = preview.items.length;
+  // The languages of the texts written, so their rows show the run is writing them.
+  const locales = [...new Set(preview.items.map((i) => i.locale))];
+  const outcome = await runFor(ctx, [], pl(count, t("Putting back the singular wording of 1 text"),
+    t("Putting back the singular wording of {count} texts", { count })), singularApplyArgs(name, m.restore.run), { writes: locales });
+  const applied = outcome.code === 0 || outcome.code === 1 ? parseSingularApplied(outcome.json) : null;
+  // Exit 1 means some texts were refused; the written ones still have their backup, so Undo is offered for them.
+  if (applied && applied.restored > 0) {
+    offerReviewUndo(ctx, "restore", { run: applied.run, project: name, includeProtected: true, recheck: ["review"],
+      text: pl(applied.restored, t("Put back the singular wording of 1 text. The old text is kept as a backup."),
+        t("Put back the singular wording of {count} texts. The old texts are kept as a backup.", { count: applied.restored })),
+      done: t("Undone: the texts are back as they were before the singular wording was put back."), locales });
+  }
+  // The texts changed, so the backup is read again; what was put back leaves the list.
+  await loadRestore(ctx, m.restore.run);
 }
 
 /**
@@ -1839,6 +1959,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "restoreBackup":
       askRestore(ctx, args);
       return;
+    case "restoreSingular":
+      // One click, then Undo (no question): the write keeps a backup of its own.
+      return applySingular(ctx);
     case "pastOpen":
       return loadPast(ctx, args);
     case "redo":
@@ -2128,6 +2251,7 @@ export const controller: TabController = {
         return "more";
       case "restoreOpen":
       case "restoreBackup":
+      case "restoreSingular":
         return "restore";
       case "pastOpen":
         return "past";

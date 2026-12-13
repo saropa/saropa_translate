@@ -137,6 +137,57 @@ class RestoreSingularTests(unittest.TestCase):
         self.assertEqual(doc["restored"] if "restored" in doc else 0, 0)
         self.assertEqual(self.stored("k"), SINGULAR_EDIT)
 
+    def test_preview_document_carries_what_the_review_card_reads(self):
+        """The Review screen's card reads kind, items[resource,key,locale,current,after] and needs_words[]."""
+        _, doc = self.cli()
+        self.assertEqual((doc["schema"], doc["kind"], doc["run"]), ("restore.v1", "singular", "redo-1"))
+        item = doc["items"][0]
+        self.assertEqual({"resource", "key", "locale", "current", "after"}, set(item))
+        self.assertEqual((item["current"], doc["needs_words"]), (COLLAPSED, []))
+
+    def test_apply_document_names_the_run_the_undo_button_takes_back(self):
+        """The card offers Undo from restore_run and shows restored; both must be in the apply document."""
+        _, doc = self.cli("--apply")
+        self.assertEqual((doc["kind"], doc["restored"]), ("singular", 1))
+        self.assertTrue(doc["restore_run"].startswith("restore-"))
+
+
+class RestoreSingularNeedsWordsTests(unittest.TestCase):
+    """A dropped text with no digit to turn into the count is listed for a person, not guessed."""
+
+    def test_no_digit_text_is_listed_in_needs_words_with_no_item(self):
+        """The preview has no item for it and one needs_words entry naming where it is."""
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            en = "{count, plural, =1{One file} other{{count} files}}"
+            project = wp.make_project(tmp, {"k": en}, {"fr": {"k": NO_DIGIT_BEFORE}}, profile="arb")
+            hub, backups = tmp / "hub", tmp / "backups"
+            name = wp.approve(hub, project)
+            commit_value(project, wp.ref("fr"), "k", "fr", NO_DIGIT_AFTER, wp.importer(), run_id="redo-2")
+            end_run("redo-2")
+            code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(hub), name, "--run", "redo-2",
+                                                      "--singular", "--json", "--backup-root", str(backups)])
+            doc = json.loads(out)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(doc["items"], [])
+            self.assertEqual([(n["key"], n["locale"]) for n in doc["needs_words"]], [("k", "fr")])
+            self.assertTrue(doc["needs_words"][0]["resource"])
+
+    def test_run_that_dropped_nothing_lists_nothing_so_the_card_stays_hidden(self):
+        """A run that changed only a plain text gives empty items and needs_words (the card is not drawn)."""
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            project = wp.make_project(tmp, {"other": "Hello"}, {"fr": {"other": "Bonjour"}}, profile="arb")
+            hub, backups = tmp / "hub", tmp / "backups"
+            name = wp.approve(hub, project)
+            commit_value(project, wp.ref("fr"), "other", "fr", "Salut", wp.importer(), run_id="redo-3")
+            end_run("redo-3")
+            code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(hub), name, "--run", "redo-3",
+                                                      "--singular", "--json", "--backup-root", str(backups)])
+            doc = json.loads(out)
+            self.assertEqual(code, 0, err)
+            self.assertEqual((doc["items"], doc["needs_words"]), ([], []))
+
 
 SINGULAR_EDIT = "Lié avec {count, plural, one{{count} autre fiche} other{{count} autres fiches}}"
 

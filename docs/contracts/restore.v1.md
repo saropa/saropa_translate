@@ -36,6 +36,16 @@ summary says that Undo never overwrites a later change (the screens' shared Undo
 `removed_files` and `kept_files` (additive, plan 9.8): created files removed again, and created files kept because
 they hold values written after the run (the summary then names them too; not a failure).
 
+## Dropped singular wording (`--run ID --singular`, `kind: "singular"`)
+
+Read by Run > Review (Restore Dropped Singular Wording, inside Restore From Backup). The preview (no `--apply`):
+`{"schema": "restore.v1", "project", "run", "kind": "singular", "items": [{"resource", "key", "locale", "current",
+"after"}], "needs_words": [{"resource", "key", "locale", "reason"}], "refused": null}`. `items` are the texts the
+apply would write; `needs_words` are texts that lost singular wording but have no digit to turn into the count (a
+person writes them). The screen draws the card only when either list has an entry. `--apply` answers
+`{"kind": "singular", "restore_run", "restored": n, "needs_words", "refused": [...], "verify": [], "summary"}`;
+`restore_run` is the run the screen's Undo takes back (`restore --run <restore_run> --apply`).
+
 ## Whole-file runs (`kind: "files"`)
 
 A run that replaced whole files (the Flutter text list, `manifest --json` names it in `backup_run`) has a

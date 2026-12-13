@@ -219,5 +219,12 @@
   "review.narrow.stricter_caption": "In the Fails a newer check group:",
   "review.narrow.check.named": "{problem} ({id})",
   "review.restore.more_files": "{first} and {count} more files",
+  "review.singular.title": "Dropped singular wording",
+  "review.singular.hint.one": "The run dropped the singular wording of {count} text. Putting it back keeps the run's other changes.",
+  "review.singular.hint.other": "The run dropped the singular wording of {count} texts. Putting it back keeps the run's other changes.",
+  "review.singular.after": "After",
+  "review.singular.needs.one": "{count} text lost its singular wording and has no digit to turn into the count. Write it by hand in its translation file.",
+  "review.singular.needs.other": "{count} texts lost their singular wording and have no digit to turn into the count. Write them by hand in their translation files.",
+  "review.singular.button": "Restore Dropped Singular Wording",
   "review.link.problems": "Show in Problems"
 }

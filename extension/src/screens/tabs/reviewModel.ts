@@ -361,6 +361,70 @@ export function parseRestorePreview(output: unknown): RestorePreview | null {
   return { run: String(raw.run ?? ""), items, refused: typeof raw.refused === "string" ? raw.refused : null };
 }
 
+/** One text whose dropped singular wording would be put back (restore.v1 `kind: "singular"` items[]). */
+export interface SingularItem {
+  resource: string;
+  key: string;
+  locale: string;
+  /** What the text says now (the singular wording is missing). */
+  current: string | null;
+  /** What it would say after the wording is put back. */
+  after: string;
+}
+
+/** A text that lost singular wording but has no digit to turn into the count, so a person must write it. */
+export interface SingularNeed {
+  resource: string;
+  key: string;
+  locale: string;
+}
+
+/** The preview of one run's dropped singular wording (nothing written). */
+export interface SingularPreview {
+  run: string;
+  items: SingularItem[];
+  needs: SingularNeed[];
+}
+
+/** The singular preview; null when the output is not restore.v1's singular document. */
+export function parseSingularPreview(output: unknown): SingularPreview | null {
+  const raw = record(jsonOf(output));
+  if (!raw || raw.schema !== "restore.v1" || raw.kind !== "singular" || !Array.isArray(raw.items)) {
+    return null;
+  }
+  const items = raw.items.map((x): SingularItem => {
+    const r = record(x) || {};
+    return { resource: String(r.resource ?? ""), key: String(r.key ?? ""), locale: String(r.locale ?? ""),
+      current: typeof r.current === "string" ? r.current : null, after: String(r.after ?? "") };
+  });
+  // needs_words is absent from an older tool's document; none is the safe reading.
+  const needs = (Array.isArray(raw.needs_words) ? raw.needs_words : []).map((x): SingularNeed => {
+    const r = record(x) || {};
+    return { resource: String(r.resource ?? ""), key: String(r.key ?? ""), locale: String(r.locale ?? "") };
+  });
+  return { run: String(raw.run ?? ""), items, needs };
+}
+
+/** What putting the singular wording back of one run would do (read only). */
+export function singularPreviewArgs(project: string, run: string): string[] {
+  // "=" keeps a run folder name that starts with "-" from reading as an option.
+  return ["restore", project, `--run=${run}`, "--singular", "--json"];
+}
+
+/** Put back the dropped singular wording of one run: one write run with a backup, which Undo takes back. */
+export function singularApplyArgs(project: string, run: string): string[] {
+  return ["restore", project, `--run=${run}`, "--singular", "--apply", "--reason", SCREEN_REASON, "--json"];
+}
+
+/** The run of the write a singular apply made (its `restore_run`, which Undo restores) and how many texts it wrote. */
+export function parseSingularApplied(output: unknown): { run: string; restored: number } | null {
+  const raw = record(jsonOf(output));
+  if (!raw || raw.schema !== "restore.v1" || raw.kind !== "singular" || typeof raw.restore_run !== "string") {
+    return null;
+  }
+  return { run: raw.restore_run, restored: typeof raw.restored === "number" ? raw.restored : 0 };
+}
+
 /** The old generator's files that would overwrite the tool's texts (redo-check.v1); null when not that. */
 export function parseOldGenerator(output: unknown): string[] | null {
   const raw = record(jsonOf(output));
