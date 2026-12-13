@@ -820,6 +820,8 @@
     // Each card states its status once: a role chip only when the row has no status badge saying it.
     // (The suggested row always has one, so it needs no chip at all.)
     if (!m.word && m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
+    // The "Older models" group title moved into the one "More models" group, so each older row names itself.
+    if (m.role === "older" && !inCard) { tags.push(ctx.t("engines.table.role.older")); }
     // A too-big model gets no chip: its graphics card column says "too big", and the row is dimmed.
     const box = el("div", { class: kit.names("engines-model", inCard ? "is-way" : m.role === "too_big" && "is-dim") }, [
       title,
@@ -831,9 +833,9 @@
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
       // In the larger model's card the caller strips the fix: the card's default view already says it with its fix.
-      modelFix(ctx, m),
-      // Fallbacks and main memory for an installed model (settings UI plan 4.4).
-      modelSettings(ctx, m)
+      modelFix(ctx, m)
+      // Density limit: an installed model's backup models and main-memory switch moved out of the row to the
+      // "Backup models and memory" expander of the Models section (modelSettingsPart), so a row stays one line of facts.
     ]);
     if (title) {
       kit.append(title, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
@@ -851,6 +853,21 @@
       menu.attach(box);
     }
     return box;
+  }
+
+  /**
+   * The "Backup models and memory" expander's content: each installed model's own settings (plan 4.4) under the
+   * model's name. They used to stand inside every model row; moved here so the rows stay short. Returns the model
+   * blocks, or null when no model has a setting to show.
+   */
+  function modelSettingsPart(ctx, rows, cachedBlock) {
+    const blocks = rows.map(function (m) {
+      return cachedBlock("msettings:" + m.tag, m, function () {
+        const body = modelSettings(ctx, m);
+        return body ? el("div", { class: "engines-model-settings-block" }, [el("h4", { class: "engines-blobs-head", text: m.version }), body]) : null;
+      });
+    }).filter(Boolean);
+    return blocks.length ? blocks : null;
   }
 
   /**
@@ -1262,7 +1279,8 @@
       body.concat([advanced.node]).filter(Boolean));
     // An optional offer is plain information; a warning or the model in use is marked.
     const card = v.level === "neutral" ? box : kit.statusFrame(box, v.level);
-    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.llamacpp.title", { name: v.name }) }), card];
+    // The title is the header of the "Larger model" expander that holds this card, so it is not said twice here.
+    return [card];
   }
 
   /**
@@ -1524,6 +1542,25 @@
   }
 
   /**
+   * A labelled expander inside an open section (UI density limit: an opened section shows about six controls, the
+   * rest sit one click deeper). Nothing is removed: what used to stand open in the section is the body of this
+   * expander, and its header says what is inside, with a count where there is one. It opens by itself while its
+   * content holds a warning, a question or a running step (style guide 7.11: a warning is never hidden from its
+   * fix), and a person's own open or close is remembered by the kit's fold memory.
+   */
+  function more(name) {
+    const fold = kit.fold({ id: "engines.more." + name, title: "", class: "engines-more" });
+    // A click elsewhere (a link, a question) that needs something inside opens it without remembering the choice.
+    fold.node.engineReveal = function () { fold.reveal(); };
+    return { node: fold.node, body: fold.body, open: function () { fold.reveal(); },
+      /** Header words, the count of what is inside, the worst level inside and whether to start open. */
+      update: function (spec) {
+        fold.update({ title: spec.title, count: spec.count === undefined ? null : spec.count, level: spec.level || null });
+        fold.defaultOpen(Boolean(spec.open));
+      } };
+  }
+
+  /**
    * A closed section's fix button: it opens the section, then acts, so progress and results are in view. Fix (UX
    * redesign 5.2): the callers passed the blue "action" kind, so the Engine tab showed up to four blue buttons beside
    * its headline's primary; every caller passes "secondary" now.
@@ -1692,6 +1729,16 @@
   /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
   const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", ollamaData: "folders", about: "folders", speed: "speed" };
 
+  /**
+   * The expander inside a section that holds each confirmation anchor: a question must never open inside a closed
+   * expander either (the section's own map above opens the section, this one the expander).
+   */
+  const ANCHOR_MORE = { llamacpp: "llama", llamacppOllama: "llama", settings: "online", program: "files", ollamaData: "files", about: "about" };
+
+  /** How many model rows (and service rows) the open section shows before "More ..." (the density limit). */
+  const SHOWN_ROWS = 2;
+  const SHOWN_SERVICES = 2;
+
   function create() {
     const parts = {};
     let holder = null;
@@ -1703,6 +1750,10 @@
     let engines = null;
     // The tab's closed sections by name: models, signin, online, folders.
     const sections = {};
+    // The labelled expanders inside the sections by name: llama, settings, online, files, cleanup, about.
+    const mores = {};
+    // The service rows past the first few, drawn inside the online expander.
+    let moreEngines = null;
     // The last "show the model folders" request seen, so each request opens the section once.
     let shownFolders = 0;
     const menus = {};
@@ -1894,7 +1945,10 @@
     /** Open the online engines section at a row and put the cursor in its key field. */
     function revealEngine(id) {
       sections.online.open();
+      // The row may sit in either list: the first few, or the expander's.
+      mores.online.open();
       engines.reveal(id);
+      moreEngines.reveal(id);
       const field = contents["engine:" + id] && contents["engine:" + id].node.querySelectorAll(".engines-key-input")[0];
       if (!field) { return; }
       // The field starts folded behind the row's own Add or Replace Key: show it, as that button would.
@@ -1907,8 +1961,9 @@
       const modelLines = modelFixes(ctx, view).concat(llamaFixes(ctx, view.llamacpp));
       sections.models.node.hidden = !view.models.length;
       sections.models.update({ level: warnLevel(modelLines), count: view.models.length || null, note: "", fixes: modelLines });
-      // Closed once the engine is ready; while setup is unfinished the models are part of the task.
-      sections.models.defaultOpen(view.blocked);
+      // Density limit: closed in every state. While setup is unfinished the Model step above carries its own
+      // Download or Try buttons, and a model row with a warning shows its fix under this closed header.
+      sections.models.defaultOpen(false);
       const signin = signinFixes(ctx, view.signin);
       sections.signin.node.hidden = !view.signin;
       sections.signin.update({ level: warnLevel(signin), count: null, note: "", fixes: signin });
@@ -1919,6 +1974,37 @@
       const folders = folderFixes(ctx, view);
       sections.folders.node.hidden = !(view.flow.length || view.blobs);
       sections.folders.update({ level: warnLevel(folders), count: null, note: diskNote(ctx, view.blobs), fixes: folders });
+    }
+
+    /**
+     * Each expander's header, visibility and default state. An expander starts open only while something inside needs
+     * the person (a warning with its fix, a running step, an open question), so a warning is never hidden from its fix.
+     */
+    function updateMores(ctx, view, laterEngines, settingRows) {
+      const llama = view.llamacpp || null;
+      mores.llama.node.hidden = !llama;
+      if (llama) {
+        mores.llama.update({ title: ctx.t("engines.llamacpp.title", { name: llama.name }), level: warns(llama.level) ? llama.level : null,
+          open: warns(llama.level) || Boolean(llama.busy) || Boolean(llama.outcome && !llama.outcome.ok) });
+      }
+      mores.settings.node.hidden = !settingRows.length;
+      mores.settings.update({ title: ctx.t("engines.models.settings_more"), count: settingRows.length || null, open: false });
+      const hidden = (view.hiddenEngines || []).length;
+      const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
+      mores.online.node.hidden = !(laterEngines.length || hidden || switches);
+      mores.online.update({ title: ctx.t("engines.online.more"), count: laterEngines.length || null,
+        level: warnLevel(onlineFixes(ctx, laterEngines, revealEngine)), open: false });
+      const data = view.ollamaData || null;
+      const program = view.program || null;
+      mores.files.node.hidden = !(data || program);
+      mores.files.update({ title: ctx.t("engines.folders.files_more"), level: (data && warns(data.level)) || (program && warns(program.level)) ? "attention" : null,
+        open: Boolean((data && warns(data.level)) || (program && warns(program.level))) });
+      const blobs = view.blobs || null;
+      mores.cleanup.node.hidden = !blobs;
+      mores.cleanup.update({ title: ctx.t("engines.folders.cleanup_more"), level: blobs && warns(blobs.level) ? blobs.level : null, open: Boolean(blobs && warns(blobs.level)) });
+      const lookup = view.online.state === "failed" || view.online.state === "offline";
+      mores.about.node.hidden = false;
+      mores.about.update({ title: ctx.t("engines.folders.about_more"), level: lookup ? "attention" : null, open: lookup });
     }
 
     /** True while a run of this screen is under way. */
@@ -1957,12 +2043,13 @@
       parts["engines-list"].hidden = blocked;
       parts["models-list"].hidden = blocked;
       parts["models-folded"].hidden = blocked;
+      parts["engines-more-list"].hidden = blocked;
       Object.keys(sections).forEach(function (name) { sections[name].node.hidden = blocked; });
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "ollamaData", "signin", "llamacpp", "speed"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "llamacpp", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -2016,11 +2103,19 @@
       const shownEngines = view.engines.filter(function (r) { return !r.devOnly || view.dev; });
       // With no row at all (no service keys on this system) the list is left out, so nothing says zero;
       // the keys note below still says why.
-      parts["engines-list"].hidden = blocked || !shownEngines.length;
-      engines.update(shownEngines.length ? [{ id: "engines", title: ctx.t("engines.engines.title"), count: shownEngines.length,
-        rows: shownEngines.map(function (r) {
-          return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
-        }) }] : []);
+      // Density limit: the first services stay in the section (every row with a warning too, so its fix is in view);
+      // the rest are in the "More online services" expander, with the hidden-service links and the key switches.
+      const serviceRow = function (r) {
+        return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
+      };
+      const firstEngines = shownEngines.filter(function (r, i) { return i < SHOWN_SERVICES || warns(r.level); });
+      const laterEngines = shownEngines.filter(function (r) { return firstEngines.indexOf(r) < 0; });
+      parts["engines-list"].hidden = blocked || !firstEngines.length;
+      engines.update(firstEngines.length ? [{ id: "engines", title: ctx.t("engines.engines.title"), count: firstEngines.length,
+        rows: firstEngines.map(serviceRow) }] : []);
+      parts["engines-more-list"].hidden = blocked || !laterEngines.length;
+      moreEngines.update(laterEngines.length ? [{ id: "engines", title: ctx.t("engines.online.more_services"), count: laterEngines.length,
+        rows: laterEngines.map(serviceRow) }] : []);
       // Hidden engines stay reachable: one link each brings the row back (hiding is reversible).
       redraw("hiddenEngines", view.hiddenEngines && view.hiddenEngines.length ? view.hiddenEngines : null, function (list) {
         return el("div", { class: "engines-hidden" }, [el("span", { class: "kit-muted", text: ctx.t("engines.engine.hidden_title") }),
@@ -2073,23 +2168,30 @@
       const kept = function (m) { return m.inUse || m.installed === true || m.level === "attention" || m.level === "problem"; };
       const older = ordered.filter(function (m) { return m.role === "older" && !kept(m) && !(m.fits === true && !newerFits); });
       const tooBig = ordered.filter(function (m) { return older.indexOf(m) < 0 && !kept(m) && (m.role === "too_big" || m.fits === false); });
-      const main = ordered.filter(function (m) { return older.indexOf(m) < 0 && tooBig.indexOf(m) < 0; });
+      const usable = ordered.filter(function (m) { return older.indexOf(m) < 0 && tooBig.indexOf(m) < 0; });
+      // Density limit: the first usable models stay in the section (the one in use and every row with a warning
+      // always); the other usable models join the older and too-big ones in the one "More models" group.
+      const main = usable.filter(function (m, i) { return i < SHOWN_ROWS || m.inUse || warns(m.level); });
+      const later = usable.filter(function (m) { return main.indexOf(m) < 0; });
       // The main group's header is hidden by the stylesheet (the "Models" section header is its title) and carries no
       // tone, since the section's own header is marked. No models: no group, so nothing says zero.
       const groups = main.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: main.length, tone: null, rows: main.map(toRow) }] : [];
       // Fix: the closed groups were in the main list, above the larger model's block, so that block read as a stray row
       // under "Too big for this PC". They are a second list now, last in the section.
+      // One group instead of two: its title says what is inside; each row keeps its own "older" chip or "too big" fit line.
       const folded = [];
-      if (older.length) {
-        folded.push({ id: "older", title: ctx.t("engines.models.older"), count: older.length, tone: null, collapsed: true, rows: older.map(toRow) });
-      }
-      if (tooBig.length) {
-        folded.push({ id: "too_big", title: ctx.t("engines.models.too_big"), count: tooBig.length, tone: null, collapsed: true, rows: tooBig.map(toRow) });
+      const laterRows = later.concat(older, tooBig);
+      if (laterRows.length) {
+        folded.push({ id: "more", title: ctx.t("engines.models.more"), detail: ctx.t("engines.models.more_detail"), count: laterRows.length,
+          tone: null, collapsed: true, rows: laterRows.map(toRow) });
       }
       models.update(groups);
       // No closed group: the whole part is left out, so it takes no space in the section.
       parts["models-folded"].hidden = !folded.length;
       foldedModels.update(folded);
+      // Backup models and memory of each installed model: their own expander, no longer inside each row.
+      const settingRows = view.models.filter(function (m) { return Boolean(settings && settings.models[m.tag]); }).map(withSettings);
+      redraw("modelSettings", settingRows.length ? settingRows : null, function (rows) { return modelSettingsPart(ctx, rows, cached); });
       // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // The larger model's card, under the model table; its confirmation anchor is in the key, as the program card's.
@@ -2131,13 +2233,17 @@
       });
       if (picker) { drawPicker(ctx); }
       updateSections(ctx, view, shownEngines);
+      updateMores(ctx, view, laterEngines, settingRows);
       drawSpeed(ctx, view);
       // A question inside a closed section opens it: the click that asked is answered in view.
       if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
+      if (asked && ANCHOR_MORE[asked]) { mores[ANCHOR_MORE[asked]].open(); }
       // A refused download of a table row or of the larger model's card opens the closed Models section, so its fix is in view.
       if (view.tooOld && (view.tooOld.anchor === "table" || view.tooOld.anchor === "llamacppOllama")) { sections.models.open(); }
       // The same for a default the llama.cpp model still outranks.
       if (view.llamaKept && (view.llamaKept.anchor === "table" || view.llamaKept.anchor === "llamacppOllama")) { sections.models.open(); }
+      // ... and the larger model's expander, where the "llamacppOllama" slot (the refusal's place) is drawn.
+      if ((view.tooOld && view.tooOld.anchor === "llamacppOllama") || (view.llamaKept && view.llamaKept.anchor === "llamacppOllama")) { mores.llama.open(); }
       // Another screen's "Show Model Folders": open the section at the cleanup list, once per request.
       if (view.showFolders && view.showFolders !== shownFolders) {
         shownFolders = view.showFolders;
@@ -2167,6 +2273,9 @@
         models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.modelgroups" });
         // Same memory key as the main list: a group the person opened stays open.
         foldedModels = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.modelgroups" });
+        // The service rows past the first few, inside the online expander (its own memory key).
+        moreEngines = kit.groupedList({ label: ctx.t("engines.engines.title") });
+        ["llama", "settings", "online", "files", "cleanup", "about"].forEach(function (name) { mores[name] = more(name); });
         sections.models = section("models", ctx.t("engines.models.title"));
         sections.signin = section("signin", ctx.t("engines.signin.title"));
         sections.online = section("online", ctx.t("engines.engines.title"));
@@ -2177,19 +2286,35 @@
         ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
         ["models", "signin", "online", "speed", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
         // The usable models, then the larger model under its own title, then the closed groups.
-        ["tableTop", "machine", "models-list", "llamacpp", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+        // Density limit: the first rows, then three labelled expanders (more models, the larger model, backup models
+        // and memory). Everything that stood open before is still in the section, one click deeper.
+        ["tableTop", "machine", "models-list", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+        sections.models.body.appendChild(mores.llama.node);
+        sections.models.body.appendChild(mores.settings.node);
+        mores.llama.body.appendChild(part("llamacpp"));
+        mores.settings.body.appendChild(part("modelSettings"));
         parts["models-list"].appendChild(models.node);
         parts["models-folded"].appendChild(foldedModels.node);
         sections.signin.body.appendChild(part("signin"));
         sections.speed.body.appendChild(part("speed"));
-        ["enginesTop", "engines-list", "keysNote", "hiddenEngines", "settingSwitches"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
+        ["enginesTop", "engines-list", "keysNote"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
+        sections.online.body.appendChild(mores.online.node);
+        ["engines-more-list", "hiddenEngines", "settingSwitches"].forEach(function (name) { mores.online.body.appendChild(part(name)); });
         parts["engines-list"].appendChild(engines.node);
+        parts["engines-more-list"].appendChild(moreEngines.node);
         // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
-        ["diskFolder", "ollamaData", "program", "blobs", "aboutHead", "licenses", "list", "online"].forEach(function (name) { sections.folders.body.appendChild(part(name)); });
+        // Density limit: the change-folder control stays in the section; the Ollama files, the cleanup and the model
+        // list's background each sit in a labelled expander.
+        sections.folders.body.appendChild(part("diskFolder"));
+        ["files", "cleanup", "about"].forEach(function (name) { sections.folders.body.appendChild(mores[name].node); });
+        ["ollamaData", "program"].forEach(function (name) { mores.files.body.appendChild(part(name)); });
+        mores.cleanup.body.appendChild(part("blobs"));
+        ["aboutHead", "licenses", "list", "online"].forEach(function (name) { mores.about.body.appendChild(part(name)); });
         // The list parts hold a list made once and are shown or hidden by draw(); every other part starts hidden.
-        const lists = ["engines-list", "models-list", "models-folded"];
+        const lists = ["engines-list", "engines-more-list", "models-list", "models-folded"];
         Object.keys(parts).forEach(function (name) { if (lists.indexOf(name) < 0) { parts[name].hidden = true; } });
         Object.keys(sections).forEach(function (name) { sections[name].node.hidden = true; });
+        Object.keys(mores).forEach(function (name) { mores[name].node.hidden = true; });
         first = firstCheckView(ctx);
         holder.insertBefore(first.node, holder.firstChild);
       },

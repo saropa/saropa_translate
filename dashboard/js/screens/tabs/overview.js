@@ -777,7 +777,9 @@
       if (item === "change_languages") { ctx.op("openLanguages"); } else { ctx.op("menu", { locale: locale, item: item }); }
     } });
     r.fix = el("span", { class: "ov-row-fix" });
-    r.sub = el("div", { class: "ov-row-sub" }, [r.counts, r.note]);
+    // Density (owner ruling): the "..." menu moved from the closed row's line into the opened part, so a closed row
+    // shows its name and its one fix only. The menu is unchanged, and a right-click on the row still opens it.
+    r.sub = el("div", { class: "ov-row-sub" }, [r.counts, r.note, r.menu.button]);
     // What to do on a read-only project; outside the folding part, so a closed row shows it too.
     r.readOnly = el("p", { class: "ov-row-readonly kit-muted", text: t("overview.row.read_only"), hidden: true });
     // The disclosure: a native list button (style guide 5.2), with the language as its label.
@@ -800,7 +802,7 @@
       el("div", { class: "ov-row-main" }, [
         r.toggle,
         el("span", { class: "ov-row-progress" }, [r.meter.node, r.pct]), r.plan,
-        r.status.node, r.busy, r.fix, r.menu.button]),
+        r.status.node, r.busy, r.fix]),
       r.readOnly,
       r.sub,
       r.slot]);
@@ -1745,10 +1747,12 @@
     // The section's own act, beside its title: the home's separate "Languages:" line (a repeat of these rows)
     // held it before.
     v.changeLanguages = el("span", { class: "ov-change-languages" });
+    // The title is hidden where the table sits in a section of the same name (each text once per card).
+    v.title = el("h3", { class: "ov-section-title", text: t("overview.section.languages") });
     v.languages = el("section", { class: "ov-languages", "aria-label": t("overview.section.languages") }, [
       // No count beside the title: the All chip carries it (each fact once).
       el("div", { class: "ov-languages-head" }, [
-        el("h3", { class: "ov-section-title", text: t("overview.section.languages") }),
+        v.title,
         v.filter.node,
         // Fix: "A to Z" and "Completeness" stood alone, with nothing saying they sort the list.
         el("span", { class: "ov-sort" }, [el("span", { class: "kit-muted", text: t("overview.sort.shown") }), v.sort.node]),
@@ -1786,7 +1790,8 @@
       const state = Object.assign({}, table, { confirm: confirm || null, placed: true,
         confirmFor: confirm && confirm.anchor ? confirm.anchor : table.confirmFor });
       v.sort.update(v.sortItems, table.sort);
-      // Left out while the home's numbered steps offer the same button.
+      v.title.hidden = Boolean(table.noTitle);
+      // Left out while the home's numbered steps (or the home's This run section) offer the same button.
       v.changeLanguages.replaceChildren.apply(v.changeLanguages, table.noChange ? []
         : [kit.button({ label: t("overview.row.change_languages"), busyOnClick: false, onClick: function () { ctx.op("openLanguages"); } })]);
       drawChange(v.change, table.change);
