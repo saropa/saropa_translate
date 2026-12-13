@@ -70,6 +70,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "cli/projconf.py": "project settings: the hub copy, and .saropa/translate/config.yaml when approved; never a catalog",
     "health/store.py": "project check cache and change-note record in the hub folder (W2-13); never a catalog",
     "health/outdated.py": "project check's outdated record (hashes per text) in the hub folder; never a catalog",
+    "health/sample_csv.py": "sample list of suspect untracked translations (CSV) in the hub folder; never a catalog",
     "mcp/server.py": "the MCP protocol stream on this process's own stdout (WS25); never a file",
     "mcp/requests.py": "agent requests, proposals, results and log under <hub>/agents (WS25); never a catalog",
     # Fix: the program-folder move and the old-settings-file repair arrived without their rows, so this scan failed.
