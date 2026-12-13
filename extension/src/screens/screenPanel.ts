@@ -27,6 +27,7 @@ import { JobRow, Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
+import type { ProcessInfo } from "../running";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
 import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_IDS, SECTION_TABS, SectionId, TabId, ToScreen, visibleTabs, isTabId, parseFromScreen,
   sectionOf, sidebarRun } from "./protocol";
@@ -164,6 +165,8 @@ export interface ScreenHostDeps {
   endedJobs?(): JobRow[];
   /** W7: one job control on one job (extension.ts jobCommand), for TabContext.jobAction. Absent: no job buttons. */
   jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<void>;
+  /** Activity's "Also on this PC": the Saropa processes on this PC (services/processes.ts). Absent in tests: none. */
+  processes?(): Promise<ProcessInfo[]>;
   /**
    * Every reports folder that may hold run logs (extension.ts: logFile.logFolders for the open project), for
    * TabContext.logFolders and the Logs tab. Absent in tests and older hosts: the Logs tab then lists none.
@@ -1367,6 +1370,7 @@ export class ScreenHost {
       allRuns: () => SECTION_IDS.flatMap((s) => [this.deps.runs.state(s), this.deps.runs.pausedState?.(s) ?? null])
         .filter((r): r is RunState => !!r),
       runLog: (runId) => this.deps.runs.logOf?.(runId) ?? null,
+      processes: this.deps.processes ? () => this.deps.processes!() : undefined,
       whenIdle: (callback) => {
         const section = sectionOf(tab);
         const waits = this.idleWaits.get(section) ?? [];

@@ -109,7 +109,7 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.equal(paused.text, "$(debug-pause)");
     assert.equal(paused.background, null);
     assert.equal(paused.click, "paused");
-    assert.ok(paused.tooltip.startsWith("Saropa: translation paused, 40 of 100 texts done\n"));
+    assert.ok(paused.tooltip.startsWith("Saropa: a translation is paused\nClick to open Activity"));
     const running = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, run: { label: "Translating", done: 41, total: 100 } }), t)!;
     // W1: a run under way opens its own tab, not the home (W9: the Translate home took Overview's place).
     assert.equal(running.click, "run");
@@ -136,12 +136,12 @@ describe("the one status bar item (plan 4A.7)", () => {
       assert.equal(item.color, alone.color, JSON.stringify(over));
       assert.equal(item.background, alone.background, JSON.stringify(over));
       assert.equal(item.click, click, JSON.stringify(over));
-      assert.match(item.tooltip, /translation paused, 40 of 100 texts done/);
-      assert.match(item.tooltip, /Resume the paused translation run/);
+      assert.match(item.tooltip, /a translation is paused/);
+      assert.match(item.tooltip, /Resume it on Translate > Activity/);
     }
     // A run under way on another screen keeps its spinner and shows the pause icon beside it too.
     const running = barItem(quiet({ paused, run: { label: "Translating", done: 1, total: 9 } }), t)!;
-    assert.equal(running.text, "$(loading~spin) Saropa: Translating 1 of 9 $(debug-pause)");
+    assert.equal(running.text, "$(loading~spin) Activity $(debug-pause)");
     // Without the tool Resume cannot run: "tool needed" stays alone, with its own fix (Locate Tool).
     const noTool = barItem(quiet({ paused, toolFound: false }), t)!;
     assert.doesNotMatch(noTool.text, /debug-pause/);
@@ -161,24 +161,22 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.equal(warned.background, "statusBarItem.warningBackground");
   });
 
-  it("a run comes first, with done of total", () => {
-    const run = barItem(quiet({ run: { label: "Writing fixes", done: 2, total: 8 }, broken: 5 }), t)!;
-    assert.equal(run.text, "$(loading~spin) Saropa: Writing fixes 2 of 8");
-    assert.ok(run.tooltip.startsWith("Saropa: Writing fixes 2 of 8\n"));
-    // The label heads the tooltip once, not twice.
-    assert.ok(!run.tooltip.startsWith("Saropa: Writing fixes 2 of 8\nSaropa: Writing fixes 2 of 8"));
+  // Activity plan surface 1: the bar no longer repeats a run's counts, pace or end; it is one link to Activity.
+  it("a run comes first, as a plain link to Activity with no counts", () => {
+    const run = barItem(quiet({ run: { label: "Writing fixes", done: 2, total: 8 }, broken: 5, activity: "Checking (1 of 3)", screenOpen: false }), t)!;
+    assert.equal(run.text, "$(loading~spin) Activity");
+    assert.equal(run.click, "run");
+    assert.ok(run.tooltip.startsWith("Saropa: Writing fixes\n"));
+    assert.match(run.tooltip, /Click to open Activity\./);
+    assert.doesNotMatch(run.text + run.tooltip, /2 of 8|ends about/);
   });
 
-  // W1 (B2): with a Saropa screen on view the bar was a bare spinner and its click opened Overview.
-  it("a run keeps its words on the bar with a screen open, adds the expected end and opens the run", () => {
-    const over = { run: { label: "Translating", done: 340, total: 1204 }, activity: "Translating (340 of 1204) · 2:14", screenOpen: true };
-    const plain = barItem(quiet(over), t)!;
-    assert.equal(plain.text, "$(loading~spin) Translating (340 of 1204) · 2:14");
-    assert.equal(plain.click, "run");
-    assert.match(plain.tooltip, /Click to open the run\./);
-    const timed = barItem(quiet({ ...over, runEnd: "9:40 PM" }), t)!;
-    assert.equal(timed.text, "$(loading~spin) Translating (340 of 1204) · 2:14 · ends about 9:40 PM");
-    assert.ok(timed.tooltip.startsWith("Translating (340 of 1204) · 2:14 · ends about 9:40 PM\n"));
+  it("a helper translating is a plain link to Activity too", () => {
+    const daemon = statusModel(doc({ state: "translating", current: { job_id: "j1", project: "app_one", locale: "de" }, model: "m:q4" }), null, t, REASONS);
+    const item = barItem(quiet({ daemon }), t)!;
+    assert.equal(item.text, "$(sync~spin) Activity");
+    assert.equal(item.click, "run");
+    assert.doesNotMatch(item.tooltip, /120 of 480/);
   });
 
   it("the expected end comes from the measured speed only", () => {

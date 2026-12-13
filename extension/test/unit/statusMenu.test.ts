@@ -70,8 +70,9 @@ describe("the status menu", () => {
   });
 
   it("runs an ordinary entry's command", async () => {
-    const seen = await menu(["Cancel a job"]);
-    assert.deepEqual(seen.ran, ["saropaTranslate.cancelJob"]);
+    // Activity plan surface 4: the job pickers are gone; the first entry opens Activity.
+    const seen = await menu(["Open Activity"]);
+    assert.deepEqual(seen.ran, ["saropaTranslate.showRunning"]);
     assert.deepEqual(seen.sent, []);
   });
 

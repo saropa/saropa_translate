@@ -44,5 +44,10 @@
   "activity.tab.open_log": "Open in Editor",
   "activity.tab.log_cut": "Showing the newest part of a long log; Open in Editor shows the whole file.",
   "activity.tab.log_empty": "This log has no lines yet.",
-  "activity.tab.log_label": "Log of {name}"
+  "activity.tab.log_label": "Log of {name}",
+  "activity.tab.title.others": "Also on this PC",
+  "activity.tab.others_intro": "The Saropa programs running on this PC, from any window: the tool, Ollama and NLLB. Only information; nothing here stops them.",
+  "activity.tab.others_again": "Look Again",
+  "activity.tab.others_reading": "Reading the programs on this PC...",
+  "activity.tab.others_none": "No Saropa program is running on this PC."
 }
