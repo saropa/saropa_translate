@@ -532,6 +532,12 @@ export interface LastCommit {
   at: string;
   /** True when the project's "commit after review" choice made it, not a click. */
   auto: boolean;
+  /**
+   * Earlier checkpoint commits of the same automatic try (one per language that had nothing waiting), newest
+   * first. Undo Commit steps back one commit at a time, so after it undoes `sha` the newest of these becomes the
+   * last commit and can be undone next.
+   */
+  earlier?: { sha: string; files: string[]; message: string }[];
   /** The push after it: done, or failed with git's message; absent while not pushed. */
   push?: { state: "pushed" | "failed"; message?: string; at: string };
 }

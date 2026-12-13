@@ -8,9 +8,12 @@
  *      Problems or Overview screen) marks the project "pending", with the languages it wrote;
  *   2. each time Review's check finishes after that run, the changed translation files are read from Git,
  *      and only those of a written language are taken (a file the tool did not write stays for Finish);
- *      when Review has nothing waiting in any of their languages, exactly those files are committed by
+ *      each language whose files Review has nothing waiting in is committed as its own checkpoint commit, by
  *      explicit path on the current branch (the same commit as Finish's button, never the tool's history
- *      files, never anything else the person staged);
+ *      files, never anything else the person staged), while a language still held waits for a later check;
+ *      a text with no language, or a narrowed Review list, holds every language. Before each commit the
+ *      files' CRLF line endings become LF (commitPrep.ts), and the project's regenerated lint baseline, when
+ *      a before-commit step makes one, goes into the first checkpoint;
  *   3. with "Push after committing" also on, that commit is pushed.
  * The outcome (the commit, a push failure with git's message, or a refused commit) is kept for the Finish
  * tab, which shows it with Undo Commit or Push Again. A refused commit is not retried by itself: the next
@@ -20,7 +23,7 @@
  * not turn this on. Each try that settles a waiting run reports its end through `ended` (ok, nothing to commit,
  * or failed), so the project's own steps after translation run after the Git step (services/afterRunAuto.ts). No vscode import: tested with temporary repositories.
  */
-import { CheckKind, CheckResult, ProjectConfig } from "../checks/types";
+import { AfterRunSteps, CheckKind, CheckResult, ProjectConfig } from "../checks/types";
 import { RunState } from "../screens/protocol";
 import { KeptStore } from "../screens/tab";
 import { ReviewCheck, allRows, waiting } from "../screens/tabs/reviewModel";
@@ -29,6 +32,7 @@ import { FinishFile, GitFailed, LastCommit, classify, translationPatterns, commi
   readSettings, sameTag } from "./finishModel";
 import { projectKey } from "../screens/runService";
 import { GitRun } from "./gitCli";
+import { LINT_BASELINE_FILE, hasBaselineStep, normalizeLineEndings } from "./commitPrep";
 
 /** A run that ended and whose files wait to be committed after review. */
 export interface Pending {
@@ -336,31 +340,77 @@ export class AutoCommit {
       const spellings = new Set(held.flatMap((f) => f.spellings));
       // Fix (finish review): a text Review lists with no language cannot be tied to a file, so it holds every
       // file; before, it never matched a file's tag and the commit went through past it.
-      if ((byTag.get("") ?? 0) > 0) {
+      const noLanguageHolds = (byTag.get("") ?? 0) > 0;
+      if (noLanguageHolds) {
         tags.push("");
         spellings.add("");
       }
       const narrowed = !!this.deps.narrowed?.(folder);
-      if (tags.length || narrowed) {
-        // Review still has texts waiting in these languages, or cannot say (narrowed): wait for the next Review check.
+      // Checkpoint commits: a language with nothing waiting is committed on its own even while another language
+      // is still held, so finished work reaches history as it is ready instead of waiting for the slowest
+      // language. Two things cannot be tied to one language and so still hold every file: a text with no
+      // language, and a narrowed Review list (it cannot say what is held outside the narrowing).
+      const heldTags = new Set(held.map((f) => f.tag));
+      const holdAll = noLanguageHolds || narrowed;
+      const ready = holdAll ? [] : files.filter((f) => !heldTags.has(sameTag(f.tag || "")));
+      const waitingFiles = files.filter((f) => !ready.includes(f));
+      const waiting = () => {
+        // Review still has texts waiting in these languages, or cannot say (narrowed): the next Review check retries.
         const count = [...spellings].reduce((n, tag) => n + (byTag.get(tag) ?? 0), 0);
-        keep({ ...pending, waiting: { count, tags, ...(narrowed ? { narrowed: true } : {}) } });
+        return { count, tags, ...(narrowed ? { narrowed: true } : {}) };
+      };
+      if (!ready.length) {
+        keep({ ...pending, waiting: waiting() });
         return;
       }
-      const message = defaultMessage(this.deps.t, files, config.names);
-      const done = await commitFiles(run, folder, files, message);
-      const last: LastCommit = { sha: done.sha, files: done.files, message, at: this.deps.now().toISOString(), auto: true };
-      this.deps.kept.set(keptKey("last", folder), last);
-      this.deps.log(`finish: committed ${done.files.length} translation files after review (${done.sha.slice(0, 7)})`);
-      if (readSettings(this.deps.kept.get(keptKey("settings", folder))).pushAfterCommit) {
+      // One commit per language, in file order of first appearance, so the log reads one language at a time.
+      const groups = new Map<string, FinishFile[]>();
+      for (const f of ready) {
+        const tag = sameTag(f.tag || "");
+        groups.set(tag, [...(groups.get(tag) ?? []), f]);
+      }
+      // The regenerated lint baseline travels with the first checkpoint: the project's own before-commit step
+      // rewrote it because of these translation files, and its commit check refuses them without it. Only when
+      // the project has such a step, so a hand edit of the file is never swept into a translation commit.
+      const baseline = hasBaselineStep(dataOf<AfterRunSteps>(this.deps.check<AfterRunSteps>("after_run")))
+        ? state.entries.find((e) => e.path === LINT_BASELINE_FILE && e.change !== "deleted") : undefined;
+      const extra: FinishFile[] = baseline ? [{ ...baseline, tag: null }] : [];
+      const made: NonNullable<LastCommit["earlier"]> = [];
+      let last: LastCommit | null = null;
+      for (const group of groups.values()) {
+        const batch = [...group, ...(made.length ? [] : extra)];
+        // LF endings first, so the commit holds exactly the text the tool wrote (never fatal).
+        await normalizeLineEndings(run, folder, batch, (line) => this.deps.log(line));
+        const message = defaultMessage(this.deps.t, group, config.names);
+        const done = await commitFiles(run, folder, batch, message);
+        // Newest first: the commit just made leads, the ones before it follow for Undo Commit.
+        last = { sha: done.sha, files: done.files, message, at: this.deps.now().toISOString(), auto: true,
+          ...(made.length ? { earlier: [...made] } : {}) };
+        made.unshift({ sha: done.sha, files: done.files, message });
+        // Kept after each commit, so a refusal of a later one leaves the earlier commits undoable.
+        this.deps.kept.set(keptKey("last", folder), last);
+        this.deps.log(`finish: committed ${done.files.length} translation files after review (${done.sha.slice(0, 7)})`);
+      }
+      // Languages still held stay pending, narrowed to those files, with what they wait for.
+      if (waitingFiles.length) {
+        keep({ ...pending, wrote: [...new Set(waitingFiles.map((f) => f.tag || ""))].filter(Boolean), waiting: waiting() });
+      }
+      if (last && readSettings(this.deps.kept.get(keptKey("settings", folder))).pushAfterCommit) {
         // The pending record stays (without its waiting line) until the push settles: a missing record tells the
         // steps after translation that the Git step is over (afterRunAuto.checkDone), and a push may still fail.
-        keep({ endedAt: pending.endedAt, run: pending.run, wrote: pending.wrote });
+        if (!waitingFiles.length) {
+          keep({ endedAt: pending.endedAt, run: pending.run, wrote: pending.wrote });
+        }
+        // Pushed once, after the last checkpoint, never once per language.
         await this.push(run, folder, last);
+      }
+      // With languages still held the Git step is not over: the record stays and no end is reported.
+      if (waitingFiles.length) {
+        return;
       }
       keep(undefined);
       // A failed push is a failed Git step: the steps after it do not run (UI plan 9.6).
-      settled = last.push?.state === "failed" ? { outcome: "failed", why: last.push.message } : { outcome: "ok" };
+      settled = last?.push?.state === "failed" ? { outcome: "failed", why: last?.push?.message } : { outcome: "ok" };
     } catch (err) {
       // GitFailed carries git's own words (a hook's refusal, a locked index); kept for Finish to show.
       const message = err instanceof GitFailed ? err.line : String((err as Error)?.message || err);

@@ -512,7 +512,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
           if (refused) {
             return { code: "undo_refused", why: refused };
           }
-          ctx.kept?.set(keptKey("last", folder), undefined);
+          // An automatic try may have made one commit per language: the next older one is now the newest, so it
+          // becomes the commit Undo works on, instead of the record vanishing with commits still undoable.
+          const [next, ...rest] = last.earlier ?? [];
+          ctx.kept?.set(keptKey("last", folder), next
+            ? { ...next, at: last.at, auto: last.auto, ...(rest.length ? { earlier: rest } : {}) } : undefined);
           return { code: "undone" };
         } catch (err) {
           return { code: "undo_failed", text: words(err) };

@@ -12,6 +12,7 @@ import { after, describe, it } from "node:test";
 
 import { CheckKind, CheckResult, ProjectConfig } from "../../src/checks/types";
 import { AutoCommit, defaultMessage, writtenFiles, wroteIn } from "../../src/git/autoCommit";
+import { LINT_BASELINE_FILE } from "../../src/git/commitPrep";
 import { GitData, keptKey, readGitState } from "../../src/git/finishModel";
 import { RunState } from "../../src/screens/protocol";
 import { FinishGit, KeptStore, TabContext } from "../../src/screens/tab";
@@ -509,7 +510,8 @@ describe("automatic commit after review", () => {
     }
   });
 
-  it("keeps the languages of earlier row writes, and still waits for Review", async () => {
+  // Checkpoint commits: the ready language is committed alone while the held one waits, then it follows.
+  it("keeps the languages of earlier row writes; a ready language is committed alone while the other waits", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{}\n");
     write(dir, "lib/l10n/app_de.arb", "{}\n");
@@ -518,11 +520,64 @@ describe("automatic commit after review", () => {
     x.a.runChanged({ ...ended("r2", "2026-12-04T10:00:01.000Z"), tab: "problems", wrote: ["de"] });
     x.setReview(review({ de: 1 }), "2026-12-04T10:01:00.000Z");
     await x.a.attempt();
-    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"), ["lib/l10n/app_fr.arb"]);
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
+    const pending = x.kept.get(keptKey("pending", dir)) as { wrote: string[]; waiting: { tags: string[] } };
+    assert.deepEqual([pending.wrote, pending.waiting.tags], [["de"], ["de"]]);
     x.setReview(review({}), "2026-12-04T10:02:00.000Z");
     await x.a.attempt();
-    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"),
-      ["lib/l10n/app_de.arb", "lib/l10n/app_fr.arb"]);
+    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"), ["lib/l10n/app_de.arb"]);
+    assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
+  });
+
+  it("makes one commit per ready language, and Undo Commit promotes the earlier one", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    write(dir, "lib/l10n/app_de.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "rev-list", "--count", "HEAD"), "3", "start plus two checkpoints");
+    const last = x.kept.get(keptKey("last", dir)) as { files: string[]; earlier: { files: string[] }[] };
+    assert.equal(last.earlier.length, 1);
+    assert.notDeepEqual(last.files, last.earlier[0].files);
+    // The newest of the two files was committed last; the two commits hold one file each.
+    assert.equal((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n").length, 1);
+  });
+
+  // CRLF to LF, only for the committed files, only where the repository does not store CRLF.
+  it("normalizes CRLF line endings of the committed files before the commit", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{\r\n\"a\": \"b\"\r\n}\r\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(fs.readFileSync(path.join(dir, "lib/l10n/app_fr.arb"), "utf8"), "{\n\"a\": \"b\"\n}\n");
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
+  });
+
+  // The regenerated baseline goes into the first checkpoint, but only when a before-commit step makes it.
+  it("commits a regenerated lint baseline with the translations when a before-commit step makes it", async () => {
+    for (const withStep of [true, false]) {
+      const dir = await tempRepo();
+      write(dir, "lib/l10n/app_fr.arb", "{}\n");
+      write(dir, LINT_BASELINE_FILE, "total: 1\n");
+      const kept = store();
+      kept.set(keptKey("settings", dir), { commitAfterReview: true });
+      const steps = { steps: withStep ? [{ name: "Baseline", command: "python scripts/audit/lint/lint_baseline_generate.py", when: "before_commit", script: null }] : [] };
+      const reviewResult = { kind: "review", at: "x", startedAt: "2026-12-04T10:01:00.000Z", ok: true, data: review({}), lastGood: null };
+      const a = new AutoCommit({ t, kept, git: () => run, folder: () => dir, now: () => new Date(), log: () => undefined, changed: () => undefined,
+        requestCheck: () => undefined,
+        check: <T>(kind: CheckKind) => (kind === "review" ? reviewResult as unknown as CheckResult<T>
+          : kind === "projconf" ? { kind, at: "x", ok: true, data: CONFIG as T, lastGood: null }
+          : kind === "after_run" ? { kind, at: "x", ok: true, data: steps as unknown as T, lastGood: null } : null) });
+      a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+      await a.attempt();
+      const files = (await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n");
+      assert.deepEqual(files, withStep ? ["lib/l10n/app_fr.arb", LINT_BASELINE_FILE] : ["lib/l10n/app_fr.arb"]);
+    }
   });
 
   it("matches a language the settings spell differently in file names", () => {
