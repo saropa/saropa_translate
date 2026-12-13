@@ -1,0 +1,40 @@
+# l10n bug coverage fixes: finish report
+
+Objective defects: a new `static_json` language file turned English lists into objects keyed "0", "1"; one raising settings rule ended `doctor` with no findings; `locales.lists_disagree` flagged deliberate subset lists; removal of unused text lost its Undo and its error text on several failure paths; wrong-script and spaced `[[x]]` texts could not be repaired in one run; values longer than any plausible translation passed the hard checks; dropped singular plural wording was not restorable; test selection missed sibling tests and folder-scanning guards. Each defect is fixed by the commits in `ea4c2f06..HEAD`.
+
+## What changed
+
+- `static_json` create: `refuse_array_shape` refuses creation when English holds a list; message names the English file in plain words; variants create-refused row (en, fr, ar) no longer prints the path of the file never made.
+- `doctor` / `audit --doctor`: a crashing rule becomes one `settings.check_failed` note, other findings stay, exit 1, crashed rules left out of `config_checks`.
+- `lists_disagree`: an `l10n: subset` comment marks a deliberate subset; an unmarked list that lost a language and a marked list with an extra tag still fire.
+- Gate rules (`rules_gates.py`): empty required-keys, grown baselines, report-only garble gates.
+- `length.blowup` (hard) and stray `[[ b ]]` token count in the validator; validator version 15.
+- `markup_fix` repairs `[[x]]` token spacing and order; a revert script returns wrong-script texts to English in one run.
+- `restore_singular_fix`, result shown in the tab, cause words for helper-job failures; notifier wording names the real cause.
+- Keyscan removal: every ending (stopped, failed, unreadable answer) reports and offers Undo; `--record-run` records a cut-off run.
+- Test selection adds sibling tests and folder-scanning guards.
+- Finish review fix: `DaemonHubBackend._remove` (`scripts/.shared/daemon/hub_backend.py`) wrapped the run-close call in the error path, so a failure while closing no longer replaces the original error and loses the partial-removal answer with its Undo run.
+
+## Review findings not changed (out of scope or unverified)
+
+- `length.blowup` measures raw length (4 x English + 10). A plural ICU value in a language with more plural branches than English can exceed it and be refused. Not reproduced; unverified.
+- Sibling-test selection selects every test importing a module that a changed test imports; for a widely used module this can select many files. Belongs to the open `infra_focused_tests_miss_sibling_and_guard_tests` bug.
+- `restore_singular_fix` writes the keyword-form body into an exact `=1` branch when the target is the `=1` form (nit).
+- `revert.py` skips a second selected id for the same (path, key) without reporting it as written or refused (nit).
+- `markup_fix` does not check English for a single open/close pair or its order (nit).
+- `recover_singular` skips items with an empty `before` without a reason (nit).
+
+## Tests run
+
+All focused, by file, one process each, isolated cache, owner-go variables unset. All pass: test_static_json_create_shape (4), test_doctor_rule_crash (4), test_configcheck_gates (12), test_configcheck_locales (31), test_keyscan_cli (55), test_keyscan_remove (24), test_validate_length_blowup (6), test_validate_garble (30), test_validate_loop_hard (15), test_validate_contract (15), test_cli_levels_preview (32), test_repair_markup_revert (19), test_repair_cli (19), test_restore_singular (7), test_write_commit (33), test_write_restore (11), test_singular_one_source (49), test_variants_generate (45), test_daemon_live_actions (20), test_daemon_logging (14), test_test_select (12). `scripts/build.py check`: syntax, US spelling and changelog pass.
+
+## Unverified
+
+- Extension unit tests were not run: no dependency folder could be confirmed in `extension/`; nothing was installed.
+- The new `except` path in `_remove` has no test of its own.
+- Warnings on the touched Problems screen: removal-stopped and answer-unreadable results carry Undo plus a Refresh sentence; the no-Undo caveat names where the files are kept. No warning without a fix found.
+
+## Bugs
+
+- Closed and archived to `plans/history/2026.12/2026.12.13/`: `infra_created_static_json_file_turns_arrays_into_objects`, `infra_doctor_cli_one_rule_crash_ends_check`, `configcheck_false_positive_lists_disagree_deliberate_subset`.
+- Still open (partly done): `infra_keyscan_removal_unreported_writes_without_undo` (gap e), `infra_focused_tests_miss_sibling_and_guard_tests`, and the UI items.
