@@ -201,13 +201,16 @@ class Service:
     # ---- status --------------------------------------------------------
 
     def status(self) -> dict:
-        """The current ``jobs.v1`` document.
+        """The current ``jobs.v2`` document.
 
         Fix: this took the poll lock, which ``tick`` holds for a whole run, so no status request was
         answered while a job translated and readers took the helper for stopped. No lock is needed: the
         daemon block is replaced whole, the slice copies the alerts and the queue locks its own rows.
         """
-        return st.build(self.clock.now(), self.daemon_state, self.queue.status_rows(), self.alerts[-50:])
+        now = self.clock.now()
+        # The strings worker's current text is the item of its job row (jobs.v2 progress).
+        current = self.daemon_state.get("current") if isinstance(self.daemon_state, Mapping) else None
+        return st.build(now, self.daemon_state, self.queue.status_rows(now, current), self.alerts[-50:])
 
     def write_status(self) -> Path:
         """Rewrite ``status.json`` (plan 6.8)."""
