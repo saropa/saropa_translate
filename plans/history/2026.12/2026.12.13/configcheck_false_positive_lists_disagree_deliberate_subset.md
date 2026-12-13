@@ -17,7 +17,7 @@ Severity: Medium
 A locale list that leaves out some targets on purpose is reported as disagreeing with the
 target list. The rule should stay silent for a deliberate subset and keep reporting a list
 that lost a language by mistake. Two such notes remain, recorded in
-`plans/followup_open_items_2026.11.30.md` item 10.
+`plans/history/2026.12/2026.12.13/session_open_items_2026_11_30.md` item 10.
 
 ---
 
@@ -106,4 +106,4 @@ Intent is declared with an `l10n: subset` comment (own line or the line above th
 
 ## Remaining for the projects
 
-The hub rule is fixed and verified; this report's Closed status covers the hub only. The two list notes recorded in `plans/followup_open_items_2026.11.30.md` item 10 stay on screen in their projects until each project adds the `l10n: subset` marker (own line or the line above) on the list that is a deliberate subset of the targets. The report does not name the two projects; the follow-up file names none either. A marked list that holds only target locales is silent; an unmarked list that lost a language still fires.
+The hub rule is fixed and verified; this report's Closed status covers the hub only. The two list notes recorded in `plans/history/2026.12/2026.12.13/session_open_items_2026_11_30.md` item 10 stay on screen in their projects until each project adds the `l10n: subset` marker (own line or the line above) on the list that is a deliberate subset of the targets. The report does not name the two projects; the follow-up file names none either. A marked list that holds only target locales is silent; an unmarked list that lost a language still fires.

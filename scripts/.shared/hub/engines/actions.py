@@ -1,4 +1,4 @@
-"""The Engines page's clicked actions: download, sample trial and remove (PLAN_engine_upgrade.md B5, B6, B7).
+"""The Engines page's clicked actions: download, sample trial and remove (plans/history/2026.12/2026.12.13/engine_upgrade.md B5, B6, B7).
 
 Each one needs the owner's go-ahead for that one run (``hub.engines.gate``):
 a download fetches gigabytes, a trial runs a model, a removal deletes a

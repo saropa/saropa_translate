@@ -1,6 +1,6 @@
 # WS12: the Dart translation memory service (tasks 2, 3 and 7)
 
-**Status: Closed 2026-11-30.** Not owner work: the Dart SDK is on the PC (3.14.0), so an agent builds it. What it waits for is two owner decisions (D19 who writes the database, D22) and approval of the Drift and sqlite3 dependencies; those are listed in `bugs/human/README.md`. Remaining agent work is listed in `plans/agent_checks_on_real_pc.md`.
+**Status: Closed 2026-11-30.** Not owner work: the Dart SDK is on the PC (3.14.0), so an agent builds it. What it waits for is two owner decisions (D19 who writes the database, D22) and approval of the Drift and sqlite3 dependencies; those are listed in `bugs/human/README.md`. Remaining agent work is listed in `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md`.
 
 Plan: `plans/workstreams/ws12_tm_service.md` tasks 2, 3 and 7. The API they implement is
 `tm/API.md` (task 1, merged with the Python client).

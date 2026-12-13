@@ -10,7 +10,7 @@ we should do for portugues, spanish, french etc, what we do for english: force a
 
 ## Finish Report (2026-12-03)
 
-Tasks 1-13 of [ws27_regional_varieties.md](../../../workstreams/ws27_regional_varieties.md) were built and pushed. The owner's first real run (task 14) is pending; its checklist is `bugs/human/WS27_REGIONAL_VARIETIES_FIRST_RUN.md` (local only, git-ignored).
+Tasks 1-13 of [ws27_regional_varieties.md](../2026.12.13/ws27_regional_varieties.md) were built and pushed. The owner's first real run (task 14) is pending; its checklist is `bugs/human/WS27_REGIONAL_VARIETIES_FIRST_RUN.md` (local only, git-ignored).
 
 Unverified:
 

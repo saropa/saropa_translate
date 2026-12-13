@@ -1,8 +1,8 @@
 # WS07: reproduce the plan 3.1 counts, and settings on Windows
 
-**Status: Closed 2026-11-30.** Part 1 (plan 3.1 counts) is agent work: moved. Part 2, read side verified by an agent on the owner's PC, 2026-11-30: `settings show` and `projects list` print drive-letter paths correctly (`D:\src\jupiter-tablet`), `settings history` prints `[]`, `keys list` prints "No keys are stored." The `settings set` with the file held open is agent work. Remaining agent work is listed in `plans/agent_checks_on_real_pc.md`.
+**Status: Closed 2026-11-30.** Part 1 (plan 3.1 counts) is agent work: moved. Part 2, read side verified by an agent on the owner's PC, 2026-11-30: `settings show` and `projects list` print drive-letter paths correctly (`D:\src\jupiter-tablet`), `settings history` prints `[]`, `keys list` prints "No keys are stored." The `settings set` with the file held open is agent work. Remaining agent work is listed in `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md`.
 
-Plan: `plans/workstreams/ws07_cli_audit.md` task 7 (phase 1 acceptance) and its LOCAL-VERIFY items.
+Plan: `plans/history/2026.12/2026.12.13/ws07_cli_audit.md` task 7 (phase 1 acceptance) and its LOCAL-VERIFY items.
 
 **Prerequisite:** [HUB_PROJECT_SETUP_PREREQUISITE.md](HUB_PROJECT_SETUP_PREREQUISITE.md).
 

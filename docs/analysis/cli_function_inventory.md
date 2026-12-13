@@ -6,7 +6,7 @@ Snapshot, 2026-11-29, taken before the sidebar was built. Made by reading the co
 
 - Missed by this count: translation cache show, set and unset, and the dictionary checks.
 - Added by later commits: `findings qa`, `status progress`, `pc_profile --live`, `redo` (`find`, `check`, `attention`, `preview`, `run`, `review`, `keep`, `restore`, `dismiss`), `projects approve`, `projects revoke`.
-- The "UI today" column is out of date: the sidebar (1612577) and later commits wired many of these. See `plans/sidebar_unwired_functions.md` for the current list of unwired functions.
+- The "UI today" column is out of date: the sidebar (1612577) and later commits wired many of these. See `docs/SIDEBAR_UNWIRED_FUNCTIONS.md` for the current list of unwired functions.
 
 ## How to read it
 

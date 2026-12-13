@@ -126,7 +126,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("profile_storage", "storage", "hub.storage",
             "Profile candidate folders; recommend where engines and the cache go", "none; moves nothing",
             "engines"),
-    # PLAN_engine_upgrade.md: notice an old default model and upgrade it. status,
+    # plans/history/2026.12/2026.12.13/engine_upgrade.md: notice an old default model and upgrade it. status,
     # online and old-strings only read (online asks ollama.com with public tag
     # names); make-default and go-back write the model table choice; pull,
     # trial and remove need the owner's go-ahead for that run.

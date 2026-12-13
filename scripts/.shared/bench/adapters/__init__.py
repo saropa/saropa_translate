@@ -30,7 +30,7 @@ HY_MT2_Q4_TAG = "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M"
 HY_MT2_Q5_TAG = "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M"
 # Ollama library tag (plan 5.3: 3.3 GB). Not pulled.
 GEMMA_TAG = "translategemma:4b"
-# Qwen4-35B-A3B through the hub's own llama.cpp server (plans/PLAN_qwen4_llamacpp_8gb.md).
+# Qwen4-35B-A3B through the hub's own llama.cpp server (plans/history/2026.12/2026.12.13/qwen4_llamacpp_8gb.md).
 QWEN4_LLAMACPP_ID = "qwen4-35b-a3b@llama.cpp"
 # Hy-MT2 card sampling for the 7B (temperature 0.7, top_p 0.6, top_k 20,
 # repetition_penalty 1.05; Ollama's name is repeat_penalty).

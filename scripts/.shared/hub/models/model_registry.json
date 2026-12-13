@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12, plans/PLAN_engine_upgrade.md section 3 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. needs_key: true when the engine needs an API key from the key store (contract C13; key_engine names its key store id when it differs from engine); the table shows only present or absent. Learned evidence (translate.py models learn) is stored per machine, never in this file. Engine upgrade fields (PLAN_engine_upgrade.md section 5): family names the model line; replaces lists the families this one is the newer line of (qwen3.5 replaces qwen3, qwen3 replaces qwen2.5); vram_need_gb is the graphics memory a version needs with its source (measured on the owner's card, or estimate); stamp is the cache provenance stamp of a version the old pipeline can pick. Fit is judged against graphics card memory alone: a split between card and system memory is not modeled, so a version larger than the card is shown as too big even where system memory could hold the rest. list_date is the date this list was last checked; watch lists tag names the online check asks ollama.com about: releases to report (qwen4:35b-a3b, on the Ollama tags page 2026-12-04) and names that may come out later (qwen4:9b, qwen4:8b, qwen4:4b, qwen4:14b: guesses, unverified). Only named tags can be checked: the Ollama registry has no tag list (tags/list answered 404 on 2026-12-04), so a size not named here is never reported; the qwen4 entry was added on 2026-12-04 without rechecking the rest of the list; default_ladder is the automatic choice by card size when nobody chose a model (unchanged until D7); no_gpu_default is the choice when no card is read; trial_locales are the default languages of the Engines page's sample trial (the four the Q1 and B1 measurements used); digest_check.proven stays false until one manual proof shows the registry manifest hash equals the local Ollama digest. status is plain prose about the plan and benchmarks and never states whether a model is installed: that is read from Ollama or the model store.",
+  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12, plans/history/2026.12/2026.12.13/engine_upgrade.md section 3 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. needs_key: true when the engine needs an API key from the key store (contract C13; key_engine names its key store id when it differs from engine); the table shows only present or absent. Learned evidence (translate.py models learn) is stored per machine, never in this file. Engine upgrade fields (plans/history/2026.12/2026.12.13/engine_upgrade.md section 5): family names the model line; replaces lists the families this one is the newer line of (qwen3.5 replaces qwen3, qwen3 replaces qwen2.5); vram_need_gb is the graphics memory a version needs with its source (measured on the owner's card, or estimate); stamp is the cache provenance stamp of a version the old pipeline can pick. Fit is judged against graphics card memory alone: a split between card and system memory is not modeled, so a version larger than the card is shown as too big even where system memory could hold the rest. list_date is the date this list was last checked; watch lists tag names the online check asks ollama.com about: releases to report (qwen4:35b-a3b, on the Ollama tags page 2026-12-04) and names that may come out later (qwen4:9b, qwen4:8b, qwen4:4b, qwen4:14b: guesses, unverified). Only named tags can be checked: the Ollama registry has no tag list (tags/list answered 404 on 2026-12-04), so a size not named here is never reported; the qwen4 entry was added on 2026-12-04 without rechecking the rest of the list; default_ladder is the automatic choice by card size when nobody chose a model (unchanged until D7); no_gpu_default is the choice when no card is read; trial_locales are the default languages of the Engines page's sample trial (the four the Q1 and B1 measurements used); digest_check.proven stays false until one manual proof shows the registry manifest hash equals the local Ollama digest. status is plain prose about the plan and benchmarks and never states whether a model is installed: that is read from Ollama or the model store.",
   "list_date": "2026-11-29",
   "watch": ["qwen4:35b-a3b", "qwen4:9b", "qwen4:8b", "qwen4:4b", "qwen4:14b"],
   "default_ladder": ["qwen3:14b", "qwen3:8b", "qwen3:4b"],
   "no_gpu_default": "qwen3:8b",
   "trial_locales": ["de", "ar", "ja", "zh"],
-  "digest_check": {"proven": false, "note": "The registry manifest endpoint is undocumented; that its SHA-256 equals the /api/tags digest is unverified (PLAN_engine_upgrade.md B4)."},
+  "digest_check": {"proven": false, "note": "The registry manifest endpoint is undocumented; that its SHA-256 equals the /api/tags digest is unverified (plans/history/2026.12/2026.12.13/engine_upgrade.md B4)."},
   "models": [
     {
       "id": "index-translate-9b",
@@ -268,10 +268,10 @@
         "source_url": null,
         "date_checked": null,
         "verification": "unverified",
-        "notes": "Listed from the Ollama library page (PLAN_engine_upgrade.md section 3); license not read."
+        "notes": "Listed from the Ollama library page (plans/history/2026.12/2026.12.13/engine_upgrade.md section 3); license not read."
       },
       "versions": [
-        {"tag": "qwen3.6:27b", "tag_verified": false, "quant": null, "size": null, "vram_need_gb": {"value": 17.0, "source": "estimate", "note": "PLAN_engine_upgrade.md section 4"}, "status": "newer Qwen; smallest size is 27b"}
+        {"tag": "qwen3.6:27b", "tag_verified": false, "quant": null, "size": null, "vram_need_gb": {"value": 17.0, "source": "estimate", "note": "plans/history/2026.12/2026.12.13/engine_upgrade.md section 4"}, "status": "newer Qwen; smallest size is 27b"}
       ]
     },
     {
@@ -297,7 +297,7 @@
         "source_url": null,
         "date_checked": null,
         "verification": "unverified",
-        "notes": "Listed from the Ollama library page (PLAN_engine_upgrade.md section 3); license not read."
+        "notes": "Listed from the Ollama library page (plans/history/2026.12/2026.12.13/engine_upgrade.md section 3); license not read."
       },
       "versions": [
         {"tag": "qwen3.8:27b", "tag_verified": false, "quant": null, "size": null, "vram_need_gb": {"value": 17.0, "source": "estimate", "note": "same size class as qwen3.6:27b"}, "status": "newest Qwen found 2026-11-29; smallest size is 27b"}
