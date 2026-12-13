@@ -34,7 +34,7 @@
 import { thrownReason } from "./causes";
 import { ProjectCheck } from "./checks/types";
 import { RunState, TabId, sidebarRun } from "./screens/protocol";
-import { AlertRow, JobRow, StatusDoc, Translate } from "./types";
+import { AlertRow, StatusDoc, Translate } from "./types";
 
 // ---- one notification at a time --------------------------------------------------
 
@@ -650,44 +650,26 @@ function ended(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-/** Percent of a job done, floored (never shows more than is done). */
-function percent(job: JobRow): number {
-  return job.total > 0 ? Math.floor((job.done * 100) / job.total) : 0;
-}
-
-/**
- * The state a job waits in before it first runs (hub/report/ops_views.py JOB_STATES). "paused" to
- * "running" is a resume, not a start, so it is not listed.
- */
-const QUEUED = "queued";
-
 /** Daemon alerts about jobs (daemon/alerts.py job_started, job_finished...): the job events say the same. */
 const JOB_ALERT_PREFIX = "job_";
 
 /**
- * The events between two status documents: job starts, ends, progress milestones every `progressPct`
- * percent (B33; null or 0 is never) and new daemon alerts that are not job alerts.
+ * The events between two status documents: job ends and failures, and new daemon alerts that are not job alerts.
+ * Starts and progress steps are not told (style guide 7.16): the Activity view shows them in place.
  */
-export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Translate,
-                             progressPct: number | null = DEFAULT_PROGRESS_PCT): ToastEvent[] {
+export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Translate): ToastEvent[] {
   // The first document after start has no "before": nothing changed that the user has not seen.
   if (!before) {
     return [];
   }
   const out: ToastEvent[] = [];
-  const steps = milestones(progressPct);
   const old = new Map((before.jobs || []).map((j) => [j.job_id, j]));
   for (const job of after.jobs || []) {
     const prev = old.get(job.job_id);
     const where = { project: job.project, locales: (job.locales || []).join(", ") };
-    const started = () => out.push({ source: "job", job: "start", severity: "info",
-      text: t("Translation started: {project} ({locales}).", where) });
-    // A job first seen in this document: only a start can be told (it was queued and began between two
-    // polls). A job that is still queued, or already ended, has no start the user missed.
+    // Style guide 7.16 (Activity plan 4.6): a notice only for a job ending or failing. A start or a progress step is
+    // on the Activity view, so it no longer interrupts; a job first seen in this document has nothing to tell yet.
     if (!prev) {
-      if (job.state === "running") {
-        started();
-      }
       continue;
     }
     if (prev.state !== job.state && job.state === "done") {
@@ -701,16 +683,6 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
         text: cause
           ? t("Translation failed: {project} ({locales}): {cause} The log has every step.", { ...where, cause: ended(cause) })
           : t("Translation failed: {project} ({locales}). The log has every step.", where) });
-    } else if (prev.state === QUEUED && job.state === "running") {
-      // Queued before, running now: the job started (B30).
-      started();
-    } else if (job.state === "running") {
-      const crossed = steps.filter((m) => percent(prev) < m && percent(job) >= m);
-      // One event per poll at most, naming the highest milestone passed.
-      if (crossed.length) {
-        out.push({ source: "job", job: "progress", severity: "info", text: t("Translating {project} ({locales}): {pct}% done.",
-          { ...where, pct: crossed[crossed.length - 1] }) });
-      }
     }
   }
   const seen = new Set((before.alerts || []).map(alertId));

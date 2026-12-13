@@ -54,6 +54,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Problems: Retranslate on a looped or garbled text only marks it for the next translation run (`translate.py levels queue`); it starts no model, and the run is started on Translate
 
 ### Fixed
+- Screens no longer move by themselves: a screen opened by another extension or a deep link shows without taking the keyboard focus, the background helper no longer sends a notice when a job starts or every few percent (only when one ends or fails), the Translate preview list is no longer rebuilt on every progress tick, and the browser dashboard keeps the old page on screen until the next one is ready. Style guide rule 7.16 and guard tests hold it (Activity plan Step 1).
 - Settings: a section the person had closed opens itself when a warning newly appears in it, so the warning's fix button is never hidden; the After Translating strings are listed in the translation config.
 
 - After Translating: the step actions (Stop Allowing, Open Log, Edit, Remove) and Open Log Folder are secondary buttons, not text links, so the link-button style rule passes; every action stays available.
@@ -86,6 +87,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Internal
 
+- The background helper's job record has a version 2 (`job.v2`, `docs/contracts/jobs.v2.md`) with a job kind, the command a child job runs, its go-ahead, log, result and the job it follows, and its status document is `jobs.v2`, whose job rows carry progress (done, total, current item and pace) worked out once in Python; older `job.v1` records read as the helper's own text jobs and readers accept both schemas (Activity plan Step 2; nothing visible changes yet).
 - Six bug reports already fixed on main moved to `plans/history/2026.12/2026.12.13/` (unused-text removal Undo, Problems export for AI, engine output checks, plural `one` source, Qwen4 llama.cpp open items, focused test selection); the model-run and PC checks they left are in `bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md`, `OLLAMA_OFFLOAD_SPEED_CHECK.md` and the updated `QWEN4_LLAMACPP_8GB_PC_CHECKS.md` (folder steps now match the `saropa-llamacpp` folder and Choose Folder)
 - Test selection (`test_select.py`) now adds the other tests of a module a changed test imports, and finds extension guards that list a source folder (`readdirSync`) by the folders their code names, so a new guard needs no table entry
 - Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`

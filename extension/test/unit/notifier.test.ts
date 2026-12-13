@@ -158,28 +158,21 @@ describe("events from status changes", () => {
     assert.equal(failed[0].severity, "hard");
   });
 
-  it("progress at 25, 50 and 75 percent, one event naming the highest milestone passed", () => {
-    assert.deepEqual(statusEvents(doc([{ done: 10 }]), doc([{ done: 24 }]), t), []);
-    assert.equal(statusEvents(doc([{ done: 24 }]), doc([{ done: 25 }]), t)[0].text, "Translating app_one (de): 25% done.");
-    const jump = statusEvents(doc([{ done: 10 }]), doc([{ done: 80 }]), t);
-    assert.equal(jump.length, 1);
-    assert.ok(jump[0].text.includes("75%"));
+  it("no progress notice at any step (style guide 7.16: progress is on screen, never in a notice)", () => {
+    assert.deepEqual(statusEvents(doc([{ done: 24 }]), doc([{ done: 25 }]), t), []);
+    assert.deepEqual(statusEvents(doc([{ done: 10 }]), doc([{ done: 80 }]), t), []);
   });
 
-  it("progress follows the tool's step (B33): every 10 percent, or none for Never (0; null inside the notifier)", () => {
+  it("the tool's progress step (B33) still reads for the helper's own alert list", () => {
     assert.deepEqual(milestones(10), [10, 20, 30, 40, 50, 60, 70, 80, 90]);
     assert.deepEqual(milestones(50), [50]);
     assert.deepEqual([milestones(null), milestones(0), milestones(-5)], [[], [], []]);
     assert.deepEqual(MILESTONES, [25, 50, 75]);
-    assert.equal(statusEvents(doc([{ done: 9 }]), doc([{ done: 10 }]), t, 10)[0].text, "Translating app_one (de): 10% done.");
-    assert.deepEqual(statusEvents(doc([{ done: 9 }]), doc([{ done: 80 }]), t, null), []);
-    assert.deepEqual(statusEvents(doc([{ done: 9 }]), doc([{ done: 80 }]), t, 0), []);
   });
 
-  it("a job leaving the queue, or first seen running, gives a started event; a resume does not", () => {
-    const started = statusEvents(doc([{ state: "queued" }]), doc([{ state: "running" }]), t);
-    assert.deepEqual(started, [{ source: "job", job: "start", severity: "info", text: "Translation started: app_one (de)." }]);
-    assert.equal(statusEvents(doc([]), doc([{ state: "running" }]), t)[0].job, "start");
+  it("a job starting gives no notice (style guide 7.16); only an end or a failure does", () => {
+    assert.deepEqual(statusEvents(doc([{ state: "queued" }]), doc([{ state: "running" }]), t), []);
+    assert.deepEqual(statusEvents(doc([]), doc([{ state: "running" }]), t), []);
     assert.deepEqual(statusEvents(doc([]), doc([{ state: "queued" }]), t), []);
     assert.deepEqual(statusEvents(doc([{ state: "paused" }]), doc([{ state: "running" }]), t), []);
     assert.equal(statusEvents(doc([{}]), doc([{ state: "done", done: 100 }]), t)[0].job, "finish");
