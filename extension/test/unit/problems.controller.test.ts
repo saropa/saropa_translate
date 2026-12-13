@@ -8,6 +8,8 @@
  * and the selection file are fakes. The JSON is the contract fixtures in test/fixtures/screens.
  */
 import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { describe, it } from "node:test";
 
@@ -2123,5 +2125,62 @@ describe("problems: the Repairs needed card", () => {
     // The Review check reads the new approval after the click (changeApproval); the line goes on the next draw.
     r.checks.review = review(true);
     assert.equal(cardOf().result, null);
+  });
+
+  // keyscan_undo gaps a-c: every ending of a removal says what happened and offers Undo when files may have changed.
+  /** Run a Remove Unused Text click whose removal answers *removal*; the record-run answer is *record*. */
+  async function removeWith(removal: Partial<RunOutcome>, record: unknown, logText = "Removal run keyscan-20261205T101010Z-abcd1234 started; x") {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ks-log-"));
+    const log = path.join(dir, "removal.log");
+    fs.writeFileSync(log, logText, "utf8");
+    const r = rig({ outcome: (req) => (req.args[0] !== "keyscan" || req.args.includes("--preview") ? {}
+      : req.args.includes("--record-run") ? { json: record } : { log, ...removal }) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    return { r, ids };
+  }
+  const RUN = "keyscan-20261205T101010Z-abcd1234";
+
+  it("a removal stopped with no answer records its Undo from the run id in its log and offers it", async () => {
+    const { r, ids } = await removeWith({ ok: false, code: null, reason: "cancel", json: null },
+      { recorded: true, backup_run: RUN });
+    assert.deepEqual(r.runs.find((x) => x.args.includes("--record-run"))!.args, ["keyscan", "remove", "--record-run", RUN, "--json", "--", "my_app"]);
+    const undo = r.state().undos[0];
+    assert.match(undo.text, /may have been removed from the language files\. Undo puts every language file back/);
+    // Nothing is claimed as removed: the rows stay listed.
+    assert.ok(ids.every((id) => r.state().rows.some((x) => x.id === id)));
+    await controller.handle("undo", null, r.ctx);
+    assert.deepEqual(r.runs[r.runs.length - 1].args, ["restore", "my_app", `--run=${RUN}`, "--apply", "--json"]);
+  });
+
+  it("a removal whose answer cannot be read offers the Undo of its run", async () => {
+    const { r } = await removeWith({ ok: true, json: null }, { recorded: true, backup_run: RUN });
+    assert.match(r.state().undos[0].text, /answer could not be read, so some texts may have been removed/);
+    assert.equal(r.state().notice, null);
+  });
+
+  it("a failed removal whose run has no backup keeps the red rows and offers no Undo", async () => {
+    const { r, ids } = await removeWith({ ok: false, code: 1, reason: "exit", json: null, summary: "failed" },
+      { recorded: false, backup_run: null });
+    assert.equal(r.state().undos.length, 0);
+    assert.ok(ids.some((id) => r.state().errors[id]));
+  });
+
+  it("a removal that stopped early says which texts are left and keeps the Undo", async () => {
+    const { r } = await removeWith({ ok: false, code: 1, reason: "exit", summary: "failed",
+      json: { ...REMOVED_BANNER, backup_run: RUN, interrupted: "disk gone" } }, null);
+    const undo = r.state().undos[0];
+    assert.match(undo.text, /^1 unused text removed/);
+    assert.match(undo.text, /The removal stopped early, so some texts were left\. Remove them again\./);
+  });
+
+  it("a removal whose Undo could not be recorded says Undo is not available instead of 'A backup is kept'", async () => {
+    const { r } = await removeWith({ json: { ...REMOVED_BANNER, backup_run: null, backup_folder: "D:\\backups\\my_app\\run" } }, null);
+    assert.equal(r.state().undos.length, 0);
+    const notice = r.state().notice!;
+    assert.equal(notice.tone, "warn");
+    assert.match(notice.text, /Undo is not available; Open Log shows the folder with the files as they were\./);
+    assert.doesNotMatch(notice.text, /A backup is kept/);
   });
 });

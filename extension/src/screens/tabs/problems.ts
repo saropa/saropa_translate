@@ -91,7 +91,7 @@ import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs,
-  RefusedItem, keptItems, refusedItems, removalPutBack, removalWritten, removedCount, removedItems, unusedItemKey, unusedItemsText,
+  RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   runPreviewArgs, runPreview, runListArgs, listedRuns,
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
@@ -2508,6 +2508,30 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
 }
 
 /**
+ * Records the Undo of a removal run that ended without an answer the screen could use (stopped, failed, or an
+ * unreadable answer). The tool prints the run's id before its first write; the run's log holds it. Returns the run
+ * id when the tool recorded its Undo (which only works once a value was written and its backup exists), else null.
+ */
+async function recordCutOff(ctx: TabContext, outcome: RunOutcome): Promise<string | null> {
+  let text = "";
+  try {
+    // The log is the only place the id is kept; a log that cannot be read leaves nothing to record.
+    text = outcome.log ? fs.readFileSync(outcome.log, "utf8") : "";
+  } catch {
+    return null;
+  }
+  const run = runStartedIn(text);
+  if (!run) {
+    return null;
+  }
+  // The plain context, as the stopped-import look uses: after Stop every run of the action's own context is skipped,
+  // yet this one writes only the backup's record (never the project), and a stopped removal needs it for its Undo.
+  const recorded = await unstepped(ctx).run({ label: ctx.t("Recording Undo for the removal"), script: "translate",
+    args: recordRunArgs(projectArg(ctx), run), log: "onFailure" });
+  return recorded.ok ? recordedRun(recorded.json) : null;
+}
+
+/**
  * The line of a Remove Unused Text whose answer said nothing was written (review item 4): the project's changes are
  * not allowed, so the tool only made a change set. Style guide 7.11: the line carries its fix. Allow Changes on this
  * line when the screen knows changes are not allowed; a read-only project is neutral information (nothing can allow
@@ -2686,6 +2710,8 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       let goneIds = new Set<string>();
       const refusedLines: Record<string, string> = {};
       let run: string | null = null;
+      // The removal's own log, for the result lines that point to it (Open Log shows the backup folder).
+      let removalLog: string | null = null;
       let writesLocales: string[] | "all" = "all";
       if (targets && !targets.length) {
         // Fix: after a removal the text is still in English, so the next check lists it again with Remove. A
@@ -2697,12 +2723,23 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         const outcome = await ctx.run({ label: ctx.t("Removing unused texts: {count}", { count: rows.length }), script: "translate",
           args: removeUnusedArgs(projectArg(ctx)), stdin, log: "always", writesProject: true, writesLocales });
         doc = outcome.json;
+        removalLog = outcome.log;
         const written = removalWritten(doc);
         // A failed removal turns its rows red with the reason; a stopped or skipped one ends them without an error
         // (the run bar says Stop). Neither adds a result line. Fix (review item 1): a run that exits 1 because one
         // value was refused still wrote the others, and its answer says so (written true): it is read below, so only
         // the refused rows turn red and the removed ones get their count and Undo.
         if (!outcome.ok && written !== true) {
+          // Fix (keyscan_undo gap a): a removal that was stopped, or failed, after writing some values gives no answer,
+          // so the rows turned red or went quiet with nothing said about what was deleted. The run it printed before
+          // its first write has a backup once a value was written; its Undo is recorded now and offered in a line.
+          const cutOff = written === null ? await recordCutOff(ctx, outcome) : null;
+          if (cutOff) {
+            endRows(ctx, mem, [], {}, ids);
+            setResult(ctx, "warn", ctx.t("The removal stopped before it finished, so some texts may have been removed from the language files. Undo puts every language file back as it was. Click Refresh at the top of this screen to see what is left."),
+              { kind: "files", run: cutOff, what: "unused", ids: [], locales: writesLocales }, "", outcome.log);
+            return;
+          }
           endRows(ctx, mem, [], outcome.reason === "cancel" ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
           ctx.refresh();
           return;
@@ -2720,8 +2757,16 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         // nothing is claimed: the rows stay and the line says how to see what changed.
         if (written === null) {
           endRows(ctx, mem, [], {}, ids);
-          setNotice(ctx, "warn", ctx.t("The removal finished, but its answer could not be read. Click Refresh at the top of this screen to see what is left."),
-            false, outcome.log);
+          // Fix (keyscan_undo gap c): the unreadable answer used to leave anything deleted without an Undo. The run
+          // id in the log gets its Undo recorded; without one the line still says to Refresh.
+          const cutOff = await recordCutOff(ctx, outcome);
+          if (cutOff) {
+            setResult(ctx, "warn", ctx.t("The removal finished, but its answer could not be read, so some texts may have been removed from the language files. Undo puts every language file back as it was. Click Refresh at the top of this screen to see what is left."),
+              { kind: "files", run: cutOff, what: "unused", ids: [], locales: writesLocales }, "", outcome.log);
+          } else {
+            setNotice(ctx, "warn", ctx.t("The removal finished, but its answer could not be read. Click Refresh at the top of this screen to see what is left."),
+              false, outcome.log);
+          }
           return;
         }
         run = backupRunOf(doc);
@@ -2764,7 +2809,12 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // look at before deleting the English line; and which translations stay because other texts still need them.
       // Plain words (guide 3.3): the line says what was not checked and what to search for, without internal terms.
       const unchecked = uncheckedResources(doc);
-      const caveat = (unchecked.length
+      // Fix (keyscan_undo gaps a and b): a removal that stopped early says so, and one whose Undo could not be
+      // recorded says that instead of "A backup is kept." (Open Log shows the folder holding the files as they were).
+      const stopped = removalInterrupted(doc)
+        ? " " + ctx.t("The removal stopped early, so some texts were left. Remove them again.") : "";
+      const noUndo = removalWithoutUndo(doc);
+      const caveat = stopped + (unchecked.length
         ? " " + ctx.t("The code of {names} was not checked for unused texts. Search it for each text's ID before deleting its English line.",
           { names: unchecked.join(", ") })
         : "")
@@ -2787,17 +2837,26 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         // Plan 9.8: the removal runs on one click, so the line offers Undo, which puts the language files back byte
         // for byte. A removal from an older tool that names no backup run offers none.
         const removedIds = removedRows.map((r) => r.id);
-        setResult(ctx, tone, (removedRows.length === 1
-          ? ctx.t("1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand.")
-          : ctx.t("{count} unused texts removed from the language files. A backup is kept. Delete them from the English file by hand.", { count: removedRows.length }))
-          + refusedLine + leftLine + caveat,
-        run ? { kind: "files", run, what: "unused", ids: removedIds, locales: writesLocales } : null, subjectOf(ctx, removedRows));
+        // Fix (keyscan_undo gap b): without a recorded Undo the line no longer says only "A backup is kept."; it says
+        // Undo is not available and where the files as they were are (the log names the folder).
+        const gone = noUndo
+          ? (removedRows.length === 1
+            ? ctx.t("1 unused text removed from the language files. Undo is not available; Open Log shows the folder with the files as they were. Delete it from the English file by hand.")
+            : ctx.t("{count} unused texts removed from the language files. Undo is not available; Open Log shows the folder with the files as they were. Delete them from the English file by hand.", { count: removedRows.length }))
+          : (removedRows.length === 1
+            ? ctx.t("1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand.")
+            : ctx.t("{count} unused texts removed from the language files. A backup is kept. Delete them from the English file by hand.", { count: removedRows.length }));
+        setResult(ctx, noUndo ? "warn" : tone, gone + refusedLine + leftLine + caveat,
+        run ? { kind: "files", run, what: "unused", ids: removedIds, locales: writesLocales } : null, subjectOf(ctx, removedRows),
+        run ? null : removalLog);
       } else if (run || removedCount(doc) > 0) {
         // Safety (review item 1): every written text also had a refused translation, so no row is counted as removed,
         // yet a file was changed. The change is said, and its Undo offered when the tool recorded one: nothing
         // deleted is passed over in silence.
-        setResult(ctx, "warn", ctx.t("Some translations of these texts were removed from the language files. A backup is kept.") + refusedLine + caveat,
-          run ? { kind: "files", run, what: "unused", ids: [], locales: writesLocales } : null);
+        setResult(ctx, "warn", (noUndo
+          ? ctx.t("Some translations of these texts were removed from the language files. Undo is not available; Open Log shows the folder with the files as they were.")
+          : ctx.t("Some translations of these texts were removed from the language files. A backup is kept.")) + refusedLine + caveat,
+        run ? { kind: "files", run, what: "unused", ids: [], locales: writesLocales } : null, "", run ? null : removalLog);
       } else if (refusedRows.length) {
         // Nothing was written: each refused row says why and what to do; this line only points there.
         setNotice(ctx, "warn", refusedLine.trim() + caveat);

@@ -26,6 +26,7 @@ import _daemon_env as env  # noqa: E402
 import json  # noqa: E402
 import shutil  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from daemon import api, server  # noqa: E402
 from daemon import hub_backend as hb  # noqa: E402
@@ -247,6 +248,53 @@ class KeyScanTests(LiveActions):
         status, body = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
         self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
         self.assertIn("not approved", body["error"]["problems"][0])
+
+    def test_dashboard_removal_names_its_undo_run(self):
+        """Gap d: the answer carries the run Undo restores and says how to take the removal back."""
+        _, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertTrue(res["backup_run"])
+        self.assertIn(res["backup_run"], res["text"])
+        self.assertEqual(res["verify"], [])
+
+    def test_dashboard_removal_without_undo_record_says_so(self):
+        """Gap d (and b): values removed but Undo not recorded: the text says so and names the backup folder."""
+        from hub.write.backup import BackupError
+        with mock.patch("hub.cli.keyscan.file_undo.finish", side_effect=BackupError("record failed")):
+            _, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertIsNone(res["backup_run"])
+        self.assertIn("Undo could not be recorded", res["text"])
+        self.assertIn("backups", res["text"])
+
+    def test_dashboard_error_after_a_write_names_what_went(self):
+        """Gap d (and a): an error after a value was written refuses with the count and the way back, not a bare crash."""
+        from hub.keyscan import remove as remove_mod
+        real = remove_mod.c6_writer
+
+        def make(project, run_id, reason, provenance=None):
+            inner = real(project, run_id, reason, provenance)
+
+            class After:
+                """Writes the first value, then fails like a disk error."""
+                check = getattr(inner, "check", None)
+                calls = 0
+
+                def __call__(self, *a, **k):
+                    After.calls += 1
+                    if After.calls == 2:
+                        raise RuntimeError("disk gone")
+                    return inner(*a, **k)
+            return After()
+        path = self.arb / "lib/l10n"
+        for tag in ("en", "de"):
+            f = path / f"app_{tag}.arb"
+            data = json.loads(f.read_text(encoding="utf-8"))
+            data["spareKey"] = "x"
+            f.write_text(json.dumps(data), encoding="utf-8")
+        with mock.patch("hub.keyscan.c6_writer", make):
+            status, body = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey", "spareKey"]})
+        self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
+        self.assertIn("stopped after 1 values were removed", body["error"]["problems"][0])
+        self.assertIn("restore demo_arb --run", body["error"]["problems"][0])
 
 
 class SetupTests(LiveActions):
