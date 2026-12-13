@@ -65,7 +65,7 @@ NOT_SOURCE = (".md", ".png", ".jpg", ".gif")
 # The extension's test files, and every folder whose files count as test code.
 EXTENSION_TESTS = "extension/test/unit/"
 TEST_FOLDERS = tuple(f"scripts/.shared/{folder}/" for name, folder in suite_table.SUITES.items()
-                     if name not in suite_table.NPM) + ("extension/test/",)
+                     if name not in suite_table.EXTERNAL) + ("extension/test/",)
 # Roots a Python import name is looked up in (beside the importing file's own folder);
 # these are the folders the entry scripts and tests put on sys.path.
 IMPORT_ROOTS = ("scripts/.shared", "scripts/.shared/i18n", "scripts/.shared/commands", "scripts")
@@ -187,7 +187,7 @@ def test_files(files: list[str]) -> set[str]:
     """Every test file among *files*: ``test*.py`` directly in a suite folder, ``*.test.ts`` of the extension."""
     found = set()
     folders = {f"scripts/.shared/{folder}" for name, folder in suite_table.SUITES.items()
-               if name not in suite_table.NPM}
+               if name not in suite_table.EXTERNAL}
     for name in files:
         path = PurePosixPath(name)
         if path.parent.as_posix() in folders and path.name.startswith("test") and path.suffix == ".py":

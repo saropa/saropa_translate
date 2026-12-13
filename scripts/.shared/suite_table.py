@@ -24,7 +24,14 @@ SUITES: dict[str, str] = {
     "daemon": "daemon/tests",
     # The VS Code extension's own tests (npm test); skipped without node_modules.
     "extension": "../../extension",
+    # WS12: the translation memory service's Dart tests (dart test in tm/); skipped without
+    # the Dart SDK or before "dart pub get" ran there.
+    "tm": "../../tm",
 }
 
 # Suites run with "npm test" in their folder instead of unittest discovery.
 NPM: frozenset[str] = frozenset({"extension"})
+# Suites run with "dart test" in their folder.
+DART: frozenset[str] = frozenset({"tm"})
+# Every suite that is not a unittest folder: its own tool runs it and its exit code is the result.
+EXTERNAL: frozenset[str] = NPM | DART

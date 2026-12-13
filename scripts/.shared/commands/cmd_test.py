@@ -22,6 +22,7 @@ Usage:
     py -3 scripts/build.py test models     # model licenses, ranking and choice
     py -3 scripts/build.py test daemon     # daemon queue, admission, scheduler (fakes)
     py -3 scripts/build.py test extension  # npm test in extension/ (skipped without node_modules)
+    py -3 scripts/build.py test tm         # dart test in tm/ (skipped without the Dart SDK or pub get)
 
     py -3 scripts/build.py test --force-tests   # every test, even when an identical pass is recorded
 
@@ -47,6 +48,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,6 +81,10 @@ from publish_console import clock, elapsed, paint, status_color  # noqa: E402
 SUITES = {name: Path(os.path.normpath(SHARED / folder)) for name, folder in suite_table.SUITES.items()}
 # Suites that are npm packages, not unittest folders.
 NPM = suite_table.NPM
+# Suites run by their own tool (npm, dart): one child each, judged by its exit code.
+EXTERNAL = suite_table.EXTERNAL
+# A Dart test case, for the progress total's estimate (dart cannot list tests without running).
+_DART_TEST = re.compile(r"^\s*test\(", re.MULTILINE)
 # Engine key variables (hub.keystore.store.ENV_PREFIX); a test pins the two together.
 KEY_ENV_PREFIX = "SAROPA_TRANSLATE_KEY_"
 # The repository the fingerprint covers: scripts/.shared is two folders below it.
@@ -166,7 +172,7 @@ def _run_suites(names: list[str], events, remember: bool = False, force: bool = 
             # Counting imports every test file and takes a while, so the bar says what runs.
             publish_log.emit("plan", events, total=0)
             publish_log.emit("current", events, name="counting tests")
-        python = [name for name in names if name not in NPM]
+        python = [name for name in names if name not in EXTERNAL]
         # The fingerprint is taken before anything runs: it describes the files that were tested.
         # A pass of selected files must never stand in for a pass of different ones, so the
         # selected files are part of what the fingerprint describes.
@@ -175,7 +181,7 @@ def _run_suites(names: list[str], events, remember: bool = False, force: bool = 
         reused = bool(key) and not force and _reuse(run, key, python)
         if remember and python and force:
             print(paint("cyan", f"[test] {FORCE_FLAG}: every test runs; a recorded pass is not reused"), flush=True)
-        status = run.execute([] if reused else python, [name for name in names if name in NPM],
+        status = run.execute([] if reused else python, [name for name in names if name in EXTERNAL],
                              test_reuse.timings() if remember else {})
         if remember and run.outcomes:
             # Kept per whole file (the parts of a split file added up), so the split can follow it.
@@ -206,6 +212,9 @@ def _announce(chosen: test_select.Selection, names: list[str], events) -> None:
     """
     wanted: set[str] = set()
     for name in names:
+        # A Dart suite always runs whole; it has no files in the selection.
+        if name in suite_table.DART:
+            continue
         if name in NPM:
             wanted |= {f for f in chosen.every if f.startswith(test_select.EXTENSION_TESTS)}
         else:
@@ -271,6 +280,15 @@ class _Run:
         estimate = 0
         for name in npm:
             skipped: list[str] = []
+            # A Dart suite runs whole every time (the selection covers Python and the extension).
+            if name in suite_table.DART:
+                unit = _dart_unit(name, SUITES[name], self.env, skipped, self.events)
+                if unit is None:
+                    self.results.append((name, f"SKIPPED ({skipped[0]})", 0.0))
+                    continue
+                units.append(unit)
+                estimate += count_dart_tests(SUITES[name])
+                continue
             tests = None
             # An extension selection that is not every file runs just those; every file stays "npm test".
             if self.chosen and not self.chosen.all_reason:
@@ -564,6 +582,36 @@ def _npm_unit(name: str, start: Path, env: dict[str, str], skipped: list[str] | 
     command = [npm, "test"] if tests is None else test_select.extension_command(tests)
     return test_parallel.Unit(name, command, start, npm=True,
                               env=publish_log.node_env(env) if events else None)
+
+
+def _dart_unit(name: str, start: Path, env: dict[str, str], skipped: list[str] | None = None,
+               events=None) -> test_parallel.Unit | None:
+    """The ``dart test`` child of *start*, or None (a printed skip) when it cannot run.
+
+    Like the npm suite: the build never installs anything, so a PC without
+    the Dart SDK, or a checkout where ``dart pub get`` has not run in the
+    folder (no ``.dart_tool``), still passes, with the skip and its reason in
+    both summaries instead of a PASS.
+    """
+    if not (start / ".dart_tool").is_dir():
+        print(paint("yellow", f"[test] {name}: SKIPPED, no .dart_tool in {start} "
+                    "(run 'dart pub get' there to enable)"), flush=True)
+        _record_skip(name, "dart pub get has not run", skipped, events)
+        return None
+    # The full path: on Windows the SDK's entry point is dart.exe (or a .bat shim).
+    dart = shutil.which("dart")
+    if dart is None:
+        print(paint("yellow", f"[test] {name}: SKIPPED, dart was not found on PATH"), flush=True)
+        _record_skip(name, "dart not on PATH", skipped, events)
+        return None
+    # npm=True: the unit has no discovered count to compare, so its exit code is the result.
+    return test_parallel.Unit(name, [dart, "test"], start, npm=True)
+
+
+def count_dart_tests(folder: Path) -> int:
+    """Estimated test count of ``<folder>/test`` for the progress total (``test(`` calls)."""
+    return sum(len(_DART_TEST.findall(path.read_text(encoding="utf-8", errors="replace")))
+               for path in (folder / "test").rglob("*_test.dart"))
 
 
 def _record_skip(name: str, reason: str, skipped: list[str] | None, events=None) -> None:
