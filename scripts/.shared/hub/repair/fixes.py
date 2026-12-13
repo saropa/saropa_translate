@@ -57,6 +57,8 @@ MARKUP_SPACING = "restore_markup_token"
 MARKUP_ORDER = "reorder_markup_pair"
 # A plural form's own singular wording put back from the value an engine write dropped it from.
 SINGULAR_FORM = "restore_singular_form"
+# A repeated word or phrase said once (repeat_fix): what is left is a whole translation by itself.
+REPEAT_COLLAPSE = "collapse_repeat"
 
 # repair.v1 skip reasons (catalog keys in hub/l10n/locales/en/repair.json).
 NO_SAFE_FIX = "repair.skip.no_safe_fix"
@@ -68,6 +70,9 @@ PLURAL_NEEDS_WORDS = "repair.skip.plural_needs_words"
 NOT_FOUND = "repair.skip.not_found"
 # A [[x]] token lost, added, renamed or in an order no single swap settles (markup_fix): no rule can fix it safely.
 MARKUP_TOKENS = "repair.skip.markup_tokens"
+# A repeated or runaway text whose repeat cannot be removed and leave a whole translation (repeat_fix): the row's way
+# out is Revert This Text to English, which the reason names.
+REPEAT_INCOMPLETE = "repair.skip.repeat_incomplete"
 
 # Span kinds that never serve as an anchor: whole ICU blocks (their text is
 # translated, so it never matches) and edge or line-break whitespace.
@@ -786,6 +791,53 @@ def collapse_repeat(value: str, locale: str, *, english: str = "", profile: str 
         if tail.startswith(closer):
             tail = tail[1:]
     return value[:first_end] + kept + tail
+
+
+# A text with the repeat taken out must keep at least this share of the English's word count to stand as a whole
+# translation: "Gesundheit Gesundheit Gesundheit" for a four-word label loses most of its meaning with the repeat.
+_REPEAT_MIN_WORD_SHARE = 0.5
+
+
+def _whole_without_repeat(english: str, collapsed: str, ctx: ValidateContext) -> bool:
+    """True when *collapsed* (a looped value said once) can stand as the translation by itself.
+
+    Why: collapsing is only a repair when nothing else was lost. A text that was only the loop, for English of
+    several words, leaves one word of a sentence; that needs a new translation, not a rule. Judged by letters, by
+    word share against the English, and by the validator: any loop or length finding left means the text is still
+    a runaway one.
+    """
+    if not any(c.isalpha() for c in collapsed):
+        return False
+    en_words, words = len(english.split()), len(collapsed.split())
+    if en_words > 1 and words < en_words * _REPEAT_MIN_WORD_SHARE:
+        return False
+    # No loop or length finding may remain (hard or soft): a repeat that is still there is not removed.
+    return not any(f.check_id.startswith(("loop.", "length.")) for f in validate(english, collapsed, ctx))
+
+
+def repeat_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
+    """Say a repeated word or phrase once (``collapse_repeat``), only when what is left is a whole translation.
+
+    The loop is the one the checks found (``collapse_repeat``). A back-to-back repeat ("X: X", "X X X") goes; the
+    rest of the text stays as written. When the text without the repeat is not a whole translation (it was mostly
+    the loop, or the answer runs on past it), no rule can mend it: ``repair.skip.repeat_incomplete`` says so, and
+    the row's own Revert This Text to English is the fix.
+    """
+    collapsed = collapse_repeat(value, ctx.locale, english=english, profile=ctx.profile, dnt_terms=ctx.dnt_terms)
+    # No loop the readers can find (a runaway answer with no repeat), or nothing to remove.
+    if collapsed is None or collapsed == value or not _whole_without_repeat(english, collapsed, ctx):
+        raise NoFix(REPEAT_INCOMPLETE)
+    # The removed part is what the value has beyond the text both share at its ends: marked on the old side.
+    head = 0
+    while head < len(collapsed) and value[head] == collapsed[head]:
+        head += 1
+    tail = 0
+    while tail < len(collapsed) - head and value[len(value) - 1 - tail] == collapsed[len(collapsed) - 1 - tail]:
+        tail += 1
+    fix = apply_edits(value, [Edit(head, len(value) - tail, "")], REPEAT_COLLAPSE, needs_review=False)
+    # A bracket closer dropped with its opener is a second, separate removal: the ends no longer line up, so the
+    # collapsed text itself is the fix, with nothing marked, rather than a mark on the wrong characters.
+    return fix if fix.after == collapsed else Fix(REPEAT_COLLAPSE, collapsed, (), (), False)
 
 
 def apply_edits(value: str, edits: Sequence[Edit], kind: str, *, needs_review: bool) -> Fix:

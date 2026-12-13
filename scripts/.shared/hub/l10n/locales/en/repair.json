@@ -10,6 +10,8 @@
   "repair.opt.json": "print the result as JSON",
   "repair.opt.backup_root": "folder for the backup (default: the tool's folder in local app data)",
   "repair.opt.revert_script": "with --preview or --apply: list or remove the translations that hold letters of another script, so the app shows English (no model; backup kept)",
+  "repair.opt.revert_repeats": "with --preview or --apply: list or remove the translations that repeat words or run on and cannot be collapsed to a whole translation, so the app shows English and the next run translates them again (no model; backup kept)",
+  "repair.skip.repeat_incomplete": "This text repeats words or runs on, and taking the repeat out would not leave a whole translation, so no rule can mend it. Use Revert This Text to English: the English shows until the next translation run replaces it.",
   "repair.revert.row": "{locale} {text_id}: {before}",
   "repair.revert.preview_summary": "Translations that would go back to English: {count}.",
   "repair.revert.summary": "Back to English: {written}. Refused: {refused}.",

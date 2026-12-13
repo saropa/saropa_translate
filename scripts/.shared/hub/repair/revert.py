@@ -16,12 +16,16 @@ None``, decision D14) makes the app show English, so this is a bulk removal:
 
 The write is one run and the document is the ``repair-apply.v1`` shape
 (``written``, ``refused``, ``backup``) so the screen reads it like a Fix.
+A second pick, ``revertable_repeats``, takes back repeated or runaway texts (``repair --revert-repeats``) that no
+rule can collapse to a whole translation (``fixes.repeat_fix``): removing the value marks the text missing, so the
+next translation run, which the owner starts with an explicit go-ahead, translates it again. No model runs here.
+
 Ids are the project check's ``p-`` problem ids; nothing is guessed from an id
 that no longer matches (stale ids are refused, as in ``engine.apply``).
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from hub.adapters import base as adapter_base
@@ -33,7 +37,7 @@ from hub.validate import VALIDATOR_VERSION
 from hub.write.backup import BackupError, RunBackup
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
-from . import engine, kinds
+from . import engine, fixes, kinds
 
 SCHEMA = "repair-revert.v1"
 # Checks whose rows may be reverted: the hard foreign-letters check, with the soft wrong-script one beside it.
@@ -41,6 +45,8 @@ _HARD_CHECK = "script.foreign_letters"
 _REVERT_CHECKS = frozenset({_HARD_CHECK, "script.wrong"})
 # The level-history reason of a reverted text (stored text in English, like the other history reasons).
 REASON = "revert to English (wrong script)"
+# The level-history reason of a text reverted because it repeated words or ran on.
+REPEAT_REASON = "revert to English (repeated or runaway text)"
 
 
 def provenance() -> Provenance:
@@ -61,11 +67,30 @@ def revertable(rows: Sequence[engine.Row]) -> list[engine.Row]:
     return sorted(out, key=lambda r: r.order)
 
 
-def preview(rows: Sequence[engine.Row]) -> dict:
+def revertable_repeats(rows: Sequence[engine.Row]) -> list[engine.Row]:
+    """The repeated or runaway texts no rule can collapse to a whole translation, in contract order.
+
+    Why only these: a text whose repeat can be said once is mended by ``repair`` (a Fix, which keeps the
+    translation); reverting it would throw good words away. Both lists read the same ``engine.candidate``, so a text
+    is in exactly one of them.
+    """
+    out = []
+    for r in rows:
+        # Only repeated-word and length findings on the row: anything else wrong needs a person or another fix.
+        if r.kind != kinds.GARBAGE or not r.checks <= engine.LOOP_CHECKS or r.entry.value is None:
+            continue
+        try:
+            engine.candidate(r)
+        except fixes.NoFix:
+            out.append(r)
+    return sorted(out, key=lambda r: r.order)
+
+
+def preview(rows: Sequence[engine.Row], pick: Callable[[Sequence[engine.Row]], list[engine.Row]] = revertable) -> dict:
     """The ``repair-revert.v1`` document: the texts a revert would take back to English (reads only)."""
     return {"schema": SCHEMA, "reverts": [
         {"id": r.problem_id, "resource": r.ref.path, "key": r.entry.key, "locale": r.ref.locale,
-         "english": r.entry.english, "before": r.entry.value or ""} for r in revertable(rows)]}
+         "english": r.entry.english, "before": r.entry.value or ""} for r in pick(rows)]}
 
 
 def _gone(project: ProjectRef, row: engine.Row) -> bool:
@@ -81,14 +106,17 @@ def _gone(project: ProjectRef, row: engine.Row) -> bool:
     return next((e.value for e in entries if e.key == row.entry.key), None) is None
 
 
-def apply(project: ProjectRef, rows: Sequence[engine.Row], select: Sequence[str], backup_root: Path) -> dict:
+def apply(project: ProjectRef, rows: Sequence[engine.Row], select: Sequence[str], backup_root: Path, *,
+          pick: Callable[[Sequence[engine.Row]], list[engine.Row]] = revertable, reason: str = REASON) -> dict:
     """Remove the selected translations through ``commit_value``; return the repair-apply.v1 document.
 
     *rows* must come from a fresh ``engine.scan``: an id whose text changed or
     stopped being a wrong-script text matches nothing and is refused as stale.
+    *pick* chooses which rows a revert may take (wrong script, or repeated text) and *reason* is the history
+    reason it records.
     Raises ``BackupError`` before the first write when no backup is possible.
     """
-    by_id = {r.problem_id: r for r in revertable(rows)}
+    by_id = {r.problem_id: r for r in pick(rows)}
     run_id = engine.new_run_id().replace("repair-", "revert-", 1)
     written: list[engine.Row] = []
     refused: list[dict] = []
@@ -107,7 +135,7 @@ def apply(project: ProjectRef, rows: Sequence[engine.Row], select: Sequence[str]
         try:
             # expect_previous: the text on disk must still be the one the person saw; a hand edit in between wins.
             commit_value(project, row.ref, row.entry.key, row.ref.locale, None, provenance(),
-                         run_id=run_id, reason=REASON, carry=prov_latest(project.root, sid) or {},
+                         run_id=run_id, reason=reason, carry=prov_latest(project.root, sid) or {},
                          expect_previous=row.entry.value, check_previous=True)
         except RefusedWrite as exc:
             protected = any(r in engine._PROTECTED_REASONS for r in exc.reasons)  # noqa: SLF001

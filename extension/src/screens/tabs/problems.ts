@@ -912,9 +912,18 @@ function historyCtx(ctx: TabContext): TabContext {
 }
 
 /**
+ * The rows whose repeated or runaway text goes back to English by Fix N Problems: garbage rows that offer the revert
+ * (`repeatRevertable` put the action on them) and that have no rule fix of their own.
+ */
+function repeatRevertRows<T extends Pick<RowView, "kind" | "actions" | "repair">>(rows: readonly T[]): T[] {
+  return rows.filter((r) => r.kind === "garbage" && !r.repair && r.actions.includes("revertEnglish"));
+}
+
+/**
  * What Fix N Problems will do now, counted from the list the person sees (known problems left out, as every bulk button
- * does). Only rule-based work counts: a text whose suggestion needs a person's reading, a held text or a looped value is
- * never in it. Null while nothing at all can be fixed by a rule, so the screen draws no button (the rows say what to do).
+ * does). Only rule-based work counts: a text whose suggestion needs a person's reading or a held text is never in it.
+ * A looped value is in it only when the tool can say the repeat once (a rule fix) or take the text back to English
+ * (no model run; the text is then missing, so the next translation run replaces it). Null while nothing at all can be fixed by a rule, so the screen draws no button (the rows say what to do).
  */
 function fixAllOf(ctx: TabContext, state: ProblemsState): FixAllView | null {
   const shown = listedProblems(state.rows);
@@ -922,14 +931,17 @@ function fixAllOf(ctx: TabContext, state: ProblemsState): FixAllView | null {
   const unused = shown.filter((r) => r.actions.includes("removeUnused")).length;
   const bad = state.bad?.found || 0;
   const files = toolFixable(issuesState(historyCtx(ctx)).issues).length;
-  const retranslate = shown.filter((r) => needsRetranslation(r)).length;
-  const count = rules + unused + bad + files;
+  // Repeated or runaway texts no rule can collapse: taken back to English by this click (no model), marked for the next run.
+  const reverts = repeatRevertRows(shown).length;
+  // A text this click reverts is no longer one a person must send to the model by hand, so it is not counted twice.
+  const retranslate = shown.filter((r) => needsRetranslation(r) && !repeatRevertRows([r]).length).length;
+  const count = rules + unused + bad + files + reverts;
   if (!count && !retranslate) {
     return null;
   }
   // The click is the tool's own "yes" for the removals (O1), as for Remove Unused Text: a token where the host has one.
   const token = count && ctx.oneClick ? ctx.oneClick(FIX_ALL_KEY, { kind: "fixProblems" } satisfies Pending) : null;
-  return { count, rules, unused, bad, files, token, retranslate };
+  return { count, rules, unused, bad, files, reverts, token, retranslate };
 }
 
 /**
@@ -1916,9 +1928,11 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
  * Revert to English (`repair --revert-script`): the chosen wrong-script translations (letters of another script
  * inside a text, such as Korean in Hebrew) are removed in ONE run, so the app shows the English until a good
  * translation exists. No model runs. One click: the run keeps a single backup and the result line offers Undo, which
- * puts every removed translation back (the same restore as a Fix).
+ * puts every removed translation back (the same restore as a Fix). With `repeats` the rows are repeated or runaway
+ * texts no rule could collapse (`repair --revert-repeats`): the same run, and the result line says the texts are now
+ * marked for the next translation run (a removed text is a missing one; the run itself starts on Translate).
  */
-async function doRevert(ctx: TabContext, rows: RowView[]): Promise<void> {
+async function doRevert(ctx: TabContext, rows: RowView[], repeats = false): Promise<void> {
   // The removal, then the known-problems tidy: Stop on the removal keeps the tidy from starting (steps.ts).
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
@@ -1930,7 +1944,7 @@ async function doRevert(ctx: TabContext, rows: RowView[]): Promise<void> {
   let outcome: RunOutcome;
   try {
     outcome = await ctx.run({ label: rows.length === 1 ? ctx.t("Reverting 1 text to English") : ctx.t("Reverting {count} texts to English", { count: rows.length }),
-      script: "translate", args: revertEnglishArgs(projectArg(ctx), file), log: "always",
+      script: "translate", args: revertEnglishArgs(projectArg(ctx), file, repeats), log: "always",
       writesProject: true, writesLocales: localesOf(rows), resultInTab: true });
   } finally {
     problemsFiles.removeTemp(file);
@@ -1974,7 +1988,9 @@ async function doRevert(ctx: TabContext, rows: RowView[]): Promise<void> {
   }
   setResult(ctx, refusedCount ? "warn" : "ok", refusedCount
     ? ctx.t("Texts back in English: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { written: written.length, refused: refusedCount })
-    : ctx.t("Texts back in English: {count}. A backup is kept.", { count: written.length }), undo, subjectOf(ctx, writtenRows), outcome.log);
+    : repeats
+      ? ctx.t("Repeated or runaway texts back in English: {count}. They are marked for the next translation run, and nothing was translated. A backup is kept.", { count: written.length })
+      : ctx.t("Texts back in English: {count}. A backup is kept.", { count: written.length }), undo, subjectOf(ctx, writtenRows), outcome.log);
 }
 
 /**
@@ -2635,9 +2651,11 @@ async function doFixProblems(ctx: TabContext): Promise<void> {
   const shown = now.rows.filter((r) => !r.known);
   const rules = splitFixes(shown).byRule;
   const unused = shown.filter((r) => r.actions.includes("removeUnused"));
+  // Repeated or runaway texts with no rule fix: back to English, marked for the next run (one more step, same Undo).
+  const reverts = repeatRevertRows(shown);
   const badFound = now.bad?.found || 0;
   const startUndos = mem.undos.length;
-  const done = { rules: 0, unused: 0, bad: 0, files: 0 };
+  const done = { rules: 0, unused: 0, bad: 0, files: 0, reverts: 0 };
   // What a step reported as not done, kept so the one result line still says it (a warning names its fix: the rows).
   const said: string[] = [];
   const keepSaid = (): void => {
@@ -2652,6 +2670,12 @@ async function doFixProblems(ctx: TabContext): Promise<void> {
     const before = mem.gone.length;
     await doFix(ctx, rules);
     done.rules = Math.max(0, mem.gone.length - before);
+    keepSaid();
+  }
+  if (reverts.length && !stoppedIn(ctx)) {
+    const before = mem.gone.length;
+    await doRevert(ctx, reverts, true);
+    done.reverts = Math.max(0, mem.gone.length - before);
     keepSaid();
   }
   if (unused.length && !stoppedIn(ctx)) {
@@ -2680,7 +2704,7 @@ async function doFixProblems(ctx: TabContext): Promise<void> {
   if (filesRun) {
     parts.push({ kind: "fix", run: filesRun, ids: [], locales: [] });
   }
-  const total = done.rules + done.unused + done.bad + done.files;
+  const total = done.rules + done.unused + done.bad + done.files + done.reverts;
   // Every row the project check lists again after this is a problem still open: the check below says how many.
   ctx.requestCheck("project", "fix problems");
   ctx.requestCheck("repairs", "fix problems");
@@ -2690,8 +2714,8 @@ async function doFixProblems(ctx: TabContext): Promise<void> {
       : ctx.t("Nothing was changed. These texts no longer need a rule fix."));
     return;
   }
-  const line = ctx.t("Fixed {total} problems: {rules} texts by rule, {unused} unused texts removed, {bad} bad saved translations removed, {files} project file fixes. A backup is kept, and Undo takes all of it back.",
-    { total, rules: done.rules, unused: done.unused, bad: done.bad, files: done.files });
+  const line = ctx.t("Fixed {total} problems: {rules} texts by rule, {reverts} repeated or runaway texts back to English and marked for the next run, {unused} unused texts removed, {bad} bad saved translations removed, {files} project file fixes. A backup is kept, and Undo takes all of it back.",
+    { total, rules: done.rules, reverts: done.reverts, unused: done.unused, bad: done.bad, files: done.files });
   setResult(ctx, said.length ? "warn" : "ok", said.length ? `${line} ${said.join(" ")}` : line, parts.length ? { kind: "all", parts } : null);
 }
 
@@ -3293,8 +3317,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "neutral", t("No problem here can be fixed by a rule. Each text below says what to do."));
         return;
       }
-      ask(ctx, t("Fix {count} problems? This changes {rules} texts by rule, removes {unused} unused texts and {bad} bad saved translations, and makes {files} project file fixes. No model runs. A backup is kept, and Undo takes all of it back.",
-        { count: view.count, rules: view.rules, unused: view.unused, bad: view.bad, files: view.files }),
+      ask(ctx, t("Fix {count} problems? This changes {rules} texts by rule, takes {reverts} repeated or runaway texts back to English and marks them for the next run, removes {unused} unused texts and {bad} bad saved translations, and makes {files} project file fixes. No model runs. A backup is kept, and Undo takes all of it back.",
+        { count: view.count, rules: view.rules, reverts: view.reverts, unused: view.unused, bad: view.bad, files: view.files }),
       t("Fix {count} Problems", { count: view.count }), { kind: "fixProblems" });
       return;
     }
@@ -3506,11 +3530,19 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("revertEnglish"));
       if (!rows.length) {
         // A plain fact with nothing to fix: neutral.
-        setNotice(ctx, "neutral", t("None of these holds letters of another script."));
+        setNotice(ctx, "neutral", t("None of these holds letters of another script or a repeat that no rule can remove."));
         return;
       }
       // Undo, not confirm (plan 9.8): it runs on this click with one backup, and the result line offers Undo.
-      await doRevert(ctx, rows);
+      // Wrong-script rows and repeated or runaway rows use different tool flags, so a mixed selection is two runs.
+      const scripts = rows.filter((r) => r.kind !== "garbage");
+      const repeats = rows.filter((r) => r.kind === "garbage");
+      if (scripts.length) {
+        await doRevert(ctx, scripts);
+      }
+      if (repeats.length && !stoppedIn(ctx)) {
+        await doRevert(ctx, repeats, true);
+      }
       return;
     }
     case "removeUnused": {

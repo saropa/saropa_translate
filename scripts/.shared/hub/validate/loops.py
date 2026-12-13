@@ -15,11 +15,40 @@ combining mark. A kind of repeat English itself has is not reported.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from .findings import Finding, finding
 
+
+def _mark_class() -> str:
+    """Regex class body holding every combining mark (Mn, Mc, Me) up to U+1FFFF, as ranges.
+
+    Why: Python's ``\\w`` does not match combining marks, so a Thai or Indic word with vowel signs
+    ("บันทึก", "नहीं") was cut into pieces and a spaced loop of it never matched the word-run
+    pattern (it fell to the soft ``loop.doubled``). The class is built once at import from the
+    Unicode database, so no script is listed by hand and none can be forgotten.
+    """
+    ranges: list[str] = []
+    start = prev = -2
+    for cp in range(0x20000):
+        if unicodedata.category(chr(cp)) in ("Mn", "Mc", "Me"):
+            # Extend the open range while code points stay consecutive.
+            if cp == prev + 1:
+                prev = cp
+                continue
+            if start >= 0:
+                ranges.append(f"{re.escape(chr(start))}-{re.escape(chr(prev))}")
+            start = prev = cp
+    ranges.append(f"{re.escape(chr(start))}-{re.escape(chr(prev))}")
+    return "".join(ranges)
+
+
+# A letter, digit, underscore or combining mark: what makes up a word of any script.
+_MARKS = _mark_class()
+_W = rf"[\w{_MARKS}]"
+
 # One to three words repeated three or more times in a row.
-_WORD_LOOP = re.compile(r"(?<!\w)((?:\w+[\s,]+){0,2}\w+)(?:[\s,]+\1(?!\w)){2,}", re.IGNORECASE)
+_WORD_LOOP = re.compile(rf"(?<!{_W})((?:{_W}+[\s,]+){{0,2}}{_W}+)(?:[\s,]+\1(?!{_W})){{2,}}", re.IGNORECASE)
 # CJK loops have no spaces: a 3+ character run twice, 2 characters three
 # times, one character four times. Thai is left out: it doubles words
 # legitimately.
@@ -35,7 +64,8 @@ _LETTER = re.compile(r"[^\W\d_]")
 
 
 # Words of a text, punctuation and spacing ignored.
-_WORDS = re.compile(r"\w+")
+# Marks stay inside the word, so a unit of two Thai or Hindi words is counted as two.
+_WORDS = re.compile(rf"{_W}+")
 
 
 def _english_copies(english: str, unit: int) -> int:

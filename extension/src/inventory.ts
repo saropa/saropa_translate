@@ -122,8 +122,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // W9: the Repairs needed card (from Overview) previews the safe fixes of every broken language on Problems.
   auto("repair.preview", "problems"),
   // Bug 29: Revert to English is `repair --revert-script --apply` (wrong-script translations back to English in one
-  // run, one backup, Undo), so it is a flag of the same function.
-  control("repair.apply", "problems", { flags: [{ flag: "--revert-script", by: "screens/tabs/problemsModel.ts" }] }),
+  // run, one backup, Undo), so it is a flag of the same function. Repeated or runaway texts no rule can collapse use
+  // `--revert-repeats` (the same run, from the same row action and from Fix N Problems).
+  control("repair.apply", "problems", { flags: [{ flag: "--revert-script", by: "screens/tabs/problemsModel.ts" },
+    { flag: "--revert-repeats", by: "screens/tabs/problemsModel.ts" }] }),
   // Doubled Flutter plural forms: the preview runs with the repairs check, the card's button applies it.
   auto("plural_forms.preview", "problems", { by: "checks/kinds/repairs.ts" }),
   control("plural_forms.apply", "problems"),

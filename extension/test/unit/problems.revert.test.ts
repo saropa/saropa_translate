@@ -6,7 +6,7 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { Problem, problemActions, revertEnglishArgs, revertable } from "../../src/screens/tabs/problemsModel";
+import { Problem, problemActions, repeatRevertable, revertEnglishArgs, revertable } from "../../src/screens/tabs/problemsModel";
 
 /** A problem row with only the fields the action rules read. */
 function row(kind: string, severity: string, checks: string[]): Problem {
@@ -31,5 +31,34 @@ describe("Revert to English", () => {
   it("sends the select file to the tool's revert flag in one run", () => {
     assert.deepEqual(revertEnglishArgs("proj", "sel.json"),
       ["repair", "--revert-script", "--apply", "--select", "sel.json", "--json", "--", "proj"]);
+  });
+});
+
+describe("Revert to English for repeated or runaway texts", () => {
+  const LOOP = "repair.skip.repeat_incomplete";
+
+  it("is offered for a garbage row with only repeat checks and no rule fix", () => {
+    assert.ok(repeatRevertable(row("garbage", "broken", ["loop.run"]), LOOP));
+    assert.ok(repeatRevertable(row("garbage", "broken", ["loop.echo", "loop.doubled"]), LOOP));
+    assert.ok(repeatRevertable(row("garbage", "broken", ["length.blowup", "length.ratio"]), "repair.skip.still_broken"));
+  });
+
+  it("is not offered while the tool has not said why it has no fix, or for another reason", () => {
+    // A text with a rule fix has no skip reason at all; it keeps its Fix, good words are never thrown away.
+    assert.ok(!repeatRevertable(row("garbage", "broken", ["loop.run"]), null));
+    assert.ok(!repeatRevertable(row("garbage", "broken", ["loop.run"]), undefined));
+    assert.ok(!repeatRevertable(row("garbage", "broken", ["loop.run"]), "repair.skip.no_safe_fix"));
+  });
+
+  it("is not offered when anything but a repeat is wrong, for a warning, or for another kind", () => {
+    assert.ok(!repeatRevertable(row("garbage", "broken", ["loop.run", "leak.commentary"]), LOOP));
+    assert.ok(!repeatRevertable(row("garbage", "warning", ["loop.repeat"]), LOOP));
+    assert.ok(!repeatRevertable(row("markup_broken", "broken", ["loop.run"]), LOOP));
+    assert.ok(!repeatRevertable(row("garbage", "broken", []), LOOP));
+  });
+
+  it("sends the select file to the repeats flag in one run", () => {
+    assert.deepEqual(revertEnglishArgs("proj", "sel.json", true),
+      ["repair", "--revert-repeats", "--apply", "--select", "sel.json", "--json", "--", "proj"]);
   });
 });

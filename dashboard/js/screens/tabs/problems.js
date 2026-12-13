@@ -1074,7 +1074,7 @@
       if (fixable) {
         const off = writeOff();
         const label = tp("problems.fixall.button", fixable, { count: kit.number(fixable) });
-        const preview = t("problems.fixall.preview", { rules: kit.number(view_.rules), unused: kit.number(view_.unused),
+        const preview = t("problems.fixall.preview", { rules: kit.number(view_.rules), reverts: kit.number(view_.reverts || 0), unused: kit.number(view_.unused),
           bad: kit.number(view_.bad), files: kit.number(view_.files) });
         const run = function () {
           // The click is the tool's yes for the removals where the host issues a token; otherwise the question asks first.

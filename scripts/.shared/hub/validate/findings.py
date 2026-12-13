@@ -52,7 +52,9 @@ from typing import Literal
 #    word or phrase said three or more times in a row (loop.run) are hard
 # 15: a value longer than 4 times English plus 10 characters (length.blowup) is
 #    hard; length.ratio stays soft
-VALIDATOR_VERSION: str = "15"
+# 16: a word or phrase said three or more times with spaces (loop.run) is also
+#    found in Thai and Indic words that carry vowel signs and other combining marks
+VALIDATOR_VERSION: str = "16"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -111,7 +113,8 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     # Added in 8: stored values with typed line breaks or invented tags show up for retranslation.
     "newline.escaped": "8", "tag.invented": "8",
     # Added in 14: stored loops show up in "levels preview" for repair or retranslation.
-    "loop.echo": "14", "loop.run": "14",
+    # loop.run tightened in 16: spaced loops of words with combining marks (Thai, Indic) are met for the first time.
+    "loop.echo": "14", "loop.run": "16",
     # Added in 15: stored blown-up values show up in "levels preview" for retranslation.
     "length.blowup": "15",
 }

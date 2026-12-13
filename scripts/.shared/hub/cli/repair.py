@@ -4,6 +4,7 @@ Command (``scripts/translate.py repair ...``)::
 
     repair <project> --preview --json [--select FILE] [--locale TAG]   # repair.v1
     repair <project> --apply --select FILE --json                      # repair-apply.v1
+    repair <project> --revert-repeats --preview|--apply [--select FILE] --json
 
 No model runs. ``--preview`` reads only. ``--apply`` writes the selected
 repairs through ``commit_value`` with a backup, and only into a registered
@@ -42,8 +43,11 @@ def configure(parser) -> None:
     mode.add_argument("--preview", action="store_true", help=t("repair.opt.preview"))
     mode.add_argument("--apply", action="store_true", help=t("repair.opt.apply"))
     parser.add_argument("--select", metavar="FILE", help=t("repair.opt.select"))
-    # Not a repair of the text but a bulk removal of wrong-script translations, so the app shows English (no model).
-    parser.add_argument("--revert-script", dest="revert_script", action="store_true", help=t("repair.opt.revert_script"))
+    # Not a repair of the text but a bulk removal, so the app shows English (no model). One kind at a time: wrong-script
+    # translations, or repeated and runaway texts no rule can collapse (the next run translates those again).
+    revert = parser.add_mutually_exclusive_group()
+    revert.add_argument("--revert-script", dest="revert_script", action="store_true", help=t("repair.opt.revert_script"))
+    revert.add_argument("--revert-repeats", dest="revert_repeats", action="store_true", help=t("repair.opt.revert_repeats"))
     parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("repair.opt.locale"))
     parser.add_argument("--json", action="store_true", help=t("repair.opt.json"))
     # Not in the contract: tests and the storage profile pass their own root,
@@ -93,7 +97,7 @@ def run(args) -> int:
         _common.err(t("repair.error.config", error=str(exc)))
         return _common.USAGE
     # Revert has its own preview and apply: same selection file and documents, other rows and action.
-    if args.revert_script:
+    if args.revert_script or args.revert_repeats:
         return _revert_apply(args, target, project, select or []) if args.apply else _revert_preview(args, project)
     if args.apply:
         return _apply(args, target, project, select or [])
@@ -107,7 +111,7 @@ def _revert_preview(args, project: ProjectRef) -> int:
     except engine.ScanError as exc:
         _common.err(t("repair.error.read", error=str(exc)))
         return _common.FAILED
-    doc = revert.preview(rows)
+    doc = revert.preview(rows, revert.revertable_repeats if args.revert_repeats else revert.revertable)
     if args.json:
         _common.print_json(doc)
         return _common.OK
@@ -126,7 +130,10 @@ def _revert_apply(args, target, project: ProjectRef, select: list[str]) -> int:
         # Known before any write: no backup root means no write at all (invariant 4).
         backup_root = project.backup_root if project.backup_root is not None else default_root()
         rows = engine.scan(project, args.locale or None, _common.hub_root(args))
-        doc = revert.apply(project, rows, select, Path(backup_root))
+        # Repeated texts are picked and recorded as their own kind; wrong-script ones keep their own pick and reason.
+        doc = (revert.apply(project, rows, select, Path(backup_root), pick=revert.revertable_repeats,
+                            reason=revert.REPEAT_REASON) if args.revert_repeats
+               else revert.apply(project, rows, select, Path(backup_root)))
     except BackupError as exc:
         _common.err(t("repair.error.backup", error=str(exc)))
         return _common.USAGE

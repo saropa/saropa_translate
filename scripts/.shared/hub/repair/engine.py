@@ -270,6 +270,9 @@ _LINE_BREAK_CHECKS = frozenset({"newline.escaped"})
 # The checks markup_fix acts on: a [[x]] token lost, spaced or out of order. Edge whitespace or newline
 # findings in the same row mean more is wrong than tokens, so such a row is left to a person.
 _MARKUP_TOKEN_CHECKS = frozenset({"parity.count", "parity.pair_order"})
+# The checks of a repeated-word or runaway answer: a garbage row with only these has nothing else wrong, so it is
+# either collapsed (repeat_fix) or reverted to English (revert.revertable_repeats), never left listed only.
+LOOP_CHECKS = frozenset({"loop.echo", "loop.run", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"})
 
 
 def candidate(row: Row) -> fixes.Fix:
@@ -287,6 +290,10 @@ def candidate(row: Row) -> fixes.Fix:
     # mechanical; markup_fix says why any other case has no safe fix (repair.skip.markup_tokens).
     elif row.kind == kinds.MARKUP and row.checks <= _MARKUP_TOKEN_CHECKS:
         fix = fixes.markup_fix(english, value, row.ctx)
+    # Only repeated or runaway text wrong in this row: the repeat is said once when a whole translation is left;
+    # otherwise repeat_fix says why (repair.skip.repeat_incomplete) and the row offers Revert This Text to English.
+    elif row.kind == kinds.GARBAGE and row.checks <= LOOP_CHECKS:
+        fix = fixes.repeat_fix(english, value, row.ctx)
     else:
         raise fixes.NoFix(fixes.NO_SAFE_FIX)
     if not revalidate(row, fix.after):

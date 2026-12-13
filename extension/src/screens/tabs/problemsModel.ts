@@ -340,13 +340,15 @@ export interface PluralsView {
  * the tool's yes for the removals); absent where the host issues none, and the button then asks inline.
  */
 export interface FixAllView {
-  /** Rule fixes, unused-text removals, bad-saved-translation removals and project-file fixes, added up. */
+  /** Rule fixes, unused-text removals, bad-saved-translation removals, project-file fixes and reverts, added up. */
   count: number;
   rules: number;
   unused: number;
   bad: number;
   files: number;
   token: string | null;
+  /** Repeated or runaway texts taken back to English (`repair --revert-repeats`): counted in `count`, queued for the next run. */
+  reverts: number;
   /** Texts a person must send to the model again (looped or garbled values): queued by Retranslate, never run here. */
   retranslate: number;
 }
@@ -669,6 +671,27 @@ export function revertable(p: Pick<Problem, "kind" | "severity" | "checks">): bo
     && checks.every((c) => REVERT_CHECKS.includes(c));
 }
 
+/**
+ * The checks of a repeated or runaway text (the tool's `LOOP_CHECKS`): a garbage row with only these has nothing
+ * else wrong, so the tool either says the repeat once (a Fix) or takes the text back to English.
+ */
+const REPEAT_CHECKS: readonly string[] = ["loop.echo", "loop.run", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"];
+/** The skip reasons that mean "the repeat cannot be said once": the row's way out is Revert This Text to English. */
+const REPEAT_SKIP_REASONS: readonly string[] = ["repair.skip.repeat_incomplete", "repair.skip.still_broken"];
+
+/**
+ * True when a row's text repeats words or runs on and the tool found no rule fix that leaves a whole translation:
+ * the row then offers Revert This Text to English (`repair --revert-repeats`), which marks the text for the next
+ * translation run. A row with a fix keeps the fix (good words are never thrown away), and a row whose reason the
+ * tool did not send (an older tool, a check still loading) offers nothing here, so a button never promises what the
+ * tool would refuse.
+ */
+export function repeatRevertable(p: Pick<Problem, "kind" | "severity" | "checks">, skipReason: string | null | undefined): boolean {
+  const checks = p.checks || [];
+  return p.kind === "garbage" && p.severity === "broken" && !!skipReason && REPEAT_SKIP_REASONS.includes(skipReason)
+    && checks.length > 0 && checks.every((c) => REPEAT_CHECKS.includes(c));
+}
+
 /** The actions a problem row offers, worst-fit last; the screen shows the first ones as buttons. */
 export function problemActions(p: Problem, repair: Repair | null, dev: boolean): RowAction[] {
   const actions: RowAction[] = [];
@@ -749,6 +772,11 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     // Check Meaning runs a model: offered only with developer functions on and in a build that runs models. Fix
     // (item 17): with model runs off the menu still offered it and the click only said it could not run.
     const actions = problemActions(p, repair, dev && translation);
+    // A repeated or runaway text with no rule fix: the way back to English, placed before Remove like the script one.
+    if (repeatRevertable(p, skip?.reason_key) && !actions.includes("revertEnglish")) {
+      const at = actions.indexOf("remove");
+      actions.splice(at < 0 ? actions.length : at, 0, "revertEnglish");
+    }
     // D8: a plural form that needs new words can be sent to the model once more, as a gray next step beside Edit.
     // Only with model runs allowed, and never twice (a held row has it already).
     if (translation && skip?.reason_key === PLURAL_NEEDS_WORDS && !actions.includes("retry")) {
@@ -1273,9 +1301,11 @@ export function repairApplyArgs(project: string, selectFile: string): string[] {
 /**
  * `repair <project> --revert-script --apply --select FILE --json` (repair-apply.v1): the selected wrong-script
  * translations removed in one run with one backup. The file lists problem ids, which are the rows' own ids.
+ * With `repeats`, the flag is `--revert-repeats`: the repeated or runaway texts no rule can collapse, removed the
+ * same way (the text is then missing, so the next translation run translates it again).
  */
-export function revertEnglishArgs(project: string, selectFile: string): string[] {
-  return ["repair", "--revert-script", "--apply", "--select", selectFile, "--json", "--", project];
+export function revertEnglishArgs(project: string, selectFile: string, repeats = false): string[] {
+  return ["repair", repeats ? "--revert-repeats" : "--revert-script", "--apply", "--select", selectFile, "--json", "--", project];
 }
 
 /** `set <project> <key> <locale> <value> --resource R`: write one translation. */

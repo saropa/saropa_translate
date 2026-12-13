@@ -76,6 +76,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Settings check: `code.dry_run_writes` notes a Python script with a dry-run flag that writes a file outside a dry-run test
 - Problems: a translation whose English changed since the translation last changed is an Outdated warning (one per language, at the key's line), from a record the check keeps in the tool's data folder; the first check starts the record (`outdated_tracking`), a changed translation clears the row, and It's Fine on the row (or `findings accept --check text.outdated`) marks it fine, with Undo
 - With `--doctor`, the project check notes a language file that holds values for texts the settings keep in English (`settings.english_only_translated`)
+- Problems: texts that repeat a word or run on are cleaned instead of only listed: a repeat is said once (a Fix, counted in Fix N Problems) when what is left is a whole translation, otherwise Revert This Text to English takes the text back and marks it for the next translation run, with no model run, one backup and Undo; `translate.py repair <project> --revert-repeats --preview|--apply --select FILE`
 
 ### Fixed
 - A text the settings keep in English is no longer sent to translation when it has a stray value and its level was asked for (failed, outdated); only an absent value was skipped before.
@@ -97,6 +98,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Dashboard removal of unused text: a failure while closing the run no longer replaces the original error, so the partial-removal answer with its Undo run is still given.
 - The "more texts translated wrongly" notification states the real cause and gives the earlier check time once: a checker update says the checker was updated and the files may be unchanged, and changed files no longer read as "language files changed by something else" (English files count too; a changed English text makes its old translation fail).
 - Unused-text removal that stops partway now keeps a working Undo for the files it changed; files it never reached no longer make Undo refuse the whole run
+- Spaced loops of Thai and Indic words that carry vowel signs and other combining marks ("บันทึก บันทึก บันทึก") are now the hard `loop.run` check, as they are in other scripts (validator version 16); before, they read as the soft doubled-word note and were written
 
 ### Updated
 
@@ -137,6 +139,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Two tests no longer depend on the machine: `test_publish_flow` patches its GitHub release lookup, and `engines.density.test.ts` compiles again
 
 ---
+- Tests for the repeat collapse, the repeats revert and the combining-mark loop check in `scripts/.shared/hub/tests/test_repair_repeats.py`, and for the row action and Fix N Problems step in `extension/test/unit/problems.revert.test.ts` and `extension/test/unit/problems.fixall.test.ts`
 
 ## [0.8.0] - 2026-12-11
 

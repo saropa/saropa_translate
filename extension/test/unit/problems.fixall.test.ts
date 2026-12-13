@@ -10,15 +10,16 @@ import { describe, it } from "node:test";
 import { HIDDEN_TABS, SECTION_TABS, visibleTabs } from "../../src/screens/protocol";
 import { controller } from "../../src/screens/tabs/problems";
 import { needsRetranslation, problemActions, Problem } from "../../src/screens/tabs/problemsModel";
-import { rig } from "./problemsFixtures";
+import { ProjectCheck } from "../../src/checks/types";
+import { fixture, passed, repairsData, rig } from "./problemsFixtures";
 
 describe("Fix N Problems", () => {
   it("counts only rule-based work and hands out the one-click token of the button", () => {
     const r = rig();
     const view = r.state().fixAll;
     assert.ok(view, "the project has something a rule can fix");
-    // The button's number is exactly the four kinds of rule work: no model run is in it.
-    assert.equal(view!.count, view!.rules + view!.unused + view!.bad + view!.files);
+    // The button's number is exactly the five kinds of rule work (reverts included): no model run is in it.
+    assert.equal(view!.count, view!.rules + view!.reverts + view!.unused + view!.bad + view!.files);
     assert.equal(view!.token, "tok:fixProblems");
   });
 
@@ -82,5 +83,44 @@ describe("Issues is the History filter of Problems", () => {
     assert.ok("history" in r.state());
     controller.focus!({ history: true, number: 4 }, r.ctx);
     assert.deepEqual(r.state().historyFocus, { seq: 1, number: 4 });
+  });
+});
+
+describe("Fix N Problems with a repeated or runaway text", () => {
+  /** The fixture project plus one broken, looped German text whose repeat the tool could not collapse (reason sent). */
+  function looped(reason: string) {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const problem = { id: "p-aaaaaaaaaaaaaaaa", kind: "garbage", severity: "broken", checks: ["loop.run"], resource: "lib/l10n/app_de.arb",
+      key: "healthDay", locale: "de", english: "Health and sports day", value: "Gesundheit Gesundheit Gesundheit", detail: "repeated text",
+      known: false, found_by: [], fix: { available: false, id: null }, where: [], file: "lib/l10n/app_de.arb", line: 9 };
+    check.problems = [...check.problems, problem] as ProjectCheck["problems"];
+    const repairs = repairsData();
+    repairs.skipped = [...repairs.skipped, { problem_id: problem.id, reason_key: reason, reason: "No rule can mend this text.", key: "healthDay", locale: "de" }];
+    return rig({ checks: { project: passed("project", check), repairs: passed("repairs", repairs) } });
+  }
+
+  it("counts the revert in the button and offers it on the row", () => {
+    const r = looped("repair.skip.repeat_incomplete");
+    const row = r.state().rows.find((x) => x.id === "p-aaaaaaaaaaaaaaaa");
+    assert.ok(row?.actions.includes("revertEnglish"), "the row names its fix");
+    const view = r.state().fixAll;
+    assert.equal(view!.reverts, 1);
+    // The text is reverted by this click, so it is no longer one that needs sending to the model by hand.
+    assert.equal(view!.count, view!.rules + view!.reverts + view!.unused + view!.bad + view!.files);
+  });
+
+  it("offers no revert while the tool gave no reason for having no fix", () => {
+    const r = looped("repair.skip.no_safe_fix");
+    assert.equal(r.state().fixAll!.reverts, 0);
+  });
+
+  it("runs the repeats revert as one more step of the one click, with no model go-ahead", async () => {
+    const r = looped("repair.skip.repeat_incomplete");
+    r.state();
+    await r.clickOneClick("fixProblems");
+    const revert = r.runs.find((run) => run.args.includes("--revert-repeats"));
+    assert.ok(revert, "the revert step ran");
+    assert.ok(!revert!.ownerGo, "no model go-ahead");
+    assert.ok(revert!.args.includes("--apply"));
   });
 });

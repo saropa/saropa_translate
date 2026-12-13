@@ -17,7 +17,10 @@ from .catalogs import Catalogs
 
 # The kinds hub/repair/engine.candidate can repair. MARKUP: a typed line break made real, or the spacing or
 # order of [[x]] tokens (rows with no safe repair still get none: ``plan`` marks only rows the engine fixes).
-REPAIRABLE = frozenset({K.PLACEHOLDER, K.PLURAL, K.MARKUP})
+# GARBAGE: a repeated word or phrase said once when a whole translation is left (``fixes.repeat_fix``); any other
+# garbage row gets the engine's no-safe-fix reason, and a repeat that cannot be collapsed gets the reason that
+# names Revert This Text to English.
+REPAIRABLE = frozenset({K.PLACEHOLDER, K.PLURAL, K.MARKUP, K.GARBAGE})
 
 
 def fill(rows: list[dict], judged: Catalogs, root: Path, config, hub: Path | None = None) -> str:
