@@ -90,7 +90,7 @@ import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, appro
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
-  meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs,
+  meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs, revertEnglishArgs,
   RefusedItem, keptItems, refusedItems, removalPutBack, removalWritten, removedCount, removedItems, unusedItemKey, unusedItemsText,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   runPreviewArgs, runPreview, runListArgs, listedRuns,
@@ -121,6 +121,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "findings.accept", label: "Dismiss All", gate: "write" },
   { fn: "findings.unaccept", label: "Undo", gate: "write" },
   { fn: "set.remove", label: "Remove Translation", gate: "delete" },
+  // Bug 29: wrong-script translations (Korean in Hebrew) back to English in one run, one backup, Undo; no model.
+  { fn: "repair.apply", label: "Revert to English", gate: "delete" },
   { fn: "keyscan.remove", label: "Remove Unused Text", gate: "delete" },
   { fn: "projconf.change", label: "Always Keep in English", gate: "write" },
   // Settings UI plan 4.5: the project lists placed on the row they are about (tool's copy; Save to Project writes them).
@@ -1818,6 +1820,71 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
 }
 
 /**
+ * Revert to English (`repair --revert-script`): the chosen wrong-script translations (letters of another script
+ * inside a text, such as Korean in Hebrew) are removed in ONE run, so the app shows the English until a good
+ * translation exists. No model runs. One click: the run keeps a single backup and the result line offers Undo, which
+ * puts every removed translation back (the same restore as a Fix).
+ */
+async function doRevert(ctx: TabContext, rows: RowView[]): Promise<void> {
+  // The removal, then the known-problems tidy: Stop on the removal keeps the tidy from starting (steps.ts).
+  ctx = stepped(ctx);
+  const mem = memoryOf(ctx);
+  const ids = rows.map((r) => r.id);
+  startRows(ctx, mem, ids);
+  // The ids are the rows' own problem ids: the tool works the rows out again from the files and refuses an id whose
+  // text changed since the check, so an old list never removes a text nobody looked at.
+  const file = problemsFiles.writeTemp(JSON.stringify(ids));
+  let outcome: RunOutcome;
+  try {
+    outcome = await ctx.run({ label: rows.length === 1 ? ctx.t("Reverting 1 text to English") : ctx.t("Reverting {count} texts to English", { count: rows.length }),
+      script: "translate", args: revertEnglishArgs(projectArg(ctx), file), log: "always",
+      writesProject: true, writesLocales: localesOf(rows), resultInTab: true });
+  } finally {
+    problemsFiles.removeTemp(file);
+  }
+  const result = repairApplyResult(outcome.json);
+  const written = (result?.written || []).filter((id) => ids.includes(id));
+  const refused: Record<string, string> = {};
+  for (const r of result?.refused || []) {
+    // A refusal with no reason from the tool still names the way out (the row's Edit and Remove Translation).
+    refused[r.id] = r.reason || ctx.t("This text was not reverted. Edit it, or remove its translation by hand.");
+  }
+  // No document at all (the run failed before writing): every row says why. Stopped: the result line says so once.
+  if (!result && outcome.reason !== "cancel") {
+    ids.forEach((id) => { refused[id] = refusal(ctx, outcome); });
+  }
+  endRows(ctx, mem, written, refused, ids);
+  if (written.length) {
+    await shrinkKnown(ctx);
+  }
+  if (applyMayHaveWritten(outcome)) {
+    recordRepairWrite(ctx, outcome.endedAt);
+  }
+  const backup = record(outcome.json).backup;
+  const writtenRows = rows.filter((r) => written.includes(r.id));
+  // The backup folder's name is the run id restore needs; without one nothing can be undone, so no Undo is offered.
+  const undo: Undo | null = written.length && typeof backup === "string" && backup
+    ? { kind: "fix", run: path.basename(backup), ids: written, locales: localesOf(writtenRows), what: "remove" } : null;
+  const refusedCount = Object.keys(refused).length;
+  if (!result) {
+    // Stopped before the tool answered: nothing is claimed; the list shows what is still wrong.
+    setNotice(ctx, outcome.reason === "cancel" ? "neutral" : "bad", outcome.reason === "cancel"
+      ? ctx.t("Reverting stopped before it finished. The list shows what is still wrong.")
+      : ctx.t("The revert did not finish. Each row says why; open the log for the details."), false, outcome.log);
+    return;
+  }
+  if (!written.length) {
+    setNotice(ctx, refusedCount ? "bad" : "neutral", refusedCount
+      ? ctx.t("Nothing was changed. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { refused: refusedCount })
+      : ctx.t("Nothing was changed. The chosen texts no longer need this."), false, outcome.log);
+    return;
+  }
+  setResult(ctx, refusedCount ? "warn" : "ok", refusedCount
+    ? ctx.t("Texts back in English: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { written: written.length, refused: refusedCount })
+    : ctx.t("Texts back in English: {count}. A backup is kept.", { count: written.length }), undo, subjectOf(ctx, writtenRows), outcome.log);
+}
+
+/**
  * Say what a fix run did, in the tab itself: the run bar only says finished or not, and a refused row
  * may be below the fold. The backup is named by its folder name, never by a full path. A run that wrote
  * something and kept a backup offers Undo on the same line (R-P13), refused rows or not. Every ending (written,
@@ -3024,6 +3091,21 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await confirmed(ctx, { kind: "remove", rows });
       return;
     }
+    case "revertEnglish": {
+      // Writes into the project's files: the same allowed-changes gate as every other write.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("revertEnglish"));
+      if (!rows.length) {
+        // A plain fact with nothing to fix: neutral.
+        setNotice(ctx, "neutral", t("None of these holds letters of another script."));
+        return;
+      }
+      // Undo, not confirm (plan 9.8): it runs on this click with one backup, and the result line offers Undo.
+      await doRevert(ctx, rows);
+      return;
+    }
     case "removeUnused": {
       if (writeBlocked(ctx)) {
         return;
@@ -3364,6 +3446,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "allowDiff":
       case "glossary":
       case "remove":
+      case "revertEnglish":
       case "removeUnused":
       case "meaning":
       case "retry":

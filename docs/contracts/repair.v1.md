@@ -28,7 +28,7 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 |---|---|---|
 | `id` | string | `"r-"` + first 16 hex of SHA-256 over `problem_id`, `kind`, `after` joined with U+001F. A changed text gives a new id |
 | `problem_id` | string | The project-check problem it fixes |
-| `kind` | string | `restore_placeholder_name`, `restore_lost_placeholder`, `add_plural_form`, `restore_line_break` (a line break typed as backslash-n made real, only when the typed ones stand one for one for the English breaks) |
+| `kind` | string | `restore_placeholder_name`, `restore_lost_placeholder`, `add_plural_form`, `restore_line_break` (a line break typed as backslash-n made real, only when the typed ones stand one for one for the English breaks), `restore_markup_token` (a `[[x]]` token written with spaces put back in its exact form), `reorder_markup_pair` (the open and close of a single `[[x]]` pair swapped back; always flagged for review) |
 | `resource`, `key`, `locale` | string | |
 | `before`, `after` | string | The whole value now and after |
 | `highlight` | object | `before`: list of `[start, end]`; `after`: the same. Half-open ranges to mark. Offsets are **UTF-16 code units** (JavaScript string positions). Either list may be `[]` |
@@ -46,7 +46,7 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 
 `reason_key`: `repair.skip.no_safe_fix`, `repair.skip.ambiguous_position`,
 `repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.plural_needs_words` (a plural form
-whose words a copy cannot supply; the text stays as it is for a person), `repair.skip.not_found` (a selected id that
+whose words a copy cannot supply; the text stays as it is for a person), `repair.skip.markup_tokens` (a `[[x]]` token of an `html_tm` text was lost, added or renamed; only editing or translating again fixes it), `repair.skip.not_found` (a selected id that
 no longer matches anything).
 
 Order of `repairs` and `skipped`: `locale`, `resource`, `key`.

@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span, SpanParseError, parse
 from hub.spans.pairing import by_argument
 from hub.spans.profiles import FLUTTER_PROFILES, get_profile
-from hub.validate import ValidateContext, cldr_plurals, garble, loops
+from hub.validate import HARD, ValidateContext, cldr_plurals, garble, loops, validate
 from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 from hub.validate.icu import exact_spread, fixed_number, outside_case, own_number_at
 
@@ -51,6 +51,10 @@ LOST = "restore_lost_placeholder"
 PLURAL_FORM = "add_plural_form"
 # A line break typed as backslash-n made real again (line_break_fix).
 LINE_BREAK = "restore_line_break"
+# A [[x]] token written with stray spaces ("[[ x ]]") put back in its exact form (markup_fix).
+MARKUP_SPACING = "restore_markup_token"
+# The open and close of one [[x]] pair that came out in the wrong order, swapped back (markup_fix).
+MARKUP_ORDER = "reorder_markup_pair"
 
 # repair.v1 skip reasons (catalog keys in hub/l10n/locales/en/repair.json).
 NO_SAFE_FIX = "repair.skip.no_safe_fix"
@@ -60,6 +64,8 @@ STILL_BROKEN = "repair.skip.still_broken"
 # A plural form whose words would need another ending than any text the value already has (plural_fix).
 PLURAL_NEEDS_WORDS = "repair.skip.plural_needs_words"
 NOT_FOUND = "repair.skip.not_found"
+# A [[x]] token lost, added, renamed or in an order no single swap settles (markup_fix): no rule can fix it safely.
+MARKUP_TOKENS = "repair.skip.markup_tokens"
 
 # Span kinds that never serve as an anchor: whole ICU blocks (their text is
 # translated, so it never matches) and edge or line-break whitespace.
@@ -623,6 +629,64 @@ def line_break_fix(english: str, value: str) -> Fix:
         raise NoFix(NO_SAFE_FIX)
     edits = [Edit(start, end, "\n") for start, end in typed]
     return apply_edits(value, edits, LINE_BREAK, needs_review=False)
+
+
+# A [[x]] or [[/x]] token as MT tends to damage it: spaces inside the brackets or around the slash.
+# The strict form (no spaces) is what the span parser reads; this loose one finds both.
+_LOOSE_TOKEN = re.compile(r"\[\[\s*(/?)\s*([A-Za-z0-9]+)\s*\]\]")
+# The span kinds of a strict [[x]] token.
+_TOKEN_KINDS = frozenset({"markup_open", "markup_close"})
+
+
+def markup_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
+    """Repair the order or spacing of the [[x]] tokens of an ``html_tm`` value (``restore_markup_token``, ``reorder_markup_pair``).
+
+    Only two damages are mechanical, and only when the value holds exactly
+    the English tokens (same names, same number of each):
+
+    * a token written with spaces ("[[ a ]]", "[[/ a]]") is put back in its
+      exact form;
+    * a pair whose close stands before its open is swapped back, only for a
+      name that is a single pair in English (two pairs of one name leave
+      "which close belongs to which open" open). Marked for review: the
+      words between the two tokens stay where they are.
+
+    A token lost, added or renamed needs new words around it, so no rule can
+    fix it, and so is an order no single swap settles: ``repair.skip.markup_tokens`` says so on the row. English with no
+    token is not this problem and gets the general reason.
+    """
+    en_parsed, _ = _parse_pair(english, value, ctx)
+    want = Counter(s.text for s in en_parsed.items if isinstance(s, Span) and s.kind in _TOKEN_KINDS)
+    # Not a [[x]] problem at all (a tag, a link): this repair has nothing to say about it.
+    if not want:
+        raise NoFix(NO_SAFE_FIX)
+    # Every token the way the value writes it, in order: (start, end, exact form, name, is_close).
+    found = [(m.start(), m.end(), f"[[{m.group(1)}{m.group(2)}]]", m.group(2), bool(m.group(1)))
+             for m in _LOOSE_TOKEN.finditer(value)]
+    # The value must hold the English tokens exactly: any lost, extra or renamed token needs a new translation.
+    if Counter(exact for _s, _e, exact, _n, _c in found) != want:
+        raise NoFix(MARKUP_TOKENS)
+    texts = [exact for _s, _e, exact, _n, _c in found]
+    swapped = False
+    # Names English writes as one open and one close: only those can be put back in order without guessing.
+    for name in {n for _s, _e, _x, n, _c in found}:
+        opens = [i for i, t in enumerate(found) if t[3] == name and not t[4]]
+        closes = [i for i, t in enumerate(found) if t[3] == name and t[4]]
+        if len(opens) == 1 and len(closes) == 1 and closes[0] < opens[0]:
+            texts[opens[0]], texts[closes[0]] = texts[closes[0]], texts[opens[0]]
+            swapped = True
+    edits = [Edit(start, end, new) for (start, end, _x, _n, _c), new in zip(found, texts) if value[start:end] != new]
+    if not edits:
+        # Exact tokens that still cross or nest wrongly (two pairs of one name): no rule says which close goes where.
+        if any(f.check_id == "parity.pair_order" for f in validate(english, value, ctx)):
+            raise NoFix(MARKUP_TOKENS)
+        # Tokens are already exact and in place: the problem is elsewhere in the text.
+        raise NoFix(NO_SAFE_FIX)
+    fix = apply_edits(value, edits, MARKUP_ORDER if swapped else MARKUP_SPACING, needs_review=swapped)
+    # A swap that leaves another pair crossed, or any other hard finding: the row has no safe rule fix.
+    if any(f.severity == HARD for f in validate(english, fix.after, ctx)):
+        raise NoFix(MARKUP_TOKENS)
+    return fix
 
 
 # Brackets an echo may be written in ("X (X)"), opener to closer.
