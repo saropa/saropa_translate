@@ -105,7 +105,7 @@ export const ENGLISH_ONLY_DETAIL = "english_only";
 
 /** The kinds in their fixed order (project-check.v1 "Kinds"), then the uncertain and Lints kinds. */
 export const KINDS: readonly RowKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
-  "short_label", "brand_changed", "script_wrong", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG, HELD];
+  "short_label", "brand_changed", "script_wrong", "outdated", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG, HELD];
 
 /**
  * The repair tool's reason key for a plural form a copy cannot fill (every plural suggestion's sibling): the text

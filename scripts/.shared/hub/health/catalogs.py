@@ -23,7 +23,7 @@ from hub.validate import ValidateContext, validate
 from hub.variants import varieties
 
 from . import kinds as K
-from . import oldchecks, store
+from . import oldchecks, outdated, store
 
 # Cache entry kinds (the first part of a cache key).
 _SOURCE = "src"
@@ -89,7 +89,7 @@ def discover(root: Path, config: ProjectConfig) -> list[_Resource]:
 
 def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
              entries: list[base.Entry], *, file_missing: bool = False, memo: dict | None = None,
-             old: oldchecks.OldChecks | None = None) -> dict:
+             old: oldchecks.OldChecks | None = None, history: dict | None = None) -> dict:
     """Counts and findings of one language file, as plain JSON (it is cached as is).
 
     Fields: ``texts`` (English texts), ``missing`` (``[key, english]`` of each
@@ -100,7 +100,11 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     (equal to English and allowed), ``findings`` (validator results) and
     ``file_missing``, plus ``old_findings`` (what ``verify_locales`` and the
     garbage scan add to the validators, judged by *old*) and ``extra`` (keys
-    the file holds that this English file does not).
+    the file holds that this English file does not), plus ``hist`` (each
+    translated text's hashes for the outdated record, see ``outdated``; an
+    ``outdated`` warning goes into ``old_findings`` when *history* says so)
+    and ``english_only_translated`` (keys the settings keep in English that
+    have a value in this file anyway).
 
     *memo* (one dict per check) keeps each verdict by its inputs. Projects
     often hold the same catalog more than once (a build copy beside the
@@ -109,7 +113,8 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     memo = {} if memo is None else memo
     out: dict = {"texts": len(entries), "missing": [], "english_only": 0, "fallback": [], "identical": 0,
                  "findings": [], "file_missing": file_missing,
-                 "old_findings": [], "extra": [], "base_covered": 0}
+                 "old_findings": [], "extra": [], "base_covered": 0, "hist": {},
+                 "english_only_translated": []}
     # WS27 (Design 11): read once per file, since the answer is the same for every text in it.
     covered_by_base = varieties.base_covers_missing(config, resource, ref.locale)
     for entry in entries:
@@ -125,6 +130,11 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
             else:
                 out["missing"].append([entry.key, entry.english])
             continue
+        # The settings keep this text in English, yet the file has a value: said once as a settings note (A18).
+        if config.english_only_ok(resource.name, entry.key, ref.locale):
+            out["english_only_translated"].append(entry.key)
+        # Every translated text is recorded for the outdated check, whatever else is said about it (A10).
+        outdated.judge(history, resource.name, ref.path, entry.key, entry.english, value, out)
         # Equal to English where the project allows it: a finished translation.
         if value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
             out["identical"] += 1
@@ -182,13 +192,16 @@ def _read_entries(adapter, root: Path, ref: base.ResourceRef, source: base.Resou
 
 def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool,
          on_source: Callable[[int, int], None] | None = None,
-         on_locale: Callable[[str, int, int], None] | None = None) -> Catalogs:
+         on_locale: Callable[[str, int, int], None] | None = None, history: dict | None = None) -> Catalogs:
     """Judge every language file of the project; reuse a stored result when *incremental* allows.
 
     *previous* holds the stored entries (``store.load_files``); a stored
     result is reused only when both its English file and its language file
     have the size and time they had then. *on_source* and *on_locale* report
-    progress (``done``, ``total``; the locale also gets its tag).
+    progress (``done``, ``total``; the locale also gets its tag). *history*
+    is the outdated record (``outdated.load``); None means the first check.
+    A reused result keeps the warnings it had: both its files are unchanged,
+    so the English cannot have moved since.
     """
     root = Path(root)
     out = Catalogs()
@@ -247,7 +260,7 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
             if sig[1] is not None:
                 out.reused.add(ref.path)
         else:
-            result = _judge(res, source, ref, root, config, english_of, memo, old, held)
+            result = _judge(res, source, ref, root, config, english_of, memo, old, held, history)
             if sig[1] is not None:
                 out.reread.add(ref.path)
         out.cache[key] = {"sig": sig, "result": result}
@@ -264,7 +277,7 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
 
 def _judge(res: _Resource, source: base.ResourceRef, ref: base.ResourceRef, root: Path,
            config: ProjectConfig, english_of, memo: dict,
-           old: oldchecks.OldChecks, held: dict[str, list[str]]) -> dict:
+           old: oldchecks.OldChecks, held: dict[str, list[str]], history: dict | None = None) -> dict:
     """Read one language file and judge it; a missing file makes every text missing."""
     try:
         entries = res.adapter.read(root, ref, source)
@@ -273,7 +286,7 @@ def _judge(res: _Resource, source: base.ResourceRef, ref: base.ResourceRef, root
         return evaluate(config, res.resource, ref, english_of(res, source), file_missing=True, memo=memo)
     except base.AdapterError as exc:
         raise ReadError(f"{res.resource.name}: {exc}") from exc
-    result = evaluate(config, res.resource, ref, entries, memo=memo, old=old)
+    result = evaluate(config, res.resource, ref, entries, memo=memo, old=old, history=history)
     if ref.path not in held:
         try:
             held[ref.path] = list(res.adapter.ADAPTER.locale_keys(root, ref))

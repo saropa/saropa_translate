@@ -15,6 +15,11 @@ problem is a code or manifest pattern a read-only rule can see:
 * Atomic catalog writes through ``*.tmp`` files that neither ignore file
   excludes (saropa-log-capture #19): a leftover temp file can be committed
   or shipped in the VSIX.
+* A sentence built from pieces (error type A17, 2026-11-30 report): two
+  translation calls, or a translation call and a literal word, joined by
+  ``+`` or inside one template string. Word order and agreement differ by
+  language, so the joined sentence is wrong in most of them; the whole
+  sentence must be one text with placeholders.
 """
 from __future__ import annotations
 
@@ -36,6 +41,36 @@ _L10N_T = re.compile(r"\bl10n\.t\(")
 # A ".tmp" suffix written as a literal (with_suffix(".tmp"), path + ".tmp").
 _TMP_SUFFIX = re.compile(r"""["']\.tmp["']""")
 _SCRIPT_SUFFIXES = frozenset({".ts", ".js", ".mjs", ".cjs"})
+
+# A translation call in TS/JS: t('x'), i18n.t("x"), l10n.t(`x`), vscode.l10n.t(...), translate('x').
+_TS_CALL = r"""(?:\b(?:(?:vscode\.)?l10n|i18n|i18next|intl)\.t|\bt|\btranslate)\(\s*["'`][^"'`\n]*["'`][^()\n]*\)"""
+# A translation lookup in Dart: AppLocalizations.of(context)!.key, S.of(context).key, l10n.key,
+# context.l10n.key, 'key'.tr(), tr('key').
+_DART_CALL = (r"""(?:\b(?:AppLocalizations|S|L10n)\.of\(\s*\w+\s*\)!?|\b(?:context\.)?l10n|\bloc)\.\w+(?:\([^()\n]*\))?"""
+              r"""|["'][^"'\n]*["']\.tr\(\)|\btr\(\s*["'][^"'\n]*["']\s*\)""")
+# A literal holding a word (two letters in a row), not only spaces, punctuation or a separator.
+_WORD_LITERAL = r"""["'](?=[^"'\n]*[A-Za-z]{2})[^"'\n]*["']"""
+_PIECE_SUFFIXES = {".ts": _TS_CALL, ".dart": _DART_CALL}
+
+
+def _piece_patterns(call: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """(joined by +, inside one template) patterns for one language's translation call.
+
+    Joined: call + ... + call, call + 'word', 'word' + call on one line. Template: a `...` (TS) or
+    '...' (Dart) string with a ${call} interpolation and another ${call} or a literal word.
+    """
+    joined = re.compile(rf"(?:{call})\s*\+[^;\n]*?(?:{call}|{_WORD_LITERAL})|{_WORD_LITERAL}\s*\+\s*(?:{call})")
+    template = re.compile(rf"\$\{{\s*(?:{call})\s*\}}")
+    return joined, template
+
+
+_PIECES = {suffix: _piece_patterns(call) for suffix, call in _PIECE_SUFFIXES.items()}
+# The rest of a template string after its interpolations are removed: letters there are English words.
+_TEMPLATE_WORD = re.compile(r"[A-Za-z]{2}")
+# Any other interpolation (${count}, Dart $name): a value, not words, so it is removed before the word test.
+_INTERPOLATION = re.compile(r"\$\{[^}]*\}|\$\w+")
+# A template or interpolated string literal on one line (TS backticks, Dart quotes with ${...}).
+_TEMPLATE_STRING = re.compile(r"`[^`\n]*`|'[^'\n]*\$\{[^'\n]*'|\"[^\"\n]*\$\{[^\"\n]*\"")
 
 
 def _always(_root: Path) -> bool:
@@ -162,6 +197,30 @@ def _check_tmp_ignored(root: Path) -> list[ConfigFinding]:
     return out
 
 
+def _template_pieces(line: str, template: re.Pattern[str]) -> bool:
+    """True when one template string on *line* joins two translation calls or a call and a word."""
+    for literal in _TEMPLATE_STRING.findall(line):
+        calls = template.findall(literal)
+        # Two translated pieces, or one beside English words written into the template itself.
+        if len(calls) >= 2 or (calls and _TEMPLATE_WORD.search(_INTERPOLATION.sub("", template.sub("", literal)[1:-1]))):
+            return True
+    return False
+
+
+def _check_sentence_pieces(root: Path) -> list[ConfigFinding]:
+    """A sentence joined from translation calls and literal words (Dart and TS/TSX, one finding per line)."""
+    out = []
+    for name, path, _text in files.code_files(root, frozenset(_PIECES)):
+        joined, template = _PIECES[path.suffix.lower()]
+        # Comment-free lines with strings kept: the literals are what the rule reads.
+        for number, line in files.code_lines(path):
+            if joined.search(line) or _template_pieces(line, template):
+                out.append(finding(SENTENCE_PIECES, f"{name}:{number}",
+                                   "a sentence is joined from translated pieces or literal words; word order "
+                                   "differs by language, so make it one text with placeholders"))
+    return out
+
+
 LOAD_SWALLOWS = Rule(
     rule_id="code.load_error_returns_empty", severity="high",
     summary="JSON read or parse error returns {} (damaged file then overwritten)",
@@ -187,4 +246,9 @@ TMP_IGNORED = Rule(
     applies=lambda root: bool(_extension_manifests(root)), check=_check_tmp_ignored,
     audit_refs={"saropa-log-capture": "saropa-log-capture #19"})
 
-RULES = [LOAD_SWALLOWS, LITERAL_NOTIFY, L10N_FIELD, TMP_IGNORED]
+SENTENCE_PIECES = Rule(
+    rule_id="code.sentence_from_pieces", severity="low",
+    summary="Sentence joined from translation calls or literal words",
+    applies=_always, check=_check_sentence_pieces)
+
+RULES = [LOAD_SWALLOWS, LITERAL_NOTIFY, L10N_FIELD, TMP_IGNORED, SENTENCE_PIECES]
