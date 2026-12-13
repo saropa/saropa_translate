@@ -261,17 +261,18 @@ describe("translate screen states", () => {
 
   // Owner request: the paused bar of a translation run moved into the sidebar (its refused Resume's line and Show It go
   // with it: running.test.ts), so the page draws none, and the line under Translate says where Resume is.
-  it("a paused translation run draws no bar on the page; the line under Translate points to the sidebar", () => {
+  it("a paused translation run is one line on the page with no Resume; the line under Translate points to Activity", () => {
     const l = show("ready");
     const paused = { id: "p1", tab: "translate", label: "Translating", phase: "paused", startedAt: "2026-12-03T10:00:00Z",
       endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true, notice: "A translation is running.", noticeSeq: 1,
       noticeFix: { label: "Show It", tab: "problems" } };
     l.send({ type: "frame", frame: { ...json(path.join(STATES, "ready", "frame.json")), tabs: [], paused } });
     const body = l.win.document.body;
+    // Activity plan surface 6: one line with Show in Activity; Resume is on Activity only.
     const box = body.querySelectorAll(".run-paused")[0];
-    assert.ok(!box || !visible(box, body), "no paused bar on the page");
+    assert.match(box.textContent, /Translating: paused\. Resume it on Activity\./);
     assert.ok(!body.querySelectorAll("button").some((b: FakeElement) => b.textContent === "Resume" && visible(b, body)));
-    assert.match(l.panel.textContent, /A translation is paused\. Resume and Stop are in the sidebar, under Translate\./);
+    assert.match(l.panel.textContent, /A translation is paused\. Resume and Stop are on Activity\./);
   });
 
   // Review fix: the pointer replaced the line, so a Translate button disabled for another reason lost its reason.
@@ -281,7 +282,7 @@ describe("translate screen states", () => {
       endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true };
     l.send({ type: "frame", frame: { ...json(path.join(STATES, "ready", "frame.json")), tabs: [], paused } });
     assert.match(l.panel.textContent,
-      /Nothing is left to translate in the chosen languages\. A translation is paused\. Resume and Stop are in the sidebar, under Translate\./);
+      /Nothing is left to translate in the chosen languages\. A translation is paused\. Resume and Stop are on Activity\./);
   });
 
   // Second review fix: a click that started nothing kept no outcome while a run was paused (the pointer replaced it).
@@ -291,7 +292,7 @@ describe("translate screen states", () => {
       endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true };
     l.send({ type: "frame", frame: { ...json(path.join(STATES, "ready", "frame.json")), tabs: [], paused } });
     assert.match(l.panel.textContent,
-      /Nothing started: the texts changed\. Press Translate again\. A translation is paused\. Resume and Stop are in the sidebar, under Translate\./);
+      /Nothing started: the texts changed\. Press Translate again\. A translation is paused\. Resume and Stop are on Activity\./);
   });
 
   // Second review fix: lastPhase stayed "<id>:running" through a pause, so a Resume (same id) was never announced.
@@ -308,9 +309,9 @@ describe("translate screen states", () => {
 
   // Review fix: after a Resume, or a redo started from Review, the tab's list of running languages is empty. The line
   // said "Another run is under way on this screen." while the page drew no bar; it keys on the frame's run now.
-  it("a resumed translation run (no running languages on the tab) still points to the sidebar", () => {
+  it("a resumed translation run (no running languages on the tab) still points to Activity", () => {
     const l = show("running", { running: null });
-    assert.match(l.panel.textContent, /Progress, Pause and Stop are in the sidebar, under Translate\./);
+    assert.match(l.panel.textContent, /Its progress, Pause and Stop are on Activity/);
     assert.doesNotMatch(l.panel.textContent, /Another run is under way\. Translate returns when it ends\./);
     // A run the page itself draws (not pausable: a preview) keeps the busy reason.
     const other = show("running", { running: null });
@@ -426,9 +427,9 @@ describe("translate screen states", () => {
 
   it("while a run goes the current language says so and the ticks are locked", () => {
     const l = show("running");
-    // The run's own words are in the sidebar now (its bar left the page); the language row and the line say it here.
+    // The run's progress is on Activity (Activity plan surface 7); the language row and the line say it here.
     assert.match(l.panel.textContent, /A run is working on this language\./);
-    assert.match(l.panel.textContent, /Progress, Pause and Stop are in the sidebar, under Translate\. Stop keeps everything already written\./);
+    assert.match(l.panel.textContent, /Its progress, Pause and Stop are on Activity; Stop keeps everything already written\./);
     assert.ok(l.panel.querySelectorAll("input.translate-tick").every((b) => b.disabled));
   });
   // Owner UI rules: the log, the fix and the status live inside the card that owns them.
@@ -936,10 +937,10 @@ describe("translate screen: handover walk fixes", () => {
   // Owner request: a translation run's bar (progress, times, pace, Pause, Stop) moved from the home's run panel into the
   // sidebar, so the page does not shift as a run starts and ends; no tab draws it, and Review has no compact line. The
   // panel keeps the per-language list, the helper's other jobs and Open Last Log.
-  it("a translation run's bar is not on the page; the panel keeps its languages, other jobs and Open Last Log", () => {
-    const l = show("running", { panel: { totals: { de: 4, ja: 2 }, names: { de: "German", ja: "Japanese" }, ended: null, undo: null,
-      also: [{ id: "j1", label: "other_app: fr", progress: "1 of 9", state: "queued", stateWord: "Waiting",
-        actions: [{ kind: "jobs.run_now", label: "Run Next" }] }] } });
+  // Activity plan surfaces 7 and 8: the run is one line in the panel's slot; its per-language progress, the helper's
+  // other jobs and the run's controls are on Activity only.
+  it("a translation run is one line in the panel with Show in Activity; no per-language bars, Also running or controls", () => {
+    const l = show("running", { panel: { totals: { de: 4, ja: 2 }, names: { de: "German", ja: "Japanese" }, ended: null, undo: null } });
     const run = { id: "w7", tab: "review", label: "Redoing 6 texts", phase: "running", step: "Translating: German", item: "German", done: 2,
       total: 6, startedAt: "2026-11-29T14:03:11Z", pausable: true, languages: 2, text: "appTitle",
       perLocale: { de: { done: 1, at: "2026-11-29T14:04:00Z" }, ja: { done: 1, at: "2026-11-29T14:05:00Z" } }, locale: "ja" };
@@ -947,31 +948,18 @@ describe("translate screen: handover walk fixes", () => {
     l.send({ type: "frame", frame });
     const panelSection = l.panel.querySelectorAll(".translate-panel")[0];
     const doc = l.win.document.body;
-    const bar = doc.querySelectorAll(".run-bar")[0];
-    assert.ok(!visible(bar, doc), "the run bar is in the sidebar, not on the page");
-    assert.ok(!doc.querySelectorAll("button").some((b: FakeElement) => ["Pause", "Stop", "Pause After German"].includes(b.textContent)
-      && visible(b, doc)), "Pause and Stop are the sidebar row's icons");
-    // The line under Translate says where the run's controls are now.
-    assert.match(l.panel.textContent, /Progress, Pause and Stop are in the sidebar, under Translate\./);
-    // The per-language list: each language against what waited at the start.
-    const langs = panelSection.querySelectorAll(".translate-panel-lang");
-    assert.equal(langs.length, 2);
-    assert.match(langs[0].textContent, /German.*1 of 4/);
-    assert.match(langs[1].textContent, /Japanese.*1 of 2/);
-    // Also running: the helper's job with its control, sent as the tab's job op.
-    button(l.panel, "Run Next").click();
-    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "job", args: { id: "j1", action: "jobs.run_now" } });
+    const bar = panelSection.querySelectorAll(".run-bar")[0];
+    assert.ok(visible(bar, doc));
+    assert.match(bar.textContent, /Redoing 6 texts: running\./);
+    assert.ok(!doc.querySelectorAll("button").some((b: FakeElement) => ["Pause", "Stop", "Pause After German", "Run Next"].includes(b.textContent)
+      && visible(b, doc)), "the controls are on Activity");
+    assert.equal(panelSection.querySelectorAll(".translate-panel-lang").length, 0);
+    assert.doesNotMatch(l.panel.textContent, /Also running/);
+    assert.match(l.panel.textContent, /Its progress, Pause and Stop are on Activity/);
     assert.ok(button(l.panel, "Open Last Run Log"));
-    // On Review nothing of the run is drawn either: no compact line (the sidebar shows the run on every tab).
-    // The tab buttons by their tab id: a label alone could match another button's words.
-    const tabButton = (id: string) => doc.querySelectorAll("button").filter((b: FakeElement) => b.getAttribute("data-tab") === id)[0];
-    tabButton("review").click();
-    assert.equal(doc.querySelectorAll(".run-compact").length, 0);
-    assert.ok(!visible(bar, doc));
-    // Once the run ends its summary shows in the panel's slot again: a result belongs beside its card.
+    // Once the run ends its summary shows in the panel's slot: a result belongs beside its card.
     l.send({ type: "frame", frame: { ...frame, run: { ...run, phase: "done", summary: "Redo finished.", endedAt: "2026-11-29T14:10:00Z" } } });
-    tabButton("translate").click();
-    assert.ok(visible(doc.querySelectorAll(".run-bar")[0], doc), "the ended run's summary is on the page");
+    assert.match(panelSection.querySelectorAll(".run-bar")[0].textContent, /Redo finished\./);
   });
 });
 

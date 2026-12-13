@@ -55,7 +55,7 @@ import { projectEntry } from "./projectSettings";
 // The newer-check list the review check already reads (levels preview), counted as Review counts its group.
 import { ReviewCheck, itemId } from "./reviewModel";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
-  tableRowRun, appendTargetLine, languageName } from "./overview";
+  tableRowRun, appendTargetLine } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
 import { HOLDING_ANCHOR, HOLDING_ASIDE_KEY, HOLDING_WRITE_KEY, HoldingData, HoldingView, holdingView, isHoldingData,
   runHoldingFix } from "./translateHolding";
@@ -402,29 +402,10 @@ export interface PanelView {
   ended: { at: string; ms: number | null } | null;
   /** Undo This Run of that ended run (every part of it), or the result of its Undo; null when there is none. */
   undo: UndoLine | null;
-  /**
-   * "Also running": the background helper's open jobs, each with the controls its state allows (jobs.pause,
-   * jobs.resume, jobs.cancel, jobs.run_now). Empty when the helper runs nothing or does not answer.
-   */
-  also: { id: string; label: string; progress: string; state: string; stateWord: string; actions: { kind: string; label: string }[];
-    /** What this job did about unreadable files: fixed duplicates, and languages left out with their fix; absent when none. */
-    skipped?: string;
-    /**
-     * Why a job waits or what last went wrong (the helper's own cause, and when it tries again by itself); absent when
-     * nothing went wrong. Owner: a waiting job shows its reason on screen, not only "Waiting".
-     */
-    why?: string;
-    /** The token of the job's own run log, for Open Log; absent when the helper wrote none. */
-    logRef?: string;
-    /** The note's level: attention while a language is left out, ok when every unreadable file was fixed. */
-    skippedLevel?: "ok" | "attention" }[];
 }
 
-/** The card (data-anchor) of the run panel: Undo This Run and the job controls report there (W7). */
+/** The card (data-anchor) of the run panel: Undo This Run reports there (W7). */
 export const PANEL_CARD = "panel";
-
-/** The job controls the panel offers, and their button words (one place for each). */
-const JOB_ACTIONS = ["jobs.run_now", "jobs.pause", "jobs.resume", "jobs.cancel"] as const;
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
 interface Ended {
@@ -1259,7 +1240,7 @@ function panelView(ctx: TabContext, names: Map<string, string>): PanelView {
   // The ended line is for an ended pausable run only; its working time counts every part and no paused time.
   const ended = newest && newest.pausable && newest.endedAt && newest.phase !== "running" && newest.phase !== "paused"
     ? { at: newest.endedAt, ms: workMs(newest.startedAt, newest.endedAt, newest.priorMs) } : null;
-  return { totals, names: Object.fromEntries(names), ended, undo: undoLine(ctx, PANEL_CARD), also: alsoRunning(ctx) };
+  return { totals, names: Object.fromEntries(names), ended, undo: undoLine(ctx, PANEL_CARD) };
 }
 
 /** Working time of an ended run in milliseconds (every part, no paused time), or null when a time cannot be read. */
@@ -1271,37 +1252,6 @@ function workMs(startedAt: string | undefined, endedAt: string, priorMs: number 
     return null;
   }
   return (priorMs || 0) + Math.max(0, to - from);
-}
-
-/** W7: the helper's open jobs as the panel's "Also running" rows, with the controls each state allows. */
-function alsoRunning(ctx: TabContext): PanelView["also"] {
-  // Without a host that acts on a job, the rows would carry buttons that do nothing, so none are listed.
-  if (!ctx.jobAction) {
-    return [];
-  }
-  const label: Record<(typeof JOB_ACTIONS)[number], string> = { "jobs.run_now": ctx.t("Run Next"), "jobs.pause": ctx.t("Pause"),
-    "jobs.resume": ctx.t("Resume"), "jobs.cancel": ctx.t("Stop") };
-  // The helper's open states in words; a state a newer helper adds is shown as the helper names it.
-  const words: Record<string, string> = { queued: ctx.t("Waiting"), running: ctx.t("Translating"), paused: ctx.t("Paused") };
-  return (ctx.jobs?.() ?? []).map((job) => {
-    // The same rules as the status menu (extension.ts jobsFor): what each state can take.
-    const kinds = JOB_ACTIONS.filter((kind) => jobAllows(kind, job.state));
-    // Each language by the name the table shows (Fix, review: the line used tags such as "ar").
-    const skipped = jobSkipped(ctx, job, (locale) => languageName(ctx, locale));
-    // The helper's cause (daemon/worker.py): with a retry time it waits and tries again by itself, which needs no act.
-    const cause = typeof job.cause === "string" ? job.cause.replace(/\s+/g, " ").trim() : "";
-    const retry = job.retry_at ? new Date(job.retry_at) : null;
-    const why = !cause ? undefined : retry && !Number.isNaN(retry.getTime())
-      ? ctx.t("Tries again by itself at {time}. Last attempt: {cause}", { cause, time: retry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })
-      : ctx.t("Last attempt: {cause}", { cause });
-    return { id: job.job_id,
-      ...(why ? { why } : {}), ...(job.log ? { logRef: ctx.ref(job.log) } : {}),
-      label: ctx.t("{project}: {languages}", { project: job.project, languages: job.locales.join(", ") || ctx.t("all languages") }),
-      progress: ctx.t("{done} of {total}", { done: n(job.done), total: n(job.total) }),
-      state: job.state, stateWord: words[job.state] || job.state, actions: kinds.map((kind) => ({ kind, label: label[kind] })),
-      // Attention only while a language is left out: a fixed duplicate alone is a finished, good result.
-      ...(skipped ? { skipped, skippedLevel: job.skipped?.length ? "attention" as const : "ok" as const } : {}) };
-  });
 }
 
 /**
@@ -1340,21 +1290,6 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     }
   }
   return parts.length ? parts.join(" ") : undefined;
-}
-
-/** True when a helper job in `state` can take `kind` (the status menu's jobsFor rules). */
-function jobAllows(kind: string, state: string): boolean {
-  if (kind === "jobs.resume") {
-    return state === "paused";
-  }
-  if (kind === "jobs.pause") {
-    return state === "running" || state === "queued";
-  }
-  if (kind === "jobs.run_now") {
-    // Run Next moves a waiting job to the front; a running or paused one has its own button.
-    return state === "queued";
-  }
-  return true;
 }
 
 /** A count with the language's thousands separators. */
@@ -2358,9 +2293,6 @@ export const controller: TabController = {
         return "differences";
       case "approveProject":
         return "approval";
-      case "job":
-        // W7: a helper job's control acts from the panel's "Also running".
-        return PANEL_CARD;
       case "menu":
       case "translateOnly":
       case "translateLanguage": {
@@ -2471,15 +2403,6 @@ export const controller: TabController = {
     } else if (op === "manifestReset") {
       // Back to letting the tool find the folder and the file (the store both tabs read).
       resetManifestPlace(ctx);
-      ctx.refresh();
-    } else if (op === "job") {
-      // W7: Pause, Resume, Stop or Run Next on a helper job of "Also running". Only a job and an action the panel shows
-      // now are acted on, so a stale row's click does nothing but redraw the current list.
-      const { id, action } = (args || {}) as { id?: unknown; action?: unknown };
-      const row = panelView(ctx, languageNames(ctx)).also.find((j) => j.id === id);
-      if (row && typeof action === "string" && row.actions.some((a) => a.kind === action) && ctx.jobAction) {
-        await ctx.jobAction(action, row.id);
-      }
       ctx.refresh();
     } else if (op === "preview") {
       ctx.memory.preview = !ctx.memory.preview;

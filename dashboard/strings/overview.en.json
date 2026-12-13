@@ -77,7 +77,6 @@
   "overview.card.language.one": "{language}: {count} text",
   "overview.card.language.other": "{language}: {count} texts",
   "overview.card.more": "More languages are affected.",
-  "overview.card.running": "Working on these texts.",
   "overview.card.info_word": "For information",
   "overview.card.read_only": "Saropa Translate never changes this project: edit the translation files by hand.",
   "overview.save.read_only": "Saropa Translate never changes this project, so these changes stay in Saropa Translate's settings copy and cannot be saved.",
