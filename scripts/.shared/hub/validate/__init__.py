@@ -155,7 +155,7 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     hard += _garble.commentary(english, value, stray)
     hard += _garble.code(english, value)
     # Raw lengths: an echoed rule list or a loop is far longer than the source whatever it holds.
-    hard += _format.length_blowup(english, value)
+    hard += _format.length_blowup(english, value, en_parsed, tr_parsed)
     # A word loop is hard (loop.run); CJK and letter runs stay soft (loop.repeat), sorted apart below.
     loops = _loops.check(english, value)
     hard += loops

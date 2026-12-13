@@ -63,6 +63,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Overview, Problems: the run bar no longer repeats the sentence the card's own result line already says for report export, manifest texts, saving settings, Undo of a setting change or a removal, and a setting changed from a row
 - The refusal for a new `static_json` language file now says in plain words that the English file holds a list and names that English file, which the card links, instead of a path to the file that was never made.
 - Remove Unused Text: a removal that is stopped, fails or answers unreadably after deleting translations now offers Undo for what it deleted, a stopped removal names the texts left, and a removal whose Undo could not be recorded says so with where the files as they were are kept, instead of "A backup is kept.". The dashboard and agent removal return the Undo run and what the run-end check put back.
+- Hard `length.blowup` no longer refuses a correct long ICU plural: text outside the blocks and each branch body are judged against the English parts, so a language with more plural branches (Arabic six against English two) is not counted against the whole English string; an echo in one branch still fires
 - Dashboard removal of unused text: a failure while closing the run no longer replaces the original error, so the partial-removal answer with its Undo run is still given.
 - The "more texts translated wrongly" notification states the real cause and gives the earlier check time once: a checker update says the checker was updated and the files may be unchanged, and changed files no longer read as "language files changed by something else" (English files count too; a changed English text makes its old translation fail).
 
@@ -79,6 +80,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - `translate.py keyscan remove <project> --record-run RUN` records the Undo of a removal run that was cut off; every removal prints its run id and backup folder on stderr before its first write.
 - Tests for the `[[x]]` token repair and the wrong-script revert in `scripts/.shared/hub/tests/test_repair_markup_revert.py` and `extension/test/unit/problems.revert.test.ts`
 - The after_run presets answer carries an `about` map (one plain sentence per step name), kept beside the steps because a step is written verbatim into the project's settings; Languages keeps one line with the step count and a link to After Translating
+- Tests for `length.blowup` on multi-branch plurals and for a failing run close on the dashboard removal error path (original error and Undo answer kept)
 - Tests for After Translating in `extension/test/unit/after.tab.test.ts` (moved from the Languages tests) and `scripts/.shared/hub/tests/test_after_run.py`
 
 ---
