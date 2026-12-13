@@ -137,10 +137,10 @@
     return null;
   }
 
-  /** Opens Translate, where a running translation shows its progress. */
+  /** Opens Activity, the one place a running translation shows its progress (Activity plan surface 9). */
   function translateButton(ctx) {
     return kit.button({ label: t("finish.writing.open"), icon: "arrow-right", kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.send({ type: "switchTab", tab: "translate" }); } });
+      onClick: function () { ctx.send({ type: "switchTab", tab: "activity" }); } });
   }
 
   /** Opens Setup > Languages; the label says what is done there, since two cards send people for different things. */

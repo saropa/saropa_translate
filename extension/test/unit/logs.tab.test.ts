@@ -285,7 +285,7 @@ describe("logs: the screen", () => {
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "logs", op: "select", args: { id: "a.log" } });
   });
 
-  it("shows the chosen log as plain text with Open in Editor by token, and reads a running log every 2 seconds", () => {
+  it("shows the chosen log as plain text with Open in Editor by token; a running log points to Activity, not followed here", () => {
     const s = screen(state(true));
     // The tab's own <pre> (the frame's run bar has one of its own for live output).
     const pre = s.root.findAll((n) => n.tagName === "pre" && (n.getAttribute("class") || "").includes("logs-text"))[0];
@@ -293,9 +293,14 @@ describe("logs: the screen", () => {
     assert.equal(pre.findAll((n) => n.tagName === "b").length, 0, "text, never markup");
     s.button("Open in Editor")!.click();
     assert.deepEqual(s.posted.at(-1), { type: "openRef", ref: "tok1" });
+    // Activity plan surface 13: no tail every 2 seconds; the list is read again every 5 seconds only.
     const before = s.posted.length;
     s.win.advance(2000);
+    assert.deepEqual(s.posted.slice(before), []);
+    s.win.advance(3000);
     assert.deepEqual(s.posted.slice(before), [{ type: "op", tab: "logs", op: "tail", args: null }]);
+    s.button("Follow It on Activity")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "activity" });
   });
 
   // Style guide 7.11: the server and engine event logs never get an end line, so "ended" is information, not a warning.

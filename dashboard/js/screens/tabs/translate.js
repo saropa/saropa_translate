@@ -936,100 +936,24 @@
   }
 
   /**
-   * One language of the run under way or paused: its name, a bar of its texts when the run counted them at its start
-   * (else how many it wrote), and the language under way marked by the spinning icon (the icon is the state).
-   */
-  function panelLanguage(l) {
-    const known = l.total !== null && l.total !== undefined && l.total > 0;
-    const bar = known ? kit.bar() : null;
-    if (bar) { bar.update({ done: Math.min(l.done, l.total), total: l.total }); }
-    return el("li", { class: kit.names("translate-panel-lang", l.current && "is-current") }, [
-      l.current ? kit.icon("loading", { spin: true }) : l.total !== null && l.total !== undefined && l.done >= l.total
-        ? kit.icon("pass", { tone: "ok" }) : kit.icon("circle-outline"),
-      el("span", { class: "translate-panel-name", text: l.name }),
-      bar ? bar.node : el("span", { class: "kit-muted", text: kit.tp("translate.panel.written", l.done) })]);
-  }
-
-  /**
-   * W7: one helper job of "Also running": what it translates, how far, its state, and the controls it allows. A job that
-   * left out a language whose file cannot be read says so under it, with where the fix is (owner rule: a language
-   * without issues is never blocked, so the job runs the rest and the skipped one is named, never hidden).
-   */
-  function alsoRow(job) {
-    // The row is the list item itself; with a skipped note both sit in one list item (no list item inside another).
-    // With a note under it (skipped files, or why it waits) the row and its notes share one list item.
-    const row = el(job.skipped || job.why ? "div" : "li", { class: "translate-also-row" }, [
-      el("span", { class: "translate-grow", text: job.label }),
-      el("span", { class: "kit-muted", text: job.progress }),
-      el("span", { class: "kit-muted", text: job.stateWord }),
-      el("div", { class: "kit-actions" }, job.actions.map(function (a) {
-        return kit.button({ label: a.label, kind: "secondary", onClick: function () { ctx.op("job", { id: job.id, action: a.kind }); } });
-      }).concat(job.logRef ? [kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
-        // The job's own run log, written live by the helper (owner: "nothing for me to inspect").
-        onClick: function () { ctx.openRef(job.logRef); } })] : []))]);
-    // Why the job waits or what last went wrong: plain muted info (it tries again by itself, so nothing to do here).
-    const why = job.why ? el("p", { class: "kit-muted", role: "status", text: job.why }) : null;
-    if (!job.skipped && !why) { return row; }
-    if (!job.skipped) { return el("li", { class: "translate-also-item" }, [row, why]); }
-    // One marker for the line (its frame, no badge inside it), the fix in the sentence itself. Attention while a
-    // language is left out; ok when the job only fixed duplicate texts (their Undo is on the language's row).
-    const note = kit.statusFrame(el("p", { class: "translate-also-skipped", role: "status", text: job.skipped }),
-      job.skippedLevel === "ok" ? "ok" : "attention");
-    return el("li", { class: "translate-also-item" }, [row, why, note]);
-  }
-
-  /**
-   * The home's run panel (UX redesign W7), its top section: the frame places the run bar in its slot (X of N, percent,
-   * words a minute, expected end, the current text, Pause, Pause After {language}, Stop); this draws what the bar does
-   * not say: the per-language progress, the last run's result card with its next step and Undo This Run, the helper's
-   * other jobs, and Open Last Log. Every part is drawn only while it has something to say.
+   * The home's run panel (UX redesign W7), its top section: the frame places the run's one line in its slot (running or
+   * paused with Show in Activity; ended with its verdict). This draws the last run's result card with Undo This Run and
+   * Open Last Log. Activity plan surfaces 7 and 8: the per-language progress and the helper's other jobs ("Also
+   * running") are gone; Activity shows both.
    */
   function drawPanel() {
-    const panel = state.panel || { totals: null, names: {}, ended: null, undo: null, also: [] };
+    const panel = state.panel || { totals: null, names: {}, ended: null, undo: null };
     drawPanelLive();
     // The ended line and Undo This Run on their own, for a run whose result this tab's card does not show.
     const alone = !view.undoInResult && (panel.undo || (panel.ended && !(state.result && state.result.kind === "translate")));
     view.panelUndo.replaceChildren.apply(view.panelUndo, alone ? [endedLine(), kit.undoLine(panel.undo, ctx)].filter(Boolean) : []);
     view.panelUndo.hidden = !alone;
-    view.panelAlso.replaceChildren.apply(view.panelAlso, panel.also.length ? [
-      el("h3", { class: "translate-title", text: t("translate.panel.also") }),
-      el("ul", { class: "translate-also" }, panel.also.map(alsoRow))] : []);
-    view.panelAlso.hidden = !panel.also.length;
   }
 
-  /**
-   * The parts of the panel that follow each progress frame: the per-language rows and Open Last Log. Kept apart from
-   * drawPanel so a frame never rebuilds Undo This Run or a job's button while its click is being acted on.
-   */
+  /** The part of the panel that follows each frame: Open Last Log, offered once a run ended or while one goes or waits. */
   function drawPanelLive() {
-    const panel = state.panel || { totals: null, names: {}, ended: null, undo: null, also: [] };
-    const languages = panelLanguages(panel);
-    view.panelLanguages.replaceChildren.apply(view.panelLanguages, languages.map(panelLanguage));
-    view.panelLanguages.hidden = !languages.length;
-    // The list's title goes with the list.
-    view.panelLanguagesTitle.hidden = !languages.length;
-    // Open Last Log (moved from the sidebar's "..." menu) is offered while the panel shows any run.
-    view.panelLog.hidden = !(languages.length || panel.ended || panel.undo || busy() || paused());
-  }
-
-  /**
-   * The per-language rows of the translation run under way, else the paused one, from the frame (so they move with each
-   * progress line): the languages counted at its start first, in that order, then any the run named that were not.
-   * Empty with no such run, or for a run that names no language (a run over one language needs no list).
-   */
-  function panelLanguages(panel) {
-    const frame = ctx.frame() || {};
-    const live = frame.run && frame.run.pausable && frame.run.phase === "running" ? frame.run : frame.paused || null;
-    if (!live) { return []; }
-    const per = live.perLocale || {};
-    const totals = panel.totals || {};
-    const locales = Object.keys(totals).concat(Object.keys(per).filter(function (l) { return !(l in totals); }));
-    // One language is the run bar itself: a list of one would say the bar's numbers twice.
-    if (locales.length < 2) { return []; }
-    return locales.map(function (locale) {
-      return { locale: locale, name: panel.names[locale] || locale, done: per[locale] ? per[locale].done : 0,
-        total: locale in totals ? totals[locale] : null, current: live.phase === "running" && live.locale === locale };
-    });
+    const panel = state.panel || { totals: null, names: {}, ended: null, undo: null };
+    view.panelLog.hidden = !(panel.ended || panel.undo || busy() || paused());
   }
 
   /** Language names of the regional tags; a language not in the project yet is named by the platform. */
@@ -1879,19 +1803,15 @@
       // The translation's run bar (progress, Stop, failure) and its question open here, under Translate. Fix:
       // the slot sat inside the actions box, which is hidden with nothing counted, hiding the run with it.
       view.runSlot = kit.runSlot("translate");
-      // W7: the run panel, the home's top section. The frame puts a translation run's or redo's bar in its slot; the
-      // per-language progress, the result card (moved here from below the summary), Undo This Run of a run this tab's
-      // card does not show, the helper's other jobs and Open Last Log follow it.
-      view.panelLanguages = el("ul", { class: "translate-panel-langs", hidden: true });
-      // Fix: the per-language bars had no title saying what they show.
-      view.panelLanguagesTitle = el("h3", { class: "translate-title", hidden: true, text: t("translate.panel.by_language") });
+      // W7: the run panel, the home's top section. The frame puts a translation run's or redo's one line in its slot;
+      // the result card (moved here from below the summary), Undo This Run of a run this tab's card does not show and
+      // Open Last Log follow it.
       view.panelUndo = el("div", { class: "translate-panel-undo", hidden: true });
-      view.panelAlso = el("div", { class: "translate-panel-also", hidden: true });
       view.panelLog = el("div", { class: "kit-actions translate-panel-log", hidden: true }, [
         kit.button({ label: t("translate.panel.open_last_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openLastLog"); } })]);
       view.panel = el("section", { class: "translate-panel", "aria-label": t("translate.panel.label") }, [
-        kit.runSlot("panel"), view.panelLanguagesTitle, view.panelLanguages, view.result, view.panelUndo, view.panelAlso, view.panelLog]);
+        kit.runSlot("panel"), view.result, view.panelUndo, view.panelLog]);
       // The button and its question come before the long lists, in view at 1280 x 800. The preview opens directly
       // under the actions: it had opened below the settings lines, away from the button that asked for it.
       // The order of UI plan 4.4: headline and Translate, the languages and model lines, the last run, then the
