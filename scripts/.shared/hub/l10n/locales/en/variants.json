@@ -15,7 +15,7 @@
   "variants.written": "Wrote {count} values.",
   "variants.would_create": "Would create the empty file {path} [{locale}].",
   "variants.created": "Created the empty file {path}.",
-  "variants.create_refused": "Could not create {path} [{locale}]: {reason}",
+  "variants.create_refused": "Could not create the translation file for {locale}: {reason}",
   "variants.opt.json": "print one JSON document: with --dry-run what would be written (variants-dry.v1), else what was written and the backup run that undoes it (variants-run.v1)",
   "variants.progress.plan": "Reading the English texts",
   "variants.progress.write": "Writing regional English",

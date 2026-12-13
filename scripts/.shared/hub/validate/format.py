@@ -1,7 +1,8 @@
 """Whole-value checks: empty, brace balance, known-bad, length ratio, button labels.
 
 Hard (plan 3.10): ``empty``, ``brace.imbalance``, ``known_bad``; and
-``newline.escaped``, a line break typed as backslash and "n".
+``newline.escaped``, a line break typed as backslash and "n"; and
+``length.blowup``, a value over 4 times English plus 10 characters.
 Soft (plan 4.1, WS03 task 7): ``length.ratio`` outside 0.3-3.0 and
 ``label.infinitive`` for es, fr, it and pt button labels, where UI
 convention is the infinitive ("Guardar", "Enregistrer", "Salvare").
@@ -21,6 +22,10 @@ RATIO_MIN, RATIO_MAX = 0.3, 3.0
 # value this short or shorter is not judged; a short English label that
 # grew into a sentence is longer than this and still is.
 _RATIO_MIN_VALUE_LEN = 12
+# Hard limit for an extreme blowup (an echoed rule list or a loop): longer than
+# 4 x English + 10 characters. Source: saropa.com bug
+# saropa_com_mt_tm_prompt_echo_and_repetition ("4 x source length + 10").
+BLOWUP_FACTOR, BLOWUP_SLACK = 4, 10
 
 
 def is_empty(english: str, value: str) -> bool:
@@ -108,6 +113,27 @@ def known_bad(value: str, ctx: ValidateContext) -> list[Finding]:
     if value in ctx.known_bad_values:
         return [finding("known_bad", "value is on the known-bad list for this string")]
     return []
+
+
+def length_blowup(english: str, value: str) -> list[Finding]:
+    """length.blowup (hard): value longer than BLOWUP_FACTOR x English plus BLOWUP_SLACK characters.
+
+    Fix for the saropa.com TM report (48 entries up to 5936 characters for a
+    58-character source): a model echoed its own rule list or looped, and the
+    soft ``length.ratio`` (3.0) only reported it, so the page generator
+    accepted it. A separate hard id, because an id never moves between hard
+    and soft. The slack keeps a short English label that legitimately grows
+    into a phrase (``OK`` -> a long word) out of this check; those still get
+    the soft ratio finding.
+    """
+    # Empty English has no length to compare against.
+    if not english:
+        return []
+    if len(value) <= BLOWUP_FACTOR * len(english) + BLOWUP_SLACK:
+        return []
+    return [finding("length.blowup",
+                    f"length {len(value)} is more than {BLOWUP_FACTOR} times English {len(english)} plus {BLOWUP_SLACK}",
+                    expected=len(english), actual=len(value))]
 
 
 def length_ratio(english: str, value: str) -> list[Finding]:

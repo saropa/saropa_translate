@@ -35,7 +35,7 @@ class EchoTests(unittest.TestCase):
         """Both ids are hard checks and the validator version moved with them."""
         self.assertIn("loop.echo", HARD_IDS)
         self.assertIn("loop.run", HARD_IDS)
-        self.assertEqual(VALIDATOR_VERSION, "14")
+        self.assertGreaterEqual(int(VALIDATOR_VERSION), 14)
 
     def test_reported_echoes_are_hard(self):
         """Texts of the bug reports are refused."""

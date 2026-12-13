@@ -55,6 +55,8 @@ LINE_BREAK = "restore_line_break"
 MARKUP_SPACING = "restore_markup_token"
 # The open and close of one [[x]] pair that came out in the wrong order, swapped back (markup_fix).
 MARKUP_ORDER = "reorder_markup_pair"
+# A plural form's own singular wording put back from the value an engine write dropped it from.
+SINGULAR_FORM = "restore_singular_form"
 
 # repair.v1 skip reasons (catalog keys in hub/l10n/locales/en/repair.json).
 NO_SAFE_FIX = "repair.skip.no_safe_fix"
@@ -610,6 +612,53 @@ def plural_fix(english: str, value: str, ctx: ValidateContext, *, keep_shared: b
     if not edits:
         raise NoFix(NO_SAFE_FIX)
     return apply_edits(value, edits, PLURAL_FORM, needs_review=True)
+
+
+def restore_singular_fix(previous: str, value: str, profile: str, locale: str, english: str | None = None) -> Fix:
+    """*value* with the singular wording *previous* held, put back where an engine write dropped it.
+
+    Fix (bug: contacts plural_singular_text_dropped_by_redo): a redo swapped
+    ARB ``=1{1 autre enregistrement}`` for ``one`` asked from English
+    ``other``, so ``one`` read like ``other`` and the only singular words
+    were gone. Plural Fix never saw it: the new value passes every check, so
+    no row exists to repair. The old value is the evidence (the run's
+    backup); ``singular_guard.lost_pairs`` finds the pairs, the same reader
+    the write guard uses.
+
+    The form comes back as the pair's keyword (``one``) with the old
+    words: an old ``=1`` text becomes its keyword form with the count in
+    place of its one digit (``_keyword_from_exact``), an old keyword text is
+    copied as it was. Raises ``NoFix(NO_SAFE_FIX)`` when nothing was lost,
+    and ``NoFix(PLURAL_NEEDS_WORDS)`` when an old ``=N`` text writes no
+    single digit to turn into the count ("Un fichier"), since which words
+    stay right for the other counts of the keyword is a person's call. All
+    or nothing, like ``plural_fix``. Always marked for review.
+    """
+    # Late import: hub.write imports the repair engine's package through commit, so a top-level one is circular.
+    from hub.write import singular_guard  # noqa: PLC0415
+
+    lost = singular_guard.lost_pairs(previous, value, profile, locale, english)
+    if not lost:
+        raise NoFix(NO_SAFE_FIX)
+    edits: list[Edit] = []
+    for _ident, old_block, new_block, exact, name in lost:
+        old_form = singular_guard.own_branch(old_block, exact, name)
+        other = next((b for b in new_block.branches if b.selector == "other"), None)
+        # Rewrite the keyword form when the value has it, else the exact form (the guard saw either).
+        target = next((b for b in new_block.branches if b.selector == name),
+                      next((b for b in new_block.branches if b.selector == exact), None))
+        if old_form is None or target is None or other is None:
+            raise NoFix(NO_SAFE_FIX)
+        if old_form.selector.startswith("="):
+            body = _keyword_from_exact(previous, old_form, _count_token(new_block, other, profile))
+            # No single digit to turn into the count: the old text is right for 1 only, so no text is safe.
+            if body is None:
+                raise NoFix(PLURAL_NEEDS_WORDS)
+        else:
+            # An old keyword text already writes the count the way its value does.
+            body = previous[old_form.start:old_form.end]
+        edits.append(Edit(target.start, target.end, body))
+    return apply_edits(value, edits, SINGULAR_FORM, needs_review=True)
 
 
 def line_break_fix(english: str, value: str) -> Fix:

@@ -32,6 +32,8 @@ from hub import causes, cli, project_config  # noqa: E402
 from hub.adapters import base  # noqa: E402
 from hub.health import unused  # noqa: E402
 from hub.cli import audit as audit_cli  # noqa: E402
+from hub.write.backup import BackupError  # noqa: E402
+from pathlib import Path  # noqa: E402
 from hub.keyscan import (C17_KEY, KINDS, KeyScanError, ResourceClash, matching_resources, resource_cfgs,  # noqa: E402
                          scan_config, scan_project)
 
@@ -78,6 +80,13 @@ class CliCase(unittest.TestCase):
         root = self.tmp / name
         shutil.copytree(FIXTURES / name, root)
         return root
+
+    def run_restore(self, *argv: str) -> tuple[int, str, str]:
+        """``restore ...`` against the same temp hub; returns (code, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", *argv])
+        return code, out.getvalue(), err.getvalue()
 
 
 class ScanCliTests(CliCase):
@@ -271,13 +280,6 @@ class RemoveCliTests(CliCase):
         self.assertEqual(code, 0, err)
         self.assertIn('-  "unusedKey": "Never shown",', err)
         self.assertEqual(json.loads(out)["removed"], 1)
-
-    def run_restore(self, *argv: str) -> tuple[int, str, str]:
-        """``restore ...`` against the same temp hub; returns (code, stdout, stderr)."""
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", *argv])
-        return code, out.getvalue(), err.getvalue()
 
     def test_registered_not_approved_gets_change_set(self):
         """Registered without approval: change set only, no file changes."""
@@ -828,6 +830,102 @@ class ItemListCliTests(CliCase):
         self.assertEqual([(i["resource"], i["key"], i["codes"]) for i in doc["refused_items"]],
                          [(self.APP_EN, "unusedKey", ["blocked"])])
         self.assertTrue(doc["backup_run"])
+
+
+    def _fail_second_write(self):
+        """A c6_writer replacement whose second value raises, after the first was really written."""
+        from hub.keyscan import remove as remove_mod
+        real = remove_mod.c6_writer
+
+        def make(project, run_id, reason, provenance=None):
+            inner = real(project, run_id, reason, provenance)
+            calls = []
+
+            class Failing:
+                """Delegates to C6; the second call fails like a disk error mid-removal."""
+                check = getattr(inner, "check", None)
+
+                def __call__(self, *args, **kwargs):
+                    calls.append(1)
+                    if len(calls) == 2:
+                        raise RuntimeError("disk gone")
+                    return inner(*args, **kwargs)
+            return Failing()
+        return make
+
+    def test_error_after_a_write_reports_it_and_offers_undo(self):
+        """Gap a: an error after the first value was written still answers with what went, and Undo works."""
+        self.add_keys({"spareKey": "Spare"}, {"spareKey": "Ersatz"})
+        self.register()
+        before = {p: p.read_bytes() for p in self.root.rglob("*.arb")}
+        with mock.patch("hub.cli.keyscan.c6_writer", self._fail_second_write()):
+            code, out, err = self.items_run([{"resource": self.APP_EN, "key": "unusedKey"},
+                                             {"resource": self.APP_EN, "key": "spareKey"}])
+        self.assertEqual(code, 1, err)
+        doc = json.loads(out)
+        self.assertTrue(doc["written"])
+        self.assertEqual(doc["removed"], 1)
+        self.assertIn("disk gone", doc["interrupted"])
+        self.assertTrue(doc["backup_run"])
+        # The run id is told on stderr before the first write (gap c).
+        self.assertIn(doc["backup_run"], err)
+        code, out, err = self.run_restore("demo_arb", f"--run={doc['backup_run']}", "--apply", "--json",
+                                          "--backup-root", str(self.tmp / "backups"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*.arb")}, before)
+
+    def test_error_before_any_write_claims_nothing(self):
+        """Gap a: an error on the first value writes nothing, so no removal is claimed and the error goes up."""
+        self.register()
+
+        def boom(*_a, **_k):
+            raise RuntimeError("disk gone")
+        with mock.patch("hub.cli.keyscan.c6_writer", lambda *a, **k: boom):
+            with self.assertRaises(RuntimeError):
+                self.items_run([{"resource": self.APP_EN, "key": "unusedKey"}])
+
+    def test_undo_record_failure_says_so_and_names_the_backup(self):
+        """Gap b: values removed but no Undo recorded: the answer says so and names the folder with the old files."""
+        self.register()
+        with mock.patch("hub.cli.keyscan.file_undo.finish", side_effect=BackupError("record failed")):
+            code, out, err = self.items_run([{"resource": self.APP_EN, "key": "unusedKey"}])
+        doc = json.loads(out)
+        self.assertEqual((doc["written"], doc["removed"], doc["backup_run"]), (True, 1, None))
+        self.assertTrue(doc["backup_folder"])
+        self.assertTrue(Path(doc["backup_folder"]).is_dir())
+
+    def test_undo_record_failure_text_mode_says_no_undo(self):
+        """Gap b: the plain output no longer leaves "a backup is kept" as the only claim; it says Undo is missing."""
+        self.register()
+        with mock.patch("hub.cli.keyscan.file_undo.finish", side_effect=BackupError("record failed")), \
+                mock.patch.dict("os.environ", {"SAROPA_TRANSLATE_CLICK": "confirmed"}), \
+                mock.patch("hub.engines.gate.agent_variables", return_value=[]):
+            code, out, _ = self.run_cli("remove", "demo_arb", "unusedKey", "--resource", "app",
+                                        "--backup-root", str(self.tmp / "backups"))
+        self.assertIn("Undo could not be recorded", out)
+
+    def test_record_run_makes_a_cut_off_run_undoable(self):
+        """Gap c: a run with no record (hard stop, unreadable answer) gets its Undo from --record-run."""
+        self.register()
+        before = {p: p.read_bytes() for p in self.root.rglob("*.arb")}
+        with mock.patch("hub.cli.keyscan.file_undo.finish", side_effect=BackupError("cut off")):
+            _, _, err = self.items_run([{"resource": self.APP_EN, "key": "unusedKey"}])
+        run = next(line.split()[2] for line in err.splitlines() if line.startswith("Removal run "))
+        backups = str(self.tmp / "backups")
+        code, out, err = self.run_cli("remove", "demo_arb", "--record-run", run, "--json", "--backup-root", backups)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["backup_run"], run)
+        code, _, err = self.run_restore("demo_arb", f"--run={run}", "--apply", "--json", "--backup-root", backups)
+        self.assertEqual(code, 0, err)
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*.arb")}, before)
+
+    def test_record_run_unknown_run_is_refused(self):
+        """Gap c: a run id with no backup is refused with its reason, nothing is recorded."""
+        self.register()
+        code, out, _ = self.run_cli("remove", "demo_arb", "--record-run", "keyscan-none", "--json",
+                                    "--backup-root", str(self.tmp / "backups"))
+        self.assertEqual(code, 1)
+        self.assertFalse(json.loads(out)["recorded"])
 
 
 if __name__ == "__main__":

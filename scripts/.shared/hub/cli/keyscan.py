@@ -124,6 +124,9 @@ def configure(parser) -> None:
     # The screens read the preview as data (which language files a removal writes), not as a diff.
     r.add_argument("--json", action="store_true", help=_help("keyscan.opt.json"))
     r.add_argument("--reason", default=None, help=_help("keyscan.opt.reason"))
+    # Fix (keyscan_undo): a removal cut off by a hard stop never recorded its Undo; a screen that saw the run id
+    # in the run's log asks for the record to be made afterwards.
+    r.add_argument("--record-run", dest="record_run", default=None, metavar="RUN", help=_help("keyscan.opt.record_run"))
     r.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                    help=_help("keyscan.opt.backup_root"))
 
@@ -349,6 +352,15 @@ def _item_answer(preview, owners: dict[tuple[str, str], set[str]], removed: set[
 
 def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     """Preview, then (typed or clicked yes) carry out the removal or print its change set."""
+    # Fix (keyscan_undo gap c): recording the Undo of a cut-off run needs no items and removes nothing.
+    if getattr(args, "record_run", None):
+        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
+        ok, message = record_cut_off_run(project, args.record_run)
+        if getattr(args, "json", False):
+            _common.print_json({"recorded": ok, "backup_run": args.record_run if ok else None, "message": message})
+        else:
+            print(message)
+        return _common.OK if ok else _common.FAILED
     items = _items(args)
     result = scan_config(target.root, config)
     cfgs = resource_cfgs(config)
@@ -416,22 +428,59 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str,
     """
     project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
     run_id = new_run_id()
+    as_json = bool(getattr(args, "json", False))
     reason = args.reason or t("keyscan.remove.default_reason")
+    # Fix (keyscan_undo gap c): the run id is told before the first write, on stderr (stdout stays one document),
+    # so a screen whose process was stopped hard, or whose answer could not be read, can still find the run and
+    # have its Undo recorded (--record-run).
+    print(t("keyscan.remove.run_started", run=run_id, folder=_run_folder(project, run_id)), file=sys.stderr, flush=True)
     try:
         outcome = apply_removal(preview, project=target.name, target=where, confirmed_by=confirmed_by,
                                 writer=c6_writer(project, run_id, reason))
-    except BackupError as exc:
-        # No backup, no write (WS09 invariant 4).
-        end_run(run_id)
-        _common.err(t("keyscan.remove.backup_error", error=str(exc)))
+    except BaseException as exc:
+        # Close the run on any failure so its writes are still re-verified.
+        try:
+            end_run(run_id)
+        except Exception:  # noqa: BLE001 - the original failure is the one to report
+            pass
+        partial = getattr(exc, "partial_removal", None)
+        written = partial.writes if partial is not None else 0
+        # No value was written: nothing to undo or claim. A backup that could not be made says so (WS09
+        # invariant 4: no backup, no write).
+        if not written:
+            if isinstance(exc, BackupError):
+                _common.err(t("keyscan.remove.backup_error", error=str(exc)))
+                return _common.FAILED
+            raise
+        # Fix (keyscan_undo gap a): values were removed before the failure or stop. The whole-file run is recorded
+        # so Undo works, and the answer says what went and how to take it back, instead of leaving it unsaid.
+        backup_run = _record_file_run(project, preview, partial, run_id)
+        folder = _run_folder(project, run_id)
+        if as_json:
+            _common.print_json({
+                "resource": preview.resource, "resources": list(preview.resources),
+                "unchecked": list(preview.unchecked), "keys": list(preview.keys), "written": True,
+                "removed": partial.writes, "removed_keys": list(partial.removed_keys),
+                "kept": [k.as_dict() for k in preview.kept],
+                "refused": [{"key": i.key, "path": i.path, "locale": i.locale, "reason": i.reason, "codes": list(i.codes)}
+                            for i in partial.refused],
+                **_item_answer(preview, owners, set(partial.removed_items), partial.refused),
+                "verify": [], "source_edits": list(partial.source_edits), "backup_run": backup_run,
+                "backup_folder": str(folder), "interrupted": str(exc) or type(exc).__name__})
+        elif backup_run:
+            print(t("keyscan.remove.interrupted", count=partial.writes, error=str(exc) or type(exc).__name__,
+                    project=target.name, run=backup_run))
+        else:
+            print(t("keyscan.remove.interrupted_none_undo", count=partial.writes,
+                    error=str(exc) or type(exc).__name__, folder=folder))
+        # A stop (Ctrl+C, a signal) is not swallowed: it ends the process after the answer is out.
+        if not isinstance(exc, Exception):
+            raise
         return _common.FAILED
-    except BaseException:
-        # Close the run on any other failure so its writes are still re-verified.
-        end_run(run_id)
-        raise
     report = end_run(run_id)
     backup_run = _record_file_run(project, preview, outcome, run_id)
-    if getattr(args, "json", False):
+    folder = _run_folder(project, run_id)
+    if as_json:
         # One document for a screen: the counts, what was refused and the run its Undo restores.
         _common.print_json({
             "resource": preview.resource, "resources": list(preview.resources), "unchecked": list(preview.unchecked),
@@ -445,9 +494,15 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str,
             # Review items 1 and 2: the same as the caller's items, so a screen hides, keeps or marks each row by
             # its own file and ID, even when this run exits 1 because one value was refused.
             **_item_answer(preview, owners, set(outcome.removed_items), outcome.refused),
-            "verify": list(report.restored), "source_edits": list(outcome.source_edits), "backup_run": backup_run})
+            "verify": list(report.restored), "source_edits": list(outcome.source_edits), "backup_run": backup_run,
+            # Fix (keyscan_undo gap b): values were removed but no Undo could be recorded; the screen says so and
+            # names the folder holding the files as they were, so the texts can be copied back by hand.
+            "backup_folder": str(folder) if outcome.writes and not backup_run else None})
         return _common.OK if not outcome.refused and report.ok else _common.FAILED
     print(t("keyscan.remove.done", count=outcome.writes))
+    # Fix (keyscan_undo gap b): said in words when no Undo exists, so "a backup is kept" is never read as Undo.
+    if outcome.writes and not backup_run:
+        print(t("keyscan.remove.no_undo", count=outcome.writes, folder=folder))
     for item in outcome.refused:
         print(t("keyscan.remove.value_refused", key=item.key, path=item.path, reason=item.reason))
     for line in report.restored:
@@ -462,6 +517,31 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str,
         print(t("keyscan.remove.unchecked", names=", ".join(preview.unchecked)))
     # Any refused or restored value means the removal is not complete.
     return _common.OK if not outcome.refused and report.ok else _common.FAILED
+
+
+def _run_folder(project: ProjectRef, run_id: str) -> Path:
+    """The folder holding the run's backup copies (the same one C6 wrote), for a line that names it."""
+    root = project.backup_root if project.backup_root is not None else default_root()
+    return RunBackup(Path(root), project.name, run_id).folder
+
+
+def record_cut_off_run(project: ProjectRef, run_id: str) -> tuple[bool, str]:
+    """Record the Undo of a removal run that was cut off before it could (``--record-run``).
+
+    Fix (keyscan_undo gap c): a hard stop or an unreadable answer left a run backup with no whole-file record, so
+    ``restore --run`` refused it. The backed-up language files are the ones the run may have changed; their current
+    state is recorded now. Returns ``(ok, message)``; the run is left alone when it is already recorded.
+    """
+    from hub.write.restore import load_run  # noqa: PLC0415 - restore pulls in the catalog layer; loaded on use only
+    root = project.backup_root if project.backup_root is not None else default_root()
+    if file_undo.is_file_run(Path(root), project.name, run_id):
+        return True, t("keyscan.remove.recorded", project=project.name, run=run_id)
+    try:
+        backup = load_run(Path(root), project.name, run_id)
+        file_undo.finish(file_undo.FileRun(backup, Path(project.root), tuple(sorted(backup.saved))))
+    except BackupError as exc:
+        return False, t("keyscan.remove.record_failed", run=run_id, error=str(exc))
+    return True, t("keyscan.remove.recorded", project=project.name, run=run_id)
 
 
 def _record_file_run(project: ProjectRef, preview, outcome, run_id: str) -> str | None:

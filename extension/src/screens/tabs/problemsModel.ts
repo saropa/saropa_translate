@@ -1344,6 +1344,44 @@ export function removalWritten(json: unknown): boolean | null {
   return typeof written === "boolean" ? written : null;
 }
 
+/**
+ * Whether a removal answer says it stopped early (`interrupted`): an error or a stop came after some values were
+ * written. The values written before it are named and have their Undo; the texts it did not reach stay listed.
+ */
+export function removalInterrupted(json: unknown): boolean {
+  const note = json && typeof json === "object" ? (json as { interrupted?: unknown }).interrupted : undefined;
+  return typeof note === "string" && note.length > 0;
+}
+
+/**
+ * Whether a removal answer says values were removed but no Undo could be recorded: it names the folder holding the
+ * files as they were (`backup_folder`) beside a null `backup_run`. The line then says Undo is not available.
+ */
+export function removalWithoutUndo(json: unknown): boolean {
+  const doc = json && typeof json === "object" ? json as { backup_folder?: unknown; backup_run?: unknown } : null;
+  return !!doc && typeof doc.backup_folder === "string" && doc.backup_folder.length > 0 && !doc.backup_run;
+}
+
+/**
+ * The run id a removal printed before its first write (stderr, so it is in the run's log): the first id of the
+ * `keyscan-<time>-<hex>` shape. Language-independent on purpose: the sentence around it is translated.
+ */
+export function runStartedIn(logText: string): string | null {
+  const found = /keyscan-\d{8}T\d{6}Z-[0-9a-f]{8}/.exec(logText);
+  return found ? found[0] : null;
+}
+
+/** `keyscan remove --record-run RUN --json -- project`: record the Undo of a removal run that was cut off. */
+export function recordRunArgs(project: string, run: string): string[] {
+  return ["keyscan", "remove", "--record-run", run, "--json", "--", project];
+}
+
+/** The run id a `--record-run` answer says it recorded (`recorded` true and `backup_run`); null otherwise. */
+export function recordedRun(json: unknown): string | null {
+  const doc = json && typeof json === "object" ? json as { recorded?: unknown; backup_run?: unknown } : null;
+  return doc && doc.recorded === true && typeof doc.backup_run === "string" && doc.backup_run ? doc.backup_run : null;
+}
+
 /** The number of language values a removal wrote (`removed`); 0 when the answer does not say. */
 export function removedCount(json: unknown): number {
   const count = json && typeof json === "object" ? (json as { removed?: unknown }).removed : undefined;
