@@ -37,6 +37,10 @@ FILES = {
     f"{EXT}/src/b.ts": 'import { a } from "./a";\n',
     f"{EXT}/test/unit/b.test.ts": 'import { x } from "../../src/b";\n',
     f"{EXT}/test/unit/page.test.ts": 'read(path.join(DASHBOARD, "js", "page.js"));\n',
+    f"{EXT}/src/screens/c.ts": "export const c = 1;\n",
+    f"{EXT}/test/unit/c.test.ts": 'import { c } from "../../src/screens/c";\n',
+    f"{EXT}/test/unit/c.more.test.ts": 'import { c } from "../../src/screens/c";\n',
+    f"{EXT}/test/unit/guard.test.ts": 'const d = readdirSync(path.join(ROOT, "src", "screens"));\n',
     "dashboard/js/page.js": "",
     "docs/note.md": "",
 }
@@ -91,9 +95,27 @@ class SelectTests(unittest.TestCase):
 
     def test_extension_imports_and_files_read_by_path(self):
         """TypeScript imports are followed to the nearest tested file; a script read by name counts."""
-        self.assertEqual(self.picked(f"{EXT}/src/b.ts"), {B_TEST})
-        self.assertEqual(self.picked(f"{EXT}/src/a.ts"), {B_TEST})
+        # The folder-listing guard of the fixture also covers any change under src.
+        guard = f"{EXT}/test/unit/guard.test.ts"
+        self.assertEqual(self.picked(f"{EXT}/src/b.ts"), {B_TEST, guard})
+        self.assertEqual(self.picked(f"{EXT}/src/a.ts"), {B_TEST, guard})
         self.assertEqual(self.picked("dashboard/js/page.js"), {PAGE_TEST})
+
+    def test_a_changed_test_selects_the_sibling_tests_of_its_module(self):
+        """A test importing a module a changed test imports is selected, by its own path."""
+        c_more = f"{EXT}/test/unit/c.more.test.ts"
+        c_test = f"{EXT}/test/unit/c.test.ts"
+        self.assertEqual(self.picked(c_test), {c_test, c_more})
+        # A test with no sibling selects only itself.
+        self.assertEqual(self.picked(B_TEST), {B_TEST})
+
+    def test_a_guard_listing_a_folder_is_selected_for_a_change_there(self):
+        """A readdirSync test is found by the folder names in its code, with no table entry."""
+        guard = f"{EXT}/test/unit/guard.test.ts"
+        self.assertNotIn(guard, test_select.SCANNERS)
+        self.assertIn(guard, self.picked(f"{EXT}/src/a.ts"))
+        # A change outside the folders it names does not select it.
+        self.assertNotIn(guard, self.picked("dashboard/js/page.js"))
 
     def test_a_changed_test_runs_and_a_document_selects_nothing(self):
         """The test file itself is selected; a note no test reads changes no result."""
