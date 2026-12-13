@@ -1,6 +1,6 @@
 # BUG: A run replaces a singular "=1" text with a "one" form written from English "other"
 
-**Status: Fix Ready** (code and guard done; the model's answers to the new request need one owner-approved run to judge)
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -114,3 +114,9 @@ A refused answer is now held by runs and background jobs alike, named in plain w
 - saropa_translate commit: when read, the tree holding validator version 11
 - Model tag recorded by the run: qwen3.5:9b, prompt version 7
 - Nothing was run against a model to file this.
+
+---
+
+## Closing (2026-12-13)
+
+Closed 2026-12-13. The request change, the singular guard and the held-answer flow are on main with 49 tests. The one open question (whether qwen3.5:9b keeps singular wording with the new request) needs an owner-approved model run, so it moved to `bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md` (check 1). The guard keeps the old text whatever the model answers, so no wrong value is written while that check waits.

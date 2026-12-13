@@ -1,6 +1,6 @@
 # BUG: Problems tab cannot hand its list to an AI, and "Fix" does not say what it does
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -335,3 +335,16 @@ None.
 - Installed extensions: 0.4.2 and 0.4.3
 - Ollama: not used
 - Consumer project and target path: `jupiter-tablet`, `D:\src\jupiter-tablet`, `lib/l10n/app_{tag}.arb` (read only)
+
+---
+
+## Closing (2026-12-13)
+
+Every part of the suggested fix is on main (checked 2026-12-13):
+
+- A, B: Export for AI on Problems and `translate.py problems_export` (`scripts/.shared/hub/problems_export/`, `cli/problems_export.py`): every row, no cap, instructions, glossary and register in the file. Import Corrections sits on Problems (`problems.ts` `importCorrections`) and `import --origin person|ai` records AI answers as AI (`write/import_overrides.py` `ORIGIN_AI`).
+- UTF-8: `cli/_common.print_json` switches stdout to UTF-8 for every JSON command.
+- C: "Fix edits the text by fixed rules. It does not translate again. A backup is kept, and Undo appears here." (`dashboard/strings/problems.en.json` `problems.primary.explain`, `problems.button.fix_tip`).
+- D, E: one Fix N Problems button applies only rule fixes that need no reading (`problemsModel.ts` `byRule` filters `needsReview`), under one backup set with one Undo (`ea98104`).
+- F: skip reasons reach the row (`problemsModel.ts` `skip: { reasonKey, reason }`).
+- G: an older running window is detected and offered Reload Window (`extension/src/outdated.ts`).

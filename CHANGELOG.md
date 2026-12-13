@@ -83,6 +83,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Internal
 
+- Six bug reports already fixed on main moved to `plans/history/2026.12/2026.12.13/` (unused-text removal Undo, Problems export for AI, engine output checks, plural `one` source, Qwen4 llama.cpp open items, focused test selection); the model-run and PC checks they left are in `bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md`, `OLLAMA_OFFLOAD_SPEED_CHECK.md` and the updated `QWEN4_LLAMACPP_8GB_PC_CHECKS.md` (folder steps now match the `saropa-llamacpp` folder and Choose Folder)
 - Test selection (`test_select.py`) now adds the other tests of a module a changed test imports, and finds extension guards that list a source folder (`readdirSync`) by the folders their code names, so a new guard needs no table entry
 - Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`
 - `singular_guard.lost_pairs` is the one reader of dropped singular wording, shared by the write guard and the recovery (`fixes.restore_singular_fix`)

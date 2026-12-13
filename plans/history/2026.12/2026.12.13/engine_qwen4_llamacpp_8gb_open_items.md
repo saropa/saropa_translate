@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B on 8 GB cards through llama.cpp: open items
 
-Status: Open. Some items may already be done: commits after 2026-12-05 changed the same code (see "May
+Status: Closed. See "Closing (2026-12-13)" at the end.
 already be done"). Check each item against main before working on it.
 
 ## Background
@@ -47,3 +47,14 @@ These commits on main after 2026-12-05 touch the same areas. They may close or c
 
 The cloud (Linux) test run still fails path and drive tests in 8 hub files and some extension screens.
 They fail on main without this work.
+
+---
+
+## Closing (2026-12-13)
+
+Closed 2026-12-13.
+
+- Item 2 fixed here: `bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md` now names the `saropa-llamacpp` folder inside Ollama's model folder, the Choose Folder button and the `translate.py settings set engine....` commands.
+- Items 1, 3 and 4 are steps of that PC checks file (sections 4-7 and Results); the D7 default waits on its quality comparison.
+- Item 5: `--moe-cache-mib` is section 6 of the checks file; the n-gram claim is not relied on by any code, so it is dropped.
+- The "may already be done" commits are on main; the checks file is written against main.
