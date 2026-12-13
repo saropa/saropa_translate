@@ -69,7 +69,7 @@ import { loadFixtures } from "./screens/fixtures";
 import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, SHOW_RUN_COMMAND,
   tabOfLink } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
-import { RunService, killTree, projectKey } from "./screens/runService";
+import { QueuedJob, RunQueue, RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
@@ -181,6 +181,11 @@ class Extension {
   private readonly client: DaemonClient;
   private readonly limiter: ToastLimiter;
   private lastStatus: StatusDoc | null = null;
+  /**
+   * Activity plan Step 5: the helper jobs this window's screens put in the line and still wait for, by job id. Every
+   * status poll tells them the job's row; its end resolves the screen's outcome (RunQueue.follow).
+   */
+  private readonly followers = new Map<string, { each: (job: QueuedJob) => void; done: (job: QueuedJob) => void }>();
   /** Problem count of the check before, for the status bar tooltip's trend line. */
   // Workspace state keeps it across window reloads; read through lambdas because context is not set yet here.
   private readonly trend = new Trend({ get: (key) => this.context.workspaceState.get(key),
@@ -328,6 +333,9 @@ class Extension {
       // W6: a model run waits while the background helper translates the open project (one model on the card).
       // Fixture mode serves recorded helper documents, which are no real job, so nothing is held back there.
       helperTranslating: () => fixtures === null && !!helperJobOn(this.lastStatus, this.projectNames(this.projectFolder())),
+      // Activity plan Step 5: a translation or redo a person clicks joins the helper's line. Not in fixture mode (no
+      // run starts there) or the report build (no helper).
+      ...(TRANSLATION_FEATURES && fixtures === null ? { queue: this.runQueue() } : {}),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined),
@@ -2241,6 +2249,7 @@ class Extension {
       }
     }
     this.lastStatus = doc;
+    this.tellFollowers(doc);
     this.suite.statusChanged(doc);
     // W7: the home's "Also running" follows the helper's jobs (an unchanged list posts nothing).
     this.screens.helperChanged();
@@ -2253,6 +2262,58 @@ class Extension {
     if (fromCommand) {
       void vscode.window.showInformationMessage(doc ? t("Status refreshed: {state}.", { state: model.state })
         : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings."));
+    }
+  }
+
+  /**
+   * The helper's line as the run service uses it (Activity plan Step 5): a translation or redo a screen starts is put
+   * in the line by `jobs.queue_job` (the click is its go-ahead, recorded on the job), followed through the status
+   * polls, and stopped through `jobs.cancel`. The click starts the helper first when it is not running.
+   */
+  private runQueue(): RunQueue {
+    return {
+      submit: async (job) => {
+        if (!this.lastStatus && !(await this.helperUp())) {
+          return { problem: t("The background helper did not start, so nothing was added to the line. Check that Python is installed, then try again.") };
+        }
+        const bridge = this.bridge();
+        // The helper stopped between the poll and the click: said in words, and the next click starts it again.
+        if (!bridge) {
+          return { problem: t("Nothing changed: the background helper stopped. Try again, and it starts by itself.") };
+        }
+        const answer = await bridge.handle({ type: "act", id: 0, request: { kind: "jobs.queue_job", job_kind: job.kind,
+          command: { script: job.script, args: job.args }, label: job.label, locales: job.locales,
+          ...(job.project ? { project: job.project } : {}) } });
+        const id = answer?.ok ? (answer.result as { job_id?: unknown } | undefined)?.job_id : undefined;
+        if (typeof id === "string" && id) {
+          // Read at once, so Activity lists the job without waiting for the next poll.
+          void this.refresh(false);
+          return { jobId: id };
+        }
+        return { problem: failureOutcome(answer, t, this.helperLogPlace()).text };
+      },
+      follow: (jobId, each) => new Promise<QueuedJob>((done) => {
+        this.followers.set(jobId, { each, done });
+        // A job read already (the poll that answered the submit) is told at once.
+        this.tellFollowers(this.lastStatus);
+      }),
+      stop: (jobId) => void this.sendJobAction({ kind: "jobs.cancel", job_id: jobId }, t("Stop"), true),
+    };
+  }
+
+  /** Tell every followed job its row from *doc*; a job that ended is told once more and no longer followed. */
+  private tellFollowers(doc: StatusDoc | null): void {
+    for (const [id, follower] of [...this.followers]) {
+      const job = doc?.jobs?.find((j) => j.job_id === id);
+      // Not listed (an older status, or a poll that failed): the next poll tells it.
+      if (!job) {
+        continue;
+      }
+      follower.each(job);
+      if (FINAL_JOB_STATES.has(job.state)) {
+        this.followers.delete(id);
+        follower.done(job);
+      }
     }
   }
 

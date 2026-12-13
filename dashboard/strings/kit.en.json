@@ -82,5 +82,6 @@
   "kit.copy.failed": "Select the command below",
   "kit.run.show_activity": "Show in Activity",
   "kit.run.running_line": "{label}: running.",
+  "kit.run.queued_line": "{label}: added to the line.",
   "kit.run.paused_line": "{label}: paused. Resume it on Activity."
 }

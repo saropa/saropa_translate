@@ -39,7 +39,8 @@ import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, TALLY_
 import { CheckKind, Disposable } from "../checks/types";
 import { LiveLog, LogHeader, openLiveLog, slug, writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
-import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
+import { CAUSE_PREFIX, Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, REFUSAL_PREFIX, Refusal, parseCauseLine, parseRefusalLine, percentOf,
+  reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
@@ -273,6 +274,62 @@ export interface RunOutcome {
   causes?: Cause[];
 }
 
+/**
+ * A background helper job as the run service follows it: the fields of a status row (jobs.v2) read here. The helper
+ * owns the job; the run service only waits for its end to give the screen that queued it the same outcome as before.
+ */
+export interface QueuedJob {
+  state: string;
+  log?: string | null;
+  /** A failure's cause in words, as the helper recorded it. */
+  cause?: string | null;
+  updated_at?: string;
+  /** The child runner's result (daemon/runner.py): exit code, causes, refusals, last lines, backup runs. */
+  result?: Record<string, unknown> | null;
+}
+
+/** The background helper's states that end a job: the run service resolves its outcome on one of them. */
+export const QUEUE_FINAL = new Set(["done", "failed", "stopped"]);
+
+/** The job a translation or redo click puts in the helper's line (`jobs.queue_job`, Activity plan Step 5). */
+export interface QueueSubmit {
+  kind: "translate" | "redo";
+  script: RunRequest["script"];
+  args: string[];
+  label: string;
+  /** The project as the run names it (its project argument). */
+  project: string | null;
+  locales: string[];
+}
+
+/**
+ * The one line (Activity plan Step 5): a translation run or redo a person clicks joins the background helper's queue
+ * instead of running here, so it waits its turn behind other work and survives an editor reload. Absent (tests,
+ * fixture mode, the report build): the run service runs it itself, as before.
+ */
+export interface RunQueue {
+  /** Put the job in the line (starting the helper when it is not running); a refusal comes back in words. */
+  submit(job: QueueSubmit): Promise<{ jobId: string } | { problem: string }>;
+  /** Call *each* with every new status row of the job, and resolve with its row once it ends (QUEUE_FINAL). */
+  follow(jobId: string, each: (job: QueuedJob) => void): Promise<QueuedJob>;
+  /** Stop the job (the card's Stop); its outcome still arrives through follow(). */
+  stop(jobId: string): void;
+}
+
+/** The --locale values of a command line, in order (the languages a queued run names). */
+export function localesOfArgs(args: readonly string[]): string[] {
+  const out: string[] = [];
+  args.forEach((a, i) => {
+    // Both spellings: "--locale de" and "--locale=de".
+    if (a === "--locale" && i + 1 < args.length) {
+      out.push(args[i + 1]);
+    } else if (a.startsWith("--locale=")) {
+      out.push(a.slice("--locale=".length));
+    }
+  });
+  return out;
+}
+
 /** What the run service needs from the extension. */
 export interface RunServiceDeps {
   t: Translate;
@@ -327,6 +384,8 @@ export interface RunServiceDeps {
    * mode): the helper is never in the way. The helper's own jobs are never stopped or refused from here.
    */
   helperTranslating?(): boolean;
+  /** The background helper's line (Activity plan Step 5); absent: translation runs and redos run here. */
+  queue?: RunQueue;
 }
 
 /**
@@ -848,6 +907,10 @@ export class RunService {
     if (!run || run.state.phase !== "running") {
       return false;
     }
+    // A run in the helper's line is paused on Activity, through the helper (Activity plan Step 5).
+    if (run.state.jobId) {
+      return this.pauseRefused(run);
+    }
     // A running run that cannot pause (no pause file): a stale click, answered so the bar redraws.
     if (!run.pauseFile) {
       return this.pauseRefused(run);
@@ -1231,7 +1294,8 @@ export class RunService {
   dispose(): void {
     let kept = false;
     for (const run of this.live.values()) {
-      if (run.state.phase === "running") {
+      // A run in the helper's line goes on without this window (Activity plan 5.5): nothing to keep or stop here.
+      if (run.state.phase === "running" && !run.state.jobId) {
         if (run.pauseFile && run.request) {
           run.paused = this.pausedRecord(run, run.request, this.deps.now());
           this.paused.set(this.keyOf(run.paused), run);
@@ -1254,10 +1318,17 @@ export class RunService {
     if (this.deps.disabled?.()) {
       return refuse("disabled", t("Runs are off while the screens show sample data."));
     }
+    // Activity plan Step 5: a translation or redo a person clicked joins the helper's line, which runs one job at a
+    // time, so the helper's own work is not in its way. A model run of this window that has not moved to the line yet
+    // (Compare Models, the meaning check) still is: the helper cannot see it.
+    const queue = this.deps.queue;
+    const queued = !!queue && isPausable(request) && !!request.ownerGo;
     // UX redesign W6 (B7, owner decision D7): one model run at a time in this window, from any screen, and none while
     // the background helper translates this project. Two would load two models on one graphics card. Refused, not
     // queued; checked before the screen's own rule, so the line names the run in the way and offers Show It.
-    const other = isModelRun(request) ? this.modelBusy() : null;
+    const local = this.modelRunning();
+    const other = !isModelRun(request) ? null : queued ? (local && !this.live.get(local.id)?.state.jobId
+      ? { code: "model_busy", facts: {} } : null) : this.modelBusy();
     if (other) {
       return this.refuseModel(request, other);
     }
@@ -1277,6 +1348,9 @@ export class RunService {
       const line = t("Ollama is already being started from another screen. Wait for it to end.");
       this.report(request.tab, request.label, line, request.anchor);
       return refuse("busy", line);
+    }
+    if (queued) {
+      return this.queueRun(request, section, queue!);
     }
     // build.py and publish.py need a checkout; the bundled tool has no tests, extension sources or git history.
     const isBuild = request.script === "build" || request.script === "publish";
@@ -1862,13 +1936,126 @@ export class RunService {
   }
 
   /**
+   * Activity plan Step 5: put a translation run or redo in the background helper's line and give the screen that
+   * clicked it the same outcome as a run of its own, once the job ends. The card shows one line while the job waits
+   * or runs ("added to the line", then "running"); its progress, Pause and Resume are on Activity. The editor may close
+   * meanwhile: the job goes on in the helper, and only this window's wait for its outcome is lost.
+   */
+  private queueRun(request: RunRequest, section: SectionId, queue: RunQueue): Promise<RunOutcome> {
+    const id = this.deps.newId();
+    const started = this.deps.now();
+    const state: RunState = { id, tab: request.tab, label: request.label, phase: "running", startedAt: started.toISOString(),
+      pausable: true, waiting: true };
+    const written = writtenLocales(request);
+    // The same marks as a run of this window, so the automatic commit and the steps after translation follow it.
+    if (written !== null) {
+      state.writesTranslations = true;
+      state.wrote = written;
+      if (request.writesProject && request.writesIn) {
+        state.wroteIn = request.writesIn.map((w) => ({ folder: w.folder, locales: [...w.locales] }));
+      }
+    }
+    const live: Live = { state, section, log: null, request, project: this.deps.project?.() ?? null,
+      // Stop before the helper named the job has nothing to stop yet; after, the helper ends it.
+      cancel: () => { if (state.jobId) { queue.stop(state.jobId); } } };
+    this.live.set(id, live);
+    this.latest.set(section, id);
+    this.forgetOld(section, id);
+    this.deps.onChange(section, { ...state });
+    const redo = isRedoRun(request);
+    const named = request.args[redo ? 2 : 1];
+    const project = named && !named.startsWith("-") ? named : null;
+    const submit: QueueSubmit = { kind: redo ? "redo" : "translate", script: request.script, args: [...request.args],
+      label: request.label, project, locales: localesOfArgs(request.args) };
+    return queue.submit(submit).then(async (sent) => {
+      if ("problem" in sent) {
+        return this.endQueued(live, null, sent.problem);
+      }
+      state.jobId = sent.jobId;
+      this.deps.onChange(section, { ...state });
+      const end = await queue.follow(sent.jobId, (job) => {
+        // Waiting covers a job still in the line and one paused on Activity; the card's line says which way to go.
+        const waiting = job.state !== "running";
+        if (waiting !== !!state.waiting && !QUEUE_FINAL.has(job.state)) {
+          state.waiting = waiting;
+          this.deps.onChange(section, { ...state });
+        }
+      });
+      return this.endQueued(live, end, "");
+    }, (err: unknown) => this.endQueued(live, null, String((err as Error)?.message || err)));
+  }
+
+  /**
+   * The outcome of a run that went through the helper's line, built from the job's end as a run of this window would
+   * have built it from its child: the same cause words, tally, backup runs (Undo This Run) and summary. *problem* is
+   * the helper's refusal of the job, which never reached the line.
+   */
+  private endQueued(live: Live, job: QueuedJob | null, problem: string): RunOutcome {
+    const { state, section } = live;
+    const request = live.request!;
+    const result = (job?.result ?? {}) as Record<string, unknown>;
+    const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+    // The runner kept the child's machine lines as records; they are read back the way the child's own lines are.
+    const causes = list(result.causes).map((c) => parseCauseLine(`${CAUSE_PREFIX}${JSON.stringify(c)}`))
+      .filter((c): c is Cause => c !== null);
+    const code = typeof result.code === "number" ? result.code : null;
+    const reason: RunReason = problem ? "no_tool" : job?.state === "stopped" ? "cancel"
+      : job?.state === "failed" && code === null ? "spawn" : "exit";
+    const ok = !problem && job?.state === "done" && (code === 0 || code === null);
+    const refusals = ok ? [] : list(result.refusals).map((r) => parseRefusalLine(`${REFUSAL_PREFIX}${JSON.stringify(r)}`))
+      .filter((r): r is Refusal => r !== null);
+    const tail = Array.isArray(result.tail) ? result.tail.filter((l): l is string => typeof l === "string") : [];
+    const line = ok ? "" : problem || cleanDetail(reasonLine(tail)) || (job?.cause ?? "");
+    const cause = problem ? undefined : this.cause(request.tab, reason, ok ? 0 : code, causes, refusals, line, "");
+    const tallyLines = causes.filter((c) => c.code === TALLY_CODE);
+    if (tallyLines.length) {
+      state.tally = addTally(undefined, tallyLines);
+    }
+    const parts = Array.isArray(result.parts) ? result.parts.filter((p): p is string => typeof p === "string") : [];
+    if (parts.length) {
+      state.parts = parts;
+    }
+    const summary = problem || this.summary(reason, code, "", cause);
+    if (cause?.action && reason !== "cancel") {
+      state.fix = cause.action;
+    }
+    state.phase = reason === "cancel" ? "stopped" : ok ? "done" : "failed";
+    if (ok && cause && !NOTHING_WRITTEN.has(cause.code)) {
+      state.endNotice = `${cause.line} ${cause.fix}`;
+    }
+    if (ok && cause && NOTHING_DONE_CODES.has(cause.code)) {
+      state.nothingDone = true;
+    }
+    state.endedAt = job?.updated_at || this.deps.now().toISOString();
+    state.summary = summary;
+    const log = job?.log || null;
+    live.log = log;
+    state.log = log || undefined;
+    delete state.waiting;
+    if (ok && state.writesTranslations && wroteNothing({ args: request.args, json: null, causes, nothingToSend: false })) {
+      state.wroteNothing = true;
+    }
+    // The job ended for good (the helper's own pause keeps it in the line): files it read (a redo's selection) go.
+    removeFiles(request.files);
+    if (request.writesProject && !problem) {
+      this.deps.requestCheck("project", "run ended");
+    }
+    this.deps.onChange(section, { ...state });
+    const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
+    return { ok, code, reason, json: null, log, summary, endedAt: state.endedAt, runId: state.id, ...(message ? { message } : {}),
+      ...(state.wroteNothing ? { wroteNothing: true } : {}), ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}),
+      ...(causes.length ? { causes } : {}) };
+  }
+
+  /**
    * The model run under way in this window (isModelRun), or null: its id, the tab whose screen shows it and the
    * project it started in. The host uses it to hold back a background job's Run Now on the same project (W6).
    */
   modelRunning(): { id: string; tab: TabId; project: string | null; pausable: boolean } | null {
     for (const run of this.live.values()) {
       // Ended, stopped and paused runs hold no model; a report (no request) is no run.
-      if (run.state.phase === "running" && run.request && isModelRun(run.request)) {
+      // A run in the helper's line is the helper's work: helperTranslating() covers it (Activity plan Step 5).
+      if (run.state.phase === "running" && run.request && isModelRun(run.request) && !run.state.jobId) {
         return { id: run.state.id, tab: run.state.tab, project: run.project ?? null, pausable: isPausable(run.request) };
       }
     }
