@@ -90,11 +90,32 @@ def _log_id(path: object) -> str | None:
     return log_layout.log_id(path)
 
 
+# Translation memory states the page has words for (hub.memory.tm_process.STATES); others show as unknown.
+MEMORY_STATES = ("unavailable", "stopped", "starting", "ready", "refused", "writes_stopped", "failed")
+# The longest memory reason shown; the helper's own messages are one line.
+MEMORY_REASON_MAX = 300
+
+
+def memory_view(block: object) -> dict | None:
+    """The translation memory line from the status document's ``memory`` block, or None without a usable one."""
+    # Written by another process: each field is checked, and a block without a state is no line.
+    if not isinstance(block, Mapping) or not isinstance(block.get("state"), str):
+        return None
+    state = block["state"] if block["state"] in MEMORY_STATES else "unknown"
+    reason = block.get("reason")
+    # A ready memory needs no reason; elsewhere a reason string is kept, cut to one readable length.
+    reason = reason.strip()[:MEMORY_REASON_MAX] or None if state != "ready" and isinstance(reason, str) else None
+    queued = block.get("queued")
+    # Only a whole number above zero is a count (bool is an int in Python, and is not a count).
+    queued = queued if isinstance(queued, int) and not isinstance(queued, bool) and queued > 0 else 0
+    return {"state": state, "reason": reason, "queued": queued}
+
+
 def jobs_view(doc: Mapping | None) -> dict:
     """Jobs and alerts page; ``available`` is False when no daemon status was given."""
     # No status document: the daemon (WS11) is not running or not built yet.
     if doc is None:
-        return {"available": False, "generated_at": None, "jobs": [], "alerts": []}
+        return {"available": False, "generated_at": None, "jobs": [], "alerts": [], "memory": None}
     jobs = []
     for job in doc.get("jobs") or []:
         jobs.append({"job_id": job.get("job_id") or "", "project": job.get("project") or "",
@@ -113,7 +134,9 @@ def jobs_view(doc: Mapping | None) -> dict:
                     key=lambda a: (ALERT_SEVERITIES.index(a["severity"]), a.get("time") or ""))
     return {"available": True, "generated_at": doc["generated_at"], "jobs": jobs,
             "alerts": [{"time": a.get("time"), "severity": a["severity"], "text": a.get("text") or ""}
-                       for a in alerts]}
+                       for a in alerts],
+            # Additive: the translation memory service's state (None from a helper older than the block).
+            "memory": memory_view(doc.get("memory"))}
 
 
 def _scalar_rows(section: Mapping, prefix: str = "") -> list[dict]:

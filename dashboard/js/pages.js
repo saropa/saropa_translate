@@ -903,6 +903,24 @@
 
   // ---- Jobs, PC profile, setup, key scan (tasks 10 and 11) ----
 
+  // Translation memory state to badge kind: working green, starting neutral, saving stopped amber, refused or stopped red.
+  const MEMORY_KINDS = { ready: "ok", starting: "info", writes_stopped: "warn", refused: "bad", failed: "bad" };
+
+  /**
+   * The translation memory line under the job tiles (hub.report.ops_views.memory_view): a badge with the state's
+   * words, the helper's details and how many translations wait to be saved. No line without a memory block.
+   */
+  function memoryLine(m) {
+    if (!m) { return []; }
+    const words = t("memory.state." + m.state);
+    // The reason is the helper's technical English; it is set as text and shown as details.
+    return [el("p", { role: "status" }, [ui.badge(MEMORY_KINDS[m.state] || "muted", t("memory.title")), " ", words]),
+      m.reason ? el("p", { class: "detail", text: t("memory.reason", { reason: m.reason }) }) : null,
+      m.queued ? el("p", { class: "muted", text: t("memory.queued", { count: m.queued }) }) : null]
+      // replaceChildren would draw a null as the text "null".
+      .filter(Boolean);
+  }
+
   /**
    * Jobs and alerts: state tiles, one panel per job and the alerts as an activity log.
    * A live page reads the status again while it is open, so bars and states move.
@@ -919,6 +937,7 @@
       const list = el("div");
       const alerts = el("div");
       const stale = el("div");
+      const memory = el("div");
       // Panels are kept by job id, so a newer status changes them in place.
       const panels = new Map();
       let shownIds = null;
@@ -933,6 +952,7 @@
           return { value: String(count), label: t("job." + state),
             tone: count ? parts.jobTone({ state: state, failed: 0 }) : "muted" };
         })));
+        memory.replaceChildren.apply(memory, memoryLine(next.memory));
         // Activity plan surface 14: the browser's view of the jobs is Activity, in the same order as the editor's
         // Activity tab: running first, then waiting in run order, then ended, newest first.
         const rank = { running: 0, queued: 1, paused: 1 };
@@ -978,7 +998,7 @@
       show(view);
       // Agent requests wait for a click, so they come first; a static report has no buttons.
       const requests = layer.live ? proposalsCard(layer) : null;
-      const node = el("div", null, page.concat([asOf, summary, stale, requests ? requests.node : null,
+      const node = el("div", null, page.concat([asOf, summary, memory, stale, requests ? requests.node : null,
         el("h2", { class: "group", text: t("jobs.title") }), list, ui.section(t("jobs.alerts"), alerts)]));
       if (layer.live) {
         // Both loops end by themselves once another page replaces this one.

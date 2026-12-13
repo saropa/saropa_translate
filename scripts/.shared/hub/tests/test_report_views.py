@@ -234,6 +234,26 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(view["alerts"][0]["severity"], "error")
         self.assertFalse(ops_views.jobs_view(None)["available"])
 
+    def test_jobs_memory_line(self):
+        """The memory block becomes a checked line; a missing or broken block is no line."""
+        doc = load("jobs.json")
+        self.assertIsNone(ops_views.jobs_view(doc)["memory"])
+        self.assertIsNone(ops_views.jobs_view(None)["memory"])
+        doc["memory"] = {"state": "failed", "reason": " the service ended ", "queued": 3, "replayed": None}
+        self.assertEqual(ops_views.jobs_view(doc)["memory"], {"state": "failed", "reason": "the service ended", "queued": 3})
+        doc["memory"] = {"state": "ready", "reason": "ignored", "queued": True}
+        self.assertEqual(ops_views.jobs_view(doc)["memory"], {"state": "ready", "reason": None, "queued": 0})
+        doc["memory"] = {"state": "sleeping", "reason": "x" * 400, "queued": -2}
+        self.assertEqual(ops_views.jobs_view(doc)["memory"], {"state": "unknown", "reason": "x" * 300, "queued": 0})
+        for broken in ("ready", {"state": 1}, []):
+            doc["memory"] = broken
+            self.assertIsNone(ops_views.jobs_view(doc)["memory"])
+
+    def test_memory_states_match_the_service_launcher(self):
+        """The page has a line for every state the hub reports."""
+        from hub.memory import tm_process  # noqa: PLC0415
+        self.assertEqual(set(ops_views.MEMORY_STATES), set(tm_process.STATES))
+
     def test_jobs_check(self):
         broken = load("jobs.json")
         broken["jobs"][0]["done"] = 5000
