@@ -44,6 +44,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 ### Added
 
 - The Issues tab now reports a required-keys guard file with an empty list, a baseline holding more entries than the total it records, and a garble gate that only blocks when a flag or environment variable is set, each with a plain sentence saying what the project owner decides and where.
+- `translate.py restore <project> --run ID --singular [--apply]` puts back only the singular plural wording a run dropped (Fix Plurals never saw it: the new value passes every check), keeping the run's other changes; it writes its own backed-up run that the ordinary restore undoes
+- The background helper's job rows say a failed job's cause in plain words with what to do (disk full, Ollama stopped, unreadable file and more), from a new `cause_code` on the job status
 
 ### Fixed
 
@@ -52,11 +54,13 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - A new `static_json` language file is refused when the English file contains a list, instead of being created with lists turned into objects keyed "0", "1"; the card says to copy the English file and translate from there.
 - A translated value longer than 4 times its English plus 10 characters (an echoed rule list or a loop) is now refused as the hard check `length.blowup` and offered for retranslation; `length.ratio` stays a soft note (validator version 15)
 - An html_tm value that keeps every valid `[[b]]` token but adds a stray `[[ b ]]` is now refused by the token-count check
+- Overview, Problems: the run bar no longer repeats the sentence the card's own result line already says for report export, manifest texts, saving settings, Undo of a setting change or a removal, and a setting changed from a row
 
 ### Internal
 
 - Test selection (`test_select.py`) now adds the other tests of a module a changed test imports, and finds extension guards that list a source folder (`readdirSync`) by the folders their code names, so a new guard needs no table entry
 - Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`
+- `singular_guard.lost_pairs` is the one reader of dropped singular wording, shared by the write guard and the recovery (`fixes.restore_singular_fix`)
 
 ---
 

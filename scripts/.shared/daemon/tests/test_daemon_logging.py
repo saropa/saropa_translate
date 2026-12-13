@@ -183,6 +183,25 @@ class JobRunLogTests(HelperRig):
         errors = [r for r in lines if r["event"] == "job_error"]
         self.assertEqual(errors[-1]["message"], "engine fell over")
         self.assertIn("Traceback", errors[-1]["traceback"])
+        # An error with no known cause has no code: the dashboard shows the line as it is.
+        self.assertIsNone(entry.cause_code)
+
+    def test_known_cause_travels_as_a_code_to_the_dashboard_view(self):
+        """A full disk fails the job with its stable code, which the jobs view passes on to be worded."""
+        import errno
+        from hub.report import ops_views
+        job_id = self.add()
+        self.warm()
+        self.answers = [OSError(errno.ENOSPC, "No space left on device")]
+        self.svc.tick()
+        entry = self.svc.queue.get(job_id)
+        self.assertEqual((entry.state, entry.cause_code), (st.FAILED, "disk_full"))
+        # The view keeps the code beside the raw line (the line is the fallback for a code with no sentence).
+        view = ops_views.jobs_view({"generated_at": "t", "alerts": [], "jobs": [
+            {"job_id": job_id, "project": "p", "locales": ["fr"], "state": "failed", "done": 0, "failed": 0,
+             "total": 1, "updated_at": "t", "cause": entry.cause, "cause_code": entry.cause_code}]})
+        self.assertEqual(view["jobs"][0]["cause_code"], "disk_full")
+        self.assertEqual(view["jobs"][0]["cause"], entry.cause)
 
     def test_agent_refusal_is_named_with_its_fix(self):
         """A helper started from an agent session: the job's cause names the variable and the fix."""

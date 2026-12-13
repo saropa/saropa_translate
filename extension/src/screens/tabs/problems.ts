@@ -2036,7 +2036,8 @@ async function undoFiles(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, 
  */
 async function undoBad(ctx: TabContext, entry: UndoEntry, id: string): Promise<void> {
   const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: forgetBadUndoArgs(projectArg(ctx), id),
-    log: "onFailure" });
+    // The Undo line says how it ended; the run bar repeated the same sentence (resultInTab).
+    log: "onFailure", resultInTab: true });
   const doc = record(outcome.json);
   ctx.requestCheck("repairs", "undo");
   // A refusal is final (already undone, or the record is gone): nothing can clear it, so the line is neutral
@@ -2274,7 +2275,9 @@ async function projconfRow(ctx: TabContext, row: RowView, op: "add-parity-except
   const mem = memoryOf(ctx);
   delete mem.notes[row.id];
   startRows(ctx, mem, [row.id]);
-  const outcome = await ctx.run({ label, script: "translate", args: projconfArgs(ctx.project?.folder || "", op, value), log: "onFailure" });
+  const outcome = await ctx.run({ label, script: "translate", args: projconfArgs(ctx.project?.folder || "", op, value), log: "onFailure",
+    // The row says how it ended; the run bar repeated the reason (resultInTab).
+    resultInTab: true });
   // The row stays on the list either way: the outcome belongs in it (the next check drops it if silenced).
   endRows(ctx, mem, [], outcome.ok ? {} : { [row.id]: outcome.summary || ctx.t("The setting could not be changed.") }, [row.id]);
   if (outcome.ok) {
@@ -2443,7 +2446,9 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
   }
   if (undo.kind === "keep") {
     const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
-      args: projconfArgs(ctx.project?.folder || "", undo.op, undo.value), log: "onFailure" });
+      args: projconfArgs(ctx.project?.folder || "", undo.op, undo.value), log: "onFailure",
+      // The Undo line says how it ended (done or the reason); the run bar repeated it (resultInTab).
+      resultInTab: true });
     ctx.requestCheck("projconf", "undo");
     ctx.requestCheck("project", "undo");
     // A failed Undo keeps its button for another try, with the tool's reason.
