@@ -81,13 +81,15 @@ is the correct answer for that change, still run by path and in the background.
 
 ## Changes Made
 
-None yet. The four 0.5.0 failures were fixed on `fix/release-ext`; this report covers only the selection gap.
+- `scripts/.shared/test_select.py`: sibling-test selection (a test importing a module a changed test imports) and automatic detection of `readdirSync` guards by the folder names in their code (`SCAN_FOLDERS`), so no table entry is needed.
+- `build.py test --changed-since <ref>` (also `=<ref>`): `test_select.for_repo(repo, since)` selects covering tests for the files changed since the ref plus the working tree, by path only; `cmd_test.py` prints the count run and each file not run; an unknown or missing ref exits 2 instead of widening to everything.
+- Verified on the real repository: a change under `extension/src/screens/protocol.ts` selects `steps.guard.test.ts` and `style.guards.test.ts`.
 
 ---
 
 ## Tests Added
 
-None yet.
+`scripts/.shared/tests/test_test_select.py`: sibling selection, guard folder detection, `split_since`, `not_run`, unknown-ref refusal, every real extension test that lists a folder is in the scan table, real `steps.guard`/`style.guards` selected for a source change.
 
 ---
 

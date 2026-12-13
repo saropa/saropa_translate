@@ -143,6 +143,61 @@ class SelectTests(unittest.TestCase):
         missing = [name for name in test_select.SCANNERS if not (test_select.REPO / name).is_file()]
         self.assertEqual(missing, [])
 
+    def test_changed_since_option_is_split_from_the_suite_words(self):
+        """The ref after --changed-since is no suite name; a missing ref is an error, never the next word."""
+        self.assertEqual(test_select.split_since(["hub", "--changed-since", "main", "--force-tests"]),
+                         ("main", ["hub", "--force-tests"]))
+        self.assertEqual(test_select.split_since(["--changed-since=abc123"]), ("abc123", []))
+        self.assertEqual(test_select.split_since(["hub"]), ("", ["hub"]))
+        for bad in (["--changed-since"], ["--changed-since", "--force-tests"], ["--changed-since="]):
+            with self.assertRaises(ValueError):
+                test_select.split_since(bad)
+
+    def test_not_run_lists_the_files_left_out_by_path(self):
+        """The report of a --changed-since run names every file not run, never a folder."""
+        chosen = test_select.select([f"{HUB}/shape.py"], self.files, self.sources)
+        left = test_select.not_run(chosen, chosen.every)
+        self.assertNotIn(SHAPE, left)
+        self.assertEqual(set(left) | chosen.files, chosen.every)
+        self.assertTrue(all(name.endswith((".py", ".ts")) for name in left))
+
+    def test_an_unknown_ref_is_refused_not_widened_to_everything(self):
+        """A typo in the ref raises instead of silently running the full suite."""
+        with mock.patch.dict(os.environ, {test_select.ALL_ENV: ""}):
+            with self.assertRaises(ValueError):
+                test_select.for_repo(test_select.REPO, "no-such-ref-xyz")
+
+    def test_every_real_extension_scanner_is_detected_by_the_selector(self):
+        """Each real extension test that lists a folder (directly or through a helper) is in the scan table.
+
+        Why: a guard that calls readdirSync reads source files it never imports, so only the
+        scan table can select it for a change there. One the table misses would pass its
+        focused run and fail at release (the 0.5.0 failure this guards against).
+        """
+        repo = test_select.REPO
+        files = [p.relative_to(repo).as_posix() for p in (repo / "extension").rglob("*.ts")
+                 if "node_modules" not in p.parts and p.relative_to(repo / "extension").parts[0] != "out"]
+        sources = test_select.graph(repo, files)
+        every = set(test_select.test_files(files))
+        direct = {t: test_select._direct(t, sources) for t in every}
+        table = test_select.scan_table(every, direct, sources)
+        missed = []
+        for test in sorted(every):
+            used = [f for f in direct[test] if f in sources and f.startswith(test_select.TEST_FOLDERS)]
+            if any(sources[f].scans for f in used) and test not in table:
+                missed.append(test)
+        self.assertEqual(missed, [], "scan a folder the selector does not know: add it to SCAN_FOLDERS")
+
+    def test_the_real_steps_and_style_guards_follow_a_source_change(self):
+        """A changed file under extension/src selects steps.guard and style.guards, found by running the selector."""
+        repo = test_select.REPO
+        files = [p.relative_to(repo).as_posix() for p in (repo / "extension").rglob("*.ts")
+                 if "node_modules" not in p.parts and p.relative_to(repo / "extension").parts[0] != "out"]
+        chosen = test_select.select(["extension/src/screens/protocol.ts"], files,
+                                    test_select.graph(repo, files))
+        for guard in ("steps.guard.test.ts", "style.guards.test.ts"):
+            self.assertIn(f"extension/test/unit/{guard}", chosen.files)
+
 
 if __name__ == "__main__":
     unittest.main()

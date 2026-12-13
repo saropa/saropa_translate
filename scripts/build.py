@@ -153,6 +153,7 @@ def usage() -> str:
             "  check  static checks only\n"
             f"  test   unit tests only; suites: {', '.join(_suite_names())} (default: all)\n"
             "         only the test files covering what changed since the last release tag run\n"
+            f"         {test_select.SINCE_FLAG} <ref>: since that git ref instead (an agent's merge base); lists the files not run\n"
             "  package  the private VS Code install file (.vsix) from extension/\n"
             "  screens  screenshots of the screens from VS Code; options: screens --help\n"
             f"  {NO_PROMPT_FLAG}  never ask Ignore/Retry/Abort; stop at the first failure\n"
@@ -470,7 +471,13 @@ def main(argv: list[str] | None = None) -> int:
     # The screens step's words are its own options, checked by that step.
     # The two test flags stay among the words: the test step (cmd_test) reads them there.
     flags = (FORCE_TESTS_FLAG, ALL_TESTS_FLAG)
-    bad = [] if mode == "screens" else unknown_suites([word for word in rest if word not in flags])
+    # --changed-since <ref> carries a value that is no suite name; the test step validates the ref.
+    try:
+        _since, suite_words = test_select.split_since(rest)
+    except ValueError as error:
+        print(f"{ENTRY}: {error}", file=sys.stderr)
+        return USAGE_ERROR
+    bad = [] if mode == "screens" else unknown_suites([word for word in suite_words if word not in flags])
     if bad:
         return _reject_suites(bad)
     return build(mode, rest, interactive=interactive)

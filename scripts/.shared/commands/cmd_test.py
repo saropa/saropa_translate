@@ -109,6 +109,12 @@ def main(argv: list[str]) -> int:
     force = FORCE_FLAG in argv or os.environ.get(FORCE_ENV) == "1"
     if test_select.ALL_FLAG in argv:
         os.environ[test_select.ALL_ENV] = "1"
+    # --changed-since takes a value, so it is split off before the words are read as suite names.
+    try:
+        since, argv = test_select.split_since(argv)
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     names = [word for word in argv if word not in (FORCE_FLAG, test_select.ALL_FLAG)] or list(SUITES)
     unknown = [n for n in names if n not in SUITES]
     if unknown:
@@ -116,6 +122,12 @@ def main(argv: list[str]) -> int:
         return 2
     # Under a publish this runner's own headings and summary belong to the log too; the
     # publish process shows the progress bar and the result instead.
+    # Resolved before anything runs: an unknown ref is a usage error, not a silent full run.
+    try:
+        chosen = test_select.for_repo(REPO, since)
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     quiet = publish_log.quiet()
     stream = sys.stdout
     # Fix: the children's reports are now printed by this process; a pipe or file on a
@@ -127,7 +139,7 @@ def main(argv: list[str]) -> int:
         # Only a real run reads and writes the pass record; tests of this runner call
         # _run_suites directly and leave the repository's record alone.
         return _run_suites(names, stream if quiet else None, remember=True, force=force,
-                           chosen=test_select.for_repo(REPO))
+                           chosen=chosen)
 
 
 def _test_env(cache: str) -> dict[str, str]:
@@ -230,6 +242,10 @@ def _announce(chosen: test_select.Selection, names: list[str], events) -> None:
     for test in sorted(chosen.files & wanted):
         if test in chosen.why:
             print(f"[test]   selected {test} ({chosen.why[test]})")
+    # With --changed-since a report states both what ran and what did not.
+    if chosen.explicit:
+        for test in test_select.not_run(chosen, wanted):
+            print(f"[test]   not run {test}")
 
 
 def _reuse(run: "_Run", key: str, python: list[str]) -> bool:

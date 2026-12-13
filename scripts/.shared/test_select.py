@@ -55,6 +55,9 @@ REPO = SHARED.parents[1]
 # sets so the child processes between them need no extra argument.
 ALL_FLAG = "--all-tests"
 ALL_ENV = "SAROPA_ALL_TESTS"
+# ``test --changed-since <ref>``: compare against a chosen ref (an agent's merge base) instead
+# of the last release tag, so a branch proves only its own changes.
+SINCE_FLAG = "--changed-since"
 # The last release; the changes since it are what the next release has to prove.
 TAG_PATTERN = "v[0-9]*"
 # Folders (repo-relative) whose files are program source: a change there that no test
@@ -142,6 +145,8 @@ class Selection:
     why: dict[str, str] = field(default_factory=dict)
     # Changed source files that fell back to a wider selection.
     fallbacks: list[str] = field(default_factory=list)
+    # True when the ref was chosen with --changed-since; the run then also lists the files not run.
+    explicit: bool = False
 
     def python(self, suite: str) -> set[str]:
         """The selected file names of one unittest suite."""
@@ -165,6 +170,39 @@ class Selection:
         detail = ", ".join(f"{n} {kind}" for kind, n in sorted(counts.items(), key=lambda item: -item[1]))
         return (f"{head}: they cover the {self.changed} file(s) changed since {self.tag}"
                 + (f" ({detail})" if detail else "") + f"; {ALL_FLAG} runs all")
+
+
+def split_since(words: list[str]) -> tuple[str, list[str]]:
+    """``(ref, other words)`` from words holding ``--changed-since <ref>`` or ``--changed-since=<ref>``.
+
+    The ref is "" when the option is absent. A missing value raises ValueError so the caller
+    can print a usage error: without it the next word (a suite name) would be eaten as the ref.
+    """
+    ref = ""
+    rest: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word == SINCE_FLAG:
+            # The value is the next word; one that is another option is no ref.
+            if index + 1 >= len(words) or words[index + 1].startswith("--"):
+                raise ValueError(f"{SINCE_FLAG} needs a git ref (a branch, tag or commit)")
+            ref = words[index + 1]
+            index += 2
+            continue
+        if word.startswith(SINCE_FLAG + "="):
+            ref = word[len(SINCE_FLAG) + 1:]
+            if not ref:
+                raise ValueError(f"{SINCE_FLAG} needs a git ref (a branch, tag or commit)")
+        else:
+            rest.append(word)
+        index += 1
+    return ref, rest
+
+
+def not_run(chosen: "Selection", wanted: set[str]) -> list[str]:
+    """The test files of *wanted* the selection leaves out, sorted: a report states both what ran and what did not."""
+    return sorted(wanted - chosen.files)
 
 
 def run_all_requested() -> bool:
@@ -518,12 +556,24 @@ def everything(repo: Path, reason: str) -> Selection:
     return Selection(set(every), every, all_reason=reason)
 
 
-def for_repo(repo: Path = REPO) -> Selection:
-    """The selection for the working tree of *repo*; everything when the changes cannot be known."""
+def for_repo(repo: Path = REPO, since: str = "") -> Selection:
+    """The selection for the working tree of *repo*; everything when the changes cannot be known.
+
+    *since* is a git ref chosen by the caller (``--changed-since``): the files changed against
+    it, plus the working tree, are what the tests must cover. Only paths are ever selected,
+    never a folder. An unknown ref raises ValueError: running everything on a typo would hide it.
+    """
     if run_all_requested():
         return everything(repo, f"the full suite was asked for ({ALL_FLAG})")
     try:
-        tag = _git(repo, "describe", "--tags", "--abbrev=0", "--match", TAG_PATTERN, "HEAD").strip()
+        if since:
+            try:
+                # "^{commit}" so a file name or other non-commit object is refused too.
+                tag = _git(repo, "rev-parse", "--verify", "--quiet", f"{since}^{{commit}}").strip()
+            except subprocess.CalledProcessError as error:
+                raise ValueError(f"{SINCE_FLAG}: {since!r} is not a commit, branch or tag of this repository") from error
+        else:
+            tag = _git(repo, "describe", "--tags", "--abbrev=0", "--match", TAG_PATTERN, "HEAD").strip()
         # Against the working tree, so uncommitted edits count; untracked files are changes too.
         changed = _listed(_git(repo, "diff", "--name-only", "--no-renames", "-z", tag))
         changed += _listed(_git(repo, "ls-files", "-z", "-o", "--exclude-standard"))
@@ -538,7 +588,9 @@ def for_repo(repo: Path = REPO) -> Selection:
     result = select(changed, sorted(set(present) | set(changed)), graph(repo, present))
     result.every = {f for f in result.every if (repo / f).is_file()}
     result.files &= result.every
-    result.tag = tag
+    # The reader sees the ref they typed, not the hash it resolved to.
+    result.tag = since or tag
+    result.explicit = bool(since)
     if build_changed:
         for name in result.every:
             if name.startswith(EXTENSION_TESTS):
