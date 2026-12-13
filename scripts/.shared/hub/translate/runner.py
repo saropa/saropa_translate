@@ -597,7 +597,10 @@ def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str], config) -
         return f"level:{row.level}"
     # Fix: a text the settings keep in English was translated anyway when it had no value, although
     # the project check never counts it as missing. Absent on purpose stays absent.
-    if row.value is None and config.english_only_ok(row.resource_name, row.key, row.locale):
+    # Fix (error type A18): a kept-in-English text that has a value (a stray translation) was still
+    # queued when its level was asked for (outdated, failed); the setting says it stays English, so
+    # it is never sent. The project check's settings note points at the stray value instead.
+    if config.english_only_ok(row.resource_name, row.key, row.locale):
         return "english_only"
     return None
 

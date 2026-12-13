@@ -33,7 +33,9 @@ SAVED = "saved.json"
 # Bumped when the stored shape changes, so an older cache is dropped, not misread.
 # 3: pair results carry the key lines (``lines``, ``extra_lines``); a version 2 result would
 # reuse verdicts with no lines until its files changed.
-CACHE_VERSION = 3
+# 4: pair results carry ``hist`` (the outdated record, error type A10); a version 3 result would
+# drop every reused file's texts from that record.
+CACHE_VERSION = 4
 ID_HEX = 16
 
 

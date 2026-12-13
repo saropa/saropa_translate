@@ -10,7 +10,7 @@
 4. Add the check to publish steps (item 6).
 5. Roll the checks out to projects, each with approval (item 7).
 6. Detect the error types still missed: 18 of 59 at the last count
-   ([detect_missed_error_types.md](../../../detect_missed_error_types.md)). The source list is in the local,
+   ([detect_missed_error_types.md](detect_missed_error_types.md)). The source list is in the local,
    git-ignored report `docs/analysis/l10n_errors_cross_project_2026.11.30.md`.
 
 ## Faults

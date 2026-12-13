@@ -1,6 +1,29 @@
 # Detect the error types still missed
 
-Status: 2026-11-30. Plan, not built. Each check needs "go".
+Status: 2026-12-13. Part 1 built (checks 1-8, owner's go 2026-12-13). Where the rest went:
+
+- The LOCAL `doctor` run (hits and false hits per check) and the recount of the report's coverage
+  table: `bugs/human/MISSED_ERROR_TYPE_CHECKS_PC_RUN.md`.
+- Part 2 rows 9 and 13 (the two optional partial checks) were not built; they are not part of the
+  approved scope and wait for a new ask.
+
+Built as:
+
+| # | Check | Where |
+|---|---|---|
+| 1 | `ci.l10n_tests_unwired` | `hub/configcheck/rules_hooks.py` |
+| 2 | `locales.legacy_code`, `locales.platform_codes_disagree` | `hub/configcheck/rules_locale_codes.py` (new theme module: `rules_locales.py` was already 640 lines) |
+| 3 | `engine.prompt_cut_short`, `engine.prompt_code_only` | `hub/configcheck/rules_engine.py` |
+| 4 | Problems kind `outdated` (check id `text.outdated`, `found_by` `history`), `outdated_tracking` | `hub/health/outdated.py`; contract `project-check.v1` |
+| 5 | `code.failure_exit_zero` (Python by AST, JS/TS by pattern) | `hub/configcheck/rules_code_flow.py` |
+| 6 | `code.sentence_from_pieces`; `plural.count_without_plural` | `rules_code.py`; `rules_catalogs.py` (a settings note per English ARB template, not a row per language: the problem is in the US English text) |
+| 7 | Run plan skips every English-only key, also one with a value (bug fixed and tested); `settings.english_only_translated` note | `hub/translate/runner.py`; `hub/health/check.py` |
+| 8 | `code.dry_run_writes` | `hub/configcheck/rules_code_flow.py` |
+
+Tests: `test_configcheck_missed_types.py`, `test_health_outdated.py`, `test_cli_run_locale.py`
+(`EnglishOnlyWithValueTests`), `test_label_dismiss.py` (outdated dismissal). The detail texts of the
+settings notes stay English sentences, as every other rule's detail does; each rule's title and fix are
+in the hub's l10n catalog (`health.title.*`, `health.fix.*`).
 
 Source: the local, git-ignored error report in `docs/analysis/` (2026-11-30). It sorts the translation
 errors raised in the owner's projects into 59 types; after the latest coverage update, 18 types are
