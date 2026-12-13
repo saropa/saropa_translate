@@ -362,6 +362,148 @@ class SharedHookTests(_Base):
         self.assertNotEqual(self.commit().returncode, 0)
 
 
+class PublishTests(_Base):
+    """The publish target (findings surfacing item 6): the same check in the project's publish step."""
+
+    SH = "scripts/publish.sh"
+
+    def write(self, rel: str, data: bytes) -> Path:
+        """A file of the project, committed so the tree is clean; returns its path."""
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def publish(self, *args: str) -> tuple[int, dict | None, str]:
+        """``guard ... --target publish``."""
+        return self.guard(*args, "--target", "publish")
+
+    def run_step(self, path: Path) -> subprocess.CompletedProcess:
+        """Run a shell publish step from the project folder, as a person would."""
+        return subprocess.run(["sh", str(path)], cwd=str(self.root), capture_output=True, check=False)
+
+    def test_status_lists_steps_and_no_target_output_is_unchanged(self):
+        """Status lists each step with its kind; the commit document has no target field."""
+        self.write(self.SH, b"#!/bin/sh\necho published\n")
+        self.write("package.json", b'{\n  "name": "x",\n  "scripts": {\n    "release": "echo hi",\n    "test": "t"\n  }\n}\n')
+        self.write("tools/deploy.py", b"print('x')\n")
+        code, doc, _ = self.publish("status")
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["target"], "publish")
+        self.assertEqual([(r["id"], r["kind"], r["supported"], r["installed"]) for r in doc["steps"]],
+                         [("package.json#release", "package_json", True, False), (self.SH, "shell", True, False),
+                          ("tools/deploy.py", "other", False, False)])
+        # The default step is the first found.
+        self.assertEqual(doc["step"], "package.json#release")
+        self.assertNotIn("target", self.guard("status")[1])
+
+    def test_document_matches_the_extension_fixtures(self):
+        """The publish document has the fields the extension's fixtures carry (guard.publish.*.json)."""
+        self.write("package.json", b'{"scripts": {"publish": "vsce publish"}}\n')
+        self.guard("install")
+        doc = self.publish("install", "--preview")[1]
+        fixture = json.loads((FIXTURES / "guard.publish.absent.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(doc), set(fixture))
+        self.assertEqual(set(doc["preview"]), set(fixture["preview"]))
+        self.assertEqual(set(doc["steps"][0]), set(fixture["steps"][0]))
+        self.assertEqual(doc["preview"]["lines"], fixture["preview"]["lines"])
+
+    def test_needs_the_commit_check_first(self):
+        """The step calls the commit check script, so install without it is refused."""
+        self.write(self.SH, b"#!/bin/sh\necho published\n")
+        code, doc, _ = self.publish("install", "--step", self.SH)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.keys(doc), ["guard.refused.no_commit_check"])
+
+    def test_shell_step_stops_on_broken_and_passes_clean_and_removes_byte_for_byte(self):
+        """Install, a real run (broken stops, clean passes), a no-op second install, remove restores the bytes."""
+        original = b"#!/bin/sh\necho published\n"
+        path = self.write(self.SH, original)
+        self.assertEqual(self.guard("install")[0], 0)
+        code, doc, _ = self.publish("install", "--step", self.SH, "--preview")
+        self.assertEqual((code, doc["refused"], doc["preview"]["by_hand"]), (0, [], False))
+        self.assertEqual(path.read_bytes(), original, "a preview writes nothing")
+        code, doc, _ = self.publish("install", "--step", self.SH)
+        self.assertEqual((code, doc["installed"], doc["refused"]), (0, True, []))
+        # The preview's lines are exactly what was added, after the shebang.
+        added = path.read_bytes()
+        self.assertTrue(added.startswith(b"#!/bin/sh\n# saropa-translate publish check\ngit -c "))
+        done = self.run_step(path)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(b"published", done.stdout)
+        self.break_translation()
+        done = self.run_step(path)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn(b"published", done.stdout, "the publish stopped before its own step")
+        # The gate names the file and line (item 5).
+        self.assertIn(f"{BUNDLE_DE}:".encode(), done.stdout + done.stderr)
+        self.publish("install", "--step", self.SH)
+        self.assertEqual(path.read_bytes(), added, "a second install changes nothing")
+        # The commit check cannot go while a publish step calls it.
+        code, doc, _ = self.guard("remove")
+        self.assertIn("guard.refused.publish_uses_it", self.keys(doc))
+        code, doc, _ = self.publish("remove", "--step", self.SH)
+        self.assertEqual((code, doc["installed"]), (0, False))
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.guard("remove")[0], 0)
+
+    def test_package_json_entry_gains_and_loses_the_prefix(self):
+        """package.json: the entry's command gets the call in front; remove restores the bytes, CRLF and all."""
+        original = b'{\r\n  "scripts": {\r\n    "publish": "vsce publish",\r\n    "x": "vsce publish"\r\n  }\r\n}\r\n'
+        path = self.write("package.json", original)
+        self.guard("install")
+        code, doc, _ = self.publish("install")
+        self.assertEqual((code, doc["step"], doc["installed"]), (0, "package.json#publish", True))
+        value = json.loads(path.read_bytes())["scripts"]["publish"]
+        self.assertTrue(value.startswith('git -c "alias.saropa-translate-check=!sh .git/hooks/saropa-translate-check '
+                                         '--publish ." saropa-translate-check && '), value)
+        self.assertTrue(value.endswith("&& vsce publish"))
+        # The other entry with the same command is untouched.
+        self.assertEqual(json.loads(path.read_bytes())["scripts"]["x"], "vsce publish")
+        self.publish("remove")
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_powershell_step_and_param_block(self):
+        """PowerShell: the block in the file's own line endings; a script that starts with param is refused."""
+        original = b"Write-Host 'published'\r\n"
+        path = self.write("publish.ps1", original)
+        self.guard("install")
+        code, doc, _ = self.publish("install", "--step", "publish.ps1")
+        self.assertEqual(code, 0, doc)
+        self.assertTrue(path.read_bytes().startswith(b"# saropa-translate publish check\r\ngit -c "))
+        self.assertIn(b"; if ($LASTEXITCODE -ne 0) { exit 1 }\r\n", path.read_bytes())
+        self.publish("remove", "--step", "publish.ps1")
+        self.assertEqual(path.read_bytes(), original)
+        param = self.write("release.ps1", b"# comment\nparam([string]$x)\nWrite-Host $x\n")
+        code, doc, _ = self.publish("install", "--step", "release.ps1")
+        self.assertEqual(self.keys(doc), ["guard.refused.unsupported_step"])
+        self.assertEqual(param.read_bytes(), b"# comment\nparam([string]$x)\nWrite-Host $x\n")
+
+    def test_unsupported_kind_shows_the_hand_line(self):
+        """A Python publish script is refused; the preview gives the exact line to add by hand."""
+        self.write("publish.py", b"print('x')\n")
+        self.guard("install")
+        code, doc, _ = self.publish("install", "--preview")
+        self.assertEqual(self.keys(doc), ["guard.refused.unsupported_step"])
+        self.assertTrue(doc["preview"]["by_hand"])
+        self.assertEqual(doc["preview"]["lines"], [('git -c "alias.saropa-translate-check=!sh .git/hooks/saropa-translate-check '
+                                                   '--publish ." saropa-translate-check')])
+        code, doc, _ = self.publish("install")
+        self.assertEqual(code, 1)
+        self.assertEqual((self.root / "publish.py").read_bytes(), b"print('x')\n")
+
+    def test_refusals_kept(self):
+        """No step is refused; not approved is refused as for the commit check, and nothing is written."""
+        _code, doc, _ = self.publish("install")
+        self.assertIn("guard.refused.no_step", self.keys(doc))
+        self.write(self.SH, b"#!/bin/sh\n")
+        self.guard("install")
+        register.set_approval(self.data, "app", False)
+        _code, doc, _ = self.publish("install")
+        self.assertIn("guard.refused.not_approved", self.keys(doc))
+        self.assertEqual((self.root / self.SH).read_bytes(), b"#!/bin/sh\n")
+
+
 class TextTests(unittest.TestCase):
     """The pure hook text functions."""
 

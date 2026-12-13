@@ -1,10 +1,10 @@
 # Open items from the 2026-11-30 session
 
-> **Archived 2026-12-13.** Items 1-6 live on in `plans/findings_surfacing.md` and `plans/detect_missed_error_types.md`; faults 7-11 are fixed; checks 12-15 are local owner files; item 17 needs project approval and a run; item 18 is closed (`plans/history/2026.11/2026.11.30/infra_git_history_holds_private_analysis.md`); 16 and 19 are dropped as superseded.
+> **Archived 2026-12-13.** Items 1-6 live on in `plans/history/2026.12/2026.12.13/findings_surfacing.md` (items 1-4 built 2026-12-13; item 5, the rollout, is `bugs/human/FINDINGS_SURFACING_ROLLOUT.md`) and `plans/detect_missed_error_types.md`; faults 7-11 are fixed; checks 12-15 are local owner files; item 17 needs project approval and a run; item 18 is closed (`plans/history/2026.11/2026.11.30/infra_git_history_holds_private_analysis.md`); 16 and 19 are dropped as superseded.
 
 ## Written up as plans, not built
 
-1. Show translation errors in VS Code's Problems panel ([findings_surfacing.md](../../../findings_surfacing.md) item 3).
+1. Show translation errors in VS Code's Problems panel ([findings_surfacing.md](findings_surfacing.md) item 3).
 2. Make settings notes clickable on Overview (item 4).
 3. Show file and line in commit-check output; stop commits on critical settings notes (item 5).
 4. Add the check to publish steps (item 6).

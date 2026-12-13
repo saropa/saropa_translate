@@ -121,6 +121,11 @@ def _is_hub_repo(folder: Path) -> bool:
         return False
 
 
+def is_hub_repo(folder: Path) -> bool:
+    """Public name of :func:`_is_hub_repo`: the commit and publish check skip the settings rules there too."""
+    return _is_hub_repo(folder)
+
+
 def _skip_hub_settings(doc: dict, folder: Path, doctor: bool) -> bool:
     """True when the settings check is skipped because *folder* is the hub repo; sets the notes to null.
 
@@ -189,7 +194,23 @@ def _with_fixes(notes: list[dict]) -> list[dict]:
     The titles come from the rule registry, read here so a rule's summary stays in one place.
     """
     summaries = {rule.rule_id: rule.summary for rule in _rules.all_rules()}
+    for note in notes:
+        _locate(note)
     return notefix.decorate(notes, summaries)
+
+
+def _locate(note: dict) -> None:
+    """Add ``file`` and ``line`` to one settings note (in place); ``evidence`` stays as it is.
+
+    The Overview link, the Problems panel and the commit check open a note at its file and line;
+    the split is done once here, by the configcheck parser, so no reader parses ``evidence``.
+    A "check failed" note's evidence is a rule id, not a path, so it gets nulls: it opens nothing.
+    """
+    # The evidence of a failed-check note names a rule, never a file.
+    if note.get("rule_id") == SETTINGS_CHECK_FAILED:
+        note["file"], note["line"] = None, None
+        return
+    note["file"], note["line"] = _rules.split_evidence(note.get("evidence"))
 
 
 def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[str] | None]:

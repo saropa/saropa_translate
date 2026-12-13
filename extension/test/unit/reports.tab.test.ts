@@ -45,7 +45,7 @@ function reportsData(over: Partial<ReportsData> = {}): ReportsData {
         type: "log", at: AT, outcome: "done", label: "Writing the report" },
     ],
     guard: fixture("guard.absent"), guardChange: fixture("guard.preview"), readme: fixture("coverage-readme.preview"),
-    gate: { schema: "catalog-check.v1", ok: true, checked: 3, counts: { failing: 0, missing: 0, orphans: 0, repeated: 0 } },
+    gate: { schema: "catalog-check.v1", ok: true, checked: 3, counts: { failing: 0, missing: 0, orphans: 0, repeated: 0, settings: 0 } },
     gateOptions: { everyProblem: false, missing: false, orphans: false }, ...over,
   };
 }
@@ -663,11 +663,19 @@ describe("reports: release check rules (catalog_check --fail-on any, --fail-on-m
 
   it("says blocked with the counts, and unknown (not clean) when the check could not be read", () => {
     const blocked = rig({ reports: ok("reports", reportsData({ gate: { schema: "catalog-check.v1", ok: false, checked: 5,
-      counts: { failing: 2, missing: 0, orphans: 1, repeated: 0 } } })) }).view().gate;
+      counts: { failing: 2, missing: 0, orphans: 1, repeated: 0, settings: 0 } } })) }).view().gate;
     assert.equal(blocked.state, "blocked");
     assert.equal(blocked.result?.counts.failing, 2);
     assert.equal(rig({ reports: ok("reports", reportsData({ gate: null })) }).view().gate.state, "unknown");
     assert.equal(rig().view().gate.state, "ok");
+  });
+
+  it("says how many serious project setting notes stop the release check, only when there are some", () => {
+    // Findings surfacing item 5: a release stopped by settings notes alone must not read "0 translated wrongly" only.
+    const view = (settings: number) => rig({ reports: ok("reports", reportsData({ gate: { schema: "catalog-check.v1", ok: false, checked: 5,
+      counts: { failing: 0, missing: 0, orphans: 0, repeated: 0, settings } } })) }).view();
+    assert.ok(screen({ ...view(2), confirm: null }).root.textContent.includes("2 serious project setting notes also stop it."));
+    assert.ok(!screen({ ...view(0), confirm: null }).root.textContent.includes("project setting notes also stop it"));
   });
 
   it("draws the page ticks and the rule ticks", () => {

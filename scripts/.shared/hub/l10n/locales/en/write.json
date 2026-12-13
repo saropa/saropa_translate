@@ -103,6 +103,7 @@
   "write.check.orphans": "check: {count} orphan translation keys; the commit is blocked.",
   "write.check.missing": "check: {count} missing translation keys; the commit is blocked.",
   "write.check.repeated": "check: {count} repeated keys across registry files; the commit is blocked.",
+  "write.check.settings": "check: {count} critical project settings notes; the commit is blocked.",
   "write.check.ok": "check: {count} catalog files checked, no new hard finding.",
   "write.check.nothing_staged": "check: no staged catalog file.",
   "write.check.failed": "check: {count} hard findings not in the baseline; the commit is blocked.",

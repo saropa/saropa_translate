@@ -257,8 +257,13 @@ export interface ProjectCheck {
   unused: { key: string; resource: string; dynamic: boolean; reason?: string; pattern?: string; where?: { file: string; line: number }[];
     /** The English file and the key's line in it (null when unknown); absent from older tool versions. */
     file?: string; line?: number | null }[];
-  /** `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions. */
-  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string }[] | null;
+  /**
+   * `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions.
+   * `file` and `line` are `evidence` split by the tool (a bare path: line null; a failed-check note: both
+   * null); absent from older tool versions, which then show `evidence` as text. Never parsed here.
+   */
+  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string;
+    file?: string | null; line?: number | null }[] | null;
   /** True when the settings check was skipped because the project folder is the hub's own repository; absent otherwise. */
   hub_repo?: boolean;
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
@@ -813,9 +818,16 @@ export interface GuardStatus {
   installed: boolean;
   /** Project-relative hook file; null when there is no repository. */
   hook: string | null;
-  /** Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. */
-  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean } | null;
+  /**
+   * Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. `by_hand`
+   * (publish target): the lines are for the person to add, the step kind cannot be changed safely.
+   */
+  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean; by_hand?: boolean } | null;
   refused: Refusal[];
+  /** Publish target only (findings surfacing item 6); absent from the commit output and from older tools. */
+  target?: "commit" | "publish";
+  step?: string | null;
+  steps?: { id: string; file: string; kind: string; supported: boolean; installed: boolean }[];
 }
 
 /** coverage-readme.v1 (`translate.py coverage_report --readme --project PATH [--preview] --json`). */
@@ -862,6 +874,9 @@ export interface ReportsData {
   guard: GuardStatus | null;
   /** The preview of the one change the commit check button would make (install or remove). */
   guardChange: GuardStatus | null;
+  /** Check Before Every Publish: the chosen step's state, and the preview of the one change its button makes. */
+  publish?: GuardStatus | null;
+  publishChange?: GuardStatus | null;
   /** The preview of the README progress table; null when it could not be read. */
   readme: CoverageReadme | null;
   /** What the release check (`catalog_check`) stops with, under the rules the user ticked; null when unreadable. */
@@ -885,7 +900,8 @@ export interface GateResult {
   schema: "catalog-check.v1";
   ok: boolean;
   checked: number;
-  counts: { failing: number; missing: number; orphans: number; repeated: number };
+  /** `settings`: critical project settings notes that stop it (0 from an older tool, which has none). */
+  counts: { failing: number; missing: number; orphans: number; repeated: number; settings: number };
 }
 
 /** `keys list --json`: per engine, whether a key is stored (never the key). */

@@ -13,8 +13,9 @@ from pathlib import Path
 from hub.configcheck import files
 from hub.configcheck.runner import ConfigFinding, Rule, finding
 
-# Script names that belong to a publish, release or deploy path.
-_PUBLISH_NAME = re.compile(r"publish|release|deploy", re.IGNORECASE)
+# Script names that belong to a publish, release or deploy path. Public: the guard's publish target finds
+# the steps it can extend with the same names (one finder, so the rule and the guard agree).
+PUBLISH_NAME = re.compile(r"publish|release|deploy", re.IGNORECASE)
 
 # Workflow files are part of the release path too (CI jobs that gate a release).
 _WORKFLOW_DIR = ".github/workflows/"
@@ -60,8 +61,11 @@ def _always(_root: Path) -> bool:
     return True
 
 
-def _release_files(root: Path):
-    """(relative path, path) for publish, release and deploy scripts and CI workflow files."""
+def release_files(root: Path):
+    """(relative path, path) for publish, release and deploy scripts and CI workflow files.
+
+    Public: the guard's publish target lists the same files (``hub.guard.publish``).
+    """
     # Only these suffixes can be a release file; other files need no relative path.
     suffixes = files.CODE_SUFFIXES | {".yml", ".yaml"}
     for path in files.walk(root, suffixes):
@@ -70,7 +74,7 @@ def _release_files(root: Path):
         # The release path is named by the file or by a folder it sits in. Fix:
         # only the base name was tested, so scripts/modules/publish/orchestrator.py
         # (saropa-log-capture) was never read.
-        is_script = path.suffix.lower() in files.CODE_SUFFIXES and _PUBLISH_NAME.search(name)
+        is_script = path.suffix.lower() in files.CODE_SUFFIXES and PUBLISH_NAME.search(name)
         # Only release-path files can make a release ignore a localization
         # failure; test code that mentions them is not the release path.
         if (is_workflow or is_script) and not files.is_test_path(name):
@@ -80,7 +84,7 @@ def _release_files(root: Path):
 def _check_ignorable(root: Path) -> list[ConfigFinding]:
     """A localization step in a release file with an ignore, warn-only or optional marker nearby."""
     out = []
-    for name, path in _release_files(root):
+    for name, path in release_files(root):
         # Comments and docstrings are blanked (files.code_text): a "# type: ignore"
         # or a docstring describing the ignore option is not a step or a marker.
         text_lines = files.code_text(path).splitlines()

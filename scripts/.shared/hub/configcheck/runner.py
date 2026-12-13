@@ -69,6 +69,27 @@ class Rule:
     audit_refs: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
+def split_evidence(evidence: str | None) -> tuple[str | None, int | None]:
+    """``(file, line)`` of a finding's *evidence* (``path:line`` or a bare path); the one parser.
+
+    Screens, the Problems panel and the commit check open a note at its file and line, so the
+    split lives here, beside the type that defines the format, and no consumer parses the text
+    again. Only the last ``:`` counts and only when a positive whole number follows it, so a
+    folder name with a colon stays part of the path. A bare path gives line None; empty
+    evidence gives ``(None, None)`` because there is nothing to open.
+    """
+    text = (evidence or "").strip()
+    # No evidence (a settings check that could not run at all): nothing to open.
+    if not text:
+        return None, None
+    head, sep, tail = text.rpartition(":")
+    # "path:12": a real line number after the last colon. Line 0 is not a line (lines are 1-based).
+    if sep and head and tail.isdigit() and int(tail) > 0:
+        return head, int(tail)
+    # A bare path, or a colon that is part of the path (no number after it).
+    return text, None
+
+
 def finding(rule: Rule, evidence: str, detail: str) -> ConfigFinding:
     """A finding of *rule*; ``run`` fills in the project and the audit reference."""
     return ConfigFinding(rule_id=rule.rule_id, severity=rule.severity, project="", evidence=evidence,

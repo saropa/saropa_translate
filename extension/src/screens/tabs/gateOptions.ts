@@ -60,5 +60,10 @@ export function parseGate(json: unknown): GateResult | null {
   if (checked === null || Object.values(counts).some((n) => n === null)) {
     return null;
   }
-  return { schema: "catalog-check.v1", ok: doc.ok, checked, counts: counts as GateResult["counts"] };
+  // Critical settings notes (findings surfacing item 5); an older tool sends no such count, which is none.
+  const settings = doc.counts.settings === undefined ? 0 : count(doc.counts.settings);
+  if (settings === null) {
+    return null;
+  }
+  return { schema: "catalog-check.v1", ok: doc.ok, checked, counts: { ...(counts as Omit<GateResult["counts"], "settings">), settings } };
 }

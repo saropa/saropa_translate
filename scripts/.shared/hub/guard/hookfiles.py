@@ -154,7 +154,7 @@ def check_script(projects: list[str], data_root: str | None) -> str:
     return (_HEAD.replace("@BAKE@", bake)
             .replace("@NO_TOOL@", shlex.quote(t("guard.hook.no_tool")))
             .replace("@TOOL_GONE@", shlex.quote(t("guard.hook.tool_gone")))
-            + calls + "exit $status\n")
+            + calls + _TAIL.replace("@NOT_COVERED@", shlex.quote(t("guard.hook.not_covered"))))
 
 
 def _in_double_quotes(text: str) -> str:
@@ -203,9 +203,31 @@ fi
 PYTHONUTF8=1
 export PYTHONUTF8
 status=0
+# "--publish <folder>": the publish step's call (guard --target publish). It checks that one project's every file,
+# not the commit's staged bytes, so the same tool record and refusals serve the commit and the publish check.
+mode="--staged"
+only=""
+found=0
+if [ "${1:-}" = "--publish" ]; then
+  mode=""
+  only="${2:-.}"
+fi
 check_project() {
   # A branch without this folder has nothing to check.
   [ -d "$1" ] || return 0
-  "$python" -B "$tool" catalog_check "$1" --staged || status=1
+  # A publish call checks only its own project.
+  if [ -n "$only" ] && [ "$1" != "$only" ]; then
+    return 0
+  fi
+  found=1
+  "$python" -B "$tool" catalog_check "$1" $mode || status=1
 }
+"""
+
+# After the project lines: a publish call for a project this script does not list must stop, never pass unchecked.
+_TAIL = r"""if [ -n "$only" ] && [ "$found" = 0 ]; then
+  echo @NOT_COVERED@ >&2
+  exit 1
+fi
+exit $status
 """
