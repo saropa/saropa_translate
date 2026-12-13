@@ -201,6 +201,11 @@ export interface ProjectCheck {
     value: string; detail: string; known: boolean; where: { file: string; line: number }[];
     /** Set only on warnings that just the old checks (verify_locales, garbage scan) found. */
     found_by?: string[];
+    /**
+     * The limit and the length (characters) of the row's `length.blowup` check, from the tool's own finding; null
+     * when the row has none, absent from an older tool. The screen never recomputes the rule.
+     */
+    blowup?: { limit: number; length: number } | null;
     /** Whether `repair` has a safe repair for this row, and its id. */
     fix?: { available: boolean; id: string | null };
     /**

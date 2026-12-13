@@ -129,7 +129,9 @@
       ? kit.button({ label: t("after.allow"), kind: "secondary", disabled: asking, onClick: function () { ctx.op("afterAllow", { name: step.name }); } })
       : kit.button({ label: t("after.run"), icon: "play", kind: "secondary", disabled: asking,
         onClick: function () { if (step.runToken) { ctx.confirm(step.runToken); } else { ctx.op("afterRun", { name: step.name }); } } });
-    const text = function (label, onClick) { return kit.button({ label: label, kind: "link", disabled: asking, busyOnClick: false, onClick: onClick }); };
+    // Secondary, not a link: a text link may only be an inline show/hide toggle or a navigation step (style guide 5.2,
+    // enforced by style.guards). These actions run something, so they stay visible as secondary buttons inside the fold.
+    const text = function (label, onClick) { return kit.button({ label: label, kind: "secondary", disabled: asking, busyOnClick: false, onClick: onClick }); };
     const last = step.last;
     const long = step.note && step.note.trim() !== step.about ? step.note : null;
     const pythonBad = Boolean(step.python && !step.python.ok);
@@ -411,8 +413,9 @@
     const more = a.logFolder || a.appFiles ? kit.fold({ id: "after.more", title: t("after.more"), class: "after-more", open: Boolean(a.appFiles && a.appFiles.ask), children: [
       a.logFolder ? el("p", { class: "kit-muted" }, [t(a.approved ? "after.logs" : "after.logs_tool"), " ",
         el("code", { class: "kit-path", text: a.logFolder }),
-        // The folder is text only unless this window can open it; then Open Log Folder shows it.
-        a.canOpenLogs ? [" ", kit.button({ label: t("after.open_logs"), kind: "link", icon: "folder-opened", busyOnClick: false,
+        // The folder is text only unless this window can open it; then Open Log Folder shows it. Secondary, not a link: it
+        // opens a folder rather than toggling or navigating a tab, which is all a link may do (style guide 5.2).
+        a.canOpenLogs ? [" ", kit.button({ label: t("after.open_logs"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
           onClick: function () { ctx.op("afterOpenLogs"); } })] : null]) : null,
       appFilesPart(state, ctx)
     ] }) : null;
