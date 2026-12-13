@@ -47,8 +47,9 @@ export interface MenuHost {
 export function menuEntries(host: MenuHost, doc: StatusDoc | null): MenuEntry[] {
   const { t, translation } = host;
   const items: MenuEntry[] = [
-    // First: the one place that answers "what is running now?" (owner report 2026-12-04).
-    { label: t("What Is Running"), command: "saropaTranslate.showRunning" },
+    // First: the one place that answers "what is running now?" (owner report 2026-12-04): Activity, which lists every
+    // run and job with its controls (Activity plan surface 4: the job pickers that were here are gone).
+    { label: t("Open Activity"), command: "saropaTranslate.showRunning" },
     { label: t("Open dashboard"), command: "saropaTranslate.openDashboard" },
     { label: translation ? t("Refresh status") : t("Refresh report"), command: "saropaTranslate.refresh" },
   ];
@@ -61,13 +62,7 @@ export function menuEntries(host: MenuHost, doc: StatusDoc | null): MenuEntry[] 
     items.push({ label: t("Check translation setup"), command: "saropaTranslate.checkSetup" });
   }
   if (doc) {
-    items.push({ label: t("Run a job now"), command: "saropaTranslate.runJobNow" },
-      { label: t("Pause a job"), command: "saropaTranslate.pauseJob" },
-      { label: t("Resume a job"), command: "saropaTranslate.resumeJob" },
-      { label: t("Cancel a job"), command: "saropaTranslate.cancelJob" },
-      { label: t("Set a job's priority"), command: "saropaTranslate.setJobPriority" },
-      { label: t("Move a job in the queue"), command: "saropaTranslate.moveJob" },
-      { label: t("Open the dashboard in the browser"), command: "saropaTranslate.openInBrowser" });
+    items.push({ label: t("Open the dashboard in the browser"), command: "saropaTranslate.openInBrowser" });
   }
   // A muted alert is shown with its fix right here, so a past click never silences alerts unseen.
   if (host.alertsMuted?.()) {
