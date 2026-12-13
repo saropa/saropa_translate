@@ -1,6 +1,6 @@
 # BUG: A created `static_json` language file turns arrays into objects
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -81,13 +81,19 @@ file contains an array. Apply the same rule in `commit_value` and `create_locale
 
 ## Changes Made
 
+Chosen option: refuse creation. `refuse_array_shape` (`scripts/.shared/hub/write/create.py`) raises `RefusedWrite` before any write when the English source holds a list. It is called from `commit_value`'s new-file path (`hub/write/commit.py`) and from `create_locale_file`. The message describes the new file in words and names the existing English file (a clickable link in the card), not the file that was never made. The variants create-refused row (`l10n/locales/en/variants.json`, plus fr/ar placeholders) no longer prints the path of the file never made. Object-only catalogs create as before.
+
 ---
 
 ## Tests Added
 
+`scripts/.shared/hub/tests/test_static_json_create_shape.py`: array, top-level array, `create_locale_file`, object-only still creates, English path present and unmade path absent in the message.
+
 ---
 
 ## Commits
+
+`6b05bb59`, `8a17196b` (refusal), `9e1651a6` (plain-words message), `986cc614` (variants row), `6013decc` (fr/ar placeholders).
 
 ---
 

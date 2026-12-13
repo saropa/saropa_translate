@@ -376,8 +376,13 @@ class HubBackend:
                                        confirmed_by=confirmed_by or CONFIRM_CLICK,
                                        writer=ks.c6_writer(project, run_id, label, provenance))
         except BaseException as exc:
-            # Always close the run so its writes are re-verified (WS09).
-            end_run(run_id)
+            # Always close the run so its writes are re-verified (WS09). A failure of the close itself must not
+            # replace the original error: values were already removed and the partial-removal answer with its
+            # Undo hint below would be lost (review finding).
+            try:
+                end_run(run_id)
+            except Exception:  # noqa: BLE001 - the original error is the one to report
+                pass
             partial = getattr(exc, "partial_removal", None)
             # Fix (keyscan_undo gap d): an error after some values were written used to propagate with no answer
             # and no Undo. The run is recorded and the refusal names what went and how to take it back.
