@@ -51,6 +51,9 @@ def project_folder(project_root: Path) -> Path:
     old = root / OLD_PROJECT_FOLDER
     # One stat for every project that has nothing to move.
     if old.is_dir():
+        # Committed old folder: it stays the project's folder, even if a new one also exists.
+        if _tracked(root):
+            return old
         migrate(root)
         # Read-only project, or the move failed: the data is still in the old folder.
         if old.is_dir() and not new.is_dir():
@@ -72,6 +75,10 @@ def migrate(project_root: Path) -> list[str]:
         return []
     # A read-only project is never changed, not even to tidy the hub's own folder.
     if _protected(root):
+        return _files(old)
+    # Fix: a health check moved Contacts' 18 committed files into a folder its .gitignore ignores,
+    # so git showed them all as deleted. Committed files are never moved by the tool.
+    if _tracked(root):
         return _files(old)
     # Asked before the move, while git still knows the old paths.
     ignored = _was_ignored(root)
@@ -171,12 +178,17 @@ def _is_ignored(root: Path, folder: str) -> bool | None:
     return done.returncode == 0
 
 
+def _tracked(root: Path) -> bool:
+    """True when git tracks any file in the old folder; False outside git or when git cannot say."""
+    done = _git(root, "ls-files", "--", OLD_PROJECT_FOLDER)
+    return done is not None and done.returncode == 0 and bool(done.stdout.strip())
+
+
 def _was_ignored(root: Path) -> bool | None:
-    """Whether the old folder was kept out of git; None when that cannot be known."""
-    tracked = _git(root, "ls-files", "--", OLD_PROJECT_FOLDER)
-    # Committed files count as kept, even when a later ignore line names the folder.
-    if tracked is not None and tracked.returncode == 0 and tracked.stdout.strip():
-        return False
+    """Whether the old folder was kept out of git; None when that cannot be known.
+
+    Only asked for an old folder with no committed files (those are never moved).
+    """
     return _is_ignored(root, OLD_PROJECT_FOLDER)
 
 

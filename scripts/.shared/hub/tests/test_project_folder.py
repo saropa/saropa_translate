@@ -94,13 +94,40 @@ class ProjectFolderTest(unittest.TestCase):
         self.git("init", "-q")
         self.put(".gitignore", "build/\r\n.saropa/\r\n")
         self.put(".saropa-translate/config.yaml", "c")
-        self.git("add", ".gitignore", ".saropa-translate")
+        self.git("add", ".gitignore")
         pf.migrate(self.root)
         self.put(".saropa/diagnostics/lints.json", "l")
         self.put("sub/.saropa/index.json", "i")
         listed = self.git("ls-files", "--others", "--exclude-standard").split()
         self.assertEqual(listed, [".saropa/translate/config.yaml"])
         self.assertIn(b"\r\n!/.saropa/translate/\r\n", (self.root / ".gitignore").read_bytes())
+
+    def test_committed_old_folder_is_never_moved(self) -> None:
+        """Contacts' case: committed old folder, new folder ignored on purpose. Nothing moves, git sees no change."""
+        self.git("init", "-q")
+        self.put(".gitignore", "**/.saropa/*\n!/.saropa/translate/\n/.saropa-translate\n/.saropa/translate\n")
+        self.put(".saropa-translate/config.yaml", "c")
+        self.put(".saropa-translate/provenance/fr.jsonl", "p")
+        self.git("add", ".gitignore")
+        self.git("add", "-f", ".saropa-translate")
+        before = self.read(".gitignore")
+        self.assertEqual(pf.project_folder(self.root), self.old)
+        self.assertEqual(pf.migrate(self.root), ["config.yaml", "provenance/fr.jsonl"])
+        self.assertEqual(self.read(".saropa-translate/config.yaml"), "c")
+        self.assertFalse(self.new.exists())
+        self.assertEqual(self.read(".gitignore"), before)
+        self.assertEqual(self.git("status", "--porcelain"), "A  .gitignore\nA  .saropa-translate/config.yaml\n"
+                         "A  .saropa-translate/provenance/fr.jsonl\n")
+
+    def test_committed_old_folder_wins_over_a_new_one(self) -> None:
+        """Both folders on disk: the committed one is used and the new one is left alone."""
+        self.git("init", "-q")
+        self.put(".saropa-translate/config.yaml", "old")
+        self.put(".saropa/translate/config.yaml", "new")
+        self.git("add", "-f", ".saropa-translate")
+        self.assertEqual(pf.project_folder(self.root), self.old)
+        self.assertEqual(self.read(".saropa-translate/config.yaml"), "old")
+        self.assertEqual(self.read(".saropa/translate/config.yaml"), "new")
 
     def test_ignored_folder_stays_ignored_by_a_narrow_rule(self) -> None:
         """An ignored old folder gets a rule for ``.saropa/translate`` only."""
@@ -118,7 +145,7 @@ class ProjectFolderTest(unittest.TestCase):
                 self.git("init", "-q")
                 self.put(".gitignore", f"{pattern}\n")
                 self.put(".saropa-translate/config.yaml", "c")
-                self.git("add", ".gitignore", ".saropa-translate")
+                self.git("add", ".gitignore")
                 pf.migrate(self.root)
                 listed = self.git("ls-files", "--others", "--exclude-standard").split()
                 self.assertEqual(listed, [".saropa/translate/config.yaml"])

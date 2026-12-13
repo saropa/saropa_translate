@@ -85,6 +85,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The Saropa Contacts after-translation steps preset gains "Rebuild the lint baseline" (`scripts/audit/lint/lint_baseline_generate.py`, before the commit), so the commit check does not refuse new translations over baseline drift.
 
 ### Fixed
+- A project whose translation records are saved in its repository (the `.saropa-translate` folder) no longer has them moved by a check or any other command. The move put them in a folder the project's git settings ignore, so git listed every file as deleted. The tool now keeps using the saved folder where it is.
 - A text the settings keep in English is no longer sent to translation when it has a stray value and its level was asked for (failed, outdated); only an absent value was skipped before.
 - Screens no longer move by themselves: a screen opened by another extension or a deep link shows without taking the keyboard focus, the background helper no longer sends a notice when a job starts or every few percent (only when one ends or fails), the Translate preview list is no longer rebuilt on every progress tick, and the browser dashboard keeps the old page on screen until the next one is ready. Style guide rule 7.16 and guard tests hold it (Activity plan Step 1).
 - Settings: a section the person had closed opens itself when a warning newly appears in it, so the warning's fix button is never hidden; the After Translating strings are listed in the translation config.
