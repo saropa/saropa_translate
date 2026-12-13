@@ -1,5 +1,7 @@
 # Contract C12: Quality level per string and language
 
+> **Archived 2026-12-13.** Every open point decided (points 1-3, 6, 8 by the owner and 9 as a routine call, 2026-12-13). Stays the reference for contract C12; the removal setting and its surfacing (points 1-2) and the Review Reject button are being built in their own thread.
+
 Status: owner ruling R25 recorded 2026-11-29, with two later owner decisions (`outdated` level;
 `failed` ships as English); the parts marked **open** below are not decided (checked against the
 code on 2026-11-29, see "Open points"). This is a
@@ -127,7 +129,7 @@ is recorded for it. Point numbers are unchanged because code and plans cite them
 | 3 | Where a meaning rejection goes: `missing` after clearing, `failed`, or a separate level | **Decided by the owner 2026-12-13**: a rejected value is cleared to `missing` (the app shows US English) and the next run translates it again; the rejection and its reason are recorded so a repeat can be seen. Was: `reject` is refused | `hub/memory/levels.py` (`OPEN_ACTIONS`) |
 | 4 | Whether `parked` is `missing` with a reason or its own level | Settled as built: not a level. A parked string is not written, keeps its level, and its reason is in `.saropa-translate/parked.jsonl` | `hub/validate/levels.py` (`LEVELS`), `hub/translate/parking.py` |
 | 5 | Starting level of a `manual` value, and its order against `native_approved` | Settled as built: starts at `translated`; tiers rank `reviewed` above `manual`; an import never replaces an approved or reviewed value; the owner clears an approved value before writing over it | `hub/memory/levels.py` (`WRITE`), `hub/memory/provenance.py` (`TIERS`), `hub/write/import_overrides.py`, WS09 open item 7 |
-| 6 | Whether `blind_approved` affects locale status `auto` (plan 4.4) or anything beyond display; A verdicts; W demotion | **Open**. As built the machine does not overwrite a `blind_approved` value; no judge writes verdicts and locale status is not built | `hub/write/commit.py` (`is_approved`), `hub/memory/levels.py` (`APPROVE_BLIND`) |
+| 6 | Whether `blind_approved` affects locale status `auto` (plan 4.4) or anything beyond display; A verdicts; W demotion | **Decided by the owner 2026-12-13**: there are no native speakers, so `blind_approved` counts toward a language being finished (locale status `auto`, when built); problems found later are fixed after a report. A verdicts and W demotion follow the plan as written. Was: As built the machine does not overwrite a `blind_approved` value; no judge writes verdicts and locale status is not built | `hub/write/commit.py` (`is_approved`), `hub/memory/levels.py` (`APPROVE_BLIND`) |
 | 7 | Whether a non-native review counts as `native_approved` | Settled as built: only the actor kinds `native_reviewer` and `owner` can approve to `native_approved`; there is no non-native reviewer kind | `hub/memory/levels.py` (`APPROVE_NATIVE`) |
 | 8 | Whether an `outdated` value can be re-approved without retranslation; what a source change does to a `blocked` or `failed` string (decided: it makes translated and approved strings `outdated`) | **Decided by the owner 2026-12-13**: no re-approval; an `outdated` value is always translated again before it can be approved (as built: re-approval is refused). As built a source change leaves `blocked` and `failed` as they are | `hub/memory/levels.py` (`RESTORE_APPROVAL`, `OUTDATE`), `hub/audit/levels.py` (`OUTDATE_SOURCES`) |
 | 9 | Whether native reviewers may block, and whether their actions are limited to their locales | **Decided 2026-12-13** (routine call, plans tidy-up): a native reviewer's actions apply only to the locales they review, so a review import refuses rows for other locales; review import is not built. Blocking by reviewers is a user choice (picker, default off); as built only the owner blocks | `hub/memory/levels.py` (`BLOCK`) |
@@ -137,7 +139,7 @@ is recorded for it. Point numbers are unchanged because code and plans cite them
 ## Status log
 
 - 2026-12-13: point 9's locale limit decided (reviewers act only on their own locales). Points 1+2, 3, 6
-  and 8 are on decision cards to the owner in the plans tidy-up thread.
+  and 8 were decided by the owner the same day (see each row); `reject` is built (CLI, C12 point 3).
 - 2026-11-30: checked against the code on `build/plans`, `docs/OPEN_ITEMS.md` and the 2026-11-29 build
   rulings (suites not re-run). No new ruling on points 1, 2, 3, 6, 8 or 9: they stay open (reject and
   re-approval are still refused; no `invalidate`). Rulings O1 (inline confirm counts as the typed

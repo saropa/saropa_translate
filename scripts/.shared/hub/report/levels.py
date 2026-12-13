@@ -31,7 +31,8 @@ APPLIES_TO: dict[str, frozenset[str]] = {
     "queue": frozenset({"missing", "failed", "outdated"}),
     "clear": frozenset({"failed"}),
     "approve": frozenset({"translated", "blind_approved"}),
-    "reject": frozenset({"translated", "blind_approved", "native_approved"}),
+    # C12 point 3: the same levels the reject row allows (hub/memory/levels.py).
+    "reject": frozenset({"translated", "blind_approved", "native_approved", "outdated", "failed"}),
     "block": frozenset(set(LEVELS) - {BLOCKED}),
     "unblock": frozenset({BLOCKED}),
 }
