@@ -566,8 +566,6 @@ describe("button looks (style guide 5.2)", () => {
   const BLUE_ACTION_PLACES: Record<string, number> = {
     // The first unmet step's fix in the home's blocked-step list (later steps are text links).
     "dashboard/js/screens/tabs/translate.js": 1,
-    // Resume on a paused run's bar: the paused run's one forward step; the Translate button is replaced meanwhile.
-    "dashboard/js/screens/frame.js": 1,
     // Try Again on Settings' background card, shown only while the helper failed.
     "dashboard/js/screens/tabs/settings.js": 1,
     // A problem row's lead action, inside its li.kit-row, which buttons.css draws as text, never blue.
@@ -925,8 +923,6 @@ describe("nothing moves by itself (style guide 7.16)", () => {
  * This list only shrinks.
  */
 const FRAME_REDRAW_LEFT = new Set([
-  // Translate's per-language run rows: removed with the run panel when the Activity view lands (Step 4).
-  "translate.js:drawPanelLive",
   // Translate's Open Engine fix beside the button is made or removed only when its need flips, never per tick.
   "translate.js:drawActions",
   // Compare Models redraws a part only when its data changed (redraw() compares a signature), never per tick.

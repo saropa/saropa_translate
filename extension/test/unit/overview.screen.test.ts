@@ -671,7 +671,8 @@ describe("overview screen", () => {
     const bar = one(finish, "kit-confirm");
     assert.ok(bar.textContent.includes("Translate 48 missing texts?"));
     const repairs = byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "repairs")!;
-    assert.ok(visible(one(repairs, "ov-card-running")));
+    // Activity plan surface 10: no spinner line of its own; the card says it is busy to a screen reader.
+    assert.equal(repairs.getAttribute("aria-busy"), "true");
     bar.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Translate 48 Texts")[0].click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "c9" });
   });
