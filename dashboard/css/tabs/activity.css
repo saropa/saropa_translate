@@ -52,3 +52,5 @@
 /* "Also on this PC": a native fold; its rows are information only. */
 .activity-others > summary { cursor: pointer; }
 .activity-other { display: grid; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
+.activity-note-line { margin: 0 var(--space-2); font-size: var(--text-small); overflow-wrap: anywhere; }
+.activity-note-line[hidden] { display: none; }

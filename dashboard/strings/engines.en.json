@@ -58,10 +58,8 @@
   "engines.files.kind.vscode_extension": "VS Code extension translation files",
   "engines.files.kind.web_json": "JSON translation files",
   "engines.files.kind.unknown": "Translation files",
-
   "engines.outdated.ollama": "Ollama {latest} is out; this PC has {current}.",
   "engines.outdated.model": "A newer build of {version} is out: its publisher changed the model after this PC downloaded it.",
-
   "engines.action.install": "Install Ollama",
   "engines.action.get_ollama": "Get Ollama",
   "engines.action.start": "Start Ollama",
@@ -132,17 +130,14 @@
   "engines.action.key_open": "Add or Replace Key",
   "engines.action.key_set": "Store Service Key",
   "engines.action.key_delete": "Delete Key",
-
   "engines.gate.download": "Downloads from the internet, after this click only",
   "engines.gate.model": "Runs the model on this PC, after this click only",
   "engines.gate.online": "Goes online for version numbers or this text only",
   "engines.gate.write": "Changes the model choice; Go Back can undo it",
   "engines.gate.delete": "Removes it from this PC",
-
   "engines.copy": "Copy",
   "engines.copied": "Copied",
   "engines.copy_aria": "Copy the command {command}",
-
   "engines.too_old.title": "{version} was not downloaded",
   "engines.too_old.checking": "Update Ollama, then download {version} again.",
   "engines.too_old.update": "Ollama {latest} is out. Update it, then download {version} again.",
@@ -158,7 +153,6 @@
   "engines.upgrade.download_size": "Not on this PC yet: a {size} download.",
   "engines.upgrade.installed": "Already on this PC: no download needed.",
   "engines.upgrade.trial": "Trial: {version} passed {new} of {total} texts; {current} passed {old} of {total}.",
-
   "engines.default_changed": "Default is now {version}.",
   "engines.default_changed.undo": "Switch back to {version}",
   "engines.default_changed.dismiss": "Dismiss",
@@ -171,7 +165,6 @@
   "engines.follow.old_texts.other": "{count} texts were made by an older model.",
   "engines.follow.open_review": "Open Review",
   "engines.follow.ends_go_back": "Go Back is no longer offered after this.",
-
   "engines.engines.title": "Online engines and service keys",
   "engines.folders.title": "Folders and disk",
   "engines.fold.warning": "{name}: {word}",
@@ -214,7 +207,6 @@
   "engines.key.placeholder": "Paste the service key",
   "engines.key.empty": "Paste the service key first.",
   "engines.keys.unavailable": "Service keys are not available on this system yet.",
-
   "engines.models.title": "Models",
   "engines.machine.card": "Graphics card: {gb} GB",
   "engines.machine.card_unknown": "Graphics card: not read",
@@ -255,14 +247,12 @@
   "engines.need.estimate": "approximate",
   "engines.need.unknown": "not known",
   "engines.not_tested": "not tested",
-
   "engines.picker.title": "Use {version} for one language",
   "engines.picker.label": "Language",
   "engines.picker.use": "Use {version}",
   "engines.picker.default": "Use the Default Model",
   "engines.picker.close": "Close",
   "engines.picker.no_languages": "No languages found in this project yet.",
-
   "engines.list.dated": "Model list dated {date}.",
   "engines.list.stale": "Model list is {days} days old; newer models may exist.",
   "engines.online.checked": "Newest versions looked up online {time}.",
@@ -270,7 +260,6 @@
   "engines.online.off": "Online lookup is off.",
   "engines.online.offline": "Online lookup failed (no connection). The status above is current.",
   "engines.online.failed": "Online lookup did not finish. The status above is current.",
-
   "engines.failed": "The engine check did not finish.",
   "engines.failed_fix": "The last good result is below. The check runs again by itself.",
   "engines.failed_fix_first": "The check runs again by itself.",
@@ -296,7 +285,6 @@
   "engines.settings.no_fallback": "None chosen, so the run stops if this model will not load.",
   "engines.settings.stops": "If this model will not load, the run stops.",
   "engines.settings.stops_download": "If this model will not load, the run stops. Download a smaller model to be able to choose it as a backup here.",
-
   "engines.diskrow.unscanned": "Unused Ollama files have not been looked for yet.",
   "engines.diskrow.some": "{size} of unused Ollama files can be freed.",
   "engines.diskrow.some_unsized": "Unused Ollama files can be freed.",
@@ -315,7 +303,6 @@
   "engines.blobs.retry_no_log": "Run Find Unused Ollama Files again.",
   "engines.blobs.scan": "Find Unused Ollama Files",
   "engines.blobs.scanning": "Looking for unused Ollama files…",
-  "engines.blobs.working": "Working…",
   "engines.blobs.none": "No unused files in the folder Ollama uses.",
   "engines.blobs.unused.one": "{count} unused file, {size}.",
   "engines.blobs.unused.other": "{count} unused files, {size}.",
@@ -420,11 +407,7 @@
   "engines.data.missing_backup": "The files were moved to {folder}, which cannot be found. Undo Move restores the backup.",
   "engines.data.read_error": "The folder could not be read ({error}). Close the program using it, then press Refresh.",
   "engines.data.busy.checking": "Checking the new folder…",
-  "engines.data.busy.moving": "Moving the files…",
-  "engines.data.busy.undoing": "Moving the files back…",
-  "engines.data.busy.recovering": "Finishing the move…",
   "engines.data.busy.starting": "Starting Ollama…",
-  "engines.data.busy.deleting": "Deleting…",
   "engines.program.section": "Ollama program folder",
   "engines.program.intro": "Moves the Ollama program to another folder by installing it there again. Model folders stay where they are.",
   "engines.program.folder": "The Ollama program is in",
@@ -436,9 +419,7 @@
   "engines.program.recover": "Finish Recovery",
   "engines.program.move": "Move Ollama, Download {size}",
   "engines.program.checking": "Checking the new folder…",
-  "engines.program.working": "Moving Ollama…",
   "engines.program.unfinished": "A move of the Ollama program from {old} to {new} did not finish, so Ollama may not be running.",
-
   "engines.llamacpp.title": "Larger model: {name}",
   "engines.llamacpp.state.install": "A larger model that runs on this PC. It needs the free program llama.cpp first.",
   "engines.llamacpp.state.upgrade": "A newer llama.cpp is needed to run this model.",
@@ -500,7 +481,6 @@
   "engines.llamacpp.in_use": "In use for every language.",
   "engines.llamacpp.in_use_no_files": "Chosen for every language, but its model files are not found in {folder}. Choose the folder that has them, or press Stop Using.",
   "engines.llamacpp.in_use_no_program": "Chosen for every language, but llama.cpp is not ready, so translations with it fail. Install it, or press Stop Using.",
-  "engines.llamacpp.working": "Working…",
   "engines.models.more": "More models",
   "engines.models.more_detail": "Other usable models, older models and models too big for this PC",
   "engines.models.settings_more": "Backup models and memory",

@@ -933,7 +933,17 @@
           return { value: String(count), label: t("job." + state),
             tone: count ? parts.jobTone({ state: state, failed: 0 }) : "muted" };
         })));
-        next.jobs.forEach(function (j) {
+        // Activity plan surface 14: the browser's view of the jobs is Activity, in the same order as the editor's
+        // Activity tab: running first, then waiting in run order, then ended, newest first.
+        const rank = { running: 0, queued: 1, paused: 1 };
+        const ordered = next.jobs.slice().sort(function (a, b) {
+          const ra = a.state in rank ? rank[a.state] : 2;
+          const rb = b.state in rank ? rank[b.state] : 2;
+          if (ra !== rb) { return ra - rb; }
+          if (ra === 1) { return (Number(a.position) || 0) - (Number(b.position) || 0); }
+          return String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
+        });
+        ordered.forEach(function (j) {
           if (panels.has(j.job_id)) {
             panels.get(j.job_id).update(j);
           } else {
@@ -941,11 +951,11 @@
           }
         });
         // The list is rebuilt only when jobs come, go or move, so panels do not replay their entrance.
-        const ids = next.jobs.map(function (j) { return j.job_id; }).join("\u0000");
+        const ids = ordered.map(function (j) { return j.job_id; }).join("\u0000");
         if (ids !== shownIds) {
           shownIds = ids;
-          list.replaceChildren.apply(list, next.jobs.length
-            ? next.jobs.map(function (j) { return panels.get(j.job_id).node; })
+          list.replaceChildren.apply(list, ordered.length
+            ? ordered.map(function (j) { return panels.get(j.job_id).node; })
             : [ui.message("empty", t("jobs.none"))]);
         }
         const seen = JSON.stringify(next.alerts);

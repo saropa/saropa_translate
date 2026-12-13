@@ -86,12 +86,14 @@
     const progress = kit.bar();
     const detail = el("span", { class: "activity-detail" });
     const pace = el("span", { class: "kit-muted activity-pace", role: "status" });
+    // A helper job's own note (languages left out with their fix, or why it last stopped), framed when a warning.
+    const note = el("p", { class: "activity-note-line", role: "status" });
     const actions = el("div", { class: "kit-actions activity-actions" });
     const pick = el("button", { type: "button", class: "list-btn activity-pick" }, [
       el("span", { class: "activity-line" }, [label, mark.node, project, by]),
       progress.node, detail, pace
     ]);
-    const node = el("li", { class: "kit-row activity-row" }, [pick, actions]);
+    const node = el("li", { class: "kit-row activity-row" }, [pick, note, actions]);
     let item = null;
     let controlsKey = null;
     // Selecting a row shows its log beside the list; clicking it again goes back to the running row's.
@@ -112,6 +114,9 @@
         if (showBar) { progress.update({ done: next.done, total: next.total }); }
         detail.textContent = detailLine(next);
         pace.textContent = paceLine(next);
+        note.textContent = next.note || "";
+        note.hidden = !next.note;
+        kit.statusFrame(note, next.note && next.noteLevel === "attention" ? "attention" : null);
         pick.setAttribute("aria-pressed", next.id === selectedId ? "true" : "false");
         node.classList.toggle("is-selected", next.id === selectedId);
         const key = next.actions.join(",");

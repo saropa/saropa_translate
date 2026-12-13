@@ -233,64 +233,25 @@ describe("run bar", () => {
     assert.ok(one(l.screen, "run-bar").hidden);
   });
 
-  it("shows the step, done of total, percent, elapsed and Stop; a run that is not a translation has no estimate", () => {
+  // Activity plan surfaces 5 and 6: the run bar is one line; progress, pace and controls are on Activity only.
+  it("a running run is one line with Show in Activity: no bar, count, elapsed, pace or control", () => {
     const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, pausable: true, languages: 3, speed: { texts: 9, words: 90, ms: 60000 } } } });
     const bar = one(l.screen, "run-bar");
     assert.ok(!bar.hidden);
-    assert.equal(one(bar, "run-label").textContent, "Checking German");
-    assert.equal(one(bar, "run-item").textContent, "German: appTitleCount");
-    assert.equal(one(bar, "kit-bar-count").textContent, "3 of 8");
-    assert.equal(one(bar, "kit-bar-pct").textContent, "38%");
-    assert.equal(one(bar, "kit-bar-fill").styles.get("width"), "38%");
-    assert.equal(one(bar, "run-elapsed").textContent, "Elapsed 0:41");
-    assert.ok(visible(buttonsNamed(bar, "Stop")[0]));
-    assert.ok(!/remaining|left|about|estimate|eta/i.test(bar.textContent), bar.textContent);
+    assert.equal(one(bar, "run-label").textContent, "Checking the project: running.");
+    assert.equal(bar.findAll((n) => (n.getAttribute("class") || "").includes("kit-bar")).length, 0);
+    for (const word of ["Stop", "Pause", "Pause After This Language", "Keep Going", "Resume"]) {
+      assert.equal(buttonsNamed(l.screen, word).filter(visible).length, 0, word);
+    }
+    assert.ok(!/3 of 8|38%|Elapsed|words a minute|Measuring/.test(bar.textContent), bar.textContent);
     assert.ok(one(bar, "kit-spinner"));
+    buttonsNamed(bar, "Show in Activity")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "activity" });
+    assert.equal(one(l.screen, "sr-only").textContent, "Started: Checking the project");
   });
 
-  it("the elapsed time moves each second", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
-    l.kit.setNow(() => NOW + 2000);
-    l.win.advance(1000);
-    assert.equal(one(l.screen, "run-elapsed").textContent, "Elapsed 0:43");
-  });
-
-  it("an unknown total is an indeterminate bar with no percent", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, total: undefined, percent: undefined, done: 12 } } });
-    const bar = one(l.screen, "run-bar");
-    assert.ok(one(bar, "kit-bar").classList.contains("is-indeterminate"));
-    assert.equal(one(bar, "kit-bar-pct").textContent, "");
-    assert.equal(one(bar, "kit-bar-count").textContent, "12 done");
-  });
-
-  // UI plan 9.6: an after-translation step's output streams into its card while it runs, then gives way to the result.
-  it("a live-output run shows its newest lines under the bar while it runs, and not once it ended", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, output: ["Uploading de", "Uploading fr"] } } });
-    const out = one(l.screen, "run-output");
-    assert.ok(!out.hidden);
-    assert.equal(out.textContent, "Uploading de\nUploading fr");
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", output: ["Uploading de"], endedAt: new Date(NOW).toISOString() } } });
-    assert.ok(one(l.screen, "run-output").hidden);
-    // A run without output never draws the block.
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, id: "r2" } } });
-    assert.ok(one(l.screen, "run-output").hidden);
-  });
-
-  it("Stop names the run and shows Stopping at once", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
-    const stop = buttonsNamed(one(l.screen, "run-bar"), "Stop")[0];
-    stop.click();
-    assert.deepEqual(l.posted.at(-1), { type: "stop", runId: "r1" });
-    assert.equal(stop.textContent, "Stopping...");
-    assert.ok(stop.disabled);
-  });
-
-  it("a finished run turns into its summary with the log path and Open Log", () => {
+  it("a finished run turns into its summary with Open Log, and no Show in Activity", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
     l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", summary: "Check finished: 162 broken, 51 missing",
@@ -298,9 +259,6 @@ describe("run bar", () => {
     const bar = one(l.screen, "run-bar");
     assert.ok(bar.classList.contains("phase-done"));
     assert.equal(one(bar, "run-label").textContent, "Check finished: 162 broken, 51 missing");
-    // The path is not printed; Open Log is the one way to the log (each fact once).
-    assert.ok(one(bar, "run-log").hidden);
-    assert.ok(!visible(buttonsNamed(bar, "Stop")[0]));
     buttonsNamed(bar, "Open Log")[0].click();
     assert.deepEqual(l.posted.at(-1), { type: "openLog", runId: "r1" });
     assert.ok(!l.posted.some((m) => JSON.stringify(m).includes("saropa_translate.log")), "the screen never sends a path");
@@ -308,213 +266,23 @@ describe("run bar", () => {
   });
 
   // Why: a clean finish with no summary once left a blank result, so the click showed no confirmation.
-  it("a clean finish without a summary says Done in the elapsed time, never blank, with no repeated Elapsed text", () => {
+  it("a clean finish without a summary says Done, never blank", () => {
     const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
-    // Ended 12 seconds after it started: the confirmation is the elapsed time alone.
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", startedAt: new Date(NOW - 12 * 1000).toISOString(), endedAt: new Date(NOW).toISOString() } } });
-    const bar = one(l.screen, "run-bar");
-    assert.equal(one(bar, "run-label").textContent, "Done in 0:12");
-    assert.ok(!one(bar, "run-label").hidden);
-    // The time is folded into the label, so the separate Elapsed text must not say it again.
-    assert.ok(one(bar, "run-elapsed").hidden, "the time is said once");
-  });
-
-  // Why: without a start time there is no elapsed value to fold in; the label still must not be blank.
-  it("a clean finish without a summary or a start time still says Done", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", startedAt: undefined } } });
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", endedAt: new Date(NOW).toISOString() } } });
     assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Done");
   });
 
-  // Owner bug "need pause+resume" (plans/history/2026.12/2026.12.03/need_pause_resume.md): a translation run offers Pause, its speed and its expected end.
-  const TRANSLATE = { ...RUN, id: "t1", label: "Translating Urdu", step: "Translating: Urdu", item: undefined, pausable: true,
-    done: 100, total: 400, percent: 25, words: 600 };
-
-  it("a run that is not a translation shows no Pause, no speed and no end time", () => {
+  it("a paused run is one line pointing to Activity, where Resume is; the run line does not repeat it", () => {
     const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
-    const bar = one(l.screen, "run-bar");
-    assert.ok(!visible(buttonsNamed(bar, "Pause")[0]));
-    assert.ok(one(bar, "run-pace").hidden);
-  });
-
-  it("a translation run says Measuring speed until the run service has measured it", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: TRANSLATE } });
-    const bar = one(l.screen, "run-bar");
-    assert.ok(visible(buttonsNamed(bar, "Pause")[0]));
-    assert.equal(one(bar, "run-pace").textContent, "Measuring speed...");
-    assert.ok(!/\d+ words a minute|ends about/i.test(bar.textContent), "no number before there is data");
-  });
-
-  it("a measured translation run shows words a minute and the end on the 12-hour clock", () => {
-    const l = audit();
-    // 60 texts and 360 words in 6 minutes: 60 words a minute; 300 texts left at 6 s each is 30 minutes.
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN } } } });
-    const end = new Date(NOW + 30 * MIN).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit", hour12: true });
-    assert.equal(one(one(l.screen, "run-bar"), "run-pace").textContent, `60 words a minute · ends about ${end}`);
-    assert.match(end, /(AM|PM)$/);
-  });
-
-  it("a resumed run counts its earlier working time in Elapsed", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, priorMs: 60 * MIN } } });
-    assert.equal(one(one(l.screen, "run-bar"), "run-elapsed").textContent, "Elapsed 1:00:41");
-  });
-
-  it("Pause sends the run id and shows Pausing at once, with no speed while it stops", () => {
-    const l = audit();
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN } } } });
-    const bar = one(l.screen, "run-bar");
-    const pause = buttonsNamed(bar, "Pause")[0];
-    pause.click();
-    assert.deepEqual(l.posted.at(-1), { type: "pause", runId: "t1" });
-    assert.equal(pause.textContent, "Pausing...");
-    assert.ok(pause.disabled);
-    assert.ok(one(bar, "run-pace").hidden);
-    // A progress frame sent before the click arrived must not flip the button back.
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, done: 101 } } });
-    assert.equal(pause.textContent, "Pausing...");
-  });
-
-  // Review fix: a refused or failed Pause left the button on "Pausing..." with the speed and end hidden.
-  it("a refused Pause or Pause After This Language gives the buttons, speed and end back", () => {
-    const l = audit();
-    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN }, languages: 3 };
-    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
-    const bar = one(l.screen, "run-bar");
-    const pause = buttonsNamed(bar, "Pause")[0];
-    const after = buttonsNamed(bar, "Pause After This Language")[0];
-    for (const [button, label, refused] of [[pause, "Pause", 1], [after, "Pause After This Language", 2]] as const) {
-      button.click();
-      assert.ok(button.disabled, label);
-      assert.ok(one(bar, "run-pace").hidden, label);
-      // The host refused the click: its state comes back with a higher refusal count and no pause.
-      l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseRefused: refused } } });
-      assert.equal(button.textContent, label);
-      assert.ok(!button.disabled, label);
-      assert.ok(!one(bar, "run-pace").hidden, `${label}: the speed and end come back`);
-    }
-  });
-
-  // Owner feature: Keep Going beside "Pausing After This Language..." takes the request back.
-  // Review fix: after the bar's Pause After This Language, Keep Going from the command left the bar waiting.
-  it("Keep Going from the command or menu gives the bar back after a bar click", () => {
-    const l = audit();
-    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN }, languages: 3 };
-    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
-    const bar = one(l.screen, "run-bar");
-    const after = buttonsNamed(bar, "Pause After This Language")[0];
-    after.click();
-    // The host confirms, then the command takes it back: the state alone says so (no bar click).
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
-    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
-    assert.equal(after.textContent, "Pause After This Language");
-    assert.ok(!after.disabled);
-    assert.ok(!visible(buttonsNamed(bar, "Keep Going")[0]));
-    assert.ok(!one(bar, "run-pace").hidden);
-  });
-
-  it("Keep Going shows only while the run waits for its language's end, and gives Pause After This Language back", () => {
-    const l = audit();
-    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN }, languages: 3 };
-    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
-    const bar = one(l.screen, "run-bar");
-    const keep = buttonsNamed(bar, "Keep Going")[0];
-    assert.ok(!visible(keep), "nothing to take back");
-    const after = buttonsNamed(bar, "Pause After This Language")[0];
-    after.click();
-    assert.ok(visible(keep), "shown at once beside the pressed button");
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
-    keep.click();
-    assert.deepEqual(l.posted.at(-1), { type: "keepGoing", runId: "t1" });
-    assert.ok(!visible(keep));
-    assert.equal(after.textContent, "Pause After This Language");
-    assert.ok(!after.disabled);
-    assert.ok(!one(bar, "run-pace").hidden, "the speed and end come back");
-    // A frame sent before the host took it back must not flip the bar back to waiting.
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
-    assert.ok(!visible(keep));
-    // The host's answer (no longer waiting), then a refused Keep Going on a later request: waiting again.
-    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
-    assert.ok(visible(keep));
-    keep.click();
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true, pauseRefused: 1 } } });
-    assert.ok(visible(keep), "refused: the request stands, so Keep Going stays");
-    assert.equal(after.textContent, "Pausing After This Language...");
-    // The tool had already paused: the paused bar with Resume replaces the run bar.
-    const paused = { ...measured, phase: "paused", startedAt: new Date(NOW).toISOString(), endedAt: new Date(NOW).toISOString() };
+    const paused = { ...RUN, phase: "paused", label: "Translating Urdu", pausable: true };
     l.send({ type: "frame", frame: { ...FRAME, run: paused, paused } });
-    assert.ok(visible(buttonsNamed(one(l.screen, "run-paused"), "Resume")[0]));
-  });
-
-  // Owner feature: a run over several languages can pause once the language under way is finished.
-  it("Pause After This Language shows only while another language follows, and behaves as Pause once pressed", () => {
-    const l = audit();
-    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN } };
-    // One language (or no count from the tool yet): hidden, Pause alone.
-    for (const languages of [undefined, 1]) {
-      l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, languages } } });
-      assert.ok(!visible(buttonsNamed(one(l.screen, "run-bar"), "Pause After This Language")[0]), String(languages));
-    }
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, languages: 3 } } });
-    const bar = one(l.screen, "run-bar");
-    const after = buttonsNamed(bar, "Pause After This Language")[0];
-    assert.ok(visible(after));
-    assert.ok(!one(bar, "run-pace").hidden, "the speed shows until a pause is asked");
-    after.click();
-    assert.deepEqual(l.posted.at(-1), { type: "pause", runId: "t1", at: "language" });
-    assert.equal(after.textContent, "Pausing After This Language...");
-    assert.ok(after.disabled);
-    // As for Pause: no speed or end while it is on its way to the paused bar.
-    assert.ok(one(bar, "run-pace").hidden);
-    // The run's own state says so too, and a later frame keeps the label (the last language under way).
-    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, languages: 1, pauseAfterLanguage: true } } });
-    assert.ok(visible(after));
-    assert.equal(after.textContent, "Pausing After This Language...");
-    // Pause still stops sooner; once pressed it is the one signal ("Pausing..."), the language button goes.
-    const pause = buttonsNamed(bar, "Pause")[0];
-    assert.ok(!pause.disabled);
-    pause.click();
-    assert.deepEqual(l.posted.at(-1), { type: "pause", runId: "t1" });
-    assert.ok(!visible(after));
-    // Paused after the language: the same paused bar as Pause (Resume, Stop, the kept note).
-    const paused = { ...measured, phase: "paused", startedAt: new Date(NOW).toISOString(), endedAt: new Date(NOW).toISOString() };
-    l.send({ type: "frame", frame: { ...FRAME, run: paused, paused } });
+    assert.ok(one(l.screen, "run-bar").hidden);
     const box = one(l.screen, "run-paused");
     assert.ok(!box.hidden);
-    assert.ok(visible(buttonsNamed(box, "Resume")[0]));
-    assert.ok(!/words a minute|ends about/i.test(box.textContent));
-  });
-
-  it("a paused run gets its own bar with Resume and Stop; the run bar does not repeat it", () => {
-    const l = audit();
-    const paused = { ...TRANSLATE, phase: "paused", done: 300, percent: 75, priorMs: 10 * MIN,
-      startedAt: new Date(NOW).toISOString(), endedAt: new Date(NOW).toISOString(), summary: "Paused." };
-    l.send({ type: "frame", frame: { ...FRAME, run: paused, paused } });
-    assert.ok(one(l.screen, "run-bar").hidden, "the run bar steps aside");
-    const box = one(l.screen, "run-paused");
-    assert.ok(!box.hidden);
-    assert.ok(box.classList.contains("level-attention"));
-    assert.equal(one(box, "run-label").textContent, "Paused: Translating Urdu");
-    assert.equal(one(box, "kit-bar-count").textContent, "300 of 400");
-    assert.equal(one(box, "run-elapsed").textContent, "Elapsed 10:00");
-    assert.equal(one(box, "run-note").textContent, "Texts already written are kept. Resume goes on with the rest.");
-    assert.ok(!/words a minute|ends about/i.test(box.textContent), "a paused run shows no speed or end");
-    const resume = buttonsNamed(box, "Resume")[0];
-    resume.click();
-    assert.deepEqual(l.posted.at(-1), { type: "resume", runId: "t1" });
-    assert.equal(resume.textContent, "Resuming...");
-    // A refused Resume says why in the same bar and gives the button back.
-    l.send({ type: "frame", frame: { ...FRAME, run: paused, paused: { ...paused, notice: "Another run is under way.", noticeSeq: 1 } } });
-    assert.equal(one(box, "run-note").textContent, "Another run is under way.");
-    assert.equal(resume.textContent, "Resume");
-    buttonsNamed(box, "Stop")[0].click();
-    assert.deepEqual(l.posted.at(-1), { type: "stop", runId: "t1" });
-    l.send({ type: "frame", frame: { ...FRAME, run: null, paused: null } });
-    assert.ok(box.hidden);
+    assert.equal(one(box, "run-label").textContent, "Translating Urdu: paused. Resume it on Activity.");
+    assert.equal(buttonsNamed(l.screen, "Resume").filter(visible).length, 0);
+    buttonsNamed(box, "Show in Activity")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "activity" });
   });
 
   it("a failed run is marked; Close hides its summary until the next run", () => {

@@ -1,22 +1,17 @@
 /*
- * The frame every editor screen shares (plan 7): the header, the tabs and the run bar, above the
- * tab panels. Built once per screen and then updated in place; a tab switch only hides one panel
- * and shows another, so nothing on the page is redrawn.
+ * The frame every editor screen shares (plan 7): the header, the tabs and one run line, above the tab panels. Built
+ * once per screen and then updated in place; a tab switch only hides one panel and shows another, so nothing on the
+ * page is redrawn.
  *
  *   Saropa Translate · Audit                       my_app · Checked 2 min ago  (refresh)
  *   [ Overview ]  Problems 162   Reports
- *   my_app · (spinner) Reading German translations (3 of 8) · 0:41   (the activity line, in the header)
- *   (spinner) Checking German · 3 of 8  [=====-----] 38%  Elapsed 0:41        [Stop]
+ *   my_app · (spinner) Reading German translations (3 of 8) · 0:41   (the activity line, in the header: checks)
+ *   (spinner) Writing fixes: running.                                  [Show in Activity]
  *
- * A translation run also shows its speed and expected end ("240 words a minute · ends about 4:12 PM",
- * "Measuring speed..." until there is enough to measure) and a Pause button. A paused run gets its own
- * bar (frame.paused) with Resume and Stop, kept apart from the run bar so other runs never hide it:
- *
- *   (pause) Paused: Translating Urdu  [=======---] 82%  Elapsed 3:14:12      [Resume] [Stop]
- *
- * A translation run or redo of the Translate screen (a panel run) is the exception: while it goes or waits paused the
- * sidebar's Translate section shows it with its controls (extension/src/sidebar.ts), and the page draws no bar for it,
- * so the page does not shift as the run starts, pauses and ends. Its ended summary still shows in the panel's slot.
+ * Activity plan surfaces 5 and 6: the run bar with its progress, pace and controls, and the separate paused bar, are
+ * gone. Translate > Activity is the one place that shows a run's progress, Pause, Stop and Resume. A run started from
+ * a card gets one line in that card's slot (the clicked button's place): running or paused, with Show in Activity;
+ * ended, its verdict with its fix, Open Log and a dismiss. A run that names no card keeps the line under the header.
  *
  *   const frame = SaropaFrame.create(node, {section, tabs, active, frame,
  *     onSwitch(tab), onRefresh(), onStop(runId), onPause(runId, at), onKeepGoing(runId), onResume(runId), onOpenLog(runId), onFix(fix),
@@ -37,7 +32,7 @@
   const el = kit.el;
   // The relative times in the header and tabs are rewritten on this tick ("just now" -> "1 min ago").
   const TIME_TICK_MS = 30 * 1000;
-  // The run bar's elapsed time moves each second while a run is going.
+  // The header's check line moves its elapsed time each second while a check runs.
   const RUN_TICK_MS = 1000;
   // Tabs that show the out-of-date window sentence and Reload Window in their own critical block (plan 4.7b): the
   // header's line hides while one of them is shown, so the fact is said once.
@@ -52,7 +47,6 @@
     let current = null;
     let dismissed = null;
     let lastPhase = null;
-    let runTimer = null;
     let refreshing = false;
     // The activity line's tick (time spent on the running check) and the frame it was last painted from.
     let checkTimer = null;
@@ -93,76 +87,20 @@
     const tablist = el("div", { class: "screen-tabs", role: "tablist", "aria-label": t("kit.tabs.label", { section: t("kit.section." + o.section) }) });
     const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), outdatedBox, tablist]);
 
-    // ------------------------------------------------------------ run bar
+    // ------------------------------------------------------------ run line
+    // One line per screen for the run its cards started: its state in words, Show in Activity (where its progress and
+    // controls are), and once ended its verdict, fix, Open Log and dismiss. No bar, count, pace or control here.
     const runIcon = el("span", { class: "run-icon" });
     const runLabel = el("span", { class: "run-label" });
-    const runItem = el("span", { class: "run-item" });
-    const runBar = kit.bar();
-    const runElapsed = el("span", { class: "run-elapsed" });
-    // Speed and expected end of a translation run (owner ruling: an ETA is wanted), muted like Elapsed.
-    const runPace = el("span", { class: "run-elapsed run-pace", hidden: true });
-    // W7 (the run panel): when a translation run started, on the 12-hour clock, so the expected end reads against it.
-    const runStarted = el("span", { class: "run-started", hidden: true });
-    const runLog = el("span", { class: "run-log", hidden: true });
-    // The newest output lines of a run that shows its output live (run.output: an after-translation step), while it
-    // runs (UI plan 9.6: the output streams into the step's card). Focusable, so a keyboard can scroll it.
-    const runOutput = el("pre", { class: "run-output", tabindex: "0", "aria-label": t("kit.run.output"), hidden: true });
-    // The run id whose Pause was clicked: "Pausing..." shows at once and stays until the run's own state
-    // says so (a progress frame sent before the click arrived must not flip the button back).
-    let pauseClicked = null;
-    // The run's refusal count when each Pause button was clicked: a higher count later means the host
-    // refused that click, so the click-time "Pausing..." is dropped (fix: it stayed until the run ended).
-    let pauseClickedRefused = 0;
-    let languageClickedRefused = 0;
-    const runPause = kit.button({ label: t("kit.run.pause"), icon: "debug-pause", busyOnClick: false, onClick: function () {
-      if (!current || !current.run) { return; }
-      pauseClicked = current.run.id;
-      pauseClickedRefused = current.run.pauseRefused || 0;
-      paintPause(current.run);
-      paintPace();
-      if (o.onPause) { o.onPause(current.run.id); }
-    } });
-    // Pause After This Language (a run over several languages): the run finishes the language under way, then
-    // pauses before the next; the paused bar and Resume are those of Pause. Pause itself stays, to stop sooner.
-    let languageClicked = null;
-    const runPauseLanguage = kit.button({ label: t("kit.run.pause_language"), icon: "debug-step-over", busyOnClick: false,
-      onClick: function () {
-        if (!current || !current.run) { return; }
-        languageClicked = current.run.id;
-        languageClickedRefused = current.run.pauseRefused || 0;
-        // Asked again after Keep Going: the earlier take-back no longer stands.
-        keepClicked = null;
-        paintPause(current.run);
-        paintPace();
-        if (o.onPause) { o.onPause(current.run.id, "language"); }
-      } });
-    // Keep Going, beside "Pausing After This Language...": takes the request back, so the run goes on past
-    // the language under way. Shown at once (the clicked run id) until the run's own state agrees or the host
-    // refuses; if the run had already paused, the paused bar with Resume is drawn instead.
-    let keepClicked = null;
-    let keepClickedRefused = 0;
-    const runKeepGoing = kit.button({ label: t("kit.run.keep_going"), icon: "debug-continue", busyOnClick: false,
-      onClick: function () {
-        if (!current || !current.run) { return; }
-        keepClicked = current.run.id;
-        keepClickedRefused = current.run.pauseRefused || 0;
-        languageClicked = null;
-        paintPause(current.run);
-        paintPace();
-        if (o.onKeepGoing) { o.onKeepGoing(current.run.id); }
-      } });
-    const runStop = kit.button({ label: t("kit.run.stop"), icon: "debug-stop", busyOnClick: false, onClick: function () {
-      if (!current || !current.run) { return; }
-      // "Stopping..." shows at once; the run's end turns the bar into its summary.
-      runStop.disabled = true;
-      runStop.querySelectorAll(".btn-label")[0].textContent = t("kit.run.stopping");
-      if (o.onStop) { o.onStop(current.run.id); }
+    // Show in Activity: a plain link to the one view of the run (it opens the Activity tab, on any screen).
+    const runShow = kit.button({ label: t("kit.run.show_activity"), kind: "link", busyOnClick: false, onClick: function () {
+      if (o.onFix) { o.onFix({ label: t("kit.run.show_activity"), tab: "activity" }); }
     } });
     const runOpenLog = kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false, onClick: function () {
       if (current && current.run && o.onOpenLog) { o.onOpenLog(current.run.id); }
     } });
     const runDismiss = kit.iconButton("close", t("kit.run.dismiss"), function () {
-      // The summary goes away for this run only; the next run shows the bar again.
+      // The summary goes away for this run only; the next run shows the line again.
       dismissed = current && current.run ? current.run.id : null;
       runBox.hidden = true;
     }, { class: "run-dismiss" });
@@ -171,48 +109,18 @@
     // The same button alone, for a run whose tab words the result itself: only the fix is added to its card.
     const lone = el("div", { class: "kit-actions run-fix-only", hidden: true });
     const runBox = el("div", { class: "run-bar", hidden: true }, [
-      el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel, runItem])]),
-      el("div", { class: "run-progress" }, [runBar.node, runStarted, runElapsed, runPace]),
-      runOutput,
-      runLog,
-      el("div", { class: "run-actions" }, [runPause, runPauseLanguage, runKeepGoing, runStop, runFix, runOpenLog, runDismiss])
+      el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel])]),
+      el("div", { class: "run-actions" }, [runFix, runOpenLog, runShow, runDismiss])
     ]);
 
-    // ------------------------------------------------------------ paused bar
-    // One container, one signal: the box's attention border and the pause icon; Resume is the fix in the
-    // same card (style guide 7.11), Stop ends the paused run for good (texts already written stay).
+    // A paused run's line: the plain fact and Show in Activity, where Resume is (one signal: the pause icon).
     const pausedLabel = el("span", { class: "run-label" });
-    const pausedCount = kit.bar();
-    const pausedElapsed = el("span", { class: "run-elapsed" });
-    const pausedNote = el("p", { class: "run-note" });
-    // The paused run whose Resume was clicked, and the refusal count it had then: "Resuming..." shows until
-    // the run goes or a new refusal (a higher noticeSeq) arrives.
-    let resumeClicked = null;
-    let resumeSeq = 0;
-    const pausedResume = kit.button({ label: t("kit.run.resume"), icon: "debug-continue", kind: "action", busyOnClick: false,
-      onClick: function () {
-        const p = current && current.paused;
-        if (!p) { return; }
-        // "Resuming..." at once; the next frame shows the run going (or the paused bar with the reason).
-        resumeClicked = p.id;
-        resumeSeq = p.noticeSeq || 0;
-        paintPaused(p);
-        if (o.onResume) { o.onResume(p.id); }
-      } });
-    const pausedStop = kit.button({ label: t("kit.run.stop"), icon: "debug-stop", busyOnClick: false, onClick: function () {
-      const p = current && current.paused;
-      if (!p) { return; }
-      pausedStop.disabled = true;
-      if (o.onStop) { o.onStop(p.id); }
+    const pausedShow = kit.button({ label: t("kit.run.show_activity"), kind: "link", busyOnClick: false, onClick: function () {
+      if (o.onFix) { o.onFix({ label: t("kit.run.show_activity"), tab: "activity" }); }
     } });
-    // The button that goes with a refused Resume's line (UX redesign W6: Show It opens the model run in the way), so
-    // the refusal names its fix in the same bar (style guide 7.11). Empty while no refusal carries one.
-    const pausedFix = el("span", { class: "run-paused-fix", hidden: true });
     const pausedBox = el("div", { class: "run-paused", hidden: true }, [
       el("div", { class: "run-main" }, [kit.icon("debug-pause"), el("div", { class: "run-words" }, [pausedLabel])]),
-      el("div", { class: "run-progress" }, [pausedCount.node, pausedElapsed]),
-      pausedNote,
-      el("div", { class: "run-actions" }, [pausedResume, pausedStop, pausedFix])
+      el("div", { class: "run-actions" }, [pausedShow])
     ]);
     // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
@@ -529,17 +437,6 @@
       return Boolean(run) && Boolean(run.pausable) && o.section === "run" && Boolean(tabs.translate);
     }
 
-    /**
-     * True for a panel run that goes or waits paused: the sidebar's Translate section shows it (progress, times, pace,
-     * Pause, Stop, Resume), so the page draws neither its run bar nor its paused bar. Owner request: the run panel left
-     * the page for the sidebar, to be in view at all times and to stop shifting the page as a run starts and ends.
-     * It also replaces the compact line Review and Commit showed for such a run, which shifted those tabs the same way.
-     * An ended run's summary, fix and Open Log still show in the panel's slot: a result belongs beside its card.
-     */
-    function inSidebar(run) {
-      return panelRun(run) && (run.phase === "running" || run.phase === "paused");
-    }
-
     /** The fix button of an ended run, or null. */
     function fixNode(run) {
       if (!run || run.phase === "running" || !run.fix) { return null; }
@@ -625,238 +522,56 @@
       hideTwin(run);
     }
 
-    /**
-     * The Pause buttons of a running translation run: shown only for one, "Pausing..." once asked. Pause After
-     * This Language shows only while another language follows (run.languages above 1), or once asked; it
-     * steps aside when Pause was pressed, since that stops sooner (one signal: "Pausing...").
-     */
-    function paintPause(run) {
-      const running = Boolean(run) && run.phase === "running";
-      runPause.hidden = !(running && run.pausable);
-      const pausing = running && (run.pausing || pauseClicked === run.id);
-      runPause.disabled = pausing;
-      runPause.querySelectorAll(".btn-label")[0].textContent = pausing ? t("kit.run.pausing") : t("kit.run.pause");
-      const afterLanguage = running && !pausing && waitingLanguage(run);
-      runPauseLanguage.hidden = !(running && run.pausable && !pausing && (afterLanguage || run.languages > 1));
-      runPauseLanguage.disabled = afterLanguage;
-      // W7: the button names the language under way (run.item is its name) when the tool said which; else the general words.
-      const language = run && run.item ? run.item : "";
-      runPauseLanguage.querySelectorAll(".btn-label")[0].textContent = afterLanguage
-        ? (language ? t("kit.run.pausing_language_named", { language: language }) : t("kit.run.pausing_language"))
-        : (language ? t("kit.run.pause_language_named", { language: language }) : t("kit.run.pause_language"));
-      // Keep Going only beside "Pausing After This Language..." (its one way back).
-      runKeepGoing.hidden = !afterLanguage;
-    }
-
-    /**
-     * True while the run waits to pause after its language: the run says so and Keep Going was not just
-     * clicked for it, or Pause After This Language was just clicked and the run has not answered yet.
-     */
-    function waitingLanguage(run) {
-      return (Boolean(run.pauseAfterLanguage) && keepClicked !== run.id) || languageClicked === run.id;
-    }
-
-    /**
-     * Clear the clicked flags of *run* whose click the host has since refused (pauseRefused rose): the
-     * click is no longer pending, so the buttons, the speed and the end follow the run's own state again.
-     */
-    function forgetRefusedClicks(run) {
-      if (!run) { return; }
-      const refused = run.pauseRefused || 0;
-      // Only this run's clicks: a flag for another run id is cleared by the phase change instead.
-      if (pauseClicked === run.id && refused > pauseClickedRefused) { pauseClicked = null; }
-      if (languageClicked === run.id && refused > languageClickedRefused) { languageClicked = null; }
-      // Fix (review): once the run itself says it waits, the click is confirmed and no longer needed. Kept, it
-      // held "Pausing After This Language..." after Keep Going from the command or menu (no bar click).
-      if (languageClicked === run.id && run.pauseAfterLanguage) { languageClicked = null; }
-      // Keep Going ends when refused (the request stands) or once the run no longer says it waits (taken back).
-      if (keepClicked === run.id && (refused > keepClickedRefused || !run.pauseAfterLanguage)) { keepClicked = null; }
-    }
-
-    /**
-     * Speed and expected end of a running translation run. Honest early and late states: nothing measured
-     * yet reads "Measuring speed..."; a run that is pausing shows no figure (it is about to stop).
-     */
-    function paintPace() {
-      const run = current && current.run;
-      let words = "";
-      // Pause After This Language counts as pausing too (owner brief: the speed and end behave as for Pause).
-      if (run && run.phase === "running" && run.pausable && !run.pausing && pauseClicked !== run.id
-        && !waitingLanguage(run)) {
-        const pace = kit.runPace(run, kit.now());
-        if (!pace) {
-          words = t("kit.run.measuring");
-        } else {
-          const end = pace.endMs === null ? null : kit.clock(pace.endMs);
-          const wpm = pace.wpm === null ? null : kit.number(pace.wpm);
-          // One whole sentence per case, so each stays translatable (no joined fragments).
-          words = wpm !== null && end !== null ? t("kit.run.pace_both", { wpm: wpm, time: end })
-            : wpm !== null ? t("kit.run.pace_words", { wpm: wpm })
-            : end !== null ? t("kit.run.pace_end", { time: end }) : t("kit.run.measuring");
-        }
-      }
-      runPace.textContent = words;
-      runPace.hidden = !words;
-    }
-
-    /** Draw the paused bar from frame.paused; hidden when no run waits for Resume. */
+    /** Draw the paused line from frame.paused; hidden when no run waits for Resume. */
     function paintPaused(p) {
-      // A paused panel run waits in the sidebar with Resume and Stop; the page draws no bar for it.
-      pausedBox.hidden = !p || inSidebar(p);
-      if (!p) {
-        resumeClicked = null;
-        return;
-      }
-      kit.statusFrame(pausedBox, "attention");
-      pausedLabel.textContent = t("kit.run.paused", { label: p.label || "" });
-      pausedCount.update({ done: p.done, total: p.total, percent: p.percent });
-      const work = kit.runWorkMs(p);
-      pausedElapsed.textContent = work === null ? "" : t("kit.run.elapsed", { time: kit.duration(work) });
-      pausedElapsed.hidden = !pausedElapsed.textContent;
-      const waiting = resumeClicked === p.id && (p.noticeSeq || 0) === resumeSeq;
-      // A refused Resume says why (the notice names what to do); otherwise the one plain fact a person
-      // wants before pressing Resume: nothing done is lost. While a click is pending the old reason is
-      // not shown, so it cannot read as the answer to the new click.
-      pausedNote.textContent = p.notice && !waiting ? p.notice : t("kit.run.paused_kept");
-      // The refusal's own button, only while its line shows: a pending click hides both, so neither reads as the
-      // answer to the new click. A tab or command fix only (no file token is ever on a paused bar).
-      const fix = p.notice && p.noticeFix && !waiting ? p.noticeFix : null;
-      pausedFix.replaceChildren.apply(pausedFix, fix ? [kit.button({ label: fix.label, busyOnClick: false,
-        onClick: function () { if (o.onFix) { o.onFix(fix); } } })] : []);
-      pausedFix.hidden = !fix;
-      pausedResume.disabled = waiting;
-      pausedResume.querySelectorAll(".btn-label")[0].textContent = waiting ? t("kit.run.resuming") : t("kit.run.resume");
-      pausedStop.disabled = false;
+      pausedBox.hidden = !p;
+      if (!p) { return; }
+      pausedLabel.textContent = t("kit.run.paused_line", { label: p.label || "" });
     }
 
-    /** Draw the run bar from frame.run; hidden when there is no run or its summary was dismissed. */
+    /** Draw the run line from frame.run; hidden when there is no run or its summary was dismissed. */
     function paintRun(run) {
-      // Fix: a run whose tab shows the result (or that is gone) skips the words below, so the screen
-      // reader line (and a copy of the page) kept saying "Started: ..." long after the run had ended.
-      // A paused phase is cleared the same way, so "Paused: ..." does not linger once the run is gone.
+      // A run whose tab shows the result (or that is gone) clears the screen reader line, so "Started: ..." does
+      // not linger after the run ended; a paused phase is cleared the same way.
       if (lastPhase && (lastPhase.endsWith(":running") || lastPhase.endsWith(":paused"))
         && (!run || (run.inTab && run.phase !== "running" && run.phase !== "paused"))) {
         live.textContent = "";
         lastPhase = null;
       }
-      // A run whose tab shows the result itself (run.inTab) keeps the bar only while it runs: the
-      // spinner is the click's visible outcome, and the tab's line is the one place its result is said.
-      // A paused run is drawn by the paused bar (frame.paused), never twice.
-      // A panel run under way is drawn by the sidebar (inSidebar), never on the page.
-      // Fix (review): the early return below skipped the phase announcement, so a screen reader never heard that a
-      // translation started once its bar moved to the sidebar. The start is announced (and lastPhase kept, so it is
-      // said once and the run's end is announced by the usual path) before the page skips drawing the bar.
-      if (run && inSidebar(run) && run.phase === "running" && lastPhase !== run.id + ":" + run.phase) {
-        live.textContent = t("kit.run.started", { label: run.label || "" });
-        lastPhase = run.id + ":" + run.phase;
-      }
-      // Fix (second review): lastPhase stayed "<id>:running" through a pause (a paused run returns early below), so a
-      // Resume (same id, running again) looked unchanged and was never announced. The pause is recorded, and said
-      // once, so the next "running" of the same run counts as a new phase.
+      // A pause is said once, so the next "running" of the same run (Resume keeps the id) counts as a new phase.
       if (run && run.phase === "paused" && lastPhase !== run.id + ":paused") {
         live.textContent = t("kit.run.paused", { label: run.label || "" });
         lastPhase = run.id + ":paused";
       }
-      if (!run || dismissed === run.id || run.phase === "paused" || (run.inTab && run.phase !== "running") || inSidebar(run)) {
+      // A paused run is drawn by the paused line (frame.paused), never twice. A run whose tab shows the result itself
+      // (run.inTab) keeps the line only while it runs: the tab's own line is the one place its result is said.
+      if (!run || dismissed === run.id || run.phase === "paused" || (run.inTab && run.phase !== "running")) {
         paintLone(run);
         runBox.hidden = true;
-        stopRunTimer();
         return;
       }
       runBox.hidden = false;
-      // W7: the run panel's bar is the large one of the home; elsewhere the bar keeps its card look.
-      runBox.className = kit.names("run-bar", "phase-" + run.phase, panelRun(run) && "is-panel");
+      runBox.className = kit.names("run-bar", "phase-" + run.phase);
       kit.statusFrame(runBox, runLevel(run));
       const running = run.phase === "running";
       if (lastPhase !== run.id + ":" + run.phase) {
-        // While running the word says so; ended, it says how it went.
-        // An ended run draws no pill: the box's own border already carries its status (one signal per
-        // status), and a second "OK" pill beside the card's own status said the same thing twice.
-        runIcon.replaceChildren(...(run.phase === "running" ? [kit.status({ level: phaseLevel(run.phase), word: t("kit.status.running") }).node] : []));
-        kit.statusFrame(runBox, runLevel(run));
+        // An ended run draws no pill: the box's own border carries its status (one signal per status).
+        runIcon.replaceChildren(...(running ? [kit.status({ level: phaseLevel(run.phase), word: t("kit.status.running") }).node] : []));
         live.textContent = running ? t("kit.run.started", { label: run.label || "" }) : runWords(run);
-        // A new run resets the Stop button the last run may have left as "Stopping...".
-        runStop.disabled = false;
-        runStop.querySelectorAll(".btn-label")[0].textContent = t("kit.run.stop");
-        // And the Pause clicks of an earlier part (a resumed run keeps its id, so this matters).
-        pauseClicked = null;
-        languageClicked = null;
-        keepClicked = null;
         lastPhase = run.id + ":" + run.phase;
       }
-      // A clean finish with no summary of its own would only say "Finished: <action>", which repeats the
-      // card's status; but a blank result gave no visible confirmation, so it says "Done in 0:12" (the
-      // elapsed time is folded into that line, so the separate Elapsed text is hidden to say it once).
-      // Failures, stops and real summaries keep their words.
-      const bareDone = run.phase === "done" && !run.summary;
-      // Working time, so a resumed run's earlier parts count and its paused time does not.
-      const doneWork = bareDone ? kit.runWorkMs(run) : null;
-      const doneTime = doneWork === null ? null : kit.duration(doneWork);
-      runLabel.textContent = bareDone ? (doneTime ? t("kit.run.done_in", { time: doneTime }) : t("kit.run.done")) : runWords(run);
+      // Running: the plain fact and where to follow it. Ended: the verdict; a clean finish with no summary says Done.
+      runLabel.textContent = running ? t("kit.run.running_line", { label: run.label || "" })
+        : run.phase === "done" && !run.summary ? t("kit.run.done") : runWords(run);
       runLabel.hidden = !runLabel.textContent;
-      // The current item ("German: appTitleCount") shows the run is alive.
-      // W7: with the newest finished text's ID (run.text) it is "Now: German, appTitleCount", the panel's current text.
-      runItem.textContent = !running ? "" : run.text
-        ? (run.item ? t("kit.run.now", { language: run.item, text: run.text }) : t("kit.run.now_text", { text: run.text }))
-        : run.item || "";
-      runItem.hidden = !runItem.textContent;
-      runBar.node.hidden = !running;
-      if (running) {
-        runBar.update({ done: run.done, total: run.total, percent: run.percent });
-      }
-      // A live-output run's newest lines, only while it runs (ended, the card's own result and Open Log say the rest).
-      const lines = running && Array.isArray(run.output) ? run.output : [];
-      runOutput.textContent = lines.join("\n");
-      runOutput.hidden = !lines.length;
-      // Keep the newest line in view, as a terminal does.
-      if (lines.length) { runOutput.scrollTop = runOutput.scrollHeight; }
-      paintElapsed();
-      // The log path is not printed: the Open Log button is the one way to the log (each fact once),
-      // and the screen never needs the path itself.
-      runLog.replaceChildren();
       placeRun();
-      runLog.hidden = true;
-      runStop.hidden = !running;
-      paintPause(run);
       const fix = fixNode(run);
       runFix.replaceChildren.apply(runFix, fix ? [fix] : []);
       hideTwin(run);
-      // Fix (owner: "nothing for me to inspect"): the log is written live from the start, so a run that seems stuck
-      // or waits offers Open Log while it runs too, not only after it ended.
-      runOpenLog.hidden = !run.log;
+      // An ended run keeps Open Log beside its verdict (style guide 7.11: a failure names where to look); a running
+      // one's log is beside it on Activity.
+      runOpenLog.hidden = running || !run.log;
       runDismiss.hidden = running;
-      if (running) { startRunTimer(); } else { stopRunTimer(); }
-    }
-
-    /** Working time of the run (a resumed run counts its earlier parts too), then its speed and end. */
-    function paintElapsed() {
-      const run = current && current.run;
-      const work = run ? kit.runWorkMs(run) : null;
-      const value = work === null ? null : kit.duration(work);
-      // A bare clean finish already says its time in the label ("Done in 0:12"); not repeated here.
-      const inLabel = Boolean(run) && run.phase === "done" && !run.summary;
-      runElapsed.textContent = value && !inLabel ? t("kit.run.elapsed", { time: value }) : "";
-      runElapsed.hidden = !runElapsed.textContent;
-      // W7: a running translation run says when it started, so its expected end reads against a time.
-      const started = run && run.phase === "running" && run.pausable && run.startedAt ? kit.clock(run.startedAt) : "";
-      runStarted.textContent = started ? t("kit.run.started_at", { time: started }) : "";
-      runStarted.hidden = !started;
-      paintPace();
-    }
-
-    /** Tick the elapsed time each second while a run goes. */
-    function startRunTimer() {
-      if (runTimer === null && typeof root.setInterval === "function") {
-        runTimer = root.setInterval(paintElapsed, RUN_TICK_MS);
-      }
-    }
-
-    /** Stop the elapsed tick (the run ended or the bar hid). */
-    function stopRunTimer() {
-      if (runTimer !== null) {
-        root.clearInterval(runTimer);
-        runTimer = null;
-      }
     }
 
     /** Apply a frame message: project, freshness, counts and the run bar. */
@@ -881,8 +596,6 @@
       if (before && before.rechecking && current && !current.rechecking && !current.failed && current.checkedAt) {
         live.textContent = t("kit.header.check_done");
       }
-      // Before any painting: a click the host refused since must not hide the speed or keep "Pausing...".
-      forgetRefusedClicks(current && current.run);
       paintRun(current && current.run);
       paintPaused(current && current.paused);
       placeRun();
@@ -904,12 +617,11 @@
       setFrame: setFrame,
       setTabs: setTabs,
       syncWarnings: syncWarnings,
-      /** Move the run bar into its card again after a tab redraw (the card's slot is a new node). */
+      /** Move the run line into its card again after a tab redraw (the card's slot is a new node). */
       placeRun: placeRun,
       frame: function () { return current; },
       /** Stop the timers and empty the container (before a new init). */
       destroy: function () {
-        stopRunTimer();
         setCheckTimer(false);
         if (timeTimer !== null) { root.clearInterval(timeTimer); }
         container.replaceChildren();

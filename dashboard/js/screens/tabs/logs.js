@@ -4,9 +4,9 @@
  * extension/src/screens/tabs/logs.ts (LogsView).
  *
  * A row sends its listed id ("select"), never a path. The chosen log's text goes into a <pre> with textContent only:
- * a log holds whatever a program printed. While the chosen log runs the tab asks for its new lines every 2 seconds
- * ("tail"); otherwise it asks every 5 seconds, so a run that starts or ends shows in the list. The timer stops on
- * destroy.
+ * a log holds whatever a program printed. The tab asks for the list every 5 seconds, so a run that starts or ends shows
+ * in it; a running log is read as it stood and followed live on Activity (Activity plan surface 13), never here. The
+ * timer stops on destroy.
  */
 (function (root) {
   "use strict";
@@ -15,14 +15,14 @@
   const el = kit.el;
   const t = root.SaropaI18n.t;
 
-  // How often a running log's new lines are read, and how often the list is read again otherwise.
-  const TAIL_MS = 2000;
+  // How often the list is read again, so a run that starts or ends shows.
   const LIST_MS = 5000;
-  // Outcome to status level: done green, failed red, running a spinner; ended, stopped and unknown neutral (nothing
+  // Outcome to status level: done green, failed red; running, ended, stopped and unknown neutral (nothing
   // to fix). Fix: "ended" was yellow, but the Ollama server and engine events logs never get an end line, so once
   // their starter closed they warned forever with nothing that could clear it (style guide 7.11). The browser
   // dashboard's Logs page (pages.js LOG_TONES) shows the same neutral.
-  const LEVELS = { done: "ok", failed: "problem", running: "checking", ended: "neutral", stopped: "neutral", unknown: "neutral" };
+  // Activity plan surface 13: a running log has no spinner here; Activity is where a run is followed live.
+  const LEVELS = { done: "ok", failed: "problem", running: "neutral", ended: "neutral", stopped: "neutral", unknown: "neutral" };
 
   /** A holder that redraws only when the data it shows changes (as reports.js). */
   function slot(className) {
@@ -137,7 +137,10 @@
         kit.button({ label: t("logs.tab.close"), kind: "secondary", onClick: function () { ctx.op("close"); } })
       ]),
       s.cut ? el("p", { class: "kit-muted", text: t("logs.tab.cut") }) : null,
-      s.outcome === "running" ? el("p", { class: "kit-muted", role: "status", text: t("logs.tab.following") }) : null
+      // A running log is read as it stood; it is followed live on Activity (one place for a run under way).
+      s.outcome === "running" ? el("p", { class: "kit-muted", role: "status" }, [el("span", { text: t("logs.tab.running_elsewhere") + " " }),
+        kit.button({ label: t("logs.tab.show_activity"), kind: "link", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "activity"); } })]) : null
     ];
   }
 
@@ -227,7 +230,8 @@
       openedId = id;
       slots.list.draw({ rows: state.rows, folders: state.folders, selected: s ? s.id : null },
         function () { return list(state, ctx); });
-      schedule(s && s.outcome === "running" ? TAIL_MS : LIST_MS, ctx);
+      // The list is read again now and then, so a run that starts or ends shows; a running log is not followed here.
+      schedule(LIST_MS, ctx);
     },
     destroy: function () {
       stop();

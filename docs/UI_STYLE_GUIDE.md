@@ -19,7 +19,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 1. **Three editor screens, translation first**: Translate (Translate, Review, Commit), Check (Problems, Reports,
    Logs; the Issues record is Problems' History view), Setup (Engine, Languages, After Translating, Settings, Projects, then the optional Compare Models). Translate's first
-   tab is the home: the Translate button or the steps that block it, the run panel, and the language table
+   tab is the home: the Translate button or the steps that block it, the run's one line (4), and the language table
    (Overview is no tab; its repair cards are on Problems, its project notes on Setup > Languages, its export
    and Check Every Project on Reports). In its healthy default state the home shows the Translate button and closed section headers only (This run: languages, model, background runs, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
    Languages holds the open project's own setup; After Translating holds the steps the project runs after a run (publishing, code generation): three visible lines per step, one Details toggle, at most six controls before any toggle opens; Settings is tool-wide; Projects is the tool-wide list of
@@ -31,26 +31,16 @@ Every rule below can be checked by looking at a screen, reading the strings or r
      tooltip (Commit counts the translation files changed since the last commit; Problems has the error icon);
    - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
      sentence in the tooltip; the click opens the home, where the fix button is;
-   - while a translation runs or is paused, one row per run at the top of the Translate section (this
-     window's runs and the background helper's jobs): the task name, its progress in words ("German · 340 of
-     1,204"), and child rows stacked for the narrow sidebar: a text bar with the percent, "Started 9:18 AM ·
-     Elapsed 3:14", the pace ("Measuring speed..." until measured, then "212 words a minute · ends about 9:40
-     PM", "Pausing..." once asked), the text just translated ("Now: German, appTitle") and, when paused, what is
-     kept or why Resume was refused, with that refusal's fix on its own row named for the button (never a
-     description beside the long note, which a narrow sidebar clips). Inline
-     Pause, Pause After This Language, Keep Going, Stop and Resume icons act on that run. With no run, a neutral
-     "No translation running" line holds the spot.
-   - two view badges, both plain information (never a warning, so no fix is attached): the problem count on
-     Check, and while this window's translation runs or is paused, its whole percent done on Translate (VS Code
-     also shows it on the Saropa Translate activity-bar icon). The run badge's tooltip names the task, the percent
-     and the count ("Paused: ..." when paused); it is unset below 1% (VS Code draws no 0) and clears when the run
-     ends. VS Code adds the view badges of one container on the icon, so while the run badge shows, Check's badge
-     is cleared (the Problems row keeps its count) and it returns when the run badge clears.
+   - the **Activity** entry at the top of the Translate section, which opens Translate > Activity (the one
+     place for every job's progress and controls, 4). Its icon spins while any job of this project runs; it
+     carries no count, percent or job name.
+   - one view badge, plain information (never a warning, so no fix is attached): the problem count on Check (VS
+     Code also shows it on the Saropa Translate activity-bar icon). No badge counts or measures a run.
 
    No other sentences or paths, and no next-step dot: the home says the next step. The Translate row's play
-   icon shows only when nothing blocks; it starts the same run as the home's button and opens the home.
-   Stop, Pause and Resume are on the run rows, not in the "..." menu; What Is Running stays in the Command
-   Palette.
+   icon shows only when nothing blocks (and hides while this window's translation runs); it starts the same run
+   as the home's button and opens the home. Pause, Resume, Stop and reorder are on Activity only, not in the
+   sidebar or its "..." menu.
 3. **The project is the folder open in the window.** No screen asks for or switches the project. Setup >
    Projects is the one tool-wide list.
 4. **Every screen header** reads "Saropa Translate · Section", then the project folder, the last check time, a
@@ -130,21 +120,24 @@ Every visible string comes from a string bundle. No text is built from fragments
 |---|---|---|
 | Not checked yet | Gray skeleton rows in the result's shape | "Checking for the first time..." and what is read |
 | Rechecking | The last result at full strength; a spinner and "<step> (<done> of <total>) · <time spent>" in the header, in place of "Checked {time}". Done and total count the same unit; a language is named, never shown as its code | What is being done, once |
-| Running | The run bar: spinner, step, done of total, bar, percent, **Stop** (translation also **Pause**, words a minute, expected end; shown by the sidebar run row, see the run panel below) | "Measuring speed..." until measured |
-| Paused | The run bar with a pause icon, done of total, **Resume**, **Stop** (a translation: the sidebar run row) | That written texts are kept |
+| Running | On the card that started it: one line, "{label}: running." with **Show in Activity**. On Activity: the job's row with spinner, step, done of total, bar, percent, words a minute, expected end, **Pause**, **Stop** | "Measuring speed..." until measured (Activity) |
+| Paused | On the card: "{label}: paused. Resume it on Activity." with **Show in Activity**. On Activity: the row with a pause icon, done of total, **Resume**, **Stop** | That written texts are kept |
 | Success | Green check icon and a one-line headline; the time is the header's "Checked {time}" only | The next action as the primary button, or "Nothing to do" |
 | Run finished | Check icon, what was translated, when it ended and how long it took | The verdict and next step as the primary (**Review 24 Texts** when checks held texts back, else **Commit 23 Files**), **Undo This Run** beside it, the log folded |
 | Needs attention | Warning icon on the headline; the primary button names the fix | Counts and where they are |
 | Failed | Error icon, one plain line, the log path as a link, **Open Log**; the last good result below it | The fix if known, else **Try Again** |
 | Not available | Title, one line why, one button to fix it | Never a disabled screen without a reason |
 
-**The run panel.** A translation run (or a Redo, whichever tab started it) is shown, while it runs or waits
-paused, by its run row in the sidebar's Translate section (2.2), in view at all times: bar, done of total,
-percent, start time, elapsed, words a minute, expected end, **Pause**, **Pause After {language}**, **Keep
-Going**, **Stop** and **Resume**. The page draws no run bar or paused bar for it, so the page does not shift as
-a run starts, pauses or ends; the line under the Translate button says where the controls are. The home's top
-section keeps a line per language, "Also running" for the background helper's other jobs (Pause, Resume, Stop,
-Run Next), Open Last Log, and the ended run's summary with its fix. The status bar item (7.7) also shows the run.
+**Activity is the one place for progress** (`plans/activity_page_and_queue.md`). Every job (a translation, a
+Redo, the background helper's jobs, compare runs, downloads, checks that take a while) is one row on Translate >
+Activity, in queue order, with its bar, done of total, pace, expected end and its controls (**Pause**, **Resume**,
+**Stop**, move up or down, **Open Log**), and after a restart or a helper crash one **Resume** for the whole line.
+No other surface draws a job's progress or its controls: the card that started a job shows one line in its own
+slot, "{label}: running." or "{label}: paused. Resume it on Activity.", with **Show in Activity**; once the job ends,
+the same slot shows its summary, its fix and **Open Log**. The Translate home keeps **Undo This Run** and the ended
+run's summary. The status bar (7.7) and the sidebar's Activity entry (2.2) are plain links to it. A guard test in
+`style.guards.test.ts` ("one place for a run's progress") fails when a screen draws a bar, pace or job control
+again. The browser dashboard's Activity page (once Jobs) lists the same jobs in the same order.
 
 Empty lists say why they are empty and offer the way out ("No problems match. Clear Filters").
 "Not tested" and "unknown" are gray text, never 0.
@@ -302,7 +295,7 @@ except a spinner. Under reduce motion nothing moves.
 6. **Notifications** only for something new and serious while no Saropa screen is visible, or a run ending
    while its screen is hidden; one at a time, with **Open**. "Do not show again" only on harmless notices.
    The store rating request is the one exception, with its own buttons. A translation run or Redo of this window
-   that finished and wrote is the other: since no page draws the run, it always says "Translation finished: 340
+   that finished and wrote is the other: since only Activity draws the run, it always says "Translation finished: 340
    texts translated." with **Open Review**, **Show Details** and **Do not show again** (neutral info, once per run,
    never for a pause, a stop, a failure or a helper job; off with the run-end option, whose label names it). A run
    that ended with a notice of its own (languages skipped, plural texts held) has that notice after the count, with
@@ -315,9 +308,10 @@ except a spinner. Under reduce motion nothing moves.
    gets one row per fix, and a row with every text written opens Review. It replaces the run-ending notice for that
    run; a finished run that wrote nothing gets the run-ending notice instead. The finish notice is shown beside the one-at-a-time
    queue, like the rating request, so it never holds back a failure's notice.
-7. **Status bar**: at most one item, only while something runs or needs attention. While a run goes the item
-   always shows its words, with the expected end once measured ("Translating 340 of 1,204 · ends about 9:40 PM"),
-   also with a Saropa screen open; its click opens the run.
+7. **Status bar**: at most one item, only while something runs or needs attention. While a job runs it is a plain
+   link, a spinner and "Activity", with no count, percent or expected end (those are on Activity); its tooltip
+   names the job and its click opens Translate > Activity. A paused job reads "Saropa: a translation is paused"
+   and its click opens Activity, where **Resume** is. A more urgent item (a failed check) wins the one slot.
 8. **Sidebar counts and icon colors** update after every check, even with no screen open.
 9. **Every click responds within 100 ms** (pressed state, spinner, row change).
 10. **A check writes nothing into the project.**
@@ -337,17 +331,14 @@ except a spinner. Under reduce motion nothing moves.
     ("Allowing...") at the click.
 13. **One model run at a time.** While a model run goes in this window (any screen) or the background helper
     translates the open project, a second model run is refused, not queued, on the clicked card's own line:
-    "A translation is running." with **Show It**, which goes where the run is shown: for this window's translation
-    or Redo, its own row in the sidebar's Translate section is revealed and selected (on every tab, and from a
-    paused run's row too), the Translate home for a background helper job (never What Is Running), else the run's
-    own tab. Resume from the Command Palette or status menu, the status bar's click on a running or paused
-    translation, and its pick in What Is Running select that run's sidebar row the same way. The run row's own click
-    opens the Translate page, and its tooltip says so.
+    "A translation is running." with **Show It**, which opens Translate > Activity on every tab (this window's
+    translation or Redo and the background helper's jobs are all listed there). The status bar's click on a running
+    or paused job and the status menu's **Open Activity** open the same tab.
 14. **Progress, results and errors open where the click was.** The run bar, question, result line, error and Undo of
     a button show in that button's own card or step, directly under it: never at the top of the screen, in a banner or
     in another block. A card keeps its slot while the screen redraws; a card that left the screen hands its line to the
-    nearest list of actions. While a tab says a run's result itself, the run bar shows only the progress. The one
-    exception is a translation run, drawn in the run panel (4). A link or **Open Log** that finds nothing to open says
+    nearest list of actions. While a job runs or waits paused, that line is "{label}: running." or "paused" with
+    **Show in Activity**; its progress and controls are on Activity (4). A link or **Open Log** that finds nothing to open says
     so in its own card too. An action with no card (a Command Palette or status menu pick) answers in a notification.
 15. **Every error and offer explains itself**, on screens, in notifications, in tooltips and in the tool's own output:
     - An error says in plain words what failed, why, and what to do. No command IDs, exit codes or raw paths as

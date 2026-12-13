@@ -1095,7 +1095,9 @@
     // so the same two lines stood twice. The card now holds only the scan control and what it found.
     const children = [
       el("div", { class: "kit-actions" }, [blobsButton(ctx, b.scan, "secondary"),
-      b.busy ? el("span", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t(b.busy === "scanning" ? "engines.blobs.scanning" : "engines.blobs.working") })]) : null])];
+      // A scan is a read and keeps its line; work on the files is a run, shown by its line in this card and on
+      // Activity (Activity plan surface 12), so it gets no spinner of its own here.
+      b.busy === "scanning" ? el("span", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.blobs.scanning") })]) : null])];
     // The age of a held scan, beside the button that scans again (it was said on the removed top row).
     const age = scanAge(ctx, b);
     if (age) { children.push(el("p", { class: "kit-muted engines-scan-age", text: age })); }
@@ -1254,9 +1256,7 @@
     v.warnings.forEach(function (w) {
       body.push(el("p", { role: "alert", text: ctx.t(w.key, w.params) }), actions(w.buttons));
     });
-    if (v.busy) {
-      body.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.llamacpp.working") })]));
-    }
+    // Activity plan surface 12: a llama.cpp install or download at work is shown by its run line and on Activity.
     if (v.outcome) {
       body.push(el("p", { role: v.outcome.ok ? "status" : "alert" }, [el("span", { text: v.outcome.text }),
         v.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
@@ -1390,9 +1390,10 @@
       children.push(el("p", { role: "alert", text: ctx.t("engines.program.unfinished", { old: p.unfinished.old, new: p.unfinished.target }) }),
         el("div", { class: "kit-actions" }, [asked ? null : programButton(ctx, p.unfinished.recover)]));
     }
-    if (p.busy) {
-      children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(),
-        el("span", { text: " " + ctx.t(p.busy === "checking" ? "engines.program.checking" : "engines.program.working") })]));
+    // A folder check is a read and keeps its line; moving Ollama is a run, shown by its run line and on Activity
+    // (Activity plan surface 12).
+    if (p.busy === "checking") {
+      children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.program.checking") })]));
     }
     // The picked folder's check: the tool's own sentence (what is wrong and what to do), then its fix buttons.
     if (p.check) {
@@ -1478,7 +1479,9 @@
     if (d.readError) {
       children.push(el("p", { role: "alert", text: ctx.t("engines.data.read_error", { error: d.readError }) }));
     }
-    if (d.busy) {
+    // A check of the new folder and starting Ollama are quick and keep their line; moving, undoing, finishing a move
+    // and deleting are runs, shown by their run line and on Activity (Activity plan surface 12).
+    if (d.busy === "checking" || d.busy === "starting") {
       children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.data.busy." + d.busy) })]));
     }
     if (d.outcome) {
