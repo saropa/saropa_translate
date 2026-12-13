@@ -10,15 +10,17 @@ write the numbers in the Results section. File a bug in `bugs/` for anything tha
 - [ ] The card names UD-IQ4_XS as the quant and shows the expert split (about 33 of 40 layers in system
       memory) and the memory need.
 - [ ] Console: `python scripts/translate.py llamacpp status` says the same and the next step is install.
-- [ ] If the llama.cpp folder is not on an NVMe drive, the card and status warn about it. Move the folder
-      (`engine.llamacpp_folder`) to an NVMe drive if so.
+- [ ] The card names the folder it will use. With no folder chosen, that is `saropa-llamacpp` inside the
+      model folder Ollama uses (the hub folder only when Ollama's folder is missing).
+- [ ] If that folder is not on an NVMe drive, the card and status warn about it. Press Choose Folder… on
+      the card and pick a folder on an NVMe drive; Use Default Folder goes back.
 
 ## 2. Install llama.cpp
 
 - [ ] Press Install llama.cpp on the card and confirm. Progress shows, and it ends with a build of
       b12973 or newer. (Fixed 2026-12-05: it said "no Windows CUDA build in the release" because
       GitHub's latest release is now v0.7.0 with no Windows files; it now takes the newest b-build.)
-- [ ] The folder holds `bin/llama-server.exe` and the CUDA runtime DLLs.
+- [ ] The folder from section 1 holds `bin/llama-server.exe` and the CUDA runtime DLLs.
 - [ ] `bin\llama-server.exe --version` prints the same build.
 - [ ] Press the button again later when a newer release is out: it says Upgrade and swaps the folder.
 
@@ -26,7 +28,8 @@ write the numbers in the Results section. File a bug in `bugs/` for anything tha
 
 - [ ] Press Download UD-IQ4_XS and confirm. Progress shows the file and the bytes.
 - [ ] Stop VS Code part way, open it again and press Download again: it resumes from the `.part` file.
-- [ ] When it ends, status says ready and the files are in the unsloth Qwen4 folder under `models`.
+- [ ] When it ends, status says ready and the `.gguf` files are under `models/unsloth__<repo name>` in the
+      folder from section 1.
 
 ## 4. First load and a short run
 
@@ -42,15 +45,18 @@ write the numbers in the Results section. File a bug in `bugs/` for anything tha
 
 The fit rule uses estimates: desktop 1.0 GB, compute 1.5 GB, system reserve 4.0 GB, live margin 0.3 GB.
 
-- [ ] Note the n_cpu_moe value in the server log (`logs/llama-server.log` in the llama.cpp folder).
-- [ ] Note free VRAM after load (nvidia-smi). If more than 1 GB is free, try `engine.llamacpp_n_cpu_moe`
-      at 4 lower and repeat the short run. Write the speed. If it fails to start, write the error.
+- [ ] Note the n_cpu_moe value in the server log (`logs/llama-server.log` in the folder from section 1).
+- [ ] Note free VRAM after load (nvidia-smi). If more than 1 GB is free, set it 4 lower with
+      `python scripts/translate.py settings set engine.llamacpp_n_cpu_moe <value>` and repeat the short
+      run. Write the speed. If it fails to start, write the error. Put it back with
+      `python scripts/translate.py settings set engine.llamacpp_n_cpu_moe null`.
 - [ ] If the first start ran out of memory and the hub retried, note how many retries.
 
 ## 6. MoE cache (optional speed setting)
 
-- [ ] Set `engine.llamacpp_moe_cache_mib` to 1024 and repeat the short run. Write the speed.
-- [ ] Repeat with 2048. Keep the best value or set it back to null.
+- [ ] `python scripts/translate.py settings set engine.llamacpp_moe_cache_mib 1024`, then repeat the short
+      run. Write the speed.
+- [ ] Repeat with 2048. Keep the best value or set it back with `... engine.llamacpp_moe_cache_mib null`.
 
 ## 7. Translation quality against qwen3.5:9b
 

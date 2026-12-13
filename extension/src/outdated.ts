@@ -2,7 +2,7 @@
  * Is this window running an older Saropa Translate than the one installed (UI plan R-P16)?
  *
  * Why: after an update, a window that is not reloaded keeps running the old code, and its repair rules
- * can write texts the new version knows are wrong (bugs/infra_problems_tab_no_ai_export_and_unclear_fix.md).
+ * can write texts the new version knows are wrong (plans/history/2026.12/2026.12.13/infra_problems_tab_no_ai_export_and_unclear_fix.md).
  *
  * The installed versions are read from the extensions folder this copy runs from. <data>/tool.json cannot
  * answer this: it holds no version and every window rewrites it, the old one included.
