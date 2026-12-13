@@ -37,6 +37,36 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.8.1] - Unreleased
+
+Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-1)
+
+### Added
+
+- The Issues tab now reports a required-keys guard file with an empty list, a baseline holding more entries than the total it records, and a garble gate that only blocks when a flag or environment variable is set, each with a plain sentence saying what the project owner decides and where.
+- `translate.py restore <project> --run ID --singular [--apply]` puts back only the singular plural wording a run dropped (Fix Plurals never saw it: the new value passes every check), keeping the run's other changes; it writes its own backed-up run that the ordinary restore undoes
+- The background helper's job rows say a failed job's cause in plain words with what to do (disk full, Ollama stopped, unreadable file and more), from a new `cause_code` on the job status
+
+### Fixed
+
+- `translate.py doctor` and `audit --doctor` no longer end with an error when one settings check crashes: the crashed check is one note ("A settings check stopped with an error") with what to do, the other checks still report, and the command exits 1 instead of reading as clean.
+- A language list the project marks with a `l10n: subset` comment (on its line or the line above) is no longer reported as differing from the other lists while it holds only languages the project ships; a list that lost a language or holds an extra one is still reported.
+- A new `static_json` language file is refused when the English file contains a list, instead of being created with lists turned into objects keyed "0", "1"; the card says to copy the English file and translate from there.
+- A translated value longer than 4 times its English plus 10 characters (an echoed rule list or a loop) is now refused as the hard check `length.blowup` and offered for retranslation; `length.ratio` stays a soft note (validator version 15)
+- An html_tm value that keeps every valid `[[b]]` token but adds a stray `[[ b ]]` is now refused by the token-count check
+- Overview, Problems: the run bar no longer repeats the sentence the card's own result line already says for report export, manifest texts, saving settings, Undo of a setting change or a removal, and a setting changed from a row
+- The refusal for a new `static_json` language file now says in plain words that the English file holds a list and names that English file, which the card links, instead of a path to the file that was never made.
+- Remove Unused Text: a removal that is stopped, fails or answers unreadably after deleting translations now offers Undo for what it deleted, a stopped removal names the texts left, and a removal whose Undo could not be recorded says so with where the files as they were are kept, instead of "A backup is kept.". The dashboard and agent removal return the Undo run and what the run-end check put back.
+
+### Internal
+
+- Test selection (`test_select.py`) now adds the other tests of a module a changed test imports, and finds extension guards that list a source folder (`readdirSync`) by the folders their code names, so a new guard needs no table entry
+- Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`
+- `singular_guard.lost_pairs` is the one reader of dropped singular wording, shared by the write guard and the recovery (`fixes.restore_singular_fix`)
+- `translate.py keyscan remove <project> --record-run RUN` records the Undo of a removal run that was cut off; every removal prints its run id and backup folder on stderr before its first write.
+
+---
+
 ## [0.8.0] - 2026-12-11
 
 Screens are easier to read, errors say what to do and link the files they name, and the extension no longer updates itself. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)

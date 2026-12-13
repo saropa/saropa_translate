@@ -103,7 +103,8 @@ def jobs_view(doc: Mapping | None) -> dict:
                      # Additive (helper status): why it waits or failed, in plain words that name the fix, the
                      # retry time after an engine failure, and the id of its run log for the Logs page (never
                      # the path: the page sends ids only).
-                     "reason": job.get("reason"), "cause": job.get("cause"), "retry_at": job.get("retry_at"),
+                     "reason": job.get("reason"), "cause": job.get("cause"), "cause_code": job.get("cause_code"),
+                     "retry_at": job.get("retry_at"),
                      "log_id": _log_id(job.get("log"))})
     alerts = sorted(doc.get("alerts") or [],
                     key=lambda a: (ALERT_SEVERITIES.index(a["severity"]), a.get("time") or ""))

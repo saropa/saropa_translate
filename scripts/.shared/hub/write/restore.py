@@ -72,6 +72,8 @@ class Item:
         current: the value in the file now (None: no value).
         before: the value before the run (None: the run added it).
         ref: the locale file's ref, or None when it is gone.
+        english, profile: the English text and span profile of the string, for the singular recovery
+            (``recover_singular``); None when the string is gone.
     """
 
     resource: str
@@ -81,6 +83,8 @@ class Item:
     current: str | None = None
     before: str | None = None
     ref: adapter_base.ResourceRef | None = None
+    english: str | None = None
+    profile: str | None = None
 
 
 @dataclass(frozen=True)
@@ -161,7 +165,7 @@ def _writes(project_root: Path, run_id: str) -> dict[StringId, tuple[str | None,
 
 
 def _locate(project: ProjectRef, sid: StringId):
-    """(adapter, ref, source, current value) of *sid* in the project now, or None when it is gone."""
+    """(adapter, ref, source, current value, entry, resource) of *sid* in the project now, or None when it is gone."""
     for res in project.config.resources:
         adapter = get_adapter(res.adapter)
         refs = adapter.discover(project.root, res.cfg)
@@ -176,7 +180,7 @@ def _locate(project: ProjectRef, sid: StringId):
                     return None
                 for entry in entries:
                     if entry.key == sid.key:
-                        return adapter, ref, source, entry.value
+                        return adapter, ref, source, entry.value, entry, res
     return None
 
 
@@ -216,7 +220,7 @@ def plan(project: ProjectRef, backup: RunBackup, *, keys: Collection[str] = (), 
             gone_again = sid.resource in backup.absent and not (Path(project.root) / sid.resource).exists()
             items.append(Item(status=SAME if gone_again else GONE, **base))
             continue
-        adapter, ref, source, current = found
+        adapter, ref, source, current, entry, res = found
         # The records name a file the backup never saved: nothing trustworthy to restore from.
         if ref.path not in backup.saved:
             items.append(Item(status=BAD_BACKUP, current=current, ref=ref, **base))
@@ -236,7 +240,8 @@ def plan(project: ProjectRef, backup: RunBackup, *, keys: Collection[str] = (), 
             status = PROTECTED
         else:
             status = READY
-        items.append(Item(status=status, current=current, before=before, ref=ref, **base))
+        items.append(Item(status=status, current=current, before=before, ref=ref, english=entry.english,
+                          profile=res.profile or entry.profile, **base))
     return items
 
 
@@ -348,3 +353,72 @@ def remove_created(project: ProjectRef, backup: RunBackup, *, apply: bool) -> tu
         else:
             kept.append(key)
     return removed, kept
+
+
+@dataclass(frozen=True)
+class Recovery:
+    """One text whose dropped singular wording can be put back: the item and the value to write."""
+
+    item: Item
+    value: str
+
+
+def recover_singular(items: list[Item]) -> tuple[list[Recovery], list[tuple[Item, str]]]:
+    """``(recoveries, skipped)``: per ready item, the value with the run's dropped singular wording put back.
+
+    Fix (bug: contacts plural_singular_text_dropped_by_redo): a whole-run
+    restore would also undo the run's good changes in the same file, so
+    this puts back only the wording the run dropped
+    (``fixes.restore_singular_fix``, which reads the run backup's value as
+    the evidence). Only ready items qualify: a text changed since the run, or
+    a person's, is left alone. *skipped* holds the items that lost wording
+    but have no safe text (``(item, skip reason key)``); items that lost
+    nothing are in neither list.
+    """
+    # Late import: the repair engine imports the whole write path, restore included.
+    from hub.repair import fixes  # noqa: PLC0415
+
+    found: list[Recovery] = []
+    skipped: list[tuple[Item, str]] = []
+    for item in items:
+        # Only a text still holding exactly what the run left, with a before value to read the wording from.
+        if item.status != READY or not item.before or not item.current or not item.profile:
+            continue
+        try:
+            fix = fixes.restore_singular_fix(item.before, item.current, item.profile, item.locale, item.english)
+        except fixes.NoFix as exc:
+            # "Nothing was lost" is the common case and is not worth a line; a lost text with no safe fix is.
+            if exc.reason_key != fixes.NO_SAFE_FIX:
+                skipped.append((item, exc.reason_key))
+            continue
+        found.append(Recovery(item, fix.after))
+    return found, skipped
+
+
+def apply_recoveries(project: ProjectRef, recoveries: list[Recovery], *, source_run: str, run_id: str,
+                     reason: str) -> Outcome:
+    """Write each recovered value through ``commit_value`` under its own run id, so Undo restores that run.
+
+    Same write path as ``apply`` (validation, backup before the first write, provenance, level history); the
+    value is a rule edit (``legacy`` provenance, not a person's), so a reviewer may replace it. A value the
+    write path refuses stays as it was and is listed.
+    """
+    restored: list[Item] = []
+    refused: list[tuple[Item, str]] = []
+    verify: tuple[str, ...] = ()
+    try:
+        for rec in recoveries:
+            item = rec.item
+            sid = StringId(item.resource, item.key, item.locale)
+            try:
+                commit_value(project, item.ref, item.key, item.locale, rec.value, _provenance(None, False),
+                             run_id=run_id, reason=reason, action_id=f"restore_singular:{source_run}",
+                             carry=prov.carry_of_text(project.root, sid, item.current))
+            except RefusedWrite as exc:
+                refused.append((item, ", ".join(exc.reasons) or str(exc)))
+                continue
+            restored.append(item)
+    finally:
+        # The run is closed even when a write raised, so what was written is re-verified.
+        verify = end_run(run_id).restored
+    return Outcome(tuple(restored), tuple(refused), verify)

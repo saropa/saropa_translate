@@ -24,6 +24,8 @@ from . import audit as audit_cmd
 
 NAME = "doctor"
 HELP = "cli.doctor.help"
+# Rule id of the note for a crashed rule; same id the health settings check uses, so the Issues tab words it the same.
+CHECK_FAILED = "settings.check_failed"
 
 
 def configure(parser) -> None:
@@ -79,11 +81,20 @@ def run(args) -> int:
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE
+    crashed: list[tuple[str, str]] = []
     try:
-        found = audit_cmd.doctor_findings(target.root, target.name)
+        # Fix: failures makes one raising rule one note instead of ending the command with its exception.
+        found = audit_cmd.doctor_findings(target.root, target.name, failures=crashed)
     except FileNotFoundError:
         _common.err(t("cli.doctor.no_root", project=target.name))
         return _common.FAILED
+    # A rule that failed in both its predicate and its run is said once. A crash is never a clean
+    # result, so it counts as a finding for the exit code.
+    seen: dict[str, str] = {}
+    for rule_id, error in crashed:
+        seen.setdefault(rule_id, error)
+    found += [{"rule_id": CHECK_FAILED, "severity": "high", "evidence": rule_id, "audit_ref": None,
+               "detail": t("cli.doctor.rule_failed", rule=rule_id, error=error)} for rule_id, error in seen.items()]
     if args.json:
         _common.print_json(found)
         return _common.FAILED if found else _common.OK

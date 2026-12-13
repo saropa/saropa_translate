@@ -29,7 +29,8 @@ and an older reader ignores it. ``state`` values follow the WS13 status bar stat
 A job row's ``skipped`` (additive, absent from an older helper) names the languages its
 last count left out because their file cannot be read; the rest of the job runs.
 ``fixed`` (additive) lists the files the job fixed before translating (duplicate texts).
-Also additive on a job row: ``cause`` (what last went wrong, plain text), ``retry_at`` (stamp: when a job
+Also additive on a job row: ``cause`` (what last went wrong, plain text), ``cause_code`` (its stable code from
+``hub.causes.CODES``, or null, which the dashboard words in plain words), ``retry_at`` (stamp: when a job
 waiting out an engine failure tries again), ``retries`` (failures in a row) and ``log`` (the path of the
 job's newest run log, for Open Log). While the next job waits out that back-off the daemon block is
 ``waiting`` with reason ``retry`` and ``reason_params`` ``{cause, retry_at, seconds, job_id}``.

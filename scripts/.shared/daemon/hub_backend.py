@@ -335,17 +335,32 @@ class HubBackend:
         if not remove:
             lines = [line for change in preview.changes for line in change.diff().splitlines()]
             return {"lines": lines + notes}
-        outcome = self._remove(entry, preview, ks, confirmed_by=confirmed_by, provenance=provenance, label=label)
+        outcome, run, report, folder = self._remove(entry, preview, ks, confirmed_by=confirmed_by, provenance=provenance,
+                                            label=label)
         refused += [f"{r.path} {r.key} [{r.locale}]: {r.reason}" for r in outcome.refused]
         text = t("keyscan.remove.done", count=outcome.writes)
+        # Fix (keyscan_undo gap d): the dashboard claims only what happened. A value the run-end check put back is
+        # said; and when values left a file, the line says how to take them back (the run id) or, when no Undo
+        # could be recorded, where the files as they were are kept.
+        for line in report.restored:
+            text += " " + t("keyscan.remove.verify_failed", line=line)
+        if outcome.writes:
+            if run:
+                text += " " + t("keyscan.remove.recorded", project=entry.name, run=run)
+            else:
+                text += " " + t("keyscan.remove.no_undo", count=outcome.writes, folder=folder)
         # source_edits: the US English files that still hold the keys (C6 never edits the source).
         return {"removed": outcome.writes, "refused": refused, "source_edits": list(outcome.source_edits),
+                "backup_run": run, "verify": list(report.restored),
                 "text": f"{text} {note}" if note else text}
 
     def _remove(self, entry, preview, ks, *, confirmed_by=None, provenance=None,
                 label: str = "dashboard removal of unused keys"):
-        """Carry out one previewed removal through C6 in one run (WS23 ``_write``); the ``AppliedRemoval``."""
-        from hub.cli.keyscan import new_run_id, target_of  # noqa: PLC0415
+        """Carry out one previewed removal through C6 in one run (WS23 ``_write``).
+
+        Returns ``(AppliedRemoval, undo run id or None, run-end report, backup folder)``.
+        """
+        from hub.cli.keyscan import _record_file_run, _run_folder, new_run_id, target_of  # noqa: PLC0415
         from hub.cli._common import Target  # noqa: PLC0415
         from hub.keyscan.remove import CONFIRM_CLICK  # noqa: PLC0415 - not re-exported by hub.keyscan
         from hub.write import ProjectRef, end_run  # noqa: PLC0415
@@ -360,10 +375,27 @@ class HubBackend:
             outcome = ks.apply_removal(preview, project=entry.name, target=where,
                                        confirmed_by=confirmed_by or CONFIRM_CLICK,
                                        writer=ks.c6_writer(project, run_id, label, provenance))
-        finally:
+        except BaseException as exc:
             # Always close the run so its writes are re-verified (WS09).
             end_run(run_id)
-        return outcome
+            partial = getattr(exc, "partial_removal", None)
+            # Fix (keyscan_undo gap d): an error after some values were written used to propagate with no answer
+            # and no Undo. The run is recorded and the refusal names what went and how to take it back.
+            if partial is not None and partial.writes and isinstance(exc, Exception):
+                from hub.l10n import t  # noqa: PLC0415
+                backup_run = _record_file_run(project, preview, partial, run_id)
+                if backup_run:
+                    how = t("keyscan.remove.interrupted", count=partial.writes, error=str(exc) or type(exc).__name__,
+                            project=entry.name, run=backup_run)
+                else:
+                    how = t("keyscan.remove.interrupted_none_undo", count=partial.writes,
+                            error=str(exc) or type(exc).__name__, folder=_run_folder(project, run_id))
+                raise ActionError(api.ERR_REFUSED, [how]) from exc
+            raise
+        # The run-end re-verify report was discarded before; its restored lines are now said in the answer.
+        report = end_run(run_id)
+        run = _record_file_run(project, preview, outcome, run_id)
+        return outcome, run, report, _run_folder(project, run_id)
 
     def act(self, action: Mapping) -> Mapping:
         """Dispatch one checked action (``api.check_action`` already passed)."""
