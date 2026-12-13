@@ -19,9 +19,9 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 | [issues_page_remaining.md](issues_page_remaining.md) | Issues history: daemon view, job failures as issues, paging, two-writer test | Open, not started |
 | [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory | Not started; its key open point (which Windows counter shows a spill) needs research on the owner's PC |
 | [workstreams/ws09_write_path.md](workstreams/ws09_write_path.md) | The one catalog write path | Built; backup retention (open item 12) not built |
-| [workstreams/ws12_tm_service.md](workstreams/ws12_tm_service.md) | Translation memory | Blocked: D22 and the owner's approval of the database dependencies; D19 is recorded in the plan as the Dart single writer |
-| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Blocked: waits for the owner to open the phase |
-| [workstreams/contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Quality level per string and language | Reference contract; 6 points need owner rulings (1, 2, 3, 6, 8, 9) |
+| [workstreams/ws12_tm_service.md](workstreams/ws12_tm_service.md) | Translation memory | Waits for the owner's approval of the Drift and sqlite3 Dart packages (asked 2026-12-13); D19 (Dart single writer) and D22 are decided |
+| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Asked 2026-12-13 whether to start the prep tasks (nothing published) |
+| [workstreams/contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Quality level per string and language | Reference contract; point 9 decided 2026-12-13; points 1-2, 3, 6 and 8 asked of the owner 2026-12-13 |
 
 Blocked features from archived plans: overnight runs (wow feature 8) wait for ruling O3; "fix once,
 fixed everywhere" (wow feature 10) waits for the translation memory (WS12); queueing a job with a scope
