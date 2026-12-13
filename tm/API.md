@@ -178,6 +178,14 @@ Result `{"files": ["de.jsonl", "fr.jsonl"], "rows": 12345}`: names relative to `
 per plan 7.6: sorted JSONL per locale with `source, context, value, status, engine, model,
 prompt_version`. The service updates `tm.manifest.json` after the export.
 
+### `level_event` (added 2026-12-13, additive to version 1)
+
+Request `{"project": "contacts", "record": {...}}`, where `record` is one `levels.v1` object exactly
+as `hub.memory.levels.LevelStore` writes it to `levels.jsonl` (contract C12 history). Result
+`{"id": "<record id>", "created": true}`; the same record id again answers `created: false` and stores
+nothing. A record that is not a valid `levels.v1` object is `bad_request`. The service stores it in
+`events` as `import-levels` does, so the history the hub keeps and the memory's history match.
+
 ## The manifest (`tm.manifest.json`, `tm-manifest.v1`)
 
 Written by the service in the hub folder after each start and export; read by the Python settings

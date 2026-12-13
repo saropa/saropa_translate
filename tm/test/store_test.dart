@@ -199,6 +199,31 @@ void main() {
     });
   });
 
+  group('level_event', () {
+    /// The first record of the levels.jsonl fixture (written by the hub's LevelStore).
+    Map<String, Object?> record() =>
+        jsonDecode(File('$fixtures/levels.jsonl').readAsLinesSync().first) as Map<String, Object?>;
+
+    test('stores one level record once', () async {
+      final rec = record();
+      expect(await store.call('level_event', {'project': 'demo_app', 'record': rec}),
+          {'id': rec['id'], 'created': true});
+      expect(await store.call('level_event', {'project': 'demo_app', 'record': rec}),
+          {'id': rec['id'], 'created': false});
+      final rows = await db.select(db.events).get();
+      expect(rows, hasLength(1));
+      expect([rows.single.levelFrom, rows.single.levelTo, rows.single.project], ['missing', 'translated', 'demo_app']);
+    });
+
+    test('refuses a record that is not levels.v1', () async {
+      await expectLater(store.call('level_event', {'project': 'demo_app', 'record': {'schema': 'x'}}),
+          throwsTmError('bad_request'));
+      await expectLater(store.call('level_event', {'project': 'demo_app'}), throwsTmError('bad_request'));
+      await expectLater(store.call('level_event', {'record': record()}), throwsTmError('bad_request'));
+      expect(await db.select(db.events).get(), isEmpty);
+    });
+  });
+
   test('unknown calls are not_found', () async {
     await expectLater(store.call('drop_everything', {}), throwsTmError('not_found'));
   });

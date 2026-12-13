@@ -51,7 +51,8 @@ SERVICE_FILE = "tm.service.json"
 SERVICE_SCHEMA = "tm-service.v1"
 TOKEN_HEADER = "X-Saropa-TM-Token"
 LOOPBACK = "127.0.0.1"
-CALLS = ("health", "lookup", "put", "mark_bad", "usages", "export")
+# level_event was added 2026-12-13 (tm/API.md, additive to version 1); HttpTransport refuses any other name.
+CALLS = ("health", "lookup", "put", "mark_bad", "usages", "export", "level_event")
 # Statuses of plan 7.3. ``bad`` is set only by mark_bad and ``parked`` only by
 # the service's corruption handling, so put accepts the other four.
 STATUSES = ("machine", "validated", "reviewed", "manual", "bad", "parked")
@@ -193,6 +194,14 @@ class ExportResult:
 
     files: tuple[str, ...]
     rows: int
+
+
+@dataclass(frozen=True)
+class LevelEventResult:
+    """Answer to ``level_event``: the record id, and whether it was new to the memory."""
+
+    id: str
+    created: bool
 
 
 @dataclass(frozen=True)
@@ -518,6 +527,22 @@ class TmClient:
                 raise TmProtocolError(f"files: {name!r} is not a relative name inside out_dir")
         return ExportResult(files=tuple(files), rows=_count(data, "rows"))
 
+
+    def level_event(self, project: str, record: Mapping) -> LevelEventResult:
+        """Store one C12 level record (``levels.v1``, as ``LevelStore`` writes it) in the memory's events.
+
+        Additive to API version 1 (tm/API.md ``level_event``). The same record
+        id again stores nothing (``created`` False), so a queued record sent
+        twice is harmless.
+        """
+        _check_text(project, "project")
+        if not isinstance(record, Mapping) or not isinstance(record.get("id"), str):
+            raise TmBadRequest("record: a levels.v1 record with an id")
+        data = self.transport.call("level_event", {"project": project, "record": dict(record)})
+        created = data.get("created")
+        if not isinstance(created, bool):
+            raise TmProtocolError("created: expected true or false")
+        return LevelEventResult(id=_text(data, "id"), created=created)
 
 # ----- read-only readers (plan 7.2 B-ro) -----------------------------------
 
