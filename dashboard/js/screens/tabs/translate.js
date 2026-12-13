@@ -696,8 +696,11 @@
     // the steps shown, or writes blocked, the line is not drawn, so neither is the button.
     // Made only when needed, so the tab never holds a second, unseen Open Engine button.
     const needsEngine = blocked === "translate.go.blocked" && !writeBlocked() && !stepsShown();
-    view.engineFix.replaceChildren.apply(view.engineFix,
-      needsEngine ? [kit.button({ label: t("translate.engine.open"), busyOnClick: false, onClick: openEngines })] : []);
+    // Style guide 7.16: a progress frame changes nodes in place; the button is made or removed only when its need flips.
+    if (needsEngine !== (view.engineFix.children.length > 0)) {
+      view.engineFix.replaceChildren.apply(view.engineFix,
+        needsEngine ? [kit.button({ label: t("translate.engine.open"), busyOnClick: false, onClick: openEngines })] : []);
+    }
     // The line under the button says what a click would do, so it goes with the button.
     // With the steps shown the line under a missing button would name a click there is no button for.
     view.goLine.hidden = writeBlocked() || stepsShown();
@@ -708,7 +711,13 @@
     // Opening the preview opens the section that holds its button (by code, once), so Close Preview is in view.
     if (state.preview.open && !view.previewWasOpen) { view.runFold.setOpen(true); }
     view.previewWasOpen = Boolean(state.preview.open);
+  }
 
+  /**
+   * The preview list under the actions. Drawn from a new state only (style guide 7.16): a progress frame only locks or
+   * unlocks its boxes in place (lockPreview), so a run's ticks never rebuild the list or move the page.
+   */
+  function drawPreview() {
     view.preview.replaceChildren();
     if (state.preview.open) {
       const rows = state.preview.rows.map(function (r) {
@@ -731,6 +740,11 @@
         state.preview.more ? el("p", { class: "kit-muted", text: t("translate.preview.more", { count: kit.number(state.preview.more) }) }) : null
       ]));
     }
+  }
+
+  /** A run starting or ending locks or unlocks the preview's boxes without drawing the list again. */
+  function lockPreview() {
+    Array.prototype.forEach.call(view.preview.querySelectorAll("input.translate-pick"), function (box) { box.disabled = busy(); });
   }
 
   /** The sentence of a finished run. */
@@ -1809,6 +1823,7 @@
     drawLanguages();
     drawStricter();
     drawActions();
+    drawPreview();
     drawResult();
     drawPanel();
     drawHolding();
@@ -1906,6 +1921,7 @@
       if (!state || state.status === "not_checked" || state.status === "unavailable") { return; }
       // W9: the language table follows the states (a run on a row is in its state), not each frame.
       drawActions();
+      lockPreview();
       // The per-language rows and Open Last Log follow the run's progress.
       drawPanelLive();
       // Fix (review): this frame update re-enabled Allow Changes while its own click was still being

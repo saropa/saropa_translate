@@ -839,3 +839,96 @@ describe("native look (style guide 5.2, 5.3)", () => {
     assert.ok(!/"kit\.approval\.disallow"/.test(kit));
   });
 });
+
+// ---- nothing moves by itself (style guide 7.16) ----------------------------------------------------
+
+/**
+ * The body of the function or method that starts at `from` (the index of its name), found by counting braces from
+ * the first "{" after it. Comments and strings are not stripped: the guards below only look for call names, which no
+ * comment in these files spells with a dot and parentheses.
+ */
+function bodyAt(text: string, from: number): string {
+  const open = text.indexOf("{", from);
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === "{") { depth += 1; }
+    if (text[i] === "}") {
+      depth -= 1;
+      if (depth === 0) { return text.slice(open, i + 1); }
+    }
+  }
+  return text.slice(open);
+}
+
+/** The body of a named method or function in a source file (`name(` at the start of a line, after modifiers). */
+function namedBody(text: string, name: string): string | null {
+  const match = new RegExp(`^\\s*(?:(?:private|public|async|static)\\s+)*(?:function\\s+)?${name}\\s*\\(`, "m").exec(text);
+  return match ? bodyAt(text, match.index + match[0].length - 1) : null;
+}
+
+describe("nothing moves by itself (style guide 7.16)", () => {
+  // The calls that switch a tab, open or reveal a panel or take focus.
+  const MOVES = /\.(?:open|reveal|switchTo|focus|show)\(|executeCommand\(/;
+
+  it("the body reader finds a method and stops at its closing brace", () => {
+    const text = "class A {\n  private one(a: number): void {\n    if (a) { b(); }\n  }\n  two() { c(); }\n}";
+    assert.equal(namedBody(text, "one"), "{\n    if (a) { b(); }\n  }");
+    assert.equal(namedBody(text, "three"), null);
+  });
+
+  it("a check result, a check's progress, a run change or a helper poll never opens, switches or focuses a screen", () => {
+    const panel = fs.readFileSync(path.join(EXTENSION, "src", "screens", "screenPanel.ts"), "utf8");
+    // Every handler the scheduler, the run service and the helper poll call on the screens.
+    for (const handler of ["checkChanged", "progressChanged", "runChanged", "liveRunsChanged", "helperChanged"]) {
+      const body = namedBody(panel, handler);
+      assert.ok(body, `screenPanel.ts still has ${handler}`);
+      assert.ok(!MOVES.test(body!), `${handler} must not open, reveal, switch or focus (style guide 7.16)`);
+    }
+  });
+
+  it("a screen shown without a person's click keeps the focus where it was", () => {
+    const ext = fs.readFileSync(path.join(EXTENSION, "src", "extension.ts"), "utf8");
+    // The panel is made and revealed with the caller's preserveFocus, never with focus forced.
+    assert.match(ext, /preserveFocus: preserveFocus === true/);
+    assert.match(ext, /panel\.reveal\(undefined, preserveFocus === true\)/);
+    // Deep links from the sibling extensions open without taking focus.
+    assert.match(ext, /openScreen: \(tab, focus\) => this\.openScreen\(tab, focus, undefined, false\)/);
+  });
+
+  it("a progress frame never rebuilds a list: no replaceChildren in a tab's frame handler or what it calls", () => {
+    const tabs = path.join(DASHBOARD, "js", "screens", "tabs");
+    const offenders: string[] = [];
+    for (const file of filesUnder(tabs, [".js"])) {
+      const text = fs.readFileSync(file, "utf8");
+      const at = text.search(/\bframe: function\s*\(/);
+      if (at < 0) { continue; }
+      const frame = bodyAt(text, at);
+      // The frame handler itself and every function of the same file it calls by name, one level down.
+      const called = [...frame.matchAll(/\b([a-zA-Z_]\w*)\(/g)].map((m) => m[1]);
+      const bodies: [string, string][] = [["frame", frame]];
+      for (const name of new Set(called)) {
+        const body = new RegExp(`function\\s+${name}\\s*\\(`).test(text) ? namedBody(text, name) : null;
+        if (body) { bodies.push([name, body]); }
+      }
+      for (const [name, body] of bodies) {
+        if (/replaceChildren|insertBefore|scrollIntoView|scrollTo\(/.test(body) && !FRAME_REDRAW_LEFT.has(`${path.basename(file)}:${name}`)) {
+          offenders.push(`${path.basename(file)}:${name}`);
+        }
+      }
+    }
+    assert.deepEqual(offenders, []);
+  });
+});
+
+/**
+ * Frame paths that still rebuild part of a tab, each with the step that removes it (plans/activity_page_and_queue.md).
+ * This list only shrinks.
+ */
+const FRAME_REDRAW_LEFT = new Set([
+  // Translate's per-language run rows: removed with the run panel when the Activity view lands (Step 4).
+  "translate.js:drawPanelLive",
+  // Translate's Open Engine fix beside the button is made or removed only when its need flips, never per tick.
+  "translate.js:drawActions",
+  // Compare Models redraws a part only when its data changed (redraw() compares a signature), never per tick.
+  "benchmark.js:update",
+]);
