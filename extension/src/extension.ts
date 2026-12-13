@@ -35,20 +35,20 @@ import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
   jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyRows, turnOffRunNotice } from "./notifier";
-import { checkRows, helperJobOn, helperRows, runRows, sidebarRuns } from "./running";
+import { helperJobOn } from "./running";
 import { plainLanguageName } from "./screens/tabs/overview";
-import { showRunning } from "./services/runningView";
+import { readProcesses } from "./services/processes";
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { causeText } from "./causes";
 import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
-import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runEndMs, statusModel, Trend } from "./statusBar";
+import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, isRepairLog, logFiles, logsNewestFirst, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar, linkedTooltip } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
-  openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK, STATUS_CLICK } from "./sidebarModel";
+  openedContext, prereqReason, projectTotals, sections, sidebarState, tabOfPage, SIDEBAR_CLICK, STATUS_CLICK } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
@@ -66,14 +66,14 @@ import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
-import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, RUN_VIEW_FOCUS_COMMAND, SHOW_RUN_COMMAND, sectionOf, sidebarRun,
+import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, SHOW_RUN_COMMAND,
   tabOfLink } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
-import { failureOutcome, FINAL_JOB_STATES, jobPickItem } from "./services/cancelStuck";
+import { failureOutcome, FINAL_JOB_STATES, jobName } from "./services/cancelStuck";
 import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
 import { HelperReport, ensureHelper, startForQueuedJobs } from "./services/helperEnsure";
@@ -445,6 +445,8 @@ class Extension {
       // Activity passes the control's extra fields (a queue position, Pause After {language}) and shows its outcome in
       // the list itself, so a success raises no notice.
       jobAction: (kind, jobId, extra) => this.jobCommand(kind, jobId, extra, true),
+      // Activity's "Also on this PC": the Saropa processes, read from the operating system when the fold asks.
+      processes: () => readProcesses(),
       // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
       // project whose translation files were not detected could never be pointed at them.
       pickFile: async (request) => {
@@ -553,20 +555,12 @@ class Extension {
     // Fix (UX redesign W7): Show It opened the tab that started the run (Review for a redo), but a translation or
     // redo is shown on the home's run panel; panelTab names the tab that shows it, as the screens' refusal does.
     const shownOn = panelTab(running);
-    // Fix (review): a translation run or redo is shown by the sidebar's Translate section, not on the page.
-    const inSidebar = sidebarRun(running);
-    const text = causeText(t, { code: "model_busy", facts: { tab: shownOn, ...(inSidebar ? { sidebar: 1 } : {}) } });
+    const text = causeText(t, { code: "model_busy", facts: { tab: shownOn } });
     const label = text.action?.label ?? t("Show It");
     void vscode.window.showWarningMessage(`${text.line} ${text.fix}`, label).then((picked) => {
-      // Only the button acts; closing the message leaves everything as it is.
-      if (picked !== label) {
-        return;
-      }
-      // A run the sidebar shows: its run row is selected (the page draws nothing of it); else its tab opens.
-      if (inSidebar) {
+      // Only the button acts; closing the message leaves everything as it is. Activity shows every run.
+      if (picked === label) {
         void this.showRun(running.id);
-      } else {
-        this.screens.open(shownOn);
       }
     });
     return true;
@@ -952,21 +946,20 @@ class Extension {
       // and tab strips agree) and, in fixture mode, the sample run for screenshots.
       const frames = SECTION_IDS.map((s) => this.screens.frame(s));
       const runs = frames.map((f) => f.run).filter((r): r is RunState => r?.phase === "running");
-      // W4 (UX redesign 7.1): a row per translation running or paused, from the frames (so fixture mode draws its
-      // sample run too) and the helper's last status; the pace uses the same expected end as the status bar.
-      const nowMs = Date.now();
-      const runLines = sidebarRuns(frames.flatMap((f) => [f.run, f.paused]), TRANSLATION_FEATURES ? this.lastStatus : null,
-        { t, number, time, nowMs }, (run) => runEndMs(run, nowMs), (ms) => endTime(ms, vscode.env.language, nowMs));
+      // Activity plan surface 2: no run rows; the Activity row spins while a run of this window or a helper job goes,
+      // and the play icon hides while a run of this window goes or waits paused (a second start would be refused).
+      const windowBusy = frames.some((f) => f.run?.phase === "running" || f.paused?.phase === "paused");
+      const helperBusy = TRANSLATION_FEATURES && (this.lastStatus?.jobs || []).some((j) => j.state === "running");
       const state = sidebarState({
         check: (kind) => this.scheduler.get(kind), running: (kind) => this.scheduler.isRunning(kind),
-        runningTabs: runs.map((r) => r.tab),
+        // No tab row spins for a run any more: Activity is the one place that shows it.
+        runningTabs: [],
         tabs: frames.flatMap((f) => f.tabs),
         option: (key) => !!options[key], folder: !!folder, time, number,
         // W4: the play icon or the first blocked step of the Translate row, from the Translate tab's own tests.
-        gate: this.screens.gate("translate"), runs: runLines,
+        gate: this.screens.gate("translate"), busy: { window: windowBusy, any: windowBusy || helperBusy },
       }, t);
       this.sidebar.update(state);
-      this.tickSidebar(state.runs.some((r) => r.source === "window" && r.phase === "running"));
       // Fix: a paused translation run (the frame's paused bar, also loaded from global state after an
       // editor restart) was invisible in the status bar once its screen was closed, so a run waiting for
       // Resume could be forgotten. The first screen with one hands it to the bar.
@@ -1004,30 +997,22 @@ class Extension {
       screenOpen: this.screenVisible(), failure: folder ? this.otherFailure() : null,
       failedHelp: this.failureHelp("project"),
     };
-    // The line is worked out at each paint, so its elapsed time is current. W1: so is the run's expected end
-    // (runEndMs), which moves with the measured speed; null until the run service has measured one.
+    // The line is worked out at each paint, so a check's elapsed time is current. A run is a plain link to
+    // Activity on the bar (Activity plan surface 1), so it has no line of its own.
     const paint = () => {
-      const end = runEndMs(run, Date.now());
-      const runEnd = end === null ? null : endTime(end, vscode.env.language);
-      this.paintStatusItem({ ...input, activity: this.activityNow(run, number), runEnd }, paused, run);
+      this.paintStatusItem({ ...input, activity: this.activityNow(number) }, paused);
     };
     paint();
     // The elapsed time moves each second, only while something runs; otherwise no timer is left going.
     this.stopActivityTick();
-    if (input.checking || run) {
+    if (input.checking) {
       this.activityTick = setInterval(paint, 1000);
     }
   }
 
-  /** The activity line as the status bar says it now: a run the user started first, else a running check. */
-  private activityNow(run: RunState | null, number: (value: number) => string): string | null {
+  /** The activity line of a running check as the status bar says it now, or null. */
+  private activityNow(number: (value: number) => string): string | null {
     const now = Date.now();
-    if (run) {
-      const part = since(run.startedAt, now);
-      // A resumed run counts its earlier parts, as the run bar does.
-      return activityLine({ label: run.step || run.label, done: run.done, total: run.total },
-        part === null ? null : (run.priorMs || 0) + part, t, number);
-    }
     // The prerequisite check reruns on every window focus; naming it would flicker.
     const kind = leadingCheck(CHECK_KINDS.filter((k) => k !== "prereq"), this.scheduler);
     if (!kind) {
@@ -1077,7 +1062,7 @@ class Extension {
   }
 
   /** Put one bar input onto the VS Code item, with what its click does. */
-  private paintStatusItem(input: BarInput, paused: RunState | null, run: RunState | null = null): void {
+  private paintStatusItem(input: BarInput, paused: RunState | null): void {
     const item = barItem(input, t);
     // Kept for the status menu, which opens later (also from the Command Palette).
     this.barHeading = menuHeading(item);
@@ -1092,7 +1077,7 @@ class Extension {
     // it took over Overview's language table).
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
-        : item.click === "running" || (item.click === "paused" && paused) || (item.click === "run" && run)
+        : item.click === "running" || (item.click === "paused" && paused) || item.click === "run"
           ? { command: "saropaTranslate.openScreen", title: t("Activity"), arguments: ["activity", undefined, STATUS_CLICK] }
           // A failed check's click opens the tab that shows it, with its failure card.
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab, undefined, STATUS_CLICK] }
@@ -1310,35 +1295,15 @@ class Extension {
     vscode.window.setStatusBarMessage(t("Saropa: refreshing"), 3000);
   }
 
-  /**
-   * The screen a run command acts on: a run row's own screen (W4: VS Code hands an icon's command the row), a
-   * section id from a screen or a caller, or undefined (every screen) from the palette.
-   */
+  /** The screen a run command acts on: a section id from a screen or a caller, or undefined (every screen) from the palette. */
   private runSection(arg: unknown): SectionId | undefined {
-    const row = runOfNode(arg);
-    if (row?.tab) {
-      return sectionOf(row.tab);
-    }
     return isSectionId(arg) ? arg : undefined;
   }
 
   /**
-   * Stop whatever runs; says so when nothing does. W4: a run row's Stop ends that one run, a paused one included
-   * (the run service ends a paused run for good), and a helper row's Stop cancels that job.
+   * Stop whatever runs; says so when nothing does. A single run or helper job is stopped on Activity, by its row.
    */
   private stopRuns(section: unknown): void {
-    const row = runOfNode(section);
-    if (row?.jobId) {
-      void this.jobCommand("jobs.cancel", row.jobId);
-      return;
-    }
-    // A row's run by id: the screen-wide stop below leaves a paused run waiting.
-    if (row?.runId) {
-      if (!this.runs.stop(row.runId)) {
-        vscode.window.setStatusBarMessage(t("The run has already ended."), 4000);
-      }
-      return;
-    }
     if (!this.screens.stopRun(this.runSection(section))) {
       vscode.window.setStatusBarMessage(t("Nothing is running."), 4000);
     }
@@ -1350,12 +1315,6 @@ class Extension {
    * "Nothing to pause", which was wrong for both.
    */
   private pauseRuns(section: unknown): void {
-    // W4: a helper row's Pause pauses that background job.
-    const job = runOfNode(section)?.jobId;
-    if (job) {
-      void this.jobCommand("jobs.pause", job);
-      return;
-    }
     const answer = this.screens.pauseRun(this.runSection(section));
     const line = answer === "asked" ? t("Pausing: the run stops once the texts already sent are written.")
       : answer === "already" ? t("The run is already pausing. It stops once the texts already sent are written.")
@@ -1400,12 +1359,6 @@ class Extension {
    * so the owner resumes the one meant; the run's screen opens, where its run bar or refusal shows.
    */
   private async resumeRuns(section: unknown): Promise<void> {
-    // W4: a helper row's Resume resumes that background job (its setup is checked first, as from the menu).
-    const job = runOfNode(section)?.jobId;
-    if (job) {
-      await this.jobCommand("jobs.resume", job);
-      return;
-    }
     const answer = await this.screens.resumeRun(this.runSection(section), async (runs) => {
       const pick = await vscode.window.showQuickPick(runs.map((run) => ({
         label: run.label,
@@ -2068,13 +2021,7 @@ class Extension {
   /** Commands that start, steer or prepare a translation (features.ts TRANSLATION_COMMANDS). */
   private registerTranslation(register: (id: string, fn: () => unknown) => void): void {
     register("saropaTranslate.openInBrowser", () => this.openInBrowser());
-    register("saropaTranslate.runJobNow", () => this.jobCommand("jobs.run_now"));
     // W4: from a sidebar run row's icon the row's own job is acted on; from the palette a list asks which.
-    register("saropaTranslate.pauseJob", (row?: unknown) => this.jobCommand("jobs.pause", runOfNode(row)?.jobId));
-    register("saropaTranslate.resumeJob", (row?: unknown) => this.jobCommand("jobs.resume", runOfNode(row)?.jobId));
-    register("saropaTranslate.cancelJob", (row?: unknown) => this.jobCommand("jobs.cancel", runOfNode(row)?.jobId));
-    register("saropaTranslate.setJobPriority", () => this.jobCommand("jobs.priority"));
-    register("saropaTranslate.moveJob", () => this.jobCommand("jobs.reorder"));
     register("saropaTranslate.snoozeToasts", () => this.snooze());
     register("saropaTranslate.checkSetup", () => this.checkSetup(true));
     register("saropaTranslate.fixSetupItem", () => this.fixSetupItem());
@@ -2445,45 +2392,16 @@ class Extension {
   }
 
   /**
-   * Show a run in the sidebar: reveal, select and focus its row (the run under way first when `runId` names none
-   * there). With no run row to select (the run ended meanwhile) the Translate view is still focused, so the click
-   * always shows the sidebar section that holds runs.
+   * Show a run (Show It of a refusal, a notice's button): Activity lists every run with its progress and controls
+   * (Activity plan section 3), so it opens there. A click or command the person ran, so the screen takes focus.
    */
-  private async showRun(runId?: unknown): Promise<void> {
-    const shown = await this.sidebar.revealRun(typeof runId === "string" ? runId : undefined);
-    // No row: the view itself is the visible outcome ("No translation running" holds the spot).
-    if (!shown) {
-      await vscode.commands.executeCommand(RUN_VIEW_FOCUS_COMMAND);
-    }
+  private async showRun(_runId?: unknown): Promise<void> {
+    this.openScreen("activity");
   }
 
-  /** What Is Running (services/runningView.ts): this window's checks and runs, the helper and the processes. */
+  /** What Is Running (the command and the status menu entry): Activity is the one list of what runs now. */
   private showRunning(): void {
-    const format = (nowMs: number) => ({ t, number: (value: number) => value.toLocaleString(vscode.env.language),
-      time: (iso: string) => clockTime(iso, new Date(nowMs), vscode.env.language), nowMs });
-    showRunning({ t, format,
-      rows: (nowMs) => {
-        const f = format(nowMs);
-        const folder = this.projectFolder();
-        const project = folder ? path.basename(folder) : "";
-        const runs = SECTION_IDS.map((s) => this.runs.state(s));
-        return [
-          ...checkRows({ kinds: CHECK_KINDS, isRunning: (k) => this.scheduler.isRunning(k), progress: (k) => this.scheduler.progress(k),
-            runningSince: (k) => this.scheduler.runningSince(k) }, project, f),
-          ...runRows(runs, project, f),
-          // The report build has no helper; its group then says nothing runs in the background.
-          ...helperRows(TRANSLATION_FEATURES ? this.lastStatus : null, f),
-        ];
-      },
-      open: (target) => {
-        // A row opens the tab that shows its work, or the helper's job menu.
-        if ("tab" in target) {
-          this.openScreen(target.tab);
-        } else {
-          // A run row of a translation hands its run id, so showRun selects that run's sidebar row.
-          void vscode.commands.executeCommand(target.command, ...(target.args ?? []));
-        }
-      } });
+    this.openScreen("activity");
   }
 
   // ---- the live helper --------------------------------------------------------
@@ -2555,10 +2473,11 @@ class Extension {
   }
 
   /**
-   * One job control through the live bridge, with its outcome shown. `jobId` (W4): the job of the sidebar row whose
-   * icon was clicked, so no list is shown; a job that can no longer take the action gets the same line as none.
+   * One job control from Activity's row (Activity plan surface 4: the palette and status menu job pickers are gone),
+   * with its outcome shown: the row's own job, with the control's extra fields (a queue position, after_language). A
+   * job that can no longer take the action gets one line saying so.
    */
-  private async jobCommand(kind: string, jobId?: string, extra?: Record<string, unknown>, quiet = false): Promise<void> {
+  private async jobCommand(kind: string, jobId: string, extra?: Record<string, unknown>, quiet = false): Promise<void> {
     // A job control needs the helper, so the click starts it itself.
     if (!this.lastStatus && !(await this.helperUp())) {
       return;
@@ -2571,38 +2490,21 @@ class Extension {
       await this.sendJobAction({ kind }, t("Resume Line"), quiet);
       return;
     }
-    const jobs = this.jobsFor(kind).filter((j) => jobId === undefined || j.job_id === jobId);
-    if (!jobs.length) {
+    const job = this.jobsFor(kind).find((j) => j.job_id === jobId);
+    if (!job) {
       void vscode.window.showInformationMessage(t("No job can take this action right now."));
       return;
     }
-    // A row's own job is the one meant; only the palette and the status menu ask which.
-    const pick = jobId !== undefined ? jobPickItem(jobs[0], t)
-      : await vscode.window.showQuickPick(jobs.map((j) => jobPickItem(j, t)), { placeHolder: t("Choose a job") });
-    if (!pick) {
-      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
-      return;
-    }
-    // Activity's controls carry their own fields (a queue position, after_language); only the palette asks for them.
-    const action: Action = { ...(extra ?? {}), kind, job_id: pick.job.job_id };
-    if ((kind === "jobs.priority" || kind === "jobs.reorder") && extra === undefined) {
-      const value = await vscode.window.showInputBox({ prompt: kind === "jobs.priority" ? t("Priority (0 or more)")
-        : t("Queue position (0 is first)"), validateInput: (v) => /^\d+$/.test(v.trim()) ? null : t("Enter a whole number of 0 or more.") });
-      if (value === undefined) {
-        void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
-        return;
-      }
-      action[kind === "jobs.priority" ? "priority" : "position"] = Number(value.trim());
-    }
+    const action: Action = { ...(extra ?? {}), kind, job_id: job.job_id };
     // Before a translation starts, the setup must be ready (owner: prerequisites first, with consent).
     if ((kind === "jobs.run_now" || kind === "jobs.resume") && !(await this.setupReady())) {
       return;
     }
     // W6: one model run at a time; a job started by this click would load a second model on the same project.
-    if ((kind === "jobs.run_now" || kind === "jobs.resume") && this.refuseJobStart(pick.job)) {
+    if ((kind === "jobs.run_now" || kind === "jobs.resume") && this.refuseJobStart(job)) {
       return;
     }
-    await this.sendJobAction(action, pick.label, quiet);
+    await this.sendJobAction(action, jobName(job), quiet);
   }
 
   /**

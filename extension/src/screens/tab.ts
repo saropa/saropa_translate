@@ -9,6 +9,7 @@
 import { OutdatedWindow } from "../outdated";
 import type { ScreenFix } from "../causes";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
+import type { ProcessInfo } from "../running";
 import { JobRow, Translate } from "../types";
 import type { Change } from "../git/finishModel";
 import type { GitRun } from "../git/gitCli";
@@ -153,6 +154,8 @@ export interface TabContext {
   allRuns?(): RunState[];
   /** Activity: the log file of one of this window's runs (RunService.logOf), or null. Absent like allRuns. */
   runLog?(runId: string): string | null;
+  /** Activity's "Also on this PC": the Saropa processes on this PC, read now. Absent: the fold lists none. */
+  processes?(): Promise<ProcessInfo[]>;
   /**
    * Call back once no run is under way on this tab's screen (at once when none is). A read refused because
    * another run was going uses it to try again by itself when that run ends.

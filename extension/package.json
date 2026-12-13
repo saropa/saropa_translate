@@ -92,39 +92,6 @@
         "category": "%command.category%"
       },
       {
-        "command": "saropaTranslate.runJobNow",
-        "title": "%command.runJobNow%",
-        "category": "%command.category%"
-      },
-      {
-        "command": "saropaTranslate.pauseJob",
-        "title": "%command.pauseJob%",
-        "category": "%command.category%",
-        "icon": "$(debug-pause)"
-      },
-      {
-        "command": "saropaTranslate.resumeJob",
-        "title": "%command.resumeJob%",
-        "category": "%command.category%",
-        "icon": "$(debug-start)"
-      },
-      {
-        "command": "saropaTranslate.cancelJob",
-        "title": "%command.cancelJob%",
-        "category": "%command.category%",
-        "icon": "$(debug-stop)"
-      },
-      {
-        "command": "saropaTranslate.setJobPriority",
-        "title": "%command.setJobPriority%",
-        "category": "%command.category%"
-      },
-      {
-        "command": "saropaTranslate.moveJob",
-        "title": "%command.moveJob%",
-        "category": "%command.category%"
-      },
-      {
         "command": "saropaTranslate.snoozeToasts",
         "title": "%command.snoozeToasts%",
         "category": "%command.category%"
@@ -556,30 +523,6 @@
           "when": "saropaTranslate.translationFeatures"
         },
         {
-          "command": "saropaTranslate.runJobNow",
-          "when": "saropaTranslate.translationFeatures"
-        },
-        {
-          "command": "saropaTranslate.pauseJob",
-          "when": "saropaTranslate.translationFeatures"
-        },
-        {
-          "command": "saropaTranslate.resumeJob",
-          "when": "saropaTranslate.translationFeatures"
-        },
-        {
-          "command": "saropaTranslate.cancelJob",
-          "when": "saropaTranslate.translationFeatures"
-        },
-        {
-          "command": "saropaTranslate.setJobPriority",
-          "when": "saropaTranslate.translationFeatures"
-        },
-        {
-          "command": "saropaTranslate.moveJob",
-          "when": "saropaTranslate.translationFeatures"
-        },
-        {
           "command": "saropaTranslate.snoozeToasts",
           "when": "saropaTranslate.translationFeatures"
         },
@@ -601,51 +544,6 @@
           "command": "saropaTranslate.translateNow",
           "when": "view == saropaTranslate.run && viewItem == saropaTranslateReady",
           "group": "inline@1"
-        },
-        {
-          "command": "saropaTranslate.pauseRun",
-          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\.running\\.pausable/",
-          "group": "inline@1"
-        },
-        {
-          "command": "saropaTranslate.resumeRun",
-          "when": "view == saropaTranslate.run && viewItem == saropaRun.window.paused",
-          "group": "inline@1"
-        },
-        {
-          "command": "saropaTranslate.pauseRunAfterLanguage",
-          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\.running\\..*multi$/",
-          "group": "inline@2"
-        },
-        {
-          "command": "saropaTranslate.keepRunGoing",
-          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\.running\\..*waiting/",
-          "group": "inline@2"
-        },
-        {
-          "command": "saropaTranslate.stopRun",
-          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\./",
-          "group": "inline@3"
-        },
-        {
-          "command": "saropaTranslate.pauseJob",
-          "when": "view == saropaTranslate.run && viewItem == saropaRun.helper.running",
-          "group": "inline@1"
-        },
-        {
-          "command": "saropaTranslate.resumeJob",
-          "when": "view == saropaTranslate.run && viewItem == saropaRun.helper.paused",
-          "group": "inline@1"
-        },
-        {
-          "command": "saropaTranslate.cancelJob",
-          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.helper\\./",
-          "group": "inline@2"
-        },
-        {
-          "command": "saropaTranslate.pauseRunAfterLanguage",
-          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\.running\\..*multi$/",
-          "group": "1_run@1"
         }
       ],
       "view/title": [
