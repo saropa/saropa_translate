@@ -80,6 +80,15 @@
  * one-click switch. Tokens only; the switch is drawn with the input and accent tokens, so it follows the
  * theme like VS Code's own checkboxes.
  */
+/* What needs attention, one line each with Show Fix, above the search box; or one Ready line. */
+.set-ready:empty { display: none; }
+.set-ready { margin: 0 0 12px; }
+.set-ready-head { margin: 0 0 6px; font-size: var(--text-body); font-weight: 600; }
+.set-ready-list { list-style: none; margin: 0; padding: 0; }
+.set-ready-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--screen-border, transparent); }
+.set-ready-title { font-weight: 600; }
+.set-ready-note { flex: 1 1 320px; color: var(--screen-muted, inherit); }
+.set-ready-line { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--tone); }
 .set-search-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* The "Needs attention" box and its words stay together beside the search box, and wrap below it as one. */
 .set-only { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
