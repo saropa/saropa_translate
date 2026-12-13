@@ -94,6 +94,9 @@
     parts.current.textContent = name ? t("app.project", { name: name }) : "";
   }
 
+  // The number of the newest page change, so an older page that loads late never replaces a newer one.
+  let renderSeq = 0;
+
   /** Render the page for the current hash into main, marking the active navigation link. */
   function render(layer, meta, parts) {
     const route = parseRoute(root.location.hash);
@@ -104,14 +107,27 @@
       a.classList.toggle("active", active);
       if (active) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
     });
-    parts.main.replaceChildren(ui.message("busy", t("state.loading")));
+    // Style guide 7.16: nothing moves by itself, so the old page stays on screen until the new one is ready. Only the
+    // first page (an empty main) shows the loading line; a page change marks main busy for screen readers instead.
+    renderSeq += 1;
+    const seq = renderSeq;
+    if (!parts.main.children.length) {
+      parts.main.replaceChildren(ui.message("busy", t("state.loading")));
+    }
+    parts.main.setAttribute("aria-busy", "true");
     pages.routes[route.name](layer, route.params, meta).then(function (node) {
+      // A newer page change won the race: its page is the one to show, so this older answer is dropped.
+      if (seq !== renderSeq) { return; }
+      parts.main.removeAttribute("aria-busy");
       parts.main.replaceChildren(node);
       // After the page: opening a project's page makes it the current one.
       showCurrent(meta, parts);
       doc.title = t("app.title_page", { page: t("nav." + (route.name === "project" || route.name === "language"
         ? "overview" : route.name)) });
     }, function (err) {
+      // Only the newest page change reports its failure; an older one has been replaced already.
+      if (seq !== renderSeq) { return; }
+      parts.main.removeAttribute("aria-busy");
       // A failed load is an error state with its reason and what to do (UI guide 7.15), never a blank page.
       parts.main.replaceChildren(ui.message("error", t("state.load_failed"),
         t("state.load_failed_fix", { reason: String(err && err.message || err) })));
