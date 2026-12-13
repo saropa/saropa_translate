@@ -1,4 +1,4 @@
-"""``engines``: notice an old engine model and upgrade it (PLAN_engine_upgrade.md; JSON shapes in docs/ENGINES_CLI.md).
+"""``engines``: notice an old engine model and upgrade it (plans/history/2026.12/2026.12.13/engine_upgrade.md; JSON shapes in docs/ENGINES_CLI.md).
 
 Command (``scripts/translate.py engines ...``)::
 

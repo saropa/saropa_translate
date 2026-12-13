@@ -621,7 +621,7 @@
     },
     "digest_check": {
       "proven": false,
-      "note": "The registry manifest endpoint is undocumented; that its SHA-256 equals the /api/tags digest is unverified (PLAN_engine_upgrade.md B4)."
+      "note": "The registry manifest endpoint is undocumented; that its SHA-256 equals the /api/tags digest is unverified (plans/history/2026.12/2026.12.13/engine_upgrade.md B4)."
     },
     "lines": [
       "Ollama 0.40.16 running.",

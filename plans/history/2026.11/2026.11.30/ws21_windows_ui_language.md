@@ -2,7 +2,7 @@
 
 **Status: Closed 2026-11-30.** Verified by an agent on the owner's PC, 2026-11-30, with SAROPA_TRANSLATE_LOCALE unset: the real `GetUserDefaultUILanguage` call gives `en-US` (`resolve._windows_ui_locale()`, `os_locale()` and `requested_locale()` all `en-US`; Windows UI culture en-US). `settings show` and `status` print with no error. Note: `settings show` prints the setting (`"ui_locale": null`), not the effective locale.
 
-Plan: `plans/workstreams/ws21_hub_localization.md` LOCAL-VERIFY item.
+Plan: `plans/history/2026.12/2026.12.13/ws21_hub_localization.md` LOCAL-VERIFY item.
 
 **Why:** with no `ui_locale` setting and no `SAROPA_TRANSLATE_LOCALE`, the hub reads the Windows
 display language (`GetUserDefaultUILanguage`). That call was only mocked.

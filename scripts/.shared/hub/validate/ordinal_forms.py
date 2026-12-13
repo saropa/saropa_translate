@@ -13,11 +13,18 @@ rulesets inside the ICU that ships with Windows 11,
 than the CLDR 49 category tables, so a new entry or a change is checked
 against both.
 
-A locale has no entry, and its prompt keeps the older wording, when that
-source does not settle its spelling:
+A second source settles four more languages: the CLDR 49 RBNF files
+(``common/rbnf/<language>.xml`` at the ``release-49`` tag of
+github.com/unicode-org/cldr), read 2026-12-13 (``SOURCE_CLDR49``):
+``bn``, ``ru``, ``uk`` and ``ur``. Their entries say so where they are listed.
 
-* ``de``, ``fa``, ``he``, ``pl``, ``ru``, ``sw``, ``tr``, ``uk``: the ICU
-  has no ordinal rules for the language;
+A locale has no entry, and its prompt keeps the older wording, when neither
+source settles its spelling:
+
+* ``de``, ``fa``, ``pl``, ``sw``, ``tr``: the ICU has no ordinal rules for
+  the language, and CLDR 49 has no digit ordinal ruleset for it either
+  (spelled-out words only), so only the root default ``=#,##0=.`` would
+  apply, which is no language's own rule;
 * ``bg``, ``cs``, ``da``, ``el``, ``et``, ``fi``, ``hr``, ``hu``, ``lt``,
   ``lv``, ``nb``, ``sk``, ``sl``, ``sr``, ``ta`` (read 2026-12-10): the same,
   their ``%digits-ordinal`` is the root default ``=#,##0=.``, as German's;
@@ -25,13 +32,15 @@ source does not settle its spelling:
   place for the number) and the rest as ``ke-{n}``;
 * ``ro``: its rules write every number ``{n}a``, which does not follow the
   ``one``/``other`` split CLDR gives Romanian ordinals;
-* ``bn``, ``ur``: the ICU falls back to the English rules;
-* ``ar``: its rules are a copy of the root default ("digits and a period");
-* ``fil``: the data writes ``ika2``, without the hyphen Filipino spelling
+* ``ar``, ``he``: their rules, in ICU 68.2 and in CLDR 49, write the bare
+  digits (``=#,##0=``), which says nothing a model can use;
+* ``fil``: both sources write ``ika2``, without the hyphen Filipino spelling
   puts between ``ika`` and digits, so it is not passed on to a model.
 
 For the same reason the Hindi feminine form of ``other`` is left out: the
 data spells it with a candrabindu where current spelling uses an anusvara.
+CLDR 49's Russian ``%digits-ordinal-plural`` is left out too: it writes a
+Latin ``e`` after the hyphen where Russian uses the Cyrillic ``е``.
 """
 from __future__ import annotations
 
@@ -41,6 +50,8 @@ from . import cldr_plurals
 
 # Where every ruleset named below was read from (see the module text).
 SOURCE = "ICU 68.2 / CLDR 38.1 RBNF OrdinalRules (Windows 11 icu.dll), read 2026-11-29"
+# Where the bn, ru, uk and ur rulesets were read from (see the module text).
+SOURCE_CLDR49 = "CLDR 49 common/rbnf/<language>.xml (release-49 tag), read 2026-12-13"
 
 
 @dataclass(frozen=True)
@@ -80,6 +91,13 @@ def _gendered(masculine: str, feminine: str) -> tuple[Written, ...]:
     """Masculine as the usual form (it is what the plain ruleset points to), feminine as its variant."""
     return (Written(masculine, "%digits-ordinal-masculine"),
             Written(feminine, "%digits-ordinal-feminine", "feminine"))
+
+
+def _slavic(masculine: str, neuter: str, feminine: str) -> tuple[Written, ...]:
+    """Russian and Ukrainian: the masculine ending as the usual form, then the neuter and feminine ones."""
+    return (Written("{n}" + masculine, "%digits-ordinal-masculine"),
+            Written("{n}" + neuter, "%digits-ordinal-neuter", "neuter"),
+            Written("{n}" + feminine, "%digits-ordinal-feminine", "feminine"))
 
 
 def _same(forms: tuple[Written, ...], **samples: int) -> dict[str, Ordinal]:
@@ -144,6 +162,20 @@ WRITTEN: dict[str, dict[str, Ordinal]] = {
     "sv": {"one": Ordinal(1, (Written("{n}:a", "%digits-ordinal"),
                               Written("{n}:e", "%digits-ordinal-masculine", "masculine"))),
            "other": Ordinal(3, _plain("{n}:e"))},
+    # Read 2026-12-13 from SOURCE_CLDR49. Bengali writes one suffix per category
+    # (%digits-ordinal: one ম, two য়, few র্থ, many ষ্ঠ, other তম).
+    "bn": {"one": Ordinal(1, _plain("{n}ম")), "two": Ordinal(2, _plain("{n}য়")),
+           "few": Ordinal(4, _plain("{n}র্থ")), "many": Ordinal(6, _plain("{n}ষ্ঠ")),
+           "other": Ordinal(11, _plain("{n}তম"))},
+    # Russian has one ordinal category; the ending follows the noun's gender. CLDR 49's plain
+    # %digits-ordinal writes bare digits, so the masculine ruleset is the usual form here.
+    "ru": _same(_slavic("-й", "-е", "-я"), other=2),
+    # Ukrainian: %digits-ordinal is the masculine ruleset; "few" (3, 23, 33 ...) takes -ій, -є, -я.
+    "uk": {"few": Ordinal(3, _slavic("-ій", "-є", "-я")), "other": Ordinal(2, _slavic("-ий", "-е", "-а"))},
+    # Urdu: %digits-ordinal is the masculine ruleset; the oblique and the feminine write ویں.
+    "ur": _same((Written("{n}واں", "%digits-ordinal-masculine"),
+                 Written("{n}ویں", "%digits-ordinal-masculine-oblique", "masculine oblique"),
+                 Written("{n}ویں", "%digits-ordinal-feminine", "feminine")), other=2),
 }
 
 

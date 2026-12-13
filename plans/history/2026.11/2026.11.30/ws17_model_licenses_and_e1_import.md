@@ -2,7 +2,7 @@
 
 **Status: Closed 2026-11-30.** Obsolete for the owner. Owner ruling: licenses are the app's job (no license questions; the registry prefers, the user picks from a table). `models table` runs against the real store (2026-11-30). The E1 import is part of `bugs/human/WS15_BENCH_PC_CHECKS.md`; the key column is part of `bugs/human/WS20_DPAPI_KEY_STORE.md`.
 
-Plan: `plans/workstreams/ws17_model_table.md` tasks 4, 5, 6, 9 and a LOCAL-VERIFY item.
+Plan: `plans/history/2026.12/2026.12.13/ws17_model_table.md` tasks 4, 5, 6, 9 and a LOCAL-VERIFY item.
 
 ## 1. Learn licenses from the real model store (task 4)
 

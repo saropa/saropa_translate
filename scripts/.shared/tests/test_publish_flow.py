@@ -410,13 +410,13 @@ class CredentialTests(unittest.TestCase):
         plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.5", name="x")
         self.assertEqual(flow.open_vsx_follow_up(plan), "")
         plan.open_vsx_by_actions = True
-        # The release is read from GitHub, so the answer is faked: the test must not depend on gh or the network.
-        with mock.patch.object(flow, "github_release_assets", return_value=["x-0.2.5.vsix"]):
+        # The answer depends on whether GitHub has the release, read through ``gh``. The test fixes
+        # that answer: unpatched, it asked the real GitHub and passed or failed with the machine
+        # (it failed in a cloud session, where ``gh`` found no release v0.2.5).
+        with mock.patch.object(flow, "github_release_assets", return_value=[]):
             self.assertIn("gh workflow run release.yml -f tag=v0.2.5", flow.open_vsx_follow_up(plan))
         with mock.patch.object(flow, "github_release_assets", return_value=None):
-            follow_up = flow.open_vsx_follow_up(plan)
-        self.assertIn("not started", follow_up)
-        self.assertNotIn("gh workflow run", follow_up)
+            self.assertIn("no GitHub release v0.2.5 was found", flow.open_vsx_follow_up(plan))
         plan.release_created = True
         self.assertIn("not confirmed", flow.open_vsx_follow_up(plan))
 

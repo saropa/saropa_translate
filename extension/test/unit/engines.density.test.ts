@@ -313,11 +313,13 @@ describe("engines density: a warning inside an expander opens it, so its fix is 
       byClass(d.screen, "engines-section-models")[0].findAll((e) => e.tagName === "summary")[0].click();
       return byClass(d.screen, "engines-more").find((m) => m.findAll((e) => e.tagName === "summary")[0].textContent.startsWith("Larger model"))!;
     };
-    const fine = status({ found: true, build: 12980, min_build: 12973, new_enough: true });
+    // status() returns null when it has no card to draw; both states below always draw one, so the
+    // non-null assertions only tell the compiler what the next asserts already prove.
+    const fine = status({ found: true, build: 12980, min_build: 12973, new_enough: true })!;
     assert.equal(fine.warnings.length, 0);
     const calm = rich(); calm.llamacpp = fine;
     assert.equal(expander(calm).hasAttribute("open"), false);
-    const broken = status({ found: true, build: null, min_build: 12973, new_enough: false }, "install");
+    const broken = status({ found: true, build: null, min_build: 12973, new_enough: false }, "install")!;
     // A too-old program is a warning of the card; its fix button must be on screen without a click.
     const warn = rich(); warn.llamacpp = broken;
     assert.ok(broken.warnings.length > 0, "the too-old program is a warning");

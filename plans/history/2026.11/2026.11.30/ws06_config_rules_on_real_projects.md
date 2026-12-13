@@ -1,8 +1,8 @@
 # WS06: config rules on the real projects
 
-**Status: Closed 2026-11-30.** Agent work, not owner work: moved. Remaining agent work is listed in `plans/agent_checks_on_real_pc.md`.
+**Status: Closed 2026-11-30.** Agent work, not owner work: moved. Remaining agent work is listed in `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md`.
 
-Plan: `plans/workstreams/ws06_config_check.md` task 6 and the LOCAL-VERIFY half of task 4.
+Plan: `plans/history/2026.12/2026.12.13/ws06_config_check.md` task 6 and the LOCAL-VERIFY half of task 4.
 
 **Prerequisite:** [HUB_PROJECT_SETUP_PREREQUISITE.md](HUB_PROJECT_SETUP_PREREQUISITE.md).
 

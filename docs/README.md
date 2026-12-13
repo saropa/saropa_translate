@@ -18,9 +18,11 @@ detail; they do not repeat them.
 | 8 | [PROVENANCE.md](PROVENANCE.md) | Every file copied from saropa_lints, with commit and hash; unadapted entry points |
 | 9 | [INTEGRATION_saropa_lints.md](INTEGRATION_saropa_lints.md) | How saropa_lints would consume the hub; no lints change now |
 | 10 | [CONTRIBUTOR_RULES.md](CONTRIBUTOR_RULES.md) | Binding rules for every contributor and session, local or cloud |
-| 11 | [../plans/README.md](../plans/README.md) | Workstream index: one plan per workstream, ownership, contracts, CLOUD and LOCAL |
+| 11 | [../plans/README.md](../plans/README.md) | Open plans, work on the owner's PC (`bugs/human/`), contracts between hub areas |
 | 12 | [CONFIG_AUDIT_2026-11-29.md](CONFIG_AUDIT_2026-11-29.md) | Translation configuration audit of every project (tracked copy; two identifiers withheld) |
 | 13 | [MEASURED_QUALITY.md](MEASURED_QUALITY.md) | Every quality figure measured so far, with test, date, sample size and judge |
+| 14 | [SIDEBAR_UNWIRED_FUNCTIONS.md](SIDEBAR_UNWIRED_FUNCTIONS.md) | Command-line functions no screen offers; a test keeps it in step with `extension/src/inventory.ts` |
+| 15 | [contracts/README.md](contracts/README.md) and [analysis/README.md](analysis/README.md) | JSON documents the CLI prints; dated research snapshots |
 
 ## Labels used
 

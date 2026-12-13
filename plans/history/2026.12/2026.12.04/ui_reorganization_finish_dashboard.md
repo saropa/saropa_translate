@@ -1,7 +1,7 @@
 # Finish review: dashboard/ changes of the UI reorganization (483d5dda..main)
 
 Scope: `dashboard/` and `docs/UI_STYLE_GUIDE.md`, checked against the handover
-`docs/handover/20261204_1029_ui_reorganization_run.md`, the plan `docs/analysis/ui_reorganization_plan.md`
+`docs/handover/20261204_1029_ui_reorganization_run.md`, the plan `plans/history/2026.12/2026.12.04/ui_reorganization_plan.md`
 and the owner's memory rulings. Python hub, extension TS beyond what these fixes needed, Undo leftovers and
 after-run leftovers were covered by other agents. Branch `fix/finish-ui`, worktree `D:/tmp/st_wt/rev-ui`.
 

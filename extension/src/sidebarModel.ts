@@ -671,6 +671,8 @@ export const GET_STARTED_CONTEXT = "saropaTranslate.getStarted";
  * afterwards; links, the palette and notifications open screens without touching the sidebar.
  */
 export const SIDEBAR_CLICK = "sidebar";
+/** The status bar item's marker on openScreen: its click is a person's click (style guide 7.16). */
+export const STATUS_CLICK = "status";
 
 /** The walkthrough id in package.json; VS Code addresses it as "<extension id>#<this>". */
 export const WALKTHROUGH_ID = "getStarted";

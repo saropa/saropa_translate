@@ -106,7 +106,7 @@ class TranslateTableTests(unittest.TestCase):
                 "mcp",
                 # Find and redo translations made by older engines.
                 "redo",
-                # PLAN_engine_upgrade.md: notice an old default model and upgrade it.
+                # plans/history/2026.12/2026.12.13/engine_upgrade.md: notice an old default model and upgrade it.
                 "engines",
                 # PLAN_qwen4_llamacpp_8gb.md: the hub's own llama.cpp server (status, install, download).
                 "llamacpp",

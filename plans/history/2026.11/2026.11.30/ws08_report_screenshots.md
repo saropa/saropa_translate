@@ -1,8 +1,8 @@
 # WS08: screenshots of every report page
 
-**Status: Closed 2026-11-30.** Agent work: an agent takes the screenshots; the owner looks at them with the release build's screenshot set (BUILD_PLAN W4-Z). Remaining agent work is listed in `plans/agent_checks_on_real_pc.md`.
+**Status: Closed 2026-11-30.** Agent work: an agent takes the screenshots; the owner looks at them with the release build's screenshot set (BUILD_PLAN W4-Z). Remaining agent work is listed in `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md`.
 
-Plan: `plans/workstreams/ws08_reports_dashboard.md` task 5 (plan 10.5) and a LOCAL-VERIFY item.
+Plan: `plans/history/2026.12/2026.12.13/ws08_reports_dashboard.md` task 5 (plan 10.5) and a LOCAL-VERIFY item.
 
 **Why:** the owner signs off the report pages by sight: both themes, wide and narrow, with real data,
 no data and an error.

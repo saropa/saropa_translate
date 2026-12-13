@@ -47,7 +47,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
 4. **No personal data** in commits, fixtures, plans or PR text: no names, e-mail addresses, user-profile
    paths, machine names, tokens, keys or credential file names.
 5. **API keys never appear** in the repository, logs, reports, audit JSON, error messages or
-   command-line arguments; tests use fake keys only (owner ruling R26, `plans/workstreams/ws20_api_keys.md`).
+   command-line arguments; tests use fake keys only (owner ruling R26, `plans/history/2026.12/2026.12.13/ws20_api_keys.md`).
 6. No new dependency, asset folder or shared infrastructure (CI workflow, hook, repo-wide config)
    without the owner's permission. Propose it in the PR description.
 

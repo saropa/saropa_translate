@@ -113,6 +113,8 @@ describe("after translating: after translation finishes", () => {
     const click = fakeCtx(withSteps(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
     await controller.confirm!("c1", click.ctx);
     assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "enable", "regen", "--json"]);
+    // The card's own line says the result with its log; the run bar steps aside after the run (no sentence twice).
+    assert.equal(rec.runs[0].resultInTab, true);
     // Not a click: nothing runs.
     const noClick = fakeCtx(withSteps(), { memory, rec: { runs: [], confirms: [], opened: [], refreshes: 0 }, clicked: false });
     await controller.confirm!("c1", noClick.ctx);
@@ -149,6 +151,8 @@ describe("after translating: after translation finishes", () => {
     const { ctx, rec } = fakeCtx(withSteps());
     await controller.handle("afterAddPreset", { id: "other" }, ctx);
     assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-after-step", "--value", "{\"name\":\"x\",\"command\":\"x\"}", "--json"]);
+    // The card's own line says the result with its log; the run bar steps aside after the run (no sentence twice).
+    assert.equal(rec.runs[0].resultInTab, true);
     await controller.handle("afterAdd", { name: "", command: "x" }, ctx);
     assert.equal(rec.runs.length, 1);
     assert.match(afterState(ctx).afterRun.result?.line || "", /Type a name and a command/);
@@ -438,6 +442,8 @@ describe("after translating: the app's files", () => {
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "after", op: "afterAppFilesSet", args: { resource: "ext" } });
     await controller.handle("afterAppFilesSet", { resource: "ext" }, ctx);
     assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "app-files-link", "ext", "public/l10n/app_{file_tag}.arb", "--json"]);
+    // The card's own line says the result with its log; the run bar steps aside after the run (no sentence twice).
+    assert.equal(rec.runs[0].resultInTab, true);
     assert.equal(afterState(ctx).afterRun.appFiles!.ask, null);
   });
 

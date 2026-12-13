@@ -7,7 +7,7 @@ The objective was to list the released `qwen4:35b-a3b` tag with the other Qwen m
 In fcdd742a:
 
 - `scripts/.shared/hub/models/model_registry.json`: new `qwen4` entry (replaces `qwen3.8`, `plan_rank` 11; need estimate under Hardening); `nllb-200` moved to `plan_rank` 12; `qwen4:35b-a3b` added to `watch`.
-- `scripts/.shared/hub/tests/test_engines_upgrade.py`, `plans/PLAN_engine_upgrade.md`, `CHANGELOG.md`: test, research row and changelog line.
+- `scripts/.shared/hub/tests/test_engines_upgrade.py`, `plans/history/2026.12/2026.12.13/engine_upgrade.md`, `CHANGELOG.md`: test, research row and changelog line.
 
 From the review of that commit:
 
@@ -27,7 +27,7 @@ From the review of that commit:
 ## Tracking
 
 - No bug file is closed by this work.
-- `plans/PLAN_engine_upgrade.md` stays in `plans/`: the B4 digest proof, decision D7 and the first real trial and download are open.
+- `plans/history/2026.12/2026.12.13/engine_upgrade.md` stays in `plans/`: the B4 digest proof, decision D7 and the first real trial and download are open.
 
 ## Noted outside this change
 

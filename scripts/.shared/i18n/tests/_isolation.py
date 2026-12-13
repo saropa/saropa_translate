@@ -40,7 +40,7 @@ atexit.register(_TMP.cleanup)
 CACHE_DIR = Path(_TMP.name)
 
 os.environ["SAROPA_TRANSLATE_CACHE_DIR"] = str(CACHE_DIR)
-# Fix (PLAN_engine_upgrade.md B2): the old pipeline's model choice now reads the
+# Fix (plans/history/2026.12/2026.12.13/engine_upgrade.md B2): the old pipeline's model choice now reads the
 # stored model table selection, so a test that let it fall through to
 # %LOCALAPPDATA% would pick the developer's own model. Every test process
 # gets an empty settings folder of its own; a test that needs one sets its own.

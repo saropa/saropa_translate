@@ -1,4 +1,4 @@
-"""Engine upgrade (PLAN_engine_upgrade.md B1-B10): registry fields, status states, online check, download,
+"""Engine upgrade (plans/history/2026.12/2026.12.13/engine_upgrade.md B1-B10): registry fields, status states, online check, download,
 trial, make default, go back, remove and the old-strings count.
 
 No model runs and nothing is downloaded or fetched: Ollama is a fake client
