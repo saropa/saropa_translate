@@ -293,7 +293,7 @@ export const QUEUE_FINAL = new Set(["done", "failed", "stopped"]);
 
 /** The job a translation or redo click puts in the helper's line (`jobs.queue_job`, Activity plan Step 5). */
 export interface QueueSubmit {
-  kind: "translate" | "redo";
+  kind: QueueKind;
   script: RunRequest["script"];
   args: string[];
   label: string;
@@ -316,6 +316,48 @@ export interface RunQueue {
   stop(jobId: string): void;
 }
 
+/** The job kinds a screen's click puts in the helper's line (daemon/schema.py CHILD_KINDS). */
+export type QueueKind = "translate" | "redo" | "compare" | "speed_test" | "trial" | "meaning_check";
+
+/**
+ * The helper job kind of a model run a person clicks, or null for a run that stays in this window (Activity plan
+ * Steps 5 and 6): a translation, a model preview or a redo; Compare Models; the speed test; a trial; the meaning
+ * check. Regional English adapted by the model is not a job kind of the plan and keeps running here.
+ */
+export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKind | null {
+  if (!isModelRun(request)) {
+    return null;
+  }
+  if (isRedoRun(request)) {
+    return "redo";
+  }
+  if (isPausable(request)) {
+    return "translate";
+  }
+  switch (request.args[0]) {
+    case "bench_run":
+      return "compare";
+    case "bench_speed":
+      return "speed_test";
+    case "engines":
+      return "trial";
+    case "semantic_check":
+      return "meaning_check";
+    default:
+      return null;
+  }
+}
+
+/** The project a queued run names, as the helper lists it: a run's or redo's project argument, else its --project. */
+function projectOfArgs(kind: QueueKind, args: readonly string[]): string | null {
+  const named = kind === "redo" ? args[2] : kind === "translate" ? args[1] : undefined;
+  if (named !== undefined) {
+    return named && !named.startsWith("-") ? named : null;
+  }
+  const at = args.indexOf("--project");
+  return at >= 0 && at + 1 < args.length ? args[at + 1] : null;
+}
+
 /** The --locale values of a command line, in order (the languages a queued run names). */
 export function localesOfArgs(args: readonly string[]): string[] {
   const out: string[] = [];
@@ -325,6 +367,9 @@ export function localesOfArgs(args: readonly string[]): string[] {
       out.push(args[i + 1]);
     } else if (a.startsWith("--locale=")) {
       out.push(a.slice("--locale=".length));
+    } else if (a === "--locales" && i + 1 < args.length) {
+      // The meaning check names its languages as one comma list.
+      out.push(...args[i + 1].split(",").filter(Boolean));
     }
   });
   return out;
@@ -1322,7 +1367,8 @@ export class RunService {
     // time, so the helper's own work is not in its way. A model run of this window that has not moved to the line yet
     // (Compare Models, the meaning check) still is: the helper cannot see it.
     const queue = this.deps.queue;
-    const queued = !!queue && isPausable(request) && !!request.ownerGo;
+    const kind = queue && request.ownerGo ? queueKind(request) : null;
+    const queued = kind !== null;
     // UX redesign W6 (B7, owner decision D7): one model run at a time in this window, from any screen, and none while
     // the background helper translates this project. Two would load two models on one graphics card. Refused, not
     // queued; checked before the screen's own rule, so the line names the run in the way and offers Show It.
@@ -1350,7 +1396,7 @@ export class RunService {
       return refuse("busy", line);
     }
     if (queued) {
-      return this.queueRun(request, section, queue!);
+      return this.queueRun(request, section, queue!, kind!);
     }
     // build.py and publish.py need a checkout; the bundled tool has no tests, extension sources or git history.
     const isBuild = request.script === "build" || request.script === "publish";
@@ -1941,11 +1987,15 @@ export class RunService {
    * or runs ("added to the line", then "running"); its progress, Pause and Resume are on Activity. The editor may close
    * meanwhile: the job goes on in the helper, and only this window's wait for its outcome is lost.
    */
-  private queueRun(request: RunRequest, section: SectionId, queue: RunQueue): Promise<RunOutcome> {
+  private queueRun(request: RunRequest, section: SectionId, queue: RunQueue, kind: QueueKind): Promise<RunOutcome> {
     const id = this.deps.newId();
     const started = this.deps.now();
     const state: RunState = { id, tab: request.tab, label: request.label, phase: "running", startedAt: started.toISOString(),
-      pausable: true, waiting: true };
+      waiting: true };
+    // Only a translation or redo stops cleanly at a pause; Activity offers Pause for the other kinds as the helper allows.
+    if (isPausable(request)) {
+      state.pausable = true;
+    }
     const written = writtenLocales(request);
     // The same marks as a run of this window, so the automatic commit and the steps after translation follow it.
     if (written !== null) {
@@ -1962,11 +2012,8 @@ export class RunService {
     this.latest.set(section, id);
     this.forgetOld(section, id);
     this.deps.onChange(section, { ...state });
-    const redo = isRedoRun(request);
-    const named = request.args[redo ? 2 : 1];
-    const project = named && !named.startsWith("-") ? named : null;
-    const submit: QueueSubmit = { kind: redo ? "redo" : "translate", script: request.script, args: [...request.args],
-      label: request.label, project, locales: localesOfArgs(request.args) };
+    const submit: QueueSubmit = { kind, script: request.script, args: [...request.args], label: request.label,
+      project: projectOfArgs(kind, request.args), locales: localesOfArgs(request.args) };
     return queue.submit(submit).then(async (sent) => {
       if ("problem" in sent) {
         return this.endQueued(live, null, sent.problem);
@@ -2006,7 +2053,10 @@ export class RunService {
       .filter((r): r is Refusal => r !== null);
     const tail = Array.isArray(result.tail) ? result.tail.filter((l): l is string => typeof l === "string") : [];
     const line = ok ? "" : problem || cleanDetail(reasonLine(tail)) || (job?.cause ?? "");
-    const cause = problem ? undefined : this.cause(request.tab, reason, ok ? 0 : code, causes, refusals, line, "");
+    // The child's --json document, as the runner kept it (Step 6: a preview's rows, a trial's counts, a summary).
+    const json = result.json ?? null;
+    const own = ownSummary(json);
+    const cause = problem ? undefined : this.cause(request.tab, reason, ok ? 0 : code, causes, refusals, line, own);
     const tallyLines = causes.filter((c) => c.code === TALLY_CODE);
     if (tallyLines.length) {
       state.tally = addTally(undefined, tallyLines);
@@ -2015,12 +2065,12 @@ export class RunService {
     if (parts.length) {
       state.parts = parts;
     }
-    const summary = problem || this.summary(reason, code, "", cause);
+    const summary = problem || this.summary(reason, code, own, cause);
     if (cause?.action && reason !== "cancel") {
       state.fix = cause.action;
     }
     state.phase = reason === "cancel" ? "stopped" : ok ? "done" : "failed";
-    if (ok && cause && !NOTHING_WRITTEN.has(cause.code)) {
+    if (ok && state.pausable && cause && !NOTHING_WRITTEN.has(cause.code)) {
       state.endNotice = `${cause.line} ${cause.fix}`;
     }
     if (ok && cause && NOTHING_DONE_CODES.has(cause.code)) {
@@ -2032,7 +2082,7 @@ export class RunService {
     live.log = log;
     state.log = log || undefined;
     delete state.waiting;
-    if (ok && state.writesTranslations && wroteNothing({ args: request.args, json: null, causes, nothingToSend: false })) {
+    if (ok && state.writesTranslations && wroteNothing({ args: request.args, json, causes, nothingToSend: false })) {
       state.wroteNothing = true;
     }
     // The job ended for good (the helper's own pause keeps it in the line): files it read (a redo's selection) go.
@@ -2042,7 +2092,7 @@ export class RunService {
     }
     this.deps.onChange(section, { ...state });
     const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
-    return { ok, code, reason, json: null, log, summary, endedAt: state.endedAt, runId: state.id, ...(message ? { message } : {}),
+    return { ok, code, reason, json, log, summary, endedAt: state.endedAt, runId: state.id, ...(message ? { message } : {}),
       ...(state.wroteNothing ? { wroteNothing: true } : {}), ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}),
       ...(causes.length ? { causes } : {}) };
   }
