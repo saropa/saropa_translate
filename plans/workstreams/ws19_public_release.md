@@ -1,7 +1,7 @@
 # WS19: Public release (later phase)
 
-Status: not started; later phase. Nothing is made public now. Starts only when the owner says the
-project is ready. Mode: CLOUD for repository preparation; LOCAL for every step that touches another
+Status: tasks 1-3 prepared 2026-12-13 (owner: "Prepare only, publish nothing"); task 1 awaits the
+owner's approval of the license text, task 2 the owner's review. Tasks 4-7 open. Mode: CLOUD for repository preparation; LOCAL for every step that touches another
 project, each needing that project's approval.
 
 ## Goal
@@ -50,3 +50,12 @@ Tasks 1-4 can run any time after the owner opens this phase; tasks 5-7 come last
   exist; no history scan report is recorded; drive-letter paths remain in code (for example
   `i18n/semantic_check.py`, `i18n/bad_translations.py`). Tasks 1-7 open.
   `docs/analysis/publish_readiness_survey.md` is a read-only survey, not task work.
+- 2026-12-13: owner opened preparation only ("Prepare only, publish nothing"). Tasks 1-3 done in the
+  cloud, recorded in `docs/RELEASE.md`: (1) license review, MIT kept as is pending the owner's
+  approval; `ordinal_forms.py` gained its missing Unicode License pointer; READMEs name every
+  shipped notice. (2) Root README rewritten for outside users; owner reviews. (3) Machine folders
+  moved to `scripts/.shared/machine_defaults.py` as setting defaults (`SAROPA_TRANSLATE_SCRATCH_DIR`,
+  `SAROPA_TRANSLATE_PYTHON_ROOTS`, `%SystemRoot%`); package check and
+  `tests/test_no_drive_paths.py` refuse drive paths elsewhere in shipped code. LOCAL-VERIFY: the
+  scratch default and Python list on the owner's PC (item in `bugs/human/WINDOWS_AND_REAL_CLIENT_CHECKS.md`).
+  Found: the GitHub API already reports the repository as public; task 7 is the owner's to confirm.

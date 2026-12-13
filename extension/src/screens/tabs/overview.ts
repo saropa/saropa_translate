@@ -50,6 +50,7 @@ import { CauseCard, Fix, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { fileName } from "../../paths";
 
 import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange,
   ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
@@ -1824,7 +1825,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           : written === 1 ? ctx.t("{count} safe fix written.", { count: written }) : ctx.t("{count} safe fixes written.", { count: written });
         // The fixes kept a backup (repair-apply.v1 backup, whose folder name is the run): the line offers Undo of
         // exactly that run, as Problems' Fix does. Nothing written, or no backup named: nothing to take back.
-        const backup = typeof applied?.backup === "string" && applied.backup ? path.basename(applied.backup) : null;
+        const backup = typeof applied?.backup === "string" && applied.backup ? fileName(applied.backup) : null;
         // Owner decision: a language file with duplicate texts was fixed before repairing (backup kept), not skipped.
         // Each fix is said in this line, and the Undo below takes it back with the fixes.
         const fixedFiles = fixedFromRows((applied as { duplicates_fixed?: unknown } | null)?.duplicates_fixed);

@@ -1,0 +1,381 @@
+/*
+ * Translate > Activity (plans/activity_page_and_queue.md section 3): the one place that says what the tool is doing,
+ * will do and did today. Owner: "it is massively confusing to see what is running - screens jump around, so many
+ * progress bars, no queueing".
+ *
+ * It reads two sources until every job kind has moved into the background helper's one queue (Steps 5 to 8):
+ *   - this window's runs from the run service, every screen's (ctx.allRuns: running, paused and the newest ended one);
+ *   - the background helper's jobs.v2 status (ctx.jobs and ctx.endedJobs: queued, running, paused, ended).
+ * Both become one list of ActivityItem rows: Now (running), Waiting (in run order, with why), Finished today. A row's
+ * log is read beside the list (the selected row, else the running one), its newest part first, with new lines asked
+ * for every 2 seconds while it runs ("tail"), as Check > Logs does.
+ *
+ * Controls. A window run's Pause, Pause After {language}, Stop and Resume go straight from the screen to the run
+ * service (the frame's stop, pause and resume messages carry the run id). A helper job's Run Next, Move Up, Move
+ * Down, Pause, Resume and Cancel, and Resume Line, go through ctx.jobAction to the helper (jobs.* actions). The screen
+ * names a row by its id only; a log is opened through ctx.ref, never a path from the screen.
+ *
+ * No vscode import: the controller is tested without VS Code.
+ */
+import * as fs from "fs";
+import * as path from "path";
+import { readFrom } from "../../logFile";
+import { JobRow } from "../../types";
+import { RunState } from "../protocol";
+import { TabContext, TabController } from "../tab";
+
+/** Most characters of one log kept for the screen; a long log keeps its newest part (the same cap as Logs). */
+export const KEEP_TEXT = 256 * 1024;
+/** Finished rows shown before the fold (plan section 3: "folded after the first five"). */
+export const FINISHED_SHOWN = 5;
+/** Longest row id accepted from the screen ("run:" or "job:" and an id). */
+const MAX_ID = 120;
+/** Helper job states, as daemon/status.py names them. */
+const ENDED = new Set(["done", "failed", "stopped"]);
+
+/** Who started a row, in plain words on the screen (plan section 3: "who started it and how"). */
+export type StartedBy = "click" | "terminal" | "background" | "agent";
+
+/** One job or run as the Activity list draws it. */
+export interface ActivityItem {
+  /** "run:<run id>" for a window run, "job:<job id>" for a helper job: the screen's handle for the row. */
+  id: string;
+  source: "window" | "helper";
+  /** The run id (window) or job id (helper) the row's controls name. */
+  ref: string;
+  /** The job's name in plain words ("Translate 3 languages", "Compare Models"). */
+  label: string;
+  project: string | null;
+  startedBy: StartedBy;
+  state: "running" | "queued" | "paused" | "done" | "failed" | "stopped";
+  /** Why a waiting row waits, as a code the screen words ("next", "paused", "consent", "held", "background"). */
+  why: string | null;
+  done: number | null;
+  total: number | null;
+  /** The text under way: "German: appTitle", or the step's words. */
+  item: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  /** The measured pace: per minute and the expected end (ISO); null while measuring (style guide 6.2). */
+  pace: { perMinute: number; unit: "words" | "texts"; endsAt: string | null } | null;
+  /** True for a translation (pace and "Measuring speed..." apply; Pause After {language} may apply). */
+  translation: boolean;
+  /** The controls the row offers, in order. */
+  actions: string[];
+  /** A finished row's one-line verdict or a failure's cause, as the run or job said it. */
+  verdict: string | null;
+  /** The token that opens the row's log (ctx.ref), or null when it has none. */
+  logRef: string | null;
+  /** Place in the line (0 is next), for a waiting helper job. */
+  position: number | null;
+}
+
+/** The selected row's log beside the list. */
+export interface ActivityLog {
+  id: string;
+  label: string;
+  text: string;
+  cut: boolean;
+  /** True while the row runs: the screen asks for new lines and follows them while scrolled to the end. */
+  live: boolean;
+  ref: string;
+}
+
+/** The tab's whole view model. */
+export interface ActivityView {
+  now: ActivityItem[];
+  waiting: ActivityItem[];
+  finished: ActivityItem[];
+  /** Finished rows beyond FINISHED_SHOWN today: they stay in the fold. */
+  finishedMore: number;
+  /** The background helper: whether it answers, and whether its line waits for Resume Line after it stopped. */
+  helper: { known: boolean; held: boolean };
+  log: ActivityLog | null;
+  /** The last click that changed less than asked: "gone" (the row ended or left), "no_log" (it wrote none). */
+  note: "gone" | "no_log" | null;
+}
+
+/** The chosen row's log as last read, in ctx.memory. */
+interface Shown {
+  id: string;
+  path: string;
+  text: string;
+  next: number;
+  cut: boolean;
+}
+
+/** The start of today in this PC's zone, as epoch ms: "Finished today" keeps rows that ended after it. */
+function todayStart(nowMs: number): number {
+  const d = new Date(nowMs);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** A row of one window run (the run service's RunState). */
+function fromRun(run: RunState): ActivityItem {
+  const state = run.phase === "running" ? "running" : run.phase === "paused" ? "paused" : run.phase;
+  const translation = !!run.pausable;
+  const actions: string[] = [];
+  if (state === "running") {
+    // Pause only where the run stops cleanly (a translation or redo); Pause After {language} only with another to go.
+    if (translation) {
+      actions.push("pause");
+      if ((run.languages ?? 0) > 1) {
+        actions.push("pauseAfter");
+      }
+    }
+    actions.push("stop");
+  } else if (state === "paused") {
+    actions.push("resume", "stop");
+  }
+  actions.push("openLog");
+  // The speed the run service measured (texts and words over working time): no figure until it has one.
+  const speed = state === "running" ? run.speed : undefined;
+  const perMinute = speed && speed.ms > 0 ? (speed.words > 0 ? speed.words : speed.texts) * 60_000 / speed.ms : 0;
+  const left = run.total !== undefined && run.done !== undefined ? Math.max(run.total - run.done, 0) : null;
+  const textsPerMs = speed && speed.ms > 0 && speed.texts > 0 ? speed.texts / speed.ms : 0;
+  const endsAt = left !== null && textsPerMs > 0 ? new Date(Date.now() + left / textsPerMs).toISOString() : null;
+  return {
+    id: `run:${run.id}`, source: "window", ref: run.id, label: run.label, project: null,
+    startedBy: run.auto ? "background" : "click", state, why: state === "paused" ? "paused" : null,
+    done: run.done ?? null, total: run.total ?? null,
+    item: run.text && run.textLanguage ? `${run.textLanguage}: ${run.text}` : run.step ?? null,
+    startedAt: run.startedAt ?? null, endedAt: run.endedAt ?? null,
+    pace: perMinute > 0 ? { perMinute: Math.round(perMinute), unit: speed!.words > 0 ? "words" : "texts", endsAt } : null,
+    translation, actions, verdict: run.summary ?? null, logRef: null, position: null,
+  };
+}
+
+/** Who queued a helper job, from its go-ahead (jobs.v2) or, for an older helper, its agent label. */
+function startedByOf(job: JobRow): StartedBy {
+  if (job.agent) {
+    return "agent";
+  }
+  const by = job.consent?.by;
+  if (by === "click" || by === "terminal" || by === "agent") {
+    return by;
+  }
+  // A strings job with no go-ahead record: queued by a background schedule (idle runs, levels queue).
+  return "background";
+}
+
+/** A row of one background helper job (jobs.v2, or an older helper's jobs.v1). */
+function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
+  const state = (["running", "queued", "paused", "done", "failed", "stopped"].includes(job.state) ? job.state : "queued") as ActivityItem["state"];
+  const kind = job.kind ?? "strings";
+  const translation = kind === "strings" || kind === "translate" || kind === "redo";
+  const progress = job.progress ?? null;
+  const done = progress ? progress.done : job.done + job.failed;
+  const total = progress ? progress.total : job.total;
+  const actions: string[] = [];
+  if (state === "running") {
+    // The helper stops a translation cleanly at a pause; another kind stops and starts its step again on resume.
+    actions.push("pause");
+    if (kind === "translate" || kind === "redo") {
+      actions.push("pauseAfter");
+    }
+    actions.push("cancel");
+  } else if (state === "queued") {
+    actions.push("runNext", "up", "down", "pause", "cancel");
+  } else if (state === "paused") {
+    actions.push("resume", "up", "down", "cancel");
+  }
+  if (job.log) {
+    actions.push("openLog");
+  }
+  // Why it waits: the helper's line held, the go-ahead missing, paused by the person, next, or a background job.
+  const why = state === "paused" ? (job.reason === "helper_closed" ? "held" : "paused")
+    : state !== "queued" ? null
+      : job.consent === null ? "consent"
+        : startedByOf(job) === "background" ? "background"
+          : first ? "next" : "later";
+  const item = progress?.item ? [progress.item.text, progress.item.key].filter(Boolean).join(": ") || null : null;
+  const pace = state === "running" && progress?.pace ? { perMinute: Math.round(progress.pace.per_minute), unit: "texts" as const,
+    endsAt: progress.pace.ends_at } : null;
+  const result = job.result as { verdict?: string } | null | undefined;
+  return {
+    id: `job:${job.job_id}`, source: "helper", ref: job.job_id,
+    label: job.label || "", project: job.project || null, startedBy: startedByOf(job), state, why,
+    done, total, item, startedAt: job.started_at ?? null, endedAt: ENDED.has(state) ? job.updated_at ?? null : null,
+    pace, translation, actions,
+    verdict: state === "failed" ? job.cause ?? null : result?.verdict ?? null,
+    logRef: job.log ? ctx.ref(job.log) : null, position: state === "queued" || state === "paused" ? job.position ?? null : null,
+  };
+}
+
+/** Every row from both sources, before they are split into Now, Waiting and Finished. */
+function allItems(ctx: TabContext): ActivityItem[] {
+  const runs = (ctx.allRuns?.() ?? []).map(fromRun);
+  const open = ctx.jobs?.() ?? [];
+  // The first queued job in run order is "Next"; the rest wait behind it.
+  const firstQueued = [...open].filter((j) => j.state === "queued").sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
+  const jobs = [...open, ...(ctx.endedJobs?.() ?? [])].map((j) => fromJob(j, ctx, j === firstQueued));
+  // A job listed twice (open, then ended between two reads) shows once, as its newest state.
+  const seen = new Set<string>();
+  return [...runs, ...jobs].filter((item) => !seen.has(item.id) && !!seen.add(item.id));
+}
+
+/** The log file of a row: a window run's from the run service, a helper job's from its status row. */
+function logPathOf(ctx: TabContext, id: string): string | null {
+  if (id.startsWith("run:")) {
+    return ctx.runLog?.(id.slice(4)) ?? null;
+  }
+  const job = [...(ctx.jobs?.() ?? []), ...(ctx.endedJobs?.() ?? [])].find((j) => `job:${j.job_id}` === id);
+  return job?.log ?? null;
+}
+
+/** Keep the newest KEEP_TEXT characters, from a line start. */
+function capped(text: string): { text: string; cut: boolean } {
+  if (text.length <= KEEP_TEXT) {
+    return { text, cut: false };
+  }
+  const tail = text.slice(text.length - KEEP_TEXT);
+  const at = tail.indexOf("\n");
+  return { text: at >= 0 ? tail.slice(at + 1) : tail, cut: true };
+}
+
+/** Read a log from its newest part, for a row just chosen. */
+function firstRead(id: string, file: string): Shown {
+  const read = readFrom(file, 0);
+  const cut = read.size > Buffer.byteLength(read.text, "utf8");
+  const at = read.text.indexOf("\n");
+  return { id, path: file, text: cut && at >= 0 ? read.text.slice(at + 1) : read.text, next: read.next, cut };
+}
+
+/** The row whose log shows: the chosen one, else the running one (plan section 3: "the running job by default"). */
+function logRow(ctx: TabContext, items: ActivityItem[]): ActivityItem | null {
+  const chosen = ctx.memory.chosen as string | undefined;
+  return (chosen ? items.find((i) => i.id === chosen) : undefined) ?? items.find((i) => i.state === "running") ?? null;
+}
+
+/** The log beside the list: read on first show, then followed by "tail". */
+function logView(ctx: TabContext, row: ActivityItem | null): ActivityLog | null {
+  if (!row) {
+    return null;
+  }
+  const file = logPathOf(ctx, row.id);
+  if (!file || !fs.existsSync(file)) {
+    return null;
+  }
+  let shown = ctx.memory.shown as Shown | undefined;
+  // Another row, or the same row's next part writing a new log: read it from its newest part.
+  if (!shown || shown.id !== row.id || shown.path !== file) {
+    shown = firstRead(row.id, file);
+    ctx.memory.shown = shown;
+  }
+  return { id: row.id, label: row.label || path.basename(file), text: shown.text, cut: shown.cut, live: row.state === "running",
+    ref: ctx.ref(file) };
+}
+
+/** The tab's view model (exported for the tests). */
+export function activityView(ctx: TabContext, nowMs: number = Date.now()): ActivityView {
+  const items = allItems(ctx);
+  const since = todayStart(nowMs);
+  const now = items.filter((i) => i.state === "running");
+  // Waiting in run order: the helper's line by position, then this window's paused runs.
+  const waiting = items.filter((i) => i.state === "queued" || i.state === "paused")
+    .sort((a, b) => (a.source === b.source ? (a.position ?? 0) - (b.position ?? 0) : a.source === "helper" ? -1 : 1));
+  const finished = items.filter((i) => ENDED.has(i.state) && i.endedAt && Date.parse(i.endedAt) >= since)
+    .sort((a, b) => Date.parse(b.endedAt!) - Date.parse(a.endedAt!));
+  // The helper is known while the status poll has a document (services/helperMonitor.ts).
+  const known = !!ctx.helperStatus?.doc();
+  return {
+    now, waiting, finished: finished.slice(0, FINISHED_SHOWN), finishedMore: Math.max(finished.length - FINISHED_SHOWN, 0),
+    helper: { known, held: waiting.some((i) => i.why === "held") },
+    log: logView(ctx, logRow(ctx, items)),
+    note: (ctx.memory.note as ActivityView["note"] | undefined) ?? null,
+  };
+}
+
+/** The row id a click sent, or null when it is not a short string of the expected shape (the screen is untrusted). */
+function idOf(args: unknown): string | null {
+  const id = (args as { id?: unknown } | null)?.id;
+  return typeof id === "string" && id.length <= MAX_ID && /^(run|job):[A-Za-z0-9_.:-]+$/.test(id) ? id : null;
+}
+
+/** New lines of the shown log since the last read; a file that shrank is read again from its newest part. */
+function tail(ctx: TabContext): void {
+  const shown = ctx.memory.shown as Shown | undefined;
+  if (!shown || !fs.existsSync(shown.path)) {
+    return;
+  }
+  const read = readFrom(shown.path, shown.next);
+  if (read.size < shown.next) {
+    ctx.memory.shown = firstRead(shown.id, shown.path);
+    return;
+  }
+  if (!read.text) {
+    return;
+  }
+  const kept = capped(shown.text + read.text);
+  ctx.memory.shown = { ...shown, text: kept.text, next: read.next, cut: shown.cut || kept.cut } satisfies Shown;
+}
+
+/** The helper action of a row's button, with its extra fields; null for a button that is not a helper control. */
+function jobControl(op: string, item: ActivityItem): { kind: string; extra?: Record<string, unknown> } | null {
+  switch (op) {
+    case "runNext":
+      return { kind: "jobs.run_now" };
+    case "up":
+      return { kind: "jobs.reorder", extra: { position: Math.max((item.position ?? 0) - 1, 0) } };
+    case "down":
+      return { kind: "jobs.reorder", extra: { position: (item.position ?? 0) + 1 } };
+    case "pause":
+      return { kind: "jobs.pause" };
+    case "pauseAfter":
+      return { kind: "jobs.pause", extra: { after_language: true } };
+    case "resume":
+      return { kind: "jobs.resume" };
+    case "cancel":
+      return { kind: "jobs.cancel" };
+    default:
+      return null;
+  }
+}
+
+/** The Activity tab controller. */
+export const controller: TabController = {
+  id: "activity",
+  section: "run",
+  // The prerequisite check comes first on every tab (plan 4A.2); the list itself comes from the runs and the helper.
+  checks: ["prereq"],
+  // No command-line function of its own: the rows' controls are the helper's jobs.* actions and the run service's.
+  controls: [],
+  state: (ctx) => activityView(ctx),
+  // The tab names what runs; it asks for nothing by number.
+  count: () => null,
+  handle: async (op, args, ctx) => {
+    ctx.memory.note = undefined;
+    if (op === "select") {
+      const id = idOf(args);
+      // The row shown already, clicked again: back to the running row's log.
+      ctx.memory.chosen = id && ctx.memory.chosen !== id ? id : undefined;
+      if (id && !allItems(ctx).some((i) => i.id === id)) {
+        ctx.memory.note = "gone";
+        ctx.memory.chosen = undefined;
+      } else if (id && !logPathOf(ctx, id)) {
+        ctx.memory.note = "no_log";
+      }
+    } else if (op === "tail") {
+      tail(ctx);
+    } else if (op === "resumeLine") {
+      await ctx.jobAction?.("jobs.resume_line", "");
+    } else if (op === "job") {
+      // A helper row's control: the row is looked up again, so a click on a row that ended or left changes nothing.
+      const id = idOf(args);
+      const control = (args as { control?: unknown } | null)?.control;
+      const item = id ? allItems(ctx).find((i) => i.id === id && i.source === "helper") : undefined;
+      const action = item && typeof control === "string" && item.actions.includes(control) ? jobControl(control, item) : null;
+      if (!item || !action) {
+        ctx.memory.note = "gone";
+      } else {
+        await ctx.jobAction?.(action.kind, item.ref, action.extra);
+      }
+    } else {
+      // An op this tab does not have is a screen defect; the redraw below still answers the click.
+      ctx.log?.(`activity: unknown op ${op}`);
+    }
+    // Every op ends in a redraw (contract C-C: a visible outcome for every click).
+    ctx.refresh();
+  },
+};

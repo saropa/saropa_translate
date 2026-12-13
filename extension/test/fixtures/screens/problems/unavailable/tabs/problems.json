@@ -48,6 +48,66 @@
       "result": null
     }
   },
+  "history": {
+    "status": "unavailable",
+    "checkedAt": null,
+    "stale": false,
+    "syncError": null,
+    "summary": {
+      "open": 0,
+      "reopened": 0,
+      "ignored": 0,
+      "closed": 0,
+      "broken": 0,
+      "warning": 0
+    },
+    "level": "ok",
+    "trend": null,
+    "issues": [],
+    "languages": [],
+    "open": [],
+    "details": [],
+    "lead": null,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null,
+    "approvalError": null,
+    "approvalAt": null,
+    "translation": true,
+    "fixPreview": null,
+    "undo": null,
+    "form": {
+      "languages": [],
+      "note": null
+    },
+    "fixAll": {
+      "count": 0,
+      "picks": []
+    },
+    "allPreview": null,
+    "allResult": null,
+    "allNote": null,
+    "notes": {
+      "detail": null,
+      "sync": null
+    },
+    "pending": null,
+    "focus": null,
+    "busy": [],
+    "dev": false,
+    "qa": null,
+    "qaPreview": null,
+    "qaNote": null,
+    "unavailable": {
+      "title": "No translation files found",
+      "why": "Issues appear here once the folder has translation files.",
+      "action": {
+        "label": "Open Languages",
+        "command": "saropaTranslate.openScreen",
+        "arg": "languages"
+      }
+    }
+  },
+  "historyFocus": null,
   "unavailable": {
     "title": "No translation files found",
     "why": "Problems appear here once the folder has translation files.",

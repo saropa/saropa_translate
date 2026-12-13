@@ -8,7 +8,8 @@ Detection follows Saropa Workspace's interpreter scan
 (``extension/src/exec/interpreterDetect.ts``): the names on PATH, then the
 versioned install folders Windows installers leave off PATH
 (``%LOCALAPPDATA%\\Programs\\Python``, ``Program Files\\Python``,
-pyenv-win, ``C:\\PythonNNN``, ``D:\\Tools\\Python``). Workspace shows the
+pyenv-win, the drive root's ``PythonNNN`` folders, and the fixed folders of
+``machine_defaults.python_roots`` (setting ``SAROPA_TRANSLATE_PYTHON_ROOTS``)). Workspace shows the
 folder name only; here each install is asked its version (``-I -c``, a
 few milliseconds, no site packages, nothing written), because a version
 requirement needs the real number, and the free-threaded build (``3.14t``)
@@ -28,6 +29,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+import machine_defaults
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 
 from . import presets
@@ -148,7 +150,8 @@ def _install_roots() -> list[Path]:
         if base:
             roots.append(Path(base, *tail))
     roots.append(Path.home() / ".pyenv" / "pyenv-win" / "versions")
-    roots.extend(Path(p) for p in ("C:\\", "C:\\Python", "D:\\Tools\\Python", "D:\\Python"))
+    # The person's own folders (SAROPA_TRANSLATE_PYTHON_ROOTS), then the fixed defaults; one place for both.
+    roots.extend(machine_defaults.python_roots())
     return roots
 
 

@@ -406,7 +406,7 @@ class CredentialTests(unittest.TestCase):
         self.assertIn("not published", flow.skip_reason(plan, "open vsx"))
 
     def test_release_workflow_follow_up(self):
-        """A new release points at the runs page; without one the dispatch command is given."""
+        """A new release points at the runs page; an existing one gets the dispatch command; none says not started."""
         plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.5", name="x")
         self.assertEqual(flow.open_vsx_follow_up(plan), "")
         plan.open_vsx_by_actions = True

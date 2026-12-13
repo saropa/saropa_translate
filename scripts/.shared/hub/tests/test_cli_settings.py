@@ -73,7 +73,7 @@ class ViewTests(_Hub):
         self.assertIsNone(view["ui_locale"])
         self.assertEqual(set(view["shared"]), {"languages", "model_selection", "glossary", "do_not_translate",
                                                "schedule", "limits", "storage", "daemon", "engine", "tm", "keys_from_env",
-                                               "agents", "protected_folders"})
+                                               "agents", "protected_folders", "always_remove_broken"})
         self.assertEqual(view["shared"]["languages"], ["fr"])
         # WS25 (D36): an agent may act when the user directs it, by default.
         self.assertEqual(view["shared"]["agents"], {"access": "user_directed"})

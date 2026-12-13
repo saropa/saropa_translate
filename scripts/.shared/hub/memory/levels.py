@@ -10,9 +10,9 @@ proposal) until the translation memory's ``events`` table exists (WS12,
 blocked on D19-D21). Append-only: undo writes a new record and never
 deletes one.
 
-Each rule below is one row of the C12 transitions table. Rows whose target
-C12 leaves open (``reject``, re-approving an ``outdated`` value) are
-refused with the open point's number, so nothing guesses an owner decision.
+Each rule below is one row of the C12 transitions table. Re-approving an
+``outdated`` value is refused: the owner ruled on 2026-12-13 (C12 point 8)
+that an outdated value is always translated again first.
 Rows added here beyond the table are marked "WS09" and listed in the WS09
 plan's "Open items found".
 """
@@ -47,8 +47,8 @@ BLOCK = "block"
 UNBLOCK = "unblock"
 QUEUE = "queue"                # job queued; the level does not change
 CLEAR = "clear"                # owner removes a value that is not failed (WS09)
-REJECT = "reject"              # open in C12 (point 3)
-RESTORE_APPROVAL = "restore_approval"  # open in C12 (point 8)
+REJECT = "reject"              # a person rejects the meaning: cleared to missing, translated again (C12 point 3)
+RESTORE_APPROVAL = "restore_approval"  # refused by the owner's ruling (C12 point 8)
 UNDO = "undo"
 # WS27 (Design 6c): regional varieties. Base hashes never go into the source_hash fields, which
 # levels detect reads as the English hash; they have keys of their own.
@@ -65,10 +65,10 @@ _ENDS_FORMER_APPROVAL: frozenset[str] = frozenset({WRITE, CLEAR, APPROVE_BLIND, 
                                                    REMOVE_FAILED, PRUNE})
 # The WS27 record keys a transition may carry (each written only when given).
 EXTRA_KEYS: tuple[str, ...] = ("base_hash_before", "base_hash_after", "variety_before", "variety_after")
-# Actions C12 leaves open: refused with the open point.
+# Actions refused for every level and actor, with the ruling that refuses them.
 OPEN_ACTIONS: dict[str, str] = {
-    REJECT: "C12 open point 3: the target level of a meaning rejection is not decided",
-    RESTORE_APPROVAL: "C12 open point 8: re-approving an outdated value without retranslation is not decided",
+    RESTORE_APPROVAL: ("an outdated value cannot be approved again; translate it again for the new English "
+                       "(owner ruling, C12 point 8)"),
 }
 # Same-level target, for rules whose level does not move.
 SAME = "same"
@@ -157,6 +157,12 @@ RULES: tuple[Rule, ...] = (
     # refuses it approved levels and protected values before this row is reached).
     _rule(CLEAR, {"translated", "blind_approved", "native_approved", "outdated"}, "missing", {"owner", "agent"},
           reason=True, row="translated, approved or outdated -> missing: owner clears the value (WS09)"),
+    # C12 point 3 (owner ruling 2026-12-13): a rejected meaning is cleared, so the app shows US English
+    # and the next run translates it again; the reason is kept so a repeat rejection can be seen.
+    # A failed value can be rejected too (its finding may not be what is wrong with it).
+    _rule(REJECT, {"translated", "blind_approved", "native_approved", "outdated", "failed"}, "missing",
+          {"owner", "native_reviewer"}, reason=True,
+          row="translated, approved, outdated or failed -> missing: a person rejects the meaning (C12 point 3)"),
     # WS27 (Design 6c). A real variants run is the one writer of outdate_base, as a scan: the base
     # text changed under an adapted, human or approved variety value, which the run never rewrites.
     _rule(OUTDATE_BASE, {"translated", "blind_approved", "native_approved"}, "outdated", {"scan"},
@@ -176,7 +182,7 @@ RULES: tuple[Rule, ...] = (
 
 def find_rule(level_from: str, action: str, actor_kind: str, *, allow_upgrade: bool = False) -> Rule:
     """The rule for *action* by *actor_kind* from *level_from*; TransitionRefused when none."""
-    # Undecided C12 rows are refused with the open point, never guessed.
+    # Actions a ruling refuses outright are refused with that ruling, whatever the level or actor.
     if action in OPEN_ACTIONS:
         raise TransitionRefused(OPEN_ACTIONS[action])
     if action not in ACTIONS:

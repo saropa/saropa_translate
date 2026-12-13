@@ -205,6 +205,13 @@
         "about": "Automatic actions on broken text were paused from a notification. Resume them here when the problem is solved."
       },
       {
+        "id": "broken_texts",
+        "place": "settings",
+        "developer": false,
+        "label": "Broken translations",
+        "about": "Choose what happens to a translation that fails a check, such as one with a damaged placeholder. Every removal is counted per text and language. A text that keeps breaking is shown on Problems with ways to help."
+      },
+      {
         "id": "this_pc",
         "place": "settings",
         "developer": false,
@@ -2036,6 +2043,24 @@
         "read_only_reason": null
       },
       {
+        "id": "B62",
+        "store": "shared",
+        "path": "always_remove_broken",
+        "group": "broken_texts",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": false,
+        "confirm": "Broken translations in projects that allow changes will then be removed without asking. Each removal is listed on Problems.",
+        "set_scope": "shared",
+        "set_path": "shared.always_remove_broken",
+        "label": "Always remove broken translations",
+        "about": "When on, a translation that fails a check is removed as soon as a check finds it. The app then shows US English there until it is translated again. When off, a broken translation stays until you remove or fix it. Approved and hand-written translations are never removed this way.",
+        "read_only_reason": null
+      },
+      {
         "id": "C1",
         "store": "project_tool",
         "path": "locales",
@@ -3417,6 +3442,10 @@
     },
     "B61": {
       "value": null,
+      "source": "default"
+    },
+    "B62": {
+      "value": false,
       "source": "default"
     }
   },

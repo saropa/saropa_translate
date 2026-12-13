@@ -47,8 +47,19 @@ def base_document(*, generated_at: str, project: dict, state: str) -> dict:
                        "unused_pending": False},
             "languages": [], "groups": [], "problems": [], "problems_truncated": False, "unused": [],
             "settings_notes": [], "release": {"ready": False, "blockers": []}, "since_last": None,
-            "extra_keys": {"count": 0, "items": []}, "saved_translations": None,
-            "incremental": {"reread": 0, "reused": 0}, "audit_file": None, "report_left_out": []}
+            "extra_keys": {"count": 0, "items": []}, "saved_translations": None, "outdated_tracking": None,
+            "incremental": {"reread": 0, "reused": 0}, "audit_file": None, "report_left_out": [],
+            "removals": empty_removals()}
+
+
+# The removed texts a document lists at most (repeats first); the totals stay exact.
+REMOVAL_ROWS = 200
+
+
+def empty_removals() -> dict:
+    """The ``removals`` block with nothing removed (also for ``no_files`` and ``failed``)."""
+    return {"texts": 0, "removals": 0, "repeats": 0, "by_setting": 0, "rows": [], "truncated": False,
+            "always_remove": False, "auto_ready": False, "error": None}
 
 
 def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
@@ -76,10 +87,11 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
             if (item["key"], item["kind"]) not in grouped:
                 old.setdefault((item["key"], item["kind"]), []).append(item)
         for (key, kind), items in old.items():
-            # A short label has a check id of its own, so it can be known and dismissed; the other old
-            # findings have none, so they are never "known" and have no "It's fine".
-            checks = [K.LABEL_CHECK] if kind == K.SHORT_LABEL else []
-            known = bool(checks) and (pair.path, key, pair.locale, K.LABEL_CHECK,
+            # A short label and an outdated text have a check id of their own, so they can be known and
+            # dismissed; the other old findings have none, so they are never "known" and have no "It's fine".
+            own = K.OWN_CHECKS.get(kind)
+            checks = [own] if own else []
+            known = bool(checks) and (pair.path, key, pair.locale, own,
                                       value_hash(items[0]["value"])) in baseline
             row = _row(pair, key, kind, K.WARNING, checks, items[0]["english"], items[0]["value"], items[0]["detail"],
                        known, where)

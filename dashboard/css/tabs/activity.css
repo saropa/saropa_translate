@@ -1,0 +1,45 @@
+/*
+ * Translate > Activity tab styles. Colors only through the tokens in css/tokens.css; no raw color values (a test
+ * checks every file in this folder). Sizes and spacing from the scale tokens (style guide 5.2, 5.3).
+ */
+.activity-tab { display: grid; gap: var(--space-4); }
+/* The lists and the log sit side by side when there is room, the log under the lists when narrow (380 px). */
+.activity-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); align-items: start; }
+.activity-lists { display: grid; gap: var(--space-4); min-width: 0; }
+
+/* Flat sections (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
+.activity-section { display: grid; gap: var(--space-2); min-width: 0; }
+.activity-section + .activity-section { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+.activity-title { margin: 0; font-size: var(--text-body); font-weight: 600; overflow-wrap: anywhere; }
+.activity-empty, .activity-more, .activity-helper, .activity-note { margin: 0; overflow-wrap: anywhere; }
+.activity-empty[hidden], .activity-more[hidden], .activity-helper[hidden], .activity-note[hidden], .activity-held[hidden] { display: none; }
+.activity-held { display: grid; gap: var(--space-2); justify-items: start; }
+.activity-held p { margin: 0; }
+
+/* A row: the part that selects its log, then its controls. Fixed parts keep their place as numbers change. */
+.activity-row { display: grid; gap: var(--space-1); padding: var(--space-1) 0; }
+.activity-pick { display: grid; gap: var(--space-1); width: 100%; padding: var(--space-1) var(--space-2); text-align: start; }
+.activity-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
+.activity-label { font-weight: 600; overflow-wrap: anywhere; }
+.activity-detail, .activity-pace { font-size: var(--text-small); overflow-wrap: anywhere; }
+.activity-detail:empty, .activity-pace:empty { display: none; }
+.activity-pick .kit-bar-box[hidden] { display: none; }
+.activity-actions { padding: 0 var(--space-2); }
+.activity-actions:empty { display: none; }
+
+/* The log beside the list scrolls inside its own area; the page never scrolls sideways. */
+.activity-log { display: grid; gap: var(--space-2); min-width: 0; }
+.activity-log[hidden] { display: none; }
+.activity-log-text {
+  max-width: 100%;
+  max-height: 480px;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  background: var(--screen-code-bg);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.activity-log-text:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
