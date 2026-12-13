@@ -222,6 +222,11 @@ export class FakeElement extends FakeNode {
 
   /** Insert child before ref (at the end when ref is null), moving it from any old parent. */
   insertBefore<T extends FakeNode>(child: T, ref: FakeNode | null): T {
+    // As every browser does. Fix: this fake accepted a ref that was not a child, so the Problems screen passed its
+    // tests while it threw in VS Code and stayed blank.
+    if (ref && ref.parentNode !== this) {
+      throw new Error("Failed to execute 'insertBefore' on 'Node': The node before which the new node is to be inserted is not a child of this node.");
+    }
     child.remove();
     child.parentNode = this;
     const at = ref ? this.children.indexOf(ref) : -1;

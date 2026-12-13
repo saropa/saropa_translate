@@ -96,7 +96,7 @@ import {
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   runPreviewArgs, runPreview, runListArgs, listedRuns,
   PathView, brokenSteps, countTexts, listedProblems, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
-  retryCheckArgs, retryPlan, acceptHeldArgs, removalsView,
+  retryCheckArgs, retryPlan, acceptHeldArgs, removalsView, screenRows,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 // The Failed translations card: the report for an AI made after every check, its Copy, Open and Paste Fixes.
@@ -854,7 +854,12 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
   all.filter((r) => gone.has(r.id)).forEach((r) => left.set(r.group, (left.get(r.group) || 0) + 1));
   const groups = buildGroups(data, held.length).map((g) => ({ ...g, count: Math.max(0, g.count - (left.get(g.id) || 0)) }))
     // A group emptied by writes goes; a group the check counts but cut short of rows stays.
-    .filter((g) => g.count > 0);
+    .filter((g) => g.count > 0)
+    // The spread over every row held here: the screen is sent only part of a big group (screenRows).
+    .map((g) => {
+      const locales = new Set(rows.filter((r) => r.group === g.id).map((r) => r.locale));
+      return locales.size ? { ...g, languages: locales.size } : g;
+    });
   const known = rows.filter((r) => r.known).length;
   return {
     ...base,
@@ -1011,9 +1016,11 @@ function record(args: unknown): Record<string, unknown> {
 
 /** The rows named by args.ids that are on screen now (ids the screen made up are ignored). */
 function rowsOf(ctx: TabContext, args: unknown): RowView[] {
-  const ids = record(args).ids;
-  const wanted = new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : []);
-  return problemsState(ctx).rows.filter((r) => wanted.has(r.id));
+  const a = record(args);
+  const wanted = new Set(Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : []);
+  // A group's button names the group: the screen holds only part of a big group's rows (screenRows), the extension all.
+  const group = typeof a.group === "string" ? a.group : null;
+  return problemsState(ctx).rows.filter((r) => wanted.has(r.id) || (group !== null && r.group === group && !r.known));
 }
 
 /** The one row named by args.id, or null. */
@@ -3843,7 +3850,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   // "projconf": the History filter's project-file fixes read the tool's copy of the project settings.
   watches: ["settings", "flutter", "projconf"],
   controls: CONTROLS,
-  state: problemsState,
+  // The screen gets a trimmed copy (screenRows); every action reads the full rows through problemsState.
+  state: (ctx) => screenRows(problemsState(ctx)),
   count: problemCount,
   /**
    * The badge's tooltip names its unit (plan 4.7b): broken texts, and with the gear option on, the texts that may be
