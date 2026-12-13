@@ -365,13 +365,16 @@ describe("translate screen states", () => {
 
   it("the languages, model and background lines are read-only, each with the button that changes it", () => {
     const l = show("ready", { modelLine: { main: "Qwen 3.5 9B", others: [{ language: "French", model: "Gemma 3 12B" }] }, background: false });
-    // With the language table drawn there is no second list of the languages: the table's head holds the button.
-    assert.doesNotMatch(l.panel.textContent, /Languages:/);
-    assert.match(l.panel.textContent, /Run settingsModel:/);
+    // The table sits in the closed Languages section, so the languages line and its one Change Languages stay in
+    // "This run"; the table's own head draws no second button.
+    assert.match(l.panel.textContent, /Languages:French, German and 2 moreChange Languages/);
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Change Languages").length, 1);
+    assert.match(l.panel.textContent, /This run/);
+    assert.match(l.panel.textContent, /Languages:French, German and 2 moreChange LanguagesModel:/);
     assert.match(l.panel.textContent, /Model:Qwen 3\.5 9B \(French: Gemma 3 12B\)Change Model/);
     assert.match(l.panel.textContent, /Background runs:This project is not included\.Change Background Runs/);
     button(l.panel, "Change Languages").click();
-    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "openLanguages", args: null });
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
     button(l.panel, "Change Model").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
     button(l.panel, "Change Background Runs").click();
