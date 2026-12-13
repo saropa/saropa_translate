@@ -1,7 +1,8 @@
 # WS19: Public release (later phase)
 
 Status: tasks 1-3 prepared 2026-12-13 (owner: "Prepare only, publish nothing"); task 1 done (owner
-approved MIT as is), task 2 awaits the owner's review. Tasks 4-7 open. Mode: CLOUD for repository preparation; LOCAL for every step that touches another
+approved MIT as is), task 2 awaits the owner's review
+(`bugs/human/README_REVIEW_PUBLIC_RELEASE.md`); task 4 scan done. Tasks 5-7 owner-gated. Mode: CLOUD for repository preparation; LOCAL for every step that touches another
 project, each needing that project's approval.
 
 ## Goal
@@ -60,3 +61,6 @@ Tasks 1-4 can run any time after the owner opens this phase; tasks 5-7 come last
   scratch default and Python list on the owner's PC (item in `bugs/human/WINDOWS_AND_REAL_CLIENT_CHECKS.md`).
   Found: the GitHub API already reports the repository as public; task 7 is the owner's to confirm.
 - 2026-12-13: owner approved the license text: MIT, "Copyright (c) 2024 Saropa", unchanged. Task 1 done.
+- 2026-12-13: task 4 history scan done (`docs/RELEASE.md` section 4): no secrets; the owner's Windows
+  account name in profile paths of 3 files, replaced on main; old commits keep it pending the owner's
+  decision on a history rewrite. README review written up as `bugs/human/README_REVIEW_PUBLIC_RELEASE.md`.
