@@ -112,6 +112,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Spaced loops of Thai and Indic words that carry vowel signs and other combining marks ("บันทึก บันทึก บันทึก") are now the hard `loop.run` check, as they are in other scripts (validator version 16); before, they read as the soft doubled-word note and were written
 
 ### Updated
+- Check > Problems: the list of causes is folded by default under "Problems by cause", whose heading says the totals in one line (for example "7,354 broken texts (6 causes). 40,520 warnings (5 causes)."). Anything that shows a text, such as a filter or Edit from the top, opens it.
 
 - The repository README is written for outside users: what the tool does, requirements, install from source, safety gates, folder settings, model licenses, and how reports, bugs and plans are kept; the extension README's license line now names every bundled third-party notice
 - Folders that used to be one PC's own (the scratch folder, a Python tools folder, the Windows folder) are settings with defaults: `SAROPA_TRANSLATE_SCRATCH_DIR` (default: the system temp folder) and `SAROPA_TRANSLATE_PYTHON_ROOTS`, and nvidia-smi and taskkill are found through `%SystemRoot%`
