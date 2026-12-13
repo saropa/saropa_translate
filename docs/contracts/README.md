@@ -35,6 +35,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [duplicate-keys.v1.md](duplicate-keys.v1.md) | `duplicate_keys <project> --file PATH [--apply] --json` | Translate and Problems screens |
 | [plural-forms.v1.md](plural-forms.v1.md) | `plural_forms <project> --preview\|--apply --json` | Problems screen |
 | [problems-export.v1.md](problems-export.v1.md) | `problems_export <project> [--out FILE] [filters] --json` | Problems screen (Export for AI) |
+| [failed-translations.v1.md](failed-translations.v1.md) | `failed_report <project> [--no-save] --json` | Problems screen (Failed translations card), after every check |
 | [render.md](render.md) | `render --serve`, `render --json --request FILE` | W2-11 |
 | [lookup.md](lookup.md) | `lookup --serve --project <folder>` | W2-19 |
 | [project-config.v1.md](project-config.v1.md) | `projconf <folder> show --json` | W2-16 |
