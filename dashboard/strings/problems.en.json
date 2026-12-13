@@ -76,7 +76,7 @@
   "problems.known.show.other": "Show {count} Hidden Known Problems",
   "problems.known.leave_out.one": "Hide 1 Known Problem Again",
   "problems.known.leave_out.other": "Hide {count} Known Problems Again",
-  "problems.list.title": "Problem list",
+  "problems.list.title": "Problems by cause",
   "problems.list.label": "Problems",
   "problems.empty.filtered": "No problems match.",
   "problems.empty.clear": "Clear Filters",
@@ -429,5 +429,9 @@
   "problems.fixall.part.bad.one": "Removes {count} bad saved translation.",
   "problems.fixall.part.bad.other": "Removes {count} bad saved translations.",
   "problems.fixall.part.files.one": "Makes {count} fix in the project's files.",
-  "problems.fixall.part.files.other": "Makes {count} fixes in the project's files."
+  "problems.fixall.part.files.other": "Makes {count} fixes in the project's files.",
+  "problems.causes.broken.one": "{count} broken text ({causes} causes).",
+  "problems.causes.broken.other": "{count} broken texts ({causes} causes).",
+  "problems.causes.warnings.one": "{count} warning ({causes} causes).",
+  "problems.causes.warnings.other": "{count} warnings ({causes} causes)."
 }

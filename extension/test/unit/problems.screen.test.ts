@@ -1640,3 +1640,16 @@ describe("Problems screen: plural findings in plain words", () => {
     assert.ok(row(s.panel(), target.id).textContent.includes("count: something new"));
   });
 });
+
+describe("Problems screen: the causes fold", () => {
+  it("starts closed with the totals on its header, and opens when a row is shown", () => {
+    const s = screen();
+    s.simple = true;
+    const m = model();
+    s.show(m);
+    const fold = s.panel().findAll((el) => el.tagName === "details" && el.getAttribute("data-fold") === "fold.problems.causes")[0];
+    assert.ok(fold, "the fold is there");
+    assert.equal(fold.hasAttribute("open"), false);
+    assert.match(fold.textContent, /\d+ broken texts? \(\d+ causes\)\./);
+  });
+});

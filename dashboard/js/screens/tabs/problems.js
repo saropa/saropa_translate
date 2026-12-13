@@ -401,6 +401,9 @@
       // Fix: the action buttons, chips and search floated between the cards with no title saying what they act
       // on. This heading starts the section they belong to.
       parts.listTitle = el("h3", { class: "pr-section-title", text: t("problems.list.title"), hidden: true });
+      // Owner: the list of causes is "too detailed for a dashboard. Should expand for that level of detail". The causes,
+      // their buttons and rows sit in one fold, closed by default, whose header says the totals in one line.
+      parts.causes = kit.fold({ id: "fold.problems.causes", title: t("problems.list.title"), class: "pr-causes" });
       // The known problems' own show or hide link (drawKnown), under the filters.
       parts.known = el("div", { class: "pr-known", hidden: true });
       // The action bar's run bar, question and result line (export, import, fix many, remove many, hide known) appear
@@ -426,7 +429,8 @@
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
       parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
-        parts.listTitle, parts.actions, parts.actionsSlot, parts.lines]);
+        parts.causes.node]);
+      kit.append(parts.causes.body, [parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
       rebuildList();
       kit.append(holder, [parts.outdated, parts.state, parts.body]);
@@ -457,7 +461,13 @@
       // Fix: Missing moved behind the History toggle (parts.more), and inserting before it in parts.body threw in every
       // real browser, so the whole Problems screen stayed blank. The groups stay in view, last in the body, under the
       // action bar and its lines.
-      parts.body.appendChild(parts.list.node);
+      parts.causes.body.appendChild(parts.list.node);
+      // Anything that shows a row (a filter, a step, Edit from the top, a ticked suggestion) opens the fold first.
+      const list = parts.list;
+      ["reveal", "openRow"].forEach(function (name) {
+        const inner = list[name];
+        list[name] = function () { parts.causes.reveal(); return inner.apply(list, arguments); };
+      });
     }
 
     /**
@@ -638,6 +648,7 @@
       parts.list.node.hidden = clean;
       // The section's title and the known link leave with the list they belong to.
       parts.listTitle.hidden = clean;
+      parts.causes.node.hidden = clean;
       parts.known.hidden = clean || !state.known;
       // A clean result has no missing texts either; drawList() shows the Missing view again when needed.
       parts.missing.hidden = true;
@@ -2019,6 +2030,20 @@
         onClick: function () { ctx.op("export", { filters: { severity: g.severity, kind: g.kind } }); } });
     }
 
+    /**
+     * The closed fold's one line: broken and warning texts with how many causes each, from the check's exact totals.
+     * A filter or search opens the fold, so its matches are on screen.
+     */
+    function paintCauses(groups) {
+      const causes = function (sev) { return groups.filter(function (g) { return g.id.indexOf(sev + ":") === 0; }).length; };
+      const totals = state.totals || {};
+      const parts_ = [];
+      if (totals.broken) { parts_.push(tp("problems.causes.broken", totals.broken, { count: kit.number(totals.broken), causes: kit.number(causes("broken")) })); }
+      if (totals.warnings) { parts_.push(tp("problems.causes.warnings", totals.warnings, { count: kit.number(totals.warnings), causes: kit.number(causes("warning")) })); }
+      parts.causes.update({ note: parts_.join(" ") || null, count: causes("broken") + causes("warning") || null });
+      if (filtered()) { parts.causes.reveal(); }
+    }
+
     /** The unit of a group's count, as its tooltip (plan 4.7b: a bare number does not say what it counts). */
     function countUnit(count) {
       return tp("problems.group.count", count, { count: kit.number(count) });
@@ -2218,6 +2243,7 @@
       const held = !editing && active && active.dataset && active.dataset.act ? { row: active.dataset.row, act: active.dataset.act } : null;
       const groups = listGroups();
       parts.list.update(groups);
+      paintCauses(groups);
       // Only missing texts left (or the Missing chip chosen): the empty list would say "No problems
       // match" above them, so it steps aside and the Missing view stands alone.
       const missingShownNow = drawMissing();
