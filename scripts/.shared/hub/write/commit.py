@@ -46,6 +46,7 @@ from hub.project_config import ProjectConfig, Resource
 from hub.project_config import load as load_config
 from hub.memory import levels as lv
 from hub.memory import provenance as prov
+from hub.memory import tm_sync
 from hub.memory._common import StringId, utc_now, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
@@ -482,6 +483,12 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
         run.changes.append(_Change(project, resource, source, key, adapter_base.file_key(entry), value,
                                    _before_run(run, project, resource, key, previous),
                                    made_by[2] if made_by else None))
+    # WS12 wiring (tm_hub_wiring plan, step 1): a written value goes to the translation memory, after the
+    # file and its history are saved, so the memory never holds a value the catalog does not. A removal sends
+    # nothing here: its level record (remove_failed, clear) reaches the memory through LevelStore.append.
+    if changed and value is not None:
+        tm_sync.record_write(project.name, resource.path, key, locale, entry.english, value, provenance,
+                             rec["level_to"] if rec else level)
     return CommitResult(changed, resource.path, previous, value, soft, rec["level_from"] if rec else level,
                         rec["level_to"] if rec else level, backup_path)
 

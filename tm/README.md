@@ -23,6 +23,15 @@ refused or failed (the reason is printed), 2 usage error.
 `py -3 scripts\build.py test tm` runs `dart test` from the repository's test runner (skipped, and
 reported as SKIPPED, without the Dart SDK or before `dart pub get`).
 
+## How the hub uses it
+
+`translate.py daemon serve` starts the service (`hub/memory/tm_process.py`): a compiled program
+(`SAROPA_TRANSLATE_TM_EXE`, or `tm/build/saropa_tm.exe` from `dart compile exe bin/saropa_tm.dart -o
+build/saropa_tm.exe`), else `dart run` in a checkout. Every catalog write is sent with `put` and every
+level record with `level_event` (`hub/memory/tm_sync.py`); while the service is down they wait in
+`tm_outbox.jsonl` in the hub folder. Runs reuse exact hits (`hub/translate/tm_reuse.py`). Nothing is
+sent or queued before the service's first start on the PC.
+
 ## Layout
 
 | Path | What |

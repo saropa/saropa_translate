@@ -145,7 +145,9 @@ class ExactSharedTests(unittest.TestCase):
         self.assertIn("also shown for 21, 31", hit[0].detail)
         self.assertEqual(hit[0].branch, ("n:=1",))
         item = baseline.Item("lib/l10n/app_ru.arb", "k", "ru", value, hit[0], at_line=4)
-        self.assertTrue(item.line().startswith("lib/l10n/app_ru.arb:4 k [ru] icu.exact_form_shared: "))
+        # Fix: the findings-surfacing change put the clickable "file:line: error: " prefix (gate_line) first.
+        self.assertTrue(item.line().startswith("lib/l10n/app_ru.arb:4: error: lib/l10n/app_ru.arb:4 k [ru] "
+                                               "icu.exact_form_shared: "))
 
     def test_french_and_bengali_zero(self):
         """French and Bengali "=1" is shown for 0 too; with "=0" there it is not."""
@@ -331,7 +333,9 @@ class LocationTests(unittest.TestCase):
         """The commit gate's text line is file:line, key, locale."""
         item = baseline.Item("lib/l10n/app_bn.arb", "k", "bn", BAD,
                              next(f for f in found(EN, BAD) if f.check_id == CHECK), at_line=7)
-        self.assertTrue(item.line().startswith("lib/l10n/app_bn.arb:7 k [bn] icu.selector_overlap: "))
+        # The clickable "file:line: error: " prefix (gate_line) comes first, then the line text.
+        self.assertTrue(item.line().startswith("lib/l10n/app_bn.arb:7: error: lib/l10n/app_bn.arb:7 k [bn] "
+                                               "icu.selector_overlap: "))
 
     def test_template_rule(self):
         """An English template with the overlap is a settings finding at its line."""

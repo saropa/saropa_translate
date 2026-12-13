@@ -211,11 +211,16 @@ class LevelStore:
         self.path = Path(path)
         # Read once, reread when the file changes (see _jsonl.CachedRecords).
         self._cache = _jsonl.CachedRecords(self.path, self._check)
+        # Set by for_project; a store bound to a bare path sends nothing to the translation memory.
+        self.project_root: Path | None = None
 
     @classmethod
     def for_project(cls, project_root: Path) -> LevelStore:
         """The store at ``<project>/.saropa/translate/levels.jsonl``."""
-        return cls(project_folder(project_root) / FILE_NAME)
+        store = cls(project_folder(project_root) / FILE_NAME)
+        # Remembered so appends can name the project to the translation memory (tm_sync).
+        store.project_root = Path(project_root)
+        return store
 
     def records(self) -> list[dict]:
         """Every record in history order; StoreReadError on a damaged file or level."""
@@ -302,10 +307,15 @@ class LevelStore:
         return rec
 
     def append(self, rec: dict) -> None:
-        """Append a record built by ``transition(..., dry_run=True)``."""
+        """Append a record built by ``transition(..., dry_run=True)``, then send it to the translation memory."""
         _jsonl.append_record(self.path, rec)
         # The next query must include this record.
         self._cache.forget()
+        # WS12 wiring (tm_hub_wiring plan, step 3): the memory's events get the same record. Only a
+        # store opened for a project knows which project; levels.jsonl stays the record the hub reads.
+        if self.project_root is not None:
+            from . import tm_sync  # noqa: PLC0415 - tm_sync reaches hub.settings, loaded on use
+            tm_sync.record_level(self.project_root, rec)
 
     def undo(self, record_id: str, actor_name: str, reason: str) -> dict:
         """Reverse the latest record of a string by appending a new one (never deletes).

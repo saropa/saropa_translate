@@ -188,8 +188,10 @@ def _serve_logged(root: Path, args) -> int:
     keep_awake = signals_windows.Win32KeepAwake() if sys.platform == "win32" else None
     # WS10 run parts: jobs translate through the ladder and write through commit_value.
     parts, _jobs = run_jobs.make_run_parts(root)
+    # The translation memory service runs with the daemon (tm_hub_wiring plan, step 4).
+    from hub.memory import tm_process  # noqa: PLC0415 - loaded with the hub, as run_jobs is
     svc = service.Service(root, port=args.port, clock=clock, signals=signals_windows.default_signals(clock),
-                          keep_awake=keep_awake, parts=parts)
+                          keep_awake=keep_awake, parts=parts, tm_launcher=tm_process.TmLauncher(root))
     try:
         url = svc.start()
     except locks.AlreadyRunning as exc:

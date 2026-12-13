@@ -56,10 +56,14 @@ class LevelsImportError implements Exception {
 }
 
 /// One parsed record and the events row it becomes.
-class _Parsed {
+class ParsedLevelRecord {
+  ParsedLevelRecord(this.recordId, this.row);
+
+  /// The record id (unique in `events`).
   final String recordId;
+
+  /// The events row to insert.
   final EventsCompanion row;
-  _Parsed(this.recordId, this.row);
 }
 
 /// Encode [value] as JSON with object keys sorted at every depth, the
@@ -79,8 +83,10 @@ String _sortedJson(Object? value) {
   return jsonEncode(sortKeys(value));
 }
 
-/// Validate one record and build its events row; [where] names file and line.
-_Parsed _parse(Object? data, String project, String where) {
+/// Validate one `levels.v1` record and build its events row; [where] names the
+/// file and line (or the call) in an error. Shared by the file import and the
+/// `level_event` call, so both accept exactly the same records.
+ParsedLevelRecord parseLevelRecord(Object? data, String project, String where) {
   if (data is! Map<String, Object?>) {
     throw LevelsImportError('$where: not a JSON object');
   }
@@ -114,7 +120,7 @@ _Parsed _parse(Object? data, String project, String where) {
     throw LevelsImportError('$where: unknown level_to $levelTo');
   }
   final recordId = need('id');
-  return _Parsed(
+  return ParsedLevelRecord(
     recordId,
     EventsCompanion.insert(
       at: need('time'),
@@ -149,7 +155,7 @@ Future<LevelsImportResult> importLevels(TmStore store, File file, {required Stri
   if (project.isEmpty) {
     throw LevelsImportError('project must be named');
   }
-  final parsed = <_Parsed>[];
+  final parsed = <ParsedLevelRecord>[];
   final seen = <String>{};
   final lines = file.readAsLinesSync();
   for (var i = 0; i < lines.length; i++) {
@@ -165,7 +171,7 @@ Future<LevelsImportResult> importLevels(TmStore store, File file, {required Stri
     } on FormatException catch (error) {
       throw LevelsImportError('$where: not JSON (${error.message})');
     }
-    final record = _parse(data, project, where);
+    final record = parseLevelRecord(data, project, where);
     // The same id twice in one file is a damaged file, not a re-run.
     if (!seen.add(record.recordId)) {
       throw LevelsImportError('$where: record id ${record.recordId} appears twice');
