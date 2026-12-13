@@ -47,8 +47,10 @@ dry run and writes nothing. ``--apply`` writes through WS09 (level history
 in ``<project>/.saropa/translate/levels.jsonl``; ``clear`` removes values
 through ``commit_value``), so it needs a registered project whose
 migration the owner approved (D30): writing into any other project is
-refused (contributor rule 3.1). ``reject`` is refused by WS09 while C12
-open point 3 is undecided. ``queue`` records the request in the level
+refused (contributor rule 3.1). ``reject`` (C12 point 3, owner ruling
+2026-12-13) removes the value like ``clear`` and records a rejection with
+its reason, so the app shows US English and the next run translates the
+text again. ``queue`` records the request in the level
 history; the job queue itself is WS11's.
 """
 from __future__ import annotations

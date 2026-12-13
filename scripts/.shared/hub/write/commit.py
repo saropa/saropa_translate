@@ -87,7 +87,9 @@ TIER_ADAPTED = "adapted"
 # Removal kinds (Design 6c): the owner's or an agent's clear, or a variety writer's prune.
 REMOVAL_CLEAR = "clear"
 REMOVAL_PRUNE = "variety_prune"
-REMOVALS: tuple[str, ...] = (REMOVAL_CLEAR, REMOVAL_PRUNE)
+# A person rejects the value's meaning (C12 point 3): removed like a clear, recorded as a rejection.
+REMOVAL_REJECT = "reject"
+REMOVALS: tuple[str, ...] = (REMOVAL_CLEAR, REMOVAL_PRUNE, REMOVAL_REJECT)
 # Catalog-independent history reason of a prune (the screens word it from the action).
 PRUNE_REASON = "the variety no longer differs from its base"
 # Provenance keys compared to decide whether a revalidation has anything new to record.
@@ -372,6 +374,9 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     # A prune removes; a prune with a value would be a write under the wrong level row.
     if removal == REMOVAL_PRUNE and value is not None:
         raise ValueError("a variety prune removes the value; pass value=None")
+    # The same for a rejection: it removes the value, it never writes one.
+    if removal == REMOVAL_REJECT and value is not None:
+        raise ValueError("a rejection removes the value; pass value=None")
     # Fix: a read-only project (saropa_lints) was written by any caller that skipped its own check
     # (``set`` wrote values and acceptance records into it). The one write path now refuses it first,
     # before any store under the project is opened, so no caller can forget.
@@ -875,6 +880,12 @@ def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_
                 return levels.transition(sid, lv.PRUNE, kind, provenance.engine or provenance.actor,
                                          reason=reason or PRUNE_REASON, value_before=previous, level_from=level,
                                          action_id=action_id, base_hash_after=base_hash, dry_run=True)
+            # C12 point 3: a rejection is its own row from every level it allows (failed included), so it
+            # is checked before the failed branch, which would record it as a plain removal.
+            if removal == REMOVAL_REJECT:
+                return levels.transition(sid, lv.REJECT, kind, provenance.actor, reason=reason,
+                                         value_before=previous, keep_text=True, level_from=level,
+                                         action_id=action_id, dry_run=True)
             if level == "failed":
                 finding_id = _last_finding(levels, sid)
                 actor = "owner" if kind == "owner" else "validator"

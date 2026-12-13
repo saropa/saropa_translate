@@ -420,6 +420,7 @@
       "allow": null,
       "actions": [
         "edit",
+        "retranslate",
         "fine",
         "glossary",
         "remove",
@@ -500,6 +501,7 @@
         "edit",
         "fine",
         "glossary",
+        "revertEnglish",
         "remove",
         "where"
       ],
@@ -646,6 +648,7 @@
       "allow": null,
       "actions": [
         "edit",
+        "retranslate",
         "fine",
         "glossary",
         "remove",
@@ -2216,6 +2219,104 @@
       "result": null
     }
   },
+  "history": {
+    "status": "failed",
+    "checkedAt": null,
+    "stale": false,
+    "syncError": null,
+    "summary": {
+      "open": 0,
+      "reopened": 0,
+      "ignored": 0,
+      "closed": 0,
+      "broken": 0,
+      "warning": 0
+    },
+    "level": "ok",
+    "trend": null,
+    "issues": [],
+    "languages": [],
+    "open": [],
+    "details": [],
+    "lead": null,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null,
+    "approvalError": null,
+    "approvalAt": null,
+    "translation": true,
+    "fixPreview": null,
+    "undo": null,
+    "form": {
+      "languages": [
+        {
+          "locale": "zh",
+          "name": "Chinese",
+          "file": "lib/l10n/app_zh.arb"
+        },
+        {
+          "locale": "fr",
+          "name": "French",
+          "file": "lib/l10n/app_fr.arb"
+        },
+        {
+          "locale": "de",
+          "name": "German",
+          "file": "lib/l10n/app_de.arb"
+        },
+        {
+          "locale": "it",
+          "name": "Italian",
+          "file": "lib/l10n/app_it.arb"
+        },
+        {
+          "locale": "ja",
+          "name": "Japanese",
+          "file": "lib/l10n/app_ja.arb"
+        },
+        {
+          "locale": "ko",
+          "name": "Korean",
+          "file": "lib/l10n/app_ko.arb"
+        },
+        {
+          "locale": "pt-BR",
+          "name": "Portuguese (Brazil)",
+          "file": "lib/l10n/app_pt_BR.arb"
+        },
+        {
+          "locale": "es",
+          "name": "Spanish",
+          "file": "lib/l10n/app_es.arb"
+        }
+      ],
+      "note": null
+    },
+    "fixAll": {
+      "count": 0,
+      "picks": []
+    },
+    "allPreview": null,
+    "allResult": null,
+    "allNote": null,
+    "notes": {
+      "detail": null,
+      "sync": null
+    },
+    "pending": null,
+    "focus": null,
+    "busy": [],
+    "dev": false,
+    "qa": null,
+    "qaPreview": null,
+    "qaNote": null,
+    "error": {
+      "line": "The project check did not finish, so the issue list was not read.",
+      "fix": "Translate shows why the check stopped. The list reads itself once the check passes.",
+      "log": null,
+      "logRef": null
+    }
+  },
+  "historyFocus": null,
   "rowsLocale": "",
   "snapshot": null,
   "snapshotFailed": null,

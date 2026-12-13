@@ -437,7 +437,7 @@ describe("review screen: labels name their object", () => {
     assert.equal(buttons(holder, "Keep")[0].getAttribute("title"), "Leave this translation as it is and take it off this list");
   });
 
-  it("the model and redo filters sit in Redo options, not in Filter the list", () => {
+  it("the model and redo filters sit in Redo settings, not in Filter the list", () => {
     const s = load();
     s.tab(viewOf(READY));
     assert.equal(byClass(byClass(s.screen, "review-redo")[0], "review-model-name").length, 1);
