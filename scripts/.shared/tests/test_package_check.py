@@ -146,14 +146,26 @@ class CheckVsixTests(unittest.TestCase):
         """Documented example paths are accepted in tool files; other drive paths are not."""
         # Built from parts so this file holds no text a secret scan would stop on.
         drive, sep = "d" + ":", "\\\\"
-        example = drive + sep + "tmp" + sep + "run"
+        example = drive + sep + "x" + sep + "run"
         real = drive + sep + "src" + sep + "contacts"
         self.assertEqual(self._problems({"extension/tool/scripts/a.py": example}), [])
+        # WS19 task 3: the development PC's scratch folder is no longer an accepted example.
+        self.assertEqual(len(self._problems({"extension/tool/scripts/a.py": drive + sep + "tmp" + sep + "run"})), 1)
         self.assertEqual(len(self._problems({"extension/readme.md": example})), 1)
         # A real path after an accepted one is still found.
         self.assertEqual(len(self._problems({"extension/tool/scripts/a.py": example + "\n" + real})), 1)
         # A longer name that merely starts like an example is not accepted.
         self.assertEqual(len(self._problems({"extension/tool/scripts/a.py": drive + sep + "xyz"})), 1)
+
+    def test_machine_defaults_file_alone_may_hold_drive_paths(self):
+        """The setting-defaults file is exempt from the drive-path rule; the same text elsewhere is not."""
+        # Built from parts so this file holds no text a secret scan would stop on.
+        text = "d" + ":" + "\\\\" + "tmp"
+        name = "extension/tool/" + cmd_package.TOOL_PATH_DEFAULTS_FILE
+        self.assertEqual(self._problems({name: text}), [])
+        self.assertEqual(len(self._problems({"extension/tool/scripts/.shared/other.py": text})), 1)
+        # Only the drive-path rule is lifted: a secret in that file still refuses the package.
+        self.assertEqual(len(self._problems({name: "BEGIN RSA " + "PRIVATE KEY"})), 1)
 
     def test_user_name_is_refused_inside_the_tool(self):
         """The tool exemption covers example paths only."""

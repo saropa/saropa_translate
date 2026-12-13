@@ -43,6 +43,11 @@ For the same reason the Hindi feminine form of ``other`` is left out: the
 data spells it with a candrabindu where current spelling uses an anusvara.
 CLDR 49's Russian ``%digits-ordinal-plural`` is left out too: it writes a
 Latin ``e`` after the hyphen where Russian uses the Cyrillic ``е``.
+
+License (WS19 task 1 review): the written forms are derived from CLDR and ICU data, both
+distributed under the Unicode License v3. Its full notice is in ``cldr_plurals.py``, which
+this module imports and which ships beside it in every copy, so the notice travels with
+this data as that license requires.
 """
 from __future__ import annotations
 

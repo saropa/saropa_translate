@@ -20,7 +20,7 @@ Requests at once above 1 needs OLLAMA_NUM_PARALLEL at least that high and an
 Ollama restart; the run refuses otherwise and says so.
 
 Usage (dry run):
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_speed --dry-run
+    py -3 scripts/translate.py bench_speed --dry-run
 """
 from __future__ import annotations
 

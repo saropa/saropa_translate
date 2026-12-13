@@ -20,6 +20,8 @@ import threading
 import time
 from pathlib import Path
 
+import machine_defaults
+
 MUTEX_NAME = "Local\\saropa-gpu-llm"
 _WAIT_OBJECT_0 = 0x0
 _WAIT_ABANDONED = 0x80
@@ -92,7 +94,7 @@ def _nvidia_smi() -> str | None:
     found = shutil.which("nvidia-smi")
     if found:
         return found
-    fallback = Path(r"C:\Windows\System32\nvidia-smi.exe")
+    fallback = Path(machine_defaults.system32(), "nvidia-smi.exe")
     return str(fallback) if fallback.is_file() else None
 
 
