@@ -46,6 +46,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The Issues tab now reports a required-keys guard file with an empty list, a baseline holding more entries than the total it records, and a garble gate that only blocks when a flag or environment variable is set, each with a plain sentence saying what the project owner decides and where.
 - `translate.py restore <project> --run ID --singular [--apply]` puts back only the singular plural wording a run dropped (Fix Plurals never saw it: the new value passes every check), keeping the run's other changes; it writes its own backed-up run that the ordinary restore undoes
 - The background helper's job rows say a failed job's cause in plain words with what to do (disk full, Ollama stopped, unreadable file and more), from a new `cause_code` on the job status
+- Problems: an html_tm text whose `[[x]]` tokens only differ in spacing (`[[ a ]]`) or in a swapped open and close of one pair now gets a Fix (`repair`); a token lost, added or renamed says in one sentence that no automatic fix is safe and to edit the text or translate it again
+- Problems: Revert This Text to English (row menu) and Revert N Texts to English (selection bar) take wrong-script translations (Korean in Hebrew) back to English in one run with one backup and Undo, with no model run; `translate.py repair <project> --revert-script --preview|--apply --select FILE`
 
 ### Fixed
 
@@ -64,6 +66,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`
 - `singular_guard.lost_pairs` is the one reader of dropped singular wording, shared by the write guard and the recovery (`fixes.restore_singular_fix`)
 - `translate.py keyscan remove <project> --record-run RUN` records the Undo of a removal run that was cut off; every removal prints its run id and backup folder on stderr before its first write.
+- Tests for the `[[x]]` token repair and the wrong-script revert in `scripts/.shared/hub/tests/test_repair_markup_revert.py` and `extension/test/unit/problems.revert.test.ts`
 
 ---
 
