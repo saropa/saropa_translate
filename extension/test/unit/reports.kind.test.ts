@@ -147,4 +147,12 @@ describe("reports check: the release check rules", () => {
     assert.equal(parseGate(null), null);
     assert.equal(parseGate(JSON.parse(ok))?.counts.missing, 1);
   });
+
+  it("reads the critical settings count; an older tool without it counts none, a bad one is refused", () => {
+    // Findings surfacing item 5: critical project setting notes stop the release check too.
+    const base = { schema: "catalog-check.v1", ok: false, checked: 1, counts: { failing: 0, missing: 0, orphans: 0, repeated: 0 } };
+    assert.equal(parseGate({ ...base, counts: { ...base.counts, settings: 2 } })?.counts.settings, 2);
+    assert.equal(parseGate(base)?.counts.settings, 0);
+    assert.equal(parseGate({ ...base, counts: { ...base.counts, settings: "1" } }), null);
+  });
 });

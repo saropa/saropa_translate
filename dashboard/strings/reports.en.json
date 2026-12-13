@@ -129,5 +129,6 @@
   "reports.files.failed_fix": "Open the log for the cause, then check again.",
   "reports.files.failed_fix_no_log": "Check again to read the list.",
   "reports.gate.counts": "{failing} translated wrongly, {missing} not translated yet, {orphans} extra, {repeated} repeated.",
+  "reports.gate.settings": "{count} serious project setting notes also stop it. They are listed with the project notes on Languages.",
   "reports.dev.body": "Checks every project on this PC."
 }

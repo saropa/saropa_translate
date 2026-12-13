@@ -848,7 +848,8 @@ export interface GateResult {
   schema: "catalog-check.v1";
   ok: boolean;
   checked: number;
-  counts: { failing: number; missing: number; orphans: number; repeated: number };
+  /** `settings`: critical project settings notes that stop it (0 from an older tool, which has none). */
+  counts: { failing: number; missing: number; orphans: number; repeated: number; settings: number };
 }
 
 /** `keys list --json`: per engine, whether a key is stored (never the key). */

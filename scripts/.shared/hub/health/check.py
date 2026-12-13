@@ -117,6 +117,11 @@ def _is_hub_repo(folder: Path) -> bool:
         return False
 
 
+def is_hub_repo(folder: Path) -> bool:
+    """Public name of :func:`_is_hub_repo`: the commit and publish check skip the settings rules there too."""
+    return _is_hub_repo(folder)
+
+
 def _skip_hub_settings(doc: dict, folder: Path, doctor: bool) -> bool:
     """True when the settings check is skipped because *folder* is the hub repo; sets the notes to null.
 

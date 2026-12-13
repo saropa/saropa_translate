@@ -13,7 +13,8 @@
     "failing": 1,
     "missing": 1,
     "orphans": 1,
-    "repeated": 1
+    "repeated": 1,
+    "settings": 0
   },
   "failing": [
     {
@@ -55,5 +56,6 @@
       "file": "src/b.ts",
       "line": 9
     }
-  ]
+  ],
+  "settings": []
 }
