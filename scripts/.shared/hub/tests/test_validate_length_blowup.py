@@ -15,8 +15,9 @@ sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
-from hub.health import kinds  # noqa: E402
+from hub.health import document, kinds  # noqa: E402
 from hub.validate import CHECKS, HARD_CHECK_VERSIONS, HARD_IDS, SOFT_IDS, ValidateContext, validate  # noqa: E402
+from hub.validate.format import blowup_limit  # noqa: E402
 
 
 def found(english, value, locale="de", profile="generic"):
@@ -48,10 +49,43 @@ class BlowupTests(unittest.TestCase):
         self.assertNotIn(("length.blowup", "hard"), found(english, "x" * limit))
         self.assertIn(("length.blowup", "hard"), found(english, "x" * (limit + 1)))
 
+    def test_finding_carries_limit_and_length(self):
+        """expected is the limit and actual the length: the long-value list shows both without the rule."""
+        english = "abcdefghij"
+        hit = [f for f in validate(english, "x" * 51, ValidateContext("de", "generic")) if f.check_id == "length.blowup"]
+        self.assertEqual((hit[0].expected, hit[0].actual), (blowup_limit(len(english)), 51))
+        self.assertEqual(hit[0].expected, 50)
+
+    def test_icu_finding_carries_the_part_that_broke_the_limit(self):
+        """A runaway branch body reports that body's limit and length, not the whole string's."""
+        value = "{n, plural, one {# " + "Tag " * 30 + "} other {# Tage}}"
+        hit = [f for f in validate(IcuPluralBlowupTests.EN, value, ValidateContext("de", "arb"))
+               if f.check_id == "length.blowup"]
+        self.assertEqual(hit[0].expected, 4 * len("# days") + 10)
+        self.assertGreater(hit[0].actual, hit[0].expected)
+
     def test_modest_growth_stays_soft_only(self):
         """A value 3.5 times English trips no hard blowup (soft ratio may speak)."""
         english = "Save the file now"
         self.assertNotIn(("length.blowup", "hard"), found(english, "Speichern Sie die Datei jetzt sofort ab!"))
+
+
+class ProblemRowBlowupTests(unittest.TestCase):
+    """The project check's row says the limit and length of its length.blowup finding."""
+
+    def test_row_numbers_come_from_the_finding(self):
+        """The finding's own expected and actual are passed on unchanged."""
+        items = [{"check_id": "length.blowup", "expected": 50, "actual": 51}]
+        self.assertEqual(document._blowup(items, "abcdefghij", "x" * 51), {"limit": 50, "length": 51})
+
+    def test_older_cached_verdict_falls_back_to_the_one_rule(self):
+        """A verdict cached before the numbers were kept gets them from blowup_limit, not from constants here."""
+        items = [{"check_id": "length.blowup"}]
+        self.assertEqual(document._blowup(items, "abcdefghij", "x" * 99), {"limit": blowup_limit(10), "length": 99})
+
+    def test_row_without_the_check_has_none(self):
+        """Any other row reports no blowup."""
+        self.assertIsNone(document._blowup([{"check_id": "empty"}], "a", "b"))
 
 
 class IcuPluralBlowupTests(unittest.TestCase):
