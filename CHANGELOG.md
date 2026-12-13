@@ -96,6 +96,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Hard `length.blowup` no longer refuses a correct long ICU plural: text outside the blocks and each branch body are judged against the English parts, so a language with more plural branches (Arabic six against English two) is not counted against the whole English string; an echo in one branch still fires
 - Dashboard removal of unused text: a failure while closing the run no longer replaces the original error, so the partial-removal answer with its Undo run is still given.
 - The "more texts translated wrongly" notification states the real cause and gives the earlier check time once: a checker update says the checker was updated and the files may be unchanged, and changed files no longer read as "language files changed by something else" (English files count too; a changed English text makes its old translation fail).
+- Unused-text removal that stops partway now keeps a working Undo for the files it changed; files it never reached no longer make Undo refuse the whole run
 
 ### Updated
 
