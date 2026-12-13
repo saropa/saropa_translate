@@ -117,6 +117,8 @@
   // The one "App-wide settings" fold that holds every section but the open project's. Closed by default;
   // the user's open or closed choice is remembered by its id like every other section.
   let appwide = null;
+  // The short list above the sections: what needs attention, one line each, or Ready.
+  let ready = null;
   // The task headings inside the "all projects" fold, by bucket key (made once, moved by placeSections), and the
   // bucket each section id sits in as last placed.
   let bucketHeads = {};
@@ -1490,10 +1492,6 @@
     const levels = inner.map(function (id) { return sections[id].level; });
     const warning = appwideWarnings();
     const bad = warning.length;
-    // Each section's own header note already names its problem and act, so the fold repeats those by section.
-    const named = warning.map(function (id) {
-      return t("settings.appwide.item", { section: sections[id].title, note: sections[id].note || "" });
-    }).join(" ");
     const failed = inner.some(function (id) { return sections[id].failed; });
     const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention"
       : levels.indexOf("checking") >= 0 ? "checking" : levels.indexOf("ok") >= 0 ? "ok" : null;
@@ -1507,7 +1505,48 @@
     appwide.update({ level: level,
       // The sections are named, so one far down the list is known before the fold is opened.
       // With nothing to fix, the closed fold says what is inside (the headings under it name each task).
-      note: bad ? kit.tp("settings.appwide.note", bad, { details: named }) : failed ? t("settings.failed_note") : t("settings.inside.appwide") });
+      // Fix (owner: the Setup page was a wall of text): the note named every section's problem in one long line. The
+      // list above the sections (paintReady) says each one on its own line with the way to its fix, so the note counts.
+      note: bad ? kit.tp("settings.appwide.note_short", bad) : failed ? t("settings.failed_note") : t("settings.inside.appwide") });
+    paintReady();
+  }
+
+  /**
+   * The list at the top: each section that needs attention on one line (its name, the problem in a few words) with Show
+   * Fix, which opens the section where its fix button is; or one Ready line when nothing does. A failed check is said by
+   * the card at the top, and while the first check runs nothing is said here.
+   */
+  function paintReady() {
+    if (!ready) { return; }
+    const wanting = order.filter(function (id) {
+      const sec = sections[id];
+      return Boolean(sec && !sec.failed && (sec.level === "problem" || sec.level === "attention"));
+    });
+    const checking = order.some(function (id) { return sections[id] && sections[id].level === "checking"; });
+    const failed = order.some(function (id) { return sections[id] && sections[id].failed; });
+    if (!wanting.length) {
+      ready.replaceChildren();
+      if (!checking && !failed && order.some(function (id) { return sections[id] && sections[id].level === "ok"; })) {
+        ready.appendChild(el("p", { class: "set-ready-line tone-ok" }, [kit.icon("pass"), el("span", { text: t("settings.ready.all") })]));
+      }
+      return;
+    }
+    const lines = wanting.map(function (id) {
+      const sec = sections[id];
+      return el("li", { class: "set-ready-item" }, [
+        el("span", { class: "set-ready-title", text: sec.title }),
+        el("span", { class: "set-ready-note", text: sec.note || t("settings.ready.open_to_see") }),
+        kit.button({ label: t("settings.ready.show"), kind: "secondary", busyOnClick: false, onClick: function () { showSection(id); } })]);
+    });
+    ready.replaceChildren(el("h3", { class: "set-ready-head", text: kit.tp("settings.ready.head", wanting.length) }),
+      el("ul", { class: "set-ready-list" }, lines));
+  }
+
+  /** Open a section (and the app-wide fold around it) and bring it into view. */
+  function showSection(id) {
+    if (!outside(id) && !appwide.isOpen()) { appwide.reveal(); }
+    sections[id].fold.reveal();
+    if (sections[id].node.scrollIntoView) { sections[id].node.scrollIntoView({ block: "start" }); }
   }
 
   /**
@@ -1826,7 +1865,7 @@
 
   /** Put the failure cards, save bar, search row and sections into the tab (once, or again after the unavailable card). */
   function frameUp() {
-    holder.replaceChildren(failures, top, searchBox);
+    holder.replaceChildren(failures, top, ready, searchBox);
     // The app-wide fold sits under the open project's section (placed before it by placeSections).
     holder.appendChild(appwide.node);
     holder.appendChild(nothing);
@@ -1980,6 +2019,8 @@
         el("label", { class: "set-only" }, [onlyBox, el("span", { text: t("kit.status.attention") })])]);
       top = el("div", { class: "set-top" });
       failures = el("div", { class: "set-failures" });
+      // What needs attention, one line each with the way to its fix, or Ready (paintReady).
+      ready = el("div", { class: "set-ready", role: "status" });
       // Every app-wide section goes inside this one fold, closed until the person opens it (the choice is
       // remembered by its id like every section's).
       appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title",

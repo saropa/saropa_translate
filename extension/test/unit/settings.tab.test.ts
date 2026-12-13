@@ -2451,9 +2451,9 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     const appwide = appwideNode(l);
     assert.equal(appwide.hasAttribute("open"), false);
     assert.ok(appwide.classList.contains("level-attention") || appwide.classList.contains("level-problem"));
-    assert.match(appwide.textContent, /\d+ sections? needs? attention/);
-    // The fold's header says what to do while it is closed (UI guide 7.11).
-    assert.match(appwide.textContent, /Setup check: .*Press Download Model, 6\.6 GB\./);
+    assert.match(appwide.textContent, /\d+ sections? needs? attention\./);
+    // What to do is said once, in the list at the top (owner: no wall of text), not repeated on the fold's header.
+    assert.doesNotMatch(appwide.textContent.split("This PC")[0], /Press Download Model/);
   });
 
   it("an allowed project shows no approval control here: the switch is on Setup > Languages (item 6b)", () => {
@@ -2681,7 +2681,9 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     group.level = "attention";
     group.reasons = ["paused"];
     const l = screen(state);
-    assert.ok(head(appwide(l)).textContent.includes(`needs attention. ${group.label}: Automatic actions are paused.`), head(appwide(l)).textContent);
+    assert.ok(head(appwide(l)).textContent.includes("1 section needs attention."), head(appwide(l)).textContent);
+    // The list at the top names it with what is wrong.
+    assert.ok(l.root.findAll((e) => e.className.split(" ").includes("set-ready-item") && e.textContent.includes(`${group.label}Automatic actions are paused.`)).length === 1);
     head(appwide(l)).fire("click");
     // The open fold has no frame of its own, so the one-marker rule leaves the section's marker drawn.
     assert.equal(appwide(l).classList.contains("kit-framed"), false, appwide(l).className);
@@ -2776,9 +2778,15 @@ describe("settings: density limit", () => {
     return false;
   };
 
+  /**
+   * The list at the top (owner: show only what is missing, one line each with its fix) carries one Show Fix per thing
+   * that needs attention. Those are the way to each fix, so the budget below counts the rest of the screen.
+   */
+  const budget = (l: Dom): FakeElement[] => visibleControls(l).filter((c) => !(c.tagName === "button" && c.textContent === "Show Fix"));
+
   it("the healthy default state shows at most 6 controls and no button", () => {
     const l = screen(healthy());
-    const controls = visibleControls(l);
+    const controls = budget(l);
     const names = controls.map((c) => `${c.tagName}:${c.textContent.slice(0, 30)}`);
     assert.ok(controls.length <= 6, names.join(" | "));
     assert.equal(controls.filter((c) => c.tagName === "button").length, 0, names.join(" | "));
@@ -2786,8 +2794,31 @@ describe("settings: density limit", () => {
 
   it("a state with something to fix still shows at most 6 controls before any fold opens", () => {
     // The default PC data has setup items open; their fix is inside the closed all-projects fold, named on its header.
-    const controls = visibleControls(screen(rig({ project: MY_APP }).state()));
+    const l = screen(rig({ project: MY_APP }).state());
+    const controls = budget(l);
     assert.ok(controls.length <= 6, controls.map((c) => c.textContent.slice(0, 30)).join(" | "));
+    // Each thing that needs attention is one line with its Show Fix, above the sections.
+    const items = l.root.findAll((e) => e.className.split(" ").includes("set-ready-item"));
+    assert.ok(items.length >= 1);
+    assert.ok(items.every((i) => i.findAll((e) => e.tagName === "button" && e.textContent === "Show Fix").length === 1));
+  });
+
+  it("Show Fix opens the section that holds the fix, and the fold around it", () => {
+    const l = screen(rig({ project: MY_APP }).state());
+    const item = l.root.findAll((e) => e.className.split(" ").includes("set-ready-item") && e.textContent.startsWith("Setup check"))[0];
+    assert.ok(item, "the setup check is listed");
+    assert.match(item.textContent, /Press Download Model, 6\.6 GB\./);
+    item.findAll((e) => e.tagName === "button")[0].click();
+    const setup = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "setup")[0];
+    assert.ok(setup.hasAttribute("open"));
+  });
+
+  it("says Ready on one line when nothing needs attention", () => {
+    const state = healthy();
+    for (const g of state.settings.catalog) { g.level = "ok"; g.reasons = []; }
+    const l = screen(state);
+    const ready = l.root.findAll((e) => e.className.split(" ").includes("set-ready"))[0];
+    assert.ok(!ready.textContent.includes("Show Fix"));
   });
 
   it("a project that does not allow changes opens its own section, with Allow Changes beside the warning", () => {

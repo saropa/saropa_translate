@@ -315,9 +315,6 @@
   "settings.helper_head.refused_other": "Idle jobs not queued. Stop Background Helper.",
   "settings.helper_head.agent_session": "Idle jobs not queued. Close VS Code and open it from the Start menu.",
   "settings.helper_head.no_projects": "No project can take an idle job. Open Projects.",
-  "settings.appwide.item": "{section}: {note}",
-  "settings.appwide.note.one": "{count} section needs attention. {details}",
-  "settings.appwide.note.other": "{count} sections need attention. {details}",
   "settings.plain.translation_memory": "saved translations",
   "settings.plain.engine_tuning": "model behavior",
   "settings.plain.meaning.translation_memory": "Translations the tool already made and kept, so the same text is not translated twice.",
@@ -344,5 +341,12 @@
   "settings.bucket.more.title": "Other settings",
   "settings.bucket.more.about": "Settings that no heading above names.",
   "settings.bucket.dev.title": "Developer tools",
-  "settings.bucket.dev.about": "Shown only while the developer option is on."
+  "settings.bucket.dev.about": "Shown only while the developer option is on.",
+  "settings.appwide.note_short.one": "1 section needs attention.",
+  "settings.appwide.note_short.other": "{count} sections need attention.",
+  "settings.ready.all": "Ready. Nothing needs attention.",
+  "settings.ready.head.one": "1 thing needs attention",
+  "settings.ready.head.other": "{count} things need attention",
+  "settings.ready.show": "Show Fix",
+  "settings.ready.open_to_see": "Open the section to see what needs attention."
 }
