@@ -2283,6 +2283,8 @@ class Extension {
         }
         const answer = await bridge.handle({ type: "act", id: 0, request: { kind: "jobs.queue_job", job_kind: job.kind,
           command: { script: job.script, args: job.args }, label: job.label, locales: job.locales,
+          // A step set to run by itself carries the owner's switch, not a click: its child gets no go-ahead (Step 8).
+          ...(job.byItself ? { consent: "schedule" } : {}),
           ...(job.project ? { project: job.project } : {}) } });
         const id = answer?.ok ? (answer.result as { job_id?: unknown } | undefined)?.job_id : undefined;
         if (typeof id === "string" && id) {

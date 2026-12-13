@@ -98,6 +98,15 @@ describe("activity: the lists", () => {
     assert.deepEqual([...v.now, ...v.waiting].map((i) => i.id), ["job:a"]);
   });
 
+  // Step 8: an ask for the steps after translation that found none on ran nothing and leaves no row.
+  it("leaves out a finished after-run ask that ran nothing, and keeps one that ran a step", () => {
+    const none = { schema: "after-run-result.v1", runs: [], refused: [], skipped: [] };
+    const ran = { ...none, runs: [{ name: "Publish", status: "done", result: "ok" }] };
+    const v = rig({ ended: [job({ job_id: "n", state: "done", kind: "after_run", result: { json: none }, updated_at: "2026-12-13T11:00:00Z" }),
+      job({ job_id: "r", state: "done", kind: "after_run", result: { json: ran }, updated_at: "2026-12-13T11:00:00Z" })] }).view();
+    assert.deepEqual(v.finished.map((i) => i.id), ["job:r"]);
+  });
+
   // Plan 5.4: a running compare or meaning check has no clean stop point, so it offers Stop only.
   it("offers no Pause on a running compare, speed test, trial, meaning check, install or removal", () => {
     for (const kind of ["compare", "speed_test", "trial", "meaning_check", "install_engine", "remove_model"]) {

@@ -22,6 +22,7 @@ import * as path from "path";
 import { readFrom } from "../../logFile";
 import { processRows } from "../../running";
 import { JobRow } from "../../types";
+import { nothingSet } from "../../services/afterRunAuto";
 import { RunState } from "../protocol";
 import { TabContext, TabController } from "../tab";
 import { languageName } from "./overview";
@@ -293,7 +294,11 @@ function allItems(ctx: TabContext): ActivityItem[] {
   const open = ctx.jobs?.() ?? [];
   // The first queued job in run order is "Next"; the rest wait behind it.
   const firstQueued = [...open].filter((j) => j.state === "queued").sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
-  const jobs = [...open, ...(ctx.endedJobs?.() ?? [])].map((j) => fromJob(j, ctx, j === firstQueued));
+  // Step 8: the steps after translation are asked after every run that wrote; an ask that found no step on ran nothing
+  // and leaves no row, as it left no bar when it ran in the window (afterRunAuto.nothingSet).
+  const ended = (ctx.endedJobs?.() ?? []).filter((j) => !(j.kind === "after_run" && j.state === "done"
+    && nothingSet((j.result as { json?: unknown } | null | undefined)?.json)));
+  const jobs = [...open, ...ended].map((j) => fromJob(j, ctx, j === firstQueued));
   // A job listed twice (open, then ended between two reads) shows once, as its newest state.
   const seen = new Set<string>();
   return [...runs, ...jobs].filter((item) => !seen.has(item.id) && !!seen.add(item.id));

@@ -343,7 +343,10 @@ except a spinner. Under reduce motion nothing moves.
     a button show in that button's own card or step, directly under it: never at the top of the screen, in a banner or
     in another block. A card keeps its slot while the screen redraws; a card that left the screen hands its line to the
     nearest list of actions. While a job runs or waits paused, that line is "{label}: running." or "paused" with
-    **Show in Activity**; its progress and controls are on Activity (4). A link or **Open Log** that finds nothing to open says
+    **Show in Activity** ("added to the line" while it waits its turn); its progress and controls are on Activity
+    (4). The steps after translation that the owner set to run by themselves join the line after the run that wrote,
+    with no line of their own on the clicked card; their result is on Setup > After Translating and on Activity. The
+    automatic commit after review stays in the editor: it waits for Review's check, which the editor runs. A link or **Open Log** that finds nothing to open says
     so in its own card too. An action with no card (a Command Palette or status menu pick) answers in a notification.
 15. **Every error and offer explains itself**, on screens, in notifications, in tooltips and in the tool's own output:
     - An error says in plain words what failed, why, and what to do. No command IDs, exit codes or raw paths as
