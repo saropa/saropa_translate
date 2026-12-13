@@ -43,7 +43,14 @@ Tasks 1-3 done, with the isolated test suites passing. No model run is part of t
 - Checked and still without an entry: CLDR 49 has no digit ordinal ruleset for `de fa pl sw tr` (only
   spelled-out words), writes bare digits for `ar he`, and writes `ika2` without the hyphen for `fil`.
 
-## Open (owner)
+## Closed (2026-12-13)
+
+The owner ruled that there are no native speakers to ask: use the usual spelling and fix it after a
+report. `de pl tr` (`2.`), `fa` (`2م`) and `fil` (`ika-2`) now carry it (`CONVENTION` in
+`ordinal_forms.py`); `ar he` write bare digits, and `sw` changes with the noun class, so those three keep
+the older wording on purpose. The table below is kept as it was before this ruling.
+
+## Open (owner), before the ruling
 
 These keep the older prompt wording. Adding one needs a source other than CLDR, such as a native speaker.
 

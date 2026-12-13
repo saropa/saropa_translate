@@ -354,3 +354,65 @@ class KillAndResumeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JobV2QueueTests(unittest.TestCase):
+    """Activity plan 5.2: the queue holds v2 jobs beside v1 ones and reports kind, progress, pace and result.
+
+    Why: every reader (extension, browser dashboard, CLI) takes progress and pace from the one status document, so
+    they are worked out once here; progress is in memory only, never journaled per tick.
+    """
+
+    def setUp(self):
+        self.clock = env.fake_clock()
+        self.path = env.temp_dir(self) / "journal.jsonl"
+        self.queue = q.JobQueue.open(self.path, self.clock)
+
+    def _child(self):
+        """A translate job queued by a click on the extension."""
+        job = schema.new_child_job(env.owner(surface="extension"), schema.KIND_TRANSLATE,
+                                   {"script": "translate", "args": ["run", "demo"]}, self.clock.now(), project="demo",
+                                   locales=["fr"], consent=schema.consent_record("click", "extension", self.clock.now()))
+        return self.queue.add(job).job_id
+
+    def test_v1_and_v2_jobs_share_one_line_and_survive_a_reopen(self):
+        a = self.queue.add(env.job(self.clock.now())).job_id
+        b = self._child()
+        self.assertEqual(self.queue.order, [a, b])
+        again = q.JobQueue.open(self.path, self.clock)
+        self.assertEqual([schema.job_kind(again.entries[j].job) for j in again.order], ["strings", "translate"])
+
+    def test_child_progress_pace_and_result(self):
+        b = self._child()
+        self.queue.set_state(b, st.RUNNING)
+        entry = self.queue.get(b)
+        entry.progress = {"done": 2, "total": 10, "item": {"locale": "fr", "key": "title"}}
+        row = self.queue.status_rows()[0]
+        self.assertEqual((row["kind"], row["progress"]["done"], row["progress"]["total"]), ("translate", 2, 10))
+        self.assertEqual(row["progress"]["item"], {"locale": "fr", "key": "title"})
+        # Under 3 items: still measuring, so no pace (style guide 6.2).
+        self.assertIsNone(row["progress"]["pace"])
+        self.assertEqual(row["consent"]["by"], "click")
+        self.clock.advance(60)
+        entry.progress = dict(entry.progress, done=4)
+        pace = self.queue.status_rows()[0]["progress"]["pace"]
+        self.assertEqual(pace["per_minute"], 4.0)
+        self.assertIsNotNone(pace["ends_at"])
+        # Progress is never journaled; the result rides on the final state record and survives a reopen.
+        self.queue.set_state(b, st.DONE, result={"verdict": "finished", "written": 10})
+        again = q.JobQueue.open(self.path, self.clock)
+        self.assertEqual(again.get(b).result, {"verdict": "finished", "written": 10})
+        self.assertEqual(again.get(b).progress, {})
+        self.assertNotIn("progress", self.path.read_text(encoding="utf-8"))
+
+    def test_strings_job_takes_its_item_from_the_daemon_current_text(self):
+        a = self.queue.add(env.job(self.clock.now())).job_id
+        rows = self.queue.status_rows(current={"job_id": a, "project": "demo", "locale": "fr", "key": "k01"})
+        self.assertEqual(rows[0]["progress"]["item"], {"locale": "fr", "key": "k01"})
+        self.assertIsNone(self.queue.status_rows()[0]["progress"]["item"])
+
+    def test_pace_needs_three_items_and_ten_seconds(self):
+        start = self.clock.now()
+        self.assertIsNone(q.pace(2, 10, env.clock.stamp(start), start + env.timedelta(minutes=5)))
+        self.assertIsNone(q.pace(5, 10, env.clock.stamp(start), start + env.timedelta(seconds=9)))
+        self.assertEqual(q.pace(5, 10, env.clock.stamp(start), start + env.timedelta(minutes=1))["per_minute"], 5.0)
