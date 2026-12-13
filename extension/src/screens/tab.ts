@@ -140,11 +140,19 @@ export interface TabContext {
    */
   jobs?(): JobRow[];
   /**
-   * W7: one job control from the home's "Also running" (jobs.pause, jobs.resume, jobs.cancel, jobs.run_now) on one job,
+   * W7: one job control from the home's "Also running" or Activity (jobs.pause, jobs.resume, jobs.cancel, jobs.run_now,
+   * jobs.reorder with `extra.position`, jobs.pause with `extra.after_language`, jobs.resume_line with no job) on one job,
    * through the same path as the status menu (its setup check and the one-model-run rule included). Called only from
    * a click's handler. Absent: the rows show no buttons.
    */
-  jobAction?(kind: string, jobId: string): Promise<void>;
+  jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<void>;
+  /**
+   * Activity (plans/activity_page_and_queue.md section 3): this window's runs on every screen, running, paused and
+   * the newest ended one of each, so one list shows them all. Absent in older hosts and test contexts: none is known.
+   */
+  allRuns?(): RunState[];
+  /** Activity: the log file of one of this window's runs (RunService.logOf), or null. Absent like allRuns. */
+  runLog?(runId: string): string | null;
   /**
    * Call back once no run is under way on this tab's screen (at once when none is). A read refused because
    * another run was going uses it to try again by itself when that run ends.

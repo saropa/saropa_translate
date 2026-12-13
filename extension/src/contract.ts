@@ -34,6 +34,10 @@ export const ACTIONS: Record<string, readonly string[]> = {
   "jobs.cancel_stuck": ["job_id"],
   "jobs.priority": ["job_id", "priority"],
   "jobs.reorder": ["job_id", "position"],
+  // Activity plan Step 3: queue one child job (Translate, Compare Models, a download...) with its command, and run the
+  // helper's line again after it stopped under a running job (Activity's Resume Line).
+  "jobs.queue_job": ["job_kind", "command"],
+  "jobs.resume_line": [],
   // WS25: agent proposals (access level "ask"), decided by a click.
   "proposals.list": [],
   "proposals.approve": ["request_id"],

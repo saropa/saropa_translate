@@ -64,6 +64,10 @@ export interface JobRow {
   retries?: number;
   /** The job's own run log (<project>/reports/<day>/<stamp>_helper_translate.log); absent from an older helper. */
   log?: string | null;
+  /** Why the job is in its state (daemon reason: "owner", "helper_closed", "after_language"...), or null. */
+  reason?: string | null;
+  /** When the job first ran (ISO), or null before. */
+  started_at?: string | null;
   // jobs.v2 (Activity plan 5.2, docs/contracts/jobs.v2.md): each absent from a jobs.v1 helper.
   /** The job's kind ("strings" for the helper's own worker, "translate", "download_model"...). */
   kind?: string;

@@ -121,7 +121,7 @@ describe("project choices: wiring", () => {
       for (const fn of fns) {
         assert.ok(tab.controls.some((c) => c.fn === fn), `${tab.id} declares ${fn}`);
         const row = INVENTORY.find((e) => e.id === fn)!;
-        assert.ok([row.tab, ...(row.also || [])].includes(tab.id), `${fn} names ${tab.id}`);
+        assert.ok(([row.tab, ...(row.also || [])] as string[]).includes(tab.id), `${fn} names ${tab.id}`);
       }
     }
   });
