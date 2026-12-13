@@ -1,7 +1,7 @@
 # WS19: Public release (later phase)
 
-Status: tasks 1-3 prepared 2026-12-13 (owner: "Prepare only, publish nothing"); task 1 awaits the
-owner's approval of the license text, task 2 the owner's review. Tasks 4-7 open. Mode: CLOUD for repository preparation; LOCAL for every step that touches another
+Status: tasks 1-3 prepared 2026-12-13 (owner: "Prepare only, publish nothing"); task 1 done (owner
+approved MIT as is), task 2 awaits the owner's review. Tasks 4-7 open. Mode: CLOUD for repository preparation; LOCAL for every step that touches another
 project, each needing that project's approval.
 
 ## Goal
@@ -59,3 +59,4 @@ Tasks 1-4 can run any time after the owner opens this phase; tasks 5-7 come last
   `tests/test_no_drive_paths.py` refuse drive paths elsewhere in shipped code. LOCAL-VERIFY: the
   scratch default and Python list on the owner's PC (item in `bugs/human/WINDOWS_AND_REAL_CLIENT_CHECKS.md`).
   Found: the GitHub API already reports the repository as public; task 7 is the owner's to confirm.
+- 2026-12-13: owner approved the license text: MIT, "Copyright (c) 2024 Saropa", unchanged. Task 1 done.
