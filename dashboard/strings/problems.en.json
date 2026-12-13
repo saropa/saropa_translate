@@ -328,5 +328,16 @@
   "problems.missing.capped": "{listed} of {count} are listed here. Translate These covers all {count}.",
   "problems.missing.shown": "{shown} of {listed} shown.",
   "problems.missing.more.one": "Show {count} More",
-  "problems.missing.more.other": "Show {count} More"
+  "problems.missing.more.other": "Show {count} More",
+  "problems.simple.line.one": "{count} problem, {fixable} can be fixed now.",
+  "problems.simple.line.other": "{count} problems, {fixable} can be fixed now.",
+  "problems.simple.line_none.one": "{count} problem. None can be fixed by a rule; each one below says what to do.",
+  "problems.simple.line_none.other": "{count} problems. None can be fixed by a rule; each group below says what to do.",
+  "problems.fixall.button.one": "Fix {count} Problem",
+  "problems.fixall.button.other": "Fix {count} Problems",
+  "problems.fixall.preview": "Changes {rules} texts by rule, removes {unused} unused texts and {bad} bad saved translations, and makes {files} project file fixes. No model runs. A backup is kept, and Undo takes it all back.",
+  "problems.history.show": "History",
+  "problems.history.hide": "Hide History",
+  "problems.button.retranslate": "Retranslate",
+  "problems.why.no_button": "Nothing here can fix this. Open the text in code or in its translation file."
 }

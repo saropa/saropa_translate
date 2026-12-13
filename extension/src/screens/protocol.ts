@@ -69,6 +69,18 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   audit: ["problems", "issues", "reports", "logs"],
 };
 
+/**
+ * Tabs that still exist (their controller and drawing serve a part of another screen) but get no entry of their own: the
+ * Issues record is the History filter of Problems, so "issues" opens Problems (ScreenPanel.open). It stays a tab id so
+ * saved state, links and the command's argument list that name it keep working.
+ */
+export const HIDDEN_TABS: readonly TabId[] = ["issues"];
+
+/** The tabs of a screen the user sees, in display order. */
+export function visibleTabs(section: SectionId): readonly TabId[] {
+  return SECTION_TABS[section].filter((id) => !HIDDEN_TABS.includes(id));
+}
+
 /** The screen a tab belongs to. */
 export function sectionOf(tab: TabId): SectionId {
   // The table above is complete, so the fallback is only for the type checker.

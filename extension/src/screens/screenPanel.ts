@@ -28,7 +28,7 @@ import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
-import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen,
+import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_TABS, SectionId, TabId, ToScreen, visibleTabs, isTabId, parseFromScreen,
   sectionOf, sidebarRun } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService, projectKey, writtenLocales } from "./runService";
@@ -286,6 +286,11 @@ export class ScreenHost {
    * checks it.
    */
   open(target: SectionId | TabId, focus?: unknown): void {
+    // The Issues screen is the History filter of Problems: an old link or command opens it there, asking for that view.
+    if (target === "issues") {
+      target = "problems";
+      focus = { ...(focus && typeof focus === "object" && !Array.isArray(focus) ? focus as Record<string, unknown> : {}), history: true };
+    }
     const section = isTabId(target) ? sectionOf(target) : target;
     const screen = this.screens.get(section);
     const tab = isTabId(target) ? target : screen?.active || firstTab(section);
@@ -899,7 +904,7 @@ export class ScreenHost {
       run: this.screenRun(this.deps.runs.state(section)),
       // A paused run waits beside any other run of the screen (its own bar, with Resume and Stop).
       paused: this.deps.runs.pausedState?.(section) ?? null,
-      tabs: SECTION_TABS[section].map((id) => this.tabCount(id)),
+      tabs: visibleTabs(section).map((id) => this.tabCount(id)),
     };
     const old = this.deps.outdated?.(false);
     // Added only while it holds, so the frame of a current window stays exactly as before.
@@ -1185,7 +1190,7 @@ export class ScreenHost {
     const t = this.deps.t;
     screen.handle.post({
       type: "init", section: screen.section, active: screen.active, frame: initFrame, dev: this.deps.dev(),
-      tabs: SECTION_TABS[screen.section].map((id) => ({ id, label: tabLabel(id, t), count: this.count(id) })),
+      tabs: visibleTabs(screen.section).map((id) => ({ id, label: tabLabel(id, t), count: this.count(id) })),
       features: { translation: this.deps.translation, options: this.deps.options(), flags: this.deps.flags?.() },
       strings: this.deps.strings(), lang: this.deps.lang,
       // A reopened screen gets the sections as the user left them.

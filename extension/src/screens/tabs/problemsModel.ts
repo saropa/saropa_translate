@@ -23,6 +23,7 @@ import { TextDiff, foldRanges, textDiff, textDirection } from "./textDiff";
 // Type only (erased): the Repairs needed card's view, built by Overview's controller (W9).
 import type { SuggestionCard } from "./overview";
 import type { ApprovalState, ApprovalSwitch } from "../approval";
+import type { IssuesState } from "./issuesModel";
 
 /** One problem row of project-check.v1 (`checks` is in the contract; checks/types.ts predates it). */
 export type Problem = ProjectCheck["problems"][number] & { checks?: string[] };
@@ -31,7 +32,12 @@ export type Problem = ProjectCheck["problems"][number] & { checks?: string[] };
 export type Repair = RepairsData["repairs"][number];
 
 /** What a row offers; the screen turns each id into its button or menu entry. */
-export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "remove" | "removeUnused" | "where" | "meaning"
+export type RowAction = "fix" | "edit"
+  /**
+   * Retranslate: a looped or garbled value needs new words from the model. The button only marks the text for the next
+   * translation run (`levels queue`); it never runs a model, and the owner starts the run on Translate.
+   */
+  | "retranslate" | "fine" | "keepText" | "keepWord" | "remove" | "removeUnused" | "where" | "meaning"
   /** Allow This Difference (settings UI plan 4.5): a parity exception (D4) or a text allowed to match English (D5). */
   | "allowDiff"
   /** Add to Glossary (settings UI plan 4.5, ruling O-S2): one fixed translation in the project's glossary. */
@@ -303,7 +309,41 @@ export interface PluralsView {
 }
 
 /** The whole view model of the tab (sent as plain JSON; the host adds `confirm`). */
+/**
+ * What the one primary button, Fix N Problems, will do, counted before the click (preview first): only rule-based
+ * work, never a model run. `files` are project-file fixes (ignore lines, requirements, names), `unused` texts
+ * removed from the language files, `bad` saved translations removed from the tool's own copy, `rules` texts fixed by
+ * a fixed rule (placeholders, markup, plural shapes, spacing). `token` is the button's one-click key (the click is
+ * the tool's yes for the removals); absent where the host issues none, and the button then asks inline.
+ */
+export interface FixAllView {
+  /** Rule fixes, unused-text removals, bad-saved-translation removals and project-file fixes, added up. */
+  count: number;
+  rules: number;
+  unused: number;
+  bad: number;
+  files: number;
+  token: string | null;
+  /** Texts a person must send to the model again (looped or garbled values): queued by Retranslate, never run here. */
+  retranslate: number;
+}
+
+/** True for a row whose value needs new words from the model (a looped or garbled value): only Retranslate queues it. */
+export function needsRetranslation(row: Pick<RowView, "kind" | "locale" | "value">): boolean {
+  // Garbage covers looped words and garbled output; a text with no saved value has nothing to queue again.
+  return row.kind === "garbage" && !!row.locale && row.value !== null;
+}
+
 export interface ProblemsState {
+  /** Fix N Problems: the counts the one primary button covers (null until the first check). */
+  fixAll?: FixAllView | null;
+  /**
+   * The History filter: the tool's record of the problems (Open, Back Again, Fixed, Ignored), embedded from the
+   * issues model so Fixed and Ignored are a view of this screen, not a screen of their own. Null before it is read.
+   */
+  history?: IssuesState | null;
+  /** The History filter is the view to show now (an old link to the Issues screen asks for it). */
+  historyFocus?: { seq: number; number: number | null } | null;
   /**
    * W9: Overview's Repairs needed card, drawn on this tab: the card (none when nothing can be repaired), which card
    * the open question belongs to, whether its run is under way, and the approval with its one-click Allow Changes.
@@ -640,6 +680,10 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     // Only with model runs allowed, and never twice (a held row has it already).
     if (translation && skip?.reason_key === PLURAL_NEEDS_WORDS && !actions.includes("retry")) {
       actions.splice(actions.indexOf("edit") + 1, 0, "retry");
+    }
+    // A looped or garbled saved value cannot be fixed by a rule: it needs new words. Retranslate queues it (no model run).
+    if (needsRetranslation({ kind: p.kind, locale: p.locale, value: p.value }) && !actions.includes("retranslate")) {
+      actions.splice(actions.indexOf("edit") + 1, 0, "retranslate");
     }
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,

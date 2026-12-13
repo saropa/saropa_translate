@@ -175,6 +175,13 @@
         fix: t(r.logRef ? "reports.release.failed_fix" : "reports.release.failed_fix_no_log") }), { log: r.log, lastGood: good,
         onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null }));
     }
+    // What blocks a release is fixed on Problems, not here: this list only counts it, and the link opens that screen
+    // (one place for fixes; the blockers are the same texts the Problems list shows).
+    if (r.state === "blocked") {
+      return el("div", { class: "reports-blocked" }, [readinessHeadline(r),
+        el("div", { class: "kit-actions" }, kit.button({ label: t("reports.release.fix_in_problems"), kind: "link", icon: "arrow-right", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } }))]);
+    }
     return readinessHeadline(r);
   }
 

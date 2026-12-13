@@ -294,7 +294,7 @@ describe("screen host", () => {
     assert.equal(init.section, "audit");
     assert.equal(init.active, "problems");
     // W9: Overview left the Check screen; Problems is its first tab.
-    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Issues", "Reports", "Logs"]);
+    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Reports", "Logs"]);
     assert.equal(init.tabs[0].count, 4);
     assert.deepEqual(init.frame.project, { name: "proj", folder: FOLDER });
     assert.equal(init.strings?.["kit.title"], "Saropa Translate");

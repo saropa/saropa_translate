@@ -61,8 +61,6 @@ export function sections(t: Translate): Section[] {
       // W9: no Overview row; its language table is the Translate home's (owner decision D3).
       // Fix (UX redesign 7.1): the row's own icon is the error icon, as in the spec sketch; it was "warning".
       { tab: "problems", icon: "error", label: t("Problems") },
-      // The tool's own record of the project's issues; its number is the open broken issues.
-      { tab: "issues", icon: "issues", label: t("Issues") },
       { tab: "reports", icon: "file", label: t("Reports") },
       // The dated run logs, read in place (owner: failed work must leave something to inspect). No number.
       { tab: "logs", icon: "output", label: t("Logs") },
@@ -407,7 +405,7 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
  * else gets a number: a Settings or Overview count in a unit nobody could name read as noise.
  */
 // Fix (UX redesign 7.1, "Commit 3"): Commit joins the counted tabs with the translation files waiting for a commit.
-export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "finish", "problems", "issues"];
+export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "finish", "problems"];
 
 /**
  * The tooltip line that names a number's unit, so "499" beside Translate is never a guess. One text has
