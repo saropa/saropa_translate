@@ -6,8 +6,9 @@ shuffled per locale, blank verdict and reason columns), native_<locale>.csv
 (20 rows per locale with the plan 4.1 error scheme) and blind_key.json (the
 label map: keep it away from the judge). Contacts nothing; no model runs.
 
-Usage:
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_blind_export --in D:\\tmp\\bench_round1 --out D:\\tmp\\bench_round1_blind
+Usage (from the repository root; <scratch> is any folder outside a repository, such as the
+``SAROPA_TRANSLATE_SCRATCH_DIR`` folder or the system temp folder):
+    py -3 scripts/translate.py bench_blind_export --in <scratch>/bench_round1 --out <scratch>/bench_round1_blind
 """
 from __future__ import annotations
 

@@ -47,6 +47,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
+import machine_defaults
 from hub.l10n import t
 from hub.project_config import AfterRunStep
 
@@ -308,7 +309,7 @@ def kill_tree(proc: subprocess.Popen) -> None:
     try:
         if os.name == "nt":
             # The full path: the project folder must never supply a taskkill of its own.
-            exe = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            exe = Path(machine_defaults.system32(), "taskkill.exe")
             subprocess.run([str(exe), "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
