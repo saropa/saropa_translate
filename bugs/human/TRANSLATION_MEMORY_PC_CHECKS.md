@@ -89,7 +89,9 @@ rebuild-from-export command.
 Why: the daemon starting the service, the outbox and reuse were tested against a fake service and once
 against the real one on Linux; Windows process start and stop are unverified.
 
-- [ ] Build the service once: `cd tm` then `dart compile exe bin\saropa_tm.dart -o build\saropa_tm.exe`.
+- [ ] Build the service once: `cd tm` then `dart build cli -o build` (writes
+  `build\bundle\bin\saropa_tm.exe` and `build\bundle\lib\*.dll`; `dart compile exe` refuses because
+  sqlite3 has a build hook).
 - [ ] Start the helper (`py -3 scripts\translate.py daemon serve`). Open
   `%LOCALAPPDATA%\saropa-translate\daemon\status.json`: within a minute its `memory` block says
   `"state": "ready"`. No console window opened for the service.
@@ -101,6 +103,26 @@ against the real one on Linux; Windows process start and stop are unverified.
   gone within a minute (`memory.replayed` in `status.json` counts them).
 - [ ] Translate the same English into the same language in a second project. Expected: the run reports it
   written without a model call (the value's provenance model is the first project's model).
+
+## 7. The memory on the Activity screen and in the packaged extension (2026-12-13)
+
+Why: the memory line and the packaged service were tested in the fake screen and on Linux (`dart build cli`
+bundle started without the Dart SDK on PATH); the Windows build, the .vsix and the installed extension are
+unverified.
+
+- [ ] With the helper running and the memory ready, open Translate > Activity. Expected: the line
+  "Translation memory: working..." under the lists' header. Stop the service from Task Manager
+  (`saropa_tm.exe`): within a minute the line turns red and says the service stopped, with "Details: ...".
+- [ ] Run `py -3 scripts\build.py package` with the Dart SDK on PATH. Expected: "package: built the translation
+  memory service into tool/tm/build", then the usual clean result. If it is refused, note the file and
+  the reason (a `.pdb` or other file in `bundle\lib`, or a drive path or user name in `sqlite3.dll`).
+- [ ] Open the .vsix as a zip. Expected: `extension/tool/tm/build/bundle/bin/saropa_tm.exe` and the
+  `.dll` files in `extension/tool/tm/build/bundle/lib/`.
+- [ ] Install that .vsix, rename `tm\build` in the checkout and take `dart` off PATH (so only the shipped
+  program can be used), then start the helper from the extension. Expected: the Activity line says
+  working; `status.json` `memory.state` is `ready`.
+- [ ] Without the Dart SDK on PATH, `py -3 scripts\build.py package` stops with "the Dart SDK (dart) must be
+  on PATH to build the translation memory service" and leaves no .vsix.
 
 ## Record
 

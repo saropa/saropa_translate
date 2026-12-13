@@ -8,7 +8,8 @@ Steps: remove ``extension/out`` (no stale compiled file can ship), ``npm test``
 (compile and unit tests), copy the root LICENSE next to the manifest and the
 Python tool (git-tracked files of ``scripts/`` and ``dashboard/``, plus the
 benchmark test set) into ``extension/tool`` for the duration of the packaging,
-``vsce package`` (whose ``vscode:prepublish`` writes ``extension/CHANGELOG.md`` from the
+builds the translation memory service into that copy (``build_service``: ``dart build cli``
+in ``tm/``, so the Dart SDK must be on PATH), ``vsce package`` (whose ``vscode:prepublish`` writes ``extension/CHANGELOG.md`` from the
 root CHANGELOG.md), then open the .vsix and refuse it when it lacks the manifest, README
 or changelog, when that changelog differs from the root CHANGELOG.md, holds a file outside
 the allowlist, a local path or a secret, when a relative ``require`` in its
@@ -92,6 +93,21 @@ TOOL_PATH_EXAMPLES = (
     # A comment's example of a drive-relative join (write/backup.py), like "d:/x" above.
     "c:/x",
 )
+
+# The translation memory service (WS12), compiled by ``dart build cli`` into the tool copy where
+# hub.memory.tm_process looks for it: tm/build/bundle/bin/saropa_tm(.exe), with the libraries it
+# loads (its own AOT code and SQLite) in tm/build/bundle/lib. Names relative to the tool folder.
+SERVICE_BUILD = "tm/build"
+SERVICE_FILE = re.compile(r"tm/build/bundle/(bin/saropa_tm(\.exe)?|lib/[A-Za-z0-9_.-]+\.(dll|so|dylib))")
+# The service's entry script, relative to the repo; its file URI on the building PC is compiled into the
+# binary (Dart keeps it for stack traces), so the scan removes that one URI before looking for this PC's names.
+SERVICE_ENTRY = ("tm", "bin", "saropa_tm.dart")
+
+
+def service_file(relative: str) -> bool:
+    """True when a tool-relative path (forward slashes) is a file of the compiled memory service."""
+    return SERVICE_FILE.fullmatch(relative) is not None
+
 
 # The one tool file whose drive paths are machine setting defaults, not examples (WS19 task 3):
 # each is used only when its folder exists, and an environment variable overrides it. Every
@@ -236,19 +252,29 @@ def _is_example_path(text: str) -> bool:
     return False
 
 
-def text_problems(name: str, text: str, user: str, bundled: bool = False) -> list[str]:
+def text_problems(name: str, text: str, user: str, bundled: bool = False, built_from: str | None = None) -> list[str]:
     """Forbidden text in one file's content, each reported as ``name:line: kind``.
 
     The one scan for packaged files and, in ``build.py check``, for the root
     CHANGELOG.md before a release edits any file. *bundled* marks a tool file,
     where the documented example paths are accepted. *user* is refused as a word,
-    or only as a home-folder path when it is one of GENERIC_USERS.
+    or only as a home-folder path when it is one of GENERIC_USERS. *built_from*
+    marks a compiled memory service file: that file URI (the entry script on the
+    building PC) is removed first, and drive paths, which a third-party library's
+    build leaves in its binary, are not looked for; secrets and *user* still are.
     """
     problems: list[str] = []
+    service = bundled and built_from is not None
+    # Only the one known URI is removed, so any other path or name in the binary is still found.
+    if service:
+        text = re.sub(re.escape(built_from), "", text, flags=re.IGNORECASE)
     for label, pattern in FORBIDDEN.items():
         # Every match is looked at, so an accepted example cannot hide a later real path.
         # The defaults file is exempt from the drive-path rule only, never from the secret rules.
         if bundled and label == "drive path" and name.endswith(TOOL_PATH_DEFAULTS_FILE):
+            continue
+        # A compiled service file is exempt from the drive-path rule for the same reason as above.
+        if service and label == "drive path":
             continue
         found = next((m for m in pattern.finditer(text)
                       if not (bundled and label == "drive path"
@@ -266,22 +292,26 @@ def text_problems(name: str, text: str, user: str, bundled: bool = False) -> lis
     return problems
 
 
-def check_vsix(path: Path, user: str) -> list[str]:
+def check_vsix(path: Path, user: str, repo: Path | None = None) -> list[str]:
     """Problems with a built .vsix: unexpected files, and forbidden text inside any file.
 
-    *user* is the account name of this machine; it must not appear either.
+    *user* is the account name of this machine; it must not appear either. *repo*
+    is the checkout the memory service was built in (REPO by default).
     """
     problems: list[str] = []
+    entry_uri = Path(repo or REPO, *SERVICE_ENTRY).as_uri()
     with zipfile.ZipFile(path) as archive:
         for name in archive.namelist():
             bundled = name.startswith(TOOL_PREFIX)
-            # Tool files follow the copy rule; everything else follows the fixed allowlist.
-            listed = shippable(name[len(TOOL_PREFIX):]) if bundled else any(
+            relative = name[len(TOOL_PREFIX):]
+            service = bundled and service_file(relative)
+            # Tool files follow the copy rule or are the compiled service; everything else follows the allowlist.
+            listed = (shippable(relative) or service) if bundled else any(
                 re.fullmatch(pattern, name) for pattern in ALLOWED)
             if not listed:
                 problems.append(f"{name}: not on the allowlist")
             text = archive.read(name).decode("utf-8", errors="replace")
-            problems += text_problems(name, text, user, bundled)
+            problems += text_problems(name, text, user, bundled, entry_uri if service else None)
     return problems
 
 
@@ -566,6 +596,43 @@ def _run(args: list[str], env: dict[str, str]) -> int:
     return subprocess.run(args, cwd=str(EXTENSION), env=env, check=False).returncode
 
 
+def build_service(repo: Path, tool: Path, env: dict[str, str]) -> str | None:
+    """Compile the translation memory service into *tool*; returns why it failed, or None.
+
+    ``dart build cli`` (not ``dart compile exe``, which refuses packages with build hooks such
+    as sqlite3) writes ``<tool>/tm/build/bundle/bin/saropa_tm[.exe]`` and the libraries it needs
+    beside it in ``lib/``. The packages come from ``tm/pubspec.lock`` as committed.
+    """
+    dart = shutil.which("dart")
+    # Without the SDK the package would ship without its memory, which the screens would show as
+    # "not installed" on every PC; refusing here says why at the one place it can be fixed.
+    if not dart:
+        return "the Dart SDK (dart) must be on PATH to build the translation memory service"
+    source = repo / "tm"
+    if not (source / "pubspec.yaml").is_file():
+        return f"no translation memory service source at {source}"
+    # The packages are fetched once per checkout, exactly as the lock file names them.
+    if not (source / ".dart_tool" / "package_config.json").is_file():
+        if subprocess.run([dart, "pub", "get", "--enforce-lockfile"], cwd=str(source), env=env, check=False).returncode:
+            return "dart pub get failed in tm/"
+    out = tool / SERVICE_BUILD
+    shutil.rmtree(out, ignore_errors=True)
+    args = [dart, "build", "cli", "--target", "bin/saropa_tm.dart", "--output", str(out)]
+    if subprocess.run(args, cwd=str(source), env=env, check=False).returncode:
+        return "dart build cli failed in tm/"
+    program = out / "bundle" / "bin" / ("saropa_tm.exe" if sys.platform == "win32" else "saropa_tm")
+    # A build that reported success but wrote no program would ship a package with no service.
+    if not program.is_file():
+        return f"dart build cli wrote no {program.name}"
+    # Anything else the build left (a name the allowlist does not know) would refuse the package later
+    # with a less clear message, so it is named here.
+    strays = [str(f.relative_to(tool).as_posix()) for f in out.rglob("*")
+              if f.is_file() and not service_file(f.relative_to(tool).as_posix())]
+    if strays:
+        return "the service build wrote files the package does not allow: " + ", ".join(sorted(strays))
+    return None
+
+
 def _npm_test(npm: str, env: dict[str, str]) -> int:
     """Compile, then the extension tests that cover what changed since the last release.
 
@@ -621,6 +688,12 @@ def main() -> int:
     shutil.copyfile(REPO / "LICENSE", license_copy)
     try:
         print(f"package: bundling {copy_tool(REPO, TOOL, tool_names)} tool files", flush=True)
+        # The memory service is compiled into the copy, so the bundled hub starts it like a checkout does.
+        failed = build_service(REPO, TOOL, env)
+        if failed:
+            print(f"package: {failed}", file=sys.stderr)
+            return 1
+        print(f"package: built the translation memory service into {TOOL.name}/{SERVICE_BUILD}", flush=True)
         # Dependencies are included so the icon font ships; .vscodeignore picks its three files.
         code = _run(vsce_args(node, target.name), env)
     finally:
