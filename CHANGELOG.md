@@ -93,6 +93,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Acronyms, codes and measurements (UAE, HVAC, A2, 111 m) are kept as written by code and never sent to the engine; they are stamped as a rule value, not a model translation.
 - Echoed capital-city and landmark names (`capitalCity*`, `capitalCityLandmark*` keys) are accepted in Latin-script languages; non-Latin languages still reject an echo and an echo never replaces an existing translation.
 - Stored values holding an echoed control token (`/no_think`, `<|im_end|>`, `<|endoftext|>`) get the repair `remove_control_token` with backup and Undo.
+- Review: Restore From Backup now offers Restore Dropped Singular Wording when a run dropped plural singular wording, listing the texts (now and after) and the texts with no digit that a person must write, then putting the wording back in one click with Undo in the same card
 
 ### Fixed
 - Check > Problems: a broken plural text now says what is wrong in plain words, with the language name, such as "Arabic needs more wordings for numbers than this translation has. Missing: few, many, two, zero." It showed the check's own line before, such as "count: ar needs ['few', 'many']". The line under Fix N Problems names only what the fix will change, without "0 unused texts" and other zero counts.
