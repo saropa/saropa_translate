@@ -734,54 +734,64 @@ def apply_removal(preview: RemovalPreview, *, project: str, target: str, confirm
     # English sources are never written by C6; they are left for a manual edit.
     sources = [c.ref.path for c in preview.changes if c.ref.is_source] + list(preview.manual_edits)
     check = getattr(writer, "check", None)
-    for change in preview.changes:
-        if change.ref.is_source:
-            continue
-        # Entries of this file already settled: removed, or held by a refusal (its message and reason codes).
-        removed: set[str] = set()
-        held: dict[str, tuple[str, tuple[str, ...]]] = {}
-        ids_of: dict[str, list[tuple[str, str, str]]] = {}
-        for key, entry, owner, source in change.pairs():
-            ids_of.setdefault(entry, []).append((key, owner, source))
-        # Fix (review): an entry several picked IDs read was deleted through the first ID, and a later ID's
-        # refusal (blocked, protected) came too late to keep it. Every ID of a shared entry is asked first; one
-        # refusal keeps the entry for all of them (reported below through ``held``).
-        if check is not None:
-            for entry, ids in ids_of.items():
-                # One ID: its own write applies the same guards, so nothing is asked twice.
-                if len(ids) < 2:
+    # Fix (review, keyscan_undo): an error or a stop after some values were written lost what was already removed,
+    # so no screen could name it or offer Undo. The values written so far travel on the exception as
+    # ``partial_removal`` (an AppliedRemoval of the same shape), and the caller records the run and says so.
+    try:
+        for change in preview.changes:
+            if change.ref.is_source:
+                continue
+            # Entries of this file already settled: removed, or held by a refusal (its message and reason codes).
+            removed: set[str] = set()
+            held: dict[str, tuple[str, tuple[str, ...]]] = {}
+            ids_of: dict[str, list[tuple[str, str, str]]] = {}
+            for key, entry, owner, source in change.pairs():
+                ids_of.setdefault(entry, []).append((key, owner, source))
+            # Fix (review): an entry several picked IDs read was deleted through the first ID, and a later ID's
+            # refusal (blocked, protected) came too late to keep it. Every ID of a shared entry is asked first; one
+            # refusal keeps the entry for all of them (reported below through ``held``).
+            if check is not None:
+                for entry, ids in ids_of.items():
+                    # One ID: its own write applies the same guards, so nothing is asked twice.
+                    if len(ids) < 2:
+                        continue
+                    for key, owner, source in ids:
+                        try:
+                            check(change.ref, key, change.ref.locale, resource=owner, source=source)
+                        except RefusedWrite as exc:
+                            held[entry] = (str(exc), _codes(exc))
+                            break
+            for key, entry, owner, source in change.pairs():
+                # Fix (counts): two picked IDs with one English share one ts_registry entry; the second call
+                # changed nothing yet counted as a second removed value. One entry is one write.
+                if entry in removed:
+                    gone.append((owner, key))
                     continue
-                for key, owner, source in ids:
-                    try:
-                        check(change.ref, key, change.ref.locale, resource=owner, source=source)
-                    except RefusedWrite as exc:
-                        held[entry] = (str(exc), _codes(exc))
-                        break
-        for key, entry, owner, source in change.pairs():
-            # Fix (counts): two picked IDs with one English share one ts_registry entry; the second call
-            # changed nothing yet counted as a second removed value. One entry is one write.
-            if entry in removed:
+                # Another ID of this entry was refused (blocked, protected): removing it through this one would
+                # delete the value the refusal protects, so this ID is refused with the same reason.
+                if entry in held:
+                    message, codes = held[entry]
+                    refused.append(RefusedValue(change.ref.path, key, change.ref.locale, message, owner, entry, codes))
+                    continue
+                try:
+                    # The owning resource goes along: the write path looks the key up in that resource's English, in
+                    # the English file this entry came from (review item 5: one ID may have an entry per English file).
+                    writer(change.ref, key, change.ref.locale, resource=owner, source=source)
+                except RefusedWrite as exc:
+                    # One refused value (blocked, protected) must not stop the others; it is reported.
+                    refused.append(RefusedValue(change.ref.path, key, change.ref.locale, str(exc), owner, entry,
+                                                _codes(exc)))
+                    held[entry] = (str(exc), _codes(exc))
+                    continue
+                removed.add(entry)
                 gone.append((owner, key))
-                continue
-            # Another ID of this entry was refused (blocked, protected): removing it through this one would
-            # delete the value the refusal protects, so this ID is refused with the same reason.
-            if entry in held:
-                message, codes = held[entry]
-                refused.append(RefusedValue(change.ref.path, key, change.ref.locale, message, owner, entry, codes))
-                continue
-            try:
-                # The owning resource goes along: the write path looks the key up in that resource's English, in
-                # the English file this entry came from (review item 5: one ID may have an entry per English file).
-                writer(change.ref, key, change.ref.locale, resource=owner, source=source)
-            except RefusedWrite as exc:
-                # One refused value (blocked, protected) must not stop the others; it is reported.
-                refused.append(RefusedValue(change.ref.path, key, change.ref.locale, str(exc), owner, entry,
-                                            _codes(exc)))
-                held[entry] = (str(exc), _codes(exc))
-                continue
-            removed.add(entry)
-            gone.append((owner, key))
-            writes += 1
+                writes += 1
+    except BaseException as exc:
+        done = {key for _owner, key in gone}
+        exc.partial_removal = AppliedRemoval(  # type: ignore[attr-defined]
+            preview, writes, tuple(refused), tuple(dict.fromkeys(sources)),
+            tuple(k for k in preview.keys if k in done), tuple(dict.fromkeys(gone)))
+        raise
     gone_keys = {key for _owner, key in gone}
     return AppliedRemoval(preview, writes, tuple(refused), tuple(dict.fromkeys(sources)),
                           tuple(k for k in preview.keys if k in gone_keys), tuple(dict.fromkeys(gone)))

@@ -68,5 +68,12 @@
   "keyscan.remove.default_reason": "removed as unused by the key scan",
   "keyscan.remove.value_refused": "Not removed: {key} in {path}: {reason}",
   "keyscan.remove.verify_failed": "Run-end check restored a value: {line}",
-  "keyscan.remove.backup_error": "No backup could be made, so nothing was written: {error}"
+  "keyscan.remove.backup_error": "No backup could be made, so nothing was written: {error}",
+  "keyscan.remove.run_started": "Removal run {run} started; the files are copied to {folder} before the first change.",
+  "keyscan.remove.interrupted": "The removal stopped after {count} values were removed ({error}). Undo them with: restore {project} --run {run} --apply",
+  "keyscan.remove.interrupted_none_undo": "The removal stopped after {count} values were removed ({error}). No Undo could be recorded; the files as they were before are in {folder}",
+  "keyscan.remove.no_undo": "{count} values were removed, but Undo could not be recorded. The files as they were before are kept in {folder}; copy them back to restore.",
+  "keyscan.remove.recorded": "Undo is ready for run {run}: restore {project} --run {run} --apply",
+  "keyscan.remove.record_failed": "Undo could not be recorded for run {run}: {error}",
+  "keyscan.opt.record_run": "Record Undo for a removal run that was cut off before it could (the run id it printed)"
 }
