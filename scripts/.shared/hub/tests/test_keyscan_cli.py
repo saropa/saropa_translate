@@ -874,6 +874,29 @@ class ItemListCliTests(CliCase):
         self.assertEqual(code, 0, err)
         self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*.arb")}, before)
 
+    def test_error_in_a_later_file_keeps_undo_for_the_files_written(self):
+        """Review (keyscan_review): a stop before the last file was reached still leaves a working Undo.
+
+        C6 copies a file only just before its first write, so a file the run never reached has no copy. The
+        whole-file record named it anyway and Undo refused the whole run (bad backup) although files had changed.
+        """
+        french = self.root / "lib/l10n/app_fr.arb"
+        french.write_text(json.dumps({"@@locale": "fr", "unusedKey": "Inutilise"}, ensure_ascii=False), encoding="utf-8")
+        # The project must list French, or the removal never plans its file.
+        config = self.root / ".saropa/translate/config.json"
+        config.write_text(config.read_text(encoding="utf-8").replace('"de"', '"de", "fr"'), encoding="utf-8")
+        self.register()
+        before = {p: p.read_bytes() for p in self.root.rglob("*.arb")}
+        with mock.patch("hub.cli.keyscan.c6_writer", self._fail_second_write()):
+            code, out, err = self.items_run([{"resource": self.APP_EN, "key": "unusedKey"}])
+        doc = json.loads(out)
+        self.assertEqual((code, doc["removed"]), (1, 1), err)
+        self.assertTrue(doc["backup_run"])
+        code, out, err = self.run_restore("demo_arb", f"--run={doc['backup_run']}", "--apply", "--json",
+                                          "--backup-root", str(self.tmp / "backups"))
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*.arb")}, before)
+
     def test_error_before_any_write_claims_nothing(self):
         """Gap a: an error on the first value writes nothing, so no removal is claimed and the error goes up."""
         self.register()

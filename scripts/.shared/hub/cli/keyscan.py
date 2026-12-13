@@ -566,6 +566,12 @@ def _record_file_run(project: ProjectRef, preview, outcome, run_id: str) -> str 
     # The same folder C6 used (RunBackup is only a name here: building it copies nothing).
     backup = RunBackup(Path(root), project.name, run_id)
     try:
+        # Fix (keyscan_review): C6 copies a file only just before its first write, so after an error or a stop the
+        # planned files the run never reached have no copy. Naming them in the record made Undo refuse the whole
+        # run (bad backup) although other files had changed. Only files the run really saved are recorded.
+        from hub.write.restore import load_run  # noqa: PLC0415 - restore pulls in the catalog layer; loaded on use only
+        saved = load_run(Path(root), project.name, run_id).saved
+        paths = tuple(p for p in paths if p in saved)
         file_undo.finish(file_undo.FileRun(backup, Path(project.root), paths))
     except BackupError:
         # The values are removed and backed up, but without the record Undo could overwrite a later save:

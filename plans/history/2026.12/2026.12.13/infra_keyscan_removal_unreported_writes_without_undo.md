@@ -64,13 +64,23 @@ Found by reading the code; not reproduced by a test.
 
 ## Changes Made
 
+- Gaps a, b, c, d fixed in fd026b44 and 047abb8d: `apply_removal` attaches the values written so far to any exception (`partial_removal`); the CLI and the dashboard record the whole-file run on every ending after a write and answer with the count, the run id and an "interrupted" note; the run id is printed on stderr before the first write; `--record-run` records the Undo of a cut-off run; a run whose Undo cannot be recorded says so and names the backup folder; Problems offers Undo after a stop or an unreadable answer and never says "A backup is kept." without Undo.
+- Gap e (review, this change): `_record_file_run` named every planned file in the whole-file record, but C6 copies a file only just before its first write. After an error or stop, the files never reached had no copy and Undo refused the whole run as a bad backup although earlier files had changed. The record now names only files the run saved (`scripts/.shared/hub/cli/keyscan.py`). The dashboard path shares the function.
+- Review found no other defect in `remove.py`, `hub/cli/keyscan.py`, `hub_backend.py`, `problems.ts`, `problemsModel.ts`.
+
 ---
 
 ## Tests Added
 
+- `scripts/.shared/hub/tests/test_keyscan_cli.py`: error after a write, error before any write, Undo record failure (JSON and text), `--record-run`, unknown run, and `test_error_in_a_later_file_keeps_undo_for_the_files_written` (gap e).
+- `scripts/.shared/daemon/tests/test_daemon_live_actions.py`: run id and Undo text, no-Undo text, error after a write, failing run close.
+- `extension/test/unit/problems.controller.test.ts`: stopped or unreadable answer offers Undo, no-Undo line. Not run in this review (no installed dependencies in the worktree).
+
 ---
 
 ## Commits
+
+- fd026b44, 047abb8d, b1da3920 (changelog), and the gap e review commit.
 
 ---
 
