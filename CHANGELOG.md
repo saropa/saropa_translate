@@ -48,6 +48,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The background helper's job rows say a failed job's cause in plain words with what to do (disk full, Ollama stopped, unreadable file and more), from a new `cause_code` on the job status
 - Problems: an html_tm text whose `[[x]]` tokens only differ in spacing (`[[ a ]]`) or in a swapped open and close of one pair now gets a Fix (`repair`); a token lost, added or renamed says in one sentence that no automatic fix is safe and to edit the text or translate it again
 - Problems: Revert This Text to English (row menu) and Revert N Texts to English (selection bar) take wrong-script translations (Korean in Hebrew) back to English in one run with one backup and Undo, with no model run; `translate.py repair <project> --revert-script --preview|--apply --select FILE`
+- Setup has a new step, After Translating, listed right after Languages: the project's steps after a run (publishing, code generation) were the last closed card of Languages and nobody found them. Each step shows its name, one plain sentence of what it does and why, and its status (off until allowed); one Details toggle holds Allow Step, Run Now, the switch, Open Log, Edit and Remove. Ready-made steps for Saropa Contacts and saropa.com come in a picker with the recognized project already selected; nothing is added or run without a click. At most six controls show before anything is opened.
 
 ### Fixed
 
@@ -67,6 +68,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - `singular_guard.lost_pairs` is the one reader of dropped singular wording, shared by the write guard and the recovery (`fixes.restore_singular_fix`)
 - `translate.py keyscan remove <project> --record-run RUN` records the Undo of a removal run that was cut off; every removal prints its run id and backup folder on stderr before its first write.
 - Tests for the `[[x]]` token repair and the wrong-script revert in `scripts/.shared/hub/tests/test_repair_markup_revert.py` and `extension/test/unit/problems.revert.test.ts`
+- The after_run presets answer carries an `about` map (one plain sentence per step name), kept beside the steps because a step is written verbatim into the project's settings; Languages keeps one line with the step count and a link to After Translating
+- Tests for After Translating in `extension/test/unit/after.tab.test.ts` (moved from the Languages tests) and `scripts/.shared/hub/tests/test_after_run.py`
 
 ---
 

@@ -71,6 +71,8 @@ export function sections(t: Translate): Section[] {
       { tab: "engines", icon: "server-process", label: t("Engine") },
       // The project's own setup (UI plan 4.3a): its languages, file changes, translation files and choices.
       { tab: "languages", icon: "list-unordered", label: t("Languages") },
+      // What the project does once translations are written (publish, code generation): off until the owner turns a step on.
+      { tab: "after", icon: "tasklist", label: t("After Translating") },
       { tab: "settings", icon: "settings-gear", label: t("Settings") },
       // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. No number.
       { tab: "projects", icon: "list-ordered", label: t("Projects") },
@@ -204,6 +206,8 @@ export const ENTRY_CHECKS: Readonly<Partial<Record<TabId, CheckKind>>> = {
   engines: "engines",
   // The project settings check: the language list and the translation files the page shows.
   languages: "projconf",
+  // The steps after translation (their own check, so only this row spins while it is read).
+  after: "after_run",
   // pc, not settings: the Settings count and its "Checked" time come from the PC check.
   settings: "pc",
   // The project list comes from the settings check (`projects list --json`).

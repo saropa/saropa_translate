@@ -18,7 +18,7 @@
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
 // W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
 // "logs" offers no command-line function: it reads the run logs the other tabs' runs write.
-export const INVENTORY_TABS = ["engines", "languages", "settings", "projects", "problems", "issues", "reports",
+export const INVENTORY_TABS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports",
   "translate", "review", "finish", "benchmark", "logs"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
@@ -170,12 +170,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("report.page_locale", "reports"),
   // The jobs file is written only by the background helper, which no screen can start yet.
   without("report.jobs", "reports", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
-  // UI plan 9.6 (work item 18): the project's own steps after a translation run, on Setup > Languages
-  // ("After translation finishes"). run-auto is started by services/afterRunAuto.ts when a translation run ends, and
+  // UI plan 9.6 (work item 18): the project's own steps after a translation run, on Setup > After Translating. run-auto is started by services/afterRunAuto.ts when a translation run ends, and
   // with --when before before every translation run a screen starts (Translate, a regional write, a Review redo; 18b).
   // interpreters is read by the after_run check;
   // python is each script card's Python list.
-  control("after_run", "languages", { note: "a step runs only after the owner's click or opt-in" }),
+  control("after_run", "after", { note: "a step runs only after the owner's click or opt-in" }),
   control("coverage_report.readme", "reports"),
   // The README card and its confirmation bar show the preview (--readme --preview) before anything is written.
   auto("coverage_report.preview", "reports", { by: "checks/kinds/reports.ts" }),

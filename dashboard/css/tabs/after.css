@@ -1,0 +1,15 @@
+/*
+ * Setup > After Translating tab styles. The page reuses the Languages classes for its list, fields and form (lang-*, set-*);
+ * only what is its own is here. Colors only through the tokens in css/tokens.css; no raw color values (a test checks every
+ * file in this folder); spacing on the space tokens.
+ */
+
+/* The one plain sentence of a step reads as body text, the same size as the step's name. */
+.after-about { margin: 0; overflow-wrap: anywhere; }
+/* A step is a row of a list: a hairline between rows, as in a tree or the Problems panel (style guide 5.3). */
+.after-step { padding: var(--space-2) 0; border-top: 1px solid var(--screen-border); }
+.after-step:first-child { border-top: 0; }
+/* The ready-made picker: its sentence, then the list and Add Steps on one line that wraps on a narrow panel. */
+.after-presets { display: flex; flex-direction: column; gap: var(--space-2); }
+/* A step's closed Details sits last in its row and never draws a second hairline inside the row's own. */
+.after-details { margin-top: var(--space-1); }

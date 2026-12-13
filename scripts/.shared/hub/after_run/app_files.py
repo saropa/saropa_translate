@@ -471,7 +471,7 @@ def links(hub: Path, root: Path, config: project_config.ProjectConfig) -> list[d
             keep_link(hub, root, resource.name, options[0], FOUND)
             out.append({"resource": resource.name, "app": options[0], "how": FOUND, "options": options})
         else:
-            # Several look like copies: the best is used until the owner picks one on Setup > Languages.
+            # Several look like copies: the best is used until the owner picks one on Setup > After Translating.
             out.append({"resource": resource.name, "app": options[0], "how": DEFAULT, "options": options})
     return out
 

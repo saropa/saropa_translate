@@ -18,11 +18,11 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 ## 2. Structure rules
 
 1. **Three editor screens, translation first**: Translate (Translate, Review, Commit), Check (Problems, Issues,
-   Reports), Setup (Engine, Languages, Settings, Projects, then the optional Compare Models). Translate's first
+   Reports), Setup (Engine, Languages, After Translating, Settings, Projects, then the optional Compare Models). Translate's first
    tab is the home: the Translate button or the steps that block it, the run panel, and the language table
    (Overview is no tab; its repair cards are on Problems, its project notes on Setup > Languages, its export
    and Check Every Project on Reports). Commit commits the translation files (the tab once named Finish).
-   Languages holds the open project's own setup; Settings is tool-wide; Projects is the tool-wide list of
+   Languages holds the open project's own setup; After Translating holds the steps the project runs after a run (publishing, code generation): three visible lines per step, one Details toggle, at most six controls before any toggle opens; Settings is tool-wide; Projects is the tool-wide list of
    projects (background runs on or off, priority, Open). The user meets Setup through the home's fix buttons.
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
 2. **The sidebar** has three sections in the same order, Translate, Check, Setup; Setup is collapsed by

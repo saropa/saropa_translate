@@ -75,7 +75,7 @@ Detection: a folder in the project (not one the tool writes, not `tmp`/`temp`) w
 
 ## `presets` (always JSON)
 
-`{"schema": "after-run-presets.v1", "presets": [{"id": "saropa_contacts_upload", "name", "suggested", "steps": [...]}]}`.
+`{"schema": "after-run-presets.v1", "presets": [{"id": "saropa_contacts_upload", "name", "suggested", "steps": [...], "about": {"<step name>": "one plain sentence"}}]}`; `about` is kept beside the steps (a step is written verbatim into the project's settings) and Setup > After Translating shows it as the step's sentence.
 
 ## Project scripts (work item 18b)
 

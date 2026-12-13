@@ -16,7 +16,6 @@ import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, KeptStore, TabContext } from "../../src/screens/tab";
 import { LanguagesState, controller, languagesState } from "../../src/screens/tabs/languages";
 import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
-import { patternsForPick, runBeforeSteps } from "../../src/screens/tabs/afterRunSteps";
 import { keptKey } from "../../src/git/finishModel";
 import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -90,7 +89,7 @@ function fakeCtx(checks: Partial<Record<CheckKind, CheckResult>>, opts: {
 
 describe("languages controller", () => {
   it("is second in Setup, after Engines; the optional Compare Models is last (W10)", () => {
-    assert.deepEqual(SECTION_TABS.setup, ["engines", "languages", "settings", "projects", "benchmark"]);
+    assert.deepEqual(SECTION_TABS.setup, ["engines", "languages", "after", "settings", "projects", "benchmark"]);
   });
 
   // W10: Choose English File… on the Translate home and Setup > Engine opens this page with { pick: "source" }.
@@ -293,221 +292,6 @@ describe("languages: saropa.com support", () => {
   });
 });
 
-/** The after_run check with one reversible and one irreversible step (UI plan 9.6). */
-function withSteps(over: Record<string, unknown> = {}): Partial<Record<CheckKind, CheckResult>> {
-  const step = (name: string, irreversible: boolean) => ({ name, command: `python ${name}.py`, irreversible,
-    note: irreversible ? "Uploads without asking." : null, exit_codes: {}, enabled: true, changed: false, auto: false, last: null });
-  return { ...results(), after_run: passed("after_run", { list: { schema: "after-run-steps.v1", project: "my_app", error: null, approved: true,
-    log_folder: "D:\\src\\my_app\\reports\\after_run", steps: [step("regen", false), step("publish", true)], applied: false, refused: [], ...over },
-  presets: [{ id: "saropa_contacts_upload", name: "Saropa Contacts upload", suggested: true,
-    steps: [{ name: "regen", command: ["python", "regen.py"] }, { name: "publish", command: ["python", "publish.py"], irreversible: true }] },
-  { id: "other", name: "Other", suggested: false, steps: [{ name: "x", command: "x" }] }] }) };
-}
-
-describe("languages: after translation finishes", () => {
-  it("lists the steps with one-click tokens only for a step that can be undone, and marks a preset already added", () => {
-    const s = languagesState(fakeCtx(withSteps()).ctx).afterRun;
-    assert.equal(s.state, "ready");
-    assert.deepEqual(s.steps.map((x) => [x.name, x.runToken, x.autoToken]),
-      [["regen", "tok:afterRun:run:regen", "tok:afterRun:auto:regen"], ["publish", null, null]]);
-    assert.deepEqual(s.presets.map((p) => [p.id, p.added]), [["saropa_contacts_upload", true], ["other", false]]);
-  });
-
-  it("Allow Step asks in the step's card and runs enable only on the confirm click", async () => {
-    const memory: Record<string, unknown> = {};
-    const { ctx, rec } = fakeCtx(withSteps(), { memory });
-    await controller.handle("afterAllow", { name: "regen" }, ctx);
-    assert.equal(rec.runs.length, 0);
-    assert.equal(rec.confirms[0].action, "Allow Step");
-    assert.equal(rec.confirms[0].anchor, "after:regen");
-    assert.match(rec.confirms[0].text, /python regen\.py/);
-    const click = fakeCtx(withSteps(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
-    await controller.confirm!("c1", click.ctx);
-    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "enable", "regen", "--json"]);
-    // Not a click: nothing runs.
-    const noClick = fakeCtx(withSteps(), { memory, rec: { runs: [], confirms: [], opened: [], refreshes: 0 }, clicked: false });
-    await controller.confirm!("c1", noClick.ctx);
-    assert.equal(noClick.rec.runs.length, 0);
-  });
-
-  it("an irreversible step asks with its note and runs with --confirm-irreversible; a changed command is not run", async () => {
-    const memory: Record<string, unknown> = {};
-    const { ctx, rec } = fakeCtx(withSteps(), { memory });
-    await controller.handle("afterRun", { name: "publish" }, ctx);
-    assert.match(rec.confirms[0].text, /^Uploads without asking\./);
-    const click = fakeCtx(withSteps(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
-    await controller.confirm!("c1", click.ctx);
-    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "run", "publish", "--confirm-irreversible", "--json"]);
-    assert.equal(rec.runs[0].writesProject, true);
-    assert.ok(!rec.runs[0].ownerGo);
-    const stale = fakeCtx(withSteps(), { memory, clicked: true,
-      confirmData: { kind: "afterRun", action: "run", name: "publish", command: "python other.py" } });
-    await controller.confirm!("c2", stale.ctx);
-    assert.equal(stale.rec.runs.length, 0);
-    assert.match(languagesState(stale.ctx).afterRun.steps[1].result?.line || "", /changed since it was shown/);
-  });
-
-  it("turning the automatic run off needs no question; on for an irreversible step asks first", async () => {
-    const { ctx, rec } = fakeCtx(withSteps());
-    await controller.handle("afterAuto", { name: "regen", on: false }, ctx);
-    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "auto", "regen", "off", "--json"]);
-    await controller.handle("afterAuto", { name: "publish", on: true }, ctx);
-    assert.equal(rec.runs.length, 1);
-    assert.equal(rec.confirms[0].action, "Turn On");
-  });
-
-  it("adds a preset's steps and a typed step through projconf, and says what is missing", async () => {
-    const { ctx, rec } = fakeCtx(withSteps());
-    await controller.handle("afterAddPreset", { id: "other" }, ctx);
-    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-after-step", "--value", "{\"name\":\"x\",\"command\":\"x\"}", "--json"]);
-    await controller.handle("afterAdd", { name: "", command: "x" }, ctx);
-    assert.equal(rec.runs.length, 1);
-    assert.match(languagesState(ctx).afterRun.result?.line || "", /Type a name and a command/);
-    await controller.handle("afterAdd", { name: "Zip", command: "zip -r out.zip l10n", irreversible: true }, ctx);
-    assert.equal(JSON.parse(rec.runs[1].args[6]).irreversible, true);
-  });
-
-  it("an unknown step name runs nothing and reads the list again", async () => {
-    const { ctx, rec } = fakeCtx(withSteps());
-    await controller.handle("afterRun", { name: "rm -rf" }, ctx);
-    await controller.handle("afterRemove", { name: "nope" }, ctx);
-    assert.equal(rec.runs.length + rec.confirms.length, 0);
-  });
-});
-
-/** The after_run check with one project script (18b): its Python, the installs found and a before step. */
-function withScript(python: Record<string, unknown> = {}, when = "check"): Partial<Record<CheckKind, CheckResult>> {
-  const py = { path: "D:\\Tools\\Python\\Python314\\python.exe", chosen: false, version: "3.14.0", free_threaded: false, ok: true,
-    problem: null, problem_text: null, requires: ">=3.10", ...python };
-  const script = { name: "Check keys", command: "python tools/check.py --strict", irreversible: false, note: null, exit_codes: {},
-    enabled: true, changed: false, auto: true, last: null, when, kind: "script", script: "tools/check.py", args: ["--strict"],
-    cwd: "tools", requires_python: ">=3.10", python: py };
-  return { ...results(), after_run: passed("after_run", { list: { schema: "after-run-steps.v1", project: "my_app", error: null,
-    approved: true, log_folder: "L", steps: [script], applied: false, refused: [] }, presets: [],
-  interpreters: [{ path: "D:\\Tools\\Python\\Python314\\python.exe", version: "3.14.0", free_threaded: false, problem: null },
-    { path: "C:\\Python312\\python.exe", version: "3.12.4", free_threaded: false, problem: null }] }) };
-}
-
-describe("languages: project scripts (18b)", () => {
-  it("lists the default, each install with its version and path, and Browse; shows when and the folder", () => {
-    const s = languagesState(fakeCtx(withScript()).ctx).afterRun.steps[0];
-    assert.equal(s.kind, "script");
-    assert.equal(s.when, "check");
-    assert.equal(s.cwd, "tools");
-    assert.deepEqual(s.pythons.map((o) => [o.value, o.selected]), [["default", true],
-      ["D:\\Tools\\Python\\Python314\\python.exe", false], ["C:\\Python312\\python.exe", false], ["browse", false]]);
-    assert.match(s.pythons[2].label, /^Python 3\.12\.4 · C:\\Python312\\python\.exe$/);
-  });
-
-  it("a browsed Python not in the scan is still listed and selected", () => {
-    const s = languagesState(fakeCtx(withScript({ chosen: true, path: "E:\\py\\python.exe", version: "3.11.2" })).ctx).afterRun.steps[0];
-    assert.deepEqual(s.pythons.filter((o) => o.selected).map((o) => o.value), ["E:\\py\\python.exe"]);
-  });
-
-  it("a path asks in the step's card and is kept only on the confirm click; default needs no question", async () => {
-    const memory: Record<string, unknown> = {};
-    const { ctx, rec } = fakeCtx(withScript(), { memory });
-    await controller.handle("afterPython", { name: "Check keys", choice: "C:\\Python312\\python.exe" }, ctx);
-    assert.equal(rec.runs.length, 0);
-    assert.equal(rec.confirms[0].action, "Use This Python");
-    assert.equal(rec.confirms[0].anchor, "after:Check keys");
-    const click = fakeCtx(withScript(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
-    await controller.confirm!("c1", click.ctx);
-    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "python", "Check keys", "C:\\Python312\\python.exe", "--json"]);
-    await controller.handle("afterPython", { name: "Check keys", choice: "default" }, ctx);
-    assert.deepEqual(rec.runs[1].args, ["after_run", FOLDER, "python", "Check keys", "default", "--json"]);
-  });
-
-  it("Browse opens the file picker; a cancel changes nothing, a pick asks first", async () => {
-    const none = fakeCtx(withScript(), { picked: null });
-    await controller.handle("afterPython", { name: "Check keys", choice: "browse" }, none.ctx);
-    assert.equal(none.rec.runs.length + none.rec.confirms.length, 0);
-    const some = fakeCtx(withScript(), { picked: "E:\\py\\python.exe" });
-    await controller.handle("afterPython", { name: "Check keys", choice: "browse" }, some.ctx);
-    assert.equal(some.rec.runs.length, 0);
-    assert.match(some.rec.confirms[0].text, /E:\\py\\python\.exe/);
-  });
-
-  it("adds a script step with its inputs one per line, version, folder and when", async () => {
-    const { ctx, rec } = fakeCtx(withScript());
-    await controller.handle("afterAdd", { kind: "script", name: "Lint", script: "", args: "", cwd: "", requires: "", when: "after" }, ctx);
-    assert.equal(rec.runs.length, 0);
-    assert.match(languagesState(ctx).afterRun.result?.line || "", /Choose the script's file/);
-    // What was typed is kept for the form.
-    assert.equal(languagesState(ctx).afterRun.draft?.name, "Lint");
-    await controller.handle("afterAdd", { kind: "script", name: "Lint", script: "tools/lint.py", args: "--all\n\nmy file.txt\n",
-      cwd: "tools", requires: ">=3.12", when: "before" }, ctx);
-    assert.deepEqual(JSON.parse(rec.runs[0].args[6]), { name: "Lint", script: "tools/lint.py", args: ["--all", "my file.txt"],
-      requires_python: ">=3.12", cwd: "tools", when: "before" });
-    assert.equal(languagesState(ctx).afterRun.draft, null);
-  });
-
-  it("Choose File keeps a script inside the project, relative, and refuses one outside", async () => {
-    const inside = fakeCtx(withScript(), { picked: FOLDER + "\\tools\\gen.py" });
-    await controller.handle("afterPickScript", { draft: { kind: "script", name: "Gen" } }, inside.ctx);
-    assert.equal(languagesState(inside.ctx).afterRun.draft?.script, "tools/gen.py");
-    assert.equal(languagesState(inside.ctx).afterRun.draft?.name, "Gen");
-    const outside = fakeCtx(withScript(), { picked: "D:\\elsewhere\\gen.py" });
-    await controller.handle("afterPickScript", { draft: { kind: "script", name: "Gen" } }, outside.ctx);
-    assert.equal(languagesState(outside.ctx).afterRun.draft?.script, "");
-    assert.match(languagesState(outside.ctx).afterRun.result?.line || "", /inside this project's folder/);
-  });
-
-  it("Edit fills the form from a step; a renamed step is added and the old name removed", async () => {
-    const { ctx, rec } = fakeCtx(withScript());
-    await controller.handle("afterEdit", { name: "Check keys" }, ctx);
-    const draft = languagesState(ctx).afterRun.draft!;
-    assert.deepEqual([draft.kind, draft.script, draft.args, draft.cwd, draft.requires, draft.when, draft.editing],
-      ["script", "tools/check.py", "--strict", "tools", ">=3.10", "check", "Check keys"]);
-    await controller.handle("afterAdd", { ...draft, name: "Check all keys" }, ctx);
-    assert.deepEqual(rec.runs.map((r) => r.args[4]), ["add-after-step", "remove-after-step"]);
-    assert.equal(rec.runs[1].args[6], "Check keys");
-  });
-
-  it("the tool is asked for the steps before every translation run, and a failure says why", async () => {
-    // Fix: a list showing no step before a run on (read, or never read) skipped the
-    // run; the switch can be turned on from a console, so the tool is asked whatever the list says.
-    for (const known of [withScript({}, "after"), results()]) {
-      const asked = fakeCtx(known);
-      await runBeforeSteps(asked.ctx);
-      assert.deepEqual(asked.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
-      assert.equal(asked.rec.runs[0].liveOutput, true, "the steps' output shows in the bar while they run");
-      // Marked, so the automatic commit and the steps after translation do not follow it.
-      assert.equal((asked.rec.runs[0] as { beforeTranslation?: boolean }).beforeTranslation, true);
-    }
-    // Nothing on: the tool's empty answer lets the translation run start.
-    const empty = fakeCtx(results());
-    empty.ctx.run = async () => ({ ok: true, code: 0, reason: "exit", log: "L.log", summary: "Finished.",
-      json: { schema: "after-run-result.v1", project: "my_app", runs: [], refused: [], skipped: [] } }) as RunOutcome;
-    assert.deepEqual(await runBeforeSteps(empty.ctx), { ok: true });
-    const on = fakeCtx(withScript({}, "before"));
-    assert.deepEqual(await runBeforeSteps(on.ctx), { ok: false, log: "L.log",
-      line: "Not translated: a step before translation did not finish (Finished.). Fix it on Setup > Languages, then translate again." });
-    assert.deepEqual(on.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
-    assert.ok(!on.rec.runs[0].ownerGo);
-    // Asked before every run: an answer with nothing set to run leaves no trace (no log, no bar).
-    const quietWhen = (on.rec.runs[0] as { quietWhen?: (json: unknown) => boolean }).quietWhen;
-    assert.ok(quietWhen?.({ schema: "after-run-result.v1", project: "my_app", runs: [], refused: [], skipped: [] }));
-    // Stop on the steps: the run bar says so; no "did not finish" problem line, and no translation follows.
-    const stopped = fakeCtx(results());
-    stopped.ctx.run = async () => ({ ok: false, code: null, reason: "cancel", log: null, summary: "Stopped.", json: null }) as RunOutcome;
-    assert.deepEqual(await runBeforeSteps(stopped.ctx), { ok: false, stopped: true, line: "", log: null });
-  });
-
-  it("the screen draws the Python list, the version need and the when line; a pick sends afterPython", () => {
-    const s = screen({ ...languagesState(fakeCtx(withScript({ ok: false, problem: "wrong_version",
-      problem_text: "This script needs Python >=3.10; X is 3.9.0. Choose another Python in the script's Python list." })).ctx), confirm: null });
-    assert.deepEqual(s.errors, []);
-    const text = s.root.textContent;
-    assert.ok(text.includes("Needs Python >=3.10."));
-    assert.ok(text.includes("A check: runs after the other steps"));
-    assert.ok(text.includes("Working folder: tools."));
-    assert.ok(text.includes("Choose another Python in the script's Python list."));
-    const picks = s.root.findAll((e) => e.tagName === "select" && (e.getAttribute("aria-label") || "").startsWith("The Python that runs"));
-    assert.equal(picks.length, 1);
-  });
-});
-
 /** Draw the Languages screen for a state in a fake window. */
 function screen(state: unknown) {
   const win = new FakeWindow();
@@ -642,38 +426,21 @@ describe("languages screen", () => {
     assert.equal(screen(stateFor()).buttons("Keep This List").length, 0);
   });
 
-  it("After translation finishes: Allow Step, Run Now by token, the switch and a preset send their own messages", () => {
-    const base = languagesState(fakeCtx(withSteps()).ctx);
-    const steps = base.afterRun.steps.map((x, i) => (i === 0 ? x : { ...x, enabled: false, changed: true }));
-    const s = screen(stateFor({ afterRun: { ...base.afterRun, steps } }));
-    assert.deepEqual(s.errors, []);
-    assert.ok(s.root.textContent.includes("After translation finishes"));
-    assert.ok(s.root.textContent.includes("Changed since it was allowed."));
-    s.buttons("Run Now")[0].click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "confirm", tab: "languages", confirmId: "tok:afterRun:run:regen" });
-    s.buttons("Allow Step")[0].click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAllow", args: { name: "publish" } });
-    const sw = s.root.findAll((e) => e.getAttribute("aria-label") === "Run regen automatically after a run")[0];
-    sw.click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "confirm", tab: "languages", confirmId: "tok:afterRun:auto:regen" });
-    s.buttons("Add Other")[0].click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAddPreset", args: { id: "other" } });
-    assert.ok(!/languages\.after\./.test(s.root.textContent));
+  // Owner: the steps after translation were never found in the last closed card here. They are their own Setup step; this page
+  // keeps one line with the count and a navigation link, which sends openAfter and runs nothing itself.
+  it("says how many steps run after translating and links to After Translating; drawn only when the list was read", () => {
+    const s = screen(stateFor({ afterSteps: { total: 2, auto: 1 } }));
+    assert.ok(s.root.textContent.includes("2 steps after translating, 1 run by themselves."));
+    s.buttons("Open After Translating")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "openAfter", args: null });
+    assert.equal(screen(stateFor({ afterSteps: null })).buttons("Open After Translating").length, 0);
   });
 
-  it("the last automatic run's failed Git step says so with Open Commit; waiting is plain info", () => {
-    const base = languagesState(fakeCtx(withSteps()).ctx);
-    const failed = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: false,
-      last: { at: "2026-12-04T15:00:00Z", outcome: "git_failed", lines: ["hook said no"], runs: [], log: null, logRef: null } } } }));
-    assert.ok(failed.root.textContent.includes("the automatic commit failed"));
-    failed.buttons("Open Commit")[0].click();
-    assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "switchTab", tab: "finish" });
-    const waiting = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: true, last: null } } }));
-    assert.ok(waiting.root.textContent.includes("wait for the automatic commit after review"));
-    // Waiting for the work under way is plain information too, with no Finish to open.
-    const put = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: true, forRun: true, last: null } } }));
-    assert.ok(put.root.textContent.includes("start when the current work ends"));
-    assert.equal(put.buttons("Open Commit").length, 0);
+  it("openAfter opens the After Translating tab and redraws", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    await controller.handle("openAfter", null, ctx);
+    assert.deepEqual(rec.opened, ["after"]);
+    assert.equal(rec.refreshes, 1);
   });
 
   it("languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice", () => {
@@ -688,64 +455,5 @@ describe("languages screen", () => {
     box.dispatch("change");
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "projectSetting",
       args: { id: "E3", locale: "de", on: false } });
-  });
-});
-
-/** The app_files check with two sets whose files are named alike, the first with several folders to choose from. */
-function twoSets(): Partial<Record<CheckKind, CheckResult>> {
-  const set = (resource: string, folder: string) => ({ resource, translation: `${folder}/app_{file_tag}.arb` });
-  return { ...withSteps(), app_files: passed("app_files", { schema: "app-files.v1", folder: FOLDER, error: null, pending: 0,
-    sets: [set("app", "lib/l10n"), set("ext", "ext/l10n")],
-    links: [{ ...set("app", "lib/l10n"), app: "assets/l10n/app_{file_tag}.arb", how: "default",
-      options: ["assets/l10n/app_{file_tag}.arb", "web/l10n/app_{file_tag}.arb"], pending: 0, languages: [] }] }) };
-}
-
-describe("languages: the app's files", () => {
-  const sets = [{ resource: "app", translation: "lib/l10n/app_{file_tag}.arb" }, { resource: "ext", translation: "ext/l10n/app_{file_tag}.arb" }];
-  const of = (file: string, links: Parameters<typeof patternsForPick>[2] = []) => patternsForPick(sets, file, links).map((p) => p.resource);
-
-  it("gives a picked file to the set that corresponds, and leaves only a real tie open", () => {
-    // The set's own folder, the folder the comparison of texts tied to a set, then the closer path.
-    assert.deepEqual(of("ext/l10n/app_de.arb"), ["ext"]);
-    assert.deepEqual(of("public/app_de.arb", [{ resource: "ext", app: null, options: ["public/app_{file_tag}.arb"] }]), ["ext"]);
-    assert.deepEqual(of("ext/build/app_de.arb"), ["ext"]);
-    assert.deepEqual(of("assets/l10n/app_de.arb"), ["app", "ext"]);
-    assert.deepEqual(of("assets/l10n/other_de.arb"), []);
-  });
-
-  it("asks in the section which set a tied pick is for, and keeps only the answer", async () => {
-    const memory: Record<string, unknown> = {};
-    const { ctx, rec } = fakeCtx(twoSets(), { memory, picked: path.join(FOLDER, "public", "l10n", "app_de.arb") });
-    await controller.handle("afterAppFilesPick", null, ctx);
-    assert.equal(rec.runs.length, 0, "nothing is kept before the answer");
-    const state = languagesState(ctx);
-    assert.deepEqual(state.afterRun.appFiles!.ask, { folder: "public/l10n",
-      sets: [{ resource: "app", translation: "lib/l10n" }, { resource: "ext", translation: "ext/l10n" }] });
-    const s = screen({ ...state, confirm: null });
-    s.buttons("Copy of ext/l10n")[0].click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAppFilesSet", args: { resource: "ext" } });
-    await controller.handle("afterAppFilesSet", { resource: "ext" }, ctx);
-    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "app-files-link", "ext", "public/l10n/app_{file_tag}.arb", "--json"]);
-    assert.equal(languagesState(ctx).afterRun.appFiles!.ask, null);
-  });
-
-  it("shows the tool's refusal of the translation folder in the section", async () => {
-    const { ctx } = fakeCtx(twoSets(), { picked: path.join(FOLDER, "lib", "l10n", "app_de.arb") });
-    const reason = "lib/l10n holds the translation files. Choose the folder that holds the app's own copy.";
-    ctx.run = async () => ({ ok: false, code: 1, reason: "exit", log: null, summary: "",
-      json: { schema: "app-files.v1", refused: [{ reason_key: "after_run.refused.own_folder", reason }] } }) as RunOutcome;
-    await controller.handle("afterAppFilesPick", null, ctx);
-    assert.equal(languagesState(ctx).afterRun.result?.line, reason);
-  });
-
-  // With the default already selected, picking it again sends no change event: the button is how it is confirmed.
-  it("keeps the shown folder of several with one button, only while it is a default", () => {
-    const s = screen({ ...languagesState(fakeCtx(twoSets()).ctx), confirm: null });
-    s.buttons("Keep This Folder")[0].click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAppFiles",
-      args: { resource: "app", value: "assets/l10n/app_{file_tag}.arb" } });
-    const chosen = twoSets();
-    (chosen.app_files!.data as { links: { how: string }[] }).links[0].how = "chosen";
-    assert.equal(screen({ ...languagesState(fakeCtx(chosen).ctx), confirm: null }).buttons("Keep This Folder").length, 0);
   });
 });
