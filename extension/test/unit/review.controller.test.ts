@@ -977,6 +977,8 @@ describe("review tab: every project and restore", () => {
     await controller.handle("pastOpen", {}, r.ctx);
     assert.deepEqual(r.runs[0].args, ["redo", "review", FOLDER, "--all", "--format", "json"]);
     assert.equal(r.runs[0].auto, true);
+    // A failed read is said in the card with Try Again and Open Log, so the run bar steps aside after the read.
+    assert.equal(r.runs[0].resultInTab, true);
     assert.equal(r.view().past!.entries!.length, 1);
     assert.equal(r.view().past!.runs[0].at, "2026-11-29T10:00:00Z");
     // A run the card has seen and a decision the tool knows are passed on; an invented run is not.
@@ -995,6 +997,7 @@ describe("review tab: every project and restore", () => {
     const r = rig({ checks: { review: ok("review", data) }, answer: (run) => (run.args.includes("--apply") ? {} : { json: preview }) });
     await controller.handle("restoreOpen", {}, r.ctx);
     assert.deepEqual(r.runs[0].args, ["restore", FOLDER, "--run=r1", "--json"]);
+    assert.equal(r.runs[0].resultInTab, true, "the card says a failed read; the run bar does not repeat it");
     assert.equal(r.view().restore!.items!.length, 1);
     await controller.handle("restoreBackup", { ids: [], includeProtected: false }, r.ctx);
     assert.equal(r.runs.length, 1);
