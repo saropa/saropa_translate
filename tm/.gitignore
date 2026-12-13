@@ -1,0 +1,3 @@
+# Dart tool output: pub cache links and build hooks (the bundled SQLite build).
+.dart_tool/
+build/
