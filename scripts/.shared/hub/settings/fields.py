@@ -32,6 +32,7 @@ from pathlib import Path
 import data_paths as _data_paths
 from hub.keystore import optin as _cloud
 from hub.keystore import store as _keystore
+from hub.memory import removals as _removals
 from hub.project_config import schema as _config_schema
 from hub.translate import nearby as _nearby
 
@@ -308,6 +309,9 @@ SHARED: dict[str, tuple[object, Validator]] = {
     # Settings UI ruling O-S5: more folders never changed by the tool, read by target_paths.is_protected
     # through data_paths (which names the setting, since it is read before the hub package is importable).
     _data_paths.PROTECTED_SETTING: ([], _protected_folders),
+    # Contract C12 points 1-2 (owner ruling 2026-12-13): remove a value failing a hard check as soon as a
+    # check finds it; default off, so only the owner's click removes. Name and default live in hub.memory.removals.
+    _removals.SETTING: (_removals.DEFAULT, _flag),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}

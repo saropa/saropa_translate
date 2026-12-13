@@ -344,6 +344,8 @@
       parts.notice = el("div", { class: "pr-notice-slot" });
       parts.confirm = el("div", { class: "pr-confirm-slot" });
       parts.bad = el("div", { class: "pr-bad-slot" });
+      // C12 points 1-2: every removed translation counted, the texts that keep breaking with their help.
+      parts.removals = el("div", { class: "pr-removals-slot" });
       parts.plurals = el("div", { class: "pr-plurals-slot" });
       // The Long texts card: translations over the length limit, each with Accept This Text.
       parts.long = el("div", { class: "pr-long-slot" });
@@ -403,7 +405,7 @@
         // What is inside, in plain words, so nothing behind the toggle is a surprise.
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.historyBar, parts.more, parts.historyHost,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.removals, parts.historyBar, parts.more, parts.historyHost,
         parts.listTitle, parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
       rebuildList();
@@ -595,6 +597,7 @@
       drawLong();
       drawRepairs();
       drawBad();
+      drawRemovals();
       drawChips();
       drawFilters();
       drawKnown();
@@ -1662,6 +1665,51 @@
         ] }).node);
     }
 
+    /**
+     * Removed translations (C12 points 1-2): how many texts were removed, by a click or by the setting "Always remove
+     * broken translations", and the texts that keep breaking, each with its help in the same card (style guide 7.11):
+     * Show Text (its row offers Edit, which writes it by hand, and Add to Glossary) and Choose Another Model.
+     * Closed by default; it asks for attention only while a text keeps breaking.
+     */
+    function drawRemovals() {
+      parts.removals.replaceChildren();
+      const r = state.removals;
+      if (!r) { return; }
+      const children = [];
+      if (r.unreadable) {
+        children.push(el("p", { text: t("problems.removals.unreadable") }));
+      } else if (r.texts) {
+        children.push(el("p", { text: tp("problems.removals.text", r.texts, { removals: kit.number(r.removals) }) }));
+        if (r.bySetting) {
+          children.push(el("p", { class: "kit-muted", text: tp("problems.removals.by_setting", r.bySetting) }));
+        }
+      } else {
+        children.push(el("p", { class: "kit-muted", text: t("problems.removals.none") }));
+      }
+      // Where the setting is changed, with its state, so the card says why texts left by themselves.
+      children.push(el("div", { class: "pr-line" }, [
+        el("span", { class: "pr-text kit-muted", text: t(r.alwaysRemove ? "problems.removals.setting_on" : "problems.removals.setting_off") }),
+        kit.button({ label: t("problems.removals.settings"), kind: "link", icon: "arrow-right", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "settings"); } })]));
+      if (r.repeats) {
+        children.push(el("p", { class: "pr-check-line", text: tp("problems.removals.repeats", r.repeats) }));
+        (r.top || []).forEach(function (line) {
+          const words = { id: line.key, language: line.language, count: kit.number(line.count) };
+          children.push(el("div", { class: "pr-line pr-removal" }, [
+            el("span", { class: "pr-text", text: t("problems.removals.line", words) + (line.rejected
+              ? " " + tp("problems.removals.line_rejected", line.rejected) : "") }),
+            kit.button({ label: t("problems.removals.show"), kind: "secondary", busyOnClick: false,
+              ariaLabel: t("problems.button.aria", { action: t("problems.removals.show"), row: line.key }),
+              onClick: function () { ctx.op("showRemoved", { key: line.key, locale: line.locale }); } }),
+            kit.button({ label: t("problems.removals.model"), kind: "secondary", icon: "arrow-right", busyOnClick: false,
+              ariaLabel: t("problems.button.aria", { action: t("problems.removals.model"), row: line.key }),
+              onClick: function () { ctx.command("saropaTranslate.openScreen", "engines"); } })]));
+        });
+      }
+      parts.removals.appendChild(kit.fold({ id: "fold.problems.removals", title: t("problems.removals.title"), count: r.texts,
+        level: r.repeats || r.unreadable ? "attention" : null, class: "pr-removals", children: children }).node);
+    }
+
     /** The severity chips with the check's exact counts. */
     function drawChips() {
       const totals = state.totals || {};
@@ -2395,6 +2443,16 @@
       // look instead (plain information, not a warning; Open File below still opens its translation file).
       if (row.placesUnknown) {
         lines.push(el("p", { class: "kit-muted pr-places-unknown", text: t("problems.row.places_unknown", { id: row.key }) }));
+      }
+      // C12 points 1-2: this text was removed before. Removed twice or more, it keeps breaking: the line says how to help,
+      // with the help in the row (Edit writes it by hand, Add to Glossary in the menu) and Choose Another Model here.
+      if (row.removed) {
+        const again = row.removed.repeat;
+        lines.push(el("div", { class: "pr-line pr-removed" }, [el("span", { class: "pr-label", text: t("problems.row.removed") }),
+          el("span", { class: "pr-text" + (again ? " pr-check-line" : " kit-muted"), text: tp(again ? "problems.row.removed_again" : "problems.row.removed_once",
+            row.removed.count, { setting: kit.number(row.removed.bySetting) }) }),
+          again ? mark(kit.button({ label: t("problems.removals.model"), kind: "link", icon: "arrow-right", busyOnClick: false,
+            ariaLabel: named("model"), onClick: function () { ctx.command("saropaTranslate.openScreen", "engines"); } }), "model") : null]));
       }
       if (row.kind === HELD) {
         // Why this text is held, in the screen's own words (detail is the tool's stable code, not a sentence).
