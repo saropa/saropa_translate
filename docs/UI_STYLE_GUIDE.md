@@ -67,7 +67,12 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 7. **No mockups.** Screens are built in the extension and judged from real screenshots.
 8. **Developer functions** show only with the Setup gear option "Show tool developer functions".
 9. **Settings is tool-wide**: the open project's assistant choices first, then background runs, then one
-   "App-wide settings" section, closed by default, whose header shows the worst status inside it.
+   "Settings for all projects" section, all closed by default (a section that needs attention opens itself, so its
+   fix is on screen). A closed header says what is inside, or the worst status inside it. The healthy default is a
+   search box, the attention box and three headers (at most 6 controls). Inside the last section the groups sit
+   under plain task headings (Translating, Messages and screens, Folders and helper, AI assistants, This PC).
+   A tool term a new person does not know (translation memory) shows in plain words, with the tool's name and its
+   meaning in an (i) tooltip beside it, and the old name still finds the row in the search.
 
 ## 3. Words
 
