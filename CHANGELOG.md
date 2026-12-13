@@ -59,6 +59,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Overview, Problems: the run bar no longer repeats the sentence the card's own result line already says for report export, manifest texts, saving settings, Undo of a setting change or a removal, and a setting changed from a row
 - The refusal for a new `static_json` language file now says in plain words that the English file holds a list and names that English file, which the card links, instead of a path to the file that was never made.
 - Remove Unused Text: a removal that is stopped, fails or answers unreadably after deleting translations now offers Undo for what it deleted, a stopped removal names the texts left, and a removal whose Undo could not be recorded says so with where the files as they were are kept, instead of "A backup is kept.". The dashboard and agent removal return the Undo run and what the run-end check put back.
+- The "more texts translated wrongly" notification states the real cause and gives the earlier check time once: a checker update says the checker was updated and the files may be unchanged, and changed files no longer read as "language files changed by something else" (English files count too; a changed English text makes its old translation fail).
 
 ### Internal
 
