@@ -105,7 +105,10 @@ export function findingLine(check: ProjectCheck | null | undefined, file: string
     const forward = p.replace(/\\/g, "/");
     return foldCase ? forward.toLowerCase() : forward;
   };
-  const wanted = norm(path.relative(folder, file));
+  // Folded before relative() too: path.relative ignores case only on Windows, so a case-insensitive folder
+  // compared with POSIX path rules (or another casing of the folder) would otherwise give "../.." and no line.
+  const fold = (p: string) => (foldCase ? p.toLowerCase() : p);
+  const wanted = norm(path.relative(fold(folder), fold(file)));
   const rows: { key: string; resource: string; file?: string; line?: number | null }[] = [
     ...(check.problems || []), ...(check.extra_keys?.items || []), ...(check.unused || [])];
   for (const row of rows) {

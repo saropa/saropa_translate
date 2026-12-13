@@ -50,6 +50,8 @@ export function sections(t: Translate): Section[] {
   return [
     // The view id is protocol's RUN_VIEW, so the focus command of Show It and Resume names the same view.
     { id: "run", view: RUN_VIEW, title: t("Translate"), entries: [
+      // Activity plan section 3: the top row opens the one list of what runs, waits and finished today.
+      { tab: "activity", icon: "history", label: t("Activity") },
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
       // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). Its number is the
@@ -671,6 +673,8 @@ export const GET_STARTED_CONTEXT = "saropaTranslate.getStarted";
  * afterwards; links, the palette and notifications open screens without touching the sidebar.
  */
 export const SIDEBAR_CLICK = "sidebar";
+/** The status bar item's marker on openScreen: its click is a person's click (style guide 7.16). */
+export const STATUS_CLICK = "status";
 
 /** The walkthrough id in package.json; VS Code addresses it as "<extension id>#<this>". */
 export const WALKTHROUGH_ID = "getStarted";

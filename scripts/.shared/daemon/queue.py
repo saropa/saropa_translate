@@ -44,6 +44,10 @@ CANCELED = "canceled"
 LIMIT_STRINGS = "limit_strings"
 LIMIT_HOURS = "limit_hours"
 EXPIRED = "expired"
+# Activity plan 5.5: a job that was running when the helper stopped (PC restart, crash) waits paused for Resume Line.
+HELPER_CLOSED = "helper_closed"
+# Activity plan 5.4: Pause After {language} on a running translation.
+REASON_AFTER_LANGUAGE = "after_language"
 # Allowed state changes; anything else is a QueueError.
 _MOVES: dict[str, frozenset[str]] = {
     st.QUEUED: frozenset({st.RUNNING, st.JOB_PAUSED, st.STOPPED}),
@@ -85,6 +89,8 @@ class JobEntry:
         retry_at: after a transient engine failure, when the job may run again (stamp), else None.
         retries: transient failures in a row (the back-off doubles with each; a finished text resets it).
         log: the path of the job's newest run log (``log_layout``), or None before its first run.
+        result: what an ended job did (Activity plan 5.2), from its final state record, or None.
+        progress: a child job's live progress (in memory only), empty when it reported none.
     """
 
     job: dict
@@ -107,6 +113,12 @@ class JobEntry:
     retry_at: str | None = None
     retries: int = 0
     log: str | None = None
+    # Activity plan 5.2: what a finished job did (verdict, counts, next action, backup id for Undo This Run), from
+    # the final state record; None until the job ends or for a job that reported none.
+    result: dict | None = None
+    # Live progress of a child job (done, total, item, words), set by the runner in memory only: never journaled per
+    # tick (plan 5.2), so after a restart it is empty until the child reports again.
+    progress: dict = field(default_factory=dict)
 
     @property
     def job_id(self) -> str:
@@ -195,6 +207,9 @@ class JobQueue:
             # loader refuses unknown events, so a downgrade would not open the journal).
             if rec.get("log"):
                 entry.log = str(rec["log"])
+            # The result rides on the final state record, for the same reason (no new event an older helper refuses).
+            if isinstance(rec.get("result"), Mapping):
+                entry.result = dict(rec["result"])
             # The first move to running is the job's start time.
             if entry.state == st.RUNNING and entry.started_at is None:
                 entry.started_at = rec["time"]
@@ -326,9 +341,48 @@ class JobQueue:
             self.record(jn.JOB_STATE, job_id=job_id, state=state, reason=reason, **extra)
         return entry
 
-    def pause(self, job_id: str) -> JobEntry:
-        """Hold a queued or running job (the worker stops at the next string)."""
-        return self.set_state(job_id, st.JOB_PAUSED, "owner")
+    def pause(self, job_id: str, *, after_language: bool = False) -> JobEntry:
+        """Hold a queued or running job (the worker stops at the next string).
+
+        *after_language* (a running translation child only, Activity plan 5.4): the child finishes the language under
+        way first (the runner writes ``after-language`` to its pause file).
+        """
+        return self.set_state(job_id, st.JOB_PAUSED, REASON_AFTER_LANGUAGE if after_language else "owner")
+
+    # ---- the held line (Activity plan 5.5) -------------------------------
+
+    def hold_after_close(self) -> list[str]:
+        """Pause every job that was running when the helper stopped; returns their ids.
+
+        Called once by the helper as it starts (never by a reader of the journal). ``open`` made such a job queued
+        with reason ``resumed``; it becomes paused with reason ``helper_closed`` and the time it was last heard of, so
+        the line waits for the one Resume Line click instead of starting a model by itself after a restart or crash.
+        """
+        held = []
+        with self._lock:
+            for job_id in list(self.order):
+                entry = self.entries[job_id]
+                if entry.state == st.QUEUED and entry.reason == "resumed":
+                    self.record(jn.JOB_STATE, job_id=job_id, state=st.JOB_PAUSED, reason=HELPER_CLOSED,
+                                closed_at=entry.updated_at)
+                    held.append(job_id)
+        return held
+
+    def line_held(self) -> bool:
+        """True while a job waits paused because the helper stopped under it (Resume Line releases it)."""
+        return any(e.state == st.JOB_PAUSED and e.reason == HELPER_CLOSED for e in self.entries.values())
+
+    def resume_line(self) -> list[str]:
+        """Resume Line: make every job the helper's stop paused runnable again, in its place; returns their ids.
+
+        The job keeps its go-ahead (the owner queued it; project rule: pause and resume of a queued job are covered).
+        """
+        with self._lock:
+            ids = [j for j in self.order if self.entries[j].state == st.JOB_PAUSED
+                   and self.entries[j].reason == HELPER_CLOSED]
+            for job_id in ids:
+                self.record(jn.JOB_STATE, job_id=job_id, state=st.QUEUED, reason="owner")
+        return ids
 
     def resume(self, job_id: str) -> JobEntry:
         """Make a paused job runnable again."""
@@ -420,13 +474,17 @@ class JobQueue:
         return sum(r["seconds"] for r in self.history
                    if r["event"] == jn.GPU_TIME and start <= _clock.parse(r["time"]) < stop)
 
-    def status_rows(self) -> list[dict]:
-        """The ``jobs`` rows of the status document, in run order, then ended jobs."""
+    def status_rows(self, now: datetime | None = None, current: Mapping | None = None) -> list[dict]:
+        """The ``jobs`` rows of the status document, in run order, then ended jobs.
+
+        *now* times the pace (the queue's clock when absent); *current* is the daemon block's current text of the
+        strings worker ({job_id, locale, key}), shown as that job's item.
+        """
         # Locked so a rotation cannot remove a job halfway through the listing.
         with self._lock:
-            return self._status_rows()
+            return self._status_rows(now or self.clock.now(), current)
 
-    def _status_rows(self) -> list[dict]:
+    def _status_rows(self, now: datetime, current: Mapping | None) -> list[dict]:
         """The body of ``status_rows``; the caller holds the lock."""
         ended = [j for j in self.entries if j not in self.order]
         rows = []
@@ -459,8 +517,58 @@ class JobQueue:
                          # Additive: transient failures in a row (the back-off doubles with each).
                          "retries": entry.retries,
                          # Additive: the path of the job's newest run log (Open Log), or null before its first run.
-                         "log": entry.log})
+                         "log": entry.log,
+                         # jobs.v2 (Activity plan 5.2): the job's kind, display label, go-ahead, chain, result and
+                         # progress worked out once here for every reader.
+                         **v2_fields(entry, done, failed, now, current)})
         return rows
+
+
+# Style guide 6.2: a pace is shown only after this many finished items and this many seconds of running.
+PACE_MIN_ITEMS = 3
+PACE_MIN_SECONDS = 10
+
+
+def pace(done: int, total: int, started_at: str | None, now: datetime) -> dict | None:
+    """Items a minute and the expected end of a running job, or None while it is still measuring (style guide 6.2).
+
+    Worked out once, here, for the extension, the browser dashboard and the CLI (Activity plan 5.2), which each
+    computed their own before.
+    """
+    if not started_at or done < PACE_MIN_ITEMS:
+        return None
+    seconds = (now - _clock.parse(started_at)).total_seconds()
+    if seconds < PACE_MIN_SECONDS:
+        return None
+    per_minute = done * 60.0 / seconds
+    left = max(total - done, 0)
+    ends = now + timedelta(minutes=left / per_minute) if per_minute > 0 else None
+    return {"per_minute": round(per_minute, 1), "ends_at": _clock.stamp(ends) if ends else None}
+
+
+def v2_fields(entry: JobEntry, done: int, failed: int, now: datetime, current: Mapping | None) -> dict:
+    """The fields ``jobs.v2`` adds to a job row (``docs/contracts/jobs.v2.md``)."""
+    job = entry.job
+    kind = schema.job_kind(job)
+    consent = job.get("consent") if isinstance(job.get("consent"), Mapping) else None
+    live = entry.progress
+    if kind == schema.KIND_STRINGS:
+        # The in-process worker: its counts are the finished texts; its item is the daemon's current text.
+        p_done, p_total = done + failed, max(entry.total, done + failed)
+        here = current if current and current.get("job_id") == entry.job_id else None
+        item = {"locale": here.get("locale"), "key": here.get("key")} if here else None
+    else:
+        # A child job reports its own progress lines (Contract C-A); none yet is 0 of an unknown total.
+        p_done, p_total = int(live.get("done") or 0), int(live.get("total") or 0)
+        item = dict(live["item"]) if isinstance(live.get("item"), Mapping) else None
+    running = entry.state == st.RUNNING
+    return {"kind": kind, "label": job.get("label"), "chain": job.get("chain"),
+            "consent": {"by": consent.get("by"), "at": consent.get("at")} if consent else None,
+            "result": dict(entry.result) if entry.result else None,
+            "progress": {"done": p_done, "total": p_total, "item": item,
+                         # A pace only while running and measured; a child that counts words reports its own.
+                         "pace": (dict(live["pace"]) if isinstance(live.get("pace"), Mapping) else
+                                  pace(p_done, p_total, entry.started_at, now)) if running else None}}
 
 
 def agent_label(job: Mapping) -> str | None:

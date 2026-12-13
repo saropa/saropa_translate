@@ -20,7 +20,8 @@ ledger. It never edits, moves or deletes a report and opens no project.
 
 ``findings accept <folder> (--all | --select FILE) --reason R [--format md|json]``
 dismisses the project check's "suspicious short label" warnings, one or all
-of them (``hub.health.labels``); ``findings unaccept`` with the same options
+of them (``hub.health.labels``); with ``--check text.outdated`` its outdated
+warnings instead (``hub.health.outdated``); ``findings unaccept`` with the same options
 undoes it. A dismissal holds for the exact translated text only. ``--select``
 takes a JSON list of ``{"resource", "key", "locale"}``. ``<folder>`` is a
 registered project name or a folder. The records of a read-only project go
@@ -38,7 +39,7 @@ from pathlib import Path
 
 from hub import audit as _audit
 from hub.audit import qa_ledger, qa_queue
-from hub.health import catalogs, labels
+from hub.health import catalogs, labels, outdated
 from hub.health import kinds as health_kinds
 from hub.health import project as health_project
 from hub.memory import StoreReadError
@@ -101,7 +102,8 @@ def configure(parser) -> None:
         which = child.add_mutually_exclusive_group(required=True)
         which.add_argument("--all", dest="every", action="store_true", help=t("cli.findings.accept.opt.all"))
         which.add_argument("--select", metavar="FILE", help=t("cli.findings.accept.opt.select"))
-        child.add_argument("--check", choices=(health_kinds.LABEL_CHECK,), default=health_kinds.LABEL_CHECK,
+        # The old-check warnings with a check id of their own: short labels and outdated texts.
+        child.add_argument("--check", choices=tuple(health_kinds.OWN_CHECKS.values()), default=health_kinds.LABEL_CHECK,
                            help=t("cli.findings.accept.opt.check"))
         child.add_argument("--reason", default=None, help=t("cli.settings.opt.reason"))
         child.add_argument("--format", choices=CLOSE_FORMATS, default="md", help=t("cli.findings.opt.format"))
@@ -209,7 +211,11 @@ def run_dismiss(args) -> int:
         if found.config is None:
             _common.err(t("cli.findings.accept.no_config"))
             return _common.USAGE
-        warned = labels.of(catalogs.read(found.folder, found.config, previous={}, incremental=False))
+        # Outdated warnings need the check's record of each translation (health.outdated).
+        kind = next(k for k, check in health_kinds.OWN_CHECKS.items() if check == args.check)
+        history = outdated.load(hub, found.folder) if kind == health_kinds.OUTDATED else None
+        warned = labels.of(catalogs.read(found.folder, found.config, previous={}, incremental=False,
+                                         history=history), kind)
         chosen = [x for x in warned if wanted is None or (x.resource, x.key, x.locale) in wanted]
         store = labels.dismissal_store(found.folder, hub)
         pairs = [(x.sid, x.value) for x in chosen]

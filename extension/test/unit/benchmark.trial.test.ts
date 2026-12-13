@@ -21,6 +21,8 @@ import { t } from "./helpers";
 
 const NEW = "qwen3.5:9b";
 const OLD = "qwen3:8b";
+/** The open project's folder, a full path on this OS: the approval line tells "inside the project" by OS path rules. */
+const FOLDER = path.resolve(path.sep, "src", "my_app");
 
 /** One model row of the engine status, as much as the screen reads. */
 const row = (tag: string, version: string, extra: Record<string, unknown> = {}) =>
@@ -50,12 +52,12 @@ function harness(options: { engines?: unknown; approved?: boolean; project?: boo
   const bench: BenchData = { root: path.join(path.sep, "b"), plans: { small: plan, full: plan }, plansAt: 0, plansFor: "repo", sets: [], runs: [] };
   const results: Record<string, unknown> = {
     bench, engines: options.engines || engines(),
-    project: { project: { name: "my_app", folder: "D:\\src\\my_app", kind: "flutter", registered: true },
+    project: { project: { name: "my_app", folder: FOLDER, kind: "flutter", registered: true },
       languages: [{ locale: "de", name: "German" }, { locale: "fr", name: "French" }] },
-    review: { approval: { approved: options.approved !== false, name: "my_app" }, exportFolder: "D:\\src\\my_app\\exports" },
+    review: { approval: { approved: options.approved !== false, name: "my_app" }, exportFolder: path.join(FOLDER, "exports") },
   };
   const ctx: TabContext = {
-    t, tab: "benchmark", project: options.project === false ? null : { name: "my_app", folder: "D:\\src\\my_app" }, dev: false,
+    t, tab: "benchmark", project: options.project === false ? null : { name: "my_app", folder: FOLDER }, dev: false,
     translation: true, option: () => false,
     check: <T>(kind: string) => (kind in results ? ({ kind, at, ok: true, data: results[kind], lastGood: null } as unknown as CheckResult<T>) : null),
     requestCheck: (kind) => { checks.push(kind); },

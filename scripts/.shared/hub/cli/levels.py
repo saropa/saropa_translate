@@ -8,6 +8,8 @@ Commands::
     levels preview <project> [--since VERSION] [--check ID ...] [--locale TAG ...]
                              [--resource NAME ...] [--format md|csv|json]
     levels undo <project> --action-id ID [--reason TEXT] [--json]
+    levels remove-broken <project> [--apply] [--json] [--backup-root DIR]
+    levels removals <project> [--repeats] [--format md|csv|json]
 
 Every command takes ``--all-projects`` in place of ``<project>``: all
 active registered projects (C12 point 10; the default stays one project).
@@ -36,6 +38,17 @@ finding as before. ``--json`` reports what was written, skipped and refused.
 --action-id`` takes back its level changes and accepted findings together
 (Review's Undo after Approve).
 
+``remove-broken`` is the shared setting ``always_remove_broken`` carried out (C12 points 1-2, owner
+ruling 2026-12-13; ``hub.audit.remove_broken``). With the setting off it reads nothing, writes nothing
+and says so (``"enabled": false``): only the owner's click removes then. With it on, it counts the stored
+values failing a hard check (never approved, outdated, blocked or protected ones) and, with ``--apply``,
+removes them through ``commit_value`` so the app shows US English there. The screens run it after each
+project check that found broken text.
+
+``removals`` only reads: every text removed from the project (by a click or by the setting), per text
+and language, with how many times, most first (``hub.memory.removals``). ``--repeats`` keeps the texts
+removed at least twice, the ones that keep breaking.
+
 ``list --made-by`` (UI plan 9.9, JSON only) adds ``engine`` and ``model`` to
 each string: who made its current text, read from the language's history
 file (``provenance/<locale>.jsonl``) the way ``redo attention`` reads it
@@ -47,8 +60,10 @@ dry run and writes nothing. ``--apply`` writes through WS09 (level history
 in ``<project>/.saropa/translate/levels.jsonl``; ``clear`` removes values
 through ``commit_value``), so it needs a registered project whose
 migration the owner approved (D30): writing into any other project is
-refused (contributor rule 3.1). ``reject`` is refused by WS09 while C12
-open point 3 is undecided. ``queue`` records the request in the level
+refused (contributor rule 3.1). ``reject`` (C12 point 3, owner ruling
+2026-12-13) removes the value like ``clear`` and records a rejection with
+its reason, so the app shows US English and the next run translates the
+text again. ``queue`` records the request in the level
 history; the job queue itself is WS11's.
 """
 from __future__ import annotations
@@ -65,6 +80,7 @@ from hub.audit import AuditError
 from hub.audit import levels as lvl
 from hub.l10n import t
 from hub.memory import LevelStore, StoreReadError
+from hub.memory import removals as rm
 from hub.settings import registry
 from hub.validate import VALIDATOR_VERSION
 from hub.validate.levels import LEVELS
@@ -79,6 +95,7 @@ BACKUPS_FOLDER = "backups"
 PREVIEW_COLUMNS = ("project", "resource", "key", "locale", "level", "recorded", "tier", "findings",
                    "detail", "effects")
 TOTAL_COLUMNS = ("total", "name", "strings")
+REMOVAL_COLUMNS = ("resource", "key", "locale", "count", "by_setting", "last_at", "checks")
 
 
 def _project(parser) -> None:
@@ -139,6 +156,15 @@ def configure(parser) -> None:
         # Fix (code review): Review said "Approved N texts." from the count it sent, although approve skips
         # some (an outdated level) and exits 0. With --json the command reports what it really wrote and skipped.
         child.add_argument("--json", action="store_true", help=t("cli.levels.opt.json_act"))
+    broken = actions.add_parser("remove-broken", help=t("cli.levels.remove_broken.help"))
+    _project(broken)
+    broken.add_argument("--apply", action="store_true", help=t("cli.levels.opt.apply"))
+    broken.add_argument("--json", action="store_true", help=t("cli.levels.opt.json_act"))
+    broken.add_argument("--backup-root", metavar="DIR", type=Path, default=None, help=t("cli.levels.opt.backup_root"))
+    removed = actions.add_parser("removals", help=t("cli.levels.removals.help"))
+    _project(removed)
+    removed.add_argument("--repeats", action="store_true", help=t("cli.levels.opt.repeats"))
+    removed.add_argument("--format", choices=FORMATS, default="md", help=t("cli.findings.opt.format"))
     undo = actions.add_parser("undo", help=t("cli.levels.undo.help"))
     _project(undo)
     undo.add_argument("--action-id", dest="action_id", metavar="ID", required=True, help=t("cli.levels.opt.action_id"))
@@ -344,9 +370,14 @@ def run(args) -> int:
         return _preview(args, root)
     if args.action == "undo":
         return _undo(args, root)
+    if args.action == "removals":
+        return _removals(args, root)
+    # The setting off: nothing is read or written (the screens ask after every check, so this stays cheap).
+    if args.action == "remove-broken" and not rm.enabled(root):
+        return _broken_off(args)
     name = args.project
     try:
-        flt = _filter(args) if args.action != "detect" else lvl.Filter()
+        flt = _filter(args) if args.action not in ("detect", "remove-broken") else lvl.Filter()
         loaded = []
         # Owner report (contacts): one unreadable language file stopped Review for every language. Such a file is
         # left out (its language has no rows) and named in the languages_skipped cause below, never hidden.
@@ -392,6 +423,8 @@ def run(args) -> int:
         return _common.OK
     if args.action == "detect":
         return _detect(args, root, loaded)
+    if args.action == "remove-broken":
+        return _remove_broken(args, root, loaded)
     return _act(args, root, flt, loaded)
 
 
@@ -670,3 +703,107 @@ def _print_preview(found: list, checks: tuple[str, ...], args) -> None:
     sys.stdout.write("\n")
     _print_table(PREVIEW_COLUMNS, cells)
     print(t("cli.levels.preview.count", count=len(found)))
+
+
+def _broken_off(args) -> int:
+    """``remove-broken`` with the setting off: say so, touch nothing."""
+    if args.json:
+        _common.print_json({"ok": True, "enabled": False, "applied": False, "action_id": None, "found": 0,
+                            "removed": 0, "left": [], "refused": [], "problems": []})
+    else:
+        print(t("cli.levels.remove_broken.off"))
+    return _common.OK
+
+
+def _remove_broken(args, root: Path, loaded: list) -> int:
+    """``remove-broken`` with the setting on: count, then remove with ``--apply`` (approved projects only).
+
+    ``--json`` prints one document on stdout (console lines go to stderr)::
+
+        {"ok", "enabled": true, "applied", "action_id", "found", "removed",
+         "left": [{project, resource, key, locale, code, reason, checks}], "refused": [...], "problems": [...]}
+
+    ``left`` are broken texts the setting never removes (approved, outdated, blocked or protected), so a
+    screen can say why they are still there; ``refused`` were refused at write time.
+    """
+    from hub.audit import remove_broken  # noqa: PLC0415 - loaded only with the setting on
+    from hub.memory.protected import ProtectedStore  # noqa: PLC0415
+
+    say = (lambda line: print(line, file=sys.stderr)) if args.json else print
+    plans = []
+    for target, config, rows in loaded:
+        take, left = remove_broken.candidates(rows, ProtectedStore.for_project(target.root))
+        plans.append((target, config, take, left))
+    found = sum(len(take) for _, _, take, _ in plans)
+    say(t("cli.levels.remove_broken.found", count=found))
+    report = {"ok": True, "enabled": True, "applied": False, "action_id": None, "found": found, "removed": 0,
+              "left": [_skip_item(target.name, row, why, "left") for target, _, _, left in plans for row, why in left],
+              "refused": [], "problems": []}
+    if not args.apply:
+        say(t("cli.levels.dry_run"))
+        if args.json:
+            _common.print_json(report)
+        return _common.OK
+    from hub.write.commit import ProjectRef  # noqa: PLC0415 - the write path loads only for --apply
+
+    backup_root = args.backup_root or root / BACKUPS_FOLDER
+    action_id = remove_broken.new_action_id()
+    code = _common.OK
+    for target, config, take, _ in plans:
+        # Nothing broken: nothing to write, so no approval is needed either.
+        if not take:
+            continue
+        blocked = _may_write(target, root)
+        if blocked:
+            _common.err(blocked)
+            report["problems"].append(blocked)
+            report["refused"] += [_skip_item(target.name, row, blocked, "refused") for row in take]
+            code = _common.FAILED
+            continue
+        outcome = remove_broken.remove(take, ProjectRef(config.name, target.root, config, backup_root),
+                                       action_id=action_id)
+        report["removed"] += len(outcome.done)
+        report["refused"] += [_skip_item(target.name, row, why, "refused") for row, why in outcome.refused]
+        for row, why in outcome.refused:
+            _common.err(t("cli.levels.skipped", name=row.key, locale=row.locale, reason=why))
+    say(t("cli.levels.remove_broken.done", removed=report["removed"], refused=len(report["refused"]),
+          action_id=action_id))
+    result = _common.FAILED if report["refused"] else code
+    if args.json:
+        report.update(ok=result == _common.OK, applied=True, action_id=action_id)
+        _common.print_json(report)
+    return result
+
+
+def _removals(args, root: Path) -> int:
+    """``removals``: every removed text per language with its count; reads only."""
+    found: list[tuple[str, rm.Removal]] = []
+    name = args.project
+    try:
+        for name in _names(args, root):
+            target, _config = _load(name, root)
+            found += [(target.name, r) for r in rm.of_project(target.root) if r.repeat or not args.repeats]
+    except (LookupError, registry.RegistryError, ValueError) as exc:
+        _common.err(str(exc))
+        return _common.USAGE
+    except (AuditError, StoreReadError, OSError) as exc:
+        # A damaged history is never read as "nothing removed".
+        _common.err(t("audit.error.unreadable", project=name, detail=str(exc)))
+        return _common.FAILED
+    with_project = args.all_projects
+    if args.format == "json":
+        _common.print_json({"repeat_at": rm.REPEAT_AT, "removals": [
+            {**({"project": p} if with_project else {}), **r.as_dict()} for p, r in found]})
+        return _common.OK
+    columns = ("project", *REMOVAL_COLUMNS) if with_project else REMOVAL_COLUMNS
+    cells = [{"project": p, "resource": r.resource, "key": r.key, "locale": r.locale, "count": r.count,
+              "by_setting": r.by_setting, "last_at": r.last_at, "checks": " ".join(r.checks)} for p, r in found]
+    if args.format == "csv":
+        _print_csv(columns, cells)
+        return _common.OK
+    if not found:
+        print(t("cli.levels.removals.none"))
+        return _common.OK
+    _print_table(columns, cells)
+    print(t("cli.levels.removals.count", count=len(found), repeats=sum(1 for _, r in found if r.repeat)))
+    return _common.OK

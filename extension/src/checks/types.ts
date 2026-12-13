@@ -181,8 +181,39 @@ export interface PrereqData {
 
 /** The fixed problem kinds (C-D). */
 export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_broken" | "english_left" | "garbage" | "short_label" | "brand_changed"
-  | "script_wrong" | "missing" | "unused";
+  | "script_wrong" | "outdated" | "missing" | "unused";
 export type ProblemSeverity = "broken" | "warning" | "missing" | "unused";
+
+/** One removed text of project-check.v1 `removals.rows` (hub.memory.removals.Removal.as_dict). */
+export interface RemovalRow {
+  resource: string;
+  key: string;
+  locale: string;
+  count: number;
+  by_setting: number;
+  by_click: number;
+  rejected: number;
+  last_at: string;
+  checks: string[];
+  last_value: string | null;
+  repeat: boolean;
+  /** The help a repeat gets, as codes: another_model, glossary, by_hand. Empty for a text removed once. */
+  help: string[];
+}
+
+/** project-check.v1 `removals`. */
+export interface RemovalsBlock {
+  texts: number;
+  removals: number;
+  repeats: number;
+  by_setting: number;
+  rows: RemovalRow[];
+  truncated: boolean;
+  always_remove: boolean;
+  /** The setting is on and the project allows changes: the window removes broken text after a check that found it. */
+  auto_ready?: boolean;
+  error: string | null;
+}
 
 /** project-check.v1 (`translate.py health <folder> --json`). */
 export interface ProjectCheck {
@@ -212,7 +243,12 @@ export interface ProjectCheck {
      * The language file and the key's 1-based line in it, as the hub's adapter located it (contract "Key lines").
      * `line` is null for a missing text or a missing language file; both are absent in documents from older tool versions.
      */
-    file?: string; line?: number | null }[];
+    file?: string; line?: number | null;
+    /**
+     * How often this text in this language was removed (C12 points 1-2: by a click, by the always-remove setting, or
+     * a rejected meaning); `repeat` from two removals on. Null when never removed; absent from an older tool.
+     */
+    removed?: { count: number; by_setting: number; repeat: boolean } | null }[];
   problems_truncated: boolean;
   /**
    * `dynamic` true: uncertain (code may still read it), not in `totals.unused`, never removable.
@@ -239,6 +275,12 @@ export interface ProjectCheck {
    * warnings the old checks alone found. Empty when nothing is left out; absent from older tool versions.
    */
   report_left_out?: { kind: string; texts: number }[];
+  /**
+   * Every translation removed from the project (C12 points 1-2), per text and language with its count, repeats
+   * first; `rows` capped (`truncated`), totals exact. `always_remove`: the setting is on. `error` "unreadable" when the
+   * history could not be read (never shown as "nothing removed"). Absent from an older tool.
+   */
+  removals?: RemovalsBlock;
   /** Keys a language file holds that no English file has (`count` exact, `items` capped). */
   extra_keys?: { count: number; items: { resource: string; locale: string; key: string;
     /** The language file and the key's line in it (null when unknown); absent from older tool versions. */

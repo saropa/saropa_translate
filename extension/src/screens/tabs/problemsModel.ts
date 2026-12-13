@@ -105,7 +105,7 @@ export const ENGLISH_ONLY_DETAIL = "english_only";
 
 /** The kinds in their fixed order (project-check.v1 "Kinds"), then the uncertain and Lints kinds. */
 export const KINDS: readonly RowKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
-  "short_label", "brand_changed", "script_wrong", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG, HELD];
+  "short_label", "brand_changed", "script_wrong", "outdated", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG, HELD];
 
 /**
  * The repair tool's reason key for a plural form a copy cannot fill (every plural suggestion's sibling): the text
@@ -126,18 +126,25 @@ const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
 export const LABEL_KIND: ProblemKind = "short_label";
 
 /**
+ * Kinds whose "It's fine" goes through `findings accept --check <id>` (not `set --accept-finding`): their check is not
+ * a validator finding of the value, so `set` refuses it. Short labels and outdated texts (hub/health/kinds.py OWN_CHECKS).
+ */
+export const OWN_CHECK_KINDS: Readonly<Record<string, string>> = { short_label: "label.suspicious", outdated: "text.outdated" };
+
+/**
  * `findings accept <project> (--all | --select FILE)`: dismiss short-label warnings (dismiss.v1).
  * Fix: this sent the folder, and the tool now writes a project's own records only for a project named by
  * its registered name (hub.write.approval); the caller passes the project argument (name when known).
  */
-export function dismissLabelArgs(project: string, selectFile: string | null, reason: string): string[] {
-  return ["findings", "accept", ...(selectFile ? ["--select", selectFile] : ["--all"]), "--reason", reason, "--format", "json",
-    "--", project];
+export function dismissLabelArgs(project: string, selectFile: string | null, reason: string,
+  check: string = OWN_CHECK_KINDS[LABEL_KIND]): string[] {
+  return ["findings", "accept", ...(selectFile ? ["--select", selectFile] : ["--all"]), "--check", check, "--reason", reason,
+    "--format", "json", "--", project];
 }
 
 /** `findings unaccept <project> --select FILE`: the undo (named like the accept, for the same reason). */
-export function restoreLabelArgs(project: string, selectFile: string): string[] {
-  return ["findings", "unaccept", "--select", selectFile, "--format", "json", "--", project];
+export function restoreLabelArgs(project: string, selectFile: string, check: string = OWN_CHECK_KINDS[LABEL_KIND]): string[] {
+  return ["findings", "unaccept", "--select", selectFile, "--check", check, "--format", "json", "--", project];
 }
 
 /** One dismissed text, as dismiss.v1 names it. */
@@ -145,17 +152,21 @@ export interface LabelItem {
   resource: string;
   key: string;
   locale: string;
+  /** The check the dismissal recorded (dismiss.v1 `check`); the Undo takes back that one. */
+  check?: string;
 }
 
 /** The texts of a dismiss.v1 document; [] for anything else. */
 export function dismissedItems(json: unknown): LabelItem[] {
-  const doc = json && typeof json === "object" ? json as { schema?: unknown; items?: unknown } : null;
+  const doc = json && typeof json === "object" ? json as { schema?: unknown; items?: unknown; check?: unknown } : null;
   if (doc?.schema !== "dismiss.v1" || !Array.isArray(doc.items)) {
     return [];
   }
+  // Every item of one document carries the document's check, so a mixed Undo takes each back with its own.
+  const check = typeof doc.check === "string" ? doc.check : OWN_CHECK_KINDS[LABEL_KIND];
   return doc.items.filter((i) => i && typeof i === "object").map((i) => {
     const x = i as Record<string, unknown>;
-    return { resource: String(x.resource ?? ""), key: String(x.key ?? ""), locale: String(x.locale ?? "") };
+    return { resource: String(x.resource ?? ""), key: String(x.key ?? ""), locale: String(x.locale ?? ""), check };
   });
 }
 
@@ -211,6 +222,12 @@ export interface RowView {
   examples?: string[];
   /** Held rows only: the model whose answer is held, by name and size ("Qwen 3.5 9B"), never its tag. */
   model?: string;
+  /**
+   * How often this text in this language was removed before (C12 points 1-2): by a click, by the always-remove setting
+   * or as a rejected meaning. `repeat` from two removals on: the row then says it keeps breaking and offers help
+   * (Choose Another Model beside its Edit and Add to Glossary). Absent when never removed.
+   */
+  removed?: { count: number; bySetting: number; repeat: boolean };
   /** Held rows only: the start of Write by Hand (the held answer without its fixed number or repeat), when one was kept. */
   draft?: string;
   /**
@@ -339,7 +356,44 @@ export function needsRetranslation(row: Pick<RowView, "kind" | "locale" | "value
   return row.kind === "garbage" && !!row.locale && row.value !== null;
 }
 
+/**
+ * The Removed translations card (C12 points 1-2): every removal counted per text and language, the texts that keep
+ * breaking first, and whether the always-remove setting is on. Null when nothing was ever removed and the setting is
+ * off (the card then has nothing to say), or with an older tool.
+ */
+export interface RemovalsView {
+  texts: number;
+  removals: number;
+  repeats: number;
+  bySetting: number;
+  alwaysRemove: boolean;
+  /** The history could not be read: the card says so instead of "nothing removed". */
+  unreadable: boolean;
+  /** The texts removed at least twice, most first, at most REMOVAL_LINES. */
+  top: { key: string; locale: string; language: string; count: number; bySetting: number; rejected: number; checks: string[] }[];
+}
+
+/** The repeat lines the Removed translations card lists at most. */
+export const REMOVAL_LINES = 10;
+
+/** The card's view of project-check.v1 `removals` (see RemovalsView). */
+export function removalsView(block: ProjectCheck["removals"], languages: readonly { locale: string; name: string }[]): RemovalsView | null {
+  // An older tool sends no block; nothing removed with the setting off leaves nothing to say.
+  if (!block || (!block.texts && !block.always_remove && !block.error)) {
+    return null;
+  }
+  const names = new Map(languages.map((l) => [l.locale, l.name]));
+  return {
+    texts: block.texts, removals: block.removals, repeats: block.repeats, bySetting: block.by_setting,
+    alwaysRemove: !!block.always_remove, unreadable: !!block.error,
+    top: (block.rows || []).filter((r) => r.repeat).slice(0, REMOVAL_LINES).map((r) => ({ key: r.key, locale: r.locale,
+      language: names.get(r.locale) || r.locale, count: r.count, bySetting: r.by_setting, rejected: r.rejected || 0, checks: r.checks || [] })),
+  };
+}
+
 export interface ProblemsState {
+  /** The Removed translations card (C12 points 1-2); null or absent when it has nothing to say. */
+  removals?: RemovalsView | null;
   /** Fix N Problems: the counts the one primary button covers (null until the first check). */
   fixAll?: FixAllView | null;
   /**
@@ -718,6 +772,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       allow: allowKindOf(p),
       actions,
       issue: null,
+      ...(p.removed && p.removed.count > 0 ? { removed: { count: p.removed.count, bySetting: p.removed.by_setting, repeat: !!p.removed.repeat } } : {}),
     };
   });
   // Unused texts are in their own list in the contract; here they are rows of the "unused" group.

@@ -26,9 +26,9 @@ SEVERITIES = ("critical", "high", "medium", "low")
 Severity = Literal["critical", "high", "medium", "low"]
 
 # Rule modules, by theme, in report order. A new theme is one more name here.
-RULE_MODULES = ("rules_engine", "rules_locales", "rules_publish", "rules_packaging", "rules_hooks",
-                "rules_interactive", "rules_manifest", "rules_catalogs", "rules_code",
-                "rules_qa_code", "rules_qa_data", "rules_gates")
+RULE_MODULES = ("rules_engine", "rules_locales", "rules_locale_codes", "rules_publish", "rules_packaging",
+                "rules_hooks", "rules_interactive", "rules_manifest", "rules_catalogs", "rules_code",
+                "rules_code_flow", "rules_qa_code", "rules_qa_data", "rules_gates")
 
 
 @dataclass(frozen=True)

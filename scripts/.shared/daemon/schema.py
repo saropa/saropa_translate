@@ -1,4 +1,8 @@
-"""The job record ``job.v1``: owner record, scope, limits, priority and window (WS11 task 1).
+"""The job records ``job.v1`` and ``job.v2``: owner record, scope, limits, priority and window (WS11 task 1).
+
+``job.v2`` (Activity plan section 5.2, ``docs/contracts/jobs.v2.md``) adds a job *kind*, so one queue holds every
+kind of work, not only "translate these strings". A ``job.v1`` record reads as kind ``strings`` and is still
+written for that kind, so a journal stays readable by an older helper until a job of another kind is queued.
 
 A job is one owner request: translate these locales of this project, at
 these quality levels, within these limits, now or in a window. The record
@@ -16,6 +20,19 @@ Shape::
      "priority": 0, "window": "now" | "idle" | "overnight",
      "limits": {"max_strings": null, "max_gpu_hours": null, "max_attempts": 3},
      "expires_at": null}
+
+``job.v2`` adds::
+
+    {"schema": "job.v2", ...the job.v1 fields...,
+     "kind": "strings" | "translate" | "redo" | "compare" | ... (KINDS),
+     "label": null | "<plain words, display only>",
+     "command": null | {"script": "translate", "args": ["run", ...]},   # every kind but strings
+     "consent": null | {"by": "click" | "terminal" | "schedule" | "agent", "surface": "<surface>", "at": "<stamp>"},
+     "log": null | "<dated log path>", "result": null | {...}, "chain": null | "<job id it follows>"}
+
+For a kind other than ``strings`` the scope's project may be null (a download is for every project), its
+locales may be empty, and levels and keys are not used. ``consent`` null means the job waits for the
+owner's go-ahead (an agent job before Allow This Run); its ``by`` must match the owner record's surface.
 
 A job the "Translate when the PC is idle" switch queued also carries
 ``"origin": "idle_switch"`` (``idle_jobs.py`` says when such a job is dropped).
@@ -58,6 +75,47 @@ from hub.validate.levels import LEVELS
 from . import clock
 
 SCHEMA = "job.v1"
+# Activity plan 5.2: the record with a job kind. Both are read; v1 is still written for kind strings.
+SCHEMA_V2 = "job.v2"
+SCHEMAS = (SCHEMA, SCHEMA_V2)
+# Job kinds (Activity plan 5.1). ``strings`` is the helper's own in-process worker; every other kind runs a CLI
+# child (daemon/runner.py, Step 3) from its ``command``.
+KIND_STRINGS = "strings"
+KIND_TRANSLATE = "translate"
+KIND_REDO = "redo"
+KIND_COMPARE = "compare"
+KIND_SPEED_TEST = "speed_test"
+KIND_TRIAL = "trial"
+KIND_MEANING_CHECK = "meaning_check"
+KIND_DOWNLOAD_MODEL = "download_model"
+KIND_REMOVE_MODEL = "remove_model"
+KIND_INSTALL_ENGINE = "install_engine"
+KIND_AFTER_RUN = "after_run"
+KIND_COMMIT = "commit"
+KINDS = (KIND_STRINGS, KIND_TRANSLATE, KIND_REDO, KIND_COMPARE, KIND_SPEED_TEST, KIND_TRIAL, KIND_MEANING_CHECK,
+         KIND_DOWNLOAD_MODEL, KIND_REMOVE_MODEL, KIND_INSTALL_ENGINE, KIND_AFTER_RUN, KIND_COMMIT)
+# Kinds that run a CLI child and so carry a command.
+CHILD_KINDS = frozenset(KINDS) - {KIND_STRINGS}
+# The only script a queued child may run: the tool's own command line (scripts/translate.py). Build and publish
+# are maintainer scripts, never jobs.
+COMMAND_SCRIPTS = ("translate",)
+# Longest argument list and argument: a record is data from a local client, so it is bounded.
+MAX_ARGS = 200
+MAX_ARG = 4096
+# Who gave a job its go-ahead (Activity plan 5.7), and the owner surfaces each may come with.
+CONSENT_CLICK = "click"
+CONSENT_TERMINAL = "terminal"
+CONSENT_SCHEDULE = "schedule"
+CONSENT_AGENT = "agent"
+CONSENT_SURFACES: dict[str, frozenset[str]] = {
+    CONSENT_CLICK: frozenset({"dashboard", "extension"}),
+    CONSENT_TERMINAL: frozenset({"cli"}),
+    # A schedule the owner turned on queues from the helper (dashboard or extension record) or the CLI.
+    CONSENT_SCHEDULE: frozenset({"cli", "dashboard", "extension"}),
+    CONSENT_AGENT: frozenset({"mcp"}),
+}
+# Display text (a label): printable, bounded.
+_LABEL = re.compile(r"^[^\x00-\x1f\x7f]{1,200}$")
 OWNER = "owner"
 # Surfaces an owner record may come from, and the confirmation each needs.
 SURFACES: dict[str, str] = {"cli": "prompt", "dashboard": "click", "extension": "click"}
@@ -161,6 +219,43 @@ def agent_record(confirmed_by: str, client: str, access: str, now: datetime, *,
         raise ValueError(f"unknown agent confirmation {confirmed_by!r}")
     return {"actor": AGENT, "surface": AGENT_SURFACE, "confirmed_by": confirmed_by, "client": client,
             "access": access, "created_at": clock.stamp(now), "agent_env": sorted(agent_env)}
+
+
+def consent_record(by: str, surface: str, now: datetime) -> dict:
+    """The go-ahead of one job (Activity plan 5.7): who gave it, from where, and when."""
+    if by not in CONSENT_SURFACES:
+        raise ValueError(f"unknown consent {by!r}")
+    return {"by": by, "surface": surface, "at": clock.stamp(now)}
+
+
+def new_child_job(owner: Mapping, kind: str, command: Mapping, now: datetime, *, project: str | None = None,
+                  locales: Iterable[str] = (), label: str | None = None, consent: Mapping | None = None,
+                  chain: str | None = None, priority: int = 0, window: str = WINDOW_NOW,
+                  agent_level: str | None = None) -> dict:
+    """Build and check a ``job.v2`` record of a kind that runs a CLI child; raises ``JobRefused``.
+
+    *window* is ``now`` by default: a job a person starts runs when the line reaches it, not when the PC is idle
+    (admission applies to background jobs only, plan 5.3).
+    """
+    job = {"schema": SCHEMA_V2, "job_id": new_job_id(), "created_at": clock.stamp(now), "owner": dict(owner),
+           "kind": kind, "label": label,
+           "command": {"script": command.get("script"), "args": list(command.get("args") or [])},
+           "consent": dict(consent) if consent else None,
+           "scope": {"project": project, "locales": list(locales), "levels": [], "keys": []},
+           "priority": priority, "window": window,
+           "limits": {"max_strings": None, "max_gpu_hours": None, "max_attempts": DEFAULT_MAX_ATTEMPTS},
+           "expires_at": None, "log": None, "result": None, "chain": chain}
+    problems = check_job(job, agent_level=agent_level)
+    if problems:
+        raise JobRefused(problems)
+    return job
+
+
+def job_kind(job: Mapping) -> str:
+    """The kind of a job record: a ``job.v1`` record (no kind) is ``strings`` (Activity plan 5.2)."""
+    kind = job.get("kind")
+    # Only a v2 record has a kind; a kind field on a v1 record would dodge the v2 command check, so it is ignored.
+    return kind if job.get("schema") == SCHEMA_V2 and isinstance(kind, str) else KIND_STRINGS
 
 
 def is_agent(owner: object) -> bool:
@@ -308,19 +403,108 @@ def _scope_problems(scope: object) -> list[str]:
     return problems
 
 
+def _child_scope_problems(scope: object) -> list[str]:
+    """Problems of a child kind's scope: a project name or null, and zero or more locale tags."""
+    if not isinstance(scope, Mapping):
+        return ["scope: must be an object"]
+    problems = []
+    project = scope.get("project")
+    # Null for tool-wide work (a download serves every project); else a registry name, never a path.
+    if project is not None and (not isinstance(project, str) or not _NAME.match(project)):
+        problems.append("scope.project: must be null or a registry project name")
+    locales = scope.get("locales")
+    if not isinstance(locales, list):
+        problems.append("scope.locales: must be a list of locales (empty for none)")
+    else:
+        bad = [str(x) for x in locales if not isinstance(x, str) or not _LOCALE.match(x)]
+        if bad:
+            problems.append(f"scope.locales: not locale tags: {', '.join(bad)}")
+    return problems
+
+
+def _command_problems(command: object) -> list[str]:
+    """Problems of a child job's command: the tool's script and a bounded list of plain arguments."""
+    if not isinstance(command, Mapping):
+        return ["command: must be {script, args} for this kind"]
+    problems = []
+    if command.get("script") not in COMMAND_SCRIPTS:
+        problems.append(f"command.script: must be one of {', '.join(COMMAND_SCRIPTS)}")
+    args = command.get("args")
+    # Each argument is passed as one argv entry (never through a shell), so only control characters are refused.
+    if not isinstance(args, list) or not args or len(args) > MAX_ARGS:
+        problems.append(f"command.args: must list 1 to {MAX_ARGS} arguments")
+    elif not all(isinstance(a, str) and len(a) <= MAX_ARG and not any(ord(c) < 32 for c in a) for a in args):
+        problems.append("command.args: each argument must be text without control characters")
+    return problems
+
+
+def _consent_problems(consent: object, owner: object) -> list[str]:
+    """Problems of a job's go-ahead: null (waits for the owner) or one that matches the owner record."""
+    if consent is None:
+        return []
+    if not isinstance(consent, Mapping):
+        return ["consent: must be null or {by, surface, at}"]
+    problems = []
+    by = consent.get("by")
+    if by not in CONSENT_SURFACES:
+        problems.append(f"consent.by: must be one of {', '.join(CONSENT_SURFACES)}")
+    elif consent.get("surface") not in CONSENT_SURFACES[by]:
+        problems.append(f"consent.surface: a {by} go-ahead comes from {', '.join(sorted(CONSENT_SURFACES[by]))}")
+    # The go-ahead and the record that made the job must name the same surface: a click recorded on a job a
+    # terminal queued would let the terminal claim a click (Activity plan 5.7).
+    elif isinstance(owner, Mapping) and consent.get("surface") != owner.get("surface"):
+        problems.append("consent.surface: must be the surface of the job's owner record")
+    if not clock.is_stamp(consent.get("at")):
+        problems.append("consent.at: must be an ISO 8601 time with a zone")
+    return problems
+
+
+def _v2_problems(job: Mapping) -> list[str]:
+    """Problems of the fields ``job.v2`` adds; the caller checks the scope by kind."""
+    problems = []
+    kind = job.get("kind")
+    if kind not in KINDS:
+        problems.append(f"kind: must be one of {', '.join(KINDS)}")
+    label = job.get("label")
+    if label is not None and (not isinstance(label, str) or not _LABEL.match(label)):
+        problems.append("label: must be null or 1 to 200 printable characters")
+    if kind in CHILD_KINDS:
+        problems.extend(_command_problems(job.get("command")))
+    elif job.get("command") is not None:
+        # The in-process worker runs no command; one on a strings job would never be used, so it is refused.
+        problems.append("command: must be null for kind strings")
+    problems.extend(_consent_problems(job.get("consent"), job.get("owner")))
+    log = job.get("log")
+    if log is not None and not (isinstance(log, str) and log):
+        problems.append("log: must be null or the log's path")
+    result = job.get("result")
+    if result is not None and not isinstance(result, Mapping):
+        problems.append("result: must be null or an object")
+    chain = job.get("chain")
+    if chain is not None and (not isinstance(chain, str) or not _JOB_ID.match(chain)):
+        problems.append("chain: must be null or the id of the job it follows")
+    return problems
+
+
 def check_job(job: object, *, agent_level: str | None = None) -> list[str]:
-    """Every problem of a ``job.v1`` record (empty when valid); *agent_level* as in ``check_owner``."""
+    """Every problem of a ``job.v1`` or ``job.v2`` record (empty when valid); *agent_level* as in ``check_owner``."""
     if not isinstance(job, Mapping):
         return ["top: must be an object"]
     problems = []
-    if job.get("schema") != SCHEMA:
-        problems.append(f"schema: must be {SCHEMA!r}")
+    if job.get("schema") not in SCHEMAS:
+        problems.append(f"schema: must be one of {', '.join(SCHEMAS)}")
     if not isinstance(job.get("job_id"), str) or not _JOB_ID.match(job["job_id"]):
         problems.append("job_id: must be 'j-' and 32 hex digits")
     if not clock.is_stamp(job.get("created_at")):
         problems.append("created_at: must be an ISO 8601 time with a zone")
     problems.extend(check_owner(job.get("owner"), agent_level=agent_level))
-    problems.extend(_scope_problems(job.get("scope")))
+    if job.get("schema") == SCHEMA_V2:
+        problems.extend(_v2_problems(job))
+    # A child kind names its project and languages only; the strings worker needs levels to pick texts.
+    if job_kind(job) in CHILD_KINDS:
+        problems.extend(_child_scope_problems(job.get("scope")))
+    else:
+        problems.extend(_scope_problems(job.get("scope")))
     priority = job.get("priority")
     if not (whole(priority) and priority >= 0):
         problems.append("priority: must be a whole number of 0 or more (lower runs first)")

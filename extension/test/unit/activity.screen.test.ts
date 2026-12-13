@@ -1,0 +1,278 @@
+/*
+ * Translate > Activity (plans/activity_page_and_queue.md section 3): the controller (one list from this window's runs
+ * and the background helper's jobs, Now / Waiting / Finished today, the helper controls with their extra fields,
+ * Resume Line, the log beside the list) and the screen script in the fake DOM (rows kept by id and changed in place,
+ * controls by message, the tail timer).
+ *
+ * Isolation: logs are written under a fresh temporary folder; no process is started and no project is read.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { after, describe, it } from "node:test";
+
+import { RunState } from "../../src/screens/protocol";
+import { TabContext } from "../../src/screens/tab";
+import { ActivityView, FINISHED_SHOWN, activityView, controller } from "../../src/screens/tabs/activity";
+import { JobRow } from "../../src/types";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, t } from "./helpers";
+
+/** Every temporary folder made here, removed after the tests. */
+const made: string[] = [];
+after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+
+/** A log file with the given text in a fresh temporary folder. */
+function logFile(text: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saropa-activity-"));
+  made.push(dir);
+  const file = path.join(dir, "run.log");
+  fs.writeFileSync(file, text, "utf8");
+  return file;
+}
+
+/** A helper job row (jobs.v2) with the given fields. */
+function job(over: Partial<JobRow>): JobRow {
+  return {
+    job_id: "j1", state: "queued", project: "my_app", locale: null, priority: 0, position: 0, done: 0, failed: 0, total: 0,
+    cause: null, updated_at: "2026-12-13T10:00:00Z", kind: "translate", label: "Translate 3 languages",
+    consent: { by: "click", at: "2026-12-13T09:00:00Z" }, ...over,
+  } as JobRow;
+}
+
+/** A window run with the given fields. */
+function run(over: Partial<RunState>): RunState {
+  return { id: "r1", tab: "translate", label: "Translating German", phase: "running", ...over } as RunState;
+}
+
+/** A fake context over the given runs and jobs that records job actions and redraws. */
+function rig(o: { runs?: RunState[]; jobs?: JobRow[]; ended?: JobRow[]; runLog?: string; helper?: boolean }) {
+  const actions: [string, string, Record<string, unknown> | undefined][] = [];
+  let redraws = 0;
+  const ctx = {
+    t, tab: "activity" as const, project: { name: "my_app", folder: path.resolve("my_app") }, dev: false, translation: true,
+    option: () => false, check: () => null, requestCheck: () => undefined,
+    run: () => Promise.reject(new Error("no runs on this tab")),
+    askConfirm: () => "c1", confirmData: () => null, clicked: true,
+    ref: (file: string) => `ref:${path.basename(file)}`,
+    refresh: () => { redraws += 1; },
+    memory: {} as Record<string, unknown>,
+    log: () => undefined,
+    allRuns: () => o.runs ?? [],
+    runLog: () => o.runLog ?? null,
+    jobs: () => o.jobs ?? [],
+    endedJobs: () => o.ended ?? [],
+    helperStatus: o.helper === false ? undefined : { doc: () => ({}) },
+    jobAction: async (kind: string, id: string, extra?: Record<string, unknown>) => { actions.push([kind, id, extra]); },
+  } as unknown as TabContext;
+  return {
+    ctx, actions, redraws: () => redraws,
+    view: (now?: number) => activityView(ctx, now ?? Date.parse("2026-12-13T12:00:00Z")),
+    op: (op: string, args: unknown = null) => controller.handle(op, args, ctx),
+  };
+}
+
+describe("activity: the lists", () => {
+  it("puts running work under Now, waiting work under Waiting in line order, and today's ended work under Finished", () => {
+    const r = rig({
+      runs: [run({ id: "r1", phase: "running", pausable: true, languages: 2, done: 4, total: 10 })],
+      jobs: [job({ job_id: "b", position: 1 }), job({ job_id: "a", position: 0 }), job({ job_id: "c", state: "paused", position: 2 })],
+      ended: [job({ job_id: "old", state: "done", updated_at: "2026-12-01T10:00:00Z" }),
+        job({ job_id: "d", state: "failed", cause: "Ollama is not running", updated_at: "2026-12-13T11:00:00Z" })],
+    });
+    const v = r.view();
+    assert.deepEqual(v.now.map((i) => i.id), ["run:r1"]);
+    assert.deepEqual(v.waiting.map((i) => [i.id, i.why]), [["job:a", "next"], ["job:b", "later"], ["job:c", "paused"]]);
+    assert.deepEqual(v.finished.map((i) => [i.id, i.verdict]), [["job:d", "Ollama is not running"]]);
+    // A window translation offers Pause, Pause After This Language (two languages left), Stop and its log.
+    assert.deepEqual(v.now[0].actions, ["pause", "pauseAfter", "stop", "openLog"]);
+    assert.deepEqual(v.waiting[0].actions, ["runNext", "up", "down", "pause", "cancel"]);
+  });
+
+  it("says why a job waits: no go-ahead, a background schedule, or the helper's line held after a stop", () => {
+    const v = rig({ jobs: [job({ job_id: "a", consent: null }), job({ job_id: "b", kind: "strings", consent: undefined, position: 1 }),
+      job({ job_id: "c", state: "paused", reason: "helper_closed", position: 2 })] }).view();
+    assert.deepEqual(v.waiting.map((i) => i.why), ["consent", "background", "held"]);
+    assert.equal(v.helper.held, true);
+  });
+
+  it("folds finished rows after the first five and counts the rest", () => {
+    const ended = Array.from({ length: FINISHED_SHOWN + 2 }, (_, i) =>
+      job({ job_id: `e${i}`, state: "done", updated_at: `2026-12-13T0${i}:00:00Z` }));
+    const v = rig({ ended }).view();
+    assert.equal(v.finished.length, FINISHED_SHOWN);
+    assert.equal(v.finishedMore, 2);
+    // Newest first.
+    assert.equal(v.finished[0].id, `job:e${FINISHED_SHOWN + 1}`);
+  });
+
+  it("has no pace while measuring, then words a minute and an expected end from the helper's pace", () => {
+    const measuring = rig({ jobs: [job({ state: "running", progress: { done: 1, total: 9, item: null, pace: null } })] }).view();
+    assert.equal(measuring.now[0].pace, null);
+    const paced = rig({ jobs: [job({ state: "running",
+      progress: { done: 5, total: 9, item: { key: "appTitle", text: "German" }, pace: { per_minute: 12.4, ends_at: "2026-12-13T12:30:00Z" } } })] }).view();
+    assert.deepEqual(paced.now[0].pace, { perMinute: 12, unit: "texts", endsAt: "2026-12-13T12:30:00Z" });
+    assert.equal(paced.now[0].item, "German: appTitle");
+  });
+
+  it("knows when the helper does not answer", () => {
+    assert.equal(rig({ helper: false }).view().helper.known, false);
+    assert.equal(rig({}).view().helper.known, true);
+  });
+});
+
+describe("activity: controls", () => {
+  it("sends a helper row's controls with their extra fields; a row that left changes nothing and says so", async () => {
+    const r = rig({ jobs: [job({ job_id: "a", position: 0 }), job({ job_id: "b", position: 1 }),
+      job({ job_id: "c", state: "running", position: 0 })] });
+    await r.op("job", { id: "job:b", control: "up" });
+    await r.op("job", { id: "job:a", control: "down" });
+    await r.op("job", { id: "job:a", control: "runNext" });
+    await r.op("job", { id: "job:c", control: "pauseAfter" });
+    await r.op("job", { id: "job:c", control: "cancel" });
+    assert.deepEqual(r.actions, [["jobs.reorder", "b", { position: 0 }], ["jobs.reorder", "a", { position: 1 }], ["jobs.run_now", "a", undefined],
+      ["jobs.pause", "c", { after_language: true }], ["jobs.cancel", "c", undefined]]);
+    // A control the row does not offer, an unknown row and a path are refused.
+    for (const args of [{ id: "job:a", control: "pauseAfter" }, { id: "job:zz", control: "cancel" }, { id: "../x", control: "cancel" }, null]) {
+      await r.op("job", args);
+      assert.equal(r.view().note, "gone");
+    }
+    assert.equal(r.actions.length, 5);
+    assert.ok(r.redraws() >= 9, "every op redraws");
+  });
+
+  it("Resume Line asks the helper to run its held line", async () => {
+    const r = rig({ jobs: [job({ state: "paused", reason: "helper_closed" })] });
+    await r.op("resumeLine");
+    assert.deepEqual(r.actions, [["jobs.resume_line", "", undefined]]);
+  });
+});
+
+describe("activity: the log beside the list", () => {
+  it("shows the running row's log by default, a chosen row's log on select, and follows new lines with tail", async () => {
+    const runFile = logFile("run line\n");
+    const jobFile = logFile("job line\n");
+    const r = rig({ runs: [run({ id: "r1" })], runLog: runFile, ended: [job({ job_id: "d", state: "done", log: jobFile,
+      updated_at: "2026-12-13T11:00:00Z" })] });
+    let v = r.view();
+    assert.equal(v.log!.id, "run:r1");
+    assert.equal(v.log!.text, "run line\n");
+    assert.equal(v.log!.live, true);
+    fs.appendFileSync(runFile, "second\n");
+    await r.op("tail");
+    assert.equal(r.view().log!.text, "run line\nsecond\n");
+    await r.op("select", { id: "job:d" });
+    v = r.view();
+    assert.equal(v.log!.id, "job:d");
+    assert.equal(v.log!.ref, "ref:run.log");
+    assert.equal(v.log!.live, false);
+    // The same row again: back to the running row's log.
+    await r.op("select", { id: "job:d" });
+    assert.equal(r.view().log!.id, "run:r1");
+  });
+
+  it("says when a chosen row has no log, and when it is gone", async () => {
+    const r = rig({ jobs: [job({ job_id: "a" })] });
+    await r.op("select", { id: "job:a" });
+    assert.equal(r.view().note, "no_log");
+    await r.op("select", { id: "job:nope" });
+    assert.equal(r.view().note, "gone");
+  });
+});
+
+// ---- the screen script ---------------------------------------------------------------
+
+/** Load screens.html's scripts, open Translate at Activity and send one view model. */
+function screen(state: ActivityView) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const root = doc.createElement("div");
+  root.setAttribute("id", "screen");
+  doc.body.appendChild(root);
+  const posted: Record<string, unknown>[] = [];
+  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
+    getState: () => undefined, setState: () => undefined });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+  win.advance(0);
+  const strings = Object.assign({}, ...["kit", "activity"].map((a) =>
+    JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
+  const send = (m: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(m)));
+  send({ type: "init", section: "run", active: "activity", dev: false, features: {}, strings,
+    tabs: [{ id: "translate", label: "Translate", count: null }, { id: "activity", label: "Activity", count: null }],
+    frame: { project: { name: "my_app", folder: path.resolve("my_app") }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+  let version = 1;
+  const update = (s: ActivityView) => {
+    send({ type: "tab", tab: "activity", state: s, version: version++ });
+    win.advance(0);
+  };
+  update(state);
+  const visible = (n: FakeElement) => {
+    for (let at: FakeElement | null = n; at; at = at.parentNode) {
+      if (at.hidden) { return false; }
+    }
+    return true;
+  };
+  return { win, root, posted, update,
+    rows: () => root.findAll((n) => n.tagName === "li" && (n.getAttribute("class") || "").includes("activity-row")),
+    button: (label: string) => root.findAll((n) => n.tagName === "button" && visible(n)).find((b) => b.textContent === label) };
+}
+
+/** A view model from the controller over the given runs and jobs. */
+function viewOf(o: Parameters<typeof rig>[0]): ActivityView {
+  return rig(o).view();
+}
+
+describe("activity: the screen", () => {
+  it("lists the rows with who started them and why they wait, and sends a window run's Stop to the run service", () => {
+    const s = screen(viewOf({ runs: [run({ id: "r1", pausable: true, done: 2, total: 8 })], jobs: [job({ job_id: "a", consent: null })] }));
+    const text = s.root.textContent;
+    assert.ok(text.includes("Translating German"));
+    assert.ok(text.includes("Started by you"));
+    assert.ok(text.includes("Waits for your go-ahead."));
+    assert.ok(text.includes("Measuring speed..."));
+    assert.ok(text.includes("Nothing has finished today."));
+    s.button("Stop")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "stop", runId: "r1" });
+    s.button("Pause")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "pause", runId: "r1" });
+  });
+
+  it("sends a helper row's control by row id, never a job command", () => {
+    const s = screen(viewOf({ jobs: [job({ job_id: "a" })] }));
+    s.button("Run Next")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "runNext" } });
+  });
+
+  it("changes a row's numbers in place: the same node and the same buttons stay", () => {
+    const first = viewOf({ runs: [run({ id: "r1", pausable: true, done: 2, total: 8 })] });
+    const s = screen(first);
+    const row = s.rows()[0];
+    const stop = s.button("Stop");
+    s.update(viewOf({ runs: [run({ id: "r1", pausable: true, done: 5, total: 8 })] }));
+    assert.equal(s.rows()[0], row, "the row node is kept");
+    assert.equal(s.button("Stop"), stop, "the buttons are kept while the controls do not change");
+    assert.ok(s.root.textContent.includes("5 of 8"));
+  });
+
+  it("shows Resume Line when the helper's line is held, and sends it", () => {
+    const s = screen(viewOf({ jobs: [job({ state: "paused", reason: "helper_closed" })] }));
+    s.button("Resume Line")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "resumeLine", args: null });
+  });
+
+  it("shows the log as plain text, opens it by token and reads a running log every 2 seconds", () => {
+    const file = logFile("<b>not markup</b>\n");
+    const s = screen(viewOf({ jobs: [job({ state: "running", log: file })] }));
+    const pre = s.root.findAll((n) => n.tagName === "pre" && (n.getAttribute("class") || "").includes("activity-log-text"))[0];
+    assert.equal(pre.textContent, "<b>not markup</b>\n");
+    s.button("Open in Editor")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "openRef", ref: "ref:run.log" });
+    const before = s.posted.length;
+    s.win.advance(2000);
+    assert.deepEqual(s.posted.slice(before), [{ type: "op", tab: "activity", op: "tail", args: null }]);
+  });
+});
