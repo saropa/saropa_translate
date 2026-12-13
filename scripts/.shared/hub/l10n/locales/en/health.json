@@ -41,7 +41,7 @@
   "health.fix.engine.num_ctx_missing": "In the file named, add num_ctx to the model request options so the context size is set on purpose.",
   "health.fix.engine.ollama_serve_pull_ungated": "In the file named, ask for the owner's go-ahead (the existing owner gate) before ollama serve or ollama pull runs.",
   "health.fix.locales.discovered_from_disk": "In the file named, add a list named EXPECTED_LOCALES with your language codes, and report any code that has no file. For a language you retired on purpose, remove its code from that list and its entry under \"locales\" in locale_coverage.json, if the project has that file.",
-  "health.fix.locales.lists_disagree": "Edit the locale lists in the file named so every list in the project holds the same locales as the expected list.",
+  "health.fix.locales.lists_disagree": "Edit the locale lists in the file named so every list in the project holds the same locales as the expected list. A list that leaves languages out on purpose gets a comment \"l10n: subset\" on its line or the line above.",
   "health.fix.locales.pt_without_variant": "In the file named, change the name Portuguese to Brazilian Portuguese or European Portuguese.",
   "health.fix.locales.zh_traditional_to_simplified": "In the file named, give Traditional Chinese (zh-TW or zh-Hant) its own locale instead of mapping it to Simplified (zh-CN).",
   "health.fix.publish.l10n_step_ignorable": "In the file named, remove continue-on-error or the condition that skips translation. If the line only describes this check, ignore the issue.",

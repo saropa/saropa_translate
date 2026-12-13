@@ -92,6 +92,11 @@ _NOT_LOCALES = frozenset({"auto", "system", "default"})
 _SUBSET_NAME = re.compile(r"rtl|ltr|cjk|latin|script|skip|exclud|ignore|special|only|non_|fallback",
                           re.IGNORECASE)
 
+# Marker a project writes in a comment on the list's line, or the line above it, to declare
+# the list a deliberate subset of the targets. Fix: the tags alone cannot tell a subset kept
+# on purpose from a list that lost a language, so the intent has to be declared.
+_SUBSET_MARKER = re.compile(r"l10n[:\s_-]+subset", re.IGNORECASE)
+
 # Shortest list compared: two-entry lists are usually examples or pairs.
 _MIN_LIST = 3
 
@@ -378,6 +383,21 @@ def _shares_targets(tags: frozenset[str], anchor: frozenset[str]) -> bool:
     return common >= _MIN_SHARE * len(tags) and common >= _MIN_SHARE * len(anchor)
 
 
+def _marked_subsets(root: Path) -> set[tuple[str, int]]:
+    """(path, line) of every list line a ``l10n: subset`` comment covers (its own line and the next).
+
+    Read from the raw text because _text_files blanks comments; line numbers match those of
+    locale_lists, which are computed on the blanked text of the same file.
+    """
+    marked: set[tuple[str, int]] = set()
+    for name, _path, text in files.code_files(root, _LIST_SUFFIXES):
+        for number, line in enumerate(text.splitlines(), start=1):
+            if _SUBSET_MARKER.search(line):
+                # A trailing comment covers its own line; a comment above covers the next one.
+                marked.update({(name, number), (name, number + 1)})
+    return marked
+
+
 def _check_lists_disagree(root: Path) -> list[ConfigFinding]:
     """Locale lists whose target sets differ from the most common set in the project.
 
@@ -406,9 +426,14 @@ def _check_lists_disagree(root: Path) -> list[ConfigFinding]:
     # the list matching the catalogs was reported against it.
     reference = max(counts, key=lambda s: (counts[s], len(s & shipped) - len(s ^ shipped) if shipped else 0, len(s)))
     out = []
+    marked = _marked_subsets(root)
     for path, line, var, tags in lists:
         # Lists equal to the reference agree.
         if tags == reference:
+            continue
+        # Fix: a list declared a deliberate subset stays silent while it holds only reference
+        # locales; an extra tag is still a mistake, so it still fires.
+        if (path, line) in marked and tags < reference:
             continue
         missing = ", ".join(sorted(reference - tags)) or "none"
         extra = ", ".join(sorted(tags - reference)) or "none"
