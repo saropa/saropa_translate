@@ -333,7 +333,7 @@ def parse_args() -> argparse.Namespace:
         ),
         help=(
             "Comma-separated locale codes (default: full shipped set per "
-            "plans/guides/EXTENSION_LOCALIZATION_GUIDE.md primary and secondary tiers)."
+            "plans/history/2026.12/2026.12.13/extension_localization_guide.md primary and secondary tiers)."
         ),
     )
     parser.add_argument(

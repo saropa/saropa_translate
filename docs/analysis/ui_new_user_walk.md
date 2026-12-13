@@ -6,7 +6,7 @@ Date: 2026-12-04. Method: each screen read as a first-time user from its source 
 button does, and every warning with its fix (style guide 7.11). Nothing was viewed in a VS Code window; no theme
 screenshots (owner ruling). The Review keyboard focus fix was checked in headless Edge and Chrome (last section).
 
-Rules checked: `docs/UI_STYLE_GUIDE.md`, `docs/analysis/ui_reorganization_plan.md` (sections 4, 5, 6).
+Rules checked: `docs/UI_STYLE_GUIDE.md`, `plans/history/2026.12/2026.12.04/ui_reorganization_plan.md` (sections 4, 5, 6).
 
 ## What was broken or confusing, and what changed
 

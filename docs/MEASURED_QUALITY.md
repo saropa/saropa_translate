@@ -3,7 +3,7 @@
 Every quality figure measured on the owner's PC so far, in one tracked place. Everything not in this
 file is **not measured**. The source files sit in the git-ignored `research/` folder on the owner's PC
 (`research/qwen_benchmark_review.md`, `research/qwen_benchmark_report.md`); another session checked
-these figures against them on 2026-11-29. The model table (`plans/workstreams/ws17_model_table.md`,
+these figures against them on 2026-11-29. The model table (`plans/history/2026.12/2026.12.13/ws17_model_table.md`,
 contract C11) imports from here; the configuration screen shows only these figures, each with its test,
 date, sample size and domain.
 

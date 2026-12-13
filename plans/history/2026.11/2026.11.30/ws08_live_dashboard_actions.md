@@ -2,7 +2,7 @@
 
 **Status: Closed 2026-11-30.** Superseded. The same actions (quality levels, model choice, keys, unused-text removal) are now clicks in the new VS Code extension screens (build/integ). The owner check moved to `bugs/human/EXTENSION_ON_REAL_PC.md`.
 
-Plan: `plans/workstreams/ws08_reports_dashboard.md` open items 5 and 6 (LOCAL-VERIFY).
+Plan: `plans/history/2026.12/2026.12.13/ws08_reports_dashboard.md` open items 5 and 6 (LOCAL-VERIFY).
 
 **Why:** the cloud tests sent every dashboard action through the real daemon server and hub calls,
 and a headless Chromium on Linux clicked each one against copies of two fixture projects. Nobody has

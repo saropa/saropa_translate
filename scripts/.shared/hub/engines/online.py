@@ -1,4 +1,4 @@
-"""Online check: newer builds of installed tags, watched tags that came out and the latest Ollama (PLAN_engine_upgrade.md B4).
+"""Online check: newer builds of installed tags, watched tags that came out and the latest Ollama (plans/history/2026.12/2026.12.13/engine_upgrade.md B4).
 
 The only part of the Engines page that uses the internet. It sends public
 model tag names to ``registry.ollama.ai``, asks GitHub for Ollama's latest

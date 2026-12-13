@@ -1,8 +1,8 @@
 # WS05: read every real catalog, and the byte-exact round trip
 
-**Status: Closed 2026-11-30.** Agent work, not owner work: moved. Remaining agent work is listed in `plans/agent_checks_on_real_pc.md`.
+**Status: Closed 2026-11-30.** Agent work, not owner work: moved. Remaining agent work is listed in `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md`.
 
-Plan: `plans/workstreams/ws05_adapters.md` task 5 and the LOCAL-VERIFY half of task 6.
+Plan: `plans/history/2026.12/2026.12.13/ws05_adapters.md` task 5 and the LOCAL-VERIFY half of task 6.
 
 **Prerequisite:** [HUB_PROJECT_SETUP_PREREQUISITE.md](HUB_PROJECT_SETUP_PREREQUISITE.md).
 

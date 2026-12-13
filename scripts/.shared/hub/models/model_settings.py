@@ -103,7 +103,7 @@ def save_selection(folder: Path, model_id: str, tag: str, quant: str | None,
 def load_previous_selection(folder: Path) -> dict | None:
     """The global choice that was replaced by the last ``make_default``, or None.
 
-    Kept for the Engines page's Go back button (PLAN_engine_upgrade.md B7).
+    Kept for the Engines page's Go back button (plans/history/2026.12/2026.12.13/engine_upgrade.md B7).
     """
     return _read_json(folder / SELECTION_FILE, {}).get("previous_selection")
 

@@ -4,7 +4,7 @@
  *
  * Strict: no command or action may be absent, every control row is declared by each tab it names, no
  * tab declares a row that does not name it, every automatic row says what runs it, and the functions
- * no screen offers are listed here by id and in plans/sidebar_unwired_functions.md.
+ * no screen offers are listed here by id and in docs/SIDEBAR_UNWIRED_FUNCTIONS.md.
  *
  * Isolation (repo rule 2): only repository files are read as text; no process is started.
  */
@@ -125,7 +125,7 @@ describe("inventory matches the entry scripts", () => {
   });
 
   it("every command in Appendix A of the UX plan has its row", () => {
-    const plan = repoFile("plans", "PLAN_extension_ux.md");
+    const plan = repoFile("plans", "history", "2026.12", "2026.12.13", "extension_ux.md");
     const appendix = plan.split("## Appendix A")[1].split("## Appendix B")[0];
     const aliases = [...TRANSLATE_PY.matchAll(/\("([a-z_]+)",\)\),/g)].map((m) => m[1]);
     const missing: string[] = [];
@@ -263,7 +263,7 @@ describe("screen controls (registry.TABS)", () => {
     assert.deepEqual(INVENTORY.filter((e) => e.reach === "missing").map((e) => e.id).sort(), [...MISSING].sort());
     const unreached = INVENTORY.filter((e) => ["missing", "unoffered", "blocked"].includes(e.reach)).map((e) => e.id);
     // Both directions: every unreached function has its table row, and every table row is unreached.
-    const listed = [...repoFile("plans", "sidebar_unwired_functions.md").matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
+    const listed = [...repoFile("docs", "SIDEBAR_UNWIRED_FUNCTIONS.md").matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
     assert.deepEqual(listed.sort(), unreached.sort());
   });
 });

@@ -102,7 +102,7 @@ _LLM_TAG_RE = re.compile(
 # ---------------------------------------------------------------------------
 # Model ladder — GPU-aware selection
 # ---------------------------------------------------------------------------
-# Fix (PLAN_engine_upgrade.md B2): the ladder and the pinnable qwen3.5 tags were
+# Fix (plans/history/2026.12/2026.12.13/engine_upgrade.md B2): the ladder and the pinnable qwen3.5 tags were
 # fixed lists here, apart from the hub's model table, so the two model choices
 # could disagree and neither noticed a newer model. They now come from the
 # model registry (hub/models/model_registry.json: ``default_ladder`` and each

@@ -141,7 +141,7 @@ agent API; agents use section 3.
 
 ## 3. Agent API (MCP)
 
-**Built (WS25, 2026-11-30).** Design and status: [plans/workstreams/ws25_llm_access.md](plans/workstreams/ws25_llm_access.md).
+**Built (WS25, 2026-11-30).** Design and status: [plans/history/2026.12/2026.12.13/ws25_llm_access.md](plans/history/2026.12/2026.12.13/ws25_llm_access.md).
 Code: `scripts/.shared/hub/mcp/`. The checks in real clients on the owner's PC are open:
 [bugs/human/WS25_AGENT_CLIENTS.md](bugs/human/WS25_AGENT_CLIENTS.md).
 
@@ -258,7 +258,7 @@ registry names and locale tags, never a path.
 ## 4. Saropa Suite API
 
 Built in the VS Code extension (`extension/src/suiteApi.ts`, `suiteDays.ts`, `deepLinks.ts`, `envelope.ts`,
-`suiteHost.ts`, `siblings/`). Design: [plans/workstreams/ws26_saropa_suite_api.md](plans/workstreams/ws26_saropa_suite_api.md).
+`suiteHost.ts`, `siblings/`). Design: [plans/history/2026.12/2026.12.13/ws26_saropa_suite_api.md](plans/history/2026.12/2026.12.13/ws26_saropa_suite_api.md).
 It follows the conventions the other Saropa extensions already share, so Saropa Workspace's daily
 report, Saropa Capture, Saropa Lints, Saropa Drift and Saropa Chats can use it the same way they use
 each other.

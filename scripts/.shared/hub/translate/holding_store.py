@@ -1,4 +1,4 @@
-"""The holding database: every engine answer lands here before anything is written (plans/staged_translation_cpu_audit.md).
+"""The holding database: every engine answer lands here before anything is written (plans/history/2026.12/2026.12.13/staged_translation_cpu_audit.md).
 
 One SQLite file per project in the tool's data folder,
 ``<hub_root>/holding/<project>.sqlite3``: never inside a project (a binary file

@@ -76,7 +76,7 @@ Commands run:
 - README verified — no rule-count or product-fact change.
 - ROADMAP: SKIPPED — no lint rule added or changed.
 - `pubspec`/`package.json` deps: unchanged.
-- Guides reviewed — `plans/guides/EXTENSION_LOCALIZATION_GUIDE.md` still accurate;
+- Guides reviewed — `plans/history/2026.12/2026.12.13/extension_localization_guide.md` still accurate;
   no edit required for this change.
 - No bug archive — task did not close a `bugs/*.md` file.
 

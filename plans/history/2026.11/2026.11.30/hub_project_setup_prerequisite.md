@@ -1,6 +1,6 @@
 # Register the projects with the hub (prerequisite)
 
-**Status: Closed 2026-11-30.** Obsolete. On build/integ (d55dd81, hub/health/project.py) the project check registers the open folder in the tool's data folder (`project_configs/`) and writes nothing into the project, so no owner command is needed. Registry on 2026-11-30: jupiter-tablet and saropa_lints. Registering the other projects is agent work. Remaining agent work is listed in `plans/agent_checks_on_real_pc.md`.
+**Status: Closed 2026-11-30.** Obsolete. On build/integ (d55dd81, hub/health/project.py) the project check registers the open folder in the tool's data folder (`project_configs/`) and writes nothing into the project, so no owner command is needed. Registry on 2026-11-30: jupiter-tablet and saropa_lints. Registering the other projects is agent work. Remaining agent work is listed in `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md`.
 
 **Why:** `audit`, `doctor`, `keyscan`, `levels` and the reports find a project through the hub's
 per-machine registry and read the project's `.saropa-translate/config.yaml`. Every "run on every
