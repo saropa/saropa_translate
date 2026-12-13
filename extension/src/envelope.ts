@@ -85,6 +85,7 @@ export function kindLabel(kind: ProblemKind | string, t: Translate): string {
     case "garbage": return t("Unreadable text");
     case "brand_changed": return t("Brand name changed");
     case "script_wrong": return t("Wrong writing system");
+    case "outdated": return t("English changed since translated");
     case "missing": return t("Missing translation");
     default: return t("Translation problem");
   }
