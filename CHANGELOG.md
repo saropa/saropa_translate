@@ -72,6 +72,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Issues and Problems are one screen named Problems: the default view is one sentence, the Fix button, a History toggle and closed groups; the Issues record (Open, Back Again, Fixed, Ignored, notes, Report an Issue) is the History view, and the old Issues name opens it
 - Reports shows a Fix on Problems link beside the texts that block a release, instead of a list with no fix of its own
 - Problems keeps every earlier detail behind its History toggle, labeled in plain words: the step list, progress and walk-through, counts by kind, filters, export, repair cards and the record's trend and sync line; Review, the Languages notes, the Translate language table and the commit check link to Problems instead of listing fixes of their own
+- Setup > Languages shows one main button and at most six controls by default (it showed 9, plus a remove x per language): translation files, settings notes, the changes switch, Git and the After Translating line are one closed fold, Files, changes and commits, and tone, app description, regional English and the names kept in English are one closed fold, Tone and wording; explanations that were paragraphs are the tooltip of an (i) icon with the same words, a fold's warning shows on its header and opens it, and folds no longer nest
 
 ### Internal
 
@@ -83,6 +84,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The after_run presets answer carries an `about` map (one plain sentence per step name), kept beside the steps because a step is written verbatim into the project's settings; Languages keeps one line with the step count and a link to After Translating
 - Tests for `length.blowup` on multi-branch plurals and for a failing run close on the dashboard removal error path (original error and Undo answer kept)
 - Tests for After Translating in `extension/test/unit/after.tab.test.ts` (moved from the Languages tests) and `scripts/.shared/hub/tests/test_after_run.py`
+- Tests for the Languages density limit in `extension/test/unit/languages.density.test.ts` (visible controls per state, no nested folds, every moved item still present in a fold or tooltip); the Languages screen helpers moved to `languagesHarness.ts`
 
 ---
 
