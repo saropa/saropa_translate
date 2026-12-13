@@ -71,9 +71,8 @@ Created: 2026-11-30.
 
 ## After owner decisions
 
-13. **Dart translation memory service** (WS12 tasks 2, 3, 7): the Dart SDK is installed (3.14.0). Waits for
-    D19 and D22 and the owner's approval of the Drift and sqlite3 dependencies. Steps stay in
-    `plans/workstreams/ws12_tm_service.md`.
+13. **Dart translation memory service** (WS12): built and tested in the cloud on 2026-12-13. The Windows
+    checks and tasks 4-6 are in `bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md`.
 13a. **Golden corpus from real damaged values** (WS04 task 5): after the owner approves the export of
     damaged values (WS16 task 4), add the records with `origin: export:<date>` and no personal data, then
     run the golden verdict runner.

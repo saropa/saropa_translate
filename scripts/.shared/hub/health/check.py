@@ -121,6 +121,11 @@ def _is_hub_repo(folder: Path) -> bool:
         return False
 
 
+def is_hub_repo(folder: Path) -> bool:
+    """Public name of :func:`_is_hub_repo`: the commit and publish check skip the settings rules there too."""
+    return _is_hub_repo(folder)
+
+
 def _skip_hub_settings(doc: dict, folder: Path, doctor: bool) -> bool:
     """True when the settings check is skipped because *folder* is the hub repo; sets the notes to null.
 
@@ -189,7 +194,23 @@ def _with_fixes(notes: list[dict]) -> list[dict]:
     The titles come from the rule registry, read here so a rule's summary stays in one place.
     """
     summaries = {rule.rule_id: rule.summary for rule in _rules.all_rules()}
+    for note in notes:
+        _locate(note)
     return notefix.decorate(notes, summaries)
+
+
+def _locate(note: dict) -> None:
+    """Add ``file`` and ``line`` to one settings note (in place); ``evidence`` stays as it is.
+
+    The Overview link, the Problems panel and the commit check open a note at its file and line;
+    the split is done once here, by the configcheck parser, so no reader parses ``evidence``.
+    A "check failed" note's evidence is a rule id, not a path, so it gets nulls: it opens nothing.
+    """
+    # The evidence of a failed-check note names a rule, never a file.
+    if note.get("rule_id") == SETTINGS_CHECK_FAILED:
+        note["file"], note["line"] = None, None
+        return
+    note["file"], note["line"] = _rules.split_evidence(note.get("evidence"))
 
 
 def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[str] | None]:
@@ -377,6 +398,7 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
                                        rows_locale=rows_locale)
     progress(STEP_SAVE, 0, 1, None, None)
     outcome = Outcome(doc)
+    _add_removals(doc, hub, found, outcome.notes)
     doc["saved_translations"], saved_note = saved.count(hub, found.folder, config)
     outcome.notes += [n for n in (saved_note, fixes.fill(doc["problems"], judged, found.folder, config, hub)) if n]
     counts = document.counts_by_kind(rows, unused_count)
@@ -406,6 +428,49 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         outcome.notes.append(f"cache: {exc}")
     progress(STEP_SAVE, 1, 1, None, None)
     return outcome
+
+
+def _add_removals(doc: dict, hub: Path, found: project.Found, notes: list[str]) -> None:
+    """Every removed translation, per text and language with its count (C12 points 1-2); reads only.
+
+    The project's level history is the record (``hub.memory.removals``). Each problem row of a removed
+    text gets ``removed`` (``{count, by_setting, repeat}``), so a text that broke again shows how often it
+    did. A damaged history is said in ``removals.error``, never read as "nothing removed"; the check
+    itself stays ``ok``.
+
+    ``auto_ready`` is true when the setting is on and the project, by its registered name, may be written
+    (``hub.write.approval``): the screens then run ``levels remove-broken --apply`` after a check that found
+    broken text. The check itself never writes the project.
+    """
+    from hub.memory import removals  # noqa: PLC0415
+
+    block = document.empty_removals()
+    block["always_remove"] = removals.enabled(hub)
+    block["auto_ready"] = block["always_remove"] and found.registered and _may_write(found, hub)
+    try:
+        removed = removals.of_project(found.folder)
+        block.update(removals.summary(removed, document.REMOVAL_ROWS))
+    except (StoreReadError, OSError) as exc:
+        removed = []
+        block["error"] = "unreadable"
+        notes.append(f"removals: {exc}")
+    doc["removals"] = block
+    by_text = {(r.resource, r.key, r.locale): r for r in removed}
+    for row in doc["problems"]:
+        hit = by_text.get((row["resource"], row["key"], row["locale"]))
+        row["removed"] = ({"count": hit.count, "by_setting": hit.by_setting, "repeat": hit.repeat}
+                          if hit else None)
+
+
+def _may_write(found: project.Found, hub: Path) -> bool:
+    """True when the project may be written by its registered name (the gate every writing command shares)."""
+    from hub.cli._common import Target  # noqa: PLC0415
+    from hub.write import approval  # noqa: PLC0415
+
+    try:
+        return approval.write_refusal(Target(found.name, found.folder, True), hub) is None
+    except Exception:  # noqa: BLE001 - an unreadable project list must not fail a finished check; it reads "no"
+        return False
 
 
 def _sync_issues(hub: Path, found: project.Found, doc: dict, rows: list[dict], doctor: bool, stamp_time: str,

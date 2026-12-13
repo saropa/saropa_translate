@@ -1,7 +1,9 @@
 # Findings surfacing: one engine, three places
 
-Status: 2026-11-30. Items 1 and 2 built; items 3-7 not started, each written out with files, steps and
-acceptance checks. Direction approved; each work item needs "go".
+> **Archived 2026-12-13.** Items 1-6 built (items 3-6 on 2026-12-13, owner's go in the plans-tidy thread). Item 7
+> (rollout per project) and the PC checks of items 3-6 are in `bugs/human/FINDINGS_SURFACING_ROLLOUT.md`.
+
+Status: 2026-12-13. Items 1-6 built; item 7 moved to `bugs/human/FINDINGS_SURFACING_ROLLOUT.md`.
 
 Direction: the hub stays the only check engine. Its findings show (1) in VS Code's native Problems
 panel at file and line, (2) in the Overview and Problems screens with status colors and the next action,
@@ -98,7 +100,15 @@ Build order: 4 step 1 before 3 (the panel places settings notes with it), then 3
 user-facing string goes in the l10n catalogs; every new function and condition gets a why-comment;
 `CHANGELOG.md` gets one line per item in the open section (`## [X.Y.Z] - Unreleased`). Nothing new in the `scripts/` root.
 
-3. Extension: Problems panel per design 1.
+3. [x] Extension: Problems panel per design 1.
+   Done 2026-12-13: `extension/src/problemsPanel.ts` (pure `panelEntries`, `PanelController`, the vscode
+   registration), wired in `extension.ts`; settings `saropaTranslate.problemsPanel.level|unused|settingsNotes`
+   (catalog rows A23-A25, group `problems_panel`); `listedProblems` shared with the Problems screen. Quick fix:
+   a text opens its row through `openFinding`, a settings note or the remainder opens its page through
+   `openPage` (a note has no key for `openFinding`). Choice made in the build: hints (unused texts) follow
+   their own setting at every level but Off; the levels decide Error, Warning and Information. The panel counts
+   rows, the screen headline counts texts: the test compares the panel with the screen's listed rows of the
+   same document (same filter), not with the headline. 18 tests in `problemsPanel.test.ts`.
    - Files: new `extension/src/problemsPanel.ts` (a pure `panelEntries(doc, choices)` and a small
      controller that owns the one `DiagnosticCollection`); `extension/src/extension.ts` (create on
      activate, feed from `scheduler.onResult` at `:990`, dispose); `extension/package.json` (the three
@@ -125,7 +135,10 @@ user-facing string goes in the l10n catalogs; every new function and condition g
      remainder entry; no entry for Saropa Lints rows; the quick fix calls `openFinding` with the right id;
      extension unit tests pass.
 
-4. Extension (with one hub step): settings note evidence opens at its line.
+4. [x] Extension (with one hub step): settings note evidence opens at its line.
+   Done 2026-12-13: `configcheck.runner.split_evidence` (one parser), `file`/`line` on every note
+   (`health/check.py` `_locate`; a check-failed note gets nulls), `overview.ts` `notePlace`, link in the notes
+   card (`overview.js`). Issues' own `evidencePlace` (issues.v1 samples) is unchanged: a separate document.
    - Files: hub `scripts/.shared/hub/configcheck/runner.py` (one evidence parser),
      `scripts/.shared/hub/health/check.py` (`_settings_notes`), `docs/contracts/project-check.v1.md` and its
      fixtures; extension `checks/types.ts:195`, `screens/tabs/overview.ts` (`notesOf` at `:251`), the
@@ -145,7 +158,11 @@ user-facing string goes in the l10n catalogs; every new function and condition g
      colon in a folder name keeps it. Overview model test gives a ref per note; controller test opens the
      right file and line; an old document shows text and no link.
 
-5. Hub: gate lines carry `path:line`; critical settings notes fail the gate.
+5. [x] Hub: gate lines carry `path:line`; critical settings notes fail the gate.
+   Done 2026-12-13 as written (step 3: staged file only at commit time). `baseline.gate_line`,
+   `catalog_check._settings`; a critical rule that raises exits 2; the tool's own repository is skipped like the
+   project check skips it. Reports reads `counts.settings` and says when notes stop a release.
+   `test_catalog_check_lines.py` (9 tests). No reader parsed the old text lines (checked: the extension reads JSON).
    - Files: `scripts/.shared/hub/write/baseline.py` (`line()` at `:80`, `:95`, `:110`, `:126`),
      `scripts/.shared/hub/cli/catalog_check.py` (`run`, `_document`), `scripts/.shared/hub/configcheck/runner.py`
      (`run` already takes a rule list), `docs/contracts/catalog-check.v1.md`, the gate's l10n catalog; a new
@@ -171,7 +188,13 @@ user-facing string goes in the l10n catalogs; every new function and condition g
    - Owner decision: step 3 (staged file only at commit time). Recommended as written; the other choice is
      every critical note on every commit.
 
-6. Hub + extension: `guard` publish target.
+6. [x] Hub + extension: `guard` publish target.
+   Done 2026-12-13: `hub/guard/publish.py`, `service.py` `_run_publish`, `--target`/`--step`; card on
+   Translate > Finish (`publishCheck.ts`), where the commit check moved after this plan was written. Changes
+   from the spec: CI workflows are not offered (owner rule: no CI); the call runs the commit check script in a
+   new `--publish` mode through a one-off git alias (`git -c "alias.x=!sh <script> --publish <p>" x`) so one
+   text works in cmd, PowerShell and sh; the commit check must be installed first and cannot be removed while a
+   publish step calls it. 8 tests in `test_guard.py` `PublishTests` run real git and sh.
    - Files: `scripts/.shared/hub/guard/service.py` (a `target` of commit or publish),
      `scripts/.shared/hub/guard/hookfiles.py` (the publish block text per file kind),
      `scripts/.shared/hub/cli/guard.py` (`--target commit|publish`, default commit),
@@ -201,7 +224,8 @@ user-facing string goes in the l10n catalogs; every new function and condition g
      install, and refusal with a hand line for an unsupported kind; the preview shows the exact bytes added;
      extension unit tests on the new fixtures show the row in each state.
 
-7. Rollout: install the commit and publish checks in each project, one project at a time.
+7. [ ] Rollout: install the commit and publish checks in each project, one project at a time.
+   Moved 2026-12-13 to `bugs/human/FINDINGS_SURFACING_ROLLOUT.md` (needs the owner's PC and each project's go).
    - Needs: items 5 and 6 built; that project's approval recorded (existing approval gate); the owner's go
      for that project.
    - Steps per project: `guard status` for both targets; show the owner the preview; install; one commit

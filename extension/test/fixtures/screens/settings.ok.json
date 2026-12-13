@@ -184,6 +184,13 @@
         "about": "Choose how screens look and which checks count as problems. Nothing here changes any translation."
       },
       {
+        "id": "problems_panel",
+        "place": "settings",
+        "developer": false,
+        "label": "Problems panel",
+        "about": "Choose what VS Code's Problems panel lists from the project check. Each entry opens its text in Saropa Translate; nothing is changed from the editor."
+      },
+      {
         "id": "updates",
         "place": "settings",
         "developer": false,
@@ -196,6 +203,13 @@
         "developer": false,
         "label": "Automatic actions",
         "about": "Automatic actions on broken text were paused from a notification. Resume them here when the problem is solved."
+      },
+      {
+        "id": "broken_texts",
+        "place": "settings",
+        "developer": false,
+        "label": "Broken translations",
+        "about": "Choose what happens to a translation that fails a check, such as one with a damaged placeholder. Every removal is counted per text and language. A text that keeps breaking is shown on Problems with ways to help."
       },
       {
         "id": "this_pc",
@@ -696,6 +710,65 @@
         "set_path": null,
         "label": "Share broken texts with other Saropa extensions",
         "about": "When on, broken texts are written to a shared file that other Saropa extensions read. When off, only this extension knows about them.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A23",
+        "store": "vscode",
+        "path": "saropaTranslate.problemsPanel.level",
+        "group": "problems_panel",
+        "control": "segments",
+        "choices": [
+          "off",
+          "broken",
+          "warnings",
+          "everything"
+        ],
+        "joint": null,
+        "developer": false,
+        "default": "warnings",
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Problems panel",
+        "about": "Choose which problems VS Code's Problems panel lists, at the translation file and line. Off lists none. Known problems are never listed.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A24",
+        "store": "vscode",
+        "path": "saropaTranslate.problemsPanel.unused",
+        "group": "problems_panel",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Unused texts in the Problems panel",
+        "about": "When on, texts no code uses show faded in the Problems panel, on the English file. Texts code may still use are never listed.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A25",
+        "store": "vscode",
+        "path": "saropaTranslate.problemsPanel.settingsNotes",
+        "group": "problems_panel",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Project setting notes in the Problems panel",
+        "about": "When on, project setting notes show in the Problems panel at their file and line. Off while the project settings check is off.",
         "read_only_reason": null
       },
       {
@@ -1967,6 +2040,24 @@
         "set_path": "shared.engine.ollama_models",
         "label": "Ollama model folder",
         "about": "The folder you chose for Ollama's models. This only saves the folder. Ollama uses it after it is restarted with OLLAMA_MODELS set to this folder.",
+        "read_only_reason": null
+      },
+      {
+        "id": "B62",
+        "store": "shared",
+        "path": "always_remove_broken",
+        "group": "broken_texts",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": false,
+        "confirm": "Broken translations in projects that allow changes will then be removed without asking. Each removal is listed on Problems.",
+        "set_scope": "shared",
+        "set_path": "shared.always_remove_broken",
+        "label": "Always remove broken translations",
+        "about": "When on, a translation that fails a check is removed as soon as a check finds it. The app then shows US English there until it is translated again. When off, a broken translation stays until you remove or fix it. Approved and hand-written translations are never removed this way.",
         "read_only_reason": null
       },
       {
@@ -3351,6 +3442,10 @@
     },
     "B61": {
       "value": null,
+      "source": "default"
+    },
+    "B62": {
+      "value": false,
       "source": "default"
     }
   },

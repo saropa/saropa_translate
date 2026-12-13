@@ -35,6 +35,8 @@ export const REDO_ENGINES = ["qwen", "nllb", "google", "english", "hub", "unknow
 export const MAX_ROWS = 200;
 /** The reason recorded with screen edits and level changes (the CLI asks for one). */
 export const SCREEN_REASON = "Review screen";
+/** The reason Reject Meaning records (C12 point 3: the rejection and its reason are kept, so a repeat shows). */
+export const REJECT_REASON = "meaning rejected on the Review screen";
 
 /** The chips of plan 7.8 plus "fails a newer check", in display order. The first five need action. */
 export const CHIPS = ["held_back", "english_changed", "old_engine", "redone", "stricter", "approved", "locked"] as const;
@@ -826,11 +828,11 @@ export function queueArgs(project: string, selectFile: string): string[] {
 }
 
 /** Approve, lock, unlock, or use English (removes the translation) for the chosen rows. */
-export function levelArgs(what: "approve" | "block" | "unblock" | "clear", project: string, selectFile: string,
+export function levelArgs(what: "approve" | "block" | "unblock" | "clear" | "reject", project: string, selectFile: string,
                           actionId?: string): string[] {
   // Approve names its action, so the Undo it offers takes back exactly that action (levels undo --action-id),
   // and asks for the JSON report, so the screen says what was really written and skipped (fix, code review).
-  return ["levels", what, project, "--select", selectFile, "--reason", SCREEN_REASON,
+  return ["levels", what, project, "--select", selectFile, "--reason", what === "reject" ? REJECT_REASON : SCREEN_REASON,
     ...(actionId ? ["--action-id", actionId, "--json"] : []), "--apply"];
 }
 

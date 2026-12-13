@@ -184,6 +184,37 @@ export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_brok
   | "script_wrong" | "outdated" | "missing" | "unused";
 export type ProblemSeverity = "broken" | "warning" | "missing" | "unused";
 
+/** One removed text of project-check.v1 `removals.rows` (hub.memory.removals.Removal.as_dict). */
+export interface RemovalRow {
+  resource: string;
+  key: string;
+  locale: string;
+  count: number;
+  by_setting: number;
+  by_click: number;
+  rejected: number;
+  last_at: string;
+  checks: string[];
+  last_value: string | null;
+  repeat: boolean;
+  /** The help a repeat gets, as codes: another_model, glossary, by_hand. Empty for a text removed once. */
+  help: string[];
+}
+
+/** project-check.v1 `removals`. */
+export interface RemovalsBlock {
+  texts: number;
+  removals: number;
+  repeats: number;
+  by_setting: number;
+  rows: RemovalRow[];
+  truncated: boolean;
+  always_remove: boolean;
+  /** The setting is on and the project allows changes: the window removes broken text after a check that found it. */
+  auto_ready?: boolean;
+  error: string | null;
+}
+
 /** project-check.v1 (`translate.py health <folder> --json`). */
 export interface ProjectCheck {
   schema: "project-check.v1";
@@ -212,7 +243,12 @@ export interface ProjectCheck {
      * The language file and the key's 1-based line in it, as the hub's adapter located it (contract "Key lines").
      * `line` is null for a missing text or a missing language file; both are absent in documents from older tool versions.
      */
-    file?: string; line?: number | null }[];
+    file?: string; line?: number | null;
+    /**
+     * How often this text in this language was removed (C12 points 1-2: by a click, by the always-remove setting, or
+     * a rejected meaning); `repeat` from two removals on. Null when never removed; absent from an older tool.
+     */
+    removed?: { count: number; by_setting: number; repeat: boolean } | null }[];
   problems_truncated: boolean;
   /**
    * `dynamic` true: uncertain (code may still read it), not in `totals.unused`, never removable.
@@ -221,8 +257,13 @@ export interface ProjectCheck {
   unused: { key: string; resource: string; dynamic: boolean; reason?: string; pattern?: string; where?: { file: string; line: number }[];
     /** The English file and the key's line in it (null when unknown); absent from older tool versions. */
     file?: string; line?: number | null }[];
-  /** `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions. */
-  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string }[] | null;
+  /**
+   * `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions.
+   * `file` and `line` are `evidence` split by the tool (a bare path: line null; a failed-check note: both
+   * null); absent from older tool versions, which then show `evidence` as text. Never parsed here.
+   */
+  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string;
+    file?: string | null; line?: number | null }[] | null;
   /** True when the settings check was skipped because the project folder is the hub's own repository; absent otherwise. */
   hub_repo?: boolean;
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
@@ -234,6 +275,12 @@ export interface ProjectCheck {
    * warnings the old checks alone found. Empty when nothing is left out; absent from older tool versions.
    */
   report_left_out?: { kind: string; texts: number }[];
+  /**
+   * Every translation removed from the project (C12 points 1-2), per text and language with its count, repeats
+   * first; `rows` capped (`truncated`), totals exact. `always_remove`: the setting is on. `error` "unreadable" when the
+   * history could not be read (never shown as "nothing removed"). Absent from an older tool.
+   */
+  removals?: RemovalsBlock;
   /** Keys a language file holds that no English file has (`count` exact, `items` capped). */
   extra_keys?: { count: number; items: { resource: string; locale: string; key: string;
     /** The language file and the key's line in it (null when unknown); absent from older tool versions. */
@@ -771,9 +818,16 @@ export interface GuardStatus {
   installed: boolean;
   /** Project-relative hook file; null when there is no repository. */
   hook: string | null;
-  /** Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. */
-  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean } | null;
+  /**
+   * Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. `by_hand`
+   * (publish target): the lines are for the person to add, the step kind cannot be changed safely.
+   */
+  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean; by_hand?: boolean } | null;
   refused: Refusal[];
+  /** Publish target only (findings surfacing item 6); absent from the commit output and from older tools. */
+  target?: "commit" | "publish";
+  step?: string | null;
+  steps?: { id: string; file: string; kind: string; supported: boolean; installed: boolean }[];
 }
 
 /** coverage-readme.v1 (`translate.py coverage_report --readme --project PATH [--preview] --json`). */
@@ -820,6 +874,9 @@ export interface ReportsData {
   guard: GuardStatus | null;
   /** The preview of the one change the commit check button would make (install or remove). */
   guardChange: GuardStatus | null;
+  /** Check Before Every Publish: the chosen step's state, and the preview of the one change its button makes. */
+  publish?: GuardStatus | null;
+  publishChange?: GuardStatus | null;
   /** The preview of the README progress table; null when it could not be read. */
   readme: CoverageReadme | null;
   /** What the release check (`catalog_check`) stops with, under the rules the user ticked; null when unreadable. */
@@ -843,7 +900,8 @@ export interface GateResult {
   schema: "catalog-check.v1";
   ok: boolean;
   checked: number;
-  counts: { failing: number; missing: number; orphans: number; repeated: number };
+  /** `settings`: critical project settings notes that stop it (0 from an older tool, which has none). */
+  counts: { failing: number; missing: number; orphans: number; repeated: number; settings: number };
 }
 
 /** `keys list --json`: per engine, whether a key is stored (never the key). */

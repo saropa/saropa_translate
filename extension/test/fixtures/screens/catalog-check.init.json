@@ -16,10 +16,12 @@
     "failing": 0,
     "missing": 0,
     "orphans": 0,
-    "repeated": 0
+    "repeated": 0,
+    "settings": 0
   },
   "failing": [],
   "missing": [],
   "orphans": [],
-  "repeated": []
+  "repeated": [],
+  "settings": []
 }

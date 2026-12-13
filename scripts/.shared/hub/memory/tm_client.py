@@ -59,9 +59,12 @@ PUT_STATUSES = ("machine", "validated", "reviewed", "manual")
 # Exact hits reuse only these (plan 7.4 rule 1); a hit with another status is a protocol error.
 REUSABLE = ("validated", "reviewed", "manual")
 # Schema versions (``PRAGMA user_version``) this reader understands. Task 2
-# (Dart, Drift) creates the first schema as version 1; a later migration
-# adds its number here together with the reader change it needs.
-READER_SCHEMA_VERSIONS = (1,)
+# (Dart, Drift, ``tm/lib/src/schema.dart``) created version 1; task 7 added
+# version 2 (``translations.level`` and the C12 history columns on
+# ``events``), which only adds columns, so a reader of version 1 columns
+# reads version 2 unchanged. A later migration adds its number here together
+# with the reader change it needs.
+READER_SCHEMA_VERSIONS = (1, 2)
 DEFAULT_TIMEOUT = 10.0
 # Largest answer read (usages of one common string across every project fit far below this).
 MAX_RESPONSE = 32 * 1024 * 1024
