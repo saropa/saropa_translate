@@ -903,6 +903,9 @@ export interface ProjectFilesOutcome { applied: number; run: string | null; refu
  * A fix with a choice takes the tool's default (first) choice: a person who wants another opens the issue's own card.
  */
 export async function fixProjectFiles(ctx: TabContext): Promise<ProjectFilesOutcome> {
+  // Preview then write: two runs, so a Stop in the preview must keep the write from starting. The caller's stepped
+  // context is returned as is, so a Stop anywhere in Fix N Problems also ends this step.
+  ctx = stepped(ctx);
   const rows = toolFixable(issuesState(ctx).issues);
   // Nothing to fix is not an error: the step simply has no part in the click.
   if (!rows.length) {

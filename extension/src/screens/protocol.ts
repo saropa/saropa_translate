@@ -23,8 +23,10 @@ import { StatusLevel } from "./status";
 // "after" (labeled "After Translating"): the project's own steps after a run (publish, code generation). It sat as the last, closed
 // part of Languages, where nobody found it; it is its own Setup step now, right after the languages it follows.
 // "logs" (owner request: failed work must leave something to inspect) is the last Check tab: every dated run log.
-export const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "benchmark", "translate", "review", "finish", "problems", "issues", "reports",
-  "logs"] as const;
+// "activity" (plans/activity_page_and_queue.md section 3): the one view of what runs, waits and finished today, a
+// Translate tab right after the home, also reached from the top of the sidebar and the status bar.
+export const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "benchmark", "translate", "activity", "review", "finish", "problems",
+  "issues", "reports", "logs"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -66,7 +68,8 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   setup: ["engines", "languages", "after", "settings", "projects", "benchmark"],
   // Finish (UI plan 9.1, labeled "Commit" since W10) closes the job: see, compare and commit the translation files a
   // run changed. The id stays "finish": links and saved state name it.
-  run: ["translate", "review", "finish"],
+  // Activity follows the home: the run the home starts is followed there (Activity plan section 3).
+  run: ["translate", "activity", "review", "finish"],
   // W9: Overview left this screen; its language table is the Translate home's. Logs follows Reports: the run logs
   // read in place (owner: "those logs should be surfaced in the web views").
   audit: ["problems", "issues", "reports", "logs"],

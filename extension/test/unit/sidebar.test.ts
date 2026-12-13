@@ -96,7 +96,7 @@ describe("sections (R36)", () => {
     assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup"]);
     // Languages is the project's own setup, second (UI plan 4.3a); W10 (UX redesign 7.6): Compare Models is optional,
     // so it is last, after Projects. W10 (D4): Finish is named Commit.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Commit"],
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Activity", "Translate", "Review", "Commit"],
       // W9: no Overview row; its language table is the Translate home's.
       ["Problems", "Reports", "Logs"], ["Engine", "Languages", "After Translating", "Settings", "Projects", "Compare Models"]]);
     // The tab strip and editor show the same names as the sidebar.
@@ -707,7 +707,7 @@ describe("links, logs and the tool record", () => {
     // The command forwards its second argument to the tab as its focus (one mechanism for hover
     // links, screen links and tab-to-tab links: ScreenHost.open(target, focus)).
     assert.match(EXTENSION_TS, /register\("saropaTranslate\.openScreen", \(target\?: unknown, focus\?: unknown, from\?: unknown\)/);
-    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus\)/);
+    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus, \{ byClick \}\)/);
   });
 
   it("a sidebar click clears the row's selection after the screen opens; other callers do not", () => {
@@ -716,7 +716,7 @@ describe("links, logs and the tool record", () => {
     assert.ok(src.includes("arguments: [entry.tab, undefined, SIDEBAR_CLICK]"));
     assert.match(src, /item\.id = `\$\{this\.section\.id\}\.\$\{entry\.tab\}\.\$\{this\.generation\}`/);
     // Opened first, then cleared, and only for the marker.
-    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus\);[\s\S]{0,300}if \(from === SIDEBAR_CLICK\) \{\s*this\.sidebar\.clearSelection\(\);/);
+    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus, \{ byClick \}\);[\s\S]{0,300}if \(from === SIDEBAR_CLICK\) \{\s*this\.sidebar\.clearSelection\(\);/);
     assert.equal(SIDEBAR_CLICK, "sidebar");
   });
 

@@ -15,6 +15,7 @@ Other platforms have no bin this code can verify, so ``plan`` says ``permanent``
 """
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 from pathlib import Path
@@ -45,7 +46,9 @@ def available() -> bool:
 
 def _drive_root(path: Path) -> str | None:
     """``X:\\`` of *path*, or None for a UNC or relative path (a network share has no local bin)."""
-    drive = os.path.splitdrive(os.path.abspath(path))[0]
+    # Windows path rules by name: only Windows has a Recycle Bin (see available), and ntpath is os.path there.
+    # Off Windows the tests still exercise the drive logic instead of reading "C:\\x" as a relative POSIX name.
+    drive = ntpath.splitdrive(ntpath.abspath(path))[0]
     return drive + "\\" if re.fullmatch(r"[A-Za-z]:", drive) else None
 
 

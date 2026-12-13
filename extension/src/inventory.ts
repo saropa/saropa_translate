@@ -235,7 +235,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("levels.approve", "review"),
   // The Undo line Approve offers: its level changes and the newer-check findings it accepted, by action id.
   control("levels.undo", "review"),
-  without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
+  // C12 point 3 (owner ruling 2026-12-13): the row menu's Reject Meaning clears the value and records why.
+  control("levels.reject", "review"),
+  // C12 points 1-2: the setting "Always remove broken translations" carried out after each project check that found
+  // broken text (services/alwaysRemoveBroken.ts, only while project-check.v1 removals.auto_ready).
+  auto("levels.remove_broken", null, { by: "services/alwaysRemoveBroken.ts" }),
+  // The same ledger reaches Problems through the project check (project-check.v1 removals), so no screen runs it.
+  without("levels.removals", "problems", "none", "the project check carries the same list (removals), shown on Problems' Removed translations card"),
   control("levels.block", "review"),
   control("levels.unblock", "review"),
   // The "Fails a newer check" group fills itself; "Narrow the list" sets its --since and --check, and the

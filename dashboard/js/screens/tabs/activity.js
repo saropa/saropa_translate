@@ -1,0 +1,284 @@
+/*
+ * Translate > Activity (plans/activity_page_and_queue.md section 3): the one list of what runs now, what waits and
+ * why, and what finished today, with the chosen row's log beside it. The view model is built by
+ * extension/src/screens/tabs/activity.ts (ActivityView).
+ *
+ * Nothing moves by itself (style guide 7.16): each row is drawn once and kept by its id; a new state changes its
+ * numbers, bar and words in place, and redraws a row's buttons only when the buttons it offers change. Rows are put
+ * in order by moving the kept nodes, so a button under the pointer is never replaced while the numbers change.
+ *
+ * Controls: a window run's Pause, Pause After This Language, Stop and Resume go straight to the run service (the
+ * frame's stop, pause and resume messages); a helper job's controls go through ctx.op("job", {id, control}). Logs
+ * open by their token (ctx.openRef) or, for a window run, by its run id (openLog). While the chosen row runs the tab
+ * asks for its new lines every 2 seconds ("tail"); the timer stops on destroy.
+ */
+(function (root) {
+  "use strict";
+
+  const kit = root.SaropaKit;
+  const el = kit.el;
+  const t = root.SaropaI18n.t;
+
+  // How often a running row's new log lines are read.
+  const TAIL_MS = 2000;
+  // Row state to status level: running a spinner, waiting neutral, done green, failed red, stopped neutral.
+  const LEVELS = { running: "checking", queued: "neutral", paused: "neutral", done: "ok", failed: "problem", stopped: "neutral" };
+  // The three lists, in the order they are drawn.
+  const LISTS = ["now", "waiting", "finished"];
+
+  /** The words of who started a row ("You clicked", "Terminal", "Background", "An agent"). */
+  function startedBy(item) {
+    return t("activity.tab.by." + item.startedBy);
+  }
+
+  /** The line under a waiting row: why it waits, in plain words. */
+  function whyLine(item) {
+    if (!item.why) { return ""; }
+    return t("activity.tab.why." + item.why);
+  }
+
+  /** The pace line of a running row: "120 words a minute, ends about 2:03 PM", or "Measuring speed..." (6.2). */
+  function paceLine(item) {
+    if (item.state !== "running" || !item.translation) { return ""; }
+    if (!item.pace) { return t("activity.tab.measuring"); }
+    const per = t("activity.tab.pace." + item.pace.unit, { n: kit.number(item.pace.perMinute) });
+    return item.pace.endsAt ? t("activity.tab.pace_ends", { pace: per, time: kit.clock(item.pace.endsAt) }) : per;
+  }
+
+  /** The one-line text that changes as a row runs: the item under way, or a finished row's verdict. */
+  function detailLine(item) {
+    if (item.state === "running") { return item.item || ""; }
+    if (item.state === "done" || item.state === "failed" || item.state === "stopped") { return item.verdict || ""; }
+    return whyLine(item);
+  }
+
+  /** The label of one control. */
+  function controlLabel(control) {
+    return t("activity.tab.control." + control);
+  }
+
+  /** What one control does when clicked: a window run's message, or the helper job op. */
+  function act(item, control, ctx) {
+    if (control === "openLog") {
+      if (item.logRef) { ctx.openRef(item.logRef); } else { ctx.send({ type: "openLog", runId: item.ref }); }
+      return;
+    }
+    if (item.source === "window") {
+      if (control === "pauseAfter") {
+        ctx.send({ type: "pause", runId: item.ref, at: "language" });
+      } else if (control === "pause" || control === "stop" || control === "resume") {
+        ctx.send({ type: control, runId: item.ref });
+      }
+      return;
+    }
+    ctx.op("job", { id: item.id, control: control });
+  }
+
+  /**
+   * One kept row: its parts are made once and changed in place by update(item). The buttons are rebuilt only when
+   * the list of controls changes (a running row becoming paused), never for a number.
+   */
+  function makeRow(ctx) {
+    const label = el("span", { class: "activity-label" });
+    const mark = kit.status({ level: "neutral" });
+    const project = el("span", { class: "kit-muted activity-project" });
+    const by = el("span", { class: "kit-muted activity-by" });
+    const progress = kit.bar();
+    const detail = el("span", { class: "activity-detail" });
+    const pace = el("span", { class: "kit-muted activity-pace", role: "status" });
+    const actions = el("div", { class: "kit-actions activity-actions" });
+    const pick = el("button", { type: "button", class: "list-btn activity-pick" }, [
+      el("span", { class: "activity-line" }, [label, mark.node, project, by]),
+      progress.node, detail, pace
+    ]);
+    const node = el("li", { class: "kit-row activity-row" }, [pick, actions]);
+    let item = null;
+    let controlsKey = null;
+    // Selecting a row shows its log beside the list; clicking it again goes back to the running row's.
+    pick.addEventListener("click", function () {
+      if (item) { ctx.op("select", { id: item.id }); }
+    });
+    return {
+      node: node,
+      /** Bring the row to a new state, changing only what changed. */
+      update: function (next, selectedId) {
+        item = next;
+        label.textContent = next.label;
+        mark.update({ level: LEVELS[next.state] || "neutral", word: t("activity.tab.state." + next.state) });
+        project.textContent = next.project || "";
+        by.textContent = startedBy(next);
+        const showBar = next.state === "running" || (next.state === "paused" && next.total);
+        progress.node.hidden = !showBar;
+        if (showBar) { progress.update({ done: next.done, total: next.total }); }
+        detail.textContent = detailLine(next);
+        pace.textContent = paceLine(next);
+        pick.setAttribute("aria-pressed", next.id === selectedId ? "true" : "false");
+        node.classList.toggle("is-selected", next.id === selectedId);
+        const key = next.actions.join(",");
+        if (key !== controlsKey) {
+          controlsKey = key;
+          actions.replaceChildren();
+          kit.append(actions, next.actions.map(function (control) {
+            // Pause and Stop look pressed at once (7.9); the next state ends it.
+            return kit.button({ label: controlLabel(control), kind: "secondary", busyOnClick: control !== "openLog",
+              onClick: function () { act(item, control, ctx); } });
+          }));
+        }
+      }
+    };
+  }
+
+  let holder = null;
+  let parts = null;
+  let rows = null;
+  let text = null;
+  let shownText = null;
+  let timer = null;
+
+  /** Start the tail timer while the shown log runs; stop it otherwise. A test DOM has no timers. */
+  function schedule(live, ctx) {
+    if (!live) { stop(); return; }
+    if (timer || typeof root.setInterval !== "function") { return; }
+    timer = root.setInterval(function () { ctx.op("tail"); }, TAIL_MS);
+  }
+
+  /** Stop the tail timer. */
+  function stop() {
+    if (timer) { root.clearInterval(timer); }
+    timer = null;
+  }
+
+  /** Put one list's rows in order, reusing kept rows by id and dropping the ones gone. */
+  function drawList(name, items, selectedId, ctx) {
+    const list = parts[name].list;
+    const keep = rows[name];
+    const seen = new Set();
+    items.forEach(function (item, index) {
+      seen.add(item.id);
+      let row = keep.get(item.id);
+      if (!row) {
+        row = makeRow(ctx);
+        keep.set(item.id, row);
+      }
+      row.update(item, selectedId);
+      // Move the node only when it is not already in its place, so nothing under the pointer is touched.
+      if (list.children[index] !== row.node) {
+        list.insertBefore(row.node, list.children[index] || null);
+      }
+    });
+    keep.forEach(function (row, id) {
+      if (!seen.has(id)) {
+        row.node.remove();
+        keep.delete(id);
+      }
+    });
+    parts[name].empty.hidden = items.length > 0;
+  }
+
+  /** The line under Finished when more ended today than are shown. */
+  function moreLine(count) {
+    return count > 0 ? t("activity.tab.finished_more", { n: kit.number(count) }) : "";
+  }
+
+  /** The note of the last click that changed less than asked. */
+  function noteLine(note) {
+    return note ? t("activity.tab.note." + note) : "";
+  }
+
+  /** The log beside the list: its title and buttons, then its text, keeping a reader scrolled up in place. */
+  function drawLog(log, ctx) {
+    parts.log.hidden = !log;
+    if (!log) {
+      text.textContent = "";
+      shownText = null;
+      parts.logTitle.textContent = "";
+      return;
+    }
+    if (parts.logRef !== log.ref) {
+      parts.logRef = log.ref;
+      parts.logTitle.textContent = log.label;
+      parts.logActions.replaceChildren(kit.button({ label: t("activity.tab.open_log"), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.openRef(log.ref); } }));
+    }
+    parts.logCut.hidden = !log.cut;
+    text.setAttribute("aria-label", t("activity.tab.log_label", { name: log.label }));
+    const body = log.text || t("activity.tab.log_empty");
+    // The same text: nothing moves, so a reader scrolled up keeps the place.
+    if (body === shownText) { return; }
+    const atEnd = shownText === null || text.scrollTop + text.clientHeight >= text.scrollHeight - 4;
+    text.textContent = body;
+    shownText = body;
+    if (atEnd) { text.scrollTop = text.scrollHeight; }
+  }
+
+  /** One list section: its title, its rows and its empty line. */
+  function section(name) {
+    const list = el("ul", { class: "kit-rows activity-rows" });
+    const empty = el("p", { class: "kit-muted activity-empty", text: t("activity.tab.empty." + name) });
+    const node = el("section", { class: "activity-section", "aria-label": t("activity.tab.title." + name) },
+      [el("h3", { class: "activity-title", text: t("activity.tab.title." + name) }), list, empty]);
+    return { node: node, list: list, empty: empty };
+  }
+
+  root.SaropaScreen.register("activity", {
+    /** Called once: the three lists, the held-line card and the log beside them. */
+    mount: function (node, ctx) {
+      holder = el("div", { class: "kit-tab activity-tab" });
+      node.appendChild(holder);
+      parts = {};
+      rows = {};
+      LISTS.forEach(function (name) {
+        parts[name] = section(name);
+        rows[name] = new Map();
+      });
+      // After a PC restart or a helper crash the helper's line waits for one Resume Line (owner ruling).
+      parts.held = el("div", { class: "activity-held", role: "status" }, [
+        el("p", { text: t("activity.tab.held") }),
+        kit.button({ label: t("activity.tab.resume_line"), kind: "primary", onClick: function () { ctx.op("resumeLine"); } })
+      ]);
+      parts.held.hidden = true;
+      parts.helper = el("p", { class: "kit-muted activity-helper", text: t("activity.tab.helper_off") });
+      parts.helper.hidden = true;
+      parts.note = el("p", { class: "activity-note", role: "status" });
+      parts.more = el("p", { class: "kit-muted activity-more" });
+      parts.finished.node.appendChild(parts.more);
+      parts.logTitle = el("h3", { class: "activity-title" });
+      parts.logActions = el("div", { class: "kit-actions" });
+      parts.logCut = el("p", { class: "kit-muted", text: t("activity.tab.log_cut") });
+      parts.logRef = null;
+      text = el("pre", { class: "activity-log-text", tabindex: "0" });
+      shownText = null;
+      parts.log = el("section", { class: "activity-log", "aria-label": t("activity.tab.log_title") },
+        [parts.logTitle, parts.logActions, parts.logCut, text]);
+      parts.log.hidden = true;
+      const lists = el("div", { class: "activity-lists" },
+        [parts.held, parts.helper, parts.note, parts.now.node, parts.waiting.node, parts.finished.node]);
+      holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
+    },
+    /** A new view model: change the rows in place, then the log. */
+    update: function (state, ctx) {
+      if (!parts) { return; }
+      const selectedId = state.log ? state.log.id : null;
+      LISTS.forEach(function (name) { drawList(name, state[name] || [], selectedId, ctx); });
+      parts.held.hidden = !(state.helper && state.helper.held);
+      parts.helper.hidden = !state.helper || state.helper.known;
+      parts.note.textContent = noteLine(state.note);
+      parts.note.hidden = !state.note;
+      parts.more.textContent = moreLine(state.finishedMore || 0);
+      parts.more.hidden = !state.finishedMore;
+      drawLog(state.log, ctx);
+      schedule(!!(state.log && state.log.live), ctx);
+      // Any button that showed busy for a click is answered by this state (7.9).
+      kit.clearBusy(holder);
+    },
+    destroy: function () {
+      stop();
+      if (holder) { holder.remove(); }
+      holder = null;
+      parts = null;
+      rows = null;
+      text = null;
+      shownText = null;
+    }
+  });
+})(typeof window !== "undefined" ? window : globalThis);

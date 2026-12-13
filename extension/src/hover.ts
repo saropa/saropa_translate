@@ -162,6 +162,7 @@ export function kindWords(kind: string, t: Translate): string {
     short_label: t("Suspicious short label"),
     brand_changed: t("A name that must stay was changed"),
     script_wrong: t("Wrong writing system"),
+    outdated: t("English changed since translated"),
     missing: t("Not translated"),
   };
   return words[kind] || t("Problem");

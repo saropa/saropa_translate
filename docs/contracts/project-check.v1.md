@@ -30,7 +30,7 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `problems` | list | The rows |
 | `problems_truncated` | boolean | True when rows were left out; counts stay exact |
 | `unused` | list | `{key, resource, dynamic, reason, where, file, line}`: `resource` is the English file; `file` and `line` see [Key lines](#key-lines); `dynamic` true when code may still use it (uncertain: never offered for removal and not in `totals.unused`); `reason` for an uncertain text is `dynamic_prefix`, `dynamic_unknown`, `name_in_source` or `scan_untrusted`, `""` otherwise; `where` is `[{file, line}]` of the evidence, or `[]` |
-| `settings_notes` | list | `{rule_id, severity, detail, evidence}`; severity `critical`, `high`, `medium`, `low`; `[]` without `--doctor`; `null` when the project folder is the hub's own repository (the settings check is skipped there, so "not checked" is never shown as "no notes"). With `--doctor` filled in every `state`, also `no_files`, `only_english` and `failed` (beside `error`). A settings check that stopped with an error is a `high` note with `rule_id` `settings.check_failed` and the stopped rule's id as `evidence` (no evidence when the whole settings check could not run); the other settings checks still report |
+| `settings_notes` | list | `{rule_id, severity, detail, evidence}`; severity `critical`, `high`, `medium`, `low`; `[]` without `--doctor`; `null` when the project folder is the hub's own repository (the settings check is skipped there, so "not checked" is never shown as "no notes"). With `--doctor` filled in every `state`, also `no_files`, `only_english` and `failed` (beside `error`). A settings check that stopped with an error is a `high` note with `rule_id` `settings.check_failed` and the stopped rule's id as `evidence` (no evidence when the whole settings check could not run); the other settings checks still report. In `ok`, a language file that holds values for texts the settings keep in English is a `low` note with `rule_id` `settings.english_only_translated` and the language file as `evidence` |
 | `hub_repo` | boolean | Present and `true` only when the settings check was skipped because the project folder is the hub's own repository (the same condition that sets `settings_notes` to `null`); absent otherwise. Lets a screen say why there are no notes |
 | `release` | object | `ready` (boolean), `blockers`: list of `{kind, count}` |
 | `since_last` | object or null | `at` (time of the previous check), `changes`: list of `{locale, kind, delta}` with non-zero signed `delta`; `changes` may be empty. Null on the first check |
@@ -39,6 +39,8 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `report_left_out` | list | `{kind, texts}` of what Reports > Export Report does not show. Empty today: every report format lists the audit file's `old_findings`, `missing_texts` and key scan lists under "Also on the Problems screen" (`report_other_problems.csv` in CSV) and names each list the audit file did not record. Kept so a future kind the reports cannot show is named |
 | `extra_keys` | object | `count`, `items`: at most 500 of `{resource, locale, key, file, line}`, keys a language file holds that no English file has (`resource` is the language file; `file`, `line` see [Key lines](#key-lines)) |
 | `saved_translations` | object or null | `checked`, `found`: the old tool's saved translations of these texts and how many are bad (what `bad_translations --check` counts); null when they cannot be read, and when `state` is not `ok` |
+| `outdated_tracking` | string or null | `first_check` when the check had no record of earlier translations (no `outdated` rows can be told yet), `on` when it compared with one; null when `state` is not `ok` |
+| `removals` | object | Every translation removed from the project (contract C12 points 1-2): by a click, by the setting "Always remove broken translations" (shared settings `always_remove_broken`, default off) or as a rejected meaning. See [`removals`](#removals). Always present; empty in every state but `ok` |
 | `issues_error` | object | Only when the check finished (`ok`) but the tool's issue list ([issues.v1](issues.v1.md)) was not updated: `reason_key` (`issues.error.sync_failed`), `line`. Never changes `state` or the exit code. Absent otherwise |
 
 For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
@@ -96,10 +98,28 @@ Fixed ids, in this order. W2-13 maps each validator check to one:
 | `short_label` | `label.suspicious` (warning): the old short-label rule, dismissable with `findings accept` |
 | `brand_changed` | `dnt.count`, `parity.count` (span kind `dnt`) |
 | `script_wrong` | `script.variant`, `script.foreign_letters`, `script.wrong` (warning) |
+| `outdated` | `text.outdated` (warning): the English changed since the translation last changed (see "Outdated texts") |
 | `missing` | (no check: no translation) |
 | `unused` | (no check: no code uses the English) |
 
 A check is `broken` when the validator calls it hard and `warning` when soft.
+
+### `removals`
+
+Read from the project's level history (`.saropa/translate/levels.jsonl`: `remove_failed`, `clear` and `reject`
+records still in effect; an undone one is not counted). Reads only: the check never writes the project.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `texts` | integer | Texts (per language) removed at least once |
+| `removals` | integer | Removals in all |
+| `repeats` | integer | Texts removed at least twice: they keep breaking |
+| `by_setting` | integer | Removals the setting made (their action id starts `always-remove-`) |
+| `rows` | list | At most 200 of `{resource, key, locale, count, by_setting, by_click, rejected, last_at, checks, last_value, repeat, help}`, most removals first, then newest. `help` is `["another_model", "glossary", "by_hand"]` for a repeat, `[]` otherwise |
+| `truncated` | boolean | True when rows were left out; the counts stay exact |
+| `always_remove` | boolean | The setting is on |
+| `auto_ready` | boolean | The setting is on and the project, by its registered name, allows changes: the screens then run `levels remove-broken <project> --apply --json` after a check with broken text |
+| `error` | string or null | `unreadable` when the history could not be read (never shown as nothing removed) |
 
 ### `problems[]`
 
@@ -116,7 +136,8 @@ One row per (`resource`, `key`, `locale`, `kind`). Unused texts are only in `unu
 | `value` | string or null | null for `missing` |
 | `detail` | string | One line of English from the validator; `""` for `missing`. For logs and expanders, not a headline |
 | `known` | boolean | In the project's known-problems list |
-| `found_by` | list of strings | `verify_locales`, `garbage_scan`: set only on rows the validators did not report (see "Old checks"); else `[]` |
+| `found_by` | list of strings | `verify_locales`, `garbage_scan`, `history` (outdated rows): set only on rows the validators did not report (see "Old checks"); else `[]` |
+| `removed` | object or null | `{count, by_setting, repeat}` when this text in this language was removed before (see `removals`); null otherwise. Absent from an older tool |
 | `blowup` | object or null | `limit` and `length` (characters) of the row's `length.blowup` check, from the finding itself; null when the row has no such check. The Problems tab's long-value list reads it |
 | `fix` | object | `available` (boolean: `repair` has a safe repair for this row), `id` (its `r-` id in [repair.v1](repair.v1.md), or null) |
 | `where` | list | Up to 5 `{file, line}` where code uses the text (project-relative, line from 1); `[]` when unknown |
@@ -159,6 +180,15 @@ English (`english_left`) and suspicious short labels (`short_label`); its extra 
 its missing, empty and placeholder classes are the check's own. Garbage scan: wrong script
 (`script_wrong`), untranslated Latin sentence (`english_left`), leaked prompt and loops (`garbage`).
 When rows are cut, these give way to validator rows first.
+
+### Outdated texts
+
+The check keeps, in the tool's data folder, a short hash of every translation and of the English it
+was last changed beside. A translation that did not change while its English did is an `outdated`
+row: `severity` `warning`, `checks: ["text.outdated"]`, `found_by: ["history"]`, `known` from the
+known-problems list, at the key's line. A changed translation clears it; so does `findings accept
+--check text.outdated` for that exact text. The first check of a project has no record, reports none
+and sets `outdated_tracking` to `first_check`. Detection only: no quality level changes.
 
 ### `release`
 

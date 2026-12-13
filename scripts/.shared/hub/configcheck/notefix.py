@@ -14,6 +14,7 @@ from hub.l10n import t
 _OWN_TITLES = {
     "settings.manifest_not_listed": "health.title.settings_manifest_not_listed",
     "settings.check_failed": "health.title.settings_check_failed",
+    "settings.english_only_translated": "health.title.settings_english_only_translated",
 }
 
 

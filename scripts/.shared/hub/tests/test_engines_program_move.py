@@ -7,6 +7,7 @@ writes the two program files into the new folder, the way the real one would.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -255,6 +256,16 @@ class PieceTests(unittest.TestCase):
         for bad in ("http://ollama.com/x", "https://evil.example/x", "https://ollama.com.evil.example/x"):
             self.assertFalse(pm.allowed_url(bad), bad)
 
+    def test_path_keeps_other_entries_portable(self):
+        """The same rule with this OS's own absolute folders, so it is checked on every OS."""
+        a, b = (os.path.abspath(os.path.join(os.sep, n)) for n in ("a", "b"))
+        old = os.path.abspath(os.path.join(os.sep, "ollama"))
+        new = Path(os.path.abspath(os.path.join(os.sep, "new", "ollama")))
+        # The old entry is written in another case with a trailing separator; it still goes.
+        got = pm.path_without(f"{a};{old.upper()}{os.sep};{b}", Path(old), new)
+        self.assertEqual(got.split(";"), [a, b, str(new)])
+
+    @unittest.skipUnless(os.name == "nt", "drive letters and backslashes are Windows path rules")
     def test_path_keeps_every_other_entry_and_drops_only_the_old_folder(self):
         """Other entries keep their place and spelling; the new folder is present once."""
         got = pm.path_without("C:\\A;d:\\ollama\\;C:\\B", Path("D:/Ollama"), Path("E:/Ollama"))

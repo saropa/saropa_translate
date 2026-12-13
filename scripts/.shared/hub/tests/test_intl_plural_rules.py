@@ -225,22 +225,20 @@ class InstalledIntlTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Read the installed rules once; note the reason when intl is not on this PC."""
+        """Read the installed rules once; remember why not when intl is not on this PC."""
         path, cls.skip_reason = find_rules()
-        if path is None:
-            return
         cls.path = path
-        cls.rules, cls.table = read_rules(path.read_text(encoding="utf-8"))
+        if path is not None:
+            cls.rules, cls.table = read_rules(path.read_text(encoding="utf-8"))
 
     def setUp(self):
         """Skip each test with the reason when intl is not installed.
 
-        Fix: the class-level SkipTest raised in setUpClass reported no result
-        per test, so the parallel runner counted fewer results than it
-        discovered and called the file INCOMPLETE on any PC without intl.
+        Fix: a SkipTest raised in setUpClass reports one class skip instead of a result per test, so the
+        test runner saw fewer results than tests discovered and failed the file as incomplete.
         """
         # No intl in the pub cache and no setting: nothing to compare with, said plainly.
-        if self.skip_reason:
+        if self.path is None:
             self.skipTest(self.skip_reason)
 
     def test_reader_understands_known_rules(self):

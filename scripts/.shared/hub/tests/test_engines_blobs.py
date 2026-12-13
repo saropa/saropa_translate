@@ -16,7 +16,7 @@ import sys
 import tempfile
 import types
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
@@ -446,8 +446,9 @@ class StoreRowFactsTests(StoreCase):
     def test_network_path_is_not_a_drive(self) -> None:
         # ntpath keeps the test independent of the host OS: a UNC share has no drive letter to label.
         with mock.patch.object(blobs.sys, "platform", "win32"), mock.patch.object(blobs.os.path, "splitdrive", ntpath.splitdrive):
-            self.assertEqual(blobs.where_label(Path("//nas/models/ollama")), {"kind": "none", "name": ""})
-            self.assertEqual(blobs.where_label(Path("F:/Ollama")), {"kind": "drive", "name": "F:"})
+            # PureWindowsPath: since Python 3.13 a POSIX Path prints "F:/Ollama" as "./F:/Ollama", which has no drive.
+            self.assertEqual(blobs.where_label(PureWindowsPath("//nas/models/ollama")), {"kind": "none", "name": ""})
+            self.assertEqual(blobs.where_label(PureWindowsPath("F:/Ollama")), {"kind": "drive", "name": "F:"})
 
 
 class QuotingTests(unittest.TestCase):

@@ -50,6 +50,8 @@ export function sections(t: Translate): Section[] {
   return [
     // The view id is protocol's RUN_VIEW, so the focus command of Show It and Resume names the same view.
     { id: "run", view: RUN_VIEW, title: t("Translate"), entries: [
+      // Activity plan section 3: the top row opens the one list of what runs, waits and finished today.
+      { tab: "activity", icon: "history", label: t("Activity") },
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
       // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). Its number is the

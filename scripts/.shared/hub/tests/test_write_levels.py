@@ -134,12 +134,24 @@ class RefusalTests(_Base):
         rec = self.store.transition(SID, lv.QUEUE, "owner", "o", level_from="translated", allow_upgrade=True)
         self.assertEqual(rec["level_to"], "translated")
 
-    def test_open_points_refused(self):
-        """Reject and re-approval of outdated values wait for the owner (C12 points 3 and 8)."""
-        for action, point in ((lv.REJECT, "point 3"), (lv.RESTORE_APPROVAL, "point 8")):
-            with self.subTest(action=action), self.assertRaises(lv.TransitionRefused) as cm:
-                self.store.transition(SID, action, "owner", "o", reason="x", level_from="translated")
-            self.assertIn(point, str(cm.exception))
+    def test_restore_approval_refused_by_ruling(self):
+        """Re-approving an outdated value is refused: it is always translated again (owner ruling, C12 point 8)."""
+        with self.assertRaises(lv.TransitionRefused) as cm:
+            self.store.transition(SID, lv.RESTORE_APPROVAL, "owner", "o", reason="x", level_from="outdated")
+        self.assertIn("point 8", str(cm.exception))
+
+    def test_reject_clears_to_missing(self):
+        """A rejected meaning goes to missing from every level it allows, by a person, with a reason (C12 point 3)."""
+        for level in ("translated", "blind_approved", "native_approved", "outdated", "failed"):
+            for actor in ("owner", "native_reviewer"):
+                with self.subTest(level=level, actor=actor):
+                    rec = self.fresh().transition(SID, lv.REJECT, actor, "o", reason="wrong sense",
+                                                  level_from=level)
+                    self.assertEqual(rec["level_to"], "missing")
+        # A machine never rejects, and a rejection without its reason is refused.
+        for actor, extra in (("engine", {"reason": "x"}), ("judge", {"reason": "x"}), ("owner", {})):
+            with self.subTest(actor=actor, extra=extra), self.assertRaises(lv.TransitionRefused):
+                self.fresh().transition(SID, lv.REJECT, actor, "o", level_from="translated", **extra)
 
     def test_blocked_only_unblocks(self):
         """A blocked string is never queued, written, cleared or blocked again until unblocked."""

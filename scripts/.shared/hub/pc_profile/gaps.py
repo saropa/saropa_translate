@@ -10,6 +10,8 @@ here: WS22 turns gaps into setup items with fix on click.
 from __future__ import annotations
 
 from collections.abc import Callable
+
+import machine_defaults
 from pathlib import Path
 
 from hub.l10n import t
@@ -26,7 +28,8 @@ MIN_RAM_BYTES = 16 * 1024 ** 3
 MIN_STORE_FREE_BYTES = 20 * 1024 ** 3
 MIN_PYTHON = (3, 11)
 # Where the NVIDIA driver puts nvidia-smi: a path, so it is not part of the translated text.
-NVIDIA_SMI_FOLDER = "C:\\Windows\\System32"
+# Read from %SystemRoot% (machine_defaults), so a Windows folder on another drive is named right.
+NVIDIA_SMI_FOLDER = str(machine_defaults.system32())
 # Hosts that accept connections from other machines.
 EXPOSED_HOSTS = ("0.0.0.0", "[::]", "::")
 
