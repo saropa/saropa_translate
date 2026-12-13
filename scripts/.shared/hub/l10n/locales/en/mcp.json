@@ -84,6 +84,8 @@
   "mcp.check.parity.pair_order.fix": "Keep paired markers in the same order and nesting as the English.",
   "mcp.check.parity.whitespace_edge.what": "Leading or trailing spaces differ from the English.",
   "mcp.check.parity.whitespace_edge.fix": "Keep the English's leading and trailing spaces.",
+  "mcp.check.markup.spacing.what": "A space the English has beside a [[x]] token is missing, so the words next to it run together.",
+  "mcp.check.markup.spacing.fix": "Use Repair to put back the spaces the English has beside the token; the text stays as it is.",
   "mcp.check.parity.newline_count.what": "The number of line breaks differs from the English.",
   "mcp.check.parity.newline_count.fix": "Keep the same line breaks as the English.",
   "mcp.check.brace.imbalance.what": "Braces { } do not balance.",

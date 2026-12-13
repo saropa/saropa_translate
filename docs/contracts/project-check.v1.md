@@ -92,7 +92,7 @@ Fixed ids, in this order. W2-13 maps each validator check to one:
 |---|---|
 | `placeholder_changed` | `parity.count` (placeholder spans), `brace.imbalance` |
 | `plural_broken` | `icu.parse`, `icu.skeleton`, `icu.categories`, `icu.hash_count`, `icu.keyword_translated`, `icu.selector_overlap`, `icu.exact_form_shared`, `icu.categories_extra` (warning) |
-| `markup_broken` | `parity.count` (span kinds `markup_*`, `html_*`, `md_*`, `code`, `codicon`, `command_uri`, `url`, `email`, `domain`), `parity.pair_order`, `parity.whitespace_edge`, `parity.newline_count`, `newline.escaped` |
+| `markup_broken` | `parity.count` (span kinds `markup_*`, `html_*`, `md_*`, `code`, `codicon`, `command_uri`, `url`, `email`, `domain`), `parity.pair_order`, `parity.whitespace_edge`, `parity.newline_count`, `newline.escaped`, `markup.spacing` (a space the English has beside a `[[x]]` token is missing; repaired by `restore_markup_token`) |
 | `english_left` | `english.leftover`, `english.bracketed`, `english.word_kept` (warnings) |
 | `garbage` | `empty`, `residue.mask`, `residue.qmark`, `leak.prompt`, `leak.think_token`, `tag.invented`, `invented.phrase`, `known_bad`, `encoding.mojibake`, `leak.commentary`, `leak.code`, `loop.echo` (a word said twice in a row where the English says it once), `loop.run` (the same words said three or more times); warnings: `loop.repeat`, `loop.doubled`, `length.ratio`, `label.infinitive`, `label.sentence`, `label.alternatives` |
 | `short_label` | `label.suspicious` (warning): the old short-label rule, dismissable with `findings accept` |

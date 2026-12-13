@@ -101,6 +101,8 @@ def probe(path: str, runner: Callable[..., subprocess.CompletedProcess] = subpro
         try:
             # -I: no site packages, no user folder, no PYTHON* variables, so a broken setting cannot change the answer.
             done = runner([path, "-I", "-c", _PROBE], capture_output=True, text=True, timeout=PROBE_SECONDS,
+                          # Bytes that are not UTF-8 become replacement characters; the locale code page (cp1252) crashed on 0xd7.
+                          encoding="utf-8", errors="replace",
                           stdin=subprocess.DEVNULL,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0)
             info = json.loads(done.stdout.strip().splitlines()[-1]) if done.returncode == 0 and done.stdout else None

@@ -39,9 +39,10 @@ from dataclasses import dataclass
 from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span, SpanParseError, parse
 from hub.spans.pairing import by_argument
 from hub.spans.profiles import FLUTTER_PROFILES, get_profile
-from hub.validate import HARD, ValidateContext, cldr_plurals, garble, loops, validate
+from hub.validate import HARD, ValidateContext, cldr_plurals, garble, loops, parity, validate
 from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 from hub.validate.icu import exact_spread, fixed_number, outside_case, own_number_at
+from hub.validate.leaks import control_token_edits
 
 from .kinds import PLACEHOLDER_SPANS
 
@@ -51,6 +52,8 @@ LOST = "restore_lost_placeholder"
 PLURAL_FORM = "add_plural_form"
 # A line break typed as backslash-n made real again (line_break_fix).
 LINE_BREAK = "restore_line_break"
+# An echoed control token ("/no_think", "<|im_end|>") taken out of a stored value (control_token_fix).
+CONTROL_TOKEN = "remove_control_token"  # secret-guard: allow (fix-kind name, not a key)
 # A [[x]] token written with stray spaces ("[[ x ]]") put back in its exact form (markup_fix).
 MARKUP_SPACING = "restore_markup_token"
 # The open and close of one [[x]] pair that came out in the wrong order, swapped back (markup_fix).
@@ -700,6 +703,9 @@ def markup_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
 
     * a token written with spaces ("[[ a ]]", "[[/ a]]") is put back in its
       exact form;
+    * a space the English had beside a token that the value dropped
+      (``markup.spacing``: "guide[[a]]link") is put back, one space each,
+      never doubled (ported from saropa.com ``_restore_ph_spacing``);
     * a pair whose close stands before its open is swapped back, only for a
       name that is a single pair in English (two pairs of one name leave
       "which close belongs to which open" open). Marked for review: the
@@ -730,6 +736,12 @@ def markup_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
             texts[opens[0]], texts[closes[0]] = texts[closes[0]], texts[opens[0]]
             swapped = True
     edits = [Edit(start, end, new) for (start, end, _x, _n, _c), new in zip(found, texts) if value[start:end] != new]
+    # Spaces the English had beside a token and the value dropped (machine translation): put back, one space each,
+    # never doubled and never added where the English had none. Zero-width insertions at token borders, so they
+    # never overlap the token edits above.
+    # The tokens are read in their repaired form (spaced and swapped ones too), so one repair settles both defects.
+    edits += [Edit(pos, pos, " ") for pos in parity.dropped_flank_spaces(
+        english, value, ctx.locale, [(s, e, new) for (s, e, _x, _n, _c), new in zip(found, texts)])]
     if not edits:
         # Exact tokens that still cross or nest wrongly (two pairs of one name): no rule says which close goes where.
         if any(f.check_id == "parity.pair_order" for f in validate(english, value, ctx)):
@@ -838,6 +850,21 @@ def repeat_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     # A bracket closer dropped with its opener is a second, separate removal: the ends no longer line up, so the
     # collapsed text itself is the fix, with nothing marked, rather than a mark on the wrong characters.
     return fix if fix.after == collapsed else Fix(REPEAT_COLLAPSE, collapsed, (), (), False)
+
+
+def control_token_fix(english: str, value: str) -> Fix:
+    """*value* without the control tokens a model echoed into it (``remove_control_token``).
+
+    A stored value that holds ``/no_think``, ``<|im_end|>``, ``<|endoftext|>`` or ``[INST]`` (``leak.think_token``)
+    is a model's template text, never part of the translation. Mechanical: the tokens the English lacks are cut
+    with the spaces touching them (``leaks.control_token_edits``, the same rule the engine path applies to a raw
+    reply), nothing else changes. A think block is not a token: its text would stay, so it has no safe fix and
+    the caller's re-validation refuses the result (STILL_BROKEN). No token to cut means no safe fix.
+    """
+    edits = [Edit(start, end, text) for start, end, text in control_token_edits(value, english)]
+    if not edits:
+        raise NoFix(NO_SAFE_FIX)
+    return apply_edits(value, edits, CONTROL_TOKEN, needs_review=False)
 
 
 def apply_edits(value: str, edits: Sequence[Edit], kind: str, *, needs_review: bool) -> Fix:

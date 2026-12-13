@@ -124,6 +124,8 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     # Raw strings: a spaced "[[ b ]]" is plain text to the span parser, so only the raw text shows it.
     if "markup_open" in _profile_kinds(ctx.profile):
         hard += _parity.stray_markup(english, value, ctx)
+        # Raw strings too: the space beside a token is a gap between runs, which the span multiset never sees.
+        hard += _parity.markup_spacing(english, value, ctx)
     # Judged on the value alone: the overlap loses text whatever the English holds.
     if tr_parsed is not None and ctx.profile in _FLUTTER_PROFILES:
         hard += _icu.selector_overlaps(tr_parsed)

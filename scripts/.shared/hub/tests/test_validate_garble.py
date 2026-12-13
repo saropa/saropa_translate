@@ -236,7 +236,7 @@ class StrayBoldTests(unittest.TestCase):
 
     def test_version(self):
         """Stored values are rechecked for the tightened check."""
-        self.assertEqual((VALIDATOR_VERSION, HARD_CHECK_VERSIONS["leak.commentary"]), ("16", "9"))
+        self.assertEqual((VALIDATOR_VERSION, HARD_CHECK_VERSIONS["leak.commentary"]), ("17", "9"))
 
 
 class KindTests(unittest.TestCase):

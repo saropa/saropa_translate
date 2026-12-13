@@ -55,6 +55,7 @@ from hub.validate import (
 )
 from hub.validate import memo as validate_memo
 from hub.validate.levels import LEVELS
+from hub.validate.passthrough import fragment_done
 
 from .run import AuditError
 
@@ -266,8 +267,9 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
     history = by_string.get(sid, [])
     hard: tuple[str, ...] = ()
     # Only present values that are not allowed copies of English are validated (audit rule).
-    if check and entry.value is not None and not (entry.value == entry.english
-                                        and config.identical_ok(resource.name, entry.key, ref.locale)):
+    # A grammar fragment already written the way its language needs (an empty article in ja/zh/ko) is done.
+    if check and entry.value is not None and not fragment_done(ref.locale, entry.key, entry.english, entry.value) \
+            and not (entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale)):
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))

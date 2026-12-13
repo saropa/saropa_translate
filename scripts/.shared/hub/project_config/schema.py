@@ -451,9 +451,22 @@ class ProjectConfig:
         """True when an approved exception covers this key (sets ``ValidateContext.parity_exception``)."""
         return any(p.matches(resource, key, locale) for p in self.parity_exceptions)
 
-    def identical_ok(self, resource: str, key: str, locale: str) -> bool:
-        """True when this key's value may equal English."""
+    def identical_listed(self, resource: str, key: str, locale: str) -> bool:
+        """True when an ``identical_allowed`` entry covers this key (the project's own decision, any language)."""
         return any(i.matches(resource, key, locale) for i in self.identical_allowed)
+
+    def identical_ok(self, resource: str, key: str, locale: str) -> bool:
+        """True when this key's value may equal English.
+
+        Either a listed ``identical_allowed`` entry, or an echoed capital-city or landmark name: a key of
+        an echo class (``hub.validate.passthrough.ECHO_KEY_PATTERNS``) in a Latin-script language keeps its
+        English name (A1). Non-Latin languages never get the echo; the English-shape test is not applied here
+        (no English at hand), so the run and the write gate share this one answer by key and language.
+        """
+        # Imported late: hub.validate pulls in the span parser, which this module must not load at import time.
+        from hub.validate.passthrough import echo_ok  # noqa: PLC0415
+
+        return self.identical_listed(resource, key, locale) or echo_ok(key, locale)
 
 
 def config_path(project_root: Path) -> Path | None:

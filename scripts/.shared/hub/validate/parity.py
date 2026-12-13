@@ -90,6 +90,97 @@ def stray_markup(english: str, value: str, ctx: ValidateContext) -> list[Finding
                     span_kind="markup_open", expected=want, actual=got)]
 
 
+# Languages written without spaces between words: a space English put beside a token is not owed there
+# ("the [[a]]link[[/a]] page" is correctly "[[a]]链接[[/a]]页面"), so the spacing check leaves them alone.
+_UNSPACED_LANGUAGES = frozenset({"zh", "ja", "th", "lo", "km", "my"})
+
+
+def _flank_spaces(text: str) -> list[tuple[str, bool, bool]]:
+    """Each ``[[x]]`` token of *text* in order as (token, space before it, space after it).
+
+    Only a space or tab counts (a line break beside a token is the newline
+    check's business, and a repair must never turn one into a space).
+    """
+    out = []
+    for m in _MARKUP_TOKEN.finditer(text):
+        before = m.start() > 0 and text[m.start() - 1] in _HSPACE
+        after = m.end() < len(text) and text[m.end()] in _HSPACE
+        out.append((m.group(0), before, after))
+    return out
+
+
+# Horizontal whitespace that counts as the spacing beside a token (no line breaks).
+_HSPACE = " \t\u00a0"
+
+
+def dropped_flank_spaces(english: str, value: str, locale: str = "",
+                         tokens: Sequence[tuple[int, int, str]] | None = None) -> list[int]:
+    """Offsets in *value* where a space the English had beside a ``[[x]]`` token is missing.
+
+    Machine translation keeps the tokens but drops the space the English had
+    next to them, gluing the words either side of an inline element together
+    ("guide[[a]](linked)[[/a]]for details"). Ported from saropa.com
+    ``_restore_ph_spacing``: only spaces the English had are owed, an
+    existing space is never doubled and a space the English lacked is never
+    asked for. Occurrences of one token are matched in order (the n-th
+    "[[b]]" of the value against the n-th of the English), so a token used
+    twice with different spacing is judged per use.
+
+    Direction-free on purpose: right-to-left text is stored in logical
+    order, so "before" and "after" in the string are the same for Arabic and
+    Hebrew as for English; only the display flips, and a space stays a space.
+    The offsets are sorted and unique, so two tokens that touch ("[[/a]][[b]]"
+    with English "[[/a]] [[b]]") ask for one space, not two.
+
+    *tokens* are the value's tokens as (start, end, exact form) when the
+    caller has already read them (the repair reads a spaced "[[ a ]]" as the
+    token it will become); by default the strict ``[[x]]`` tokens are read.
+    """
+    # No spaces between words in these languages: nothing is owed beside a token.
+    if re.split(r"[-_]", locale.lower())[0] in _UNSPACED_LANGUAGES:
+        return []
+    wanted: dict[str, list[tuple[bool, bool]]] = {}
+    for token, before, after in _flank_spaces(english):
+        wanted.setdefault(token, []).append((before, after))
+    seen: Counter = Counter()
+    gaps: set[int] = set()
+    if tokens is None:
+        tokens = [(m.start(), m.end(), m.group(0)) for m in _MARKUP_TOKEN.finditer(value)]
+    for start, end, token in tokens:
+        uses = wanted.get(token, [])
+        nth = seen[token]
+        seen[token] += 1
+        # An extra token the English never had is the count check's problem, not spacing.
+        if nth >= len(uses):
+            continue
+        before, after = uses[nth]
+        # A space owed before the token and not there (a space or break already present is left alone).
+        if before and start > 0 and not value[start - 1].isspace():
+            gaps.add(start)
+        # Likewise after it.
+        if after and end < len(value) and not value[end].isspace():
+            gaps.add(end)
+    return sorted(gaps)
+
+
+def markup_spacing(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
+    """markup.spacing (hard): a space the English had beside a ``[[x]]`` token is missing (html_tm).
+
+    Hard, like every defect the write path blocks, so a stored value with
+    glued words lands in Problems where ``markup_fix`` repairs it (the
+    repair engine only builds rows from hard findings). A config parity
+    exception allows any token difference for the key.
+    """
+    # A config parity exception allows any count difference for this key.
+    if ctx.parity_exception:
+        return []
+    gaps = dropped_flank_spaces(english, value, ctx.locale)
+    if not gaps:
+        return []
+    return [finding("markup.spacing", f"{len(gaps)} space(s) the English has beside a [[ ]] token are missing",
+                    expected=0, actual=len(gaps))]
+
+
 def _is_argument(span: Span, argument: str | None) -> bool:
     """True when *span* is the brace ``{argument}`` (any inner spacing) of an exempt branch."""
     return argument is not None and span.kind == "brace" and span.text[1:-1].strip() == argument

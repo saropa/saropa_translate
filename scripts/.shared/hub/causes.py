@@ -63,6 +63,9 @@ CODES: tuple[str, ...] = (
     # A run fixed a language file's duplicate texts before translating it (hub.write.duplicate_keys.settle): one
     # notice per file with its counts and backup run, so the screen shows the result line and Undo on that language.
     "duplicates_fixed",
+    # A run cleaned placeholders the English text no longer uses out of the ARB language files, at its start or its
+    # end (hub.write.placeholder_cleanup): one notice per pass with the counts and the ONE backup run Undo restores.
+    "placeholders_cleaned",
     # A run or its count skipped languages whose translation file cannot be read, and did the rest
     # (hub.cli.run._report_skipped_languages). A notice of a run that ended well: it names the languages and why.
     "languages_skipped",
@@ -414,6 +417,19 @@ def report_fixed(rows: list[dict]) -> None:
     for row in rows:
         report("duplicates_fixed", file=row["file"], locale=row["locale"], collapsed=len(row["collapsed"]),
                removed=len(row["removed"]), keys=", ".join(row["removed"]), run=row.get("backup_run"))
+
+
+def report_placeholders_cleaned(row: dict) -> None:
+    """One ``placeholders_cleaned`` notice for a cleanup pass (``hub.write.placeholder_cleanup.row``).
+
+    Facts: the pass (``phase``: start or end), how many files and texts it touched, the files and languages named,
+    and the backup run. The first file's language carries the Undo on the screen, since one Undo takes back the
+    whole pass; it is never the reason a run failed.
+    """
+    files = row["files"]
+    report("placeholders_cleaned", phase=row["phase"], files=len(files), texts=row["texts"],
+           names=", ".join(f["file"] for f in files), locale=files[0]["locale"] if files else None,
+           locales=", ".join(f["locale"] for f in files), run=row.get("backup_run"))
 
 
 def guard(action: Callable[[], int]) -> int:

@@ -45,6 +45,7 @@ from hub.memory._common import StringId
 from hub.memory._jsonl import StoreReadError
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
+from hub.validate.passthrough import fragment_done
 from hub.variants import varieties
 
 from . import c5
@@ -240,6 +241,10 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
                 row.missing += 1
             continue
         if entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
+            row.identical_allowed += 1
+            continue
+        # A grammar fragment written the way its language needs (empty in ja/zh/ko) is done, not an empty value.
+        if fragment_done(ref.locale, entry.key, entry.english, entry.value):
             row.identical_allowed += 1
             continue
         # Recorded English is not a translation. A pure copy has nothing to

@@ -182,3 +182,35 @@ export function fixedLine(t: TabContext["t"], f: FixedFile, when: "this" | "next
   return `${head} ${more > 0 ? t("Translated again on the next run: {names} and {more} more.", { names: named, more })
     : t("Translated again on the next run: {names}.", { names: named })}`;
 }
+
+/** One cleanup pass of a run (owner ruling D5): placeholders the English text no longer uses, removed from ARB language files. */
+export interface CleanedPass {
+  /** "start" or "end" of the run. */
+  phase: string;
+  /** The first cleaned file's language: the row that carries the pass's one Undo. */
+  locale: string;
+  files: number;
+  texts: number;
+  /** The one backup run Undo restores for every file of the pass; null when the pass kept no Undo record. */
+  run: string | null;
+}
+
+/** The cleanup passes a run made, from its `placeholders_cleaned` notices (a manual run's stderr causes). */
+export function cleanedFromCauses(causes: readonly Cause[] | undefined): CleanedPass[] {
+  // Only notices that name a language are placed: a damaged notice must not word a pass on the wrong row.
+  return (causes || []).filter((c) => c.code === "placeholders_cleaned" && typeof c.facts.locale === "string")
+    .map((c) => ({ phase: String(c.facts.phase ?? ""), locale: String(c.facts.locale), files: Number(c.facts.files) || 0,
+      texts: Number(c.facts.texts) || 0, run: typeof c.facts.run === "string" && c.facts.run ? c.facts.run : null }));
+}
+
+/** The result line of one cleanup pass: what was removed and where the one Undo is. */
+export function cleanedLine(t: TabContext["t"], pass: CleanedPass): string {
+  return t("Placeholders the English text no longer uses were removed from {texts} texts in {files} translation files, so the app still builds.",
+    { texts: pass.texts, files: pass.files });
+}
+
+/** The Undo sentences of a cleanup pass: one Undo takes back every file of the pass. */
+export function cleanedUndoText(t: TabContext["t"]): { text: string; done: string } {
+  return { text: t("The files before the change are kept as one backup."),
+    done: t("Undone: the files are back as they were, with the placeholders the English text dropped.") };
+}

@@ -766,6 +766,8 @@ def _powershell(script: str, env: dict | None = None) -> str:
 
     out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],  # noqa: S603, S607
                          capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
+                         # Decode as UTF-8 with replacement: the locale code page (cp1252) crashed on byte 0xd7.
+                         encoding="utf-8", errors="replace",
                          env={**os.environ, **(env or {})}, check=False)
     if out.returncode != 0:
         # The program's own last line says why; an exit number would not (UI guide 7.15).

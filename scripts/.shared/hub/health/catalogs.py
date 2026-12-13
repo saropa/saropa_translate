@@ -20,6 +20,7 @@ from hub import adapters
 from hub.adapters import base
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import ValidateContext, validate
+from hub.validate.passthrough import fragment_done
 from hub.variants import varieties
 
 from . import kinds as K
@@ -135,6 +136,10 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
             out["english_only_translated"].append(entry.key)
         # Every translated text is recorded for the outdated check, whatever else is said about it (A10).
         outdated.judge(history, resource.name, ref.path, entry.key, entry.english, value, out)
+        # A grammar fragment written the way its language needs (an empty article in ja/zh/ko) is finished.
+        if fragment_done(ref.locale, entry.key, entry.english, value):
+            out["identical"] += 1
+            continue
         # Equal to English where the project allows it: a finished translation.
         if value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
             out["identical"] += 1

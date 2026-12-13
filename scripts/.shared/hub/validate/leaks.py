@@ -35,6 +35,53 @@ _LOWER = tuple(p.lower() for p in LEAK_PHRASES)
 # plus "/no_think" and [INST] markers seen in older pipelines.
 _CONTROL = re.compile(r"</?think>|<\|[A-Za-z_]+\|>|\[/?INST\]|/no_think")
 
+# The control tokens a model echoes into its answer (``/no_think``, ``<|im_end|>``, ``<|endoftext|>``, [INST]).
+# Think tags are not here: they wrap reasoning text, which a strip of the tag alone would leave behind, so a
+# think block stays a hard finding (leak.think_token) and is retried, never silently trimmed.
+_ECHOED_TOKEN = re.compile(r"<\|[A-Za-z_]+\|>|\[/?INST\]|/no_think")
+
+
+# A run of one or more tokens (spaces between them allowed) with the spaces and tabs around the run, so
+# "a /no_think <|im_end|> b" is one cut and leaves one space.
+_ECHOED_WITH_SPACE = re.compile(
+    r"([ \t]*)((?:" + _ECHOED_TOKEN.pattern + r")(?:[ \t]*(?:" + _ECHOED_TOKEN.pattern + r"))*)([ \t]*)")
+
+
+def control_token_edits(text: str, english: str = "") -> list[tuple[int, int, str]]:
+    """``(start, end, replacement)`` for each run of echoed control tokens in *text* that *english* lacks.
+
+    Only the exact tokens above (a UI string that really shows "/no_think" keeps it, with any run it
+    belongs to). Each run goes with the spaces and tabs touching it, leaving one space when words stood
+    on both sides ("a /no_think b" gives "a b"); newlines and every other character are untouched, so
+    placeholders, markup and user text survive. One place for the rule: the engine path strips with it
+    and the repair of a stored value (``repair.fixes.control_token_fix``) edits with it.
+    """
+    allowed = set(_ECHOED_TOKEN.findall(english))
+    edits: list[tuple[int, int, str]] = []
+    for match in _ECHOED_WITH_SPACE.finditer(text):
+        # English shows one of these tokens itself: it is part of the text, not an echo.
+        if allowed & set(_ECHOED_TOKEN.findall(match.group(2))):
+            continue
+        before, after = text[:match.start()], text[match.end():]
+        # Edge of the text or of a line: nothing to separate. Between two words: one space.
+        joined = bool(before) and not before.endswith("\n") and bool(after) and not after.startswith("\n")
+        edits.append((match.start(), match.end(), " " if joined and (match.group(1) or match.group(3)) else ""))
+    return edits
+
+
+def strip_control_tokens(text: str, english: str = "") -> str:
+    """*text* without echoed control tokens, before it is judged or written (see ``control_token_edits``).
+
+    Done by the engine path on a raw reply, so a model that appends a token still gives a clean
+    translation. The validators never repair: a token in a stored value is still flagged
+    (``leak.think_token``) and fixed by the repair command, with a backup.
+    """
+    out, pos = [], 0
+    for start, end, replacement in control_token_edits(text, english):
+        out += [text[pos:start], replacement]
+        pos = end
+    return "".join(out) + text[pos:]
+
 
 # Any angle-bracket tag: an optional "/", a name with no space, "/", "|" or
 # bracket, optional attributes, an optional self-closing "/". "<|...|>"

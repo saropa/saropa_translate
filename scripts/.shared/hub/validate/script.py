@@ -27,7 +27,9 @@ from functools import lru_cache
 from hub.locale_tags import fold, is_traditional_chinese, language_of
 from hub.spans import IcuBlock, Parsed, Run, Span
 
+from .endonyms import strip_endonyms, strip_saropa_names
 from .findings import Finding, finding
+from .passthrough import is_invariant_term
 
 # Unicode name prefixes of the main script per non-Latin target language
 # (bench/checks.py _SCRIPT plus the i18n bad_translations ranges).
@@ -150,6 +152,8 @@ def simplified_in_traditional(english: str, value_text: str, locale: str) -> lis
     # Only Traditional locales are judged; these characters are correct elsewhere.
     if not is_traditional_chinese(locale):
         return []
+    # Native language names ("简体中文" in a language list) are written in their own script on purpose.
+    value_text = strip_endonyms(value_text)
     # A character English itself shows (a language picker's autonym) is excused.
     hits = [c for c in value_text if c not in english and _is_simplified_only(c)]
     if not hits:
@@ -281,6 +285,9 @@ def foreign_script_letters(english: str, value_text: str, locale: str) -> list[F
     # ASCII holds no letter or mark of a script but Latin, which every language may use.
     if value_text.isascii():
         return []
+    # A language list shows each language in its own script (Hindi in Devanagari inside a Hebrew
+    # string): whole native names are not a mixed-in script, so they are removed before judging.
+    value_text = strip_endonyms(value_text)
     ok = set(allowed) | set(_LATIN) | {s for c in english if (s := _script_of(c))}
     hits: dict[str, list[str]] = {}
     for i, c in enumerate(value_text):
@@ -308,6 +315,9 @@ def _name(char: str) -> str:
 
 def wrong_script(value_text: str, locale: str) -> list[Finding]:
     """script.wrong (soft): letters of the value's text runs mostly in the wrong script."""
+    # Whole native language names are in their own script by design (see foreign_script_letters); saropa_* names
+    # and #saropaapp are copied Latin text, not a sign the value was left untranslated.
+    value_text = strip_saropa_names(strip_endonyms(value_text))
     letters = [c for c in value_text if c.isalpha()]
     # Too few letters to judge.
     if len(letters) < _MIN_LETTERS:
@@ -333,9 +343,14 @@ def english_leftover(en_text: str, value_text: str, locale: str) -> list[Finding
     # English targets (en-GB style variants) legitimately share every word.
     if _language(locale) == "en":
         return []
+    # saropa_* names and #saropaapp stay as written in every language: they are no English words kept.
+    en_text, value_text = strip_saropa_names(en_text), strip_saropa_names(value_text)
     en_words = {w.lower() for w in _EN_WORD.findall(en_text)}
     # No word of four letters or more: nothing to judge ("OK", "{0}").
     if not en_words:
+        return []
+    # An acronym, code or measurement (HVAC, A2, 111 m) is the same in every language: keeping it is right.
+    if is_invariant_term(en_text):
         return []
     if " ".join(value_text.split()) == " ".join(en_text.split()):
         return [finding("english.leftover", "value text is identical to English")]

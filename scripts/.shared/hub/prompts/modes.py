@@ -44,6 +44,9 @@ ALWAYS_STANDIN = frozenset({"icu"})
 # or tag to raw"). Sentinel steps to tag, the mode the plan recommends for
 # engines that follow instructions.
 ALTERNATE: dict[str, str] = {RAW: TAG, TAG: RAW, SENTINEL: TAG}
+# Relaxed masking (ladder step 3): only a unit with MORE stand-ins than this gets it, as in saropa.com
+# (``_RELAXED_RETRY_SPAN_THRESHOLD``): few stand-ins are not what makes a model drop them.
+RELAXED_SPAN_THRESHOLD = 18
 
 # Plan 3.6 recommendation, to be confirmed or replaced by E1b (D8): brace
 # tokens, dollar variables and printf raw (their names carry meaning), every
@@ -106,6 +109,28 @@ class ModeConfig:
             if kind in ALWAYS_RAW or kind in NEVER_ENCODED or kind in ALWAYS_STANDIN:
                 continue
             changes[kind] = ALTERNATE[self.mode_for(kind)]
+        if not changes:
+            return None
+        return ModeConfig(self.base, {**self.per_kind, **changes})
+
+    def relaxed_for(self, kinds) -> ModeConfig | None:
+        """Relaxed masking (saropa.com ``_protect_brands_only``): only product names keep a stand-in.
+
+        Every span kind in *kinds* that is shown as a stand-in switches to raw
+        and ``dnt`` (product names) is left as configured, so a unit with many
+        stand-ins that the model keeps dropping is sent with fewer of them.
+        Kinds whose form is fixed (ICU, ``#``, whitespace) are untouched.
+        Returns None when no kind would change: the same prompt again would
+        only repeat the failure.
+        """
+        changes = {}
+        for kind in kinds:
+            # Product names are the one thing relaxed masking still hides; fixed forms cannot change.
+            if kind == "dnt" or kind in ALWAYS_RAW or kind in NEVER_ENCODED or kind in ALWAYS_STANDIN:
+                continue
+            # Already raw: nothing to relax for this kind.
+            if self.mode_for(kind) != RAW:
+                changes[kind] = RAW
         if not changes:
             return None
         return ModeConfig(self.base, {**self.per_kind, **changes})

@@ -44,6 +44,8 @@ PLAN_HARD = (
     "loop.echo", "loop.run",
     # Added after the plan: an extreme blowup, 4 x English + 10 characters (validator version 15).
     "length.blowup",
+    # Added after the plan: a space beside a [[x]] token dropped (validator version 16).
+    "markup.spacing",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
              # Added after the plan: the owner's "extra form is noted" ruling.

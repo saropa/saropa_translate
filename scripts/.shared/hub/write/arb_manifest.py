@@ -67,7 +67,9 @@ def _git(folder: Path, *args: str) -> str:
     """Output of a read-only git command in *folder*."""
     # --no-optional-locks: "status" must not rewrite the project's index.
     return subprocess.run(["git", "--no-optional-locks", *args], cwd=folder, capture_output=True,
-                          text=True, check=True, timeout=30).stdout.strip()
+                          text=True, check=True, timeout=30,
+                          # Non-UTF-8 bytes (a file name) become replacement characters instead of crashing on cp1252.
+                          encoding="utf-8", errors="replace").stdout.strip()
 
 
 def updated_date(path: Path) -> str:

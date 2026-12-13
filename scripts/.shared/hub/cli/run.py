@@ -98,6 +98,7 @@ from hub.translate import holding, holding_store, loading, nearby, preview, runn
 from hub.translate.ladder import LadderEngine
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, end_run, open_runs
+from hub.write.placeholder_cleanup import END, START
 
 from . import _common
 
@@ -579,6 +580,51 @@ def recover_waiting(args, root: Path) -> Recovery:
     return recovery
 
 
+def clean_placeholders(args, root: Path, phase: str) -> None:
+    """Clean stale placeholders out of the project's ARB language files (``hub.write.placeholder_cleanup``); never raises.
+
+    Owner ruling D5: the fix runs with a backup and one Undo, and the run says what it did. Only a writing run calls
+    it (a count and a preview never do, so they change nothing); the policy is the one the duplicate-text fix uses
+    (changes allowed, the owner's go-ahead present), so a run that is refused right after is not written for. Nothing
+    cleaned says nothing. A project that cannot be loaded here is reported by the run itself, so it is silent here;
+    a cleanup that fails is said with what to do, and the run goes on (it never fails a run).
+    """
+    from hub.write import placeholder_cleanup  # noqa: PLC0415 - the write layer, loaded on use
+
+    try:
+        target = _common.resolve_project(args.project, root)
+        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
+        policy = duplicates_policy(args, target, root, project)
+        cleanup = placeholder_cleanup.settle(project, policy, phase)
+    except (LookupError, registry.RegistryError, ConfigError, ValueError):
+        # The run's own plan names this problem with its own words; saying it twice would be noise.
+        return
+    except Exception as exc:  # noqa: BLE001 - the end pass runs in a finally: nothing here may replace the run's outcome
+        # A backup that cannot be made, a locked file, or anything unforeseen: nothing was written (the backup
+        # comes first), and the sentence says what to do.
+        _common.err(t("write.placeholder_cleanup.failed", error=str(exc)))
+        return
+    # Nothing stale: no line, no notice, no backup.
+    if cleanup is None:
+        return
+    report_cleaned(cleanup, args.project)
+
+
+def report_cleaned(cleanup, project: str) -> None:
+    """Say a cleanup pass: the console lines, the file list, the Undo command and the ``placeholders_cleaned`` notice."""
+    from hub.write import placeholder_cleanup  # noqa: PLC0415
+
+    _say(t("write.placeholder_cleanup.done_" + cleanup.phase, texts=cleanup.texts, files=len(cleanup.files)))
+    for fix in cleanup.files:
+        _say(t("write.placeholder_cleanup.file", file=fix.file, texts=len(fix.keys)))
+    if cleanup.backup_run:
+        _say(t("write.placeholder_cleanup.undo", run=cleanup.backup_run, project=project))
+    # The pass changed files without an Undo record: said, so nobody expects an Undo that cannot work.
+    for note in cleanup.notes:
+        _say(t("write.placeholder_cleanup.no_undo", error=note))
+    causes.report_placeholders_cleaned(placeholder_cleanup.row(cleanup))
+
+
 def run(args) -> int:
     """Run ``translate``; returns the exit code."""
     root = _common.hub_root(args)
@@ -598,22 +644,31 @@ def run(args) -> int:
         if refusal:
             _common.err(refusal)
             return EXIT_USAGE
+        # Owner ruling D5: placeholders the English text dropped are cleaned out of the ARB language files at the
+        # start of the run (so the plan reads clean files) and again at its end, whatever way it ends. A language
+        # file that keeps one breaks ``flutter pub get`` (gen-l10n), and a stopped run would otherwise leave it.
+        clean_placeholders(args, root, START)
         try:
-            recovery = recover_waiting(args, root)
-        except holding_store.HoldingError as exc:
-            # Before any model step: a run never goes on without its holding database.
-            report_holding_error(exc, args.project, getattr(args, "settings_dir", None))
-            return EXIT_USAGE
-        except (LookupError, registry.RegistryError, ConfigError, BackupError, OSError, ValueError, RuntimeError) as exc:
-            _common.err(t("engine.run.error", error=str(exc)))
-            return EXIT_USAGE
-        try:
-            return _planned_run(args, root, recovery)
+            try:
+                recovery = recover_waiting(args, root)
+            except holding_store.HoldingError as exc:
+                # Before any model step: a run never goes on without its holding database.
+                report_holding_error(exc, args.project, getattr(args, "settings_dir", None))
+                return EXIT_USAGE
+            except (LookupError, registry.RegistryError, ConfigError, BackupError, OSError, ValueError, RuntimeError) as exc:
+                _common.err(t("engine.run.error", error=str(exc)))
+                return EXIT_USAGE
+            try:
+                return _planned_run(args, root, recovery)
+            finally:
+                # A run that sent nothing never ended the backup run its recovered texts were written under.
+                if recovery.run_id in open_runs():
+                    for line in end_run(recovery.run_id).restored:
+                        _say(t("engine.run.restored", line=line))
         finally:
-            # A run that sent nothing never ended the backup run its recovered texts were written under.
-            if recovery.run_id in open_runs():
-                for line in end_run(recovery.run_id).restored:
-                    _say(t("engine.run.restored", line=line))
+            # The end-of-run pass sits in a finally: a normal end, a pause, a transient stop, an exception and
+            # Ctrl+C (KeyboardInterrupt) all reach it. It never raises, so it never hides the run's own outcome.
+            clean_placeholders(args, root, END)
     return _planned_run(args, root, None)
 
 

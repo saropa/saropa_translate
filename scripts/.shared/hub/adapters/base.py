@@ -65,6 +65,10 @@ FILE_KEY = "file_key"
 # Meta key set (to "1") when the project's own records say this value is the
 # English left in place because translating failed; the audit counts it apart.
 ENGLISH_FALLBACK = "english_fallback"
+# Meta key set (to "1") when a project's older made-by record marks the value as curated by a person or a
+# dictionary (saropa.com labels manual, dictionary, cognate). The write path treats it like a protected value:
+# the machine never overwrites, prunes or clears it.
+LEGACY_PROTECTED = "legacy_protected"
 # How a region variety's file is filled (WS27 Design 7): every text ("full") or only the texts that
 # differ from the base language's file ("base": the app must fall back to the base file for a text
 # the region file lacks). Each adapter module carries ``variety_fallback_default``; every format

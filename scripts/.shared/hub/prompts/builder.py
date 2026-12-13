@@ -493,6 +493,9 @@ def defect_lines(encoded: Encoded, answer: str | None, findings: Sequence[Findin
             lines.append(f"Your answer had {breaks} line breaks; the English has {encoded.newlines}.")
     if "parity.pair_order" in ids:
         lines.append("Keep each opening and closing marker in the same order and nesting as the English.")
+    # A space the English has beside a [[x]] marker was dropped: name it so the retry keeps the word gaps.
+    if "markup.spacing" in ids:
+        lines.append("Keep a space beside each marker wherever the English has one, so words never run together.")
     # Chat commentary (leak.commentary, "**Note:** ...") is a note like a leaked instruction: the same line asks for none.
     if ids & {"leak.prompt", "leak.think_token", "leak.commentary"}:
         lines.append("Return only the translated text, with no notes and no instructions.")

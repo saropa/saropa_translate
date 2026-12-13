@@ -52,6 +52,9 @@ PROV_SUFFIX = ".prov.json"
 PROVENANCE = "provenance"
 # The engine label saropa.com records when it keeps the English text.
 ENGLISH_ENGINE = "english"
+# Labels the site's own tool never replaces or prunes: hand-written, dictionary and cognate-accepted values
+# (saropa.com PROV_MANUAL, PROV_DICTIONARY, PROV_COGNATE; its prune skips them).
+LEGACY_PROTECTED_LABELS = frozenset({"manual", "dictionary", "cognate"})
 _JSON = ".json"
 # The made-by record's "by" for every value this tool writes; saropa.com's upgrade step skips these keys.
 MADE_BY_TOOL = "saropa_translate"
@@ -83,6 +86,24 @@ def is_english_fallback(record: object) -> bool:
     if isinstance(record, dict):
         return is_english_fallback(record.get("engine"))
     return record == ENGLISH_ENGINE
+
+
+def is_legacy_protected(record: object) -> bool:
+    """True when a decoded made-by value carries a curated label (manual, dictionary or cognate).
+
+    Reads all three shapes the site's files hold: one label, a per-sentence list (any one curated
+    sentence protects the whole entry, as pruning it would destroy that sentence) and an object, whose
+    ``by`` is its label. A list tested against a set raised TypeError in the site's prune; each element
+    is judged alone here, so a list or a malformed element cannot crash the read.
+    """
+    # Per-sentence list: one curated sentence protects the entry.
+    if isinstance(record, list):
+        return any(is_legacy_protected(item) for item in record)
+    # Object record: only its ``by`` is a label (the tool's own records say saropa_translate, not curated here).
+    if isinstance(record, dict):
+        return is_legacy_protected(record.get("by"))
+    # str guard: an unhashable or non-text value (number, null) is simply not a label.
+    return isinstance(record, str) and record in LEGACY_PROTECTED_LABELS
 
 
 def made_by_record(*, engine: str | None, model: str | None, reviewed: bool, version: str | None,
@@ -206,7 +227,7 @@ class _Adapter(JsonCatalog):
         # The English catalog has no provenance file.
         if ref.is_source:
             return entries
-        prov, fallbacks = self._provenance(root, ref)
+        prov, fallbacks, curated = self._provenance(root, ref)
         # No provenance file: entries stay as read.
         if not prov:
             return entries
@@ -218,19 +239,23 @@ class _Adapter(JsonCatalog):
                 # Flag recorded English so counts do not treat it as translated.
                 if entry.key in fallbacks:
                     meta[base.ENGLISH_FALLBACK] = "1"
+                # Curated by the site's own tool: the write path refuses machine changes to it.
+                if entry.key in curated:
+                    meta[base.LEGACY_PROTECTED] = "1"
                 entry = base.Entry(entry.key, entry.english, entry.value, entry.profile, meta)
             out.append(entry)
         return out
 
-    def _provenance(self, root: Path, ref: base.ResourceRef) -> tuple[dict[str, str], set[str]]:
-        """``(hash -> engine text, hashes recorded as English)``; both empty without a file."""
+    def _provenance(self, root: Path, ref: base.ResourceRef) -> tuple[dict[str, str], set[str], set[str]]:
+        """``(hash -> engine text, hashes recorded as English, hashes with a curated label)``; empty without a file."""
         prov_ref = base.ResourceRef(self.name, provenance_path(ref.path), ref.locale, ref.file_tag, False)
         # Absent is allowed (provenance is optional); unreadable is not.
         if not (Path(root) / prov_ref.path).is_file():
-            return {}, set()
+            return {}, set(), set()
         doc = self.load(root, prov_ref)
         out = {}
         fallbacks = set()
+        curated = set()
         for member in doc.root.members:
             value = _plain(member.node)
             # Engine names are text; richer records are kept as JSON text.
@@ -239,7 +264,10 @@ class _Adapter(JsonCatalog):
             # Judged on the decoded value, before it was flattened to text.
             if is_english_fallback(value):
                 fallbacks.add(member.key)
-        return out, fallbacks
+            # Same: judged on the decoded value, so a list or object record is understood too.
+            if is_legacy_protected(value):
+                curated.add(member.key)
+        return out, fallbacks, curated
 
 
 # Module-level contract (C4), so the module itself satisfies the Adapter protocol.

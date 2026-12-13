@@ -77,7 +77,9 @@ class WindowsProcessController:
         if sys.platform != "win32":
             raise OSError("process control is available on Windows only")
         out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], check=False, capture_output=True,  # noqa: S603, S607
-                             text=True, timeout=_PROCESS_TIMEOUT_S, creationflags=_NO_WINDOW)
+                             text=True, timeout=_PROCESS_TIMEOUT_S, creationflags=_NO_WINDOW,
+                             # Replacement, never a crash, on bytes the locale code page cannot decode.
+                             encoding="utf-8", errors="replace")
         # A failed listing must not read as "nothing is running": the restart would start a second Ollama.
         if out.returncode != 0:
             raise OSError("tasklist failed")
@@ -93,7 +95,8 @@ class WindowsProcessController:
         _refuse_in_agent_session()
         out = subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"], check=False,  # noqa: S603, S607
                              capture_output=True, text=True, timeout=_PROCESS_TIMEOUT_S,
-                             creationflags=_NO_WINDOW)
+                             # Replacement, never a crash, on bytes the locale code page cannot decode.
+                             encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
         # 128 = the process is already gone (it exited between the list and now): the goal is met.
         if out.returncode not in (0, 128):
             why = (out.stderr or "").strip()
@@ -180,7 +183,9 @@ def winget_upgrade_available(package_id: str) -> str | None:
             "--accept-source-agreements", "--disable-interactivity"]
     try:
         out = subprocess.run(argv, check=False, capture_output=True, text=True,  # noqa: S603
-                             timeout=QUERY_TIMEOUT_S, env=dict(os.environ))
+                             timeout=QUERY_TIMEOUT_S, env=dict(os.environ),
+                             # Replacement, never a crash, on bytes the locale code page cannot decode.
+                             encoding="utf-8", errors="replace")
     except (OSError, subprocess.TimeoutExpired):
         # A broken or hung winget leaves the update state unknown, not an error.
         return None

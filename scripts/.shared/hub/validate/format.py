@@ -12,9 +12,10 @@ from __future__ import annotations
 import re
 
 from hub.locale_tags import language_of
-from hub.spans import IcuBlock, Parsed, Run, SpanParseError, parse
+from hub.spans import IcuBlock, Parsed, Run, Span, SpanParseError, parse
 
 from .findings import Finding, ValidateContext, finding
+from .passthrough import is_invariant_term
 
 # Plan 3.10 soft rule: length ratio outside 0.3-3.0.
 RATIO_MIN, RATIO_MAX = 0.3, 3.0
@@ -75,19 +76,27 @@ def has_words(english: str, profile: str) -> bool:
     count. Do-not-translate terms count as words: a brand name equal to the
     English stays the project's ``identical_allowed`` decision. A text that
     does not parse counts as having words, so nothing is let through on a guess.
+
+    A text whose only word is one invariant token (an acronym, code or measurement: "UAE", "A2",
+    "111 m") has nothing to translate either: its right translation is itself, which is also why
+    the run never sends it (``Unit.needs_model``).
     """
     try:
         pending = [parse(english, profile)]
     except SpanParseError:
         return True
+    # Text runs holding a word; more than one, or one that is not an invariant token, means a translation.
+    words: list[str] = []
     while pending:
         for item in pending.pop().items:
             if isinstance(item, IcuBlock):
                 pending += [b.body for b in item.branches]
-            # Text runs, and brand names, which the parser protects as spans although they are words.
-            elif (isinstance(item, Run) or item.kind == "dnt") and _WORD_CHAR.search(item.text):
+            # Brand names are protected as spans although they are words: always something to decide.
+            elif isinstance(item, Span) and item.kind == "dnt" and _WORD_CHAR.search(item.text):
                 return True
-    return False
+            elif isinstance(item, Run) and _WORD_CHAR.search(item.text):
+                words.append(item.text)
+    return bool(words) and not (len(words) == 1 and is_invariant_term(words[0]))
 
 
 # A backslash followed by "n" that is not itself an escaped backslash ("\\n").

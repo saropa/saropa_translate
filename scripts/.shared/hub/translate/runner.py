@@ -55,6 +55,7 @@ from hub.settings import paths as hub_paths
 from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
 from hub.validate.icu import without_fixed_number
+from hub.validate.passthrough import is_grammar_fragment
 from hub.variants import script_edit, varieties
 from hub.write.commit import MISSING_FILE, ProjectRef, RefusedWrite, blocking_findings, end_run, singular_refusal
 
@@ -602,6 +603,11 @@ def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str], config) -
     # it is never sent. The project check's settings note points at the stray value instead.
     if config.english_only_ok(row.resource_name, row.key, row.locale):
         return "english_only"
+    # A bare grammar fragment (article key "an", date joiner "at") is never sent: alone it is not a sentence, so
+    # the model echoes or invents text. Japanese, Chinese and Korean take an empty value as done (the check
+    # accepts it); every other language keeps the row on Problems, where Edit writes it by hand.
+    if is_grammar_fragment(row.key, row.english):
+        return "grammar_fragment"
     return None
 
 
@@ -625,6 +631,21 @@ def _nearby_pool(project: ProjectRef, rows: Sequence, entries, known_bad: KnownB
         return bool(validate(english, value, ctx))
 
     return nearby_texts.from_rows(rows, known_bad=known_bad.values_for, parked=parks.keys(), doubtful=doubtful)
+
+
+def echo_identical_ok(config, resource_name: str, key: str, locale: str, english: str, existing: str | None) -> bool:
+    """May this request's answer equal the English (``TranslateRequest.identical_ok``)?
+
+    Yes for a listed ``identical_allowed`` key, and for an echoed capital or landmark name in a Latin-script
+    language (a class rule). The class rule never replaces a translation the file already has: an upgrade
+    pass that got the English name back must keep the better text, so there the echo is refused as an English
+    copy and the old value stays. A listed key is the owner's decision and always holds.
+    """
+    ok = config.identical_ok(resource_name, key, locale)
+    if (ok and existing and existing.strip() != english.strip()
+            and not config.identical_listed(resource_name, key, locale)):
+        return False
+    return ok
 
 
 def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSettings, mplan: ModelPlan,
@@ -658,11 +679,12 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                            parity_exception=project.config.parity_exception(row.resource_name, row.key, row.locale),
                            known_bad_values=known_bad.values_for(sid))
     options = {"num_ctx": settings.num_ctx, "temperature": settings.temperature, "seed": settings.seed}
+    identical_ok = echo_identical_ok(project.config, row.resource_name, row.key, row.locale, row.english, row.value)
     # The nearby texts known when the run is planned; execute adds the ones the run writes before it sends.
     nearby = pool.references(row.resource_name, row.key, row.locale) if pool is not None else ()
     req = ladder.request_for(row.english, parsed, row.locale, model=model, plan=mplan, options=options,
                              context={k: v for k, v in context.items() if v}, validate_ctx=vctx,
-                             identical_ok=project.config.identical_ok(row.resource_name, row.key, row.locale),
+                             identical_ok=identical_ok,
                              references=nearby, show_whole=pool is not None)
     est_out = 4 * builder.estimate_tokens(row.english) + 64
     est_prompt = builder.estimate_tokens(row.english) * 3 + 150
@@ -685,6 +707,32 @@ def engine_provenance(model: str, model_digest: str | None, prompt_version: str 
     """C6 provenance of an engine value (tier local_model, actor engine)."""
     return Provenance(tier="local_model", engine=ENGINE_NAME, model=model, model_digest=model_digest or None,
                       prompt_version=prompt_version, validator_version=VALIDATOR_VERSION, actor="engine")
+
+
+# The engine name of a value code wrote without asking a model (an acronym, a code, a measurement).
+PASSTHROUGH_ENGINE = "passthrough"
+
+
+def passthrough_provenance() -> Provenance:
+    """C6 provenance of a value code kept as written: tier ``rule`` (fixed rules, no model), actor engine.
+
+    A string whose every unit needs no model (``Unit.needs_model`` False: "UAE", "A2", "111 m") is answered
+    by code with zero attempts. Stamping it ``local_model`` would claim a model translated it; the rule tier
+    says what happened and ranks it where a rule value belongs (a reviewer may replace it).
+    """
+    return Provenance(tier="rule", engine=PASSTHROUGH_ENGINE, model=None, model_digest=None, prompt_version=None,
+                      validator_version=VALIDATOR_VERSION, actor="engine")
+
+
+def provenance_of(result, model: str, model_digest: str | None, prompt_version: str = PROMPT_VERSION) -> Provenance:
+    """The provenance of one engine *result*'s value: code passthrough when no model call was made, else the model's.
+
+    A translation-memory hit also has zero attempts but names the model that first made the value
+    (``tm_model`` in the result meta), so it keeps the model's provenance.
+    """
+    if result.status == eb.OK and result.attempts == 0 and not result.meta.get("tm_model"):
+        return passthrough_provenance()
+    return engine_provenance(model, model_digest, prompt_version)
 
 
 def chunk(items: Sequence[WorkItem], start: int, size: int) -> list[WorkItem]:

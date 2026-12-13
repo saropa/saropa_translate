@@ -418,7 +418,8 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                                stamps, base_value, run_id, reason, action_id, is_owner, variety_writer)
         return CommitResult(False, resource.path, previous, value, (), level, level, None)
     if not is_owner:
-        _machine_guards(sid, level, levels, protected, variety_writer)
+        _machine_guards(sid, level, levels, protected, variety_writer,
+                        bool(entry.meta.get(adapter_base.LEGACY_PROTECTED)))
     # Fix (bugs: infra_translate_one_form_written_from_english_other): a redo wrote French
     # "one{{count} autres dossiers}" (word for word the "other" text) over a value whose "=1" held the only
     # singular wording, and no validator can tell plural wording from singular. Engine writes only: the old
@@ -539,11 +540,12 @@ def check_clear(project: ProjectRef, resource: adapter_base.ResourceRef, key: st
         raise RefusedWrite(f"{key} [{locale}] is blocked", reasons=[BLOCKED])
     # A machine (agent) removal also stops at approved and protected values, as in commit_value.
     if provenance.actor != "owner":
-        _machine_guards(sid, level, levels, ProtectedStore.for_project(project.root), False)
+        _machine_guards(sid, level, levels, ProtectedStore.for_project(project.root), False,
+                        bool(entry.meta.get(adapter_base.LEGACY_PROTECTED)))
 
 
 def _machine_guards(sid: StringId, level: str, levels: lv.LevelStore, protected: ProtectedStore,
-                    variety_writer: bool) -> None:
+                    variety_writer: bool, legacy_protected: bool = False) -> None:
     """Refuse a machine write over an approved, protected or (for variety writers) formerly approved value."""
     # Plan 8.2 and C12: the machine never overwrites approved levels.
     if lv.is_approved(level):
@@ -552,6 +554,11 @@ def _machine_guards(sid: StringId, level: str, levels: lv.LevelStore, protected:
     # Plan 3.11: manual and reviewed values are never overwritten by the machine.
     if protected.protection(sid) is not None:
         raise RefusedWrite(f"{sid.key} [{sid.locale}] holds a protected human value", reasons=[PROTECTED])
+    # An older made-by record (saropa.com manual, dictionary or cognate) marks the value as curated although
+    # the hub never recorded a protection for it: it is held the same way, so a first run cannot overwrite it.
+    if legacy_protected:
+        raise RefusedWrite(f"{sid.key} [{sid.locale}] holds a value its own project marked as curated",
+                           reasons=[PROTECTED])
     # WS27 Design 6: an approved value later outdated still counts as approved for the variety
     # writers, which would otherwise rewrite or prune it once the approved guard above lets go.
     if variety_writer and lv.was_approved(levels.history(sid)):
@@ -637,7 +644,8 @@ def _revalidate(project, res, sid, entry, value, level, provenance, protected, k
     and engine and the level needs no change.
     """
     if not is_owner:
-        _machine_guards(sid, level, levels, protected, variety_writer)
+        _machine_guards(sid, level, levels, protected, variety_writer,
+                        bool(entry.meta.get(adapter_base.LEGACY_PROTECTED)))
     soft, _accepted = _check_value(project, res, sid, entry, value, protected, known_bad, None,
                                    _copy_base(provenance, base_value))
     newest = prov.latest(project.root, sid)

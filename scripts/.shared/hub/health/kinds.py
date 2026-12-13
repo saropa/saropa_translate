@@ -50,6 +50,8 @@ _BY_CHECK: dict[str, str] = {
     "parity.pair_order": MARKUP, "parity.whitespace_edge": MARKUP, "parity.newline_count": MARKUP,
     # A typed backslash-n is a broken line break, so it sits with the other line-break check.
     "newline.escaped": MARKUP,
+    # Words glued beside a [[x]] token are damaged markup spacing.
+    "markup.spacing": MARKUP,
     # A tag the engine made up is damaged output, like a leaked prompt.
     "tag.invented": GARBAGE,
     "english.leftover": ENGLISH,

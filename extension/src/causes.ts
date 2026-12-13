@@ -128,10 +128,13 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
  */
 // duplicates_fixed (owner decision): a file a run fixed before translating; the tab places it on its language with Undo
 // (duplicates.ts fixedFromCauses), and it is never the reason a run failed.
+// placeholders_cleaned (owner ruling D5): a run removed placeholders the English text no longer uses from the ARB language
+// files, at its start or end; the tab places it on the first cleaned language with the one Undo of the pass
+// (duplicates.ts cleanedFromCauses), and it is never the reason a run failed.
 // run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
 // clean run never shows it as a notice either.
 export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "none_included", "none_registered",
-  "languages_skipped", "duplicates_fixed", "run_tally", "run_cleanup"]);
+  "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "run_tally", "run_cleanup"]);
 
 /**
  * The cause line of one language's counts in a translation run or redo that finished or paused (hub cli.run
@@ -399,6 +402,14 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const removedCount = typeof f.removed === "number" ? f.removed : 0;
       return made(t("Duplicates removed from {file}: {kept} kept once, {removed} removed.", { file: file || t("a translation file"), kept, removed: removedCount }),
         t("The file before the change is kept as a backup."));
+    }
+    case "placeholders_cleaned": {
+      // A pass of the run-start or run-end cleanup. The tab shows it on a language with Undo (duplicates.ts cleanedLine);
+      // worded here too, so a screen that only has the cause says the same thing. Nothing to fix: no button.
+      const files = typeof f.files === "number" ? f.files : 0;
+      const texts = typeof f.texts === "number" ? f.texts : 0;
+      return made(t("Placeholders the English text no longer uses were removed from {texts} texts in {files} translation files, so the app still builds.", { texts, files }),
+        t("The files before the change are kept as one backup."));
     }
     case "file_missing":
       return made(file ? t("{file} is missing.", { file })

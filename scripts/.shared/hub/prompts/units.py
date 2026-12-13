@@ -33,6 +33,7 @@ from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import ValidateContext, cldr_plurals, ordinal_forms, parity
 from hub.validate.findings import finding
 from hub.validate.icu import names_own_number, own_number_at, pound_count, shows_number, written_names
+from hub.validate.passthrough import ends_with_initial, is_invariant_term
 
 # Split points for ladder step 4: whitespace after sentence-ending punctuation.
 _SENTENCE_GAP = re.compile(r"(?<=[.!?])\s+")
@@ -68,8 +69,14 @@ class Unit:
 
     @property
     def needs_model(self) -> bool:
-        """True when a text run holds at least one word."""
-        return any(isinstance(i, Run) and _WORD.search(i.text) for i in self.items)
+        """True when a text run holds a word the model must translate.
+
+        A unit whose only word is one invariant token (an acronym, code or measurement such as
+        "UAE", "A2", "111 m") is kept as written by code: the model would only echo it, and the echo
+        parked as an English copy on every run.
+        """
+        words = [i.text for i in self.items if isinstance(i, Run) and _WORD.search(i.text)]
+        return bool(words) and not (len(words) == 1 and is_invariant_term(words[0]))
 
 
 @dataclass(frozen=True)
@@ -127,7 +134,79 @@ def strip_edges(items: Sequence[Run | Span]) -> tuple[str, tuple[Run | Span, ...
         lead = items.pop(0).text
     if items and isinstance(items[-1], Span) and items[-1].kind == "trail_ws":
         trail = items.pop().text
-    return lead, tuple(items), trail
+    # Fix (saropa.com _split_empty_edges): an empty [[a]][[/a]] pair at either edge carries no words; masked it
+    # became two adjacent stand-ins the model dropped or merged, so the whole string parked. Code keeps it
+    # around the answer, like the edge whitespace, so the model never sees it.
+    front, items, back = _peel_empty_pairs(items)
+    return lead + front, tuple(items), back + trail
+
+
+def _is_blank(item: Run | Span) -> bool:
+    """True for a text run of whitespace only (the gap between two empty pairs)."""
+    return isinstance(item, Run) and not item.text.strip()
+
+
+def _empty_pair_at(items: Sequence[Run | Span], i: int) -> bool:
+    """True when items[i] opens a markup pair that items[i + 1] closes at once (no text between)."""
+    if i + 1 >= len(items):
+        return False
+    a, b = items[i], items[i + 1]
+    return (isinstance(a, Span) and isinstance(b, Span) and a.kind == "markup_open"
+            and b.kind == "markup_close" and a.partner == b.id and b.partner == a.id)
+
+
+def _peel_empty_pairs(items: list[Run | Span]) -> tuple[str, list[Run | Span], str]:
+    """(text of empty pairs at the front, the items between, text of empty pairs at the back).
+
+    Whitespace between and around the peeled pairs goes with them (old
+    behavior: ``\\s*`` on both sides), so the core starts and ends at a real
+    item. Nothing is peeled when the core would hold no word: a string of
+    only empty pairs is handled as before (its ``needs_model`` is False).
+    """
+    start = 0
+    # Front: pairs and the blanks between them; ``start`` ends after the last peeled pair and its blanks.
+    i = 0
+    while True:
+        while i < len(items) and _is_blank(items[i]):
+            i += 1
+        if not _empty_pair_at(items, i):
+            break
+        i += 2
+        start = i
+    # Blanks after the last pair join the front too, so the core begins at its first real item.
+    while start and start < len(items) and _is_blank(items[start]):
+        start += 1
+    end = len(items)
+    j = len(items)
+    while True:
+        while j > start and _is_blank(items[j - 1]):
+            j -= 1
+        if not (j - 2 >= start and _empty_pair_at(items, j - 2)):
+            break
+        j -= 2
+        end = j
+    # Likewise before the first back pair.
+    while end < len(items) and end > start and _is_blank(items[end - 1]):
+        end -= 1
+    core = items[start:end]
+    front_ws = back_ws = ""
+    # Whitespace inside the run next to a peeled pair belongs to the pair's side (text runs hold their own
+    # spaces: "Hello " before a trailing pair), so the model gets bare words and code keeps the gap.
+    if start and core and isinstance(core[0], Run):
+        first = core[0]
+        kept = first.text.lstrip()
+        front_ws = first.text[:len(first.text) - len(kept)]
+        core = [Run(kept, first.start + len(front_ws), first.end), *core[1:]] if kept else core[1:]
+    if end < len(items) and core and isinstance(core[-1], Run):
+        last = core[-1]
+        kept = last.text.rstrip()
+        back_ws = last.text[len(kept):]
+        core = [*core[:-1], Run(kept, last.start, last.start + len(kept))] if kept else core[:-1]
+    # Nothing at an edge, or nothing but empty pairs would be left for the model: keep the unit whole.
+    if (start == 0 and end == len(items)) or not any(isinstance(c, Run) and _WORD.search(c.text) for c in core):
+        return "", items, ""
+    return ("".join(x.text for x in items[:start]) + front_ws, core,
+            back_ws + "".join(x.text for x in items[end:]))
 
 
 def plan(parsed: Parsed, locale: str, language: str | None = None) -> Level:
@@ -615,6 +694,11 @@ def split_sentences(unit: Unit) -> Split | None:
             # Whitespace at the very end of a run before a span is not a gap
             # unless text follows; a split must leave words on both sides.
             if m.end() == len(item.text) and item is unit.items[-1]:
+                continue
+            # A lone initial ("A." in "A. E. Waite") stays attached to the name after it: cut here, the
+            # model would get "A." alone and echo or invent text. Only the text before this gap in the
+            # current sentence is read, so an initial at a run's start counts too.
+            if ends_with_initial(item.text[pos:m.start()]):
                 continue
             parts[-1].append(Run(item.text[pos:m.start()], item.start + pos, item.start + m.start()))
             gaps.append(m.group())

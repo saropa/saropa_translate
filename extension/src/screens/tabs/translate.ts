@@ -46,7 +46,7 @@ import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approva
   changeApproval } from "../approval";
 import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, causeText, isRemoveDuplicates, outcomeCard,
   removeDuplicatesLocale, screenFix } from "../../causes";
-import { FixedFile, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
+import { CleanedPass, FixedFile, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
@@ -1665,6 +1665,23 @@ export function placeFixed(ctx: TabContext, files: FixedFile[], project: string,
   }
 }
 
+/**
+ * Put each cleanup pass of a run (owner ruling D5: placeholders the English text no longer uses, removed from the ARB
+ * language files at the run's start and end) on the row of its first cleaned language: the result line and the pass's
+ * one Undo. A pass with a later one on the same row keeps the newest, since an older pass's Undo would be refused once
+ * the newer pass changed the same files. A pass with no Undo record shows the line only.
+ */
+export function placeCleaned(ctx: TabContext, passes: CleanedPass[], project: string): void {
+  for (const pass of passes) {
+    const target = "lang:" + pass.locale;
+    setTargetLine(ctx, target, { level: "ok", line: cleanedLine(ctx.t, pass) });
+    // Offered after the line, since setting a line clears the target's older Undo; no record, no Undo.
+    if (pass.run) {
+      offerUndo(ctx, target, { run: pass.run, project, recheck: ["flutter", "project"], locales: [pass.locale], ...cleanedUndoText(ctx.t) });
+    }
+  }
+}
+
 /** Every helper job whose fixes the rows may show: the open ones and the ended ones the helper still lists. */
 export function jobsWithFixes(ctx: TabContext): JobRow[] {
   return [...(ctx.jobs?.() ?? []), ...(ctx.endedJobs?.() ?? [])];
@@ -2113,6 +2130,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // Fix (review): a failed or stopped run had not translated the removed texts, yet the line said "in this run".
   placeFixed(ctx, fixedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
     || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx), fixWhen(outcome));
+  // Owner ruling D5: placeholders the English dropped were cleaned out of the language files at the start and the end of
+  // the run, whatever way it ended; each pass says so on its language's row with its one Undo. Nothing cleaned, no line.
+  placeCleaned(ctx, cleanedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
+    || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx));
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.

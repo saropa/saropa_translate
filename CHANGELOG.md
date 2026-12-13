@@ -88,6 +88,11 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The automatic commit after review commits each language that has nothing waiting in Review as its own commit while other languages stay held, and Undo Commit steps back one language at a time.
 - The automatic commit changes CRLF line endings to LF in the files it commits, unless the project stores CRLF for that file, and commits a regenerated `lint_baseline.yaml` with the translations when the project has a before-commit step that makes it.
 - The Saropa Contacts after-translation steps preset gains "Rebuild the lint baseline" (`scripts/audit/lint/lint_baseline_generate.py`, before the commit), so the commit check does not refuse new translations over baseline drift.
+- A translation run removes placeholders the English text no longer uses from the ARB language files at its start and at its end, even when the run stops, pauses or fails, with one backup and one Undo shown in the run result, so `flutter pub get` no longer fails on them.
+- New hard check `markup.spacing` flags a space the English has beside a `[[x]]` token that the value lost (also for right-to-left languages); Fix restores only the spaces the English had, with backup and Undo, and languages written without spaces are skipped. Validator version 17.
+- Acronyms, codes and measurements (UAE, HVAC, A2, 111 m) are kept as written by code and never sent to the engine; they are stamped as a rule value, not a model translation.
+- Echoed capital-city and landmark names (`capitalCity*`, `capitalCityLandmark*` keys) are accepted in Latin-script languages; non-Latin languages still reject an echo and an echo never replaces an existing translation.
+- Stored values holding an echoed control token (`/no_think`, `<|im_end|>`, `<|endoftext|>`) get the repair `remove_control_token` with backup and Undo.
 
 ### Fixed
 - Check > Problems: a broken plural text now says what is wrong in plain words, with the language name, such as "Arabic needs more wordings for numbers than this translation has. Missing: few, many, two, zero." It showed the check's own line before, such as "count: ar needs ['few', 'many']". The line under Fix N Problems names only what the fix will change, without "0 unused texts" and other zero counts.
@@ -113,6 +118,12 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The "more texts translated wrongly" notification states the real cause and gives the earlier check time once: a checker update says the checker was updated and the files may be unchanged, and changed files no longer read as "language files changed by something else" (English files count too; a changed English text makes its old translation fail).
 - Unused-text removal that stops partway now keeps a working Undo for the files it changed; files it never reached no longer make Undo refuse the whole run
 - Spaced loops of Thai and Indic words that carry vowel signs and other combining marks ("บันทึก บันทึก บันทึก") are now the hard `loop.run` check, as they are in other scripts (validator version 16); before, they read as the soft doubled-word note and were written
+- Native language names (endonyms) and `saropa_*` or `#saropaapp` names no longer trigger the cross-script, wrong-script and kept-English checks.
+- A name initial such as "A." in "A. E. Waite" stays with the name when a long text is split into sentences.
+- Control tokens (`/no_think`, `<|...|>`, `[INST]`) are cut from the raw model reply before the answer is judged.
+- An empty `[[a]][[/a]]` pair at the start or end of a text is kept by code instead of being sent to the model, which dropped it and parked the text.
+- Values the saropa.com tool marked `manual`, `dictionary` or `cognate` (as text, per-sentence list or object) are read as protected, and a machine run never overwrites, prunes or clears them.
+- Text output of the Python probe, program moves, setup process control and the ARB manifest git call is decoded as UTF-8 with replacement, so a non-UTF-8 byte no longer crashes on the Windows code page.
 
 ### Updated
 - Check > Problems: the list of causes is folded by default under "Problems by cause", whose heading says the totals in one line (for example "7,354 broken texts (6 causes). 40,520 warnings (5 causes)."). Anything that shows a text, such as a filter or Edit from the top, opens it.
@@ -129,6 +140,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Setup > Settings is quieter: the healthy default state is a search box, the attention box and three headers (This project, Background and idle runs, Settings for all projects; 5 controls instead of 19), a section that needs attention opens itself with its fix button, every closed header says what is inside, the groups under "Settings for all projects" sit under plain task headings (Translating, Messages and screens, Folders and helper, AI assistants, This PC), and "translation memory" and "engine tuning" show as "saved translations" and "model behavior" with the tool's name and its meaning in an (i) tooltip; no setting, count or explanation was removed and the old names still find the rows in the search.
 - Translation prompts for Bengali, Russian, Ukrainian and Urdu now say how an ordinal number is written (1ম, 2-й, 3-ій, 2واں), read from CLDR 49, and for German, Polish, Turkish, Persian and Filipino (2., 2م, ika-2) with the spelling in common use; prompt version 12
 - `levels reject` works: a translation whose meaning is wrong is removed, so the app shows US English and the next run translates it again; the reason is kept in the level history
+- Bare grammar fragments (article and joiner keys) are never sent to the engine; an empty value counts as done in Japanese, Chinese and Korean, and other languages write them with Edit.
+- The attempt ladder adds one relaxed-masking call (only product names masked) for a text with more than 18 stand-ins that failed the first steps.
 
 ### Internal
 
@@ -156,6 +169,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ---
 - Tests for the repeat collapse, the repeats revert and the combining-mark loop check in `scripts/.shared/hub/tests/test_repair_repeats.py`, and for the row action and Fix N Problems step in `extension/test/unit/problems.revert.test.ts` and `extension/test/unit/problems.fixall.test.ts`
+- `hub.write.placeholder_cleanup` reuses `file_undo` and `duplicate_keys.Policy`; cause code `placeholders_cleaned` is a notice, never a failure reason; `ProjectConfig.identical_listed` added and `identical_ok` also covers the echo key classes; `ModeConfig.relaxed_for`; regression tests for each change above.
 
 ## [0.8.0] - 2026-12-11
 

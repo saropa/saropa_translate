@@ -71,10 +71,11 @@ from hub.engines.base import (
 from hub.prompts import PROMPT_VERSION, builder, units
 from hub.prompts import encode as enc
 from hub.prompts import modes as md
-from hub.spans import IcuBlock, Parsed
+from hub.spans import IcuBlock, Parsed, Span
 from hub.validate import HARD, Finding, ValidateContext, finding, validate
 from hub.validate.format import has_words
 from hub.validate.icu import outside_case
+from hub.validate.leaks import strip_control_tokens
 
 DEFAULT_RETRY_TEMPERATURE = 0.3
 # The checks whose failure means the model could not keep the line breaks.
@@ -339,7 +340,9 @@ class LadderEngine:
             return [None] * len(prepared)
         if reply.done_reason in ("length", RUNAWAY_DONE):
             return [None] * len(prepared)
-        answers = builder.parse_batch(reply.content, len(prepared))
+        # Echoed control tokens (/no_think, <|im_end|>) are cut from the raw reply before any answer is read.
+        answers = builder.parse_batch(strip_control_tokens(reply.content, "\n".join(e.text for *_x, e in prepared)),
+                                      len(prepared))
         share = {k: int(v) // len(prepared) for k, v in reply.timings.items()}
         out: list[TranslateResult | None] = []
         for (req, level, unit, encoded), raw, sent in zip(prepared, answers, inputs):
@@ -409,6 +412,18 @@ class LadderEngine:
                 return third
             last = third
             tried.append(third)
+        # Relaxed masking (saropa.com brand-only retry): a unit with many stand-ins that failed twice is sent once
+        # more with only product names masked. Skipped when the alternate step already sent that very form.
+        stand_ins = [i.kind for i in unit.items if isinstance(i, Span) and modes.mode_for(i.kind) != md.RAW]
+        relaxed = modes.relaxed_for(set(stand_ins)) if len(stand_ins) > md.RELAXED_SPAN_THRESHOLD else None
+        if relaxed is not None and not (alt is not None and all(
+                alt.mode_for(k) == relaxed.mode_for(k) for k in set(stand_ins))):
+            tally.step = max(tally.step, 3)
+            fourth = self._call(req, unit.items, unit.text, unit.hint, relaxed, ctx, tally, (), retry=False, part=part)
+            if fourth.passed:
+                return fourth
+            last = fourth
+            tried.append(fourth)
         if not allow_split:
             return last
         # Fix: paragraphs the model folded into one parked the text on every run, since the sentence split
@@ -471,7 +486,9 @@ class LadderEngine:
         if reply.done_reason == RUNAWAY_DONE:
             # The streaming backend cut the answer at the limit: a runaway (plan 6.7).
             raise _Runaway()
-        text, problem = builder.parse_answer(reply.content, output, encoded)
+        # Echoed control tokens (/no_think, <|im_end|>) are cut from the raw reply before the answer is judged,
+        # so a model that appends one still gives a clean translation; think blocks are left for the checks.
+        text, problem = builder.parse_answer(strip_control_tokens(reply.content, encoded.text), output, encoded)
         problems = [problem] if problem else []
         if reply.done_reason == "length":
             problems.append(builder.FORMAT_TRUNCATED)

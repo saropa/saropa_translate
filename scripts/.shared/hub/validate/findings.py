@@ -54,7 +54,11 @@ from typing import Literal
 #    hard; length.ratio stays soft
 # 16: a word or phrase said three or more times with spaces (loop.run) is also
 #    found in Thai and Indic words that carry vowel signs and other combining marks
-VALIDATOR_VERSION: str = "16"
+# 17: a space the English has beside a [[x]] token that the value lacks (markup.spacing) is
+#    hard; native language names and saropa_* names no longer count as foreign letters,
+#    wrong script or kept English; acronyms, codes and measurements are never judged as
+#    English copies
+VALIDATOR_VERSION: str = "17"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -81,6 +85,8 @@ HARD_IDS: tuple[str, ...] = (
     "loop.echo", "loop.run",
     # An extreme blowup (4 x English + 10): length.ratio stays soft, so this is a new id.
     "length.blowup",
+    # A space the English has beside a [[x]] token is missing (html_tm): repaired by markup_fix.
+    "markup.spacing",
 )
 # Hard check id -> the validator version that added or last tightened it, so
 # ``levels preview --since`` can pick the checks stored values have not met.
@@ -117,6 +123,8 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     "loop.echo": "14", "loop.run": "16",
     # Added in 15: stored blown-up values show up in "levels preview" for retranslation.
     "length.blowup": "15",
+    # Added in 17: stored values with glued words beside a [[x]] token show up for repair.
+    "markup.spacing": "17",
 }
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.

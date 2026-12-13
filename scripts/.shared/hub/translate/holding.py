@@ -110,7 +110,8 @@ def stage(store: HoldingStore, project: ProjectRef, pairs, run_id: str, writer: 
         # A translation-memory hit (hub.translate.tm_reuse) names the model that first made the value,
         # not the one loaded for this run, which never saw the string.
         model = result.meta.get("tm_model") or item.request.model
-        provenance = runner.engine_provenance(model, digest, version)
+        # A value code kept as written (no model call, zero attempts) is a rule value, not a model's translation.
+        provenance = runner.provenance_of(result, model, digest, version)
         rows.append(StagedAnswer(
             run_id=run_id, writer=writer, resource=item.ref.path, resource_name=item.resource_name, key=item.key,
             locale=item.locale, english=item.request.english, previous=item.previous, value=value,

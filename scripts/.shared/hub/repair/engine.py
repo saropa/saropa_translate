@@ -37,7 +37,7 @@ from hub.memory.protected import ProtectedStore
 from hub.memory.provenance import Provenance
 from hub.memory.provenance import latest as prov_latest
 from hub.project_config import Resource
-from hub.validate import HARD, VALIDATOR_VERSION, Finding, ValidateContext, validate
+from hub.validate import HARD, HARD_IDS, VALIDATOR_VERSION, Finding, ValidateContext, validate
 from hub.write import commit as commit_mod
 from hub.write.backup import BackupError, RunBackup
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
@@ -267,9 +267,13 @@ _PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra", _SHARED})
 _PLURAL_FIXED = frozenset({"icu.categories", _SHARED})
 # The markup check line_break_fix acts on: a typed backslash-n where English has a real break.
 _LINE_BREAK_CHECKS = frozenset({"newline.escaped"})
+# The one hard check control_token_fix acts on: an echoed model token (/no_think, <|im_end|>) in the value.
+_CONTROL_TOKEN_CHECKS = frozenset({"leak.think_token"})
+# Every hard check id as a set, to tell a row's hard checks from the soft notes beside them.
+_HARD_CHECKS = frozenset(HARD_IDS)
 # The checks markup_fix acts on: a [[x]] token lost, spaced or out of order. Edge whitespace or newline
 # findings in the same row mean more is wrong than tokens, so such a row is left to a person.
-_MARKUP_TOKEN_CHECKS = frozenset({"parity.count", "parity.pair_order"})
+_MARKUP_TOKEN_CHECKS = frozenset({"parity.count", "parity.pair_order", "markup.spacing"})
 # The checks of a repeated-word or runaway answer: a garbage row with only these has nothing else wrong, so it is
 # either collapsed (repeat_fix) or reverted to English (revert.revertable_repeats), never left listed only.
 LOOP_CHECKS = frozenset({"loop.echo", "loop.run", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"})
@@ -286,6 +290,9 @@ def candidate(row: Row) -> fixes.Fix:
     # Only the typed line break wrong in this row's markup: anything else there needs a person.
     elif row.kind == kinds.MARKUP and row.checks <= _LINE_BREAK_CHECKS:
         fix = fixes.line_break_fix(english, value)
+    # Only the echoed control token wrong among the hard checks (a soft note beside it does not matter): cut it out.
+    elif row.checks & _HARD_CHECKS and row.checks & _HARD_CHECKS <= _CONTROL_TOKEN_CHECKS:
+        fix = fixes.control_token_fix(english, value)
     # Only the count or order of paired tokens wrong (html_tm [[x]] tokens): spacing and a swapped pair are
     # mechanical; markup_fix says why any other case has no safe fix (repair.skip.markup_tokens).
     elif row.kind == kinds.MARKUP and row.checks <= _MARKUP_TOKEN_CHECKS:
