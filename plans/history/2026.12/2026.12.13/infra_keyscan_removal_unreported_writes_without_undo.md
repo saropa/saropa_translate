@@ -1,6 +1,6 @@
 # BUG: Unused-Text Removal Can Delete Translations Without a Result Line or Undo
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -79,3 +79,15 @@ Found by reading the code; not reproduced by a test.
 - saropa_translate commit: the commit that adds this report (parent `7b37980e`)
 - Python version: 3.14
 - Source: `plans/history/2026.12/2026.12.05/keyscan_remove_shared_english_file.md`
+
+---
+
+## Closing (2026-12-13)
+
+Every gap in the table is fixed on main:
+
+- a, b, c: `fd026b4` (fix: report and offer Undo for every ending of an unused-text removal). An error or stop after a write records the whole-file run and answers with the count and run id; the run id and backup folder are printed before the first write (`keyscan remove --record-run RUN` records a cut-off run); a failed Undo record says Undo is not available and names the backup folder instead of "A backup is kept."; a stopped or unreadable removal in Problems records the run from its log and offers Undo.
+- d: same commit for the dashboard and agent removal (records the run, returns `backup_run`), and `047abb8` keeps the original error when closing the run fails.
+- e: `047abb8` is the review pass over that round.
+
+Tests: `scripts/.shared/hub/tests/test_keyscan_cli.py`, `scripts/.shared/daemon/tests/test_daemon_live_actions.py`, `extension/test/unit/problems.controller.test.ts`.

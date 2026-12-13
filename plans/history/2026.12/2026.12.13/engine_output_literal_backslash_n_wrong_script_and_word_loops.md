@@ -1,6 +1,6 @@
 # Translation run writes faulty values into ARB files
 
-Status: Fix Ready. Found 2026-12-04 in an uncommitted translation run on a Flutter project with 15 changed locale ARB files. The consumer project's pre-commit checks refused the output.
+Status: Closed. See "Closing (2026-12-13)" at the end.
 
 - 372 findings: a line break saved as the two characters backslash and `n`.
 - About 211 findings: letters from the wrong script inside a value, plus 1 invented tag.
@@ -37,3 +37,9 @@ The faulty run itself is not in that history (0 typed line breaks at commit `941
 
 - Unverified against the reported run: re-run the consumer's pre-commit checks after the next translation run in that project.
 - The 104 foreign-script and 5 invented-tag values already in that project are reported by its project check; they need retranslation there.
+
+---
+
+## Closing (2026-12-13)
+
+Closed 2026-12-13. The fix and its tests are on main. The two items under "What remains" need a translation run on the owner's PC, so they moved to `bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md` (check 2). The project's wrong-script and invented-tag values are found and repaired by the hub (Problems lists them; Revert to English and a redo fix them), not by the project's own scripts.

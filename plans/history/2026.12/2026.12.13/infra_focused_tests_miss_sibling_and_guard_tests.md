@@ -1,6 +1,6 @@
 # BUG: Focused test runs miss sibling test files and source-scanning guards, so failures surface only at release
 
-**Status: Open**
+**Status: Closed**
 
 Created: 2026-12-04
 Area: Tooling
@@ -99,3 +99,14 @@ None yet.
 
 - saropa_translate commit: bc14a061
 - Node test runner: `node --test`, extension unit tests compiled to `extension/out/test/unit`
+
+---
+
+## Closing (2026-12-13)
+
+Fixed on main:
+
+- `756f4c5`: `build.py` and `publish.py` run only the tests that cover what changed since the last release tag (`scripts/.shared/test_select.py`), chosen mechanically by imports, names and folders; `--all-tests` runs everything. The run says how many files ran and why each was picked.
+- `9494c7a`: sibling tests of a module a changed test imports are selected, and extension guards that list a folder with `readdirSync` are found from the folders their code names, so a new guard needs no table entry.
+
+Tests: `scripts/.shared/tests/test_test_select.py`. The four 0.5.0 cases are covered: `problems.plurals` (sibling), `steps.guard` (folder scan), and `suite.test.ts` (importer of an importer).

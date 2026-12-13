@@ -21,3 +21,7 @@ refused before partial offload can happen.
 - No automatic fallback or `step_down` model.
 - The graphics memory check uses each model's measured loaded size, per model and context size; a
   model never measured keeps the estimate. Done.
+
+## Waiting on
+
+The speed measurement: `bugs/human/OLLAMA_OFFLOAD_SPEED_CHECK.md` (2026-12-13).
