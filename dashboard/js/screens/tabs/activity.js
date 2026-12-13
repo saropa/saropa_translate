@@ -185,6 +185,36 @@
     return count > 0 ? t("activity.tab.finished_more", { n: kit.number(count) }) : "";
   }
 
+  // Memory state to status level: working green, starting a spinner, a refusal or stop red, saving stopped amber.
+  const MEMORY_LEVELS = { ready: "ok", starting: "checking", refused: "problem", failed: "problem", writes_stopped: "attention" };
+
+  /** The translation memory line: its node, and update(line) that changes its words in place (null hides it). */
+  function memorySection() {
+    const mark = kit.status({ level: "neutral", compact: true });
+    const words = el("span", { class: "activity-memory-words" });
+    const state = el("p", { class: "activity-memory-state" }, [mark.node, words]);
+    const reason = el("p", { class: "kit-muted activity-memory-reason" });
+    const queued = el("p", { class: "kit-muted activity-memory-queued" });
+    const node = el("div", { class: "activity-memory", role: "status" }, [state, reason, queued]);
+    node.hidden = true;
+    return {
+      node: node,
+      update: function (line) {
+        node.hidden = !line;
+        // No line: the helper is not running or is older than the memory block.
+        if (!line) { return; }
+        const text = t("activity.tab.memory." + line.state);
+        mark.update({ level: MEMORY_LEVELS[line.state] || "neutral", word: text, compact: true });
+        words.textContent = text;
+        // The helper's reason is technical English, so it goes on its own line as details.
+        reason.textContent = line.reason ? t("activity.tab.memory.reason", { reason: line.reason }) : "";
+        reason.hidden = !line.reason;
+        queued.textContent = line.queued ? t("activity.tab.memory.queued", { n: kit.number(line.queued) }) : "";
+        queued.hidden = !line.queued;
+      }
+    };
+  }
+
   /** The note of the last click that changed less than asked. */
   function noteLine(note) {
     return note ? t("activity.tab.note." + note) : "";
@@ -289,6 +319,8 @@
       parts.held.hidden = true;
       parts.helper = el("p", { class: "kit-muted activity-helper", text: t("activity.tab.helper_off") });
       parts.helper.hidden = true;
+      // The translation memory: one line for its state, a details line for the helper's reason, and the outbox count.
+      parts.memory = memorySection();
       parts.note = el("p", { class: "activity-note", role: "status" });
       parts.more = el("p", { class: "kit-muted activity-more" });
       parts.finished.node.appendChild(parts.more);
@@ -303,7 +335,7 @@
       parts.log.hidden = true;
       parts.others = othersSection(ctx);
       const lists = el("div", { class: "activity-lists" },
-        [parts.held, parts.helper, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.others.node]);
+        [parts.held, parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.others.node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */
@@ -313,6 +345,7 @@
       LISTS.forEach(function (name) { drawList(name, state[name] || [], selectedId, ctx); });
       parts.held.hidden = !(state.helper && state.helper.held);
       parts.helper.hidden = !state.helper || state.helper.known;
+      parts.memory.update(state.memory || null);
       parts.note.textContent = noteLine(state.note);
       parts.note.hidden = !state.note;
       parts.more.textContent = moreLine(state.finishedMore || 0);

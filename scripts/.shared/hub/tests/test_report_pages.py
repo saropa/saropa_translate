@@ -232,6 +232,8 @@ class CatalogTests(unittest.TestCase):
             "jobs.step.": ("queued", "running", "finished"),
             "jobs.step_state.": ("done", "current", "pending", "failed", "warning"),
             "keys.action.": ("set", "replace", "delete"),
+            # The translation memory line of the Activity page (ops_views.memory_view).
+            "memory.state.": (*ops_views.MEMORY_STATES, "unknown"),
             "models.status.": ("measured", "vendor_only", "not_tested"),
             "metric.": (*report.quality.RATE_METRICS, *report.quality.COUNT_METRICS, "median_s_per_string"),
             "keyscan.kind.": report.c5_views.KEY_SCAN_KINDS, "keyscan.kind_name.": report.c5_views.KEY_SCAN_KINDS,

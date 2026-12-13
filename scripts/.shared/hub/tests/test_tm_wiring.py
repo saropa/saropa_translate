@@ -11,6 +11,7 @@ socket and no process is opened (``_hub_env``).
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -437,6 +438,21 @@ class LauncherTests(_Memory):
             argv = tm_process.command(hub, db, environ={}, which=lambda n: "/usr/bin/dart")
             self.assertEqual(argv[:3], ["/usr/bin/dart", "run", str(tm_process.ENTRY)])
             self.assertIsNone(tm_process.command(hub, db, environ={}, which=lambda n: None))
+
+    def test_compiled_program_is_the_dart_build_bundle_and_gets_its_run_bit(self):
+        """The program dart build cli writes is used before dart run, and a lost run bit is put back."""
+        # The place build.py package ships it and the place a checkout's "dart build cli -o build" writes it.
+        self.assertEqual(tm_process.COMPILED.parent.relative_to(tm_process.TM_FOLDER).as_posix(), "build/bundle/bin")
+        with tempfile.TemporaryDirectory() as tmp:
+            program = Path(tmp) / "saropa_tm"
+            program.write_bytes(b"")
+            program.chmod(0o644)
+            with mock.patch.object(tm_process, "COMPILED", program):
+                argv = tm_process.command(Path("/hub"), Path("/hub/tm.sqlite"), environ={}, which=lambda n: "/usr/bin/dart")
+            self.assertEqual(argv[:2], [str(program), "serve"])
+            # Windows has no run bit; elsewhere an unpacked .vsix may have lost it.
+            if sys.platform != "win32":
+                self.assertTrue(os.access(program, os.X_OK))
 
 
 class StatusTests(unittest.TestCase):

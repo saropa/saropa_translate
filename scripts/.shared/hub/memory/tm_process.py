@@ -11,9 +11,10 @@ working, and why not.
 Which program runs (``command``), first match:
 
 1. ``SAROPA_TRANSLATE_TM_EXE``: a compiled service (``dart compile exe``);
-2. ``tm/build/saropa_tm.exe`` (``saropa_tm`` off Windows) beside the hub's
-   scripts, the file ``dart compile exe tm/bin/saropa_tm.dart -o
-   tm/build/saropa_tm.exe`` writes;
+2. ``tm/build/bundle/bin/saropa_tm.exe`` (``saropa_tm`` off Windows) beside
+   the hub's scripts: what ``dart build cli -o build`` writes in ``tm/``, and
+   what ``build.py package`` ships inside the extension (the program, with its
+   libraries in ``bundle/lib``);
 3. ``dart run tm/bin/saropa_tm.dart`` when the Dart SDK is on ``PATH`` and
    the repository's ``tm/`` folder is there (a developer checkout).
 
@@ -41,7 +42,8 @@ EXE_ENV = "SAROPA_TRANSLATE_TM_EXE"
 # The repository's tm/ folder: this file is scripts/.shared/hub/memory/tm_process.py.
 TM_FOLDER = Path(__file__).resolve().parents[4] / "tm"
 ENTRY = TM_FOLDER / "bin" / "saropa_tm.dart"
-COMPILED = TM_FOLDER / "build" / ("saropa_tm.exe" if sys.platform == "win32" else "saropa_tm")
+# "dart build cli" writes the program in bundle/bin and the libraries it loads in bundle/lib.
+COMPILED = TM_FOLDER / "build" / "bundle" / "bin" / ("saropa_tm.exe" if sys.platform == "win32" else "saropa_tm")
 # Seconds to wait for tm.service.json after a start: "dart run" compiles first on a cold start.
 START_SECONDS = 60.0
 POLL_SECONDS = 0.25
@@ -67,11 +69,24 @@ def command(hub_root: Path, database: Path, *, environ: Mapping[str, str] | None
     if exe:
         return [exe, *tail] if Path(exe).is_file() else None
     if COMPILED.is_file():
+        _make_runnable(COMPILED)
         return [str(COMPILED), *tail]
     dart = which("dart")
     if dart and ENTRY.is_file():
         return [dart, "run", str(ENTRY), *tail]
     return None
+
+
+def _make_runnable(program: Path) -> None:
+    """Give *program* its run permission off Windows: a .vsix unpacked by VS Code can lose it."""
+    # Windows has no run bit; a program that already has one is left alone.
+    if sys.platform == "win32" or os.access(program, os.X_OK):
+        return
+    try:
+        program.chmod(program.stat().st_mode | 0o111)
+    except OSError:
+        # The start then fails and the memory block says so ("cannot start saropa_tm").
+        pass
 
 
 def database_for(hub_root: Path) -> Path:
@@ -143,7 +158,7 @@ class TmLauncher:
             return self._set(FAILED, f"{type(exc).__name__}: {exc}")
         if argv is None:
             return self._set(UNAVAILABLE, f"no translation memory program: set {EXE_ENV}, build "
-                                          f"{COMPILED.name}, or put the Dart SDK on PATH")
+                                          f"tm/build (dart build cli), or put the Dart SDK on PATH")
         self._set(STARTING)
         try:
             # No console window on Windows; output goes to the daemon's own stderr (its log).

@@ -14,7 +14,7 @@ import { after, describe, it } from "node:test";
 
 import { RunState } from "../../src/screens/protocol";
 import { TabContext } from "../../src/screens/tab";
-import { ActivityView, FINISHED_SHOWN, activityView, controller } from "../../src/screens/tabs/activity";
+import { ActivityView, FINISHED_SHOWN, MEMORY_STATES, activityView, controller, memoryLine } from "../../src/screens/tabs/activity";
 import { JobRow } from "../../src/types";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, t } from "./helpers";
@@ -47,7 +47,7 @@ function run(over: Partial<RunState>): RunState {
 }
 
 /** A fake context over the given runs and jobs that records job actions and redraws. */
-function rig(o: { runs?: RunState[]; jobs?: JobRow[]; ended?: JobRow[]; runLog?: string; helper?: boolean }) {
+function rig(o: { runs?: RunState[]; jobs?: JobRow[]; ended?: JobRow[]; runLog?: string; helper?: boolean; memory?: unknown }) {
   const actions: [string, string, Record<string, unknown> | undefined][] = [];
   let redraws = 0;
   const ctx = {
@@ -63,7 +63,7 @@ function rig(o: { runs?: RunState[]; jobs?: JobRow[]; ended?: JobRow[]; runLog?:
     runLog: () => o.runLog ?? null,
     jobs: () => o.jobs ?? [],
     endedJobs: () => o.ended ?? [],
-    helperStatus: o.helper === false ? undefined : { doc: () => ({}) },
+    helperStatus: o.helper === false ? undefined : { doc: () => (o.memory === undefined ? {} : { memory: o.memory }) },
     jobAction: async (kind: string, id: string, extra?: Record<string, unknown>) => { actions.push([kind, id, extra]); },
   } as unknown as TabContext;
   return {
@@ -301,5 +301,54 @@ describe("activity: the screen", () => {
     const before = s.posted.length;
     s.win.advance(2000);
     assert.deepEqual(s.posted.slice(before), [{ type: "op", tab: "activity", op: "tail", args: null }]);
+  });
+});
+
+describe("activity: the translation memory line", () => {
+  it("reads the helper's memory block, and has no line without one", () => {
+    assert.equal(viewOf({}).memory, null, "a helper older than the memory block");
+    assert.equal(viewOf({ helper: false, memory: { state: "ready" } }).memory, null, "no helper answers");
+    assert.deepEqual(viewOf({ memory: { state: "ready", reason: "ignored", queued: 0, replayed: 3 } }).memory,
+      { state: "ready", reason: null, queued: 0 });
+    assert.deepEqual(viewOf({ memory: { state: "failed", reason: " the service ended ", queued: 4 } }).memory,
+      { state: "failed", reason: "the service ended", queued: 4 });
+  });
+
+  it("checks every field the helper wrote: a bad block is no line, a new state is unknown, a bad count is zero", () => {
+    assert.equal(memoryLine(null), null);
+    assert.equal(memoryLine("ready"), null);
+    assert.equal(memoryLine({ state: 7 }), null);
+    assert.deepEqual(memoryLine({ state: "sleeping", reason: 5, queued: -1 }), { state: "unknown", reason: null, queued: 0 });
+    assert.deepEqual(memoryLine({ state: "refused", reason: "x".repeat(500), queued: 2.5 }),
+      { state: "refused", reason: "x".repeat(300), queued: 0 });
+  });
+
+  it("has words for every state the hub reports (hub.memory.tm_process.STATES)", () => {
+    const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "activity.en.json"), "utf8"));
+    const hub = fs.readFileSync(path.join(DASHBOARD, "..", "scripts", ".shared", "hub", "memory", "tm_process.py"), "utf8");
+    const states = Array.from(hub.matchAll(/^[A-Z_]+ = "([a-z_]+)"/gm)).map((m) => m[1]);
+    assert.deepEqual([...states].sort(), [...MEMORY_STATES].sort());
+    for (const state of [...MEMORY_STATES, "unknown"]) {
+      assert.ok(strings[`activity.tab.memory.${state}`], state);
+    }
+  });
+
+  it("shows the state with its status badge, the details and the waiting count, and hides the line when it goes", () => {
+    const words = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "activity.en.json"), "utf8"));
+    const s = screen(viewOf({ memory: { state: "refused", reason: "bad header", queued: 3 } }));
+    const box = s.root.findAll((n) => (n.getAttribute("class") || "").split(" ").includes("activity-memory"))[0];
+    assert.equal(box.hidden, false);
+    const badge = () => box.findAll((n) => (n.getAttribute("class") || "").includes("kit-status"))[0];
+    assert.ok(badge().classList.contains("level-problem"));
+    assert.ok(box.textContent.includes(words["activity.tab.memory.refused"]));
+    assert.ok(box.textContent.includes("Details: bad header"));
+    assert.ok(box.textContent.includes("Translations waiting to be saved to the memory: 3."));
+    s.update(viewOf({ memory: { state: "ready", queued: 0 } }));
+    assert.equal(s.root.findAll((n) => (n.getAttribute("class") || "").split(" ").includes("activity-memory"))[0], box,
+      "the same node is kept");
+    assert.ok(badge().classList.contains("level-ok"));
+    assert.ok(box.textContent.includes(words["activity.tab.memory.ready"]));
+    s.update(viewOf({}));
+    assert.equal(box.hidden, true);
   });
 });
