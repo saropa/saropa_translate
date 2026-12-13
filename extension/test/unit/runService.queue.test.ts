@@ -215,7 +215,41 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(kind(["semantic_check", "--project", PROJECT, "--locales", "de", "--json"]), "meaning_check");
     assert.equal(kind(["variants", PROJECT, "--adapt"]), null, "no job kind of the plan");
     assert.equal(kind(["run", PROJECT, "--dry-run"]), null, "a count loads no model");
-    assert.equal(kind(["engines", "pull", "q"]), null, "downloads join in Step 7");
+    assert.equal(kind(["engines", "ollama", "start"]), null, "starting Ollama is no job");
+  });
+
+  // Step 7: downloads, removals and installs join the line; the model a waiting translation needs goes first.
+  it("names the job kind of downloads, removals and installs", () => {
+    const kind = (args: string[]) => queueKind({ script: "translate", args });
+    assert.equal(kind(["engines", "pull", "q", "--format", "jsonl"]), "download_model");
+    assert.equal(kind(["llamacpp", "download", "--quant", "Q4", "--format", "jsonl"]), "download_model");
+    assert.equal(kind(["engines", "remove", "q", "--format", "json"]), "remove_model");
+    assert.equal(kind(["engines", "ollama", "install", "--format", "jsonl"]), "install_engine");
+    assert.equal(kind(["engines", "ollama", "update", "--format", "jsonl"]), "install_engine");
+    assert.equal(kind(["llamacpp", "install", "--format", "jsonl"]), "install_engine");
+    assert.equal(kind(["engines", "ollama-move", "--to", "D:\\x", "--format", "json"]), "install_engine");
+    assert.equal(kind(["engines", "ollama-move", "--to", "D:\\x", "--dry-run", "--format", "json"]), "install_engine",
+      "the check before a move has no go-ahead, so it never reaches the line (ownerGo)");
+    assert.equal(kind(["engines", "blobs", "--move", "D:\\x", "--format", "json"]), null, "moving model files is a quick action");
+    assert.equal(kind(["engines", "make-default", "q"]), null);
+    assert.equal(queueKind({ script: "build", args: ["engines", "pull", "q"] }), null);
+  });
+
+  it("puts a download a waiting translation needs at the front of the line, and keeps its JSON lines result", async () => {
+    const { s, line } = service();
+    const pending = s.start({ tab: "translate", label: "Downloading", script: "translate", ownerGo: true, click: true,
+      log: "always", args: ["engines", "pull", "qwen", "--format", "jsonl"], queueFirst: true });
+    await flush();
+    assert.equal(line.submitted[0].kind, "download_model");
+    assert.equal(line.submitted[0].first, true);
+    assert.equal(line.submitted[0].project, null);
+    line.move("j1", { state: "done", result: { code: 0, json: { status: "success" } } });
+    assert.deepEqual((await pending).json, { status: "success" });
+    // A plain download from Setup > Engine takes its place in the line.
+    void s.start({ tab: "engines", label: "Downloading", script: "translate", ownerGo: true, click: true, log: "always",
+      args: ["engines", "pull", "qwen", "--format", "jsonl"] });
+    await flush();
+    assert.equal(line.submitted[1].first, undefined);
   });
 
   it("queues Compare Models with no project, and gives its card the child's JSON document and summary", async () => {

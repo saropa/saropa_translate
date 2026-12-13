@@ -2286,6 +2286,11 @@ class Extension {
           ...(job.project ? { project: job.project } : {}) } });
         const id = answer?.ok ? (answer.result as { job_id?: unknown } | undefined)?.job_id : undefined;
         if (typeof id === "string" && id) {
+          // Step 7: the download a waiting translation needs goes first (Run Next; the running job is not stopped). A
+          // refusal leaves it in its place in the line, which still runs it; the log of the bridge records it.
+          if (job.first) {
+            await bridge.handle({ type: "act", id: 0, request: { kind: "jobs.run_now", job_id: id } });
+          }
           // Read at once, so Activity lists the job without waiting for the next poll.
           void this.refresh(false);
           return { jobId: id };
