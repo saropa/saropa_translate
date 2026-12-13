@@ -72,6 +72,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Issues and Problems are one screen named Problems: the default view is one sentence, the Fix button, a History toggle and closed groups; the Issues record (Open, Back Again, Fixed, Ignored, notes, Report an Issue) is the History view, and the old Issues name opens it
 - Reports shows a Fix on Problems link beside the texts that block a release, instead of a list with no fix of its own
 - Problems keeps every earlier detail behind its History toggle, labeled in plain words: the step list, progress and walk-through, counts by kind, filters, export, repair cards and the record's trend and sync line; Review, the Languages notes, the Translate language table and the commit check link to Problems instead of listing fixes of their own
+- Setup > Settings is quieter: the healthy default state is a search box, the attention box and three headers (This project, Background and idle runs, Settings for all projects; 5 controls instead of 19), a section that needs attention opens itself with its fix button, every closed header says what is inside, the groups under "Settings for all projects" sit under plain task headings (Translating, Messages and screens, Folders and helper, AI assistants, This PC), and "translation memory" and "engine tuning" show as "saved translations" and "model behavior" with the tool's name and its meaning in an (i) tooltip; no setting, count or explanation was removed and the old names still find the rows in the search.
 
 ### Internal
 
@@ -83,6 +84,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The after_run presets answer carries an `about` map (one plain sentence per step name), kept beside the steps because a step is written verbatim into the project's settings; Languages keeps one line with the step count and a link to After Translating
 - Tests for `length.blowup` on multi-branch plurals and for a failing run close on the dashboard removal error path (original error and Undo answer kept)
 - Tests for After Translating in `extension/test/unit/after.tab.test.ts` (moved from the Languages tests) and `scripts/.shared/hub/tests/test_after_run.py`
+- Tests for the Settings density limit (visible controls per state, every catalog setting still inside an expander with its explanation, headers that say what is inside, task headings, plain names with tooltips) in `extension/test/unit/settings.tab.test.ts`.
 
 ---
 
