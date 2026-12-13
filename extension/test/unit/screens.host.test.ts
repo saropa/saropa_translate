@@ -29,15 +29,17 @@ const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0",
 /** Fake webview panels that record what the host posts. */
 class FakePanels implements PanelFactory {
   readonly made: { section: string; title: string; posted: ToScreen[]; send(raw: unknown): Promise<void>; revealed: number;
-    visible: boolean; disposed: boolean; close(): void }[] = [];
+    visible: boolean; disposed: boolean; close(): void; focusKept: boolean[] }[] = [];
 
-  create(section: string, title: string, events: { message(raw: unknown): void; disposed(): void; visibility(v: boolean): void }) {
-    const rec = { section, title, posted: [] as ToScreen[], revealed: 0, visible: true, disposed: false,
+  create(section: string, title: string, events: { message(raw: unknown): void; disposed(): void; visibility(v: boolean): void },
+    preserveFocus?: boolean) {
+    // focusKept records the preserveFocus of the creation, then of every reveal (style guide 7.16).
+    const rec = { section, title, posted: [] as ToScreen[], revealed: 0, visible: true, disposed: false, focusKept: [preserveFocus === true],
       send: async (raw: unknown) => { events.message(raw); await flush(); }, close: () => events.disposed() };
     this.made.push(rec);
     return {
       post: (m: ToScreen) => { rec.posted.push(JSON.parse(JSON.stringify(m))); },
-      reveal: () => { rec.revealed += 1; },
+      reveal: (keep?: boolean) => { rec.revealed += 1; rec.focusKept.push(keep === true); },
       get visible() { return rec.visible; },
       dispose: () => { rec.disposed = true; },
     };
@@ -148,6 +150,16 @@ describe("out-of-date window (R-P16)", () => {
     assert.equal(r.spawn.calls.length, 0, "nothing ran");
     assert.equal(r.outcomes[0].reason, "disabled");
     assert.match(r.outcomes[0].summary, /Nothing was written\. Press Reload Window/);
+  });
+});
+
+describe("nothing moves by itself (style guide 7.16)", () => {
+  it("a screen opened by a click takes focus; one opened without a click shows but keeps the focus", () => {
+    const r = rig();
+    r.host.open("problems", undefined, { byClick: false });
+    r.host.open("problems");
+    r.host.open("problems", undefined, { byClick: false });
+    assert.deepEqual(r.panels.of("audit").focusKept, [true, false, true]);
   });
 });
 

@@ -48,7 +48,7 @@ import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runE
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, isRepairLog, logFiles, logsNewestFirst, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar, linkedTooltip } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
-  openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
+  openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK, STATUS_CLICK } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
@@ -479,7 +479,7 @@ class Extension {
       context, t, log: (line) => this.log.appendLine(line), data: () => this.data(), repo: () => this.repo(),
       python: () => this.python(), openFolders: () => this.openFolders(), projectFolder: () => this.projectFolder(),
       hasFiles: (folder) => this.hasFiles(folder), projectName: (folder) => this.projectName(folder),
-      setProject: (folder) => this.setProject(folder), openScreen: (tab, focus) => this.openScreen(tab, focus),
+      setProject: (folder) => this.setProject(folder), openScreen: (tab, focus) => this.openScreen(tab, focus, undefined, false),
       openPage: (id) => this.openPage(id),
       // The poll's newest answer; a sibling asking between polls gets a fresh one.
       status: async () => (TRANSLATION_FEATURES ? this.client.status().catch(() => null) : null),
@@ -780,10 +780,12 @@ class Extension {
   /** The real webview panels of the three screens, loading dashboard/screens.html once each. */
   private panelFactory(): PanelFactory {
     return {
-      create: (section, title, events) => {
+      create: (section, title, events, preserveFocus) => {
         const repo = this.repo();
         const dashboard = repo ? dashboardFolder(repo) : path.join(this.context.extensionPath, "media");
-        const panel = vscode.window.createWebviewPanel(`saropaTranslate.screen.${section}`, title, vscode.ViewColumn.Active, {
+        // Style guide 7.16: a screen opened without a person's click shows beside the work without taking focus.
+        const panel = vscode.window.createWebviewPanel(`saropaTranslate.screen.${section}`, title,
+          { viewColumn: vscode.ViewColumn.Active, preserveFocus: preserveFocus === true }, {
           enableScripts: true,
           // Kept while hidden so animations and the selection survive a tab switch; only three exist.
           retainContextWhenHidden: true,
@@ -808,7 +810,8 @@ class Extension {
         });
         return {
           post: (message) => void panel.webview.postMessage(message),
-          reveal: () => panel.reveal(),
+          // Same column, and focus kept when the caller asks (style guide 7.16).
+          reveal: (preserveFocus) => panel.reveal(undefined, preserveFocus === true),
           get visible() { return panel.visible; },
           dispose: () => panel.dispose(),
         };
@@ -855,7 +858,7 @@ class Extension {
    * it used to be dropped, so the hover's problem link only opened the tab. The third is SIDEBAR_CLICK
    * when a sidebar row was clicked.
    */
-  private openScreen(target: unknown, focus?: unknown, from?: unknown): void {
+  private openScreen(target: unknown, focus?: unknown, from?: unknown, byClick = true): void {
     const id: SectionId | TabId = isSectionId(target) ? target : tabOfLink(target) ?? "translate";
     // The screens are loaded from the tool folder: without it, offer to locate it instead of showing a
     // load error. A click deserves the notice even after the start-up one.
@@ -864,7 +867,7 @@ class Extension {
       this.promptForRepo();
       return;
     }
-    this.screens.open(id, focus);
+    this.screens.open(id, focus, { byClick });
     // A sidebar click: the screen is open, so the clicked row's highlight is cleared (plan 4.1), leaving
     // one place that shows what is open. Any other caller leaves the sidebar as it is.
     if (from === SIDEBAR_CLICK) {
@@ -1080,15 +1083,15 @@ class Extension {
         // the click now selects (its row, by id); it opened the Translate page, which no longer draws the run. Any
         // other paused run opens the tab that shows it.
         : item.click === "paused" && paused ? (sidebarRun(paused) ? { command: SHOW_RUN_COMMAND, title: t("Resume"), arguments: [paused.id] }
-          : { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [panelTab(paused)] })
+          : { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [panelTab(paused), undefined, STATUS_CLICK] })
           // Fix (W1, B2): a run under way opened Overview; its click now opens where it is shown. Fix (review): a
           // translation or redo is shown by the sidebar's run rows, so the click selects its row; any other run
           // opens its own tab.
           : item.click === "run" && run ? (sidebarRun(run) ? { command: SHOW_RUN_COMMAND, title: t("Open"), arguments: [run.id] }
-            : { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [panelTab(run)] })
+            : { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [panelTab(run), undefined, STATUS_CLICK] })
           // A failed check's click opens the tab that shows it, with its failure card.
-          : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab] }
-          : { command: "saropaTranslate.openScreen", title: t("Translate"), arguments: ["translate"] };
+          : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab, undefined, STATUS_CLICK] }
+          : { command: "saropaTranslate.openScreen", title: t("Translate"), arguments: ["translate", undefined, STATUS_CLICK] };
     this.bar.show();
   }
 
@@ -1900,7 +1903,11 @@ class Extension {
     register("saropaTranslate.openLastRepairLog", () => this.openLastRepairLog());
     register("saropaTranslate.getStarted", () => this.getStarted());
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
-    register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown, from?: unknown) => this.openScreen(target, focus, from));
+    // Style guide 7.16: the public command is a person's click only from the palette (no target), a sidebar row or the
+    // status bar item (both pass their marker); called with a target and no marker (another extension, a deep link),
+    // the screen shows without taking focus.
+    register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown, from?: unknown) =>
+      this.openScreen(target, focus, from, target === undefined || from === SIDEBAR_CLICK || from === STATUS_CLICK));
     register("saropaTranslate.stopRun", (section?: unknown) => this.stopRuns(section));
     // Pause and Resume reach the same run as Stop: the command palette and the Run menu, not only the run bar.
     register("saropaTranslate.pauseRun", (section?: unknown) => this.pauseRuns(section));
@@ -2250,8 +2257,8 @@ class Extension {
     } catch (err) {
       failure = err instanceof HubError ? err : new HubError(String(err), "offline");
     }
-    // Progress comes every B33 percent (none when the tool says never).
-    for (const event of doc ? statusEvents(this.lastStatus, doc, t, this.jobAlerts().progressPct) : []) {
+    // Only ends and failures are told (style guide 7.16); starts and progress are on screen, never in a notice.
+    for (const event of doc ? statusEvents(this.lastStatus, doc, t) : []) {
       this.showToast(this.limiter.offer(event));
     }
     // A helper job seen open before and over now is kept for the new-broken notice, with its project.

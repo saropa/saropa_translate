@@ -54,6 +54,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Problems: Retranslate on a looped or garbled text only marks it for the next translation run (`translate.py levels queue`); it starts no model, and the run is started on Translate
 
 ### Fixed
+- Screens no longer move by themselves: a screen opened by another extension or a deep link shows without taking the keyboard focus, the background helper no longer sends a notice when a job starts or every few percent (only when one ends or fails), the Translate preview list is no longer rebuilt on every progress tick, and the browser dashboard keeps the old page on screen until the next one is ready. Style guide rule 7.16 and guard tests hold it (Activity plan Step 1).
 - Settings: a section the person had closed opens itself when a warning newly appears in it, so the warning's fix button is never hidden; the After Translating strings are listed in the translation config.
 
 - After Translating: the step actions (Stop Allowing, Open Log, Edit, Remove) and Open Log Folder are secondary buttons, not text links, so the link-button style rule passes; every action stays available.
