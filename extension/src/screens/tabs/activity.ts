@@ -20,6 +20,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { readFrom } from "../../logFile";
+import { processRows } from "../../running";
 import { JobRow } from "../../types";
 import { RunState } from "../protocol";
 import { TabContext, TabController } from "../tab";
@@ -91,8 +92,29 @@ export interface ActivityView {
   /** The background helper: whether it answers, and whether its line waits for Resume Line after it stopped. */
   helper: { known: boolean; held: boolean };
   log: ActivityLog | null;
+  /**
+   * "Also on this PC" (plan section 3, item 6): the Saropa processes the operating system lists (the tool, Ollama,
+   * NLLB), as last read; null until the fold asks for a read. Neutral information, no controls.
+   */
+  others: { rows: OtherRow[]; reading: boolean } | null;
   /** The last click that changed less than asked: "gone" (the row ended or left), "no_log" (it wrote none). */
   note: "gone" | "no_log" | null;
+}
+
+/** One process on this PC in the "Also on this PC" fold. */
+export interface OtherRow {
+  id: string;
+  label: string;
+  project: string | null;
+  detail: string | null;
+  /** True for a model or translation at work (a spinner icon), false for a server or helper waiting. */
+  model: boolean;
+}
+
+/** The processes as last read, in ctx.memory. */
+interface Others {
+  rows: OtherRow[];
+  reading: boolean;
 }
 
 /** The chosen row's log as last read, in ctx.memory. */
@@ -284,6 +306,7 @@ export function activityView(ctx: TabContext, nowMs: number = Date.now()): Activ
     helper: { known, held: waiting.some((i) => i.why === "held") },
     log: logView(ctx, logRow(ctx, items)),
     note: (ctx.memory.note as ActivityView["note"] | undefined) ?? null,
+    others: (ctx.memory.others as Others | undefined) ?? null,
   };
 }
 
@@ -333,6 +356,30 @@ function jobControl(op: string, item: ActivityItem): { kind: string; extra?: Rec
   }
 }
 
+/** Read the processes on this PC for the fold; a read under way is not started twice. */
+async function readOthers(ctx: TabContext): Promise<void> {
+  const before = ctx.memory.others as Others | undefined;
+  if (before?.reading || !ctx.processes) {
+    // No reader (tests, an older host): the fold says none were found.
+    ctx.memory.others = before ?? { rows: [], reading: false };
+    return;
+  }
+  ctx.memory.others = { rows: before?.rows ?? [], reading: true };
+  ctx.refresh();
+  let list: Awaited<ReturnType<NonNullable<TabContext["processes"]>>> = [];
+  try {
+    list = await ctx.processes();
+  } catch (err) {
+    // A failed read lists nothing; the rest of the page is unaffected.
+    ctx.log?.(`activity: processes ${String((err as Error)?.message || err)}`);
+  }
+  const nowMs = Date.now();
+  const rows = processRows(list, { t: ctx.t, number: (n) => n.toLocaleString(),
+    time: (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), nowMs });
+  ctx.memory.others = { rows: rows.map((r) => ({ id: r.id, label: r.label, project: r.description ?? null, detail: r.detail ?? null,
+    model: !!r.model })), reading: false } satisfies Others;
+}
+
 /** The Activity tab controller. */
 export const controller: TabController = {
   id: "activity",
@@ -358,6 +405,8 @@ export const controller: TabController = {
       }
     } else if (op === "tail") {
       tail(ctx);
+    } else if (op === "processes") {
+      await readOthers(ctx);
     } else if (op === "resumeLine") {
       await ctx.jobAction?.("jobs.resume_line", "");
     } else if (op === "job") {

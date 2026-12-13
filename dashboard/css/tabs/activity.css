@@ -43,3 +43,7 @@
   overflow-wrap: anywhere;
 }
 .activity-log-text:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+
+/* "Also on this PC": a native fold; its rows are information only. */
+.activity-others > summary { cursor: pointer; }
+.activity-other { display: grid; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
