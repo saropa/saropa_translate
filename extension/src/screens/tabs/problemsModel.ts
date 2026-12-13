@@ -222,6 +222,12 @@ export interface RowView {
   examples?: string[];
   /** Held rows only: the model whose answer is held, by name and size ("Qwen 3.5 9B"), never its tag. */
   model?: string;
+  /**
+   * How often this text in this language was removed before (C12 points 1-2): by a click, by the always-remove setting
+   * or as a rejected meaning. `repeat` from two removals on: the row then says it keeps breaking and offers help
+   * (Choose Another Model beside its Edit and Add to Glossary). Absent when never removed.
+   */
+  removed?: { count: number; bySetting: number; repeat: boolean };
   /** Held rows only: the start of Write by Hand (the held answer without its fixed number or repeat), when one was kept. */
   draft?: string;
   /**
@@ -350,7 +356,44 @@ export function needsRetranslation(row: Pick<RowView, "kind" | "locale" | "value
   return row.kind === "garbage" && !!row.locale && row.value !== null;
 }
 
+/**
+ * The Removed translations card (C12 points 1-2): every removal counted per text and language, the texts that keep
+ * breaking first, and whether the always-remove setting is on. Null when nothing was ever removed and the setting is
+ * off (the card then has nothing to say), or with an older tool.
+ */
+export interface RemovalsView {
+  texts: number;
+  removals: number;
+  repeats: number;
+  bySetting: number;
+  alwaysRemove: boolean;
+  /** The history could not be read: the card says so instead of "nothing removed". */
+  unreadable: boolean;
+  /** The texts removed at least twice, most first, at most REMOVAL_LINES. */
+  top: { key: string; locale: string; language: string; count: number; bySetting: number; rejected: number; checks: string[] }[];
+}
+
+/** The repeat lines the Removed translations card lists at most. */
+export const REMOVAL_LINES = 10;
+
+/** The card's view of project-check.v1 `removals` (see RemovalsView). */
+export function removalsView(block: ProjectCheck["removals"], languages: readonly { locale: string; name: string }[]): RemovalsView | null {
+  // An older tool sends no block; nothing removed with the setting off leaves nothing to say.
+  if (!block || (!block.texts && !block.always_remove && !block.error)) {
+    return null;
+  }
+  const names = new Map(languages.map((l) => [l.locale, l.name]));
+  return {
+    texts: block.texts, removals: block.removals, repeats: block.repeats, bySetting: block.by_setting,
+    alwaysRemove: !!block.always_remove, unreadable: !!block.error,
+    top: (block.rows || []).filter((r) => r.repeat).slice(0, REMOVAL_LINES).map((r) => ({ key: r.key, locale: r.locale,
+      language: names.get(r.locale) || r.locale, count: r.count, bySetting: r.by_setting, rejected: r.rejected || 0, checks: r.checks || [] })),
+  };
+}
+
 export interface ProblemsState {
+  /** The Removed translations card (C12 points 1-2); null or absent when it has nothing to say. */
+  removals?: RemovalsView | null;
   /** Fix N Problems: the counts the one primary button covers (null until the first check). */
   fixAll?: FixAllView | null;
   /**
@@ -720,6 +763,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       allow: allowKindOf(p),
       actions,
       issue: null,
+      ...(p.removed && p.removed.count > 0 ? { removed: { count: p.removed.count, bySetting: p.removed.by_setting, repeat: !!p.removed.repeat } } : {}),
     };
   });
   // Unused texts are in their own list in the contract; here they are rows of the "unused" group.

@@ -1289,6 +1289,8 @@
         { id: "lock", word: t("review.row.lock"), label: t("review.menu.lock"), hidden: locked },
         { id: "unlock", word: t("review.row.unlock"), label: t("review.menu.unlock"), hidden: !locked },
         { id: "useEnglish", word: t("review.row.use_english"), label: t("review.menu.use_english"), hidden: locked || row.value === null },
+        // C12 point 3: the meaning is wrong (not damaged); removed, recorded as rejected, translated again. Asks first.
+        { id: "rejectMeaning", word: t("review.row.reject_meaning"), label: t("review.menu.reject_meaning"), hidden: every() || locked || row.value === null },
         // A glossary entry belongs to the open project (settings UI plan 4.5), so not over every project.
         { id: "glossary", word: t("review.row.glossary"), label: t("review.menu.glossary"), hidden: every() || !row.english }
       ];

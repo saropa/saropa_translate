@@ -766,7 +766,7 @@ async function maybeAsk(ctx: TabContext, text: string, action: string, data: Act
 
 /** A change waiting for (or given) its go: what perform() runs. */
 type Action =
-  | { op: "level"; what: "approve" | "block" | "unblock" | "clear"; ids: string[] }
+  | { op: "level"; what: "approve" | "block" | "unblock" | "clear" | "reject"; ids: string[] }
   | { op: "edit"; id: string; value: string }
   /** WS27: keep an outdated text as it is (set --keep-as-is of the same text). */
   | { op: "keepAsIs"; id: string }
@@ -922,7 +922,8 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       const labels = { approve: pl(n, t("Approving 1 text"), t("Approving {count} texts", { count: n })),
         block: pl(n, t("Locking 1 text"), t("Locking {count} texts", { count: n })),
         unblock: pl(n, t("Unlocking 1 text"), t("Unlocking {count} texts", { count: n })),
-        clear: pl(n, t("Showing English for 1 text"), t("Showing English for {count} texts", { count: n })) };
+        clear: pl(n, t("Showing English for 1 text"), t("Showing English for {count} texts", { count: n })),
+        reject: pl(n, t("Rejecting the meaning of 1 text"), t("Rejecting the meaning of {count} texts", { count: n })) };
       // Fix (code review): Approve of a "Fails a newer check" text was refused (its hard finding) and recorded no
       // acceptance, so the text stayed in that group and the Translate home kept counting it. Those texts now name
       // the checks their row showed, so the approval accepts exactly those problems and no other.
@@ -1123,8 +1124,9 @@ function restoreItems(ctx: TabContext, calls: readonly string[][]): StepItem[] {
  * removes values through the catalog writer; approve, lock, unlock and queue append review marks to the
  * project's levels.jsonl and leave the translation files alone (hub/audit/levels.py apply).
  */
-export function levelWrites(what: EveryWhat, rows: readonly { locale: string }[]): WritesLocales {
-  return what === "clear" ? localesOf(rows) : [];
+export function levelWrites(what: EveryWhat | "reject", rows: readonly { locale: string }[]): WritesLocales {
+  // Reject Meaning removes the value through the catalog writer too (C12 point 3).
+  return what === "clear" || what === "reject" ? localesOf(rows) : [];
 }
 
 /**
@@ -1838,6 +1840,26 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "keep":
       await keep(ctx, args, folder);
       return;
+    case "rejectMeaning": {
+      // C12 point 3 (owner ruling 2026-12-13): a wrong meaning is removed so the app shows US English, recorded
+      // as a rejection with its reason, and the next run translates the text again. It removes a translation,
+      // so it always asks first. A locked or missing text has nothing to reject.
+      if (!folderOf(ctx)) {
+        return;
+      }
+      const { chip, ids } = picked(args);
+      const chosen = pick(rowsNow(ctx).rows, chip, ids).filter((r) => !r.chips.includes("locked") && r.value !== null);
+      if (!chosen.length) {
+        notify(ctx, { tone: "neutral", text: t("Nothing to reject: none of the chosen texts has a translation that can be removed.") });
+        return;
+      }
+      const n = chosen.length;
+      ctx.askConfirm({ text: pl(n, t("Reject the meaning of 1 text? Its translation is removed so the app shows US English, the rejection is recorded, and the next run translates it again. A backup is kept."),
+        t("Reject the meaning of {count} texts? Their translations are removed so the app shows US English, the rejection is recorded, and the next run translates them again. A backup is kept.", { count: n })),
+      action: pl(n, t("Reject 1 Text"), t("Reject {count} Texts", { count: n })),
+      data: { op: "level", what: "reject", ids: chosen.map((r) => r.id) } as Action });
+      return;
+    }
     case "approve":
     case "lock":
     case "unlock":
@@ -2017,6 +2039,8 @@ const controls: ControlSpec[] = [
   { fn: "levels.block", label: "Lock", gate: "write" },
   { fn: "levels.unblock", label: "Unlock", gate: "write" },
   { fn: "levels.clear", label: "Use English Instead", gate: "delete" },
+  // C12 point 3: the row menu's Reject Meaning (levels reject): removed, recorded with its reason, translated again.
+  { fn: "levels.reject", label: "Reject Meaning", gate: "delete" },
   { fn: "levels.queue", label: "Mark for the Next Run", gate: "write" },
   { fn: "levels.detect_apply", label: "Mark English Changed", gate: "write" },
   { fn: "import_overrides", label: "Import Corrections", gate: "write" },

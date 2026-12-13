@@ -11,7 +11,6 @@ that does not declare it, or when the table below and the inventory disagree.
 |---|---|---|---|
 | `nllb_status.setup` | Setup > Engines | Not offered: downloads a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
 | `nllb_status.probe` | Setup > Engines | Not offered: runs a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
-| `levels.reject` | Run > Review | Not built yet: the ruling is made (C12 point 3, 2026-12-13: the value is cleared and translated again, the reason kept) and the command line does it | A Reject Meaning button on Review rows |
 | `report.jobs` | Audit > Reports | Blocked: the jobs file is written only by the background helper | The background-run ruling (O3) |
 
 ## Choices the removed pages had and no screen has
