@@ -15,8 +15,9 @@
  *     Flutter Text List reads;
  *   - the Git card's two choices are the ones the automatic commit after review reads (finish.ts
  *     saveGitSetting, git/autoCommit.ts); Finish shows them read-only with the way back here;
- *   - "After translation finishes" is the project's own steps after a run (afterRunSteps.ts, over
- *     `translate.py after_run`); services/afterRunAuto.ts starts the automatic ones when a run ends.
+ *   - the project's own steps after a run are not here any more: they are Setup > After Translating (tabs/after.ts),
+ *     where nobody has to look for them in the last closed card of a long page. This page keeps one line with their
+ *     count and the way there (`afterSteps`, op "openAfter").
  * Item 8 removes these parts from Translate and item 10 from Overview; until then both places work.
  *
  * No vscode import.
@@ -31,7 +32,7 @@ import { ManifestPlace, foundManifestPlace, manifestPlace, pickManifestPlace, re
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
 import { FinishView, gitSettingsOf, saveGitSetting } from "./finish";
-import { AfterRunView, afterRunAnchor, afterRunView, confirmAfterRun, forgetAfterRunQuestion, handleAfterRun } from "./afterRunSteps";
+import { AfterRunData } from "../../checks/kinds/afterRun";
 
 /** The tab id, used for its own anchors and by tests. */
 export const LANGUAGES_TAB = "languages";
@@ -130,8 +131,11 @@ export interface LanguagesState {
   fromDefaults: boolean;
   /** The outcome of the last Keep click, drawn by that line. */
   defaultsNote: { level: "ok" | "problem"; line: string } | null;
-  /** "After translation finishes" (UI plan 4.3a section 8, 9.6): the project's own steps after a run. */
-  afterRun: AfterRunView;
+  /**
+   * The project's steps after a run, as one line that points to Setup > After Translating: how many there are and how many
+   * run by themselves. Null while the list has not been read (the line is then not drawn: nothing is known to say).
+   */
+  afterSteps: { total: number; auto: number } | null;
   /**
    * W9: Overview's settings notes (with Add to Settings, Add All and Fix Literal Text), the tool's own folder line and
    * those cards' results, drawn on this page beside the list and the files they are about.
@@ -167,6 +171,16 @@ export interface DntView {
   busy: boolean;
 }
 
+/** The steps after translation as a count, from the check's last good result; null when it was never read. */
+function afterSteps(ctx: TabContext): LanguagesState["afterSteps"] {
+  const result = ctx.check<AfterRunData>("after_run");
+  const data = result?.ok ? result.data : result?.lastGood?.data;
+  if (!data) {
+    return null;
+  }
+  return { total: data.list.steps.length, auto: data.list.steps.filter((x) => x.auto).length };
+}
+
 /** Every control this tab offers, by inventory id (owner rule R34). */
 export const CONTROLS: ControlSpec[] = [
   { fn: "projconf.change", label: "Add a Language", gate: "write" },
@@ -180,8 +194,6 @@ export const CONTROLS: ControlSpec[] = [
   // E1 (in background runs or not) is shown read-only: it is set on the tool-wide Projects page (owner ruling).
   { fn: "settings.set", label: "How this project is translated", gate: "write" },
   { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
-  // UI plan 9.6: the project's own steps after a translation run (allow, run automatically, Run Now, add, remove).
-  { fn: "after_run", label: "After translation finishes", gate: "write" },
   // W9: Overview's parts drawn on this page: the list itself, the settings notes and their literal-text fix.
   { fn: "projconf.show", label: "Project languages", gate: "auto" },
   // Owner decision 3 (saropa.com support): the names kept in English are edited here, by projconf.change with the
@@ -335,8 +347,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     git: { ...gitSettingsOf(ctx), saveFailed: ctx.memory.gitSaveFailed === true },
     fromDefaults: config?.config?.locales_from_defaults === true,
     defaultsNote: (ctx.memory.defaultsNote as LanguagesState["defaultsNote"] | undefined) || null,
-    // A step added to the tool's copy of a project with its own settings file waits for Save to Project.
-    afterRun: afterRunView(ctx, !!o.config?.save?.fields.some((f) => f === "after_run" || f.startsWith("after_run"))),
+    // Only a count: the steps themselves are drawn by Setup > After Translating.
+    afterSteps: afterSteps(ctx),
     // W9: Overview's notes, built with this tab's context, so their results are this tab's.
     notes: o.notes, hubRepo: o.hubRepo, notesResult: o.notesResult, manifestText: o.manifestText,
     // saropa.com support: the page texts line in the files part and the names kept in English.
@@ -357,10 +369,10 @@ export const controller: TabController = {
   id: "languages",
   section: "setup",
   // The project check for the rows and their share; projconf for the list, the files and the save bar;
-  // settings for the catalog text and the project choices; after_run for the steps after translation;
-  // prereq first, as on every tab.
-  // app_files for where the app's own copy of the translation files is (the App files picker).
-  checks: ["prereq", "project", "projconf", "settings", "after_run", "app_files"],
+  // settings for the catalog text and the project choices; prereq first, as on every tab.
+  checks: ["prereq", "project", "projconf", "settings"],
+  // The count of steps after translation (its own tab reads them): drawn when known, never run for this page.
+  watches: ["after_run"],
   controls: CONTROLS,
   state: (ctx) => languagesState(ctx),
   // The sidebar shows numbers only for Translate, Review, Problems and Issues (UI plan 4.1).
@@ -372,11 +384,6 @@ export const controller: TabController = {
    */
   anchor(op, args) {
     const a = (args || {}) as { locale?: unknown; id?: unknown };
-    // The steps after translation: each step's own card, or the section for adding steps.
-    const after = afterRunAnchor(op, args);
-    if (after) {
-      return after;
-    }
     switch (op) {
       case "removeLanguage":
       case "addToList":
@@ -416,25 +423,15 @@ export const controller: TabController = {
       case "gitSetting":
         return "git";
       case "oneClick":
-        // `args` is the one-click key; the approval switch's key starts with "approval", a step's with
-        // "afterRun:<act>:<step>" (its Run Now or Turn On).
-        if (typeof args === "string" && args.startsWith("afterRun:")) {
-          return "after:" + args.split(":").slice(2).join(":");
-        }
+        // `args` is the one-click key; the approval switch's key starts with "approval".
         return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
       default:
         return null;
     }
   },
   async handle(op, args, ctx) {
-    // The steps' section and the rest of the page both run from here: one click is one action (steps.ts).
+    // One click is one action over every part of the page (steps.ts).
     ctx = stepped(ctx);
-    // The steps after translation (ops starting with "after"): afterRunSteps.ts.
-    if (await handleAfterRun(op, args, ctx)) {
-      return;
-    }
-    // Any other click may open its own question, which replaces a step's open one; the step's bar must not stay.
-    forgetAfterRunQuestion(ctx);
     const locale = (args as { locale?: unknown } | null)?.locale;
     switch (op) {
       case "addLanguage":
@@ -528,6 +525,11 @@ export const controller: TabController = {
         // Names kept in English (owner decision 3): one name per click, in the tool's copy of the settings.
         await changeDnt(ctx, op === "addDnt" ? "add-dnt" : "remove-dnt", (args as { term?: unknown } | null)?.term);
         return;
+      case "openAfter":
+        // The one line about the steps after translation: opens their own step in Setup.
+        ctx.open?.("after");
+        ctx.refresh();
+        return;
       case "openTranslate":
         // The headline's Translate {n} Texts opens the Translate home (UX redesign 7.6, W10 checked): the run starts
         // there from its own button, and any step still missing (engine, approval) shows there with its fix.
@@ -561,12 +563,6 @@ export const controller: TabController = {
     // One answer is one action, whichever part of the page asked: a Stop starts no further run (steps.ts).
     ctx = stepped(ctx);
     const data = ctx.confirmData() as { kind?: unknown } | null;
-    // A step after translation: allowed, turned on, run or removed only by the owner's click.
-    if (await confirmAfterRun(data, ctx)) {
-      return;
-    }
-    // Any other answer closes the steps' question too.
-    forgetAfterRunQuestion(ctx);
     if (data && data.kind === "projectSetting") {
       // Online services (C5): saved from this click only; the tool still checks the approval and the click.
       forgetSettingConfirm(ctx);

@@ -1,6 +1,6 @@
 # BUG: `locales.lists_disagree` fires on a deliberate subset list
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -79,19 +79,19 @@ skip it only while it stays a subset of the targets (an extra tag still fires). 
 
 ## Changes Made
 
-None.
+Intent is declared with an `l10n: subset` comment (own line or the line above the list). `locales.lists_disagree` (`hub/configcheck/rules_locales.py`) stays silent for a marked list while it holds only reference locales; an unmarked list that lost a language and a marked list with an extra tag still fire. The fix text in `l10n/locales/en/health.json` names the marker.
 
 ---
 
 ## Tests Added
 
-None.
+`scripts/.shared/hub/tests/test_configcheck_locales.py` (marked subset silent, marked list with extra tag fires).
 
 ---
 
 ## Commits
 
-None.
+`cdb4c8b3`.
 
 ---
 

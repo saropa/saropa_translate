@@ -37,9 +37,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.8.1] - Unreleased
+## [0.9.0] - Unreleased
 
-Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-1)
+Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-0)
 
 ### Added
 
@@ -48,9 +48,11 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The background helper's job rows say a failed job's cause in plain words with what to do (disk full, Ollama stopped, unreadable file and more), from a new `cause_code` on the job status
 - Problems: an html_tm text whose `[[x]]` tokens only differ in spacing (`[[ a ]]`) or in a swapped open and close of one pair now gets a Fix (`repair`); a token lost, added or renamed says in one sentence that no automatic fix is safe and to edit the text or translate it again
 - Problems: Revert This Text to English (row menu) and Revert N Texts to English (selection bar) take wrong-script translations (Korean in Hebrew) back to English in one run with one backup and Undo, with no model run; `translate.py repair <project> --revert-script --preview|--apply --select FILE`
+- Setup has a new step, After Translating, listed right after Languages: the project's steps after a run (publishing, code generation) were the last closed card of Languages and nobody found them. Each step shows its name, one plain sentence of what it does and why, and its status (off until allowed); one Details toggle holds Allow Step, Run Now, the switch, Open Log, Edit and Remove. Ready-made steps for Saropa Contacts and saropa.com come in a picker with the recognized project already selected; nothing is added or run without a click. At most six controls show before anything is opened.
 
 ### Fixed
 
+- French and Arabic "could not create the translation file" regional-variants message now carries exactly the English placeholders (locale, reason); the stale path placeholder is gone, clearing the Placeholder changed finding for both languages.
 - `translate.py doctor` and `audit --doctor` no longer end with an error when one settings check crashes: the crashed check is one note ("A settings check stopped with an error") with what to do, the other checks still report, and the command exits 1 instead of reading as clean.
 - A language list the project marks with a `l10n: subset` comment (on its line or the line above) is no longer reported as differing from the other lists while it holds only languages the project ships; a list that lost a language or holds an extra one is still reported.
 - A new `static_json` language file is refused when the English file contains a list, instead of being created with lists turned into objects keyed "0", "1"; the card says to copy the English file and translate from there.
@@ -59,6 +61,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Overview, Problems: the run bar no longer repeats the sentence the card's own result line already says for report export, manifest texts, saving settings, Undo of a setting change or a removal, and a setting changed from a row
 - The refusal for a new `static_json` language file now says in plain words that the English file holds a list and names that English file, which the card links, instead of a path to the file that was never made.
 - Remove Unused Text: a removal that is stopped, fails or answers unreadably after deleting translations now offers Undo for what it deleted, a stopped removal names the texts left, and a removal whose Undo could not be recorded says so with where the files as they were are kept, instead of "A backup is kept.". The dashboard and agent removal return the Undo run and what the run-end check put back.
+- Dashboard removal of unused text: a failure while closing the run no longer replaces the original error, so the partial-removal answer with its Undo run is still given.
+- The "more texts translated wrongly" notification states the real cause and gives the earlier check time once: a checker update says the checker was updated and the files may be unchanged, and changed files no longer read as "language files changed by something else" (English files count too; a changed English text makes its old translation fail).
 
 ### Internal
 
@@ -67,6 +71,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - `singular_guard.lost_pairs` is the one reader of dropped singular wording, shared by the write guard and the recovery (`fixes.restore_singular_fix`)
 - `translate.py keyscan remove <project> --record-run RUN` records the Undo of a removal run that was cut off; every removal prints its run id and backup folder on stderr before its first write.
 - Tests for the `[[x]]` token repair and the wrong-script revert in `scripts/.shared/hub/tests/test_repair_markup_revert.py` and `extension/test/unit/problems.revert.test.ts`
+- The after_run presets answer carries an `about` map (one plain sentence per step name), kept beside the steps because a step is written verbatim into the project's settings; Languages keeps one line with the step count and a link to After Translating
+- Tests for After Translating in `extension/test/unit/after.tab.test.ts` (moved from the Languages tests) and `scripts/.shared/hub/tests/test_after_run.py`
 
 ---
 

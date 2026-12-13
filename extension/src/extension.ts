@@ -387,8 +387,8 @@ class Extension {
       now: () => new Date(), log: (line) => this.log.appendLine(line),
       // The steps wait for a click that is still writing.
       acting: () => this.screens.writingAction(),
-      // Languages shows the waiting step or the last automatic run's outcome.
-      changed: () => this.screens.sendTab("languages"),
+      // After Translating shows the waiting step or the last automatic run's outcome.
+      changed: () => this.screens.sendTab("after"),
       // The before-commit steps ended: the automatic commit goes on, or stops with the failed step's reason.
       prepared: (folder, failure) => this.autoCommit.prepared(folder, failure),
     });

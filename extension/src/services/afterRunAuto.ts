@@ -40,7 +40,7 @@ import { RunOutcome, RunRequest } from "../screens/runService";
 import { KeptStore } from "../screens/tab";
 import { Translate } from "../types";
 
-/** The card on Setup > Languages that shows this run's bar. */
+/** The card on Setup > After Translating that shows this run's bar. */
 export const AFTER_RUN_ANCHOR = "afterRun";
 
 /** True for a run-auto answer that ran, refused and skipped nothing: no step was set to run at that moment. */
@@ -342,7 +342,7 @@ export class AfterRunAuto {
 
 /** One automatic run of the project's steps for a moment, as the run service starts it. */
 function request(label: string, folder: string, phase: "after" | "written" | "before_commit"): RunRequest {
-  return { tab: "languages", label, script: "translate",
+  return { tab: "after", label, script: "translate",
     // "after" is the tool's default moment, so it is not named.
     args: ["after_run", folder, "run-auto", ...(phase === "after" ? [] : ["--when", phase]), "--json"],
     log: "always", anchor: AFTER_RUN_ANCHOR,
