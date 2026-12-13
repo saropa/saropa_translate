@@ -113,6 +113,8 @@ unverified.
 - [ ] With the helper running and the memory ready, open Translate > Activity. Expected: the line
   "Translation memory: working..." under the lists' header. Stop the service from Task Manager
   (`saropa_tm.exe`): within a minute the line turns red and says the service stopped, with "Details: ...".
+- [ ] Open the browser dashboard's Activity page with the helper running. Expected: under the job tiles a
+  "Translation memory" badge with the same state words, details and waiting count.
 - [ ] Run `py -3 scripts\build.py package` with the Dart SDK on PATH. Expected: "package: built the translation
   memory service into tool/tm/build", then the usual clean result. If it is refused, note the file and
   the reason (a `.pdb` or other file in `bundle\lib`, or a drive path or user name in `sqlite3.dll`).
