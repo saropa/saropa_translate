@@ -64,3 +64,5 @@ Tasks 1-4 can run any time after the owner opens this phase; tasks 5-7 come last
 - 2026-12-13: task 4 history scan done (`docs/RELEASE.md` section 4): no secrets; the owner's Windows
   account name in profile paths of 3 files, replaced on main; old commits keep it pending the owner's
   decision on a history rewrite. README review written up as `bugs/human/README_REVIEW_PUBLIC_RELEASE.md`.
+- 2026-12-13: owner chose the history rewrite. main rewritten and force-pushed (same tree); the 17
+  release tags need the owner's PC (cloud tag writes refused): `bugs/human/HISTORY_REWRITE_TAGS_AND_CLONE.md`.

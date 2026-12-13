@@ -13,11 +13,10 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 
 | Plan | What | State |
 |---|---|---|
-| [activity_page_and_queue.md](activity_page_and_queue.md) | One Activity view and one job queue instead of the many progress bars | Researched; build waits for the owner's go |
 | [issues_page_remaining.md](issues_page_remaining.md) | Issues history: daemon view, job failures as issues, paging, two-writer test | Open, not started |
 | [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory | Not started; its key open point (which Windows counter shows a spill) needs research on the owner's PC |
 | [workstreams/ws09_write_path.md](workstreams/ws09_write_path.md) | The one catalog write path | Built; backup retention (open item 12) not built |
-| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Tasks 1-3 prepared 2026-12-13 (`docs/RELEASE.md`); license approved (MIT as is); README review in bugs/human; history scan done (history rewrite awaits owner); 5-7 owner-gated; nothing is published |
+| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Tasks 1-3 prepared 2026-12-13 (`docs/RELEASE.md`); license approved (MIT as is); README review in bugs/human; history scan done, main rewritten, tags moved from the owner's PC (bugs/human); 5-7 owner-gated; nothing is published |
 
 Blocked features from archived plans: overnight runs (wow feature 8) wait for ruling O3; "fix once,
 fixed everywhere" (wow feature 10): the translation memory is wired in (2026-12-13), the feature
@@ -36,10 +35,12 @@ Each file says why, the exact steps, the expected result and where to record it.
 | [QWEN4_LLAMACPP_8GB_PC_CHECKS.md](../bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md) | Qwen4-35B-A3B on an 8 GB card |
 | [MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md](../bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md) | Model-run checks for plural forms and wrong script |
 | [OLLAMA_OFFLOAD_SPEED_CHECK.md](../bugs/human/OLLAMA_OFFLOAD_SPEED_CHECK.md) | Ollama offload speed |
+| [HISTORY_REWRITE_TAGS_AND_CLONE.md](../bugs/human/HISTORY_REWRITE_TAGS_AND_CLONE.md) | Re-sync the local clone after the history rewrite, then move the 17 release tags |
 | [README_REVIEW_PUBLIC_RELEASE.md](../bugs/human/README_REVIEW_PUBLIC_RELEASE.md) | Owner review of the public README (no PC needed) |
 | [FINDINGS_SURFACING_ROLLOUT.md](../bugs/human/FINDINGS_SURFACING_ROLLOUT.md) | Problems panel, note links, gate lines and publish check in a real window; commit and publish checks installed per project (archived `findings_surfacing.md` item 7) |
 | [MISSED_ERROR_TYPE_CHECKS_PC_RUN.md](../bugs/human/MISSED_ERROR_TYPE_CHECKS_PC_RUN.md) | Hits and false hits of the new error-type checks on the real projects (read only, no model) |
 | [TRANSLATION_MEMORY_PC_CHECKS.md](../bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md) | Translation memory service on Windows, level history import, WS12 tasks 4-6, the Activity line and the packaged service |
+| [ACTIVITY_QUEUE_PC_CHECKS.md](../bugs/human/ACTIVITY_QUEUE_PC_CHECKS.md) | The Activity page and the one queue on Windows: no focus stealing, jobs through the line, pause and resume across a reload, restart survival, terminal submission (archived `activity_page_and_queue.md`) |
 
 `bugs/human/` is git-ignored; these files are force-added so cloud sessions can write them. The owner's
 local, untracked files in that folder stay as they are.

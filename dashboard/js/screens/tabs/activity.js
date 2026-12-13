@@ -1,5 +1,5 @@
 /*
- * Translate > Activity (plans/activity_page_and_queue.md section 3): the one list of what runs now, what waits and
+ * Translate > Activity (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the one list of what runs now, what waits and
  * why, and what finished today, with the chosen row's log beside it. The view model is built by
  * extension/src/screens/tabs/activity.ts (ActivityView).
  *

@@ -90,9 +90,10 @@ ACTIONS: dict[str, tuple[str, ...]] = {
 QUEUE_OPTIONAL = ("keys", "priority", "limits", "expires_at")
 # Optional fields of jobs.queue_job (the rest of the job.v2 record a client may set).
 QUEUE_JOB_OPTIONAL = ("project", "locales", "label", "chain", "priority")
-# The go-aheads a jobs.queue_job may record: the click that sent it (the default), or the owner's own switch for a
-# step that runs by itself (schedule), which sets no owner go-ahead for the child (plan 5.7).
-QUEUE_JOB_CONSENTS = (schema.CONSENT_CLICK, schema.CONSENT_SCHEDULE)
+# The go-aheads a jobs.queue_job may record: the click that sent it (the default), the owner's own switch for a
+# step that runs by itself (schedule), which sets no owner go-ahead for the child, or a terminal whose shell had the
+# owner's go-ahead at submission (Step 9, daemon/cli_queue.py), recorded with the cli surface (plan 5.7).
+QUEUE_JOB_CONSENTS = (schema.CONSENT_CLICK, schema.CONSENT_SCHEDULE, schema.CONSENT_TERMINAL)
 # Error codes in the envelope.
 ERR_TOKEN = "token"            # missing or wrong session token (HTTP 403)
 ERR_INVALID = "invalid"        # the action is malformed
@@ -126,7 +127,7 @@ def check_action(action: object) -> list[str]:
     if kind == "jobs.queue_job" and action.get("job_kind") not in schema.CHILD_KINDS:
         problems.append(f"jobs.queue_job: job_kind must be one of {', '.join(sorted(schema.CHILD_KINDS))}")
     # Step 8: a step the owner set to run by itself (after-run steps) is queued with the schedule's go-ahead, which
-    # gives its child no owner go-ahead; a client may ask for that, never for more than its click.
+    # gives its child no owner go-ahead. Step 9: the terminal's own go-ahead. Never an agent's.
     if kind == "jobs.queue_job" and action.get("consent", schema.CONSENT_CLICK) not in QUEUE_JOB_CONSENTS:
         problems.append(f"jobs.queue_job: consent must be one of {', '.join(QUEUE_JOB_CONSENTS)}")
     # Pause After {language} is the one variant of Pause; anything but a boolean is a malformed request.

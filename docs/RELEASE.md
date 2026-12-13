@@ -100,7 +100,7 @@ rewritten.
 
 | Finding | Where | Assessment | Action |
 |---|---|---|---|
-| The owner's Windows account name inside user-profile paths (`C:\Users\<user>\...`) | 3 files on main and their earlier versions in history (a logs bug report, a GPU analysis note, a 2026-12-01 history note) | Personal data under contributor rule 3.4: one first name, no other identifier | Replaced with `<user>` on main in this change. Earlier commits keep it until the owner decides about a history rewrite |
+| The owner's Windows account name inside user-profile paths (`C:\Users\<user>\...`) | 3 files on main and their earlier versions in history (a logs bug report, a GPU analysis note, a 2026-12-01 history note) | Personal data under contributor rule 3.4: one first name, no other identifier | Replaced with `<user>` on main, then in every commit of main by the history rewrite |
 | Commit authors | `saropa` and `Saropa Developer` with GitHub's noreply address; `Claude` with a noreply address | No personal address | None |
 | E-mail addresses in files | `dev@saropa.com` (code of conduct), `security@saropa.com` (security policy); the rest are `example.com`/`example.invalid` test data and `model@llama.cpp` model tags | Published contact addresses and fake data | None |
 | Secret shapes | Only fake test tokens (`tok-...`, `fake-...`, `test-key-value-`) | No real key, token or private key found | None |
@@ -113,15 +113,18 @@ when added), the layout of the owner's drives (`D:\src\<project>` in docs and th
 not personal data, kept as examples by the WS19 plan), and GitHub-side data outside git (pull
 request text and comments).
 
-Open decision for the owner: rewrite history to remove the account name from old commits. That
-needs a force-push of `main`, breaks every existing clone and the commit links in pull requests,
-and does not reach GitHub's own copies of old pull request refs without GitHub support.
+History rewrite (owner's choice, 2026-12-13): `main` was rewritten with `git filter-repo`
+(the account name in profile paths became `<user>`; final tree and commit count unchanged) and
+force-pushed. The 17 release tags v0.2.5 to v0.8.0 still point at the old commits, because tag writes
+are refused from the cloud session; the owner moves them and re-syncs the local clone with
+`bugs/human/HISTORY_REWRITE_TAGS_AND_CLONE.md`. Old pull request pages keep the old commits unless
+GitHub Support purges them.
 
 ## Left for later
 
 | Task | State |
 |---|---|
-| 4. Scan the full history for personal data and secrets | Done 2026-12-13 (section 4); a history rewrite waits on the owner |
+| 4. Scan the full history for personal data and secrets | Done 2026-12-13 (section 4); main rewritten; tags wait on the owner's PC step |
 | 5. Add the hub to the saropa_suite package | Owner-gated |
 | 6. Publish a page on saropa.com | Owner-gated |
 | 7. Change repository visibility | Owner's action. The GitHub API reported the repository as public on 2026-12-13 |

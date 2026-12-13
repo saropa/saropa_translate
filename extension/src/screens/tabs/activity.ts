@@ -1,5 +1,5 @@
 /*
- * Translate > Activity (plans/activity_page_and_queue.md section 3): the one place that says what the tool is doing,
+ * Translate > Activity (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the one place that says what the tool is doing,
  * will do and did today. Owner: "it is massively confusing to see what is running - screens jump around, so many
  * progress bars, no queueing".
  *

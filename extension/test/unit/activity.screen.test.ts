@@ -1,5 +1,5 @@
 /*
- * Translate > Activity (plans/activity_page_and_queue.md section 3): the controller (one list from this window's runs
+ * Translate > Activity (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the controller (one list from this window's runs
  * and the background helper's jobs, Now / Waiting / Finished today, the helper controls with their extra fields,
  * Resume Line, the log beside the list) and the screen script in the fake DOM (rows kept by id and changed in place,
  * controls by message, the tail timer).

@@ -919,7 +919,7 @@ describe("nothing moves by itself (style guide 7.16)", () => {
 });
 
 /**
- * Frame paths that still rebuild part of a tab, each with the step that removes it (plans/activity_page_and_queue.md).
+ * Frame paths that still rebuild part of a tab, each with the step that removes it (plans/history/2026.12/2026.12.13/activity_page_and_queue.md).
  * This list only shrinks.
  */
 const FRAME_REDRAW_LEFT = new Set([
