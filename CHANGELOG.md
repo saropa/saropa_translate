@@ -75,6 +75,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Reports shows a Fix on Problems link beside the texts that block a release, instead of a list with no fix of its own
 - Problems keeps every earlier detail behind its History toggle, labeled in plain words: the step list, progress and walk-through, counts by kind, filters, export, repair cards and the record's trend and sync line; Review, the Languages notes, the Translate language table and the commit check link to Problems instead of listing fixes of their own
 - Review shows six controls instead of seventeen: one group picker with every group and its count replaces the seven group buttons and the Show Empty Groups toggle, a group's one-line explanation is an (i) tip beside it, the language picker and filters sit in one Filter the list section, and the steps by group, redo options, import and export, backups and earlier redos sit in one More tools section whose header names what is inside and shows a failed read; nothing was removed, and Edit moved into each text's ... menu.
+- Setup > Settings is quieter: the healthy default state is a search box, the attention box and three headers (This project, Background and idle runs, Settings for all projects; 5 controls instead of 19), a section that needs attention opens itself with its fix button, every closed header says what is inside, the groups under "Settings for all projects" sit under plain task headings (Translating, Messages and screens, Folders and helper, AI assistants, This PC), and "translation memory" and "engine tuning" show as "saved translations" and "model behavior" with the tool's name and its meaning in an (i) tooltip; no setting, count or explanation was removed and the old names still find the rows in the search.
 
 ### Internal
 
@@ -87,6 +88,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Tests for `length.blowup` on multi-branch plurals and for a failing run close on the dashboard removal error path (original error and Undo answer kept)
 - Tests for After Translating in `extension/test/unit/after.tab.test.ts` (moved from the Languages tests) and `scripts/.shared/hub/tests/test_after_run.py`
 - Review screen tests count the visible controls in every group (at most six) and prove that each moved item is still inside its closed section or tip.
+- Tests for the Settings density limit (visible controls per state, every catalog setting still inside an expander with its explanation, headers that say what is inside, task headings, plain names with tooltips) in `extension/test/unit/settings.tab.test.ts`.
 
 ---
 
