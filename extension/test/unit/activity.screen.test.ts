@@ -98,6 +98,15 @@ describe("activity: the lists", () => {
     assert.deepEqual([...v.now, ...v.waiting].map((i) => i.id), ["job:a"]);
   });
 
+  // Plan 5.4: a running compare or meaning check has no clean stop point, so it offers Stop only.
+  it("offers no Pause on a running compare, speed test, trial or meaning check", () => {
+    for (const kind of ["compare", "speed_test", "trial", "meaning_check"]) {
+      const v = rig({ jobs: [job({ job_id: "a", state: "running", kind })] }).view();
+      assert.deepEqual(v.now[0].actions.filter((a) => a.startsWith("pause")), [], kind);
+      assert.ok(v.now[0].actions.includes("cancel"), kind);
+    }
+  });
+
   it("says why a job waits: no go-ahead, a background schedule, or the helper's line held after a stop", () => {
     const v = rig({ jobs: [job({ job_id: "a", consent: null }), job({ job_id: "b", kind: "strings", consent: undefined, position: 1 }),
       job({ job_id: "c", state: "paused", reason: "helper_closed", position: 2 })] }).view();
