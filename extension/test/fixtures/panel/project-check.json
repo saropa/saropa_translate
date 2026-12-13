@@ -1,0 +1,314 @@
+{
+  "schema": "project-check.v1",
+  "generated_at": "2026-12-13T10:00:00Z",
+  "project": {
+    "name": "demo",
+    "folder": "/synthetic/demo",
+    "kind": "flutter",
+    "registered": true
+  },
+  "state": "ok",
+  "error": null,
+  "source": {
+    "locale": "en",
+    "files": [
+      {
+        "resource": "lib/l10n/app_en.arb",
+        "texts": 6
+      }
+    ]
+  },
+  "totals": {
+    "languages": 1,
+    "texts": 6,
+    "broken": 2,
+    "warnings": 2,
+    "missing": 1,
+    "unused": 1,
+    "unused_pending": false
+  },
+  "languages": [
+    {
+      "locale": "de",
+      "name": "German",
+      "total": 6,
+      "clean": 1,
+      "warnings": 2,
+      "broken": 2,
+      "missing": 1,
+      "english_fallback": 0,
+      "clean_pct": "0.17"
+    }
+  ],
+  "groups": [
+    {
+      "kind": "placeholder_changed",
+      "severity": "broken",
+      "count": 3,
+      "checks": []
+    },
+    {
+      "kind": "english_left",
+      "severity": "warning",
+      "count": 1,
+      "checks": []
+    },
+    {
+      "kind": "short_label",
+      "severity": "warning",
+      "count": 1,
+      "checks": []
+    },
+    {
+      "kind": "missing",
+      "severity": "missing",
+      "count": 1,
+      "checks": []
+    }
+  ],
+  "problems": [
+    {
+      "id": "p-0000000000000001",
+      "kind": "placeholder_changed",
+      "severity": "broken",
+      "checks": [
+        "placeholder_changed.x"
+      ],
+      "resource": "lib/l10n/app_de.arb",
+      "key": "greeting",
+      "locale": "de",
+      "english": "Hello",
+      "value": "Hallo",
+      "detail": "{name} is gone.",
+      "known": false,
+      "found_by": [],
+      "blowup": null,
+      "fix": {
+        "available": false,
+        "id": null
+      },
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": 4
+    },
+    {
+      "id": "p-0000000000000002",
+      "kind": "placeholder_changed",
+      "severity": "broken",
+      "checks": [
+        "placeholder_changed.x"
+      ],
+      "resource": "lib/l10n/app_de.arb",
+      "key": "farewell",
+      "locale": "de",
+      "english": "Hello",
+      "value": "Hallo",
+      "detail": "",
+      "known": false,
+      "found_by": [],
+      "blowup": null,
+      "fix": {
+        "available": false,
+        "id": null
+      },
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
+    },
+    {
+      "id": "p-0000000000000003",
+      "kind": "placeholder_changed",
+      "severity": "broken",
+      "checks": [
+        "placeholder_changed.x"
+      ],
+      "resource": "lib/l10n/app_de.arb",
+      "key": "oldBroken",
+      "locale": "de",
+      "english": "Hello",
+      "value": "Hallo",
+      "detail": "",
+      "known": true,
+      "found_by": [],
+      "blowup": null,
+      "fix": {
+        "available": false,
+        "id": null
+      },
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": 9
+    },
+    {
+      "id": "p-0000000000000004",
+      "kind": "english_left",
+      "severity": "warning",
+      "checks": [
+        "english_left.x"
+      ],
+      "resource": "lib/l10n/app_de.arb",
+      "key": "title",
+      "locale": "de",
+      "english": "Hello",
+      "value": "Hallo",
+      "detail": "",
+      "known": false,
+      "found_by": [],
+      "blowup": null,
+      "fix": {
+        "available": false,
+        "id": null
+      },
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": 6
+    },
+    {
+      "id": "p-0000000000000005",
+      "kind": "short_label",
+      "severity": "warning",
+      "checks": [
+        "short_label.x"
+      ],
+      "resource": "lib/l10n/app_de.arb",
+      "key": "ok",
+      "locale": "de",
+      "english": "Hello",
+      "value": "Hallo",
+      "detail": "",
+      "known": false,
+      "found_by": [],
+      "blowup": null,
+      "fix": {
+        "available": false,
+        "id": null
+      },
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": 8
+    },
+    {
+      "id": "p-0000000000000006",
+      "kind": "missing",
+      "severity": "missing",
+      "checks": [],
+      "resource": "lib/l10n/app_de.arb",
+      "key": "newText",
+      "locale": "de",
+      "english": "Hello",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "found_by": [],
+      "blowup": null,
+      "fix": {
+        "available": false,
+        "id": null
+      },
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
+    }
+  ],
+  "problems_truncated": false,
+  "unused": [
+    {
+      "key": "leftover",
+      "resource": "lib/l10n/app_en.arb",
+      "dynamic": false,
+      "reason": "",
+      "where": [],
+      "file": "lib/l10n/app_en.arb",
+      "line": 12
+    },
+    {
+      "key": "maybeUsed",
+      "resource": "lib/l10n/app_en.arb",
+      "dynamic": true,
+      "reason": "dynamic_prefix",
+      "where": [],
+      "file": "lib/l10n/app_en.arb",
+      "line": 14
+    }
+  ],
+  "settings_notes": [
+    {
+      "rule_id": "engine.url_hardcoded",
+      "severity": "critical",
+      "detail": "Address written in code.",
+      "evidence": "scripts/engine.py:2",
+      "file": "scripts/engine.py",
+      "line": 2,
+      "fix": "Read it from the settings.",
+      "title": "Engine address"
+    },
+    {
+      "rule_id": "publish.no_l10n",
+      "severity": "high",
+      "detail": "No translation step.",
+      "evidence": "scripts/publish.py",
+      "file": "scripts/publish.py",
+      "line": null,
+      "fix": "Add the step.",
+      "title": "publish.no_l10n"
+    },
+    {
+      "rule_id": "hooks.style",
+      "severity": "medium",
+      "detail": "Hook style.",
+      "evidence": "a/hook.sh:3",
+      "file": "a/hook.sh",
+      "line": 3,
+      "fix": "",
+      "title": "Hook style"
+    },
+    {
+      "rule_id": "settings.check_failed",
+      "severity": "high",
+      "detail": "A check stopped.",
+      "evidence": "x.rule",
+      "file": null,
+      "line": null
+    },
+    {
+      "rule_id": "old.tool",
+      "severity": "high",
+      "detail": "Older tool note.",
+      "evidence": "b.py:1"
+    }
+  ],
+  "release": {
+    "ready": false,
+    "blockers": []
+  },
+  "since_last": null,
+  "incremental": {
+    "reread": 2,
+    "reused": 0
+  },
+  "audit_file": null,
+  "report_left_out": [],
+  "extra_keys": {
+    "count": 1,
+    "items": [
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "locale": "de",
+        "key": "extra",
+        "file": "lib/l10n/app_de.arb",
+        "line": 20
+      }
+    ]
+  },
+  "saved_translations": null,
+  "not_in_catalog": [
+    {
+      "id": "l-0000000000000001",
+      "file": "lib/main.dart",
+      "line": 10,
+      "title": "Hard-coded text",
+      "detail": "Move it to a translation file.",
+      "ruleId": "avoid_hardcoded_strings"
+    }
+  ]
+}

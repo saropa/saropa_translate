@@ -1136,7 +1136,7 @@
       // The evidence opens at its line when the tool named a file that is on disk (findings surfacing item 4);
       // an older tool's note stays plain text, and a file that is gone says so instead of a dead link.
       const label = n.ref
-        ? kit.button({ label: n.evidence, kind: "link", icon: "go-to-file", busyOnClick: false,
+        ? kit.button({ label: n.evidence, kind: "link", icon: "arrow-right", busyOnClick: false,
           ariaLabel: t("overview.notes.open_aria", { place: n.evidence }), onClick: function () { ctx.openRef(n.ref); } })
         : el("code", { class: "kit-path", text: n.evidence, title: n.detail });
       return el("li", { class: "ov-source-item" }, [label,
