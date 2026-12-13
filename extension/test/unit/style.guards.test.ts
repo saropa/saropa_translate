@@ -928,3 +928,34 @@ const FRAME_REDRAW_LEFT = new Set([
   // Compare Models redraws a part only when its data changed (redraw() compares a signature), never per tick.
   "benchmark.js:update",
 ]);
+
+// Activity plan section 7, Step 4: no job progress bar, pace, elapsed count or job control is drawn outside the
+// Activity view. The screens keep one "Show in Activity" line; the status bar and sidebar are plain links.
+describe("one place for a run's progress (Activity plan, style guide 2.6)", () => {
+  const screens = path.join(DASHBOARD, "js", "screens");
+  const files = [...fs.readdirSync(screens).filter((f) => f.endsWith(".js") && f !== "kit.js").map((f) => path.join(screens, f)),
+    ...fs.readdirSync(path.join(screens, "tabs")).filter((f) => f.endsWith(".js") && f !== "activity.js").map((f) => path.join(screens, "tabs", f))];
+
+  it("no screen but Activity draws a progress bar, pace, working time or a job control", () => {
+    const offenders: string[] = [];
+    for (const file of files) {
+      const src = fs.readFileSync(file, "utf8");
+      // kit.bar() is the job progress bar; runPace and runWorkMs are a run's pace and working time; the jobs.* controls
+      // and the "job" op are a helper job's buttons; kit.run.pause / kit.run.resume were the run bar's controls.
+      for (const pattern of [/kit\.bar\(\)/, /kit\.runPace\(/, /kit\.runWorkMs\(/, /"jobs\.(pause|resume|cancel|run_now|reorder)"/,
+        /op\("job"/, /"kit\.run\.(pause|resume|keep_going|measuring|elapsed)"/]) {
+        if (pattern.test(src)) {
+          offenders.push(`${path.basename(file)}: ${pattern}`);
+        }
+      }
+    }
+    assert.deepEqual(offenders, []);
+  });
+
+  it("the status bar and the sidebar draw no run counts, pace or percent badge", () => {
+    const bar = fs.readFileSync(path.join(EXTENSION, "src", "statusBar.ts"), "utf8");
+    assert.doesNotMatch(bar, /ends about|\{done\} of \{total\}", \{ label/);
+    const sidebar = fs.readFileSync(path.join(EXTENSION, "src", "sidebar.ts"), "utf8");
+    assert.doesNotMatch(sidebar, /runView\.badge|runItem|detailItem/);
+  });
+});
