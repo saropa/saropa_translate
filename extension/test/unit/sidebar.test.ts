@@ -96,7 +96,7 @@ describe("sections (R36)", () => {
     assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup"]);
     // Languages is the project's own setup, second (UI plan 4.3a); W10 (UX redesign 7.6): Compare Models is optional,
     // so it is last, after Projects. W10 (D4): Finish is named Commit.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Commit"],
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Activity", "Translate", "Review", "Commit"],
       // W9: no Overview row; its language table is the Translate home's.
       ["Problems", "Reports", "Logs"], ["Engine", "Languages", "After Translating", "Settings", "Projects", "Compare Models"]]);
     // The tab strip and editor show the same names as the sidebar.
