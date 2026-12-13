@@ -105,6 +105,7 @@
   "cli.doctor.no_root": "The folder of project {project} does not exist.",
   "cli.doctor.clean": "{project}: no configuration findings.",
   "cli.doctor.line": "[{severity}] {rule} at {evidence}: {detail}",
+  "cli.doctor.rule_failed": "The settings check {rule} stopped with an error, so its result is unknown. The other checks still ran. Fix the cause named here, then run the check again. ({error})",
   "cli.doctor.count": "{project}: {count} configuration finding(s).",
   "cli.settings.help": "Show or change hub settings.",
   "cli.settings.show.help": "Print the settings view as JSON.",

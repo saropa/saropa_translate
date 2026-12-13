@@ -186,6 +186,32 @@ class ListsDisagreeNoiseTests(unittest.TestCase):
         self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), ["src/names.ts:1"])
 
 
+class DeliberateSubsetTests(unittest.TestCase):
+    """A list declared a deliberate subset stays silent; a list that lost a language still fires."""
+
+    _CATALOGS5 = {f"lib/l10n/app_{tag}.arb": "{}\n" for tag in ("en", "de", "fr", "ja", "ko")}
+    _TARGETS4 = {"a.py": 'LOCALES = ["de", "fr", "ja", "ko"]\n'}
+
+    def test_marked_subset_silent(self):
+        """The marker on the line above, or trailing, silences a subset of the targets."""
+        for text in ('# l10n: subset\nREVIEWED_LOCALES = ["de", "fr", "ja"]\n',
+                     'REVIEWED_LOCALES = ["de", "fr", "ja"]  # l10n: subset\n'):
+            root = project(self, {**self._CATALOGS5, **self._TARGETS4, "b.py": text})
+            self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), [], text)
+
+    def test_unmarked_list_that_lost_a_language_fires(self):
+        """The same list without the marker is a mistake and is reported."""
+        root = project(self, {**self._CATALOGS5, **self._TARGETS4,
+                              "b.py": 'REVIEWED_LOCALES = ["de", "fr", "ja"]\n'})
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), ["b.py:1"])
+
+    def test_marked_list_with_extra_tag_fires(self):
+        """A marked list holding a tag the targets lack is not a subset, so it still fires."""
+        root = project(self, {**self._CATALOGS5, **self._TARGETS4,
+                              "b.py": '# l10n: subset\nREVIEWED_LOCALES = ["de", "fr", "ja", "nl"]\n'})
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), ["b.py:2"])
+
+
 class FromDiskMatcherTests(unittest.TestCase):
     """Matcher defects of locales.discovered_from_disk seen on real projects."""
 
