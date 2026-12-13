@@ -148,7 +148,7 @@ export interface TabContext {
    */
   jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<void>;
   /**
-   * Activity (plans/activity_page_and_queue.md section 3): this window's runs on every screen, running, paused and
+   * Activity (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): this window's runs on every screen, running, paused and
    * the newest ended one of each, so one list shows them all. Absent in older hosts and test contexts: none is known.
    */
   allRuns?(): RunState[];

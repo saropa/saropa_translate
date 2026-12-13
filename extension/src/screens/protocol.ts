@@ -23,7 +23,7 @@ import { StatusLevel } from "./status";
 // "after" (labeled "After Translating"): the project's own steps after a run (publish, code generation). It sat as the last, closed
 // part of Languages, where nobody found it; it is its own Setup step now, right after the languages it follows.
 // "logs" (owner request: failed work must leave something to inspect) is the last Check tab: every dated run log.
-// "activity" (plans/activity_page_and_queue.md section 3): the one view of what runs, waits and finished today, a
+// "activity" (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the one view of what runs, waits and finished today, a
 // Translate tab right after the home, also reached from the top of the sidebar and the status bar.
 export const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "benchmark", "translate", "activity", "review", "finish", "problems",
   "issues", "reports", "logs"] as const;

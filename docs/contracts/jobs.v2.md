@@ -1,7 +1,7 @@
 # `jobs.v2` and `job.v2`
 
 The background helper's status document (`GET /api/status`, `status.json`; `daemon/status.py`) and the job record
-it queues (`daemon/schema.py`), from `plans/activity_page_and_queue.md` section 5.2. One queue holds every kind of
+it queues (`daemon/schema.py`), from `plans/history/2026.12/2026.12.13/activity_page_and_queue.md` section 5.2. One queue holds every kind of
 work, so a job names its kind, and progress is worked out once in Python for every reader (the extension, the
 browser dashboard, the CLI).
 

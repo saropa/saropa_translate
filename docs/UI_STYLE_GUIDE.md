@@ -128,7 +128,7 @@ Every visible string comes from a string bundle. No text is built from fragments
 | Failed | Error icon, one plain line, the log path as a link, **Open Log**; the last good result below it | The fix if known, else **Try Again** |
 | Not available | Title, one line why, one button to fix it | Never a disabled screen without a reason |
 
-**Activity is the one place for progress** (`plans/activity_page_and_queue.md`). Every job (a translation, a
+**Activity is the one place for progress** (`plans/history/2026.12/2026.12.13/activity_page_and_queue.md`). Every job (a translation, a
 Redo, the background helper's jobs, compare runs, downloads, checks that take a while) is one row on Translate >
 Activity, in queue order, with its bar, done of total, pace, expected end and its controls (**Pause**, **Resume**,
 **Stop**, move up or down, **Open Log**), and after a restart or a helper crash one **Resume** for the whole line.
@@ -359,7 +359,7 @@ except a spinner. Under reduce motion nothing moves.
     - Anything offered (an update, an install, a download) says in the same card what it is and why it is offered
       ("llama.cpp, the program that runs this model, is not installed"), not only its name and a button.
 16. **Nothing moves by itself.** A job starting, waiting, ending or failing, or a check finishing, never changes what
-    the person looks at (`plans/activity_page_and_queue.md` section 4; guard tests in `style.guards.test.ts`):
+    the person looks at (`plans/history/2026.12/2026.12.13/activity_page_and_queue.md` section 4; guard tests in `style.guards.test.ts`):
     - A screen, tab, panel, log or output channel opens, switches or takes focus only from a click, a command the
       person runs, or a notice button the person clicks. A call that does not carry the person's click (the public
       `openScreen` command called by another extension, a deep link) shows the screen with `preserveFocus`.
