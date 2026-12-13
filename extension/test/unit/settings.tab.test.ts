@@ -250,6 +250,19 @@ describe("settings controller", () => {
     assert.deepEqual(r.state().settings.groups.words, before, "a refused save is not shown as saved");
   });
 
+  // Bugs: run failure causes, remaining gaps. The notice says the failure, so the run bar steps aside once the save
+  // ends (resultInTab) and the notice carries the log the bar named; a later notice never shows that old log.
+  it("a failed row-less save says its reason once, in the notice with Open Log", async () => {
+    const r = rig({ outcome: { ok: false, code: 1, reason: "exit", message: "disk full", log: "L.log" } });
+    await r.op("edit", { path: "shared.do_not_translate", value: ["Saropa"] });
+    assert.equal((r.runs[0] as { resultInTab?: boolean }).resultInTab, true);
+    assert.equal(r.state().noticeLog, "ref1");
+    const ok = rig();
+    await ok.op("edit", { path: "shared.languages", value: ["de"] });
+    assert.equal(ok.state().notice, "Saved.");
+    assert.equal(ok.state().noticeLog, null);
+  });
+
   it("refuses bad values and paths from the screen", async () => {
     const rows = catalogRows();
     assert.equal(cleanValue("shared.engine", {}, rows), undefined);

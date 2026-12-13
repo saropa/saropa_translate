@@ -1708,7 +1708,10 @@
       top.appendChild(el("p", { class: "set-notice", role: "status" },
         // Fix (7.11): a notice reports what just happened (often "Saved."); it is information, not a state a
         // control here clears, so it carries the neutral marker. Notices that need an act name it in words.
-        [kit.status({ level: "neutral", compact: true }).node, el("span", { text: state.notice })]));
+        [kit.status({ level: "neutral", compact: true }).node, el("span", { text: state.notice }),
+          // A failed save's log: its run bar stepped aside once it ended (resultInTab).
+          state.noticeLog ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            onClick: function () { context.openRef(state.noticeLog); } }) : null]));
     }
     // The run bar of a row-less save (anchor "save") stands under the notice.
     top.appendChild(kit.runSlot("save"));
