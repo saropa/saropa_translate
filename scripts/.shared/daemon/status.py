@@ -81,6 +81,11 @@ REASONS = (
     # job waits out its back-off; reason_params carry the cause text, retry_at and seconds. Additive (an older
     # reader shows the catalog text or the code).
     "retry",
+    # Activity plan 5.5: jobs that were running when the helper stopped wait paused, and the line with them, until
+    # the person clicks Resume Line. Additive.
+    "line_held",
+    # Activity plan 5.7: the next job has no go-ahead yet (queued by an agent); it waits for Allow This Run. Additive.
+    "consent",
 )
 # What ends a wait (``daemon.wait.ends``, judged in ``waits.py``).
 ENDS_SELF = "self"                  # the job starts once the condition is gone

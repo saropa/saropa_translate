@@ -475,6 +475,16 @@ class HubBackend:
         if kind == "jobs.queue":
             job = api.job_from_queue_action(action, self._owner(), self.clock.now())
             return {"job_id": self.queue.add(job).job_id}
+        if kind == "jobs.queue_job":
+            # Activity plan Step 3: a job of any kind joins the one line; the click is its go-ahead (plan 5.7).
+            entry = self.queue.add(api.job_from_queue_job_action(action, self._owner(), self.clock.now()))
+            return {"job_id": entry.job_id, "state": entry.state,
+                    "position": self.queue.order.index(entry.job_id) if entry.job_id in self.queue.order else 0}
+        if kind == "jobs.resume_line":
+            return {"resumed": self.queue.resume_line()}
+        if kind == "jobs.pause":
+            entry = self.queue.pause(action["job_id"], after_language=bool(action.get("after_language")))
+            return {"job_id": entry.job_id, "state": entry.state}
         if kind == "jobs.queue_idle":
             # Fix (memory leak): this waited for the lock, so every ask made while a check ran (each takes tens of
             # seconds) parked one more server thread, even after its client gave up; the helper reached hundreds of
