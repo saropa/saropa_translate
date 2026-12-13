@@ -395,6 +395,7 @@ class OutputLocationTests(unittest.TestCase):
                                      copy_tool=mock.Mock(return_value=0),
                                      missing_required=mock.Mock(return_value=content),
                                      check_vsix=mock.Mock(return_value=[]),
+                                     build_service=mock.Mock(return_value=None),
                                      verify_vsix=mock.Mock(return_value=start)), \
                     mock.patch.object(cmd_package.shutil, "which", return_value="tool"), \
                     mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
@@ -413,6 +414,92 @@ class OutputLocationTests(unittest.TestCase):
         """Either check refusing leaves no file in either place, the stale one included."""
         for content, start in ((["leak"], []), ([], ["does not activate"])):
             self.assertEqual(self._package(content, start)[:3], (1, False, False), (content, start))
+
+
+class ServiceTests(unittest.TestCase):
+    """The compiled translation memory service: what ships, what the scan forgives, and the build step."""
+
+    def _problems(self, files: dict[str, bytes | str], repo: Path) -> list[str]:
+        """Zip *files* and return the check's problems for it, as built in *repo*."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.vsix"
+            with zipfile.ZipFile(path, "w") as archive:
+                for name, data in files.items():
+                    archive.writestr(name, data)
+            return cmd_package.check_vsix(path, "someuser", repo)
+
+    def test_service_files_pass_and_others_beside_them_are_refused(self):
+        """The program and its libraries ship; anything else in the build folder does not."""
+        for name in ("tm/build/bundle/bin/saropa_tm", "tm/build/bundle/bin/saropa_tm.exe",
+                     "tm/build/bundle/lib/sqlite3.dll", "tm/build/bundle/lib/libsqlite3.so",
+                     "tm/build/bundle/lib/libdartaotsaropa_tm.dylib"):
+            self.assertTrue(cmd_package.service_file(name), name)
+        for name in ("tm/build/bundle/bin/other.exe", "tm/build/bundle/lib/x.pdb", "tm/lib/src/store.dart",
+                     "tm/build/bundle/lib/../bin/saropa_tm"):
+            self.assertFalse(cmd_package.service_file(name), name)
+        problems = self._problems({"extension/tool/tm/build/bundle/lib/x.pdb": b"x"}, Path("/r"))
+        self.assertEqual(problems, ["extension/tool/tm/build/bundle/lib/x.pdb: not on the allowlist"])
+
+    def test_vscodeignore_lists_the_service(self):
+        """Every file kind the check allows is also picked by .vscodeignore, or vsce would leave it out."""
+        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        for line in ("!tool/tm/build/bundle/bin/saropa_tm", "!tool/tm/build/bundle/bin/saropa_tm.exe",
+                     "!tool/tm/build/bundle/lib/*.dll", "!tool/tm/build/bundle/lib/*.so",
+                     "!tool/tm/build/bundle/lib/*.dylib"):
+            self.assertIn(line, lines)
+
+    def test_the_build_uri_and_library_drive_paths_are_forgiven_but_names_and_secrets_are_not(self):
+        """The entry script's URI on this PC is removed; the user name elsewhere and a key still refuse."""
+        repo = Path(tempfile.gettempdir()) / "someuser" / "saropa_translate"
+        uri = Path(repo, *cmd_package.SERVICE_ENTRY).as_uri()
+        name = "extension/tool/tm/build/bundle/lib/libdartaotsaropa_tm.so"
+        self.assertEqual(self._problems({name: b"\x00" + uri.encode() + b"\x00C:\\a\\_work\\sqlite.pdb"}, repo), [])
+        self.assertEqual(self._problems({name: b"/home/someuser/x"}, repo), [f"{name}: this machine's user name"])
+        self.assertEqual(self._problems({name: b"sk-" + b"a" * 30}, repo), [f"{name}:1: API key"])
+        # The forgiveness is the service's only: the same drive path in a tool script still refuses.
+        script = "extension/tool/scripts/x.py"
+        self.assertEqual(self._problems({script: "p = 'C:\\a\\_work'"}, repo), [f"{script}:1: drive path"])
+
+    def test_build_needs_dart(self):
+        """Without the SDK the step says so and builds nothing."""
+        with mock.patch.object(cmd_package.shutil, "which", return_value=None):
+            self.assertIn("Dart SDK", cmd_package.build_service(Path("/r"), Path("/t"), {}))
+
+    def test_build_runs_dart_build_cli_and_checks_what_it_wrote(self):
+        """pub get only when needed, then dart build cli into the tool copy; a missing program or a stray fails."""
+        program = "saropa_tm.exe" if sys.platform == "win32" else "saropa_tm"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, tool = Path(tmp) / "repo", Path(tmp) / "tool"
+            (repo / "tm").mkdir(parents=True)
+            (repo / "tm" / "pubspec.yaml").write_text("name: saropa_tm\n", encoding="utf-8")
+            calls: list[list[str]] = []
+
+            def fake(write: list[str]):
+                """A subprocess.run that records the command and, for the build, writes *write*."""
+                def run(args, cwd, env, check):
+                    calls.append(args[1:3])
+                    if args[1] == "build":
+                        out = Path(args[args.index("--output") + 1])
+                        for rel in write:
+                            (out / rel).parent.mkdir(parents=True, exist_ok=True)
+                            (out / rel).write_bytes(b"")
+                    return mock.Mock(returncode=0)
+                return run
+
+            with mock.patch.object(cmd_package.shutil, "which", return_value="dart"):
+                with mock.patch.object(cmd_package.subprocess, "run", fake([f"bundle/bin/{program}", "bundle/lib/sqlite3.dll"])):
+                    self.assertIsNone(cmd_package.build_service(repo, tool, {}))
+                self.assertEqual(calls, [["pub", "get"], ["build", "cli"]])
+                self.assertTrue((tool / "tm" / "build" / "bundle" / "bin" / program).is_file())
+                # With the packages fetched, pub get is not run again.
+                (repo / "tm" / ".dart_tool").mkdir()
+                (repo / "tm" / ".dart_tool" / "package_config.json").write_text("{}", encoding="utf-8")
+                calls.clear()
+                with mock.patch.object(cmd_package.subprocess, "run", fake([])):
+                    self.assertIn("wrote no", cmd_package.build_service(repo, tool, {}))
+                self.assertEqual(calls, [["build", "cli"]])
+                with mock.patch.object(cmd_package.subprocess, "run", fake([f"bundle/bin/{program}", "bundle/x.txt"])):
+                    self.assertIn("tm/build/bundle/x.txt", cmd_package.build_service(repo, tool, {}))
 
 
 class CheckChangelogTests(unittest.TestCase):

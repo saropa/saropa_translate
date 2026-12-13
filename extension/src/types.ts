@@ -118,6 +118,18 @@ export interface StatusDoc {
   daemon: DaemonBlock;
   jobs: JobRow[];
   alerts: AlertRow[];
+  /** The translation memory service (hub.memory.tm_process); absent from a helper older than this field. */
+  memory?: MemoryBlock;
+}
+
+/** What the translation memory service is doing, as the helper's status document reports it. */
+export interface MemoryBlock {
+  /** unavailable, stopped, starting, ready, refused, writes_stopped or failed; any other word is shown as unknown. */
+  state: string;
+  /** Why it is not ready, in the helper's own words (English, technical); null when there is nothing to add. */
+  reason: string | null;
+  /** Saved translations waiting in the outbox for the service. */
+  queued: number;
 }
 
 /** The daemon session file: where to connect and the per-session token (D27, plan 10.3). */

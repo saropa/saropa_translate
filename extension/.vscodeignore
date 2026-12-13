@@ -46,6 +46,13 @@
 !tool/dashboard/**/*.html
 !tool/dashboard/**/*.svg
 !tool/bench/sets/round1.jsonl
+# The translation memory service, compiled by build.py package (dart build cli) into the tool copy:
+# the program and the libraries it loads (its own code and SQLite). hub/memory/tm_process.py starts it.
+!tool/tm/build/bundle/bin/saropa_tm
+!tool/tm/build/bundle/bin/saropa_tm.exe
+!tool/tm/build/bundle/lib/*.dll
+!tool/tm/build/bundle/lib/*.so
+!tool/tm/build/bundle/lib/*.dylib
 # The MIT notice of the flag pictures under tool/dashboard/flags; the license asks that it go
 # with every copy of them.
 !tool/dashboard/flags/LICENSE

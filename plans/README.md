@@ -38,7 +38,7 @@ Each file says why, the exact steps, the expected result and where to record it.
 | [OLLAMA_OFFLOAD_SPEED_CHECK.md](../bugs/human/OLLAMA_OFFLOAD_SPEED_CHECK.md) | Ollama offload speed |
 | [FINDINGS_SURFACING_ROLLOUT.md](../bugs/human/FINDINGS_SURFACING_ROLLOUT.md) | Problems panel, note links, gate lines and publish check in a real window; commit and publish checks installed per project (archived `findings_surfacing.md` item 7) |
 | [MISSED_ERROR_TYPE_CHECKS_PC_RUN.md](../bugs/human/MISSED_ERROR_TYPE_CHECKS_PC_RUN.md) | Hits and false hits of the new error-type checks on the real projects (read only, no model) |
-| [TRANSLATION_MEMORY_PC_CHECKS.md](../bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md) | Translation memory service on Windows, level history import, WS12 tasks 4-6 |
+| [TRANSLATION_MEMORY_PC_CHECKS.md](../bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md) | Translation memory service on Windows, level history import, WS12 tasks 4-6, the Activity line and the packaged service |
 
 `bugs/human/` is git-ignored; these files are force-added so cloud sessions can write them. The owner's
 local, untracked files in that folder stay as they are.
