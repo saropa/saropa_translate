@@ -956,7 +956,8 @@ async function modelFix(ctx: TabContext, data: ModelFixData): Promise<void> {
   ctx.refresh();
   const outcome = data.kind === "downloadModel"
     ? await ctx.run({ label: ctx.t("Downloading {version}", { version: model.name }), script: "translate",
-      args: ["engines", "pull", model.tag, "--format", "jsonl"], ownerGo: true, repeat: "never", log: "always" })
+      // Activity plan Step 7: the model a waiting translation needs is downloaded first, ahead of it in the line.
+      args: ["engines", "pull", model.tag, "--format", "jsonl"], ownerGo: true, repeat: "never", log: "always", queueFirst: true })
     // Only the default setting is written: no model is loaded or downloaded, so no go-ahead is handed on.
     : await ctx.run({ label: ctx.t("Making {version} the default", { version: model.name }), script: "translate",
       args: ["engines", "make-default", model.tag, "--format", "json"], log: "always" });

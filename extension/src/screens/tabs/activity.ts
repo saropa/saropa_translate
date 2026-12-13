@@ -37,7 +37,9 @@ const MAX_ID = 120;
 const ENDED = new Set(["done", "failed", "stopped"]);
 
 /** Helper job kinds that offer no Pause while they run (Activity plan 5.4: no clean stop point). */
-const NO_PAUSE_KINDS = new Set(["compare", "speed_test", "trial", "meaning_check", "after_run"]);
+// A model download continues from its part file (Ollama pull and the llama.cpp download both do), so it keeps Pause;
+// an install, a program move or a removal has no point to continue from.
+const NO_PAUSE_KINDS = new Set(["compare", "speed_test", "trial", "meaning_check", "after_run", "install_engine", "remove_model"]);
 
 /** Who started a row, in plain words on the screen (plan section 3: "who started it and how"). */
 export type StartedBy = "click" | "terminal" | "background" | "agent";

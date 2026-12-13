@@ -63,6 +63,11 @@ interface RunRequestBase {
   /** The run bar's label ("Writing fixes to German"). */
   label: string;
   /**
+   * Activity plan Step 7: a job this click adds goes to the front of the helper's line (Run Next), ahead of a
+   * translation already waiting there: the model download a waiting translation needs. Never interrupts a running job.
+   */
+  queueFirst?: boolean;
+  /**
    * What this step of a multi-step action handles (a file, a language, a project, a text), for the summary after
    * Stop (steps.ts). Not used by the run service itself.
    */
@@ -300,6 +305,8 @@ export interface QueueSubmit {
   /** The project as the run names it (its project argument). */
   project: string | null;
   locales: string[];
+  /** Put it at the front of the line (Run Next): a model download a waiting translation needs (RunRequest.queueFirst). */
+  first?: boolean;
 }
 
 /**
@@ -317,14 +324,32 @@ export interface RunQueue {
 }
 
 /** The job kinds a screen's click puts in the helper's line (daemon/schema.py CHILD_KINDS). */
-export type QueueKind = "translate" | "redo" | "compare" | "speed_test" | "trial" | "meaning_check";
+export type QueueKind = "translate" | "redo" | "compare" | "speed_test" | "trial" | "meaning_check" | "download_model"
+  | "remove_model" | "install_engine";
 
 /**
- * The helper job kind of a model run a person clicks, or null for a run that stays in this window (Activity plan
- * Steps 5 and 6): a translation, a model preview or a redo; Compare Models; the speed test; a trial; the meaning
- * check. Regional English adapted by the model is not a job kind of the plan and keeps running here.
+ * The helper job kind of a run a person clicks, or null for a run that stays in this window (Activity plan Steps 5 to
+ * 7): a translation, a model preview or a redo; Compare Models; the speed test; a trial; the meaning check; a model
+ * download (Ollama or llama.cpp), a model removal, and an engine install, update or program move. Regional English
+ * adapted by the model is not a job kind of the plan and keeps running here, as do the quick actions (counts, starting
+ * Ollama, moving model files, settings).
  */
 export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKind | null {
+  if (request.script !== "translate") {
+    return null;
+  }
+  const [command, action, step] = request.args;
+  // Step 7: downloads, removals and installs, each a fixed command (they load no model, so isModelRun leaves them out).
+  if ((command === "engines" && action === "pull") || (command === "llamacpp" && action === "download")) {
+    return "download_model";
+  }
+  if (command === "engines" && action === "remove") {
+    return "remove_model";
+  }
+  if ((command === "engines" && action === "ollama" && (step === "install" || step === "update"))
+    || (command === "llamacpp" && action === "install") || (command === "engines" && action === "ollama-move")) {
+    return "install_engine";
+  }
   if (!isModelRun(request)) {
     return null;
   }
@@ -2013,7 +2038,7 @@ export class RunService {
     this.forgetOld(section, id);
     this.deps.onChange(section, { ...state });
     const submit: QueueSubmit = { kind, script: request.script, args: [...request.args], label: request.label,
-      project: projectOfArgs(kind, request.args), locales: localesOfArgs(request.args) };
+      project: projectOfArgs(kind, request.args), locales: localesOfArgs(request.args), ...(request.queueFirst ? { first: true } : {}) };
     return queue.submit(submit).then(async (sent) => {
       if ("problem" in sent) {
         return this.endQueued(live, null, sent.problem);
