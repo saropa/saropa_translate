@@ -121,10 +121,19 @@ def daemon_block(state: str = IDLE, *, reason: str | None = None, reason_params:
             "vram_bytes": vram_bytes, "last_error": last_error}
 
 
-def build(now: datetime, daemon: Mapping, jobs: Iterable[Mapping], alerts: Iterable[Mapping] = ()) -> dict:
-    """A ``jobs.v2`` document from the daemon block, the job rows and the alerts."""
-    return {"schema": SCHEMA, "generated_at": clock.stamp(now), "daemon": dict(daemon),
-            "jobs": [dict(j) for j in jobs], "alerts": [dict(a) for a in alerts]}
+def build(now: datetime, daemon: Mapping, jobs: Iterable[Mapping], alerts: Iterable[Mapping] = (),
+          memory: Mapping | None = None) -> dict:
+    """A ``jobs.v2`` document from the daemon block, the job rows and the alerts.
+
+    *memory* is the translation memory service's block (``hub.memory.tm_process``:
+    state, reason, queued, replayed); added only when the daemon manages the
+    service, so documents without it keep their old shape.
+    """
+    doc = {"schema": SCHEMA, "generated_at": clock.stamp(now), "daemon": dict(daemon),
+           "jobs": [dict(j) for j in jobs], "alerts": [dict(a) for a in alerts]}
+    if memory is not None:
+        doc["memory"] = dict(memory)
+    return doc
 
 
 def check_status(doc: object) -> list[str]:
@@ -166,6 +175,11 @@ def check_status(doc: object) -> list[str]:
         if progress is not None and not (isinstance(progress, Mapping)
                                          and _count(progress.get("done")) and _count(progress.get("total"))):
             problems.append(f"jobs[{i}].progress: must be null or {{done, total, item, pace}} with whole numbers")
+    # The translation memory block (additive): absent or an object whose state names what it is doing.
+    memory = doc.get("memory")
+    if memory is not None and not (isinstance(memory, Mapping) and isinstance(memory.get("state"), str)
+                                   and _count(memory.get("queued", 0))):
+        problems.append("memory: must be null or {state, reason, queued, replayed}")
     for i, alert in enumerate(doc.get("alerts") or []):
         if isinstance(alert, Mapping) and alert.get("severity") in ALERT_SEVERITIES \
                 and not isinstance(alert.get("code"), str):

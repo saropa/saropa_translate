@@ -84,6 +84,24 @@ rebuild-from-export command.
   `usage_values` and `events`; `PRAGMA user_version` is 2. The inspection must not change the file
   (its modified time stays the same).
 
+## 6. The hub using the memory (wiring, 2026-12-13)
+
+Why: the daemon starting the service, the outbox and reuse were tested against a fake service and once
+against the real one on Linux; Windows process start and stop are unverified.
+
+- [ ] Build the service once: `cd tm` then `dart compile exe bin\saropa_tm.dart -o build\saropa_tm.exe`.
+- [ ] Start the helper (`py -3 scripts\translate.py daemon serve`). Open
+  `%LOCALAPPDATA%\saropa-translate\daemon\status.json`: within a minute its `memory` block says
+  `"state": "ready"`. No console window opened for the service.
+- [ ] Stop the helper with Ctrl+C. Expected: no `saropa_tm.exe` left in Task Manager. If
+  `tm.service.json` is still in the hub folder, note it (Windows ends the process without a clean stop;
+  the next start replaces the file).
+- [ ] With the helper stopped, translate one string with `translate.py run` on a test project. Expected:
+  `%LOCALAPPDATA%\saropa-translate\tm_outbox.jsonl` gains lines; start the helper again and the file is
+  gone within a minute (`memory.replayed` in `status.json` counts them).
+- [ ] Translate the same English into the same language in a second project. Expected: the run reports it
+  written without a model call (the value's provenance model is the first project's model).
+
 ## Record
 
 Tick the boxes here and note any failure output under the step. Delete this file once every step is done.

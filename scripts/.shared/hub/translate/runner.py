@@ -58,7 +58,7 @@ from hub.validate.icu import without_fixed_number
 from hub.variants import script_edit, varieties
 from hub.write.commit import MISSING_FILE, ProjectRef, RefusedWrite, blocking_findings, end_run, singular_refusal
 
-from . import holding_store, ladder, nearby as nearby_texts
+from . import holding_store, ladder, nearby as nearby_texts, tm_reuse
 # newest_parks: the one reading of the park store by time (third review round, item 4), shared with set and the dry run.
 from .parking import (HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_REPEAT, HOLD_SINGULAR_KEPT, ParkingLot, hold_in,
                       newest_parks)
@@ -804,6 +804,13 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
     from . import holding as flow  # noqa: PLC0415
 
     report = RunReport(run_id)
+    # WS12 wiring (tm_hub_wiring plan, step 2): exact translation-memory hits answer without the model,
+    # and answers the memory marked bad are held back. Without the memory (or its service) this is the
+    # engine itself, so a run behaves exactly as before.
+    # The settings are read only when the memory is in use, so a PC without it pays nothing.
+    if tm_reuse.tm_sync.in_use():
+        engine = tm_reuse.wrap(engine, plan.project.name,
+                               project_settings(hub_paths.hub_root(), plan.project.name))
     parking = ParkingLot.for_project(plan.project.root)
     if keep is None and holding is None:
         holding = holding_store.HoldingStore.open(hub_paths.hub_root(), plan.project.name)

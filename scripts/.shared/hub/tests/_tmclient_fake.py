@@ -50,6 +50,8 @@ class FakeTmService:
         self.usages: list[dict] = []
         self.calls: list[tuple[str, dict]] = []
         self.override: dict[str, tuple[int, bytes]] = {}
+        # level_event records by id (the service stores each id once).
+        self.level_events: dict[str, dict] = {}
 
     def call(self, name: str, payload: dict) -> dict:
         """The Transport interface: answer through the real envelope parser."""
@@ -151,6 +153,15 @@ class FakeTmService:
         """Names the files the real service would write; writes nothing."""
         locales = sorted({r["locale"] for r in self.rows})
         return ok({"files": [f"{loc}.jsonl" for loc in locales], "rows": len(self.rows)})
+
+    def _level_event(self, p: dict) -> tuple[int, bytes]:
+        """Store one level record once by id (the real service also checks the levels.v1 shape)."""
+        record = p.get("record")
+        if not isinstance(record, dict) or record.get("schema") != "levels.v1" or not p.get("project"):
+            return fail(400, "bad_request", "record must be a levels.v1 object and project named")
+        created = record["id"] not in self.level_events
+        self.level_events.setdefault(record["id"], {"project": p["project"], **record})
+        return ok({"id": record["id"], "created": created})
 
     @staticmethod
     def _public(row: dict) -> dict:

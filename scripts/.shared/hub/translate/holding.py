@@ -107,11 +107,14 @@ def stage(store: HoldingStore, project: ProjectRef, pairs, run_id: str, writer: 
             extra = {**extra, "create_missing": True}
         digest = result.meta.get("model_digest")
         version = result.meta.get("prompt_version") or PROMPT_VERSION
-        provenance = runner.engine_provenance(item.request.model, digest, version)
+        # A translation-memory hit (hub.translate.tm_reuse) names the model that first made the value,
+        # not the one loaded for this run, which never saw the string.
+        model = result.meta.get("tm_model") or item.request.model
+        provenance = runner.engine_provenance(model, digest, version)
         rows.append(StagedAnswer(
             run_id=run_id, writer=writer, resource=item.ref.path, resource_name=item.resource_name, key=item.key,
             locale=item.locale, english=item.request.english, previous=item.previous, value=value,
-            provenance=dataclasses.asdict(provenance), model=item.request.model, model_digest=digest,
+            provenance=dataclasses.asdict(provenance), model=model, model_digest=digest,
             prompt_version=version, attempts=result.attempts, commit_extra=_plain(extra),
             state=HELD if parked else PENDING))
         slots.append((-1, None))

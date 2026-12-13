@@ -54,6 +54,8 @@ YIELD_OWNER_JOB = "owner_job"
 # Why a running idle-switch job was canceled mid-run: the owner's project choices no longer cover it.
 STOP_UNCOVERED = "idle_uncovered"
 POLL_SECONDS = 2.0   # plan 6.5: signals are polled every 2 s while running
+# How often the translation memory service's health is asked (tm_hub_wiring plan, step 4).
+MEMORY_CHECK_SECONDS = 30.0
 FOLDER = "daemon"
 JOURNAL = "journal.jsonl"
 SESSION = "session.json"
@@ -171,11 +173,14 @@ class Service:
                  port: int = srv.DEFAULT_PORT, signals: sg.Signals | None = None, parts: RunParts | None = None,
                  settings_loader: Callable[[], cfg.DaemonSettings] | None = None, keep_awake=None,
                  gpu_lock: locks.GpuLock | None = None, nightly: Path = NIGHTLY,
-                 child_runner: runner.ChildRunner | None = None):
+                 child_runner: runner.ChildRunner | None = None, tm_launcher=None):
         """Open the queue; the lock and the server are taken in ``start``.
 
         *child_runner* runs the jobs of every kind but ``strings`` (Activity plan Step 3); tests pass one with a fake
         process.
+
+        *tm_launcher* (``hub.memory.tm_process.TmLauncher``) runs the translation memory service with the daemon
+        (tm_hub_wiring plan, step 4); None (tests of other parts) leaves the memory alone.
         """
         self.hub_root = Path(hub_root)
         self.clock = clock or _clock.SystemClock()
@@ -206,6 +211,9 @@ class Service:
         self._lock = threading.RLock()
         self._window: tuple[datetime, datetime] | None = None
         self._pruned_on = None
+        self.tm = tm_launcher
+        # When the memory block was last refreshed (each refresh is one loopback call).
+        self._tm_checked: datetime | None = None
 
     # ---- status --------------------------------------------------------
 
@@ -219,7 +227,8 @@ class Service:
         now = self.clock.now()
         # The strings worker's current text is the item of its job row (jobs.v2 progress).
         current = self.daemon_state.get("current") if isinstance(self.daemon_state, Mapping) else None
-        return st.build(now, self.daemon_state, self.queue.status_rows(now, current), self.alerts[-50:])
+        return st.build(now, self.daemon_state, self.queue.status_rows(now, current), self.alerts[-50:],
+                        memory=self.tm.block if self.tm is not None else None)
 
     def write_status(self) -> Path:
         """Rewrite ``status.json`` (plan 6.8)."""
@@ -348,6 +357,7 @@ class Service:
         with self._lock:
             self._reload()
             self._housekeeping()
+            self._check_memory()
             self._agent_requests()
             snap = self._read()
             # Before picking: a project left out since its job was queued must not be translated.
@@ -804,15 +814,42 @@ class Service:
                       json.dumps(srv.session_file_data(self.port, self.session, self.clock.now())) + "\n")
         self._thread = threading.Thread(target=self.server.serve_forever, name="daemon-http", daemon=True)
         self._thread.start()
+        # The translation memory starts beside the daemon, on its own thread: a cold "dart run" compiles
+        # first, and the live page must not wait for it. Its block in the status says how it went.
+        if self.tm is not None:
+            threading.Thread(target=self._start_memory, name="daemon-tm", daemon=True).start()
         self.log.log("info", "daemon_start", port=self.port)
         return self.open_url()
+
+    def _start_memory(self) -> None:
+        """Start (or find) the translation memory service and log the outcome."""
+        block = self.tm.start()
+        self.log.log("info" if block["state"] == "ready" else "warning", "memory_start", state=block["state"],
+                     reason=block["reason"], queued=block["queued"], replayed=block.get("replayed"))
+
+    def _check_memory(self) -> None:
+        """Refresh the memory block every MEMORY_CHECK_SECONDS (each poll would be one call too many)."""
+        if self.tm is None or self.tm.block.get("state") == "starting":
+            return
+        now = self.clock.now()
+        if self._tm_checked is not None and (now - self._tm_checked).total_seconds() < MEMORY_CHECK_SECONDS:
+            return
+        self._tm_checked = now
+        before = self.tm.block.get("state")
+        block = self.tm.check()
+        # Only a change is logged, so a stopped memory does not fill the log every half minute.
+        if block["state"] != before:
+            self.log.log("warning" if block["state"] != "ready" else "info", "memory_state", state=block["state"],
+                         reason=block["reason"])
 
     def open_url(self) -> str:
         """A fresh one-time link that sets the session cookie in a browser."""
         return f"http://{srv.LOOPBACK}:{self.port}/open?code={self.session.new_code()}"
 
     def stop(self) -> None:
-        """Stop serving, remove the session file and release the lock."""
+        """Stop serving, stop the memory service it started, remove the session file and release the lock."""
+        if self.tm is not None:
+            self.tm.stop()
         if self.server is not None:
             self.server.shutdown()
             self.server.server_close()

@@ -43,6 +43,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/signin.py": "the sign-in launcher's copy and its configuration in the hub folder; never a catalog",
     "engines/signin_launch.py": "the record of the last sign-in start, beside the launcher's copy; never a catalog",
     "memory/_jsonl.py": "hub state stores under .saropa/translate/: protected, known_bad, provenance, levels (WS09)",
+    "memory/tm_sync.py": "the translation memory outbox tm_outbox.jsonl in the hub folder; never a catalog",
     "project_folder.py": "moves the hub's folder to .saropa/translate/ and keeps its .gitignore rule; never a catalog",
     "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
     "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",
