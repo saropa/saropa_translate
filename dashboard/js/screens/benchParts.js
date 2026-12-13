@@ -99,15 +99,19 @@
       return ref ? kit.button({ label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
     };
     const rated = result.rows.some(function (r) { return r.wrong !== null; });
+    // Density limit: the table and the judging-sheet and report buttons sit in one labelled expander, so a finished
+    // test shows its date, verdict and next step, and everything else is one click away. Nothing was removed.
+    const details = kit.fold({ id: "engines.speed.details", title: t("benchmark.speed.details"), note: t("benchmark.speed.details_note"),
+      class: "bench-details", children: [speedTable(result, ctx),
+        el("div", { class: "kit-actions bench-tools" }, [act("speedSheets"), open(result.sheetRef, "benchmark.open.sheet"),
+          act("speedReport"), open(result.reportRef, "benchmark.open.report")])] });
     return [
       el("h3", { class: "bench-heading", text: t("benchmark.speed.results",
         { date: day(result.started, ctx), language: languageName(result.locale), count: kit.number(result.strings) }) }),
       el("p", { class: "bench-count", text: verdict }),
       result.complete ? null : el("p", { class: "kit-muted", text: t("benchmark.speed.partial") }),
       el("p", { class: "kit-muted", text: t(rated ? "benchmark.speed.next.rated" : "benchmark.speed.next.rate") }),
-      speedTable(result, ctx),
-      el("div", { class: "kit-actions bench-tools" }, [act("speedSheets"), open(result.sheetRef, "benchmark.open.sheet"),
-        act("speedReport"), open(result.reportRef, "benchmark.open.report")])
+      details.node
     ];
   }
 
@@ -159,14 +163,19 @@
     const preview = kit.button({ label: t("benchmark.speed.action.speedPreview"), kind: "secondary", busyOnClick: false,
       disabled: locked || !view.ready, onClick: function () { ctx.op("speedPreview"); } });
     preview.dataset.key = "speed-preview";
+    // Density limit: the five choices are one labelled expander. It opens by itself while nothing is chosen
+    // (view.ready is false), since the note under the buttons then asks for a choice inside it; otherwise it is
+    // closed and the Run and Preview buttons stand beside the intro.
+    const choices = kit.fold({ id: "engines.speed.choices", title: t("benchmark.speed.choices"), note: t("benchmark.speed.choices_note"),
+      class: "bench-choices", open: !view.ready, children: [group("slots"), group("batches"),
+        el("div", { class: "bench-picks" }, [
+          select("locale", "benchmark.speed.locale", view.languages, languageName),
+          select("size", "benchmark.speed.size", view.picks.size, function (v) { return t("benchmark.speed.size." + v); }),
+          select("repeats", "benchmark.speed.repeats", view.picks.repeats, function (v) { return v; })
+        ])] });
     return [el("div", { class: "bench-stack" }, [
       el("p", { class: "kit-muted", text: t("benchmark.speed.intro") }),
-      group("slots"), group("batches"),
-      el("div", { class: "bench-picks" }, [
-        select("locale", "benchmark.speed.locale", view.languages, languageName),
-        select("size", "benchmark.speed.size", view.picks.size, function (v) { return t("benchmark.speed.size." + v); }),
-        select("repeats", "benchmark.speed.repeats", view.picks.repeats, function (v) { return v; })
-      ]),
+      choices.node,
       view.ready ? null : el("p", { class: "kit-muted", text: t("benchmark.speed.note.pick") }),
       // A build flag nothing here can change, so it is plain information.
       section.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),

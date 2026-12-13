@@ -217,6 +217,10 @@ drop-downs share one rule at 26 px with the input and dropdown colors. Focus is 
   or the Problems panel. Columns line up row to row (name, bar, percent, status, then actions at the end).
 - **Collapsible sections** (`kit.fold`): a hairline above, a 22 px header with chevron, title, count and
   status icon. No colored edge.
+- **Density limit on a section's first level**: an opened section shows about six controls. What does not fit
+  stays in the section as a labeled expander (`kit.fold`, class `engines-more` on Setup > Engine) whose header says
+  what is inside, with a count where there is one. This is the one allowed fold inside a fold, and nothing is
+  removed to make room. An expander starts open while its content holds a warning, a question or a running step.
 - **A chevron means "opens and closes", nothing else.** Never draw one as a separator or a "then" arrow
   between steps or cards; numbered steps say their own order.
 - **A card's values are body text.** A version, model name or count inside a step, card or tile uses
