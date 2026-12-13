@@ -25,16 +25,17 @@ and a time window (from WS13) waits for O3.
 
 ## Work on the owner's PC
 
-Each file says why, the exact steps, the expected result and where to record it.
+Each file says why, the exact steps, the expected result and where to record it. Start with
+`FIRST_RUN_GOLDEN_PATH.md`: the others assume the extension installs and runs on the PC.
 
 | File | What |
 |---|---|
+| [FIRST_RUN_GOLDEN_PATH.md](../bugs/human/FIRST_RUN_GOLDEN_PATH.md) | **First.** An agent re-syncs the clone, deletes 8 old-history branches, builds and installs the .vsix in a clean profile, translates one language in a small project, then Undo, recording every stuck point |
 | [HUB_ON_REAL_PROJECTS_PC_CHECKS.md](../bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md) | Register every project, then span round trip, entry counts, config rules, audit counts, key scan, precision sample, screenshots |
-| [FIRST_REAL_MODEL_RUNS.md](../bugs/human/FIRST_REAL_MODEL_RUNS.md) | Model runs that each wait for "run it": pilot, French UI, English variants, regional varieties, benchmark round 2, engine upgrade trial |
-| [WINDOWS_AND_REAL_CLIENT_CHECKS.md](../bugs/human/WINDOWS_AND_REAL_CLIENT_CHECKS.md) | Daemon signals, locks and soak; DPAPI keys; drive profile; Setup fixes; agent clients; Saropa Suite; the extension in a real window |
+| [FIRST_REAL_MODEL_RUNS.md](../bugs/human/FIRST_REAL_MODEL_RUNS.md) | Model runs that each wait for "run it": pilot, French UI, English variants, regional varieties, benchmark round 2, engine upgrade trial, plural and wrong-script checks, Ollama offload speed |
+| [WINDOWS_AND_REAL_CLIENT_CHECKS.md](../bugs/human/WINDOWS_AND_REAL_CLIENT_CHECKS.md) | Daemon signals, locks and soak; DPAPI keys; drive profile; Setup fixes; agent clients; Saropa Suite |
 | [QWEN4_LLAMACPP_8GB_PC_CHECKS.md](../bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md) | Qwen4-35B-A3B on an 8 GB card |
-| [MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md](../bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md) | Model-run checks for plural forms and wrong script |
-| [OLLAMA_OFFLOAD_SPEED_CHECK.md](../bugs/human/OLLAMA_OFFLOAD_SPEED_CHECK.md) | Ollama offload speed |
+| [PROBLEMS_PAGE_PC_CHECKS.md](../bugs/human/PROBLEMS_PAGE_PC_CHECKS.md) | Check > Problems on a real project: always remove broken translations, Removed translations card, Reject Meaning, the Failed translations report |
 | [HISTORY_REWRITE_TAGS_AND_CLONE.md](../bugs/human/HISTORY_REWRITE_TAGS_AND_CLONE.md) | Re-sync the local clone after the history rewrite, then move the 17 release tags |
 | [README_REVIEW_PUBLIC_RELEASE.md](../bugs/human/README_REVIEW_PUBLIC_RELEASE.md) | Owner review of the public README (no PC needed) |
 | [FINDINGS_SURFACING_ROLLOUT.md](../bugs/human/FINDINGS_SURFACING_ROLLOUT.md) | Problems panel, note links, gate lines and publish check in a real window; commit and publish checks installed per project (archived `findings_surfacing.md` item 7) |

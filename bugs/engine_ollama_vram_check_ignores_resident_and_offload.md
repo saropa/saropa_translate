@@ -24,4 +24,4 @@ refused before partial offload can happen.
 
 ## Waiting on
 
-The speed measurement: `bugs/human/OLLAMA_OFFLOAD_SPEED_CHECK.md` (2026-12-13).
+The speed measurement: `bugs/human/FIRST_REAL_MODEL_RUNS.md`, section B (2026-12-13).

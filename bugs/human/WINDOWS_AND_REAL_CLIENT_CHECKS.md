@@ -33,8 +33,8 @@ Where to record: under the item, with the date and what was printed. Move this f
    tools, add the Claude desktop config, and approve one proposal end to end.
 8. **Saropa Suite** (WS26 task 6): the Workspace daily report shows a Translate section, Capture shows
    the header line and signals, and Lints hard-coded strings appear in the key scan.
-9. **Extension in a real window** (owner): the rebuilt screens have only been seen from fixture data;
-   open each tab in a real VS Code window with a real project and note anything that looks wrong.
+9. **Extension in a real window**: moved to `FIRST_RUN_GOLDEN_PATH.md` (2026-12-13), which an agent runs
+   first: install, one project, one language, Undo.
 10. **Machine folder settings** (WS19 task 3, `docs/RELEASE.md` section 3): with no
     `SAROPA_TRANSLATE_SCRATCH_DIR` set, run `py -3 scripts\translate.py bad_translations --help`.
     Expected: the `--out` default is in the PC's own scratch folder, as before. Set
