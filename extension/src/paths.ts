@@ -157,7 +157,7 @@ export function hubCatalog(repo: string, locale: string): string {
 /**
  * The last part of a path the tool reported, with either separator.
  *
- * Why not path.basename alone: off Windows it reads "C:\a\run-1" as one name, so a Windows path in a tool
+ * Why not path.basename alone: off Windows it reads "C:\x\run-1" as one name, so a Windows path in a tool
  * answer (or a test fixture) printed whole where the screen means only the run or file name. A backslash is
  * never part of a file name the tool writes, so splitting on both is safe on every OS.
  */
