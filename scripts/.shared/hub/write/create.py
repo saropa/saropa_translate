@@ -50,13 +50,18 @@ from .commit import (
 _ARB_LOCALE_KEY = "@@locale"
 
 
-def refuse_array_shape(adapter_name: str, source_bytes: bytes, resource_path: str) -> None:
+def refuse_array_shape(adapter_name: str, source_bytes: bytes, source_path: str) -> None:
     """Refuse creating a ``static_json`` file whose English source holds an array.
 
     Fix: a new file starts as ``{}`` and the adapter's insert builds an object for every missing step, so
     an English array (``[{"title": ...}]``) came out as ``{"0": {"title": ...}}``: wrong shape, yet it
     read back fine, so nothing caught it. The new file cannot keep the English shape from an empty start,
     so it is not created; the message says what to do instead. Other formats are unaffected.
+
+    The message names only the English file (*source_path*, project-relative). Why: the file that was not
+    created does not exist, so the extension's path finder (extension/src/pathLinks.ts, style guide 7.15)
+    could not make it a link, while the English file exists and is turned into a clickable link in the card
+    that shows the refusal. The new file is described in words ("this language's file"), not by a raw path.
     """
     if adapter_name != "static_json":
         return
@@ -71,9 +76,9 @@ def refuse_array_shape(adapter_name: str, source_bytes: bytes, resource_path: st
         node = stack.pop()
         if isinstance(node, list):
             raise RefusedWrite(
-                f"{resource_path} was not created: the English file contains a list, and a new file "
-                "cannot keep that shape. Copy the English file to this language's file name and "
-                "translate from there.",
+                f"This language's file was not created because the English file {source_path} contains a "
+                "list, and a new file cannot keep that shape. Copy the English file, give the copy this "
+                "language's file name, then translate from the copy.",
                 reasons=[MISSING_FILE])
         if isinstance(node, dict):
             stack.extend(node.values())
@@ -118,7 +123,7 @@ def create_locale_file(project: ProjectRef, resource: adapter_base.ResourceRef,
     source_bytes = adapter_base.read_bytes(project.root, sources[0])
     newline = "\r\n" if b"\r\n" in source_bytes else "\n"
     # Refuse before anything is written when the new file could not keep the English shape.
-    refuse_array_shape(resource.adapter, source_bytes, resource.path)
+    refuse_array_shape(resource.adapter, source_bytes, sources[0].path)
     # Fix (plan 9.8): a created file was not in the run's backup, so an Undo of the run put the values back but
     # left the new file behind. Recorded as absent first (in the run's own backup object, so commit_value's
     # later copies of other files keep this record), the restore of the run knows to take the file away.
