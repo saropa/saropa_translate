@@ -261,5 +261,32 @@ class CommentStripTests(unittest.TestCase):
         self.assertFalse(files.is_generated("verify_locales.py", "import glob\nglob.glob('l10n/*.json')\n"))
 
 
+class SplitEvidenceTests(unittest.TestCase):
+    """split_evidence: the one parser of ``path:line`` evidence (findings surfacing item 4).
+
+    Why: Overview, the Problems panel and the commit check open a settings note at its file and
+    line from these two fields, so the split must keep paths whole and never invent a line.
+    """
+
+    def test_path_and_line(self):
+        """``a/b.py:12`` gives the file and line 12."""
+        self.assertEqual(runner.split_evidence("a/b.py:12"), ("a/b.py", 12))
+
+    def test_bare_path(self):
+        """A bare path gives a null line."""
+        self.assertEqual(runner.split_evidence("pubspec.yaml"), ("pubspec.yaml", None))
+
+    def test_colon_in_folder_name(self):
+        """A colon inside a folder name stays part of the path."""
+        self.assertEqual(runner.split_evidence("we:ird/x.py:3"), ("we:ird/x.py", 3))
+        self.assertEqual(runner.split_evidence("we:ird/x.py"), ("we:ird/x.py", None))
+
+    def test_empty_and_zero(self):
+        """No evidence opens nothing; line 0 is not a line, so the text stays the path."""
+        self.assertEqual(runner.split_evidence(""), (None, None))
+        self.assertEqual(runner.split_evidence(None), (None, None))
+        self.assertEqual(runner.split_evidence("a.py:0"), ("a.py:0", None))
+
+
 if __name__ == "__main__":
     unittest.main()

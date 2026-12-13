@@ -60,6 +60,7 @@ import { REAL_TIMERS } from "./checks/watch";
 import { CAPTURE_EXTENSIONS } from "./siblings/capture";
 import { CaptureLog } from "./siblings/captureLog";
 import { hoverProviders, kindWords } from "./hover";
+import { PanelController, readChoices, registerProblemsPanel } from "./problemsPanel";
 import { LOG_FOLDER, LiveLog, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
@@ -88,6 +89,7 @@ import { AutoCommit } from "./git/autoCommit";
 import { filtersOf, previewFilterArgs } from "./screens/tabs/reviewFilters";
 import { TRANSLATE_KEY } from "./screens/tabs/translate";
 import { AfterRunAuto } from "./services/afterRunAuto";
+import { AlwaysRemoveBroken } from "./services/alwaysRemoveBroken";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
 import { KeptStore } from "./screens/tab";
@@ -214,6 +216,8 @@ class Extension {
   private readonly autoCommit: AutoCommit;
   /** The project's own steps after a translation run, after the Git step when one is on (UI plan 9.6). */
   private readonly afterRun: AfterRunAuto;
+  /** The setting "Always remove broken translations" carried out after each project check (C12 points 1-2). */
+  private readonly alwaysRemove: AlwaysRemoveBroken;
   /** The three screens (Setup, Translate, Check). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
@@ -391,6 +395,15 @@ class Extension {
       changed: () => this.screens.sendTab("after"),
       // The before-commit steps ended: the automatic commit goes on, or stops with the failed step's reason.
       prepared: (folder, failure) => this.autoCommit.prepared(folder, failure),
+    });
+    this.alwaysRemove = new AlwaysRemoveBroken({
+      t, start: (request) => this.runs.start(request), log: (line) => this.log.appendLine(line),
+      acting: () => this.screens.writingAction(),
+      // The removal is the setting's, not a click's: the window says so once, with the way to the list.
+      removed: (count, project) => this.notices.offer({ severity: "info",
+        text: count === 1 ? t("Removed 1 broken translation in {project} (Always remove broken translations is on). The app shows US English there.", { project })
+          : t("Removed {count} broken translations in {project} (Always remove broken translations is on). The app shows US English there.", { project, count }),
+        actions: [{ label: t("Show Removed Translations"), run: () => this.openScreen("problems") }] }),
     });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
@@ -1499,6 +1512,8 @@ class Extension {
 
   /** The mark on the failing line of a damaged project settings file; set once the checks are wired. */
   private settingsMarks: SettingsMarks | null = null;
+  /** VS Code's Problems panel entries of the project check (findings surfacing item 3); set once checks start. */
+  private panel: PanelController | null = null;
 
   private openFolders(): string[] {
     return (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
@@ -1574,6 +1589,8 @@ class Extension {
       this.screens.projectChanged();
       // The old project's mark must not stay on the screen of the new one.
       this.settingsMarks?.reset();
+      // Nor its entries in the Problems panel.
+      this.panel?.folderChanged(folder);
       this.recheckSettings();
       // The new folder's last check is what "new broken text" is measured against.
       this.seedBroken();
@@ -1911,9 +1928,18 @@ class Extension {
     });
     this.seedBroken();
     this.markSettings();
+    // The Problems panel: one collection fed from the results below, never a run of its own.
+    const panel = registerProblemsPanel(() => readChoices((key, def) => this.config().get(key, def)), t);
+    this.panel = panel.controller;
+    // The newest stored result fills the panel at once, before the start-up check finishes.
+    const stored = this.scheduler.get("project");
+    if (stored) {
+      this.panel.onResult(stored, this.projectFolder());
+    }
     // Counts, icons, badge and status bar follow every check, whether or not a screen is open.
     const results = this.scheduler.onResult((result) => {
       this.startQueuedWork(result);
+      this.panel?.onResult(result, this.projectFolder());
       // New tool settings may change the job notification switches (B30-B32), so the limits follow them.
       if (TRANSLATION_FEATURES && result.kind === "settings") {
         this.limiter.configure(this.limits());
@@ -1925,6 +1951,8 @@ class Extension {
       }
       this.suite.checkDone(result, this.projectFolder());
       this.noticeNewBroken(result);
+      // With the setting on, broken text the check found is removed (its own run, with a backup).
+      this.alwaysRemove.checkDone(result);
       // Review's newest list may be the go-ahead for the automatic commit after review.
       this.autoCommit.checkDone(result);
       // A Git step settled by hand (Finish's Commit, or the automatic commit turned off) releases the waiting steps.
@@ -1942,7 +1970,7 @@ class Extension {
       // An update installed in this window, or in another one while this was in the background (R-P16).
       vscode.extensions.onDidChange(() => { this.checkOutdated(); }),
       vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.checkOutdated(); } }),
-      ...hoverProviders(),
+      ...hoverProviders(), ...panel.disposables,
       { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); this.helperService.dispose(); } },
       { dispose: () => this.suite.dispose() });
     // Siblings are joined after start-up settles too: none of it is needed for the first drawing.
@@ -2155,6 +2183,10 @@ class Extension {
     // Another tool, data folder or Python: check them again, which also rewrites tool.json.
     if (["repoPath", "dataPath", "pythonPath"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
       this.scheduler.request("prereq", "settings changed");
+    }
+    // The panel choices (and the settings-check gear option they follow) redraw the panel from the newest result.
+    if (["problemsPanel", "audit.includeSettingsCheck"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
+      this.panel?.choicesChanged(this.scheduler.get("project"));
     }
     // The screens read the gear options and the developer flag at init, so they start again.
     this.screens.optionsChanged();

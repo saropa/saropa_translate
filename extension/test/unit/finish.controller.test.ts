@@ -16,6 +16,7 @@ import { GitData, keptKey, readGitState } from "../../src/git/finishModel";
 import { RunState } from "../../src/screens/protocol";
 import { FinishGit, KeptStore, TabContext } from "../../src/screens/tab";
 import { FinishView, controller, saveGitSetting } from "../../src/screens/tabs/finish";
+import { publishArgs, publishStepOf, setPublishStep } from "../../src/screens/tabs/publishCheck";
 import { ReviewCheck } from "../../src/screens/tabs/reviewModel";
 import { FIXTURES, t } from "./helpers";
 import { RESOURCES, cleanRepos, git, run, tempRepo, write } from "./finishRepo";
@@ -699,5 +700,81 @@ describe("finish: the commit check", () => {
     assert.equal(controller.anchor!("diff", null, {} as TabContext), null);
     assert.ok(controller.controls.some((c) => c.fn === "guard.install"));
     assert.ok(controller.checks.includes("reports"));
+  });
+});
+
+// ---- Check Before Every Publish (findings surfacing item 6) ------------------------------------------------------
+
+describe("finish: the publish check", () => {
+  const FIX = path.join(FIXTURES, "screens");
+  const fixture = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(FIX, `${name}.json`), "utf8")) as T;
+  const FOLDER = path.resolve("publish_proj");
+
+  /** A context whose reports check holds the publish status and preview; runs and questions are recorded. */
+  function rig(status = "guard.publish.absent", change = "guard.publish.absent") {
+    const asked: { text: string; action: string; data?: unknown; anchor?: string }[] = [];
+    const runs: { args: string[]; writesProject?: boolean }[] = [];
+    const requested: string[] = [];
+    let data: unknown = null;
+    const reports = { folder: "r", toolReports: null, files: [], total: 0, guard: fixture("guard.installed"), guardChange: null,
+      publish: fixture(status), publishChange: fixture(change), readme: null, gate: null,
+      gateOptions: { everyProblem: false, missing: false, orphans: false } };
+    const ctx = {
+      t, tab: "finish", project: { name: "p", folder: FOLDER }, dev: false, translation: true, option: () => false,
+      check: <T>(kind: CheckKind) => (kind === "reports" ? { kind, at: "x", ok: true, data: reports as T, lastGood: null } : null),
+      requestCheck: (kind: CheckKind) => { requested.push(kind); },
+      run: async (request: { args: string[]; writesProject?: boolean }) => {
+        runs.push(request);
+        return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "" };
+      },
+      askConfirm: (request: { text: string; action: string; data?: unknown }) => { asked.push(request); return "c" + asked.length; },
+      confirmData: () => data, clicked: true, ref: (f: string) => "ref:" + f, refresh: () => undefined, memory: {},
+    } as unknown as TabContext;
+    return { ctx, asked, runs, requested, state: () => controller.state(ctx) as FinishView,
+      click: async () => { data = asked[asked.length - 1].data; await controller.confirm!("c1", ctx); data = null; } };
+  }
+
+  it("lists the steps, asks in its own card, then writes the step only after the confirm click", async () => {
+    setPublishStep(FOLDER, null);
+    const r = rig();
+    const view = r.state().publish;
+    assert.equal(view.state, "absent");
+    assert.equal(view.step, "package.json#publish");
+    assert.deepEqual(view.steps.map((s) => [s.id, s.supported]), [["package.json#publish", true], ["scripts/release.py", false]]);
+    await controller.handle("publishInstall", null, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked[0].action, "Add Publish Check");
+    assert.equal(r.asked[0].anchor, "publish");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["guard", FOLDER, "install", "--target", "publish", "--json"]);
+    assert.equal(r.runs[0].writesProject, true);
+    assert.equal(r.state().publish.note?.code, "installed");
+  });
+
+  it("a step that cannot be changed shows its hand line and asks nothing", async () => {
+    const r = rig("guard.publish.absent", "guard.publish.by-hand");
+    const view = r.state().publish;
+    assert.equal(view.preview?.byHand, true);
+    assert.match(view.preview!.lines[0], /saropa-translate-check --publish/);
+    await controller.handle("publishInstall", null, r.ctx);
+    assert.equal(r.asked.length, 0);
+  });
+
+  it("the picker keeps only a listed step, reads the check again, and later runs name it", async () => {
+    setPublishStep(FOLDER, null);
+    const r = rig();
+    await controller.handle("publishStep", { step: "not/listed.sh" }, r.ctx);
+    assert.equal(publishStepOf(FOLDER), null);
+    await controller.handle("publishStep", { step: "scripts/release.py" }, r.ctx);
+    assert.equal(publishStepOf(FOLDER), "scripts/release.py");
+    assert.ok(r.requested.includes("reports"));
+    assert.deepEqual(publishArgs(FOLDER, "status"), ["guard", FOLDER, "status", "--target", "publish", "--step", "scripts/release.py", "--json"]);
+    setPublishStep(FOLDER, null);
+  });
+
+  it("an older tool without the publish target reads as unknown, never as off", () => {
+    const r = rig("guard.absent", "guard.preview");
+    assert.equal(r.state().publish.state, "unknown");
+    assert.equal(controller.anchor!("publishInstall", null, {} as TabContext), "publish");
   });
 });

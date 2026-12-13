@@ -422,6 +422,72 @@
     ]);
   }
 
+  /** The publish check's last click (added, removed, refused, failed), worded like the commit check's. */
+  function publishNote(n, ctx) {
+    if (!n) { return null; }
+    if (n.code === "installed" || n.code === "removed") {
+      return noteLine("ok", t(n.code === "installed" ? "finish.publish.installed" : "finish.publish.removed"));
+    }
+    const fix = n.code === "refused" ? t("finish.guard.refused_fix")
+      : t(n.logRef ? "finish.guard.failed_log_fix" : "finish.guard.failed_fix");
+    return noteLine("attention", (n.text || t("finish.publish.failed")) + " " + fix,
+      [n.code === "refused" ? guardRecheck(ctx) : null, logButton(n.logRef, ctx)]);
+  }
+
+  /**
+   * Check Before Every Publish (findings surfacing item 6), under the commit check: the same check, read-only, added to
+   * one publish step. A step this tool cannot change safely shows the one line to add by hand instead of a button.
+   * Two or more steps get a picker; the first found is the default.
+   */
+  function publishCard(state, ctx) {
+    const p = state.publish;
+    if (p.state === "loading") { return card(t("finish.publish.title"), kit.skeleton("list", 1)); }
+    // No publish, release or deploy step: one plain line, nothing to add the check to.
+    if (p.state === "none") { return card(t("finish.publish.title"), el("p", { class: "kit-muted", text: t("finish.publish.none") })); }
+    const asking = Boolean(state.confirm) && p.pending !== null;
+    const preview = p.preview;
+    const byHand = Boolean(preview && preview.byHand);
+    const blocked = Boolean(p.refused.length) || !preview || byHand;
+    const change = p.state === "unknown" || asking || blocked ? null : kit.button({
+      label: t(p.state === "installed" ? "finish.publish.remove" : "finish.publish.install"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op(p.state === "installed" ? "publishRemove" : "publishInstall"); } });
+    // A refusal for the step's kind is said by the hand line itself; the other refusals are listed with their fix.
+    const others = p.refused.filter(function (r) { return !/\.unsupported_step$/.test(r.reason_key); });
+    const status = t(p.state === "installed" ? "finish.publish.on" : p.state === "absent" ? "finish.publish.off" : "finish.publish.unknown_body",
+      { file: (p.steps.filter(function (s) { return s.id === p.step; })[0] || {}).file || "" });
+    let pick = null;
+    // A picker only when there is a choice to make.
+    if (p.steps.length > 1) {
+      pick = el("select", { class: "lang-select", "aria-label": t("finish.publish.pick") },
+        p.steps.map(function (s) { return el("option", { value: s.id, text: s.id }); }));
+      pick.value = p.step || p.steps[0].id;
+      pick.disabled = asking;
+      pick.addEventListener("change", function () {
+        const value = pick.value;
+        pick.disabled = true;
+        ctx.op("publishStep", { step: value });
+      });
+    }
+    return card(t("finish.publish.title"), [
+      el("p", { text: status }),
+      pick ? el("label", { class: "finish-pick" }, [el("span", { class: "kit-muted", text: t("finish.publish.pick") + " " }), pick]) : null,
+      others.map(function (r) { return noteLine("attention", r.reason); }),
+      others.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      byHand ? [el("p", { text: t("finish.publish.by_hand", { file: preview.file }) }),
+        el("pre", { class: "finish-preview", tabindex: "0", text: preview.lines.join("\n") })] : null,
+      p.state !== "unknown" && !asking && !preview && !p.refused.length ? el("p", { class: "kit-muted", text: t("finish.guard.no_change") }) : null,
+      asking && preview ? [
+        el("p", { text: t(preview.action === "install" ? "finish.guard.adds" : "finish.guard.removes", { file: preview.file }) }),
+        el("pre", { class: "finish-preview", tabindex: "0", text: preview.lines.join("\n") }),
+        ctx.confirmBar({ id: state.confirm.id, text: state.confirm.text, label: state.confirm.action })
+      ] : null,
+      change ? el("div", { class: "kit-actions" }, change) : null,
+      p.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
+      kit.runSlot("publish"),
+      publishNote(p.note, ctx)
+    ]);
+  }
+
   /** Every state that replaces the lists: no project, no Git, no repository, a failed first read. */
   function blocked(state, ctx) {
     switch (state.status) {
@@ -472,11 +538,12 @@
       first = null;
       if (!slots) {
         slots = { blocked: slot("finish-slot"), files: slot("finish-slot"), last: slot("finish-slot"), settings: slot("finish-slot"),
-          guard: slot("finish-slot") };
+          guard: slot("finish-slot"), publish: slot("finish-slot") };
         // No heading of its own: the verdict inside ("3 translation files changed") is this section's title, and
         // a "Changed translation files" heading above it said the same thing twice.
         slots.filesCard = el("section", { class: "finish-card", "aria-label": t("finish.files.title") }, slots.files.node);
-        holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.guard.node, slots.settings.node);
+        holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.guard.node, slots.publish.node,
+          slots.settings.node);
       }
       const off = state.status !== "ok";
       slots.blocked.draw(off ? [state.status, state.error] : null, function () { return off ? blocked(state, ctx) : null; });
@@ -485,10 +552,16 @@
       // The commit check reads no Git state, so it stays while Git cannot be read; only no project hides it.
       const noFolder = state.status === "no_folder";
       slots.guard.node.hidden = noFolder;
+      slots.publish.node.hidden = noFolder;
       slots.settings.node.hidden = noFolder;
       if (!noFolder) {
         const confirmId = state.confirm && state.guard.pending ? state.confirm.id : null;
         slots.guard.draw([state.guard, confirmId], function () { return guardCard(state, ctx); });
+        // The publish card under it, with its own open question (each card owns the bar it asked).
+        const publishConfirm = state.confirm && state.publish && state.publish.pending ? state.confirm.id : null;
+        if (state.publish) {
+          slots.publish.draw([state.publish, publishConfirm], function () { return publishCard(state, ctx); });
+        }
         // The Git choices stay visible while Git cannot be read (they wait for the next run).
         slots.settings.draw(state.settings, function () { return settingsCard(state, ctx); });
       }

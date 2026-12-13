@@ -341,6 +341,8 @@
       loading ? kit.skeleton("list", 1) : null,
       c && g.state === "blocked" ? el("p", { text: t("reports.gate.counts", { failing: kit.number(c.failing), missing: kit.number(c.missing),
         orphans: kit.number(c.orphans), repeated: kit.number(c.repeated) }) }) : null,
+      // Critical project setting notes stop it too (findings surfacing item 5); said apart, with where they are listed.
+      c && g.state === "blocked" && c.settings ? el("p", { text: t("reports.gate.settings", { count: kit.number(c.settings) }) }) : null,
       g.state === "unknown" ? [el("p", { class: "kit-muted", text: t("reports.gate.unknown_body") }), recheckButton(ctx)] : null,
       // "Would block" names its fix: open Problems for the counted texts, or untick a rule above.
       g.state === "blocked" ? [el("p", { class: "kit-muted", text: t("reports.gate.blocked_fix") }),

@@ -138,6 +138,12 @@ is recorded for it. Point numbers are unchanged because code and plans cite them
 
 ## Status log
 
+- 2026-12-13: points 1-2 built. Shared setting `always_remove_broken` (catalog row B62, default off);
+  `levels remove-broken` removes values failing a hard check (fail, then remove_failed; never approved, outdated,
+  blocked or protected values; approved projects only), run by the extension after each project check while
+  project-check.v1 `removals.auto_ready`. Every removal (clear, remove_failed, reject) is counted per text and
+  language (`hub.memory.removals`, `levels removals`, project-check.v1 `removals`) and shown on Problems. Review's
+  Reject Meaning button runs `levels reject` (point 3).
 - 2026-12-13: point 9's locale limit decided (reviewers act only on their own locales). Points 1+2, 3, 6
   and 8 were decided by the owner the same day (see each row); `reject` is built (CLI, C12 point 3).
 - 2026-11-30: checked against the code on `build/plans`, `docs/OPEN_ITEMS.md` and the 2026-11-29 build

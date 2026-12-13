@@ -1,9 +1,12 @@
 # WS12: Translation memory service (Dart, Drift)
 
-Status: D19 decided 2026-11-29 (Dart service as the only writer, read-only readers); D20 and D21 are
-user settings with defaults (task 8). Mode: CLOUD only if the cloud session provides a Dart SDK (not stated; unverified); native
-SQLite on Windows, imports from real caches and the export repository are LOCAL. Branch:
-`ws12-tm-service`. Plan phase 5. Hub plan section 7 (all), D3, D19-D21.
+**Status: Closed 2026-12-13.** Tasks 1, 2, 3, 7 and 8 are built and tested in the cloud. Tasks 4, 5 and 6
+and the Windows checks need the owner's PC and real data: `bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md`.
+The hub does not call the service yet (open item 7 below).
+
+D19 decided 2026-11-29 (Dart service as the only writer, read-only readers); D20 and D21 are user
+settings with defaults (task 8); D22 decided; the Drift and sqlite3 dependencies approved by the owner
+2026-12-13. Hub plan phase 5, section 7 (all), D3, D19-D21.
 
 ## Goal
 
@@ -43,12 +46,12 @@ Python client API (task 1 freezes it): `lookup(source_sha256, context_key, local
 | # | Task | Tag | Acceptance and tests |
 |---|---|---|---|
 | 1 | API and transport proposal plus the Python client against a fake server (done 2026-11-29) | CLOUD | Client tests with a stub; proposal recorded for the owner |
-| 2 | Drift schema (plan 7.3) and migrations with fixture databases | CLOUD if Dart SDK present, else LOCAL | `dart test`: migration from each previous fixture |
-| 3 | Loud failure (7.6): missing, unreadable, failed `quick_check`, unknown schema, row-count drop over 1% | CLOUD if Dart, else LOCAL | Corrupted-file test creates nothing |
+| 2 | (done 2026-12-13) Drift schema (plan 7.3) and migrations with fixture databases | CLOUD (Dart SDK downloaded) | `dart test`: migration from each previous fixture |
+| 3 | (done 2026-12-13) Loud failure (7.6): missing, unreadable, failed `quick_check`, unknown schema, row-count drop over 1% | CLOUD | Corrupted-file test creates nothing |
 | 4 | Importers with validation through the Python validators (7.6 import rules), dry run first | LOCAL | Owner approves each import; counts per status printed |
 | 5 | JSONL export to the separate data repository (D20) and rebuild from export | LOCAL | Import then export yields byte-identical catalogs (7.7) |
 | 6 | Read-only inspection through saropa_drift_advisor (7.2.1) | LOCAL | Owner checks in VS Code |
-| 7 | Quality levels (contract C12): level column next to status in `translations`, `events` rows carry `level_from`, `level_to`, actor and reason; import of WS09's interim `levels.jsonl` history | CLOUD if Dart SDK present, else LOCAL | Migration test; imported history count equals the file |
+| 7 | (done 2026-12-13) Quality levels (contract C12): level column next to status in `translations`, `events` rows carry `level_from`, `level_to`, actor and reason; import of WS09's interim `levels.jsonl` history | CLOUD | Migration test; imported history count equals the file |
 | 8 | (done 2026-11-29) User settings (owner guidance R32): database location (default `%LOCALAPPDATA%\saropa-translate\tm.sqlite`, or the cache folder the drive profile recommends when the user applies it), export repository path (default: a `saropa_translate_data` folder next to the hub repository, chosen in the screen), cross-project reuse per project and locale (default: share exact hits, D21 recommendation) | CLOUD (settings and validation) | Settings tests; a changed location never creates an empty database over an expected one (plan 7.6) |
 
 ## Dependencies and parallelism
@@ -95,3 +98,29 @@ Native SQLite library setup for a desktop Dart CLI on Windows is new work (plan 
   `tm/API.md`, `hub/memory/tm_client.py`, `tm_settings.py` and `test_tmclient_*.py` present. Tasks
   2-7 open: `tm/` holds only `API.md` (no Dart package). Open item 5 is closed in code:
   `hub/setup/c15.py` maps `paths.cache` to `shared.storage.cache`.
+
+## Open items found (2026-12-13)
+
+6. **Hub plan 7.3 is local-only.** The cloud cannot read `PLAN_translation_hub.md`, so the tables were
+   derived from `tm/API.md`'s records (source strings, translations with status and provenance,
+   usages with a value hash per locale, append-only events). Unverified against plan 7.3's exact
+   column list; a difference is a schema-3 migration.
+7. **Hub wiring not started.** `commit_value` (WS09) does not call `TmClient.put`, the pipeline does
+   not call `lookup`, and `hub.memory.levels.LevelStore` still appends to `levels.jsonl` instead of the
+   service's `events`. Each needs the service running on the PC first (section 1 of the PC checks file).
+8. **A same-value `put` with another level changes nothing** (the API's idempotency rule). Level-only
+   changes (approve, block, outdate) stay in `LevelStore` until item 7 moves them to the service.
+9. **Placeholder guard compares names only** (a set of `{name}` tokens): plural branches and word order
+   move or repeat placeholders legitimately; the Python validators run the full checks before any put.
+
+## Status log (2026-12-13)
+
+- Tasks 2, 3 and 7 built in the cloud (Dart SDK 3.14.3 downloaded from storage.googleapis.com, Linux,
+  Python 3 for the client check). `tm/`: Drift schema version 2 with the 1 to 2 migration and a
+  backup before it, the loud-failure opener, the six API calls, `levels.jsonl` import, the loopback
+  HTTP server and a `serve`/`check`/`import-levels` command line. Tests: `dart test` 58 passed
+  (**measured**). The real Python client ran `health`, `put`, `lookup`, `usages`, `mark_bad`, `export`
+  and `open_readonly` against the running service (**measured**). `tm_client.READER_SCHEMA_VERSIONS`
+  is now `(1, 2)`. The repository test runner has a `tm` suite (`dart test`, skipped without the SDK).
+  Windows (native SQLite through the `sqlite3` build hooks, file locking, token file permissions) is
+  **unverified**: `bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md`.

@@ -214,8 +214,12 @@ GROUPS: tuple[Group, ...] = (
     Group("ollama", PLACE_SETTINGS),
     Group("assistants", PLACE_SETTINGS),
     Group("screens", PLACE_SETTINGS),
+    # VS Code's Problems panel (findings surfacing item 3): its own group, so "screens" stays within seven controls.
+    Group("problems_panel", PLACE_SETTINGS),
     Group("updates", PLACE_SETTINGS),
     Group("automatic", PLACE_SETTINGS),
+    # Contract C12 points 1-2: what happens to a translation that fails a hard check (B62).
+    Group("broken_texts", PLACE_SETTINGS),
     Group("this_pc", PLACE_SETTINGS),
     Group("engine_tuning", PLACE_DEVELOPER, developer=True),
     Group("helper", PLACE_DEVELOPER, developer=True),
@@ -237,7 +241,7 @@ _VS = "saropaTranslate."
 
 
 def _vscode_rows() -> list[Row]:
-    """Rows A1-A22: the extension's VS Code settings (plan 2.1)."""
+    """Rows A1-A25: the extension's VS Code settings (plan 2.1)."""
     def row(rid, name, group, control, default, **extra) -> Row:
         """One VS Code row; the path is the full setting name the extension reads."""
         return Row(rid, STORE_VSCODE, _VS + name, group, control, default, _PACKAGE, **extra)
@@ -268,11 +272,15 @@ def _vscode_rows() -> list[Row]:
         row("A20", "run.backgroundWhenIdle", "schedule", CONTROL_TOGGLE, False),
         row("A21", "notifyNewProblems", "notifications", CONTROL_TOGGLE, True),
         row("A22", "writeEnvelope", "assistants", CONTROL_TOGGLE, True),
+        # VS Code's Problems panel (findings surfacing item 3): which problems it lists, and two of its parts.
+        row("A23", "problemsPanel.level", "problems_panel", "segments", "warnings", choices=("off", "broken", "warnings", "everything")),
+        row("A24", "problemsPanel.unused", "problems_panel", CONTROL_TOGGLE, True),
+        row("A25", "problemsPanel.settingsNotes", "problems_panel", CONTROL_TOGGLE, True),
     ]
 
 
 def _shared_rows() -> list[Row]:
-    """Rows B1-B59: the tool's shared settings (plan 2.2), defaults from the code that applies them."""
+    """Rows B1-B62: the tool's shared settings (plan 2.2), defaults from the code that applies them."""
     # Imported here, as fields.py does: only building the catalog loads these modules.
     from daemon import admission  # noqa: PLC0415
     from daemon import scheduler  # noqa: PLC0415
@@ -280,6 +288,7 @@ def _shared_rows() -> list[Row]:
     from hub.engines import settings as engine_settings  # noqa: PLC0415
     from hub.keystore import store as keystore  # noqa: PLC0415
     from hub.mcp import access  # noqa: PLC0415
+    from hub.memory import removals  # noqa: PLC0415
     from hub.memory import tm_settings  # noqa: PLC0415
 
     import data_paths  # noqa: PLC0415  (scripts/.shared on sys.path; names the protected folders setting)
@@ -412,6 +421,10 @@ def _shared_rows() -> list[Row]:
         # restart the person does). One value: Setup > Engine "Use this folder for Ollama" writes the same row.
         Row("B61", s, "engine.ollama_models", "ollama", "folder", copy.deepcopy(engine["ollama_models"]),
             "hub.engines.settings.DEFAULTS['ollama_models']"),
+        # Contract C12 points 1-2 (owner ruling 2026-12-13): remove broken values on detection, default off. It lets
+        # the tool change project files without a click, so turning it on confirms first.
+        Row("B62", s, removals.SETTING, "broken_texts", CONTROL_TOGGLE, removals.DEFAULT,
+            "hub.memory.removals.DEFAULT", confirm="always_remove_broken"),
     ]
     return rows
 

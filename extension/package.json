@@ -359,6 +359,33 @@
           "default": "hard",
           "markdownDescription": "%config.toast.minSeverity%"
         },
+        "saropaTranslate.problemsPanel.level": {
+          "type": "string",
+          "enum": [
+            "off",
+            "broken",
+            "warnings",
+            "everything"
+          ],
+          "enumItemLabels": [
+            "%config.problemsPanel.level.off%",
+            "%config.problemsPanel.level.broken%",
+            "%config.problemsPanel.level.warnings%",
+            "%config.problemsPanel.level.everything%"
+          ],
+          "default": "warnings",
+          "markdownDescription": "%config.problemsPanel.level%"
+        },
+        "saropaTranslate.problemsPanel.unused": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.problemsPanel.unused%"
+        },
+        "saropaTranslate.problemsPanel.settingsNotes": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.problemsPanel.settingsNotes%"
+        },
         "saropaTranslate.toast.batchMinutes": {
           "type": "number",
           "default": 10,

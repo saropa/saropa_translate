@@ -1,0 +1,9 @@
+# Dart's recommended lints are not added as a package (no new dependency);
+# the analyzer's defaults plus strict typing catch what matters here.
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  exclude:
+    - lib/src/schema.g.dart

@@ -38,7 +38,7 @@
   const BUCKETS = ["translating", "notices", "files", "assistants", "pc", "more", "dev"];
   const BUCKET_OF = { languages: "translating", schedule: "translating", limits: "translating", automatic: "translating",
     engines: "translating", ollama: "translating", engine_tuning: "translating", engine_address: "translating",
-    old_nllb: "translating", notifications: "notices", screens: "notices", updates: "notices", reset_prompts: "notices",
+    old_nllb: "translating", notifications: "notices", screens: "notices", problems_panel: "notices", updates: "notices", reset_prompts: "notices",
     folders: "files", tool_location: "files", helper: "files", checked_projects: "files", assistants: "assistants",
     this_pc: "pc", pc: "pc", setup: "pc", history: "pc", dev: "dev",
     // The placeholder (no catalog) stands alone, so it gets no heading.

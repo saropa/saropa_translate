@@ -17,7 +17,7 @@ from hub.project_config import config_path
 from hub.settings import paths, registry
 from hub.write.atomic import atomic_write_bytes
 
-from . import hookfiles, repo, tool_file
+from . import hookfiles, publish, repo, tool_file
 
 SCHEMA = "guard.v1"
 STATUS, INSTALL, REMOVE = "status", "install", "remove"
@@ -28,6 +28,13 @@ NOT_APPROVED = "guard.refused.not_approved"
 NO_SETTINGS = "guard.refused.no_settings"
 FOREIGN_HOOK = "guard.refused.foreign_hook"
 NO_TOOL_FILE = "guard.refused.no_tool_file"
+# Publish target (findings surfacing item 6).
+NO_STEP = "guard.refused.no_step"
+UNSUPPORTED_STEP = "guard.refused.unsupported_step"
+NO_COMMIT_CHECK = "guard.refused.no_commit_check"
+PUBLISH_USES_IT = "guard.refused.publish_uses_it"
+TARGET_COMMIT, TARGET_PUBLISH = "commit", "publish"
+TARGETS = (TARGET_COMMIT, TARGET_PUBLISH)
 # Mode of hook files; POSIX git skips a hook that is not executable.
 HOOK_MODE = 0o755
 
@@ -110,6 +117,9 @@ def _refusals(action: str, data_root: Path, folder: Path, state: State) -> list[
     # Outside the repository even the check script beside the hook is not written.
     if not state.repo.hook_is_ours_to_edit or (touches_hook and not _editable(state)):
         out.append(FOREIGN_HOOK)
+    # A publish step calls this check script: removing the commit check would leave that step failing.
+    if action == REMOVE and state.project in state.covered and _publish_steps_using(folder, state):
+        out.append(PUBLISH_USES_IT)
     return out
 
 
@@ -205,12 +215,26 @@ def _document(installed: bool, hook: str | None, preview: dict | None, reasons: 
             "refused": [{"reason_key": key, "reason": t(key)} for key in reasons]}
 
 
-def run(action: str, folder: Path, data_root: Path, *, preview: bool = False) -> dict:
+def run(action: str, folder: Path, data_root: Path, *, preview: bool = False, target: str | None = None,
+        step: str | None = None) -> dict:
     """Do *action* for the project at *folder* (an existing folder) and describe the result.
 
+    *target* None or "commit" is the commit check; "publish" the publish step (*step* names which one,
+    default the first found). Without a target the document is the commit output, unchanged.
     Raises repo.GitError, registry.RegistryError or OSError when it cannot run.
     """
     folder = Path(folder).resolve()
+    if target == TARGET_PUBLISH:
+        return _run_publish(action, folder, data_root, preview, step)
+    document = _run_commit(action, folder, data_root, preview)
+    # Only an asked-for target is named, so callers that never pass one read the same document as before.
+    if target == TARGET_COMMIT:
+        document["target"] = TARGET_COMMIT
+    return document
+
+
+def _run_commit(action: str, folder: Path, data_root: Path, preview: bool) -> dict:
+    """The commit check (``guard.v1`` without a target)."""
     found = repo.find(folder)
     if found is None:
         return _document(False, None, None, [NOT_GIT])
@@ -232,3 +256,135 @@ def run(action: str, folder: Path, data_root: Path, *, preview: bool = False) ->
     (_install if action == INSTALL else _remove)(data_root, state)
     # Read back from disk, so "installed" reports what is there, not what was meant.
     return _document(_state(found, folder).installed, hook, None, [])
+
+
+# ---- publish target (findings surfacing item 6) ------------------------------------------------------------
+
+
+def _check_script_from_top(found: repo.Repo) -> str | None:
+    """The commit check script as the publish call names it: from the work tree top, or None when outside it."""
+    script = found.hook.with_name(hookfiles.CHECK_NAME)
+    # A script outside the work tree (a shared hooks folder, another work tree's git folder) has no path a
+    # committed publish step may name.
+    if not repo.inside(script, found.top):
+        return None
+    return Path(script.resolve()).relative_to(found.top.resolve()).as_posix()
+
+
+def _project_arg(state: State) -> str:
+    """The project as the check script's lines name it (``.`` or ``./sub``)."""
+    return "." if state.project == "." else f"./{state.project}"
+
+
+def _read_step(folder: Path, step: publish.Step) -> bytes | None:
+    """The step file's bytes, or None when it is gone."""
+    return _read(folder / step.file)
+
+
+def _publish_steps_using(folder: Path, state: State) -> list[str]:
+    """Ids of the publish steps that already call the check for this project."""
+    script = _check_script_from_top(state.repo)
+    if script is None:
+        return []
+    out = []
+    for step in publish.find_steps(folder):
+        lines = publish.lines_for(step.kind, script, _project_arg(state))
+        if step.kind in publish.SUPPORTED and publish.has_block(step.kind, _read_step(folder, step), step.script, lines):
+            out.append(step.id)
+    return out
+
+
+def _publish_document(installed: bool, step: publish.Step | None, steps: list[dict], preview: dict | None,
+                      reasons: list[str]) -> dict:
+    """The ``guard.v1`` document of the publish target, every field present."""
+    return {"schema": SCHEMA, "target": TARGET_PUBLISH, "installed": installed, "hook": step.file if step else None,
+            "step": step.id if step else None, "steps": steps, "preview": preview,
+            "refused": [{"reason_key": key, "reason": t(key)} for key in reasons]}
+
+
+def _run_publish(action: str, folder: Path, data_root: Path, preview: bool, wanted: str | None) -> dict:
+    """status, install or remove of the check in one publish step."""
+    found = repo.find(folder)
+    if found is None:
+        return _publish_document(False, None, [], None, [NOT_GIT])
+    state = _state(found, folder)
+    script = _check_script_from_top(found)
+    project = _project_arg(state)
+    steps = publish.find_steps(folder)
+    rows = []
+    for s in steps:
+        data = _read_step(folder, s)
+        lines = publish.lines_for(s.kind, script or hookfiles.CHECK_NAME, project)
+        rows.append({"id": s.id, "file": s.file, "kind": s.kind, "supported": publish.editable(s.kind, data, s.script),
+                     "installed": bool(script) and publish.has_block(s.kind, data, s.script, lines)})
+    # The asked-for step, else the first found (the picker's default).
+    step = next((s for s in steps if s.id == wanted), None) if wanted else (steps[0] if steps else None)
+    row = next((r for r in rows if step and r["id"] == step.id), None)
+    installed = bool(row and row["installed"])
+    if action == STATUS:
+        return _publish_document(installed, step, rows, None, [] if step or not wanted else [NO_STEP])
+    reasons = _publish_refusals(action, data_root, folder, state, step, row, script, project)
+    change = _publish_preview(action, step, row, script, project, installed)
+    if preview:
+        # A refused step that is only refused for its kind still shows the line to add by hand.
+        shown = change if not reasons or reasons == [UNSUPPORTED_STEP] else None
+        return _publish_document(installed, step, rows, shown, reasons)
+    if action == INSTALL and not reasons and not tool_file.ensure(data_root):
+        reasons = [NO_TOOL_FILE]
+    if reasons:
+        return _publish_document(installed, step, rows, None, reasons)
+    # Nothing to do (a second install, a remove of an absent check) writes nothing.
+    if change is not None:
+        path = folder / step.file
+        data = path.read_bytes()
+        lines = publish.lines_for(step.kind, script, project)
+        new = (publish.with_block if action == INSTALL else publish.without_block)(step.kind, data, step.script, lines)
+        _write_step(path, new)
+    # Read back from disk, so "installed" reports what is there, not what was meant.
+    return _run_publish(STATUS, folder, data_root, False, step.id)
+
+
+def _publish_refusals(action: str, data_root: Path, folder: Path, state: State, step: publish.Step | None,
+                      row: dict | None, script: str | None, project: str) -> list[str]:
+    """Every reason applying *action* to the publish step would be refused (the commit refusals kept)."""
+    out: list[str] = []
+    gates = _target_paths()
+    if any(gates.is_protected(p) for p in (folder, state.repo.top)):
+        out.append(PROTECTED)
+    if not _approved(data_root, folder):
+        out.append(NOT_APPROVED)
+    if action == INSTALL and config_path(folder) is None:
+        out.append(NO_SETTINGS)
+    if step is None:
+        out.append(NO_STEP)
+        return out
+    # The call names the check script from the top; one outside it, or a path the shells cannot hold, is refused.
+    if script is None or not publish.safe(script) or not publish.safe(project):
+        out.append(FOREIGN_HOOK)
+    # The publish call runs the commit check script; without the commit check for this project it is not there.
+    if action == INSTALL and not state.installed:
+        out.append(NO_COMMIT_CHECK)
+    # A kind this tool cannot edit: the preview gives the line to add by hand.
+    if action == INSTALL and row is not None and not row["supported"] and not row["installed"]:
+        out.append(UNSUPPORTED_STEP)
+    return out
+
+
+def _publish_preview(action: str, step: publish.Step | None, row: dict | None, script: str | None, project: str,
+                     installed: bool) -> dict | None:
+    """What applying *action* would change in the step, or None when there is nothing to do."""
+    if step is None or script is None:
+        return None
+    # Install of an installed check, or remove of an absent one: nothing to do.
+    if (action == INSTALL) == installed:
+        return None
+    by_hand = action == INSTALL and row is not None and not row["supported"]
+    lines = [publish.hand_line(script, project)] if by_hand else publish.lines_for(step.kind, script, project)
+    return {"action": action, "file": step.file, "lines": lines, "chains_existing": True, "by_hand": by_hand}
+
+
+def _write_step(path: Path, data: bytes) -> None:
+    """Replace a publish step file in one step, keeping its mode (a shell script stays executable)."""
+    mode = path.stat().st_mode
+    atomic_write_bytes(path, data)
+    os.chmod(path, mode)

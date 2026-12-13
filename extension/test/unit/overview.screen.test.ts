@@ -725,6 +725,25 @@ describe("overview screen", () => {
     assert.ok(one(one(l.panel, "ov-notes"), "ov-result").textContent.includes("package.nls.json was added."));
   });
 
+  it("opens a settings note's evidence at its line, says when its file is gone, and keeps an old note as text", () => {
+    // Findings surfacing item 4: the place is a link when the tool named a file on disk.
+    const base = { level: "attention" as const, detail: "Hard-coded address", ruleId: "engine.url", title: "Engine address", fix: "Change it." };
+    const l = load();
+    l.tab(state({}, {}, { notes: [
+      { ...base, evidence: "scripts/engine.py:2", ref: "ref-note", gone: false },
+      { ...base, evidence: "scripts/old.py:4", ref: null, gone: true },
+      { ...base, evidence: "README.md", ref: null, gone: false },
+    ] }));
+    const link = l.panel.findAll((el) => el.tagName === "button" && el.textContent.includes("scripts/engine.py:2"))[0];
+    assert.ok(link, "the evidence with a token is a link");
+    link.click();
+    assert.deepEqual(l.posted.at(-1), { type: "openRef", ref: "ref-note" });
+    // The gone file and the old note are plain text; the gone one says why nothing opens.
+    assert.equal(l.panel.findAll((el) => el.tagName === "button" && /old\.py|README/.test(el.textContent)).length, 0);
+    assert.ok(l.panel.textContent.includes("This file is not there any more."));
+    assert.equal(l.panel.textContent.split("This file is not there any more.").length, 2, "said once, for the gone file only");
+  });
+
   it("offers Add All on the manifest card only with two files to add, asks inline, and shows the outcome in the card", () => {
     const l = load();
     const files = ["package.nls.json", "other/package.nls.json"];
