@@ -214,6 +214,8 @@ GROUPS: tuple[Group, ...] = (
     Group("ollama", PLACE_SETTINGS),
     Group("assistants", PLACE_SETTINGS),
     Group("screens", PLACE_SETTINGS),
+    # VS Code's Problems panel (findings surfacing item 3): its own group, so "screens" stays within seven controls.
+    Group("problems_panel", PLACE_SETTINGS),
     Group("updates", PLACE_SETTINGS),
     Group("automatic", PLACE_SETTINGS),
     Group("this_pc", PLACE_SETTINGS),
@@ -237,7 +239,7 @@ _VS = "saropaTranslate."
 
 
 def _vscode_rows() -> list[Row]:
-    """Rows A1-A22: the extension's VS Code settings (plan 2.1)."""
+    """Rows A1-A25: the extension's VS Code settings (plan 2.1)."""
     def row(rid, name, group, control, default, **extra) -> Row:
         """One VS Code row; the path is the full setting name the extension reads."""
         return Row(rid, STORE_VSCODE, _VS + name, group, control, default, _PACKAGE, **extra)
@@ -268,6 +270,10 @@ def _vscode_rows() -> list[Row]:
         row("A20", "run.backgroundWhenIdle", "schedule", CONTROL_TOGGLE, False),
         row("A21", "notifyNewProblems", "notifications", CONTROL_TOGGLE, True),
         row("A22", "writeEnvelope", "assistants", CONTROL_TOGGLE, True),
+        # VS Code's Problems panel (findings surfacing item 3): which problems it lists, and two of its parts.
+        row("A23", "problemsPanel.level", "problems_panel", "segments", "warnings", choices=("off", "broken", "warnings", "everything")),
+        row("A24", "problemsPanel.unused", "problems_panel", CONTROL_TOGGLE, True),
+        row("A25", "problemsPanel.settingsNotes", "problems_panel", CONTROL_TOGGLE, True),
     ]
 
 

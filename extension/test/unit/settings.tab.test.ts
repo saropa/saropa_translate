@@ -1119,7 +1119,7 @@ const rowOf = (state: Any, id: string): Any => state.settings.catalog.flatMap((g
 describe("settings catalog groups", () => {
   it("shows the catalog's groups in its order, developer groups only with the developer option", () => {
     const everyone = rig().state().settings.catalog.map((g: Any) => g.id);
-    assert.deepEqual(everyone, ["languages", "schedule", "limits", "notifications", "folders", "ollama", "assistants", "screens", "updates", "this_pc"]);
+    assert.deepEqual(everyone, ["languages", "schedule", "limits", "notifications", "folders", "ollama", "assistants", "screens", "problems_panel", "updates", "this_pc"]);
     const dev = rig({ dev: true }).state().settings.catalog.map((g: Any) => g.id);
     assert.deepEqual(dev.slice(everyone.length), ["engine_tuning", "helper", "tool_location", "engine_address", "checked_projects",
       "old_nllb", "reset_prompts"]);

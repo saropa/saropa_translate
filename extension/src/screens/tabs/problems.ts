@@ -94,7 +94,7 @@ import {
   RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   runPreviewArgs, runPreview, runListArgs, listedRuns,
-  PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
+  PathView, brokenSteps, countTexts, listedProblems, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
   retryCheckArgs, retryPlan, acceptHeldArgs,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
@@ -904,7 +904,7 @@ function historyCtx(ctx: TabContext): TabContext {
  * never in it. Null while nothing at all can be fixed by a rule, so the screen draws no button (the rows say what to do).
  */
 function fixAllOf(ctx: TabContext, state: ProblemsState): FixAllView | null {
-  const shown = state.rows.filter((r) => !r.known);
+  const shown = listedProblems(state.rows);
   const rules = splitFixes(shown).byRule.length;
   const unused = shown.filter((r) => r.actions.includes("removeUnused")).length;
   const bad = state.bad?.found || 0;
