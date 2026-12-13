@@ -707,7 +707,7 @@ describe("links, logs and the tool record", () => {
     // The command forwards its second argument to the tab as its focus (one mechanism for hover
     // links, screen links and tab-to-tab links: ScreenHost.open(target, focus)).
     assert.match(EXTENSION_TS, /register\("saropaTranslate\.openScreen", \(target\?: unknown, focus\?: unknown, from\?: unknown\)/);
-    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus\)/);
+    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus, \{ byClick \}\)/);
   });
 
   it("a sidebar click clears the row's selection after the screen opens; other callers do not", () => {
@@ -716,7 +716,7 @@ describe("links, logs and the tool record", () => {
     assert.ok(src.includes("arguments: [entry.tab, undefined, SIDEBAR_CLICK]"));
     assert.match(src, /item\.id = `\$\{this\.section\.id\}\.\$\{entry\.tab\}\.\$\{this\.generation\}`/);
     // Opened first, then cleared, and only for the marker.
-    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus\);[\s\S]{0,300}if \(from === SIDEBAR_CLICK\) \{\s*this\.sidebar\.clearSelection\(\);/);
+    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus, \{ byClick \}\);[\s\S]{0,300}if \(from === SIDEBAR_CLICK\) \{\s*this\.sidebar\.clearSelection\(\);/);
     assert.equal(SIDEBAR_CLICK, "sidebar");
   });
 
