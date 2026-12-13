@@ -99,12 +99,15 @@ describe("activity: the lists", () => {
   });
 
   // Plan 5.4: a running compare or meaning check has no clean stop point, so it offers Stop only.
-  it("offers no Pause on a running compare, speed test, trial or meaning check", () => {
-    for (const kind of ["compare", "speed_test", "trial", "meaning_check"]) {
+  it("offers no Pause on a running compare, speed test, trial, meaning check, install or removal", () => {
+    for (const kind of ["compare", "speed_test", "trial", "meaning_check", "install_engine", "remove_model"]) {
       const v = rig({ jobs: [job({ job_id: "a", state: "running", kind })] }).view();
       assert.deepEqual(v.now[0].actions.filter((a) => a.startsWith("pause")), [], kind);
       assert.ok(v.now[0].actions.includes("cancel"), kind);
     }
+    // A model download continues from its part file, so it can be paused (Step 7).
+    const download = rig({ jobs: [job({ job_id: "d", state: "running", kind: "download_model" })] }).view();
+    assert.ok(download.now[0].actions.includes("pause"));
   });
 
   it("says why a job waits: no go-ahead, a background schedule, or the helper's line held after a stop", () => {
