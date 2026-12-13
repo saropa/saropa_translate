@@ -117,6 +117,7 @@ One row per (`resource`, `key`, `locale`, `kind`). Unused texts are only in `unu
 | `detail` | string | One line of English from the validator; `""` for `missing`. For logs and expanders, not a headline |
 | `known` | boolean | In the project's known-problems list |
 | `found_by` | list of strings | `verify_locales`, `garbage_scan`: set only on rows the validators did not report (see "Old checks"); else `[]` |
+| `blowup` | object or null | `limit` and `length` (characters) of the row's `length.blowup` check, from the finding itself; null when the row has no such check. The Problems tab's long-value list reads it |
 | `fix` | object | `available` (boolean: `repair` has a safe repair for this row), `id` (its `r-` id in [repair.v1](repair.v1.md), or null) |
 | `where` | list | Up to 5 `{file, line}` where code uses the text (project-relative, line from 1); `[]` when unknown |
 | `file` | string | The language file, equal to `resource` (see [Key lines](#key-lines)) |
