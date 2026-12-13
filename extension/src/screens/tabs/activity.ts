@@ -24,6 +24,8 @@ import { processRows } from "../../running";
 import { JobRow } from "../../types";
 import { RunState } from "../protocol";
 import { TabContext, TabController } from "../tab";
+import { languageName } from "./overview";
+import { jobSkipped } from "./translate";
 
 /** Most characters of one log kept for the screen; a long log keeps its newest part (the same cap as Logs). */
 export const KEEP_TEXT = 256 * 1024;
@@ -69,6 +71,13 @@ export interface ActivityItem {
   logRef: string | null;
   /** Place in the line (0 is next), for a waiting helper job. */
   position: number | null;
+  /**
+   * A helper job's own note, from the home's old "Also running" (Activity plan surface 8): languages it left out with
+   * where their fix is, or the last attempt's cause and when it tries again by itself. Null when it has none.
+   */
+  note: string | null;
+  /** The note's level: attention while a language is left out, else neutral information. */
+  noteLevel: "attention" | "neutral";
 }
 
 /** The selected row's log beside the list. */
@@ -164,7 +173,7 @@ function fromRun(run: RunState): ActivityItem {
     item: run.text && run.textLanguage ? `${run.textLanguage}: ${run.text}` : run.step ?? null,
     startedAt: run.startedAt ?? null, endedAt: run.endedAt ?? null,
     pace: perMinute > 0 ? { perMinute: Math.round(perMinute), unit: speed!.words > 0 ? "words" : "texts", endsAt } : null,
-    translation, actions, verdict: run.summary ?? null, logRef: null, position: null,
+    translation, actions, verdict: run.summary ?? null, logRef: null, position: null, note: null, noteLevel: "neutral",
   };
 }
 
@@ -215,6 +224,13 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
   const pace = state === "running" && progress?.pace ? { perMinute: Math.round(progress.pace.per_minute), unit: "texts" as const,
     endsAt: progress.pace.ends_at } : null;
   const result = job.result as { verdict?: string } | null | undefined;
+  // Languages left out or fixed, each named as the language table names it; else why a waiting job last stopped.
+  const skipped = jobSkipped(ctx, job, (locale) => languageName(ctx, locale));
+  const cause = state !== "failed" && typeof job.cause === "string" ? job.cause.replace(/\s+/g, " ").trim() : "";
+  const retry = job.retry_at ? new Date(job.retry_at) : null;
+  const tried = !cause ? null : retry && !Number.isNaN(retry.getTime())
+    ? ctx.t("Tries again by itself at {time}. Last attempt: {cause}", { cause, time: retry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })
+    : ctx.t("Last attempt: {cause}", { cause });
   return {
     id: `job:${job.job_id}`, source: "helper", ref: job.job_id,
     label: job.label || "", project: job.project || null, startedBy: startedByOf(job), state, why,
@@ -222,6 +238,7 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
     pace, translation, actions,
     verdict: state === "failed" ? job.cause ?? null : result?.verdict ?? null,
     logRef: job.log ? ctx.ref(job.log) : null, position: state === "queued" || state === "paused" ? job.position ?? null : null,
+    note: [skipped, tried].filter(Boolean).join(" ") || null, noteLevel: job.skipped?.length ? "attention" : "neutral",
   };
 }
 

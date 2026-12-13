@@ -69,8 +69,9 @@ describe("finish screen", () => {
       assert.ok(!/finish\.[a-z_]+\.[a-z_]/.test(d.screen.textContent), "a string id shows: " + d.screen.textContent.slice(0, 200));
     }
     const running = show(view({ ...empty, patterns: "ok", writing: true }));
-    running.buttons("Open Translate")[0].click();
-    assert.deepEqual(running.last(), { type: "switchTab", tab: "translate" });
+    // Activity plan surface 9: the running translation is followed on Activity.
+    running.buttons("Show in Activity")[0].click();
+    assert.deepEqual(running.last(), { type: "command", command: "saropaTranslate.openScreen", args: "activity" });
     // With files listed, the note beside them says they can still change.
     assert.match(show(view({ patterns: "ok", writing: true })).screen.textContent, /these files can change/);
     const failed = show(view({ ...empty, patterns: "failed", patternsError: { line: "x", logRef: null } }));
