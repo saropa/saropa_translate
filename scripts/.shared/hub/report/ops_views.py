@@ -28,7 +28,10 @@ from hub.pc_profile import schema as _profile_schema
 from . import numbers
 from .c5_views import KEY_SCAN_KINDS
 
-JOBS_SCHEMA = "jobs.v1"
+# The helper writes jobs.v2 (Activity plan 5.2: kind, progress, result per job); a jobs.v1 document from an older
+# helper is still read, since every v2 field is additive.
+JOBS_SCHEMA = "jobs.v2"
+JOBS_SCHEMAS = ("jobs.v1", JOBS_SCHEMA)
 # Job states (plan 6.9 job controls); one place for the page and the check.
 JOB_STATES = ("queued", "running", "paused", "done", "failed", "stopped")
 # Alert severities, worst first.
@@ -46,12 +49,12 @@ def _count(value: object) -> bool:
 
 
 def check_jobs(doc: object) -> list[str]:
-    """Every problem of a ``jobs.v1`` document (empty when valid)."""
+    """Every problem of a ``jobs.v1`` or ``jobs.v2`` document (empty when valid)."""
     if not isinstance(doc, Mapping):
         return ["top: must be an object"]
     problems = []
-    if doc.get("schema") != JOBS_SCHEMA:
-        problems.append(f"schema: must be {JOBS_SCHEMA!r}")
+    if doc.get("schema") not in JOBS_SCHEMAS:
+        problems.append(f"schema: must be one of {', '.join(JOBS_SCHEMAS)}")
     if not isinstance(doc.get("generated_at"), str) or not _STAMP.match(doc["generated_at"]):
         problems.append("generated_at: must be an ISO 8601 time with a zone")
     for i, job in enumerate(doc.get("jobs") or []):

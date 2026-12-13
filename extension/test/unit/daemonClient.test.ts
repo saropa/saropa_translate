@@ -109,9 +109,14 @@ describe("requests", () => {
     await assert.rejects(new DaemonClient(() => SESSION, down).status(), (e: HubError) => e.code === "offline");
   });
 
-  it("a status answer that is not jobs.v1 is refused", async () => {
+  it("a status answer that is not jobs.v1 or jobs.v2 is refused", async () => {
     const f = fake(() => ({ status: 200, body: { schema: "other" } }));
     await assert.rejects(new DaemonClient(() => SESSION, f.request).status(), (e: HubError) => e.code === "invalid");
+  });
+
+  it("a jobs.v2 answer (Activity plan 5.2) reads as well as an older helper's jobs.v1", async () => {
+    const f = fake(() => ({ status: 200, body: { ...STATUS, schema: "jobs.v2" } }));
+    assert.equal((await new DaemonClient(() => SESSION, f.request).status()).schema, "jobs.v2");
   });
 
   it("the browser link must point back at the same loopback server", async () => {
