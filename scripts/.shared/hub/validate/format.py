@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 
 from hub.locale_tags import language_of
-from hub.spans import IcuBlock, Run, SpanParseError, parse
+from hub.spans import IcuBlock, Parsed, Run, SpanParseError, parse
 
 from .findings import Finding, ValidateContext, finding
 
@@ -115,8 +115,28 @@ def known_bad(value: str, ctx: ValidateContext) -> list[Finding]:
     return []
 
 
-def length_blowup(english: str, value: str) -> list[Finding]:
+def _icu_measure(parsed: Parsed) -> tuple[int, list[int]] | None:
+    """(length outside every ICU block, length of each branch body), or None without a top-level ICU block."""
+    outside, bodies, has_icu = 0, [], False
+    for item in parsed.items:
+        if isinstance(item, IcuBlock):
+            has_icu = True
+            bodies += [len(b.body.source) for b in item.branches]
+        else:
+            outside += len(item.text)
+    return (outside, bodies) if has_icu else None
+
+
+def length_blowup(english: str, value: str, en_parsed: Parsed | None = None,
+                  tr_parsed: Parsed | None = None) -> list[Finding]:
     """length.blowup (hard): value longer than BLOWUP_FACTOR x English plus BLOWUP_SLACK characters.
+
+    ICU values are judged per part. Fix for a false hard finding: Arabic has
+    six plural branches against English's two, so a correct value, with its
+    extra selectors and bodies, passed 4 x the whole English string. Text
+    outside the blocks is held to the English text outside its blocks, and
+    each branch body to the longest English branch body, so an echo or loop
+    in any one part still fires while added branches never count.
 
     Fix for the saropa.com TM report (48 entries up to 5936 characters for a
     58-character source): a model echoed its own rule list or looped, and the
@@ -129,6 +149,17 @@ def length_blowup(english: str, value: str) -> list[Finding]:
     # Empty English has no length to compare against.
     if not english:
         return []
+    en_icu = _icu_measure(en_parsed) if en_parsed is not None else None
+    tr_icu = _icu_measure(tr_parsed) if tr_parsed is not None else None
+    # Both sides ICU: per-part limits, because the whole-string rule punishes the extra CLDR branches.
+    if en_icu is not None and tr_icu is not None and en_icu[1]:
+        body_limit = BLOWUP_FACTOR * max(en_icu[1]) + BLOWUP_SLACK
+        outside_limit = BLOWUP_FACTOR * en_icu[0] + BLOWUP_SLACK
+        if tr_icu[0] <= outside_limit and max(tr_icu[1], default=0) <= body_limit:
+            return []
+        return [finding("length.blowup",
+                        f"length {len(value)} has a part more than {BLOWUP_FACTOR} times its English part plus {BLOWUP_SLACK}",
+                        expected=len(english), actual=len(value))]
     if len(value) <= BLOWUP_FACTOR * len(english) + BLOWUP_SLACK:
         return []
     return [finding("length.blowup",

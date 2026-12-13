@@ -101,3 +101,9 @@ Intent is declared with an `l10n: subset` comment (own line or the line above th
 - Python version: 3.14.5
 - Ollama version / model tag (if relevant): not used
 - Consumer project and target path (if relevant): temporary fixture only
+
+---
+
+## Remaining for the projects
+
+The hub rule is fixed and verified; this report's Closed status covers the hub only. The two list notes recorded in `plans/followup_open_items_2026.11.30.md` item 10 stay on screen in their projects until each project adds the `l10n: subset` marker (own line or the line above) on the list that is a deliberate subset of the targets. The report does not name the two projects; the follow-up file names none either. A marked list that holds only target locales is silent; an unmarked list that lost a language still fires.
