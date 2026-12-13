@@ -18,7 +18,7 @@ Commands (``scripts/translate.py after_run ...``)::
 of it (``hub.after_run.app_files``): per language, the texts the copy does not
 hold as the translation file has them. It reads the project only; the copy it
 finds is kept in the tool's data folder, never in the project.
-``app-files-link`` keeps the owner's pick of that copy (Setup > Languages);
+``app-files-link`` keeps the owner's pick of that copy (Setup > After Translating);
 ``none`` says the app has no copy, ``auto`` finds it again. Neither runs a
 step or needs a click: they change only what the tool compares.
 

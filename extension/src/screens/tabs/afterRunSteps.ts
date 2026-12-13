@@ -1,6 +1,7 @@
 /*
- * Setup > Languages, section "After translation finishes" (UI plan 4.3a section 8, 9.6, work item 18): the
- * project's own steps after a translation run, over `translate.py after_run` (docs/contracts/after-run.v1.md).
+ * Setup > After Translating (tabs/after.ts; UI plan 4.3a section 8, 9.6, work item 18): the project's own steps after
+ * a translation run, over `translate.py after_run` (docs/contracts/after-run.v1.md). The steps were a closed card at the
+ * end of Setup > Languages until nobody found them; the logic below is unchanged by the move.
  *
  * Each step shows its command, whether it is allowed on this PC, "Run automatically after a run: Off / On" (Off by
  * default) and Run Now, with its last result, the time and Open Log. The owner's own act is needed to allow a step,
@@ -52,6 +53,8 @@ export interface StepView {
   command: string;
   irreversible: boolean;
   note: string | null;
+  /** One plain sentence: what the step does and why (see aboutOf). Never empty. */
+  about: string;
   enabled: boolean;
   changed: boolean;
   auto: boolean;
@@ -206,6 +209,40 @@ function clickData(step: AfterRunStep, action: AfterRunConfirm["action"]): After
   return { kind: "afterRun", action, name: step.name, command: step.command };
 }
 
+/** The first sentence of a text ("Merges the files. Runs first." gives "Merges the files."), trimmed. */
+function firstSentence(text: string): string {
+  const match = /^.*?[.!?](?=\s|$)/s.exec(text.trim());
+  return (match ? match[0] : text).trim();
+}
+
+/**
+ * The one plain sentence a step's row shows (what it does and why), so the owner reads a purpose and not a command.
+ * Order: the sentence the tool keeps for a ready-made step of that name (also for a project whose settings already
+ * hold the step, written before the sentences existed); else the first sentence of the step's own note; else a
+ * sentence from when the step runs. Fix: a step showed only its command and a long technical note.
+ */
+function aboutOf(ctx: TabContext, step: AfterRunStep, known: Map<string, string>): string {
+  const kept = known.get(step.name.toLowerCase());
+  if (kept) {
+    return kept;
+  }
+  if (step.note && step.note.trim()) {
+    return firstSentence(step.note);
+  }
+  switch (step.when ?? "after") {
+    case "before":
+      return ctx.t("Runs before each translation run, so the run starts from current files.");
+    case "before_commit":
+      return ctx.t("Runs right after translations are written, before they are committed.");
+    case "check":
+      return ctx.t("Checks the project after translating and reports what it found.");
+    case "manual":
+      return ctx.t("Runs only when you click Run Now.");
+    default:
+      return ctx.t("Runs after translations are written.");
+  }
+}
+
 /** The section's view model. `unsaved`: the project settings' Save to Project bar lists after_run. */
 export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   const result = ctx.check<AfterRunData>("after_run");
@@ -238,11 +275,19 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   }
   const list: AfterRunSteps = data.list;
   const names = new Set(list.steps.map((s) => s.name.toLowerCase()));
+  // The tool's plain sentence per ready-made step name, across every preset (a step added from one keeps its name).
+  const known = new Map<string, string>();
+  for (const p of data.presets) {
+    for (const [name, sentence] of Object.entries(p.about ?? {})) {
+      known.set(name.toLowerCase(), sentence);
+    }
+  }
   return {
     ...base, state: "ready", error, listError: list.error, approved: list.approved, logFolder: list.log_folder,
     canOpenLogs: !!ctx.revealFolder,
     steps: list.steps.map((s) => ({
-      name: s.name, command: s.command, irreversible: s.irreversible, note: s.note, enabled: s.enabled, changed: s.changed, auto: s.auto,
+      name: s.name, command: s.command, irreversible: s.irreversible, note: s.note, about: aboutOf(ctx, s, known),
+      enabled: s.enabled, changed: s.changed, auto: s.auto,
       last: s.last ? { ...s.last, logRef: ctx.ref(s.last.log) } : null,
       // Only an allowed step can run or be turned on; an irreversible one asks with its note instead of a token.
       runToken: s.enabled && !s.irreversible && ctx.oneClick ? ctx.oneClick(`afterRun:run:${s.name}`, clickData(s, "run")) : null,
@@ -952,7 +997,7 @@ export async function runBeforeSteps(ctx: TabContext): Promise<BeforeOutcome> {
   const failed = doc?.runs.find((r) => r.status !== "done");
   const why = doc?.refused[0]?.reason || (failed ? `${failed.name}: ${failed.result}` : "") || doc?.skipped[0]?.reason || out.summary;
   return { ok: false, log: out.log,
-    line: ctx.t("Not translated: a step before translation did not finish ({why}). Fix it on Setup > Languages, then translate again.", { why }) };
+    line: ctx.t("Not translated: a step before translation did not finish ({why}). Fix it on Setup > After Translating, then translate again.", { why }) };
 }
 
 /** Any other answer closes this section's question too, so its bar is not left open in a step's card. */

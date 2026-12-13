@@ -106,7 +106,7 @@ describe("after-run steps: the automatic runner", () => {
     assert.deepEqual(r.started[0].args, WRITTEN, "the cleanup a commit needs runs too, ahead of a commit by hand");
     assert.equal(r.started[0].click, false);
     assert.ok(!r.started[0].ownerGo);
-    assert.equal(r.started[0].tab, "languages");
+    assert.equal(r.started[0].tab, "after");
     assert.equal(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.outcome, "done");
   });
 

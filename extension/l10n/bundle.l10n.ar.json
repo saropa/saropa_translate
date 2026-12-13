@@ -459,7 +459,7 @@
   "Not saved. {reason} Try again.": "غير محفوظ. {reason} حاول مرة أخرى.",
   "Not stored. {reason}": "غير مخزن. {reason}",
   "Not translated": "غير مترجم",
-  "Not translated: a step before translation did not finish ({why}). Fix it on Setup > Languages, then translate again.": "غير مترجم: لم ينتهِ أحد الخطوات قبل الترجمة ({why}). أصلحها من إعدادات اللغات، ثم ترجم مرة أخرى.",
+  "Not translated: a step before translation did not finish ({why}). Fix it on Setup > After Translating, then translate again.": "غير مترجم: لم ينتهِ أحد الخطوات قبل الترجمة ({why}). أصلحها من إعدادات اللغات، ثم ترجم مرة أخرى.",
   "Not undone yet. Press Undo again.": "لم يتم التراجع عنه بعد. اضغط على \"تراجع\" مرة أخرى.",
   "Not undone: this text changed again. Undo the newer change first, then this one.": "غير مفكّك: تم تغيير هذا النص مرة أخرى. قم بإلغاء التغيير الأحدث أولاً، ثم قم بإلغاء هذا التغيير.",
   "Not undone: {count}. The log says why.": "غير مُعادِلة: {count}. السجل يوضح السبب.",

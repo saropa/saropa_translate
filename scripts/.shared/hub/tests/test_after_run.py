@@ -624,6 +624,15 @@ class ProjconfAndPresetTests(_Base):
         # No interpreter path of this PC is written into the project's settings.
         self.assertNotIn(os.path.dirname(sys.executable).casefold(), json.dumps(found[0]["steps"]).casefold())
 
+    def test_every_preset_step_has_a_plain_sentence(self):
+        """The After Translating screen shows one sentence per step: the tool keeps one per step name, outside the step."""
+        for preset in presets.presets(self.folder):
+            self.assertEqual(sorted(preset["about"]), sorted(s["name"] for s in preset["steps"]), preset["id"])
+            for sentence in preset["about"].values():
+                self.assertTrue(sentence.endswith("."), sentence)
+            # The step itself carries no such field: a step is written verbatim into the project's settings.
+            self.assertTrue(all("about" not in s for s in preset["steps"]))
+
     def test_site_preset(self):
         """saropa.com: suggested only for the site; refresh before a run, build after, both without the site's Git."""
         site = next(p for p in presets.presets(self.folder) if p["id"] == "saropa_com_pages")

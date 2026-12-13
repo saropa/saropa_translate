@@ -17,7 +17,7 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   "review_all", "issues",
   // Translate > Finish: what the project's Git says changed (checks/kinds/git.ts).
   "git",
-  // Setup > Languages: the project's own steps after a translation run (checks/kinds/afterRun.ts).
+  // Setup > After Translating: the project's own steps after a translation run (checks/kinds/afterRun.ts).
   "after_run",
   // Problems' Repairs card: the translated texts the app's own copy of the files does not hold (checks/kinds/appFiles.ts).
   "app_files",
@@ -751,7 +751,12 @@ export interface AfterRunPresets {
   schema: "after-run-presets.v1";
   presets: { id: string; name: string; suggested: boolean;
     steps: { name: string; command?: string | string[]; irreversible?: boolean; note?: string; exit_codes?: Record<string, string>;
-      script?: string; args?: string[]; cwd?: string; requires_python?: string; when?: AfterRunWhen }[] }[];
+      script?: string; args?: string[]; cwd?: string; requires_python?: string; when?: AfterRunWhen }[];
+    /**
+     * One plain sentence per step name: what the step does and why. Kept beside the steps (never inside one: a step
+     * is written verbatim into the project's settings). A hub older than this sends none.
+     */
+    about?: Record<string, string> }[];
 }
 
 /** guard.v1 (`translate.py guard <folder> status|install|remove [--preview] --json`). */

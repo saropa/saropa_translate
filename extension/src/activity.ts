@@ -45,8 +45,8 @@ export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   flutter: "translate", reports: "reports", bench: "benchmark", review_all: "review", issues: "issues",
   // The Git state is shown on Translate > Finish, so a failed read is fixed there.
   git: "finish",
-  // The steps after translation are shown on Setup > Languages, so a failed read is fixed there.
-  after_run: "languages",
+  // The steps after translation are shown on Setup > After Translating, so a failed read is fixed there.
+  after_run: "after",
   // The texts not yet in the app's files are shown in Problems' Repairs card, beside Run Update.
   app_files: "problems",
   // The Translate home shows texts waiting to be saved, with the button that saves them.
