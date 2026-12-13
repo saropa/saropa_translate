@@ -396,6 +396,9 @@
     const refusedNote = g.approvalNote;
     return card(t("finish.guard.title"), [
       el("p", { text: status }),
+      // A commit stopped by wrong texts is cleared on Problems; this card only links there.
+      el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
+        onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })),
       others.map(function (r) { return noteLine("attention", r.reason); }),
       // Fix (style guide 7.11): beside the approval line, other refusals showed with no way to clear them.
       others.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,

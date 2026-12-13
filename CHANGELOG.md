@@ -71,6 +71,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 - Issues and Problems are one screen named Problems: the default view is one sentence, the Fix button, a History toggle and closed groups; the Issues record (Open, Back Again, Fixed, Ignored, notes, Report an Issue) is the History view, and the old Issues name opens it
 - Reports shows a Fix on Problems link beside the texts that block a release, instead of a list with no fix of its own
+- Problems keeps every earlier detail behind its History toggle, labeled in plain words: the step list, progress and walk-through, counts by kind, filters, export, repair cards and the record's trend and sync line; Review, the Languages notes, the Translate language table and the commit check link to Problems instead of listing fixes of their own
 
 ### Internal
 

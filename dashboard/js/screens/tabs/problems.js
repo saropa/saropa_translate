@@ -187,6 +187,9 @@
       history: false };
     // The embedded record (issues.js, built once) and the newest "history" request already applied.
     let historyPart = null;
+    // Where the step-by-step top is drawn now (the top, or the History panel), and whether the Fix button already leads.
+    let headHost = null;
+    let simpleLead = false;
     let lastHistorySeq = 0;
     let selection = [];
     let lastFocusSeq = 0;
@@ -393,7 +396,10 @@
       // fewer controls at once). `more` holds the tools; `historyHost` holds the record of earlier problems.
       parts.historyBar = el("div", { class: "kit-actions pr-history-bar" });
       parts.historyHost = el("div", { class: "pr-history", hidden: true });
-      parts.more = el("div", { class: "pr-more", hidden: true }, [parts.totals, parts.totalsSlot, parts.plurals, parts.repairs, parts.toolbar,
+      parts.steps = el("div", { class: "pr-steps-host", role: "region", "aria-label": t("problems.history.steps_title") });
+      parts.more = el("div", { class: "pr-more", hidden: true }, [
+        // What is inside, in plain words, so nothing behind the toggle is a surprise.
+        el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
       parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.historyBar, parts.more, parts.historyHost,
         parts.listTitle, parts.actions, parts.actionsSlot, parts.lines]);
@@ -675,7 +681,8 @@
      * blue buttons never compete (item 8).
      */
     function mayLead() {
-      return !writeOff() && !state.confirm;
+      // The simple top's Fix N Problems is the one blue button, so a step button inside History stays gray.
+      return !writeOff() && !state.confirm && !simpleLead;
     }
 
     /**
@@ -991,18 +998,35 @@
      */
     function drawHead(status) {
       walkIds = [];
-      // The default top: one sentence and the one Fix button (owner: no step list, no totals, no chips up here).
-      if (status === "attention" && state.fixAll !== undefined && drawSimpleHead()) { return; }
+      headHost = parts.head;
+      simpleLead = false;
+      parts.steps.replaceChildren();
+      // The default top: one sentence and the one Fix button. The step list, progress, walk-through and held-text headlines
+      // are not dropped: with History open they are drawn in its panel, under "Steps and counts" (owner: hide nothing).
+      if (status === "attention" && state.fixAll !== undefined && drawSimpleHead()) {
+        if (view.history) {
+          headHost = parts.steps;
+          drawOldHead(status);
+        } else {
+          walk = null;
+        }
+        return;
+      }
+      drawOldHead(status);
+    }
+
+    /** The step-by-step top (guided path, one-step block, headline) drawn into headHost: the top itself, or History's panel. */
+    function drawOldHead(status) {
       if (status === "attention") {
         const active = root.document.activeElement;
-        const editing = active && parts.head.contains(active) && active.classList
+        const editing = active && headHost.contains(active) && active.classList
           && (active.classList.contains("pr-edit-input") || active.classList.contains("pr-bar-input")) ? active : null;
         const caret = editing && typeof editing.selectionStart === "number" ? [editing.selectionStart, editing.selectionEnd] : null;
         const block = pathBlock() || oneStepBlock();
         if (block) {
-          parts.head.replaceChildren(block);
+          headHost.replaceChildren(block);
           // A one-line block holds no run slot: the slot goes under it, so a result is never lost.
-          if (!parts.head.contains(parts.blockSlot)) { parts.head.appendChild(parts.blockSlot); }
+          if (!headHost.contains(parts.blockSlot)) { headHost.appendChild(parts.blockSlot); }
           // The editor node is kept across redraws; moving it drops focus, so it is given back.
           if (editing && holder.contains(editing) && editing.focus) {
             editing.focus();
@@ -1014,7 +1038,7 @@
       walk = null;
       drawHeadline(status);
       // No block: what its buttons started (a fix that cleared the last broken text) stays where the block was.
-      parts.head.appendChild(parts.blockSlot);
+      headHost.appendChild(parts.blockSlot);
     }
 
     /**
@@ -1053,6 +1077,7 @@
         if (button) { children.push(el("div", { class: "kit-actions" }, [button])); }
         children.push(el("p", { class: "kit-muted pr-explain", text: preview }));
         blockPrimary = true;
+        simpleLead = true;
       }
       children.push(kit.runSlot("fixall-problems"));
       const missing = (state.totals && state.totals.missing) || 0;
@@ -1072,7 +1097,7 @@
     /** The one History toggle under the top: it opens the record of earlier problems and the tools (filters, export). */
     function drawHistoryBar() {
       parts.historyBar.replaceChildren(kit.button({ label: view.history ? t("problems.history.hide") : t("problems.history.show"),
-        kind: "link", icon: view.history ? "chevron-down" : "chevron-right", busyOnClick: false,
+        kind: "link", icon: view.history ? "chevron-down" : "chevron-right", busyOnClick: false, title: t("problems.history.inside"),
         onClick: function () { view.history = !view.history; draw(); } }));
       parts.more.hidden = !view.history;
     }
@@ -1098,7 +1123,7 @@
 
     /** The headline: the clean verdict, or the worst kind's verdict when no block applies; nothing under a failure. */
     function drawHeadline(status) {
-      parts.head.replaceChildren();
+      headHost.replaceChildren();
       if (status === "failed") { return; }
       const totals = state.totals || {};
       // Green only when nothing is left, or nothing is left in the one language filtered to; a search or
@@ -1107,11 +1132,11 @@
       if (status === "success" || (onlyLanguage && !shownCountTotal())) {
         const title = view.locale ? t("problems.head.clean_in", { language: languageName(view.locale) }) : t("problems.head.clean");
         // The clean detail carries no language count: the language list below already says how many there are.
-        parts.head.appendChild(kit.headline({ tone: "ok", title: title,
+        headHost.appendChild(kit.headline({ tone: "ok", title: title,
           detail: tp("problems.head.clean_detail", totals.languages || 0) }));
         // "Nothing broken in German" links to the other languages (plan 7.5).
         if (view.locale) {
-          parts.head.appendChild(kit.button({ label: t("problems.head.other_languages"), kind: "secondary", busyOnClick: false, onClick: function () {
+          headHost.appendChild(kit.button({ label: t("problems.head.other_languages"), kind: "secondary", busyOnClick: false, onClick: function () {
             view.locale = null;
             draw();
           } }));
@@ -1123,7 +1148,7 @@
       if (!totals.broken && !totals.warnings && !totals.missing && !totals.unused && outsideHeadline(totals)) { return; }
       const worst = totals.broken ? ["broken", totals.broken] : totals.warnings ? ["warning", totals.warnings]
         : totals.missing ? ["missing", totals.missing] : ["unused", totals.unused || 0];
-      parts.head.appendChild(kit.headline({
+      headHost.appendChild(kit.headline({
         // The title is the verdict only: every count lives on the chips just below, so none is repeated here.
         tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1])
       }));
@@ -1174,9 +1199,9 @@
 
     /** One outside-the-totals headline, and its button beside it (the tab's one primary when blue). */
     function appendOutside(title, tone, button) {
-      parts.head.appendChild(kit.headline({ tone: tone, title: title }));
+      headHost.appendChild(kit.headline({ tone: tone, title: title }));
       if (button) {
-        parts.head.appendChild(el("div", { class: "kit-actions" }, [button]));
+        headHost.appendChild(el("div", { class: "kit-actions" }, [button]));
         blockPrimary = true;
       }
     }
@@ -1822,7 +1847,8 @@
       // fix the tool's plain reason; the raw detail stays in the open card ("Found").
       // A row with no button says why in its one line (owner: every row has a button or a why-no-fix sentence).
       const what = row.kind === HELD ? heldWhy(row) : row.skip ? whyText(row)
-        : !row.actions.length ? t("problems.why.no_button") : t("problems.kind." + row.kind);
+        : row.kind === MAYBE_USED ? t("problems.why.maybe_used")
+        : !firstActionId(row) ? t("problems.why.no_button") : t("problems.kind." + row.kind);
       return el("span", { class: "pr-compact" }, [
         row.severity === "unused" || row.kind === MAYBE_USED ? null : kit.flag(row.locale, { label: lang, name: lang }),
         row.severity === "unused" || row.kind === MAYBE_USED ? null : el("span", { class: "pr-lang", text: lang }),

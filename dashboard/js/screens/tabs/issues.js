@@ -395,8 +395,8 @@
       if (off) { return; }
       // A failure with nothing good before it has no list to show.
       const none = status === "failed" && !state.stale;
-      // The top block (lead fix, Fix All) is Problems' own Fix N Problems when embedded: not drawn twice.
-      slots.summaryCard.hidden = none || embedded;
+      // Embedded, the summary (count, trend, sync line) stays; only its two fix buttons are Problems' own Fix N Problems.
+      slots.summaryCard.hidden = none;
       slots.listCard.hidden = none;
       slots.summary.draw([status, state.summary, state.level, state.syncError, state.notes && state.notes.sync, state.checkedAt,
         state.busy, (state.issues || []).length, state.trend || null, state.fixAll, state.allResult, state.allNote,
@@ -582,7 +582,8 @@
         detail = t(state.level === "problem" ? "issues.summary.broken_detail" : "issues.summary.warning_detail",
           { number: kit.number(lead.number), title: titleOf(lead) });
       }
-      const button = lead ? leadButton(lead) : null;
+      // Embedded in Problems, the one Fix button of that screen does this work; the sentence naming the issue stays.
+      const button = lead && !embedded ? leadButton(lead) : null;
       const busy = (state.busy || []).indexOf("sync") >= 0;
       // The record missed the last check: the line and its fix, inside this card (every warning has a fix).
       // Not after a failed read: the failure block above already offers Update Issue List.
@@ -605,7 +606,7 @@
         // Update Issue List's progress and failure appear here, under its button.
         state.status === "failed" ? null : kit.runSlot("summary"),
         noteLine(ctx, state.notes && state.notes.sync, { synced: t("issues.sync.done") }),
-        state.status === "failed" ? null : fixAllPart()
+        state.status === "failed" || embedded ? null : fixAllPart()
       ];
     }
 
