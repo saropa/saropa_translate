@@ -257,6 +257,13 @@ export interface RunState {
   projectStep?: boolean;
   /** The ended run says it changed no translation file (wroteNothing.ts): no step after translation follows it. */
   wroteNothing?: boolean;
+  /**
+   * Activity plan Step 5: the background helper job this run is (a translation or redo a person clicked joins the
+   * helper's line). Activity lists the job itself, so it does not list this run a second time.
+   */
+  jobId?: string;
+  /** The job waits in the helper's line, or is paused there; the card says "added to the line" until it runs. */
+  waiting?: boolean;
   /** The run found nothing to do and was taken off the run bar (RunRequest.quietWhen): no notice is shown for it. */
   quiet?: boolean;
   /**

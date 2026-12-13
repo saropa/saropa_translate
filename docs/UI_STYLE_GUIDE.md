@@ -266,11 +266,13 @@ except a spinner. Under reduce motion nothing moves.
 ### 6.2 Progress
 
 - Progress bars are 4 px and show **done of total and percent**; an unknown total is an indeterminate bar
-  with the step name.
-- A running translation shows its measured speed (words a minute) and expected end as a 12-hour clock time,
-  only after 3 texts and 10 seconds ("Measuring speed..." before). No other screen shows a time estimate.
-- A translation run offers **Pause** and **Pause After {language}** beside **Stop**; Resume works after a
-  restart. A Redo is a translation run and shows the same.
+  with the step name. A job's bar is drawn on Activity only (4).
+- A running translation shows its measured speed and expected end as a 12-hour clock time, on its Activity row,
+  from the one pace the background helper works out (`jobs.v2` progress), "Measuring speed..." until it has one.
+  No other screen shows a time estimate.
+- A translation offers **Pause** and **Pause After {language}** beside **Stop** on Activity; it waits in the
+  helper's line, so Resume works after an editor reload or a restart (Resume Line after a helper stop). A Redo is
+  a translation and shows the same.
 - A long run shows the current item ("German: appTitleCount").
 
 ### 6.3 Charts
@@ -329,10 +331,13 @@ except a spinner. Under reduce motion nothing moves.
 12. **A click's success is not repeated.** When the screen already shows the result (a row turning to
     "allowed"), no result box follows; only a refusal gets a line. The button says what is happening
     ("Allowing...") at the click.
-13. **One model run at a time.** While a model run goes in this window (any screen) or the background helper
-    translates the open project, a second model run is refused, not queued, on the clicked card's own line:
-    "A translation is running." with **Show It**, which opens Translate > Activity on every tab (this window's
-    translation or Redo and the background helper's jobs are all listed there). The status bar's click on a running
+13. **One model run at a time, through the one line.** A translation or Redo a person clicks (Translate, Review,
+    Overview, Problems) is added to the background helper's line, never refused: the card says "{label}: added to
+    the line." with **Show in Activity** until the helper starts it, then "{label}: running.", and its result when
+    it ends. A model run that has not moved to the line yet (Compare Models, the speed test, a trial, the meaning
+    check) is refused while another model run goes, on the clicked card's own line: "A translation is running."
+    with **Show It**, which opens Translate > Activity on every tab (this window's runs and the background
+    helper's jobs are all listed there). The status bar's click on a running
     or paused job and the status menu's **Open Activity** open the same tab.
 14. **Progress, results and errors open where the click was.** The run bar, question, result line, error and Undo of
     a button show in that button's own card or step, directly under it: never at the top of the screen, in a banner or

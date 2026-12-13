@@ -251,6 +251,15 @@ describe("run bar", () => {
     assert.equal(one(l.screen, "sr-only").textContent, "Started: Checking the project");
   });
 
+  // Activity plan Step 5: a translation in the helper's line says so until the helper starts it.
+  it("a run waiting in the helper's line says it was added to the line", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, waiting: true, jobId: "j1" } } });
+    assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: added to the line.");
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, waiting: false, jobId: "j1" } } });
+    assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: running.");
+  });
+
   it("a finished run turns into its summary with Open Log, and no Show in Activity", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: RUN } });

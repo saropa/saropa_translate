@@ -1,0 +1,201 @@
+/*
+ * Activity plan Step 5: a translation run or redo a person clicks joins the background helper's line instead of running
+ * in this window. The card that started it gets the same outcome as before (cause words, tally, backup runs for Undo
+ * This Run, the log), built from the job's end; Activity lists the job once, as the helper's. A fake line stands in for
+ * the helper: nothing is spawned and no model runs.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import { RunState } from "../../src/screens/protocol";
+import { QueueSubmit, QueuedJob, RunQueue, RunRequest, RunService, RunServiceDeps, localesOfArgs } from "../../src/screens/runService";
+import { FakeSpawn, flush } from "./fakeChild";
+import { t } from "./helpers";
+
+const PROJECT = "D:\\src\\my_app";
+/** A real translation run of the Translate tab: a click, so it carries the go-ahead and joins the line. */
+const TRANSLATE: RunRequest = { tab: "translate", label: "Translating", script: "translate", args: ["run", PROJECT, "--locale", "de"],
+  ownerGo: true, click: true, writesProject: true, writesLocales: "args", log: "always" };
+/** A Review redo. */
+const REDO: RunRequest = { tab: "review", label: "Redoing", script: "translate", args: ["redo", "run", PROJECT, "--select", "x.json"],
+  ownerGo: true, click: true, writesProject: true, writesLocales: "all", log: "always" };
+/** Compare Models: a model run that has not moved to the line yet (Step 6). */
+const BENCH: RunRequest = { tab: "benchmark", label: "Comparing models", script: "translate", args: ["bench_run", "--size", "s"],
+  ownerGo: true, click: true, log: "always", anchor: "bench" };
+
+/** A fake helper line: records what was submitted and lets a test move each job along. */
+class FakeLine implements RunQueue {
+  readonly submitted: QueueSubmit[] = [];
+  readonly stopped: string[] = [];
+  refuse: string | null = null;
+  private readonly followed = new Map<string, { each: (job: QueuedJob) => void; done: (job: QueuedJob) => void }>();
+
+  submit(job: QueueSubmit): Promise<{ jobId: string } | { problem: string }> {
+    this.submitted.push(job);
+    return Promise.resolve(this.refuse ? { problem: this.refuse } : { jobId: `j${this.submitted.length}` });
+  }
+
+  follow(jobId: string, each: (job: QueuedJob) => void): Promise<QueuedJob> {
+    return new Promise((done) => this.followed.set(jobId, { each, done }));
+  }
+
+  stop(jobId: string): void {
+    this.stopped.push(jobId);
+  }
+
+  /** Tell the follower of *jobId* its new row; a final state ends the wait. */
+  move(jobId: string, job: QueuedJob): void {
+    const f = this.followed.get(jobId)!;
+    f.each(job);
+    if (["done", "failed", "stopped"].includes(job.state)) {
+      this.followed.delete(jobId);
+      f.done(job);
+    }
+  }
+}
+
+/** A run service over the fake line; `over` replaces any dependency. */
+function service(over: Partial<RunServiceDeps> = {}) {
+  const spawn = new FakeSpawn();
+  const line = new FakeLine();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "st-queue-test-"));
+  const changes: { section: string; run: RunState }[] = [];
+  const checks: string[] = [];
+  let n = 0;
+  const s = new RunService({
+    t, repo: () => "T", python: () => ["py"], logRoot: () => dir, env: () => ({}), now: () => new Date(1_800_000_000_000),
+    suspendWatch: () => ({ dispose: () => undefined }), requestCheck: (kind) => checks.push(kind),
+    onChange: (section, run) => changes.push({ section, run }), spawn: spawn.spawn, newId: () => `r${++n}`,
+    writeLog: () => "L", project: () => PROJECT, pauseDir: () => dir, queue: line, ...over,
+  });
+  return { s, spawn, line, changes, checks };
+}
+
+/** A cause record as the runner keeps it from the child's line. */
+const cause = (code: string, facts: Record<string, string | number> = {}) => ({ v: 1, code, ...facts });
+
+describe("translation runs join the helper's line (Activity plan Step 5)", () => {
+  it("submits a clicked translation to the line and starts no child here", async () => {
+    const { s, spawn, line, changes } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    assert.equal(spawn.calls.length, 0, "the helper runs it, not this window");
+    assert.deepEqual(line.submitted, [{ kind: "translate", script: "translate", args: ["run", PROJECT, "--locale", "de"],
+      label: "Translating", project: PROJECT, locales: ["de"] }]);
+    // The card says it waits in the line until the helper starts it; Activity lists the job itself (jobId).
+    const first = changes[0].run;
+    assert.equal(first.phase, "running");
+    assert.equal(first.waiting, true);
+    assert.equal(s.state("run")!.jobId, "j1");
+    line.move("j1", { state: "running" });
+    assert.equal(s.state("run")!.waiting, false, "running in the helper now");
+  });
+
+  it("gives the card the same outcome as a run of its own when the job ends", async () => {
+    const { s, line, checks } = service();
+    const pending = s.start(TRANSLATE);
+    await flush();
+    line.move("j1", { state: "done", log: "D:\\logs\\run.log", updated_at: "2027-01-15T08:00:00.000Z",
+      result: { code: 0, parts: ["b1", "b2"], causes: [cause("run_tally", { locale: "de", written: 4, held: 1, failed: 0 })] } });
+    const outcome = await pending;
+    assert.equal(outcome.ok, true);
+    assert.equal(outcome.reason, "exit");
+    assert.equal(outcome.log, "D:\\logs\\run.log");
+    assert.equal(outcome.endedAt, "2027-01-15T08:00:00.000Z");
+    const ended = s.state("run")!;
+    assert.equal(ended.phase, "done");
+    assert.deepEqual(ended.tally, { de: { written: 4, held: 1, failed: 0 } });
+    assert.ok(!("waiting" in ended), "an ended run waits for nothing");
+    // Undo This Run takes back every part's backup, newest first, as for a run of this window.
+    assert.deepEqual(s.undoPlan(ended.id), { kind: "run", project: PROJECT, parts: ["b2", "b1"], locales: ["de"] });
+    assert.ok(checks.includes("project"), "the project is checked again after the job wrote");
+  });
+
+  it("words a failed job's cause, and a stopped one as stopped", async () => {
+    const { s, line } = service();
+    const failing = s.start(TRANSLATE);
+    await flush();
+    line.move("j1", { state: "failed", cause: "Ollama is not running",
+      result: { code: 1, causes: [cause("ollama_not_running")], tail: ["Error: Ollama is not running"] } });
+    const failed = await failing;
+    assert.equal(failed.ok, false);
+    assert.equal(failed.cause?.code, "ollama_not_running");
+    assert.equal(s.state("run")!.phase, "failed");
+    const stopping = s.start(TRANSLATE);
+    await flush();
+    // Stop on the card goes to the helper, which ends the job; the outcome comes from its end.
+    assert.equal(s.stop(s.state("run")!.id), true);
+    assert.deepEqual(line.stopped, ["j2"]);
+    line.move("j2", { state: "stopped", result: { code: null } });
+    const stopped = await stopping;
+    assert.equal(stopped.reason, "cancel");
+    assert.equal(s.state("run")!.phase, "stopped");
+  });
+
+  it("says the helper's refusal on the card, and runs nothing", async () => {
+    const { s, line, spawn } = service();
+    line.refuse = "The background helper did not start.";
+    const outcome = await s.start(TRANSLATE);
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.reason, "no_tool", "a start that never reached the line, as a refused start");
+    assert.equal(outcome.summary, "The background helper did not start.");
+    assert.equal(s.state("run")!.phase, "failed");
+    assert.equal(spawn.calls.length, 0);
+  });
+
+  it("queues a redo as kind redo, and keeps its selection file until the job ends", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "st-queue-redo-"));
+    const select = path.join(dir, "x.json");
+    fs.writeFileSync(select, "{}");
+    const { s, line } = service();
+    const pending = s.start({ ...REDO, files: [select] });
+    await flush();
+    assert.equal(line.submitted[0].kind, "redo");
+    assert.equal(line.submitted[0].project, PROJECT);
+    // Paused on Activity: the job waits in the line and still needs the file.
+    line.move("j1", { state: "paused" });
+    assert.ok(fs.existsSync(select));
+    assert.equal(s.state("run")!.waiting, true);
+    line.move("j1", { state: "done", result: { code: 0 } });
+    await pending;
+    assert.ok(!fs.existsSync(select), "the selection goes once the redo ended for good");
+  });
+
+  it("does not hold a queued run back for the helper's own work, but does for a model run of this window", async () => {
+    const helper = service({ helperTranslating: () => true });
+    void helper.s.start(TRANSLATE);
+    await flush();
+    assert.equal(helper.line.submitted.length, 1, "the line runs one job at a time; the helper's job is not in the way");
+    const { s, line, spawn } = service();
+    void s.start(BENCH);
+    assert.equal(spawn.calls.length, 1, "Compare Models still runs in this window (Step 6)");
+    const outcome = await s.start(TRANSLATE);
+    assert.equal(outcome.reason, "busy");
+    assert.equal(outcome.cause?.code, "model_busy");
+    assert.equal(line.submitted.length, 0);
+    // A queued run is the helper's work, so it does not hold back this window's model runs as a local one would.
+    const other = service({ helperTranslating: () => false });
+    void other.s.start(TRANSLATE);
+    await flush();
+    assert.equal(other.s.modelRunning(), null);
+  });
+
+  it("runs here as before without the line, or for a run without the person's go-ahead", async () => {
+    const without = service({ queue: undefined });
+    void without.s.start(TRANSLATE);
+    assert.equal(without.spawn.calls.length, 1);
+    const { s, line, spawn } = service();
+    void s.start({ ...TRANSLATE, ownerGo: false });
+    assert.equal(spawn.calls.length, 1);
+    void s.start({ ...TRANSLATE, tab: "problems", args: ["run", PROJECT, "--dry-run", "--json"] });
+    assert.equal(line.submitted.length, 0, "a count runs no model and stays a quick action");
+  });
+
+  it("reads the languages of a command line in both spellings", () => {
+    assert.deepEqual(localesOfArgs(["run", "p", "--locale", "de", "--locale=fr", "--key=a"]), ["de", "fr"]);
+    assert.deepEqual(localesOfArgs(["redo", "run", "p"]), []);
+  });
+});
