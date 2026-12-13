@@ -36,6 +36,11 @@ export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "rem
   | "allowDiff"
   /** Add to Glossary (settings UI plan 4.5, ruling O-S2): one fixed translation in the project's glossary. */
   | "glossary"
+  /**
+   * Revert to English: a translation holding letters of another script (Korean in Hebrew) removed, so the app shows
+   * English; no model, one backup, Undo (`repair --revert-script`).
+   */
+  | "revertEnglish"
   /** Translate Again: a held text sent once more on purpose (`run --key`; a model run, inline confirm). */
   | "retry"
   /**
@@ -536,6 +541,21 @@ function placesOf(p: Problem): { file: string; line: number }[] {
   return [...own, ...code].slice(0, MAX_WHERE);
 }
 
+/** The check a Revert to English acts on, and the one other script check that may sit beside it on the row. */
+const REVERT_HARD_CHECK = "script.foreign_letters";
+const REVERT_CHECKS: readonly string[] = [REVERT_HARD_CHECK, "script.wrong"];
+
+/**
+ * True when a row's text is a wrong-script translation that Revert to English may take back: letters of another
+ * script (the hard check) and no other script finding (a script variety problem has its own handling). An older
+ * tool that sends no check ids offers nothing here, so a button never promises what the tool would refuse.
+ */
+export function revertable(p: Pick<Problem, "kind" | "severity" | "checks">): boolean {
+  const checks = p.checks || [];
+  return p.kind === "script_wrong" && p.severity === "broken" && checks.includes(REVERT_HARD_CHECK)
+    && checks.every((c) => REVERT_CHECKS.includes(c));
+}
+
 /** The actions a problem row offers, worst-fit last; the screen shows the first ones as buttons. */
 export function problemActions(p: Problem, repair: Repair | null, dev: boolean): RowAction[] {
   const actions: RowAction[] = [];
@@ -560,6 +580,10 @@ export function problemActions(p: Problem, repair: Repair | null, dev: boolean):
   // A glossary entry needs an English term to start from; every problem row of a text has one.
   if (p.english.trim()) {
     actions.push("glossary");
+  }
+  // Wrong-script text: the bulk way back to English, before the one-at-a-time Remove (hundreds of rows at once).
+  if (revertable(p)) {
+    actions.push("revertEnglish");
   }
   // A missing text has no translation to remove.
   if (p.severity !== "missing") {
@@ -1123,6 +1147,14 @@ export function pluralApplyResult(json: unknown): { texts: number; files: number
 /** `repair <project> --apply --select FILE --json` (repair-apply.v1). */
 export function repairApplyArgs(project: string, selectFile: string): string[] {
   return ["repair", "--apply", "--select", selectFile, "--json", "--", project];
+}
+
+/**
+ * `repair <project> --revert-script --apply --select FILE --json` (repair-apply.v1): the selected wrong-script
+ * translations removed in one run with one backup. The file lists problem ids, which are the rows' own ids.
+ */
+export function revertEnglishArgs(project: string, selectFile: string): string[] {
+  return ["repair", "--revert-script", "--apply", "--select", selectFile, "--json", "--", project];
 }
 
 /** `set <project> <key> <locale> <value> --resource R`: write one translation. */

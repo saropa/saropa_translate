@@ -267,6 +267,9 @@ _PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra", _SHARED})
 _PLURAL_FIXED = frozenset({"icu.categories", _SHARED})
 # The markup check line_break_fix acts on: a typed backslash-n where English has a real break.
 _LINE_BREAK_CHECKS = frozenset({"newline.escaped"})
+# The checks markup_fix acts on: a [[x]] token lost, spaced or out of order. Edge whitespace or newline
+# findings in the same row mean more is wrong than tokens, so such a row is left to a person.
+_MARKUP_TOKEN_CHECKS = frozenset({"parity.count", "parity.pair_order"})
 
 
 def candidate(row: Row) -> fixes.Fix:
@@ -280,6 +283,10 @@ def candidate(row: Row) -> fixes.Fix:
     # Only the typed line break wrong in this row's markup: anything else there needs a person.
     elif row.kind == kinds.MARKUP and row.checks <= _LINE_BREAK_CHECKS:
         fix = fixes.line_break_fix(english, value)
+    # Only the count or order of paired tokens wrong (html_tm [[x]] tokens): spacing and a swapped pair are
+    # mechanical; markup_fix says why any other case has no safe fix (repair.skip.markup_tokens).
+    elif row.kind == kinds.MARKUP and row.checks <= _MARKUP_TOKEN_CHECKS:
+        fix = fixes.markup_fix(english, value, row.ctx)
     else:
         raise fixes.NoFix(fixes.NO_SAFE_FIX)
     if not revalidate(row, fix.after):

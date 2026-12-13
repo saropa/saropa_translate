@@ -1919,6 +1919,8 @@
         if (action === "allowDiff") { add("allowDiff", "pass", t("problems.action.allow_diff")); }
         if (action === "glossary") { add("glossary", "book", t("problems.menu.glossary")); }
         if (action === "remove") { add("remove", "trash", t("problems.menu.remove")); }
+        // Wrong-script text: one run takes it back to English, with a backup and Undo (no model).
+        if (action === "revertEnglish") { add("revertEnglish", "history", t("problems.menu.revert")); }
         if (action === "removeUnused") { add("removeUnused", "trash", t("problems.action.remove_unused")); }
         if (action === "meaning") { add("meaning", "beaker", t("problems.menu.meaning")); }
         if (action === "where") {
@@ -1977,6 +1979,7 @@
       if (action === "accept") { ctx.op("accept", { ids: textIds(row), row: row.id }); return; }
       if (action === "reject") { ctx.op("reject", { id: row.id }); return; }
       if (action === "remove") { ctx.op("remove", { ids: [row.id] }); return; }
+      if (action === "revertEnglish") { ctx.op("revertEnglish", { ids: [row.id] }); return; }
       if (action === "removeUnused") { removeUnused([row.id]); return; }
       if (action === "keepText") { ctx.op("keepText", { id: row.id }); return; }
       if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
@@ -2827,6 +2830,7 @@
       const accept = chosen.filter(needsCheck);
       const fine = has("fine");
       const remove = has("remove");
+      const revert = has("revertEnglish");
       const unused = has("removeUnused");
       // Named, so the out-of-date gate below can tell the two repair writes from the other bulk actions.
       const writeFix = function () { ctx.op("fix", { ids: ids(fix) }); };
@@ -2838,6 +2842,8 @@
       if (fine.length) { specs.push([tp("problems.bulk.fine", fine.length), "check", function () { ctx.op("fine", { ids: ids(fine), reason: FINE_REASONS[0] }); }]); }
       // One translation per text and language: the removal count is a text count too.
       if (remove.length) { specs.push([tp("problems.bulk.remove", textCount(remove)), "trash", function () { ctx.op("remove", { ids: ids(remove) }); }]); }
+      // Hundreds of wrong-script texts in one click: one run, one backup, Undo on the result line.
+      if (revert.length) { specs.push([tp("problems.bulk.revert", textCount(revert)), "history", function () { ctx.op("revertEnglish", { ids: ids(revert) }); }]); }
       if (unused.length) { specs.push([tp("problems.bulk.remove_unused", unused.length), "trash", function () { removeUnused(ids(unused)); }]); }
       const off = writeOff();
       const buttons = specs.map(function (spec, i) {

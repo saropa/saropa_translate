@@ -15,8 +15,9 @@ from hub.adapters import base
 from . import kinds as K
 from .catalogs import Catalogs
 
-# The kinds hub/repair/engine.candidate can repair.
-REPAIRABLE = frozenset({K.PLACEHOLDER, K.PLURAL})
+# The kinds hub/repair/engine.candidate can repair. MARKUP: a typed line break made real, or the spacing or
+# order of [[x]] tokens (rows with no safe repair still get none: ``plan`` marks only rows the engine fixes).
+REPAIRABLE = frozenset({K.PLACEHOLDER, K.PLURAL, K.MARKUP})
 
 
 def fill(rows: list[dict], judged: Catalogs, root: Path, config, hub: Path | None = None) -> str:
