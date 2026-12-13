@@ -20,8 +20,10 @@ import { StatusLevel } from "./status";
  * card is on Problems, its project notes are on Setup > Languages, and Check Every Project is on Reports.
  */
 // W10: Compare Models ("benchmark") moved to the end of Setup, so it follows Projects here too.
+// "after" (labeled "After Translating"): the project's own steps after a run (publish, code generation). It sat as the last, closed
+// part of Languages, where nobody found it; it is its own Setup step now, right after the languages it follows.
 // "logs" (owner request: failed work must leave something to inspect) is the last Check tab: every dated run log.
-export const TAB_IDS = ["engines", "languages", "settings", "projects", "benchmark", "translate", "review", "finish", "problems", "issues", "reports",
+export const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "benchmark", "translate", "review", "finish", "problems", "issues", "reports",
   "logs"] as const;
 export type TabId = typeof TAB_IDS[number];
 
@@ -57,10 +59,11 @@ export type SectionId = typeof SECTION_IDS[number];
  */
 export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   // Languages (UI plan 4.3a) is the project's own setup, second: after the engine, before the first run.
+  // After Translating is the third: what the project does with the translations once they are written.
   // Projects (UI plan 4.3b, owner ruling) is the one tool-wide list: on/off for background runs and priority.
   // Compare Models (tab id "benchmark") is optional (UI plan 4.1); W10 (UX redesign 7.6) puts it last, where it no
   // longer reads as a required step between Languages and Settings.
-  setup: ["engines", "languages", "settings", "projects", "benchmark"],
+  setup: ["engines", "languages", "after", "settings", "projects", "benchmark"],
   // Finish (UI plan 9.1, labeled "Commit" since W10) closes the job: see, compare and commit the translation files a
   // run changed. The id stays "finish": links and saved state name it.
   run: ["translate", "review", "finish"],

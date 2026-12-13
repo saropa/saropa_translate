@@ -101,11 +101,26 @@ def _site_steps() -> list[dict]:
     ]
 
 
+def _about(steps: list[dict], keys: list[str]) -> dict[str, str]:
+    """One plain sentence per step, keyed by the step's name: what it does and why it is offered.
+
+    The sentences are kept beside the steps, never inside them: a step is written verbatim into the project's
+    settings, which accept only their own fields. The screen "After Translating" looks a listed step up here by
+    name, so a project whose settings already hold the step (added before these sentences existed) gets the
+    sentence too, instead of the first line of a long technical note.
+    """
+    return {step["name"]: t(key) for step, key in zip(steps, keys)}
+
+
 def presets(folder: Path) -> list[dict]:
-    """Every preset: ``{"id", "name", "suggested", "steps"}``; ``suggested`` when *folder* looks like its project."""
+    """Every preset: ``{"id", "name", "suggested", "steps", "about"}``; ``suggested`` when *folder* looks like its project."""
     contacts = Path(folder).joinpath(*_CONTACTS_MARKER).is_file()
     site = Path(folder).joinpath(*_SITE_MARKER).is_file()
+    contacts_steps = _contacts_steps()
+    site_steps = _site_steps()
     return [{"id": "saropa_contacts_upload", "name": t("after_run.preset.contacts.name"),
-             "suggested": contacts, "steps": _contacts_steps()},
+             "suggested": contacts, "steps": contacts_steps,
+             "about": _about(contacts_steps, ["after_run.preset.contacts.regen.about", "after_run.preset.contacts.publish.about"])},
             {"id": "saropa_com_pages", "name": t("after_run.preset.site.name"),
-             "suggested": site, "steps": _site_steps()}]
+             "suggested": site, "steps": site_steps,
+             "about": _about(site_steps, ["after_run.preset.site.refresh.about", "after_run.preset.site.build.about"])}]

@@ -771,6 +771,7 @@
               "enum": [
                 "engines",
                 "languages",
+                "after",
                 "settings",
                 "projects",
                 "benchmark",
