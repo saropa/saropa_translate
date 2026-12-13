@@ -197,8 +197,8 @@ describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
     // Setup 5 (Engine, Languages, Compare Models, Settings, Projects), Translate 3 (Translate, Review, Finish), Check 3
-    // (Problems, Issues, Reports: W9 merged Overview into the Translate home), plus Check > Logs (the dated run logs).
-    assert.equal(TABS.length, 12);
+    // (Problems, Issues, Reports: W9 merged Overview into the Translate home), plus Check > Logs (the dated run logs) and Setup > After Translating.
+    assert.equal(TABS.length, 13);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));

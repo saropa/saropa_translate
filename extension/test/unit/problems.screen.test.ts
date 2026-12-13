@@ -1537,3 +1537,39 @@ describe("Problems screen: group count", () => {
     assert.ok(groups.length >= 1 && groups.length <= 12, `group headers: ${groups.length}`);
   });
 });
+
+describe("Problems screen: every row has a button or a why-no-fix sentence", () => {
+  it("each listed row shows a named button or says why nothing can be done, in the closed and the History-open view", () => {
+    for (const simple of [true, false]) {
+      const s = screen();
+      s.simple = simple;
+      s.show(model());
+      const panel = s.panel();
+      openGroups(panel);
+      const rows = panel.findAll((el) => el.tagName === "li" && el.classList.contains("kit-row") && !!el.getAttribute("data-id") && shown(el));
+      assert.ok(rows.length > 0);
+      for (const r of rows) {
+        const named = r.findAll((el) => el.tagName === "button" && el.textContent.trim().length > 0 && !el.classList.contains("kit-row-open")).length > 0;
+        const why = /Nothing here can fix this|may still build|no safe fix|Why|cannot|can't|needs|written|Edit/i.test(r.textContent);
+        assert.ok(named || why, `row ${r.getAttribute("data-id")} has neither a button nor a sentence: ${r.textContent} | ${r.className}`);
+      }
+    }
+  });
+
+  it("counts the controls with a row ticked and with History open", () => {
+    const open = screen();
+    open.show(model());
+    const count = (n: FakeElement) => n.findAll((el) => (el.tagName === "button" || el.tagName === "select" ||
+      (el.tagName === "input" && el.getAttribute("type") !== "checkbox")) && shown(el) && !el.classList.contains("kit-group-toggle")).length;
+    const withHistory = count(open.panel());
+    console.log(`controls with History open (groups closed): ${withHistory}`);
+    const ticked = screen();
+    ticked.simple = true;
+    ticked.show(model());
+    openGroups(ticked.panel());
+    const box = ticked.panel().findAll((el) => el.tagName === "input" && el.getAttribute("type") === "checkbox" && shown(el))[0];
+    if (box) { box.click(); }
+    console.log(`controls with a row ticked: ${count(ticked.panel())}`);
+    assert.ok(withHistory > 3);
+  });
+});

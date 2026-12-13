@@ -213,5 +213,6 @@
   "review.narrow.accepted_caption": "In the Approved and Locked groups:",
   "review.narrow.stricter_caption": "In the Fails a newer check group:",
   "review.narrow.check.named": "{problem} ({id})",
-  "review.restore.more_files": "{first} and {count} more files"
+  "review.restore.more_files": "{first} and {count} more files",
+  "review.link.problems": "Show in Problems"
 }
