@@ -29,7 +29,7 @@ export interface DaemonBlock {
   last_error: string | null;
 }
 
-/** One job row of jobs.v1. */
+/** One job row of jobs.v1 or jobs.v2. */
 export interface JobRow {
   job_id: string;
   project: string;
@@ -64,6 +64,20 @@ export interface JobRow {
   retries?: number;
   /** The job's own run log (<project>/reports/<day>/<stamp>_helper_translate.log); absent from an older helper. */
   log?: string | null;
+  // jobs.v2 (Activity plan 5.2, docs/contracts/jobs.v2.md): each absent from a jobs.v1 helper.
+  /** The job's kind ("strings" for the helper's own worker, "translate", "download_model"...). */
+  kind?: string;
+  /** Plain words naming the job, when its client gave one. */
+  label?: string | null;
+  /** Who gave the go-ahead and when; null while the job waits for the owner's Allow This Run. */
+  consent?: { by: string; at: string } | null;
+  /** The id of the job this one follows (an after-run step behind its translation). */
+  chain?: string | null;
+  /** What an ended job did: verdict, counts, next action, backup id for Undo This Run. */
+  result?: Record<string, unknown> | null;
+  /** Progress worked out once by the helper; pace is null until measured (style guide 6.2). */
+  progress?: { done: number; total: number; item: { locale?: string; key?: string; text?: string } | null;
+    pace: { per_minute: number; ends_at: string | null } | null } | null;
 }
 
 /** One alert row of jobs.v1. */
@@ -95,7 +109,7 @@ export interface IdleCheck {
 export interface StatusDoc {
   /** Absent from a helper older than this field. */
   idle_check?: IdleCheck;
-  schema: "jobs.v1";
+  schema: "jobs.v1" | "jobs.v2";
   generated_at: string;
   daemon: DaemonBlock;
   jobs: JobRow[];

@@ -54,6 +54,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [projects-list.v1.md](projects-list.v1.md) | `projects list --json` | W2-15 |
 | [keys-list.md](keys-list.md) | `keys list --json` | W2-15 |
 | [daemon-status.v1.md](daemon-status.v1.md) | `daemon status --json` | W2-15 |
+| [jobs.v2.md](jobs.v2.md) | the helper's status document and job record (`GET /api/status`, `status.json`) | Activity plan Step 2 |
 | [catalog-check.v1.md](catalog-check.v1.md) | `catalog_check <project> --format json` | W2-15 |
 | [manifest-check.v1.md](manifest-check.v1.md) | `manifest <project> --check --json` | W2-15 |
 | [profile-storage.md](profile-storage.md) | `profile_storage <folder>... --json` | W2-15 |

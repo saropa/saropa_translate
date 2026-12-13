@@ -9,7 +9,7 @@
 import * as fs from "fs";
 import * as http from "http";
 
-import { SESSION_SCHEMA, STATUS_SCHEMA, TOKEN_HEADER } from "./contract";
+import { SESSION_SCHEMA, STATUS_SCHEMAS, TOKEN_HEADER } from "./contract";
 import { Action, HubError, LoadRequest, Session, StatusDoc } from "./types";
 
 /** One HTTP exchange, as the client needs it. */
@@ -109,13 +109,13 @@ export class DaemonClient {
     return this.session() !== null;
   }
 
-  /** GET /api/status: the jobs.v1 document for the status bar and the toasts. */
+  /** GET /api/status: the jobs.v2 (or an older helper's jobs.v1) document for the status bar and the toasts. */
   async status(): Promise<StatusDoc> {
     const doc = await this.call("GET", "/api/status");
     // A document without the schema would make the status bar show made-up states.
-    if (!doc || typeof doc !== "object" || (doc as StatusDoc).schema !== STATUS_SCHEMA
+    if (!doc || typeof doc !== "object" || !STATUS_SCHEMAS.includes((doc as StatusDoc).schema)
         || typeof (doc as StatusDoc).daemon !== "object") {
-      throw new HubError("bad-status", "invalid", ["status: not a jobs.v1 document"]);
+      throw new HubError("bad-status", "invalid", ["status: not a jobs.v1 or jobs.v2 document"]);
     }
     return doc as StatusDoc;
   }
