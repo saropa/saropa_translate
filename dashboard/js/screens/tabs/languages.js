@@ -224,6 +224,15 @@
   }
 
   /**
+   * Open Log on a failed result line. The run bar steps aside once such a run ends (resultInTab), so the line
+   * is where the log it named stays reachable.
+   */
+  function logButton(ref, ctx) {
+    return ref ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      onClick: function () { ctx.openRef(ref); } }) : null;
+  }
+
+  /**
    * "From your default languages" with Keep (UI plan 9.5): shown while the project has no list of its own and
    * starts from the defaults. Neutral info: the list works as it is; Keep makes it the project's own.
    */
@@ -236,7 +245,8 @@
       state.fromDefaults ? el("p", { class: "kit-muted", text: t("languages.defaults.line") }) : null,
       state.fromDefaults ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.defaults.keep"), kind: "secondary",
         disabled: Boolean(state.busy), onClick: function () { ctx.op("keepDefaults"); } })) : null,
-      n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line })]) : null
+      n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
+        logButton(n.logRef, ctx)]) : null
     ]);
   }
 
@@ -346,7 +356,8 @@
         el("div", { class: "kit-actions" }, [input, kit.button({ label: t("languages.dnt.add"), kind: "secondary",
           disabled: Boolean(d.busy || state.busy), onClick: add })]),
         n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
-          n.undo ? kit.button({ label: t("languages.dnt.undo"), kind: "secondary", onClick: function () { ctx.op("addDnt", { term: n.undo }); } }) : null]) : null,
+          n.undo ? kit.button({ label: t("languages.dnt.undo"), kind: "secondary", onClick: function () { ctx.op("addDnt", { term: n.undo }); } }) : null,
+          logButton(n.logRef, ctx)]) : null,
         kit.runSlot("dnt")
       ], d.terms.length) };
   }

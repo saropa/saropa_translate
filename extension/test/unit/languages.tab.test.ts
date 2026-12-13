@@ -153,6 +153,8 @@ describe("languages controller", () => {
     assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "use-default-languages", "--value", "keep", "--json"]);
     assert.ok(!rec.runs[0].ownerGo);
     assert.equal(languagesState(ctx).defaultsNote?.level, "ok");
+    // The line under Keep says the result, so the run bar steps aside once the run ends (no sentence said twice).
+    assert.equal(rec.runs[0].resultInTab, true);
     // Already the project's own list: nothing runs, the list is read again.
     const own = fakeCtx(results());
     await controller.handle("keepDefaults", null, own.ctx);
@@ -187,6 +189,31 @@ describe("languages: saropa.com support", () => {
     assert.deepEqual(rec.runs[1].args, ["projconf", FOLDER, "change", "--op", "remove-dnt", "--value", "Flutter", "--json"]);
     // A removal leaves no row, so its line says it and offers Undo (adds the name back).
     assert.equal(languagesState(ctx).dnt?.note?.undo, "Flutter");
+  });
+
+  // Bugs: run failure causes, remaining gaps. The run bar steps aside after the run (resultInTab), so a failed Keep or
+  // name change keeps the log on its own line, and the screen draws Open Log there.
+  it("a failed Keep or name change says its reason once, on its own line with Open Log", async () => {
+    const fromDefaults = (): Partial<Record<CheckKind, CheckResult>> => {
+      const r = siteResults();
+      const pc = r.projconf!.data as ProjectConfig;
+      return { ...r, projconf: passed("projconf", { ...pc, config: { ...pc.config, locales_from_defaults: true } }) };
+    };
+    const { ctx, rec } = fakeCtx(fromDefaults(), { memory: {} });
+    ctx.run = async (request) => {
+      rec.runs.push(request);
+      return { ok: false, code: 1, reason: "exit", json: null, log: "L.log", summary: "The disk is full. Free some space, then try again." } as Awaited<ReturnType<typeof ctx.run>>;
+    };
+    await controller.handle("keepDefaults", null, ctx);
+    await controller.handle("addDnt", { term: "Isar" }, ctx);
+    assert.deepEqual(rec.runs.map((r) => r.resultInTab), [true, true]);
+    const s = languagesState(ctx);
+    assert.deepEqual(s.defaultsNote, { level: "problem", line: "The disk is full. Free some space, then try again.", logRef: "ref:L.log" });
+    assert.equal(s.dnt?.note?.logRef, "ref:L.log");
+    const drawn = screen({ ...s, confirm: null });
+    const without = screen({ ...s, defaultsNote: null, dnt: { ...s.dnt!, note: null }, confirm: null });
+    assert.deepEqual(drawn.errors, []);
+    assert.equal(drawn.buttons("Open Log").length - without.buttons("Open Log").length, 2, "one Open Log per failed line");
   });
 
   it("an empty name runs nothing and says what to do", async () => {
