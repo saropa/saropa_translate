@@ -150,7 +150,10 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
             reported.add(K.kind_of(item.check_id, item.span_kind))
             out["findings"].append({"key": entry.key, "check_id": item.check_id, "severity": item.severity,
                                     "english": entry.english, "value": value, "detail": item.detail,
-                                    "span_kind": item.span_kind, "profile": entry.profile})
+                                    "span_kind": item.span_kind, "profile": entry.profile,
+                                    # The measured numbers of a count check (length.blowup: limit and length), kept so
+                                    # the Problems screen can say how far over the limit a value is.
+                                    "expected": item.expected, "actual": item.actual})
         # English recorded as left in place is counted as such, not listed again by the old checks.
         if old is not None and not fallback:
             _old(out, old, ref.locale, entry, value,
