@@ -91,6 +91,22 @@ def cause_of(exc: BaseException) -> str:
     return redact(f"{type(exc).__name__}: {exc}")
 
 
+def cause_code_of(exc: BaseException) -> str | None:
+    """The stable cause code of *exc* (``hub.causes.CODES``), or None when it has no known cause.
+
+    Why: the job's ``cause`` is the error's own line ("OSError: [Errno 28] ..."), which the dashboard can only
+    show as it is. The code lets the dashboard say the cause in plain words with what to do, the way the
+    editor's run bar does (bugs: run failure causes, remaining gaps).
+    """
+    from hub import causes  # noqa: PLC0415 - loaded on use; classifying must never fail the daemon
+
+    try:
+        code = causes.classify(exc).code
+    except Exception:  # noqa: BLE001 - a classifier fault must not hide the failure it describes
+        return None
+    return None if code == causes.UNKNOWN else code
+
+
 def daemon_folder(hub_root: Path) -> Path:
     """``<hub>/daemon``: journal, session, status and lock files."""
     return Path(hub_root) / FOLDER
@@ -469,7 +485,8 @@ class Service:
             # A queued job reaches failed through running (the queue's allowed moves).
             try:
                 self.queue.set_state(entry.job_id, st.RUNNING, **({"log": log_path} if log_path else {}))
-                self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__, cause=cause)
+                self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__, cause=cause,
+                                     cause_code=cause_code_of(exc))
             except q.QueueError:
                 # Fix: a cancel or pause from the server thread got there first, and the refused move
                 # ended the daemon. The person's change stands.
@@ -566,7 +583,8 @@ class Service:
             cause = cause_of(exc)
             if entry.state == st.RUNNING:
                 try:
-                    self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__, cause=cause)
+                    self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__, cause=cause,
+                                         cause_code=cause_code_of(exc))
                 except q.QueueError:
                     # A pause or cancel landed after the check; it stands.
                     pass

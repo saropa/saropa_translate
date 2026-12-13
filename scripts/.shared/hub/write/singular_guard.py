@@ -76,6 +76,18 @@ def lost_singular(previous: str | None, value: str | None, profile: str, locale:
     outside ARB, and for an unknown *locale*. *english*, when given, must
     word the pair apart from its ``other`` too.
     """
+    return ["/".join((*ident[0], f"{old_block.argument}:{name}"))
+            for ident, old_block, _new, _exact, name in lost_pairs(previous, value, profile, locale, english)]
+
+
+def lost_pairs(previous: str | None, value: str | None, profile: str, locale: str = "",
+               english: str | None = None) -> list[tuple[tuple, IcuBlock, IcuBlock, str, str]]:
+    """``(ident, old block, new block, exact selector, keyword)`` of every pair *value* drops; the one reader of the rule.
+
+    Shared by the write guard (``lost_singular``) and the recovery that puts
+    the wording back (``hub.repair.fixes.restore_singular_fix``), so the two
+    can never disagree on what counts as lost.
+    """
     # A new key or a removal has no old wording to protect, or no new wording to judge.
     if not previous or not value:
         return []
@@ -90,7 +102,7 @@ def lost_singular(previous: str | None, value: str | None, profile: str, locale:
         return []
     new_blocks = _indexed(new.items)
     en_blocks = _indexed(source.items) if source is not None else None
-    out: list[str] = []
+    out: list[tuple[tuple, IcuBlock, IcuBlock, str, str]] = []
     for ident, old_block in _indexed(old.items).items():
         new_block = new_blocks.get(ident)
         # The block moved or went: a structure change is the validators' business, not this guard's.
@@ -106,19 +118,29 @@ def lost_singular(previous: str | None, value: str | None, profile: str, locale:
             if en_blocks is not None and not _has_own(en_blocks.get(ident), exact, name):
                 continue
             if _has_own(old_block, exact, name) and _only_other(new_block, exact, name):
-                out.append("/".join((*ident[0], f"{old_block.argument}:{name}")))
+                out.append((ident, old_block, new_block, exact, name))
     return out
+
+
+def own_branch(block: IcuBlock | None, exact: str, name: str):
+    """The form of the pair whose words differ from *block*'s ``other`` (count normalized), ``=N`` first; else None.
+
+    The recovery copies this form's wording back (``fixes.restore_singular_fix``); ``_has_own`` is its yes/no.
+    """
+    other = _branch(block, "other") if block is not None else None
+    # No block or no "other" to compare against: no own wording can be told.
+    if other is None:
+        return None
+    words = _words(other.body, None, block.argument)
+    own = [b for b in block.branches if b.selector in (exact, name)
+           and _words(b.body, b.selector, block.argument) != words]
+    # The exact form first: its words are the singular text the old value held on purpose.
+    return next((b for b in own if b.selector == exact), own[0] if own else None)
 
 
 def _has_own(block: IcuBlock | None, exact: str, name: str) -> bool:
     """True when *block* has a form of the pair whose words differ from its ``other`` (count normalized)."""
-    other = _branch(block, "other") if block is not None else None
-    # No block or no "other" to compare against: no own wording can be told.
-    if other is None:
-        return False
-    words = _words(other.body, None, block.argument)
-    return any(_words(b.body, b.selector, block.argument) != words
-               for b in block.branches if b.selector in (exact, name))
+    return own_branch(block, exact, name) is not None
 
 
 def _only_other(block: IcuBlock, exact: str, name: str) -> bool:

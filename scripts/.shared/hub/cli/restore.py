@@ -50,6 +50,7 @@ def configure(parser) -> None:
     parser.add_argument("--resource", metavar="PATH", default=None, help=t("write.restore.opt.resource"))
     parser.add_argument("--include-protected", dest="include_protected", action="store_true",
                         help=t("write.restore.opt.include_protected"))
+    parser.add_argument("--singular", action="store_true", help=t("write.restore.opt.singular"))
     parser.add_argument("--reason", default=None, help=t("write.set.opt.reason"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
@@ -163,6 +164,70 @@ def _file_run(args, target: _common.Target, hub: Path, backup_root: Path) -> int
     return _common.FAILED if result.refused else _common.OK
 
 
+def _singular(args, project: ProjectRef, items: list[restore.Item], refused_text: str | None) -> int:
+    """``--singular``: put back only the singular wording the run dropped, keeping the run's other changes.
+
+    Fix (bug: contacts plural_singular_text_dropped_by_redo): a whole-run restore also undid the run's good
+    translations in the same files. Preview without ``--apply``; with it, one write run (its own id, backed
+    up) that the same Undo (``restore --run <that id>``) takes back. Nothing is written when the project is
+    not approved for writes.
+    """
+    recoveries, skipped = restore.recover_singular(items)
+    previews = [{"resource": r.item.resource, "key": r.item.key, "locale": r.item.locale,
+                 "current": r.item.current, "after": r.value} for r in recoveries]
+    needs = [{"resource": i.resource, "key": i.key, "locale": i.locale, "reason": why} for i, why in skipped]
+    if not args.apply:
+        if args.json:
+            _document(project.name, run=args.run_id, kind="singular", items=previews, needs_words=needs,
+                      refused=refused_text)
+            return _common.OK
+        for rec in recoveries:
+            _say(t("write.restore.singular.row", string=rec.item.key, locale=rec.item.locale,
+                   path=rec.item.resource, current=_shown(rec.item.current), after=_shown(rec.value)))
+        for entry in needs:
+            _say(t("write.restore.singular.needs_words", string=entry["key"], locale=entry["locale"],
+                   path=entry["resource"]))
+        _say(refused_text or t("write.restore.singular.preview_done", count=len(recoveries)))
+        return _common.OK
+    if refused_text:
+        _common.err(refused_text)
+        return _common.USAGE
+    if not recoveries:
+        # Nothing to write: say so instead of opening an empty run.
+        if args.json:
+            _document(project.name, run=args.run_id, kind="singular", restored=0, needs_words=needs,
+                      summary=t("write.restore.singular.nothing", run=args.run_id))
+        else:
+            _say(t("write.restore.singular.nothing", run=args.run_id))
+        return _common.OK
+    run_id = new_run_id()
+    reason = args.reason or f"singular wording put back from the backup of run {args.run_id}"
+    try:
+        outcome = restore.apply_recoveries(project, recoveries, source_run=args.run_id, run_id=run_id,
+                                           reason=reason)
+    except BackupError as exc:
+        # No backup, no write (invariant 4).
+        _common.err(t("write.set.backup_error", error=str(exc)))
+        return _common.USAGE
+    except (StoreReadError, OSError, ValueError, RuntimeError) as exc:
+        _common.err(t("write.config.error", error=str(exc)))
+        return _common.USAGE
+    done = t("write.restore.singular.done", count=len(outcome.restored), run=run_id)
+    code = _common.FAILED if outcome.refused or outcome.verify else _common.OK
+    if args.json:
+        _document(project.name, run=args.run_id, kind="singular", restore_run=run_id, restored=len(outcome.restored),
+                  needs_words=needs, refused=[{"key": i.key, "locale": i.locale, "reason": why}
+                                              for i, why in outcome.refused],
+                  verify=list(outcome.verify), summary=done)
+        return code
+    for item, why in outcome.refused:
+        _say(t("write.restore.refused", string=item.key, locale=item.locale, reason=why))
+    for line in outcome.verify:
+        _say(t("write.set.verify_failed", line=line))
+    _say(done)
+    return code
+
+
 def run(args) -> int:
     """Run ``restore``; returns the exit code (1 when something could not be restored)."""
     hub = _common.hub_root(args)
@@ -199,6 +264,9 @@ def run(args) -> int:
     if refusal:
         key = "protected_folder" if refusal == repair_engine.REFUSED_PROTECTED else "not_approved"
         refused_text = t(f"write.restore.{key}", project=target.name)
+    # The singular recovery works on the same items but writes its own, smaller change.
+    if args.singular:
+        return _singular(args, project, items, refused_text)
     # The JSON preview is one document, empty or not; the text lines below are not mixed into it.
     if args.json and not args.apply:
         _document(project.name, run=args.run_id, items=[_item(i) for i in items], refused=refused_text,
