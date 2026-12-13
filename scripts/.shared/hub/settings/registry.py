@@ -5,7 +5,7 @@ This module reads it; ``hub.settings.register`` adds entries (``projects add``).
 Schema (JSON until a YAML reader is approved)::
 
     {"schema": "registry.v1",
-     "projects": {"saropa_lints": {"path": "d:\\\\src\\\\saropa_lints", "active": false,
+     "projects": {"saropa_lints": {"path": "D:\\\\path\\\\saropa_lints", "active": false,
                                    "migration_approved": false, "locales": ["de"]}},
      "order": ["saropa_lints"],
      "schedule": {...}}

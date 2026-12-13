@@ -74,6 +74,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Updated
 
+- The repository README is written for outside users: what the tool does, requirements, install from source, safety gates, folder settings, model licenses, and how reports, bugs and plans are kept; the extension README's license line now names every bundled third-party notice
+- Folders that used to be one PC's own (the scratch folder, a Python tools folder, the Windows folder) are settings with defaults: `SAROPA_TRANSLATE_SCRATCH_DIR` (default: the system temp folder) and `SAROPA_TRANSLATE_PYTHON_ROOTS`, and nvidia-smi and taskkill are found through `%SystemRoot%`
 - Issues and Problems are one screen named Problems: the default view is one sentence, the Fix button, a History toggle and closed groups; the Issues record (Open, Back Again, Fixed, Ignored, notes, Report an Issue) is the History view, and the old Issues name opens it
 - Reports shows a Fix on Problems link beside the texts that block a release, instead of a list with no fix of its own
 - Problems keeps every earlier detail behind its History toggle, labeled in plain words: the step list, progress and walk-through, counts by kind, filters, export, repair cards and the record's trend and sync line; Review, the Languages notes, the Translate language table and the commit check link to Problems instead of listing fixes of their own
@@ -86,6 +88,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Internal
 
+- Public release preparation (WS19 tasks 1-3): license and third-party notice review in `docs/RELEASE.md`; drive-letter folders live only in `scripts/.shared/machine_defaults.py`, which the package check exempts by name, and a test refuses them anywhere else in shipped code
 - Six bug reports already fixed on main moved to `plans/history/2026.12/2026.12.13/` (unused-text removal Undo, Problems export for AI, engine output checks, plural `one` source, Qwen4 llama.cpp open items, focused test selection); the model-run and PC checks they left are in `bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md`, `OLLAMA_OFFLOAD_SPEED_CHECK.md` and the updated `QWEN4_LLAMACPP_8GB_PC_CHECKS.md` (folder steps now match the `saropa-llamacpp` folder and Choose Folder)
 - Test selection (`test_select.py`) now adds the other tests of a module a changed test imports, and finds extension guards that list a source folder (`readdirSync`) by the folders their code names, so a new guard needs no table entry
 - Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`
