@@ -1131,6 +1131,8 @@ export interface Override {
   from_value: string | null;
   new_value: string;
   reason: string;
+  /** The one language file the answer is for (import.v1 row `resource`); absent: every file holding the key. */
+  resource?: string;
 }
 
 /**
@@ -1144,10 +1146,14 @@ export function overridesFromFile(name: string, text: string): Override[] | null
     if (!raw || !Array.isArray(raw.overrides)) {
       return null;
     }
-    return raw.overrides.map(record).filter((o): o is Record<string, unknown> => !!o && typeof o.new_value === "string")
+    // Fix (failed translations report): the report's answer block lists every text with new_value "" for the AI to
+    // fill; a row left empty is a text not answered, never an empty translation to write, so it is skipped.
+    return raw.overrides.map(record).filter((o): o is Record<string, unknown> => !!o && typeof o.new_value === "string" && o.new_value.trim() !== "")
       .map((o) => ({ locale: String(o.locale ?? ""), key: String(o.key ?? ""),
         from_value: typeof o.from_value === "string" ? o.from_value : null, new_value: String(o.new_value),
-        reason: typeof o.reason === "string" && o.reason ? o.reason : SCREEN_REASON }));
+        reason: typeof o.reason === "string" && o.reason ? o.reason : SCREEN_REASON,
+        // The file the answer is for, when the row names one (the failed report does): kept so it lands only there.
+        ...(typeof o.resource === "string" && o.resource ? { resource: o.resource } : {}) }));
   }
   const table = parseCsv(text);
   // The first row is the heading row of the export.

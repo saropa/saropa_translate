@@ -283,6 +283,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
     { flag: "--run-id", by: "screens/tabs/reviewModel.ts" }] }),
   // Problems' Export for AI: every problem, the shown ones or the ticked ones, in one file (read only, R-P1 to R-P3).
   control("problems_export", "problems"),
+  // The Failed translations card: the report for an AI is made by itself after every check (checks/kinds/failed.ts).
+  auto("failed_report", "problems"),
   // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked
   // texts go on as --key, --locale and --resource, so one text can be put back alone.
   // Problems' Undo on a Fix result line restores that Fix run (plan 4.7a R-P13). Compare Models' Undo restores an

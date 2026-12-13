@@ -1573,3 +1573,41 @@ describe("Problems screen: every row has a button or a why-no-fix sentence", () 
     assert.ok(withHistory > 3);
   });
 });
+
+describe("Problems screen: the Failed translations card", () => {
+  /** A failed-report-result.v1 document: three failed texts, one saved report, one earlier report. */
+  const failed = {
+    schema: "failed-report-result.v1", project: "my_app", generated_at: "2026-11-30T14:00:00Z", fingerprint: "sha256:a",
+    counts: { items: 3, languages: 2, repeats: 0, check: 3, held: 0, removed: 0 }, unread: [], saved: true,
+    preview: [{ id: "f-1", language: "German", locale: "de", key: "hello", english: "Hello {name}", failed_value: "Hallo",
+      why: "The translation in the file fails a check: a placeholder is missing", repeat: false }],
+    reports: [
+      { stamp: "a", generated_at: "2026-11-30T14:00:00Z", fingerprint: "sha256:a", items: 3, languages: 2, json: "/h/a.json", md: "/h/a.md" },
+      { stamp: "b", generated_at: "2026-11-29T14:00:00Z", fingerprint: "sha256:b", items: 4, languages: 2, json: "/h/b.json", md: "/h/b.md" }],
+  };
+
+  it("shows the count, the first texts and the four hand-over buttons, each sending its own op", () => {
+    const s = screen();
+    s.show(model({ checks: { failed: passed("failed", failed) } }));
+    const card = s.panel().findAll((el) => el.classList.contains("pr-failed"))[0];
+    assert.ok(card, "the card is drawn");
+    assert.match(card.textContent, /3 translations failed, in 2 languages/);
+    assert.match(card.textContent, /German: hello/);
+    buttons(card, "Copy for AI")[0].click();
+    buttons(card, "Paste Fixes")[0].click();
+    buttons(card, "Import Fixes...")[0].click();
+    assert.deepEqual(s.ops().map((m) => m.op), ["copyFailed", "pasteFixes", "importCorrections"]);
+    assert.deepEqual(s.ops()[2].args, { origin: "ai", from: "failed" });
+    buttons(card, "Open Report")[0].click();
+    assert.ok(s.posted.some((m) => m.type === "openRef"));
+    // The card's run slot is where the import's lines open.
+    assert.ok(card.findAll((el) => el.getAttribute("data-anchor") === "failed").length === 1);
+  });
+
+  it("is not drawn while nothing failed and no report was ever made", () => {
+    const s = screen();
+    const empty = { ...failed, counts: { ...failed.counts, items: 0, languages: 0, check: 0 }, preview: [], reports: [] };
+    s.show(model({ checks: { failed: passed("failed", empty) } }));
+    assert.equal(s.panel().findAll((el) => el.classList.contains("pr-failed")).length, 0);
+  });
+});

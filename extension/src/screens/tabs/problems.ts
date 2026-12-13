@@ -99,6 +99,8 @@ import {
   retryCheckArgs, retryPlan, acceptHeldArgs, removalsView,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
+// The Failed translations card: the report for an AI made after every check, its Copy, Open and Paste Fixes.
+import { FAILED_ANCHOR, copyFailed, dismissFailed, failedView, pastedAnswer } from "./problemsFailed";
 import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
 import { ImportOptions, prepareImport, reviewHooks } from "./review";
 import { issueOfRow, toolFixable } from "./issuesModel";
@@ -155,6 +157,13 @@ const CONTROLS: ControlSpec[] = [
   { fn: "set.accept_held", label: "Accept as Is", gate: "write" },
   // Plan 4.7a R-P1 to R-P3: every problem (or the shown or ticked ones) in one file for an AI; read only.
   { fn: "problems_export", label: "Export for AI", gate: "read" },
+  // The Failed translations card (owner, 2026-12-13): the report is made by itself after every check; Copy for AI and
+  // Open Report read it; Paste Fixes and Import Fixes bring the answers back through the same import as below.
+  { fn: "failed_report", label: "Failed translations", gate: "auto" },
+  { fn: "failed_report", label: "Copy for AI", gate: "read" },
+  { fn: "failed_report", label: "Open Report", gate: "read" },
+  { fn: "import_overrides", label: "Paste Fixes", gate: "write" },
+  { fn: "import_overrides", label: "Import Fixes", gate: "write" },
   // R-P10: the AI's answers come back through the same import as Review's, with who wrote them (--origin).
   { fn: "import_overrides", label: "Import Corrections", gate: "write" },
   // Owner ruling: an imported answer refused only for matching the English is kept on its own click (one row or
@@ -728,6 +737,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
     // The History filter: the tool's record of these problems (Open, Back Again, Fixed, Ignored), shown on this screen.
     history: issuesState(historyCtx(ctx)),
     historyFocus: mem.historyFocus ?? null,
+    // The Failed translations card: the newest report for an AI, made after every check, and its past reports.
+    failed: failedView(ctx),
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -1415,7 +1426,7 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
  * Import Corrections from Problems (R-P10): the shared handler (pick, read, preview) with who wrote the answers, then
  * the write on the same click, with a backup and Undo on its result line (plan 6b).
  */
-async function importCorrections(ctx: TabContext, args: unknown): Promise<void> {
+async function importCorrections(ctx: TabContext, args: unknown, file?: { path: string; name: string }): Promise<void> {
   // The file check, then the write on the same click: Stop on the check keeps the write from starting (steps.ts).
   ctx = stepped(ctx);
   // An AI's answers are recorded as machine text; the picker on the result line defaults to AI.
@@ -1430,7 +1441,7 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
       clearNotice(memoryOf(ctx));
       ctx.refresh();
     }
-  }, origin, importOptions(ctx));
+  }, origin, { ...importOptions(ctx), ...(file ? { file } : {}) });
   if (!plan) {
     return;
   }
@@ -3351,6 +3362,32 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       await importCorrections(ctx, args);
       return;
+    case "copyFailed":
+      // Copy for AI: the newest failed translations report on the clipboard (read only).
+      await copyFailed(ctx);
+      return;
+    case "dismissFailed":
+      dismissFailed(ctx);
+      return;
+    case "pasteFixes": {
+      // Paste Fixes: the AI's answer from the clipboard, through the same check, write, refusals and Undo as Import
+      // Corrections. The gate first, so a refused write never reads the clipboard.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      const answer = await pastedAnswer(ctx);
+      if (!answer) {
+        return;
+      }
+      try {
+        // An AI wrote the answers: they are recorded as machine text, never as a person's protected decision.
+        await importCorrections(ctx, { origin: "ai" }, answer);
+      } finally {
+        // The import copies what it needs into its own file; the pasted text's file is not needed after it.
+        problemsFiles.removeTemp(answer.path);
+      }
+      return;
+    }
     case "acceptEnglish": {
       // The same gate as the import itself: the write needs changes allowed.
       if (writeBlocked(ctx)) {
@@ -3758,7 +3795,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   // "after_run": the Repairs needed card says whether the step that updates the app's files ran since a repair.
   // "app_files": which translated texts the app's own copy of the files does not hold yet (by content).
   // "issues": the History filter reads the tool's record of these problems on this screen's own opening.
-  checks: ["prereq", "project", "repairs", "after_run", "app_files", "issues"],
+  // "failed": the report of failed translations for an AI or a person, made after every project check.
+  checks: ["prereq", "project", "repairs", "after_run", "app_files", "issues", "failed"],
   // The settings catalog names Allow This Difference and Add to Glossary with their (i) texts once it is read;
   // the issue record gives each row its issue number (both follow other checks, so neither is run here).
   // The run plan ("flutter", run-dry.v1) lists the held texts; it follows every project check by itself.
@@ -3803,6 +3841,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     }
     const a = record(args);
     const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
+    // The Failed translations card's buttons (Copy for AI, Paste Fixes, Import Fixes): their lines stay in that card.
+    if (op === "copyFailed" || op === "pasteFixes" || op === "dismissFailed" || (op === "importCorrections" && a.from === FAILED_ANCHOR)) {
+      return FAILED_ANCHOR;
+    }
     // A button of the top block or the totals line: its run, question and result stay under it (style guide 7.14).
     const place = placeOf(a.from);
     if (place && (op === "fix" || op === "removeUnused")) {
