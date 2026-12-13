@@ -220,6 +220,51 @@
     return { node: node, list: list, empty: empty };
   }
 
+  /**
+   * "Also on this PC" (plan section 3, item 6), folded and neutral: the Saropa processes the operating system lists.
+   * Opening the fold reads them once; Look Again reads them again. Rows are only information, with no controls.
+   */
+  function othersSection(ctx) {
+    const list = el("ul", { class: "kit-rows activity-rows" });
+    const line = el("p", { class: "kit-muted activity-empty", role: "status" });
+    const again = kit.button({ label: t("activity.tab.others_again"), kind: "secondary", onClick: function () { ctx.op("processes"); } });
+    const node = el("details", { class: "activity-section activity-others" }, [
+      el("summary", { class: "activity-title", text: t("activity.tab.title.others") }),
+      el("p", { class: "kit-muted", text: t("activity.tab.others_intro") }), line, list, again]);
+    let asked = false;
+    node.addEventListener("toggle", function () {
+      // The first opening reads the processes; later openings show the last read until Look Again.
+      if (node.open && !asked) {
+        asked = true;
+        ctx.op("processes");
+      }
+    });
+    let shown = null;
+    return {
+      node: node,
+      update: function (others) {
+        const key = JSON.stringify(others);
+        if (key === shown) { return; }
+        shown = key;
+        const rows = others ? others.rows : [];
+        line.textContent = !others ? "" : others.reading ? t("activity.tab.others_reading")
+          : rows.length ? "" : t("activity.tab.others_none");
+        line.hidden = !line.textContent;
+        list.replaceChildren();
+        kit.append(list, rows.map(function (r) {
+          return el("li", { class: "kit-row activity-other" }, [
+            el("span", { class: "activity-line" }, [
+              kit.icon(r.model ? "loading" : "server-process", { spin: r.model }),
+              el("span", { class: "activity-label", text: r.label }),
+              r.project ? el("span", { class: "kit-muted", text: r.project }) : null
+            ]),
+            r.detail ? el("span", { class: "kit-muted activity-detail", text: r.detail }) : null
+          ]);
+        }));
+      }
+    };
+  }
+
   root.SaropaScreen.register("activity", {
     /** Called once: the three lists, the held-line card and the log beside them. */
     mount: function (node, ctx) {
@@ -251,8 +296,9 @@
       parts.log = el("section", { class: "activity-log", "aria-label": t("activity.tab.log_title") },
         [parts.logTitle, parts.logActions, parts.logCut, text]);
       parts.log.hidden = true;
+      parts.others = othersSection(ctx);
       const lists = el("div", { class: "activity-lists" },
-        [parts.held, parts.helper, parts.note, parts.now.node, parts.waiting.node, parts.finished.node]);
+        [parts.held, parts.helper, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.others.node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */
@@ -266,6 +312,7 @@
       parts.note.hidden = !state.note;
       parts.more.textContent = moreLine(state.finishedMore || 0);
       parts.more.hidden = !state.finishedMore;
+      parts.others.update(state.others || null);
       drawLog(state.log, ctx);
       schedule(!!(state.log && state.log.live), ctx);
       // Any button that showed busy for a click is answered by this state (7.9).
