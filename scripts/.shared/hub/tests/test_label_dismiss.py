@@ -132,7 +132,9 @@ class LabelDismissTests(unittest.TestCase):
         """The first known list takes them, and a shrink keeps them."""
         self.check()
         self.approve()
-        self.run_cli("catalog_check", self.arg, "--init-baseline", "--format", "json")
+        # The first list is backed up for Undo: into the temp folder, never the real LOCALAPPDATA.
+        self.run_cli("catalog_check", self.arg, "--init-baseline", "--format", "json",
+                     "--backup-root", str(Path(self._tmp.name) / "backups"))
         self.assertEqual([r["known"] for r in self.labels(self.check())], [True, True])
         # A shrink keeps entries still warned about and never fails the gate on them.
         shrunk = self.run_cli("catalog_check", self.arg, "--shrink-baseline", "--format", "json")
