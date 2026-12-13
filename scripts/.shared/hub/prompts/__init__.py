@@ -45,6 +45,8 @@ from . import builder, element_notes, encode, languages, modes, units
 #     unchanged; as on every bump, a text held under 9 is sent again once.
 # 11: the ordinal branch hint names the written form for four more languages (bn, ru, uk, ur, from the CLDR 49
 #     RBNF rulesets in hub/validate/ordinal_forms.py). Other languages get the version 10 prompt word for word.
-PROMPT_VERSION: str = "11"
+# 12: the same hint for de, pl, tr (2.), fa (2م) and fil (ika-2), the spelling in common use (owner ruling 2026-12-13:
+#     no native speakers to ask; fixed on a report). Other languages get the version 11 prompt word for word.
+PROMPT_VERSION: str = "12"
 
 __all__ = ["PROMPT_VERSION", "builder", "element_notes", "encode", "languages", "modes", "units"]
