@@ -23,7 +23,6 @@ names what to change and where (``file:line``), and the screen shows the one fix
 """
 from __future__ import annotations
 
-import csv
 import math
 import random
 import re
@@ -34,6 +33,7 @@ from hub import adapters
 from hub.adapters import base
 from hub.configcheck import files as _files
 from hub.configcheck import rules_gates
+from hub.health import sample_csv
 from hub.l10n import t
 from hub.locale_tags import language_of
 from hub.memory import provenance
@@ -368,17 +368,8 @@ def untracked_notes(root: Path, hub: Path, config) -> list[dict]:
             suspects[locale] = (chosen[0][3], len(found), len(chosen), counts)
     if not suspects:
         return []
-    target = store.project_folder(hub, root) / SAMPLE_FILE
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("w", encoding="utf-8-sig", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(["locale", "key", "english", "value", "class", "untracked_in_locale"])
-            writer.writerows(rows)
-        listed = str(target)
-    except OSError:
-        # The list could not be saved: the note still names the language file, and says so.
-        listed = ""
+    # Empty when the list could not be saved: the note still names the language file, and says so.
+    listed = sample_csv.write_sample(store.project_folder(hub, root) / SAMPLE_FILE, rows)
     notes = []
     for locale, (path, total, sampled, counts) in suspects.items():
         bad = {label: n for label, n in counts.items() if label != LIKELY_TRANSLATED}
