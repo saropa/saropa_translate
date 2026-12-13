@@ -72,6 +72,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Issues and Problems are one screen named Problems: the default view is one sentence, the Fix button, a History toggle and closed groups; the Issues record (Open, Back Again, Fixed, Ignored, notes, Report an Issue) is the History view, and the old Issues name opens it
 - Reports shows a Fix on Problems link beside the texts that block a release, instead of a list with no fix of its own
 - Problems keeps every earlier detail behind its History toggle, labeled in plain words: the step list, progress and walk-through, counts by kind, filters, export, repair cards and the record's trend and sync line; Review, the Languages notes, the Translate language table and the commit check link to Problems instead of listing fixes of their own
+- Review shows six controls instead of seventeen: one group picker with every group and its count replaces the seven group buttons and the Show Empty Groups toggle, a group's one-line explanation is an (i) tip beside it, the language picker and filters sit in one Filter the list section, and the steps by group, redo options, import and export, backups and earlier redos sit in one More tools section whose header names what is inside and shows a failed read; nothing was removed, and Edit moved into each text's ... menu.
 
 ### Internal
 
@@ -83,6 +84,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The after_run presets answer carries an `about` map (one plain sentence per step name), kept beside the steps because a step is written verbatim into the project's settings; Languages keeps one line with the step count and a link to After Translating
 - Tests for `length.blowup` on multi-branch plurals and for a failing run close on the dashboard removal error path (original error and Undo answer kept)
 - Tests for After Translating in `extension/test/unit/after.tab.test.ts` (moved from the Languages tests) and `scripts/.shared/hub/tests/test_after_run.py`
+- Review screen tests count the visible controls in every group (at most six) and prove that each moved item is still inside its closed section or tip.
 
 ---
 
