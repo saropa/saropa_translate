@@ -59,7 +59,7 @@ ALL_IDS = HARD_IDS + SOFT_IDS
 # for ids that have one (parity., icu., residue., leak., ...).
 FAMILIES = tuple(sorted({i.split(".")[0] + "." for i in ALL_IDS if "." in i}))
 
-# WS02 profile names (plans/workstreams/ws02_spans.md, profiles.py).
+# WS02 profile names (plans/history/2026.12/2026.12.13/ws02_spans.md, profiles.py).
 PROFILES = ("generic", "arb", "vscode_l10n", "vscode_json", "nls", "web_json", "html_tm", "static_json")
 
 KEYS = ("project", "file", "key", "locale", "english", "value", "profile",

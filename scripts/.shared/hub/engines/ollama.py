@@ -31,7 +31,7 @@ blocks them):
   ``OllamaReader`` can send only ``GET /api/version``, ``/api/tags`` and ``/api/ps``.
 * It never starts ``ollama serve``. ``pull`` exists only for the WS22 setup
   fix the owner clicked (ruling R30), and ``pull_stream`` and ``delete`` only
-  for the Engines page's Download and Remove clicks (PLAN_engine_upgrade.md
+  for the Engines page's Download and Remove clicks (plans/history/2026.12/2026.12.13/engine_upgrade.md
   B5, B7); a translation run never pulls or deletes.
 
 * **Stall detection** (plan 6.7). With ``stream`` on (the engine setting's
@@ -532,7 +532,7 @@ class OllamaClient:
     def pull_stream(self, tag: str, *, idle_seconds: float = PULL_IDLE_SECONDS) -> Iterator[dict]:
         """Download *tag* with progress (POST /api/pull, streamed); yields each status line as a dict.
 
-        For the Engines page's Download button (PLAN_engine_upgrade.md B5): the
+        For the Engines page's Download button (plans/history/2026.12/2026.12.13/engine_upgrade.md B5): the
         owner's click is the go-ahead, checked here and again before the
         request. Lines carry ``status`` and, while a layer downloads,
         ``digest``, ``total`` and ``completed``. A line with ``error`` raises

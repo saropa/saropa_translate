@@ -1,8 +1,8 @@
 # WS23: key scan on the real projects
 
-**Status: Closed 2026-11-30.** Agent work, not owner work: moved. Remaining agent work is listed in `plans/agent_checks_on_real_pc.md`.
+**Status: Closed 2026-11-30.** Agent work, not owner work: moved. Remaining agent work is listed in `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md`.
 
-Plan: `plans/workstreams/ws23_key_scan.md` task 5 and a LOCAL-VERIFY item.
+Plan: `plans/history/2026.12/2026.12.13/ws23_key_scan.md` task 5 and a LOCAL-VERIFY item.
 
 **Why:** the two-way key scan (keys used in code but missing from catalogs, and catalog keys no code
 uses) was tested on fixture trees only. The config audit lists known cases to match: saropa_lints

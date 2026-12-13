@@ -1,6 +1,6 @@
 # WS13: VS Code extension: cross-project reporting and configuration
 
-Status (2026-11-30): tasks 1-5 and 7 were built, and the whole plan is now superseded by `plans/PLAN_extension_ux.md` and the screen rebuild (see the 2026-11-30 status log entry); task 6 is replaced by the rebuild's per-tab visual check, which is not finished; translation features are now on in `extension/src/features.ts`; nothing is verified inside a real VS Code by a recorded owner check. Wave 5 for daemon-backed features; the webview host and the read-only reporting
+Status (2026-11-30): tasks 1-5 and 7 were built, and the whole plan is now superseded by `plans/history/2026.12/2026.12.13/extension_ux.md` and the screen rebuild (see the 2026-11-30 status log entry); task 6 is replaced by the rebuild's per-tab visual check, which is not finished; translation features are now on in `extension/src/features.ts`; nothing is verified inside a real VS Code by a recorded owner check. Wave 5 for daemon-backed features; the webview host and the read-only reporting
 pages can start in wave 3 against fixtures. Mode: CLOUD for TypeScript code and unit tests if Node is
 available in the session (not stated; unverified); the real Extension Development Host check is LOCAL.
 Branch: `ws13-extension`. Plan phase 8. Hub plan sections: 6.8, 6.9, 8.2-8.4, 10.3, 10.4, D3, D26, D27.

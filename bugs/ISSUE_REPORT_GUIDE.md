@@ -39,7 +39,7 @@ written only by `translate.py findings qa-close`. A report closes only when ever
 it covers has a check, every linked check ran in the project's newest `audit --doctor`, and none
 fired. It reopens when a linked check fires again. Report files are never edited, moved or
 deleted for this: their `Status` line records what was filed. Lifecycle details:
-`plans/workstreams/ws07_cli_audit.md`, "Requirement: QA queue intake".
+`plans/history/2026.12/2026.12.13/ws07_cli_audit.md`, "Requirement: QA queue intake".
 
 ### Confirm attribution before filing
 

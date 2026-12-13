@@ -1,7 +1,7 @@
 /*
  * The function inventory of the three screens (owner rule R34: every command-line function is
  * reachable from the UI). One row per function of scripts/translate.py, scripts/build.py and
- * scripts/publish.py, taken from Appendix A of plans/PLAN_extension_ux.md.
+ * scripts/publish.py, taken from Appendix A of plans/history/2026.12/2026.12.13/extension_ux.md.
  *
  * Pure data, no vscode import. A screen's ControlSpec.fn (screens/tab.ts) is an id from here.
  * test/unit/inventory.test.ts keeps it in step with the two Python entry scripts, so a new command

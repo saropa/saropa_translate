@@ -1,4 +1,4 @@
-"""One log line per engine check, download, trial and default change (PLAN_engine_upgrade.md B10).
+"""One log line per engine check, download, trial and default change (plans/history/2026.12/2026.12.13/engine_upgrade.md B10).
 
 Where: the dated log layout (``log_layout``), one file per day in the hub
 reports folder: ``<hub reports>/<YYYYMMDD>/<YYYYMMDD>_000000_engine_events.log``.

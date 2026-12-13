@@ -93,7 +93,7 @@ surface runs its own validator. The problem id (`p-...`, contract `:114`) is the
    Done 2026-11-30: `hubLine` (envelope), `findingLine` and an optional `line` input (agent tool); no line
    opens the file at the top and says so; a missing language file is reported before opening. 764 unit
    tests pass; no `keyLine` in `extension/src` or `extension/test`.
-Items 3-7 below are the build specs for the open items 1-5 of `followup_open_items_2026.11.30.md`.
+Items 3-7 below are the build specs for the open items 1-5 of `history/2026.12/2026.12.13/session_open_items_2026_11_30.md`.
 Build order: 4 step 1 before 3 (the panel places settings notes with it), then 3, 5, 6, 7. Every new
 user-facing string goes in the l10n catalogs; every new function and condition gets a why-comment;
 `CHANGELOG.md` gets one line per item in the open section (`## [X.Y.Z] - Unreleased`). Nothing new in the `scripts/` root.

@@ -6,7 +6,7 @@ and fixtures below are the screen-side shape that `engines.ts` has to produce fr
 `translate.py engines status --format json`
 
 Read only and offline: starts nothing, downloads nothing, runs no model. The command belongs to the
-engine upgrade package (plan `PLAN_engine_upgrade.md`, step B3). This is the shape the screens code
+engine upgrade package (plan `plans/history/2026.12/2026.12.13/engine_upgrade.md`, step B3). This is the shape the screens code
 against; if the command differs, only `extension/src/checks/kinds/engines.ts` adapts it.
 
 Exit code: `0` (an engine that is absent or stopped is a normal result); `2` usage.

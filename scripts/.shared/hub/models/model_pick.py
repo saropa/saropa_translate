@@ -1,4 +1,4 @@
-"""Which Ollama model the tool uses when nothing else says: one source of truth (PLAN_engine_upgrade.md B2).
+"""Which Ollama model the tool uses when nothing else says: one source of truth (plans/history/2026.12/2026.12.13/engine_upgrade.md B2).
 
 Why this module: the old pipeline (``i18n/qwen_engine.py``) kept its own fixed
 list of qwen3 sizes, and the hub runner read the model table's choice, so the

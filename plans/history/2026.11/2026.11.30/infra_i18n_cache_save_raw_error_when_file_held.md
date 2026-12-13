@@ -133,7 +133,7 @@ succeeded for save and load; a 3 s hold raised the "cannot read" message with th
 
 - A file still held at the generator's per-locale or final save ends the run, and work since the last
   successful save is lost. Tracked in
-  [followup_unsaved_translations_on_final_save.md](../../../followup_unsaved_translations_on_final_save.md).
+  [followup_unsaved_translations_on_final_save.md](../../2026.12/2026.12.13/unsaved_translations_on_final_save.md).
 - `generate_locales.py` is disabled (`target_paths.unadapted`); only its save helper is tested.
 - The checkpoint behavior is tested with a faked engine, not in a real translation run.
 - `build.py check` was not run. Behavior outside Windows is unverified.

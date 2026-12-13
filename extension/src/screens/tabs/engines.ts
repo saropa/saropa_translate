@@ -1,5 +1,5 @@
 /*
- * Setup > Engine (plan 7.2 and 8; PLAN_engine_upgrade.md 4, 6, 7 and B8 to B10; WOW 3).
+ * Setup > Engine (plan 7.2 and 8; plans/history/2026.12/2026.12.13/engine_upgrade.md 4, 6, 7 and B8 to B10; WOW 3).
  *
  * Owner rulings this tab follows (BUILD_PLAN.md, end):
  *   - Setup opens with a flowchart of the setup chain: Ollama -> Models -> Project translation files ->
