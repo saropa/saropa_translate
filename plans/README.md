@@ -13,7 +13,6 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 
 | Plan | What | State |
 |---|---|---|
-| [activity_page_and_queue.md](activity_page_and_queue.md) | One Activity view and one job queue instead of the many progress bars | Researched; build waits for the owner's go |
 | [issues_page_remaining.md](issues_page_remaining.md) | Issues history: daemon view, job failures as issues, paging, two-writer test | Open, not started |
 | [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory | Not started; its key open point (which Windows counter shows a spill) needs research on the owner's PC |
 | [workstreams/ws09_write_path.md](workstreams/ws09_write_path.md) | The one catalog write path | Built; backup retention (open item 12) not built |
@@ -40,6 +39,7 @@ Each file says why, the exact steps, the expected result and where to record it.
 | [FINDINGS_SURFACING_ROLLOUT.md](../bugs/human/FINDINGS_SURFACING_ROLLOUT.md) | Problems panel, note links, gate lines and publish check in a real window; commit and publish checks installed per project (archived `findings_surfacing.md` item 7) |
 | [MISSED_ERROR_TYPE_CHECKS_PC_RUN.md](../bugs/human/MISSED_ERROR_TYPE_CHECKS_PC_RUN.md) | Hits and false hits of the new error-type checks on the real projects (read only, no model) |
 | [TRANSLATION_MEMORY_PC_CHECKS.md](../bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md) | Translation memory service on Windows, level history import, WS12 tasks 4-6, the Activity line and the packaged service |
+| [ACTIVITY_QUEUE_PC_CHECKS.md](../bugs/human/ACTIVITY_QUEUE_PC_CHECKS.md) | The Activity page and the one queue on Windows: no focus stealing, jobs through the line, pause and resume across a reload, restart survival, terminal submission (archived `activity_page_and_queue.md`) |
 
 `bugs/human/` is git-ignored; these files are force-added so cloud sessions can write them. The owner's
 local, untracked files in that folder stay as they are.

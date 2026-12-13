@@ -1,3 +1,14 @@
+> **Built 2026-12-13** in PRs #12, #13, #15, #20, #23, #25, #26 (Steps 1 to 4), #28 (Step 5), #29 (Step 6), #30 (Step 7),
+> #33 (Step 8) and #34 (Step 9). PC checks: `bugs/human/ACTIVITY_QUEUE_PC_CHECKS.md`.
+> As built, differing from the text below on purpose:
+> 1. The automatic commit after review stays in the editor. It waits for Review's check, which only the editor runs.
+>    The steps after translation do run in the line, with `consent: schedule` (no go-ahead).
+> 2. The run service's own pause and resume path is kept as the path for when no helper line exists (tests, fixture
+>    mode, the report build). No click reaches it any more.
+> 3. The browser Logs page keeps its live tail (the browser's only live log).
+> 4. Undo This Run stays on the Translate home card, fed by the job's backup runs (`result.parts`). Activity has no Undo button.
+> 5. The CLI runs `after_run` in the terminal. Only the commands that translate, download, install or compare join the line.
+
 # Plan: one Activity page and one queue
 
 **Status: the build is NOT started. It waits for the owner's explicit go.**
