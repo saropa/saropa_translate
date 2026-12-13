@@ -193,3 +193,72 @@ class ApiSchemaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JobV2Tests(unittest.TestCase):
+    """Activity plan 5.2: ``job.v2`` adds a kind, a command, a go-ahead, a log, a result and a chain.
+
+    Why: one queue must hold every kind of work, while a ``job.v1`` journal line still reads as the strings
+    worker's job and a command can only name the tool's own script with plain arguments.
+    """
+
+    def _child(self, **kw):
+        """A translate job a click on the extension queued, with that click's go-ahead."""
+        args = dict(project="demo", locales=["fr"], label="Translate French, demo",
+                    consent=schema.consent_record("click", "extension", env.START))
+        args.update(kw)
+        return schema.new_child_job(env.owner(surface="extension"), kw.pop("kind", schema.KIND_TRANSLATE),
+                                    {"script": "translate", "args": ["run", "demo", "--locales", "fr"]}, env.START,
+                                    **{k: v for k, v in args.items() if k != "kind"})
+
+    def test_v1_reads_as_strings_and_stays_valid(self):
+        job = env.job()
+        self.assertEqual(job["schema"], schema.SCHEMA)
+        self.assertEqual(schema.job_kind(job), schema.KIND_STRINGS)
+        self.assertEqual(schema.check_job(job), [])
+        # A kind field on a v1 record is ignored: it would otherwise dodge the v2 command check.
+        self.assertEqual(schema.job_kind(dict(job, kind="translate")), schema.KIND_STRINGS)
+
+    def test_child_job_is_valid_and_tool_wide_work_has_no_project(self):
+        job = self._child()
+        self.assertEqual((job["schema"], job["kind"], job["window"]), (schema.SCHEMA_V2, "translate", "now"))
+        self.assertEqual(schema.check_job(job), [])
+        download = self._child(kind=schema.KIND_DOWNLOAD_MODEL, project=None, locales=[])
+        self.assertEqual(schema.check_job(download), [])
+
+    def test_command_is_the_tool_script_with_plain_arguments(self):
+        job = self._child()
+        for bad in ({"script": "build", "args": ["x"]}, {"script": "translate", "args": []},
+                    {"script": "translate", "args": ["run\nrm"]}, {"script": "translate", "args": [3]}, None):
+            self.assertIn("command", " ".join(schema.check_job(dict(job, command=bad))), bad)
+        # The strings worker runs no command; one there is refused, not ignored.
+        strings = dict(env.job(), schema=schema.SCHEMA_V2, kind="strings", command={"script": "translate", "args": ["x"]})
+        self.assertIn("command", " ".join(schema.check_job(strings)))
+
+    def test_unknown_kind_and_bad_chain_are_refused(self):
+        job = self._child()
+        self.assertIn("kind", " ".join(schema.check_job(dict(job, kind="shell"))))
+        self.assertIn("chain", " ".join(schema.check_job(dict(job, chain="../x"))))
+        self.assertEqual(schema.check_job(dict(job, chain=schema.new_job_id())), [])
+
+    def test_consent_must_match_the_owner_record(self):
+        job = self._child()
+        # A terminal cannot claim a click, and a click cannot come from a surface it does not belong to.
+        terminal = dict(job, owner=env.owner(surface="cli"))
+        self.assertIn("consent.surface", " ".join(schema.check_job(terminal)))
+        self.assertIn("consent.surface", " ".join(schema.check_job(
+            dict(job, consent=schema.consent_record("click", "cli", env.START)))))
+        self.assertIn("consent.by", " ".join(schema.check_job(dict(job, consent={"by": "hub", "surface": "x", "at": "x"}))))
+        # No go-ahead yet is allowed: the job waits for the owner's click (Allow This Run).
+        self.assertEqual(schema.check_job(dict(job, consent=None)), [])
+
+    def test_status_with_v2_rows_passes_both_checks(self):
+        doc = status.build(env.START, status.daemon_block(), [dict(
+            job_id="j-" + "0" * 32, project="demo", locales=["fr"], state="running", done=1, failed=0, total=3,
+            updated_at=clock.stamp(env.START), kind="translate", progress={"done": 1, "total": 3, "item": None, "pace": None})])
+        self.assertEqual(doc["schema"], "jobs.v2")
+        self.assertEqual(status.check_status(doc), [])
+        # An older helper's jobs.v1 document still reads.
+        self.assertEqual(ops_views.check_jobs(dict(doc, schema="jobs.v1")), [])
+        bad = dict(doc, jobs=[dict(doc["jobs"][0], progress={"done": -1, "total": 3})])
+        self.assertIn("progress", " ".join(status.check_status(bad)))
