@@ -77,10 +77,18 @@ class TableTests(unittest.TestCase):
         # The Russian endings are Cyrillic: CLDR 49's plural ruleset writes a Latin "e", which is left out.
         self.assertTrue(all("e" not in form for form in shown["ru", "other"]))
 
+    def test_convention_entries(self):
+        """The five languages with the spelling in common use (owner ruling 2026-12-13): marked, and as written."""
+        self.assertEqual(ordinal_forms.CONVENTION, frozenset({"de", "fa", "fil", "pl", "tr"}))
+        self.assertTrue(ordinal_forms.CONVENTION <= set(ordinal_forms.WRITTEN))
+        got = {loc: ordinal_forms.shown(ordinal_forms.written(loc, "other"), ordinal_forms.written(loc, "other").forms[0])
+               for loc in ordinal_forms.CONVENTION}
+        self.assertEqual(got, {"de": "2.", "pl": "2.", "tr": "2.", "fa": "2م", "fil": "ika-2"})
+
     def test_lookup(self):
         """Regional tags read the language; unknown locales, categories and =N have nothing."""
         self.assertEqual(ordinal_forms.written("pt_BR", "other"), ordinal_forms.written("pt", "other"))
-        self.assertIsNone(ordinal_forms.written("de", "other"))
+        self.assertIsNone(ordinal_forms.written("sw", "other"))
         self.assertIsNone(ordinal_forms.written("fr", "few"))
         self.assertIsNone(ordinal_forms.written("fr", "=1"))
 
@@ -115,8 +123,8 @@ class HubHintTests(unittest.TestCase):
         self.assertIn("written like 2e.", builder.DefaultAdapter().messages(prompt)[-1]["content"])
 
     def test_locale_without_entry_keeps_the_wording(self):
-        """German has no entry: the hint is what it was before the table."""
-        self.assertEqual(hints(ENGLISH, "de")["other"],
+        """Swahili has no entry (its ordinal word follows the noun class): the hint is what it was before the table."""
+        self.assertEqual(hints(ENGLISH, "sw")["other"],
                          'This is the "other" ordinal form for n. The English forms are: one, two, few, other.')
 
     def test_plural_blocks_are_unchanged(self):
@@ -163,8 +171,8 @@ class BenchInstructionTests(unittest.TestCase):
             self.assertIn(phrase, body["messages"][-1]["content"], adapter.name)
 
     def test_no_entry_or_no_ordinal_adds_nothing(self):
-        """German ordinals and French plurals keep the older lines."""
-        self.assertEqual(len(base.icu_instructions(ENGLISH, "de")), 2)
+        """Swahili ordinals and French plurals keep the older lines."""
+        self.assertEqual(len(base.icu_instructions(ENGLISH, "sw")), 2)
         self.assertEqual(len(base.icu_instructions("{n, plural, one{a} other{b}}", "fr")), 2)
 
 

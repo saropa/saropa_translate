@@ -477,7 +477,8 @@ describe("automatic commit after review", () => {
     assert.equal((x.kept.get(keptKey("last", dir)) as { push: { state: string } }).push.state, "pushed");
     // A hook that refuses: the refusal is kept and not tried again by the next Review check.
     const hooks = await git(dir, "config", "core.hooksPath");
-    fs.writeFileSync(path.join(hooks, "pre-commit"), "#!/bin/sh\necho 'no commits today' >&2\nexit 1\n");
+    // Executable: git skips a hook without the execute bit on Linux and macOS (Windows has no such bit).
+    fs.writeFileSync(path.join(hooks, "pre-commit"), "#!/bin/sh\necho 'no commits today' >&2\nexit 1\n", { mode: 0o755 });
     write(dir, "lib/l10n/app_de.arb", "{}\n");
     x.a.runChanged(ended("r2", "2026-12-04T11:00:00.000Z"));
     x.setReview(review({}), "2026-12-04T11:01:00.000Z");

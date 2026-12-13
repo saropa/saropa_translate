@@ -75,6 +75,7 @@ import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, cau
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { fileName } from "../../paths";
 
 import { TranslateFacts } from "../../checks/kinds/flutter";
 import { languageHealthArgs } from "../../checks/kinds/project";
@@ -604,7 +605,7 @@ async function doPlurals(ctx: TabContext): Promise<void> {
     memoryOf(ctx).pluralsDoneAt = at;
     setResult(ctx, "ok", result.backup
       ? ctx.t("Plural texts fixed: {count}. Files changed: {files}. Backup: {name}",
-        { count: result.texts, files: result.files, name: path.basename(result.backup) })
+        { count: result.texts, files: result.files, name: fileName(result.backup) })
       : ctx.t("Nothing was changed. No plural text needed a change."), result.backup ? undo : null, "", outcome.log);
   }
   if (result.texts) {
@@ -1401,7 +1402,7 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
   const count = typeof json.problems === "number" ? json.problems : 0;
   const words: Record<string, string> = { all: ctx.t("all problems"), shown: ctx.t("shown problems"), selected: ctx.t("selected problems") };
   // Item 18: one problem reads in the singular ("Exported 1 problem"), not "1 problems".
-  const exportParams = { count, scope: words[scope], file: path.basename(json.file) };
+  const exportParams = { count, scope: words[scope], file: fileName(json.file) };
   mem.exported = { text: count === 1 ? ctx.t("Exported 1 problem ({scope}) to {file}.", exportParams)
     : ctx.t("Exported {count} problems ({scope}) to {file}.", exportParams),
     ref: ctx.ref(json.file) };
@@ -1944,7 +1945,7 @@ async function doRevert(ctx: TabContext, rows: RowView[]): Promise<void> {
   const writtenRows = rows.filter((r) => written.includes(r.id));
   // The backup folder's name is the run id restore needs; without one nothing can be undone, so no Undo is offered.
   const undo: Undo | null = written.length && typeof backup === "string" && backup
-    ? { kind: "fix", run: path.basename(backup), ids: written, locales: localesOf(writtenRows), what: "remove" } : null;
+    ? { kind: "fix", run: fileName(backup), ids: written, locales: localesOf(writtenRows), what: "remove" } : null;
   const refusedCount = Object.keys(refused).length;
   if (!result) {
     // Stopped before the tool answered: nothing is claimed; the list shows what is still wrong.
@@ -1975,7 +1976,7 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, out
   const backup = record(outcome.json).backup;
   // The backup folder's name is the run id restore needs; without one nothing can be undone, so no Undo is offered.
   const undo: Undo | null = written && typeof backup === "string" && backup
-    ? { kind: "fix", run: path.basename(backup), ids: writtenRows.map((r) => r.id), locales: localesOf(writtenRows) } : null;
+    ? { kind: "fix", run: fileName(backup), ids: writtenRows.map((r) => r.id), locales: localesOf(writtenRows) } : null;
   // Stopped before the tool answered: what was written is not known, so no count is claimed.
   if (!answered && outcome.reason === "cancel") {
     setNotice(ctx, "neutral", ctx.t("Repair stopped before it finished. The list shows what is still broken."), false, outcome.log);

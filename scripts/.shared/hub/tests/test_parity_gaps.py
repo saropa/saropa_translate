@@ -50,6 +50,17 @@ def project_arg(hub: Path, root: Path, args) -> str:
     return str(root)
 
 
+def backup_args(tmp: Path, args) -> list[str]:
+    """``--backup-root`` in the temp folder when the first known-problems list is written.
+
+    The first list is backed up for Undo. Without a root the backup goes under LOCALAPPDATA, which is
+    unset off Windows (so the write is refused) and on Windows is the owner's real data folder.
+    """
+    if "--init-baseline" in args and "--staged" not in args:
+        return ["--backup-root", str(Path(tmp) / "backups")]
+    return []
+
+
 def put(root: Path, rel: str, content: object) -> None:
     """Write one project file; text as it is, anything else as JSON."""
     path = root / rel
@@ -94,7 +105,7 @@ class FailOnMissingTests(_Temp):
 
     def run_check(self, *args) -> tuple[int, str]:
         """Run the check CLI; returns (exit code, all output)."""
-        code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", self.root, args), *args])
+        code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", self.root, args), *args, *backup_args(self.tmp, args)])
         return code, out + err
 
     def allow(self, entries: list) -> None:
@@ -272,7 +283,7 @@ class OrphanGateTests(_Temp):
                 return (root / rel).read_bytes()
 
         with mock.patch.object(check_cli, "GIT_FACTORY", lambda _root: Index()):
-            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", root, args), *args])
+            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", root, args), *args, *backup_args(self.tmp, args)])
         return code, out + err
 
     def test_off_by_default(self):
@@ -328,7 +339,7 @@ class DuplicateGateTests(_Temp):
                 return staged[rel] if rel in staged else (root / rel).read_bytes()
 
         with mock.patch.object(check_cli, "GIT_FACTORY", lambda _root: Index()):
-            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", root, args), *args])
+            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", root, args), *args, *backup_args(self.tmp, args)])
         return code, out + err
 
     def test_same_and_different_texts_both_fail(self):

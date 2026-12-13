@@ -908,7 +908,8 @@ describe("the languages the live runs write", () => {
       writesIn: [{ folder: PROJECT, locales: ["de"] }, { folder: "D:\\src\\other", locales: ["fr"] }] });
     assert.deepEqual(s.writing(), { all: false, locales: ["de"] });
     // The folder changed during the run: the new project's own languages, not the start project's.
-    open = "d:/src/OTHER";
+    // Another case and separator name the same folder on Windows only (projectKey follows the OS).
+    open = process.platform === "win32" ? "d:/src/OTHER" : "D:\\src\\other";
     assert.deepEqual(s.writing(), { all: false, locales: ["fr"] });
     open = "D:\\src\\third";
     assert.deepEqual(s.writing(), { all: false, locales: [] });

@@ -211,7 +211,7 @@
   "review.tip.restore": "Put the old translation back",
   "review.tip.lock": "Stop every run from changing this translation",
   "review.tip.unlock": "Let runs change this translation again",
-  "review.redo_options.title": "Redo options",
+  "review.redo_options.title": "Redo settings",
   "review.redo_options.hint": "What the Redo button uses, and which texts it takes.",
   "review.narrow.accepted_caption": "In the Approved and Locked groups:",
   "review.narrow.stricter_caption": "In the Fails a newer check group:",
