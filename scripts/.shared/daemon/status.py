@@ -1,4 +1,7 @@
-"""The daemon status document ``jobs.v1`` (WS11 task 1, hub plan 6.8).
+"""The daemon status document ``jobs.v2`` (WS11 task 1, hub plan 6.8; Activity plan 5.2).
+
+``jobs.v2`` is ``jobs.v1`` with more fields on each job row (``kind``, ``label``, ``consent``, ``chain``,
+``result``, ``progress``); ``docs/contracts/jobs.v2.md`` is the contract. Readers accept both schemas.
 
 WS08 proposed ``jobs.v1`` for its Jobs and alerts page
 (``hub.report.ops_views``). WS11 confirms that shape and adds one
@@ -78,6 +81,11 @@ REASONS = (
     # job waits out its back-off; reason_params carry the cause text, retry_at and seconds. Additive (an older
     # reader shows the catalog text or the code).
     "retry",
+    # Activity plan 5.5: jobs that were running when the helper stopped wait paused, and the line with them, until
+    # the person clicks Resume Line. Additive.
+    "line_held",
+    # Activity plan 5.7: the next job has no go-ahead yet (queued by an agent); it waits for Allow This Run. Additive.
+    "consent",
 )
 # What ends a wait (``daemon.wait.ends``, judged in ``waits.py``).
 ENDS_SELF = "self"                  # the job starts once the condition is gone
@@ -114,13 +122,13 @@ def daemon_block(state: str = IDLE, *, reason: str | None = None, reason_params:
 
 
 def build(now: datetime, daemon: Mapping, jobs: Iterable[Mapping], alerts: Iterable[Mapping] = ()) -> dict:
-    """A ``jobs.v1`` document from the daemon block, the job rows and the alerts."""
+    """A ``jobs.v2`` document from the daemon block, the job rows and the alerts."""
     return {"schema": SCHEMA, "generated_at": clock.stamp(now), "daemon": dict(daemon),
             "jobs": [dict(j) for j in jobs], "alerts": [dict(a) for a in alerts]}
 
 
 def check_status(doc: object) -> list[str]:
-    """Every problem of a daemon ``jobs.v1`` document: WS08's check plus the daemon block."""
+    """Every problem of a daemon ``jobs.v2`` document: WS08's check, the daemon block and the v2 job fields."""
     problems = check_jobs(doc)
     # check_jobs already reported a non-object; nothing more to look at.
     if not isinstance(doc, Mapping):
@@ -152,6 +160,12 @@ def check_status(doc: object) -> list[str]:
         # The daemon adds parked and position; both are counts when present.
         if isinstance(job, Mapping) and not all(_count(job.get(k, 0)) for k in ("parked", "position")):
             problems.append(f"jobs[{i}]: parked and position must be whole numbers")
+    for i, job in enumerate(doc.get("jobs") or []):
+        # jobs.v2 rows: a progress block of counts, when present (a jobs.v1 row has none).
+        progress = job.get("progress") if isinstance(job, Mapping) else None
+        if progress is not None and not (isinstance(progress, Mapping)
+                                         and _count(progress.get("done")) and _count(progress.get("total"))):
+            problems.append(f"jobs[{i}].progress: must be null or {{done, total, item, pace}} with whole numbers")
     for i, alert in enumerate(doc.get("alerts") or []):
         if isinstance(alert, Mapping) and alert.get("severity") in ALERT_SEVERITIES \
                 and not isinstance(alert.get("code"), str):

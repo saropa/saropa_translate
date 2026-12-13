@@ -24,6 +24,7 @@ from hub.engines.fake import FakeBackend  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.translate import holding, holding_store as hs, runner  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
+from hub.validate import VALIDATOR_VERSION  # noqa: E402
 from hub.translate.parking import HOLD_REPEAT, ParkingLot  # noqa: E402
 from hub.write.commit import end_run  # noqa: E402
 
@@ -104,7 +105,8 @@ class AuditTests(_Case):
 
     def test_soft_finding_alone_is_written_and_recorded(self):
         """Owner decision D1: an answer with only soft findings is written; the finding stays on its row."""
-        long_value = "Speichern Sie jetzt alle Ihre Dokumente sicher in der Cloud ab"
+        # Over the soft 3.0 length ratio, but under the hard length.blowup limit (4 x 4 + 10 = 26 characters).
+        long_value = "Speichern Sie die Datei"
         row = self.stage("b", long_value, previous="Speichern")
         self.assertEqual(holding.audit(self.project, row).state, hs.PASSED)
         outcome, _detail = holding.process(self.project, self.store, self.parking, row, "run-s")
@@ -165,7 +167,7 @@ class RecoverTests(_Case):
         end_run("run-w")
         held = self.store.get(row.id)
         self.assertEqual((held.state, held.reason, held.way_out, held.validator_version),
-                         (hs.HELD, HOLD_REPEAT, hs.REPAIR, "14"))
+                         (hs.HELD, HOLD_REPEAT, hs.REPAIR, VALIDATOR_VERSION))
 
     def test_nothing_waiting_reads_no_project_file(self):
         """An empty store costs no project read."""

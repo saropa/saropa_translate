@@ -42,9 +42,22 @@ import { ConfirmRequest, FinishGit, KeptStore, PickFileRequest, Repeat, TabConte
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
   post(message: ToScreen): void;
-  reveal(): void;
+  /**
+   * Bring the panel into view. `preserveFocus` keeps the keyboard focus where it is (style guide 7.16: only a
+   * person's click may take focus; a call from another extension or from the tool itself shows the panel only).
+   */
+  reveal(preserveFocus?: boolean): void;
   readonly visible: boolean;
   dispose(): void;
+}
+
+/** How a screen is opened: by a person's click (the default for every caller inside the extension) or not. */
+export interface OpenOptions {
+  /**
+   * False for a call whose origin is not a person's click in this window (the public openScreen command called by
+   * another extension, a deep link): the screen shows but keeps the focus where it was (style guide 7.16).
+   */
+  byClick?: boolean;
 }
 
 /** Makes the webview panel of a screen (extension.ts: vscode.window.createWebviewPanel). */
@@ -53,7 +66,7 @@ export interface PanelFactory {
     message(raw: unknown): void;
     disposed(): void;
     visibility(visible: boolean): void;
-  }): PanelHandle;
+  }, preserveFocus?: boolean): PanelHandle;
 }
 
 /** What the host needs from the extension. */
@@ -285,7 +298,9 @@ export class ScreenHost {
    * drawn again. It is ignored for a screen id, which names no single tab. Untrusted shape: each tab
    * checks it.
    */
-  open(target: SectionId | TabId, focus?: unknown): void {
+  open(target: SectionId | TabId, focus?: unknown, opts: OpenOptions = {}): void {
+    // Style guide 7.16: a call that does not carry a person's click shows the screen without taking focus.
+    const preserveFocus = opts.byClick === false;
     // The Issues screen is the History filter of Problems: an old link or command opens it there, asking for that view.
     if (target === "issues") {
       target = "problems";
@@ -309,7 +324,7 @@ export class ScreenHost {
       this.sendTab(tab);
     }
     if (screen) {
-      screen.handle.reveal();
+      screen.handle.reveal(preserveFocus);
       if (screen.active !== tab) {
         this.switchTo(screen, tab);
       }
@@ -319,7 +334,7 @@ export class ScreenHost {
       message: (raw) => void this.message(section, raw),
       disposed: () => this.closed(section),
       visibility: () => this.updateVisible(),
-    });
+    }, preserveFocus);
     this.screens.set(section, { section, handle, active: tab, ready: false });
   }
 
