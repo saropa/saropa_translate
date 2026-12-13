@@ -15,7 +15,7 @@ import { CheckKind, CheckResult } from "./checks/types";
 import { redact } from "./logFile";
 import { Cause, Refusal } from "./progressLine";
 import { START_OLLAMA_OP, StartOllamaData, canStartOllama, startOllamaKey } from "./screens/ollamaStart";
-import { SHOW_RUN_COMMAND, TabId, isTabId } from "./screens/protocol";
+import { TabId } from "./screens/protocol";
 import { Translate } from "./types";
 
 /** The one button that helps with a cause. `file` is a path the screen never sees (it gets a token). */
@@ -584,24 +584,16 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     }
     case "model_busy":
       // UX redesign W6 (owner decision D7): one model run at a time, so a second start is refused, not queued. Not a
-      // tool code: the run service words its own refusal here, so every screen says it the same way. Show It opens
-      // the tab that shows the run in the way: the home's run panel for a translation, a redo or a helper job (W7).
-      // The run's own tab is dropped by made() when the refusal is shown on that same tab: the run is in view there.
-      // W7: the home's run panel lists the helper's jobs under "Also running" with Pause and Stop, so Show It opens the
-      // home (it opened the What Is Running list, which only names the job).
+      // tool code: the run service words its own refusal here, so every screen says it the same way.
+      // Activity plan Step 4b: Translate > Activity is the one place that shows every run (this window's translation
+      // or redo and the background helper's jobs) with Pause, Resume and Stop, so Show It always opens it. It opened
+      // the home's run panel, the sidebar run row or the run's own tab, which no longer draw a run.
       if (f.by === "helper") {
         return made(t("The background helper is translating this project."), t("Pause or stop it, or wait for it to end. Then try again."),
-          { label: t("Show It"), tab: "translate" });
-      }
-      // Fix (review): a translation run or redo of this window is shown by the sidebar's Translate section, not on the
-      // page (facts.sidebar, set by runService.modelBusy), so Show It focuses that view; opening the Translate page
-      // showed nothing of the run. A command fix is kept on every tab, since no page draws the run.
-      if (f.sidebar) {
-        return made(t("A translation is running."), t("Pause or stop it, or wait for it to end. Then try again."),
-          { label: t("Show It"), command: SHOW_RUN_COMMAND });
+          { label: t("Show It"), tab: "activity" });
       }
       return made(t("A translation is running."), t("Pause or stop it, or wait for it to end. Then try again."),
-        typeof f.tab === "string" && isTabId(f.tab) ? { label: t("Show It"), tab: f.tab } : undefined);
+        { label: t("Show It"), tab: "activity" });
     case "timeout":
       return made(t("The run passed its time limit and was stopped."), t("Press the button again."));
     case "ended_outside":
