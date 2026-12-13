@@ -21,7 +21,11 @@ function view(over: Record<string, unknown> = {}): Record<string, unknown> {
     message: "Update translations: French", busy: null, note: null, last: null, push: null,
     settings: { commitAfterReview: false, pushAfterCommit: false, canSave: true }, auto: null,
     guard: { state: "absent", refused: [], preview: { action: "install", file: ".git/hooks/pre-commit", lines: ["# saropa-translate-check"],
-      chains_existing: false }, note: null, pending: null, approvalSwitch: null, approvalNote: null }, ...over,
+      chains_existing: false }, note: null, pending: null, approvalSwitch: null, approvalNote: null },
+    publish: { state: "absent", steps: [{ id: "package.json#publish", file: "package.json", supported: true, installed: false }],
+      step: "package.json#publish", refused: [], preview: { action: "install", file: "package.json",
+        lines: ["git -c \"alias.saropa-translate-check=!sh .git/hooks/saropa-translate-check --publish .\" saropa-translate-check && "],
+        byHand: false }, note: null, pending: null }, ...over,
   };
 }
 
@@ -222,6 +226,28 @@ describe("finish screen", () => {
     assert.ok(!d.screen.textContent.includes("not approved yet"));
     d.buttons("Allow Changes")[0].click();
     assert.deepEqual(d.last(), { type: "confirm", tab: "finish", confirmId: "t1" });
+  });
+
+  it("offers Check Before Every Publish under the commit check, a picker for two steps, and the hand line", () => {
+    // Findings surfacing item 6.
+    const d = show(view());
+    assert.match(d.screen.textContent, /Off\. Add the check to package\.json/);
+    d.buttons("Add Publish Check")[0].click();
+    assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "publishInstall", args: null });
+    const base = view().publish as Record<string, unknown>;
+    const two = show(view({ publish: { ...base, steps: [...(base.steps as object[]),
+      { id: "scripts/release.py", file: "scripts/release.py", supported: false, installed: false }] } }));
+    const pick = two.screen.findAll((e) => e.tagName === "select")[0];
+    pick.value = "scripts/release.py";
+    pick.fire("change");
+    assert.deepEqual(two.last(), { type: "op", tab: "finish", op: "publishStep", args: { step: "scripts/release.py" } });
+    const hand = show(view({ publish: { ...base, refused: [{ reason_key: "guard.refused.unsupported_step", reason: "x" }],
+      preview: { action: "install", file: "scripts/release.py", lines: ["git -c HAND"], byHand: true } } }));
+    assert.match(hand.screen.textContent, /Add this line to scripts\/release\.py by hand/);
+    assert.match(hand.screen.textContent, /git -c HAND/);
+    assert.equal(hand.buttons("Add Publish Check").length, 0);
+    const none = show(view({ publish: { ...base, state: "none", steps: [], preview: null } }));
+    assert.match(none.screen.textContent, /no publish, release or deploy step/);
   });
 
   it("with no project the commit check is hidden with the rest", () => {

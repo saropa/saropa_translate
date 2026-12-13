@@ -1,6 +1,7 @@
 # `guard.v1`
 
 `translate.py guard <folder> status|install|remove [--preview] --json`
+`translate.py guard <folder> status|install|remove --target publish [--step ID] [--preview] --json`
 
 The check that runs before every commit (`catalog_check <project> --staged`). An existing hook is
 chained, never replaced. The hook finds the tool through `<data>/tool.json`.
@@ -21,6 +22,35 @@ Exit code: `0`; `1` refused (document printed); `2` when `<folder>` is not a fol
 | `preview` | object or null | Only with `--preview`: `action` (`install`, `remove`), `file`, `lines` (the lines added or removed), `chains_existing` (the hook already holds other lines, which stay). Null otherwise, or when there is nothing to do |
 | `refused` | list of `{reason_key, reason}` | `guard.refused.not_git`, `.not_approved`, `.protected`, `.foreign_hook`, `.no_tool_file`; `[]` when not refused |
 
+## Publish target
+
+`--target publish` adds the same check to one of the project's publish steps: a `package.json` script
+entry named publish, release or deploy (the call goes in front, joined with `&&`), or a publish,
+release or deploy script the settings check finds: POSIX shell (`.sh`) and PowerShell (`.ps1`) get a
+marker line and the call after the shebang (or at the top), in the file's own line ending. CI workflows
+are not offered. The call is
+`git -c "alias.saropa-translate-check=!sh <check script> --publish <project>" saropa-translate-check`:
+git runs it with its own `sh` from the top of the work tree, in cmd, PowerShell and sh alike, and the
+commit check script beside the hook runs `catalog_check <project>` without `--staged` (every file,
+read-only). A failing check stops the step (exit 1).
+
+The commit check of the project must be installed first (`guard.refused.no_commit_check`); while a
+publish step calls it, the commit check cannot be removed (`guard.refused.publish_uses_it`). Every
+commit refusal applies too. Any other step kind (a Python publish script, a PowerShell script that must
+start with `param`) is refused with `guard.refused.unsupported_step`; its preview has `by_hand: true` and
+the one line to add by hand. `remove` restores the step file byte for byte; a second `install` changes
+nothing.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `target` | `"publish"` (or `"commit"` when `--target commit` is given) | Absent without `--target`: the commit output is unchanged |
+| `step` | string or null | The step this call is about (`--step`, else the first found): its file, or `package.json#<script>` |
+| `steps` | list | `{id, file, kind, supported, installed}` per step found; `kind` is `package_json`, `shell`, `powershell` or `other` |
+| `hook` | string or null | The step's file |
+| `preview.by_hand` | boolean | The lines are for the person to add (the step kind cannot be changed safely) |
+
+Further reasons: `guard.refused.no_step`, `.unsupported_step`, `.no_commit_check`, `.publish_uses_it`.
+
 ## Fixtures
 
-`guard.absent.json`, `.installed.json`, `.preview.json`, `.refused.json`, `.no-git.json`.
+`guard.absent.json`, `.installed.json`, `.preview.json`, `.refused.json`, `.no-git.json`; publish target: `guard.publish.absent.json`, `.publish.installed.json`, `.publish.by-hand.json`.

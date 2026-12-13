@@ -43,6 +43,8 @@ import { JobRow } from "../../types";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { CommitCheckView, GuardConfirm, approvalByOp, approveForGuard, askGuard, commitCheckView, forgetGuardQuestion,
   writeGuard } from "./commitCheck";
+import { PublishCheckView, PublishPending, askPublish, forgetPublishQuestion, pickPublishStep, publishCheckView,
+  writePublish } from "./publishCheck";
 
 /** One row of either list. */
 export interface FinishRow {
@@ -118,6 +120,8 @@ export interface FinishView {
   auto: null | { waiting: { count: number; languages: string[]; narrowed: boolean } | null; failed: string | null; failedStep?: true };
   /** Check Before Every Commit (moved from Reports). Drawn in every state but no_folder: it needs no Git read. */
   guard: CommitCheckView;
+  /** Check Before Every Publish (findings surfacing item 6), under the commit check; drawn in the same states. */
+  publish: PublishCheckView;
 }
 
 /** Memory keys of this tab. */
@@ -314,7 +318,7 @@ function state(ctx: TabContext): FinishView {
     patternsError: null, writing: false, rereading: false, settingsFile: { name: null, inHub: false, copyDamaged: false, ref: null },
     files: [], history: [],
     message: "", busy: (ctx.memory[BUSY] as FinishView["busy"]) ?? null, note: (ctx.memory[NOTE] as FinishNote | undefined) ?? null,
-    last: null, push: null, settings, auto: null, guard: commitCheckView(ctx) };
+    last: null, push: null, settings, auto: null, guard: commitCheckView(ctx), publish: publishCheckView(ctx) };
   if (!ctx.project) {
     return { ...base, status: "no_folder" };
   }
@@ -414,6 +418,15 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "guardRemove":
       askGuard(ctx, op === "guardInstall" ? "install" : "remove", "guard");
       ctx.refresh();
+      return;
+    case "publishInstall":
+    case "publishRemove":
+      askPublish(ctx, op === "publishInstall" ? "install" : "remove", "publish");
+      ctx.refresh();
+      return;
+    case "publishStep":
+      // The picker of the publish card: another step is read again before its button is offered.
+      pickPublishStep(ctx, (args as { step?: unknown } | null)?.step);
       return;
     case "recheckReports":
       // The commit check's Check Again: a new read of the reports check, which holds the commit check's state.
@@ -547,6 +560,8 @@ function joinPath(folder: string, rel: string): string {
 /**
  * The Git work of this tab is the project's own program, so it declares no hub control; the commit check is the
  * hub's (guard.v1, catalog_check --staged), moved here from Reports, with the inline Allow Changes of its refusal.
+ * Check Before Every Publish is the same guard functions with --target publish (no rows of its own: a target
+ * only narrows the command, as the inventory's rule for flags says).
  */
 const controls: ControlSpec[] = [
   { fn: "catalog_check.staged", label: "Check Before Every Commit", gate: "write" },
@@ -615,6 +630,10 @@ export const controller: TabController = {
     if (op === "guardInstall" || op === "guardRemove" || op === "approveProject" || op === "recheckReports") {
       return "guard";
     }
+    // The publish card's own clicks open their bar and run bar in that card.
+    if (op === "publishInstall" || op === "publishRemove" || op === "publishStep") {
+      return "publish";
+    }
     // `args` of a one-click is its key; the approval button's key starts with "approval".
     return op === "oneClick" && typeof args === "string" && args.startsWith("approval") ? "guard" : null;
   },
@@ -634,8 +653,14 @@ export const controller: TabController = {
       await writeGuard(ctx, data.kind);
       return;
     }
-    // Cancel, or an answer this tab did not ask: the card's question is closed.
+    const publishData = data as { kind?: unknown } | null;
+    if (publishData && (publishData.kind === "publish_install" || publishData.kind === "publish_remove")) {
+      await writePublish(ctx, publishData.kind as PublishPending);
+      return;
+    }
+    // Cancel, or an answer this tab did not ask: both cards' questions are closed.
     forgetGuardQuestion(ctx);
+    forgetPublishQuestion(ctx);
     ctx.refresh();
   },
 };

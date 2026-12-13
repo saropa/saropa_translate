@@ -90,7 +90,10 @@ describe("reports check", () => {
       coverage_report: "coverage-readme.preview" });
     const data = await runReports(ctx, folder(["report.html"]));
     // The last call is the release check under the standard rules (no gate flag is passed by default).
+    // The publish check's status follows (findings surfacing item 6); an answer without the publish target
+    // (an older tool) asks for no preview.
     assert.deepEqual(calls, [["guard", PROJECT, "status", "--json"], ["guard", PROJECT, "remove", "--preview", "--json"],
+      ["guard", PROJECT, "status", "--target", "publish", "--json"],
       ["coverage_report", "--readme", "--project", PROJECT, "--preview", "--json"],
       ["catalog_check", PROJECT, "--format", "json"]]);
     // A tool that prints nothing for the gate leaves it unknown, never "nothing blocks".
@@ -109,8 +112,9 @@ describe("reports check", () => {
     assert.equal(data.guard, null);
     assert.equal(data.guardChange, null);
     assert.equal(data.readme, null);
-    // Without a status there is no change to preview: the README preview and the release check remain.
-    assert.equal(calls.length, 3);
+    // Without a status there is no change to preview: the publish status, the README preview and the release check remain.
+    assert.equal(calls.length, 4);
+    assert.equal(data.publishChange, null);
     assert.equal(data.files.length, 1);
     assert.deepEqual(fsx.listed, [path.join(TOOL, "reports")]);
   });
