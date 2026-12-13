@@ -88,7 +88,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { nextStep, plan, stepped, stoppedIn, unstepped } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
-  FixAllView, FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
+  BLOWUP_CHECK, FixAllView, FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs, revertEnglishArgs,
   RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
@@ -124,6 +124,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "restore", label: "Undo", gate: "write" },
   { fn: "set.value", label: "Edit", gate: "write" },
   { fn: "set.accept_finding", label: "It's Fine", gate: "write" },
+  // The Long texts list: a value over the length limit accepted as it is, with a one-line note (same record, Undo below).
+  { fn: "set.accept_finding", label: "Accept This Text", gate: "write" },
   { fn: "set.unaccept_finding", label: "Undo", gate: "write" },
   { fn: "findings.accept", label: "Dismiss All", gate: "write" },
   { fn: "findings.unaccept", label: "Undo", gate: "write" },
@@ -2283,6 +2285,35 @@ async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promi
   }
 }
 
+/** The reason recorded when a long text is accepted without a note (stored in the tool's record, not shown). */
+const LONG_TEXT_REASON = "Long text accepted as it is";
+
+/**
+ * Accept This Text on the Long texts list: waves one value through for its one `length.blowup` check, with the
+ * person's one-line note as the recorded reason. It reuses "It's Fine" (set --accept-finding): the record keeps a
+ * backup, the result line offers Undo (the "fine" undo takes the record back), and the check passes the same value
+ * from then on. Nothing is rewritten in the translation file.
+ */
+async function doAcceptLong(ctx: TabContext, row: RowView, note: unknown): Promise<void> {
+  ctx = stepped(ctx);
+  const typed = typeof note === "string" ? note.trim() : "";
+  // A note with a line break or far too long is refused by the tool; say so first, in this card, with the way out.
+  const line = typed ? oneLine(typed) : null;
+  if (typed && !line) {
+    setNotice(ctx, "warn", ctx.t("The note must be one short line. Shorten it, then press Accept This Text again."));
+    return;
+  }
+  // A blank note still needs a reason: the tool refuses an acceptance without one.
+  const reason = line || LONG_TEXT_REASON;
+  const written = await eachRow(ctx, [row], () => ctx.t("Accepting this text"),
+    (r) => acceptArgs(projectArg(ctx), r, r.value ?? "", BLOWUP_CHECK, reason), "onFailure");
+  // A refusal already turned the row red in its own card (eachRow); only a success gets the Undo line.
+  if (written.length) {
+    const undo: Undo = { kind: "fine", rows: [{ row, check: BLOWUP_CHECK }], labels: [] };
+    setResult(ctx, "ok", ctx.t("Text accepted as it is. Undo puts the check back."), undo, subjectOf(ctx, [row]));
+  }
+}
+
 /**
  * Dismiss short-label warnings: the given rows, or with null every one the project has (more than
  * the list shows). Returns the texts the tool says it dismissed.
@@ -3348,6 +3379,21 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await doFine(ctx, rowsOf(ctx, args), typeof reason === "string" ? reason : "correct");
       return;
     }
+    case "acceptLong": {
+      // The acceptance is a record in the project's own file, so it needs changes allowed (a read-only project keeps
+      // it in the tool's data folder and writeBlocked lets that through), as It's Fine does.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      const row = rowOf(ctx, args);
+      // Only a row with the tool's long-value numbers is on the list; anything else is no longer there.
+      if (!row || !row.blowup) {
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
+        return;
+      }
+      await doAcceptLong(ctx, row, record(args).note);
+      return;
+    }
     case "keepText":
     case "keepWord": {
       const row = rowOf(ctx, args);
@@ -3789,6 +3835,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "fixPlurals":
         // The run bar, Allow Changes and the result line with its Undo all stay in the plural card.
         return "plurals";
+      case "acceptLong":
+        // Progress, refusal and Undo of Accept This Text stay in the Long texts card, under its rows.
+        return "long";
       case "forgetBad":
         return "bad";
       case "undo": {

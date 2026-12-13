@@ -38,3 +38,11 @@ All focused, by file, one process each, isolated cache, owner-go variables unset
 
 - Closed and archived to `plans/history/2026.12/2026.12.13/`: `infra_created_static_json_file_turns_arrays_into_objects`, `infra_doctor_cli_one_rule_crash_ends_check`, `configcheck_false_positive_lists_disagree_deliberate_subset`.
 - Still open (partly done): `infra_keyscan_removal_unreported_writes_without_undo` (gap e), `infra_focused_tests_miss_sibling_and_guard_tests`, and the UI items.
+
+## Long texts review list
+
+- Commits 5994b32c (card, hub numbers) and c9b7b727 (changelog). The Problems tab lists `length.blowup` texts with English beside the translation, limit and length, an optional note and Accept This Text (reuses `set --accept-finding`, Undo in the card).
+- Review found no correctness bug. Cached verdicts cannot carry the old meaning of `expected`: the validator fingerprint changes with `format.py`, so the cache is emptied. No other reader of the `length.blowup` numbers exists.
+- Open nits, not fixed: a typed note stays in the screen's map after Undo; a blank note records a fixed English reason; for ICU plurals the card shows the length of the longest part while the detail line shows the whole value length.
+- Tests passed, one process each, isolated: test_validate_length_blowup (15), test_validate_contract (15), test_bad_translations (16), test_project_mode (30). `scripts/build.py check` passes. `problems.long.test.ts` was not run: `extension/node_modules` does not exist; nothing was installed.
+- Warnings on the Problems screen: the Long texts card warns with a fix in the same card (Accept This Text per row, plus a sentence naming Edit in the list below). Plural and bad-saved-translation cards carry their own fix buttons. No warning without a fix found.
