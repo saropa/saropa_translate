@@ -2377,6 +2377,7 @@
     "unused": 1,
     "bad": 2,
     "files": 0,
+    "reverts": 0,
     "token": "tok:fixProblems",
     "retranslate": 2
   }

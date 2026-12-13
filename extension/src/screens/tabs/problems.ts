@@ -3285,6 +3285,22 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   }
 }
 
+/**
+ * Revert This Text to English for a selection: wrong-script rows and repeated or runaway rows use different tool
+ * flags, so a mixed selection is two runs, one action (Stop on the first keeps the second from starting).
+ */
+async function doRevertRows(ctx: TabContext, rows: RowView[]): Promise<void> {
+  ctx = stepped(ctx);
+  const scripts = rows.filter((r) => r.kind !== "garbage");
+  const repeats = rows.filter((r) => r.kind === "garbage");
+  if (scripts.length) {
+    await doRevert(ctx, scripts);
+  }
+  if (repeats.length && !stoppedIn(ctx)) {
+    await doRevert(ctx, repeats, true);
+  }
+}
+
 /** One op from the screen. */
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const t = ctx.t;
@@ -3534,15 +3550,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       // Undo, not confirm (plan 9.8): it runs on this click with one backup, and the result line offers Undo.
-      // Wrong-script rows and repeated or runaway rows use different tool flags, so a mixed selection is two runs.
-      const scripts = rows.filter((r) => r.kind !== "garbage");
-      const repeats = rows.filter((r) => r.kind === "garbage");
-      if (scripts.length) {
-        await doRevert(ctx, scripts);
-      }
-      if (repeats.length && !stoppedIn(ctx)) {
-        await doRevert(ctx, repeats, true);
-      }
+      await doRevertRows(ctx, rows);
       return;
     }
     case "removeUnused": {
