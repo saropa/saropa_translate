@@ -55,6 +55,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Fixed
 
+- After Translating: the step actions (Stop Allowing, Open Log, Edit, Remove) and Open Log Folder are secondary buttons, not text links, so the link-button style rule passes; every action stays available.
 - French and Arabic "could not create the translation file" regional-variants message now carries exactly the English placeholders (locale, reason); the stale path placeholder is gone, clearing the Placeholder changed finding for both languages.
 - `translate.py doctor` and `audit --doctor` no longer end with an error when one settings check crashes: the crashed check is one note ("A settings check stopped with an error") with what to do, the other checks still report, and the command exits 1 instead of reading as clean.
 - A language list the project marks with a `l10n: subset` comment (on its line or the line above) is no longer reported as differing from the other lists while it holds only languages the project ships; a list that lost a language or holds an extra one is still reported.
