@@ -52,8 +52,20 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Setup has a new step, After Translating, listed right after Languages: the project's steps after a run (publishing, code generation) were the last closed card of Languages and nobody found them. Each step shows its name, one plain sentence of what it does and why, and its status (off until allowed); one Details toggle holds Allow Step, Run Now, the switch, Open Log, Edit and Remove. Ready-made steps for Saropa Contacts and saropa.com come in a picker with the recognized project already selected; nothing is added or run without a click. At most six controls show before anything is opened.
 - Problems has one primary button, Fix N Problems: it applies only rule-based fixes (texts fixed by rule, unused-text removals, bad saved translations, project-file fixes) under one backup set with one Undo, runs no model, re-checks, and closes what is gone in the History record; what it will change is shown beside the button before the click
 - Problems: Retranslate on a looped or garbled text only marks it for the next translation run (`translate.py levels queue`); it starts no model, and the run is started on Translate
+- Settings check: `ci.l10n_tests_unwired` notes a localization test that no workflow, hook, publish script or package.json script runs, or that pytest `testpaths`/`--ignore`, a mocha or jest spec, or a skipped `dart_test.yaml` tag leaves out
+- Settings check: `locales.legacy_code` notes a withdrawn or ambiguous language code (`iw`, `in`, `ji`, `no`, `zh-CHS`, `zh-CHT`) in a language file name or locale list, with the code to use instead
+- Settings check: `locales.platform_codes_disagree` notes an iOS `.lproj` or Android `values-` language folder with no matching translations, and a translated language with no folder there
+- Settings check: `engine.prompt_cut_short` notes English text, context or a glossary cut to a fixed length on its way into a translation prompt
+- Settings check: `engine.prompt_code_only` notes a translation prompt that names the target language only by its code
+- Settings check: `code.failure_exit_zero` notes a translation script that only logs a failed language or text, or counts failures and still exits 0
+- Settings check: `code.sentence_from_pieces` notes a sentence joined from translation calls and literal words (Dart, TypeScript)
+- Settings check: `plural.count_without_plural` notes English ARB texts that show a count with no ICU plural
+- Settings check: `code.dry_run_writes` notes a Python script with a dry-run flag that writes a file outside a dry-run test
+- Problems: a translation whose English changed since the translation last changed is an Outdated warning (one per language, at the key's line), from a record the check keeps in the tool's data folder; the first check starts the record (`outdated_tracking`), a changed translation clears the row, and `findings accept --check text.outdated` marks it fine
+- With `--doctor`, the project check notes a language file that holds values for texts the settings keep in English (`settings.english_only_translated`)
 
 ### Fixed
+- A text the settings keep in English is no longer sent to translation when it has a stray value and its level was asked for (failed, outdated); only an absent value was skipped before.
 - Screens no longer move by themselves: a screen opened by another extension or a deep link shows without taking the keyboard focus, the background helper no longer sends a notice when a job starts or every few percent (only when one ends or fails), the Translate preview list is no longer rebuilt on every progress tick, and the browser dashboard keeps the old page on screen until the next one is ready. Style guide rule 7.16 and guard tests hold it (Activity plan Step 1).
 - Settings: a section the person had closed opens itself when a warning newly appears in it, so the warning's fix button is never hidden; the After Translating strings are listed in the translation config.
 

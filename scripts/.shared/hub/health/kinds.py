@@ -24,10 +24,16 @@ SHORT_LABEL = "short_label"
 LABEL_CHECK = "label.suspicious"
 BRAND = "brand_changed"
 SCRIPT = "script_wrong"
+# The English changed while the translation did not (``health.outdated``, error type A10).
+OUTDATED = "outdated"
+# The id its "It's fine" entries carry; not a validator check (see ``health.labels``).
+OUTDATED_CHECK = "text.outdated"
 MISSING = "missing"
 UNUSED = "unused"
 KIND_ORDER: tuple[str, ...] = (PLACEHOLDER, PLURAL, MARKUP, ENGLISH, GARBAGE, SHORT_LABEL, BRAND, SCRIPT,
-                              MISSING, UNUSED)
+                              OUTDATED, MISSING, UNUSED)
+# Old-check kinds that carry a check id of their own, so "It's fine" can record them (``health.labels``).
+OWN_CHECKS = {SHORT_LABEL: LABEL_CHECK, OUTDATED: OUTDATED_CHECK}
 
 # Row and group severities, in the contract's order.
 BROKEN = "broken"
