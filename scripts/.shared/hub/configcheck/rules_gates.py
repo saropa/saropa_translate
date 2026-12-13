@@ -86,6 +86,24 @@ def _required_list(data: object) -> list | dict | None:
     return None
 
 
+def required_key_names(root: Path) -> list[tuple[str, list[str]]]:
+    """``(relative file, key names)`` of every readable required-keys guard file.
+
+    The one reader of the guard file's shape for callers outside this module (the project check judges
+    each language against these names). A file that cannot be read or has no list gives no names here:
+    ``gate.required_keys_empty`` already reports that, so it is never said twice.
+    """
+    out = []
+    for path in _required_files(root):
+        data, problem = load_json(path)
+        listed = None if problem else _required_list(data)
+        # A map lists its keys as the member names; a list holds them directly.
+        names = list(listed) if isinstance(listed, dict) else [n for n in (listed or []) if isinstance(n, str)]
+        if names:
+            out.append((files.rel(root, path), names))
+    return out
+
+
 def _baselines(root: Path) -> list[Path]:
     """Baseline JSON files (``*baseline*.json``), tests excluded."""
     return [p for p in suffixed(root, ".json") if "baseline" in p.name.lower()]

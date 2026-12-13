@@ -613,14 +613,15 @@ class ProjconfAndPresetTests(_Base):
         found = presets.presets(self.folder)
         self.assertTrue(found[0]["suggested"])
         cfg = project_config.parse(_config(found[0]["steps"]), "fixture")
-        self.assertEqual([s.irreversible for s in cfg.after_run], [False, True])
+        self.assertEqual([s.irreversible for s in cfg.after_run], [False, False, True])
         # The cleanup Contacts' commit check needs runs before the commit; the upload stays after it.
-        self.assertEqual([s.when for s in cfg.after_run], ["before_commit", "after"])
+        self.assertEqual([s.when for s in cfg.after_run], ["before_commit", "before_commit", "after"])
         # Project scripts, not commands: the settings name the script only, and the Python is chosen per PC.
-        self.assertEqual([s.command for s in cfg.after_run], [None, None])
+        self.assertEqual([s.command for s in cfg.after_run], [None, None, None])
         self.assertEqual([s.script for s in cfg.after_run],
-                         ["scripts/l10n/regen_l10n.py", "scripts/l10n/setup_arb_translate.py"])
-        self.assertEqual(cfg.after_run[1].args, ("--run-mode", "publish"))
+                         ["scripts/l10n/regen_l10n.py", "scripts/audit/lint/lint_baseline_generate.py",
+                          "scripts/l10n/setup_arb_translate.py"])
+        self.assertEqual(cfg.after_run[2].args, ("--run-mode", "publish"))
         # No interpreter path of this PC is written into the project's settings.
         self.assertNotIn(os.path.dirname(sys.executable).casefold(), json.dumps(found[0]["steps"]).casefold())
 

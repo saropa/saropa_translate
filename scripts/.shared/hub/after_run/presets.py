@@ -54,7 +54,7 @@ def _translation_python() -> str:
 
 
 def _contacts_steps() -> list[dict]:
-    """The two Contacts steps in run order, each as a settings-file ``after_run`` entry.
+    """The three Contacts steps in run order, each as a settings-file ``after_run`` entry.
 
     Fix (UI plan 9.6b): the steps used to be commands holding the full path of the Python that added them, so
     the settings file carried one PC's install folder and the card offered no Python list. They are now
@@ -70,6 +70,13 @@ def _contacts_steps() -> list[dict]:
          # which the check had already refused, so it never ran at all.
          "when": "before_commit",
          "note": t("after_run.preset.contacts.regen.note")},
+        # Also before the commit: new suppressions from generated code make the pre-commit lint-baseline check
+        # refuse the commit ("N new, M missing rationale") unless the baseline is rebuilt first. The automatic
+        # commit then takes the rebuilt lint_baseline.yaml along with the language files (it recognizes this
+        # step by "lint_baseline" in the script path, extension/src/git/commitPrep.ts).
+        {"name": t("after_run.preset.contacts.baseline.name"),
+         "script": "scripts/audit/lint/lint_baseline_generate.py", "when": "before_commit",
+         "note": t("after_run.preset.contacts.baseline.note")},
         {"name": t("after_run.preset.contacts.publish.name"),
          "script": "scripts/l10n/setup_arb_translate.py", "args": ["--run-mode", "publish"],
          # Uploads to the server and deletes server files: a manual run confirms inline first.
@@ -120,7 +127,8 @@ def presets(folder: Path) -> list[dict]:
     site_steps = _site_steps()
     return [{"id": "saropa_contacts_upload", "name": t("after_run.preset.contacts.name"),
              "suggested": contacts, "steps": contacts_steps,
-             "about": _about(contacts_steps, ["after_run.preset.contacts.regen.about", "after_run.preset.contacts.publish.about"])},
+             "about": _about(contacts_steps, ["after_run.preset.contacts.regen.about", "after_run.preset.contacts.baseline.about",
+                                                      "after_run.preset.contacts.publish.about"])},
             {"id": "saropa_com_pages", "name": t("after_run.preset.site.name"),
              "suggested": site, "steps": site_steps,
              "about": _about(site_steps, ["after_run.preset.site.refresh.about", "after_run.preset.site.build.about"])}]

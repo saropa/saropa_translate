@@ -42,7 +42,7 @@ from hub.settings import paths
 from hub.validate import VALIDATOR_VERSION
 from hub.write import baseline as _baseline
 
-from . import catalogs, document, fixes, labels, oldchecks, outdated, project, saved, store
+from . import catalogs, document, fixes, labels, oldchecks, outdated, project, saved, sourcelint, store
 from . import unused as _unused
 
 # Progress step ids (docs/contracts/saropa-progress.md, health row).
@@ -184,6 +184,19 @@ def _english_only_notes(judged: catalogs.Catalogs) -> list[dict]:
         notes.append({"rule_id": ENGLISH_ONLY_TRANSLATED, "severity": "low", "evidence": pair.path,
                       "detail": t("health.settings.english_only_translated", count=len(keys), keys=shown)})
     return notes
+
+
+def _quality_notes(found: project.Found, hub: Path, config, judged: catalogs.Catalogs) -> list[dict]:
+    """The notes of ``sourcelint`` (English whitespace, brands, length hints, required keys, untracked sample).
+
+    A failure here becomes one red "check failed" note: these checks read the project's files again, and
+    a file that fails now must not end the check or hide the notes already made.
+    """
+    try:
+        return sourcelint.all_notes(found.folder, hub, config, judged)
+    except (OSError, ValueError, KeyError) as exc:
+        return [_failed_note(t("health.settings.check_failed", rule="source.lint", error=f"{type(exc).__name__}: {exc}"),
+                             "source.lint")]
 
 
 def _with_fixes(notes: list[dict]) -> list[dict]:
@@ -386,6 +399,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         doc["settings_notes"], c5_extra, checked = _settings_notes(found)
         # Needs the judged files, so it is added here rather than in the tree-only settings check.
         doc["settings_notes"] += _with_fixes(_english_only_notes(judged))
+        # English-source, required-key and untracked-text notes read the same files through the adapters.
+        doc["settings_notes"] += _with_fixes(_quality_notes(found, hub, config, judged))
     progress(STEP_UNUSED, None, None, None, None)
     try:
         scanned = _unused.scan(found.folder, config)
