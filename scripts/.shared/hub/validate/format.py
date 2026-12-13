@@ -28,6 +28,15 @@ _RATIO_MIN_VALUE_LEN = 12
 BLOWUP_FACTOR, BLOWUP_SLACK = 4, 10
 
 
+def blowup_limit(english_length: int) -> int:
+    """The longest value ``length.blowup`` lets through for an English text of *english_length* characters.
+
+    The one place the 4 x + 10 rule is computed; the finding's ``expected`` is this limit and its ``actual``
+    the measured length, so a screen shows both without knowing the rule.
+    """
+    return BLOWUP_FACTOR * english_length + BLOWUP_SLACK
+
+
 def is_empty(english: str, value: str) -> bool:
     """True when the value is empty or only whitespace while English has text."""
     return not value.strip() and bool(english.strip())
@@ -155,16 +164,24 @@ def length_blowup(english: str, value: str, en_parsed: Parsed | None = None,
     if en_icu is not None and tr_icu is not None and en_icu[1]:
         body_limit = BLOWUP_FACTOR * max(en_icu[1]) + BLOWUP_SLACK
         outside_limit = BLOWUP_FACTOR * en_icu[0] + BLOWUP_SLACK
-        if tr_icu[0] <= outside_limit and max(tr_icu[1], default=0) <= body_limit:
+        longest_body = max(tr_icu[1], default=0)
+        if tr_icu[0] <= outside_limit and longest_body <= body_limit:
             return []
+        # The "Long values" review list shows the limit and the length of the part that broke it, so the
+        # finding carries those two numbers (single source of truth: the screen never recomputes the rule).
+        if tr_icu[0] > outside_limit:
+            part_limit, part_length = outside_limit, tr_icu[0]
+        else:
+            part_limit, part_length = body_limit, longest_body
         return [finding("length.blowup",
                         f"length {len(value)} has a part more than {BLOWUP_FACTOR} times its English part plus {BLOWUP_SLACK}",
-                        expected=len(english), actual=len(value))]
-    if len(value) <= BLOWUP_FACTOR * len(english) + BLOWUP_SLACK:
+                        expected=part_limit, actual=part_length)]
+    limit = blowup_limit(len(english))
+    if len(value) <= limit:
         return []
     return [finding("length.blowup",
                     f"length {len(value)} is more than {BLOWUP_FACTOR} times English {len(english)} plus {BLOWUP_SLACK}",
-                    expected=len(english), actual=len(value))]
+                    expected=limit, actual=len(value))]
 
 
 def length_ratio(english: str, value: str) -> list[Finding]:

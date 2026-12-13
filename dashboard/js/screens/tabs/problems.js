@@ -336,6 +336,8 @@
       parts.confirm = el("div", { class: "pr-confirm-slot" });
       parts.bad = el("div", { class: "pr-bad-slot" });
       parts.plurals = el("div", { class: "pr-plurals-slot" });
+      // The Long texts card: translations over the length limit, each with Accept This Text.
+      parts.long = el("div", { class: "pr-long-slot" });
       // W9: Overview's Repairs needed card, drawn by its builder (root.SaropaOverviewParts.makeCard), kept per card id.
       parts.repairs = el("div", { class: "pr-repairs-slot" });
       parts.repairCards = {};
@@ -383,7 +385,7 @@
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.totalsSlot, parts.notice, parts.confirm, parts.plurals, parts.repairs,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.totalsSlot, parts.notice, parts.confirm, parts.plurals, parts.long, parts.repairs,
         parts.listTitle, parts.actions, parts.actionsSlot, parts.toolbar, parts.filters.node, parts.known, parts.listHead, parts.lines, parts.missing, parts.bad]);
       parts.list = null;
       rebuildList();
@@ -564,6 +566,7 @@
       drawTotals(status);
       drawNotice();
       drawPlurals();
+      drawLong();
       drawRepairs();
       drawBad();
       drawChips();
@@ -1449,6 +1452,71 @@
       const card = el("section", { class: "kit-card pr-plurals" }, children);
       // Attention only while there is something this card's button clears.
       parts.plurals.appendChild(fixable && !found.readOnly ? kit.statusFrame(card, "warn") : card);
+    }
+
+    /** The note typed beside each long text, kept by row so a redraw (a result arriving) does not empty a box. */
+    const longNotes = {};
+    /** How many long texts the card lists before it says how many more the list below holds. */
+    const LONG_LIMIT = 20;
+
+    /**
+     * One long text: its English and its translation side by side in reading order, the limit it went over in
+     * plain words (both numbers are the tool's own, never worked out here), a one-line note and the one button.
+     */
+    function longRow(row) {
+      const busy = (state.busy || []).indexOf(row.id) >= 0;
+      const input = el("input", { type: "text", class: "pr-bar-input pr-long-note", maxlength: "300",
+        placeholder: t("problems.long.note_hint"), "aria-label": t("problems.long.note_label"), value: longNotes[row.id] || "" });
+      input.value = longNotes[row.id] || "";
+      input.addEventListener("input", function () { longNotes[row.id] = input.value; });
+      const english = el("span", { class: "pr-long-text", lang: "en", text: row.english });
+      const translation = el("span", { class: "pr-long-text", lang: row.locale, text: row.value || "" });
+      english.setAttribute("dir", "auto");
+      translation.setAttribute("dir", "auto");
+      const error = (state.errors || {})[row.id];
+      return el("li", { class: "pr-long-row", dataset: { id: row.id } }, [
+        el("div", { class: "pr-long-head" }, [el("code", { class: "pr-id kit-muted", text: row.key }),
+          el("span", { class: "kit-muted", text: languageName(row.locale) })]),
+        el("div", { class: "pr-plural-side" }, [el("span", { class: "kit-muted", text: t("problems.long.english") }), english]),
+        el("div", { class: "pr-plural-side" }, [el("span", { class: "kit-muted", text: t("problems.long.translation") }), translation]),
+        // The limit and the length as the tool measured them; the sentence says what the limit is for.
+        el("p", { class: "pr-long-limit", text: t("problems.long.limit", { length: kit.number(row.blowup.length), limit: kit.number(row.blowup.limit) }) }),
+        el("div", { class: "pr-long-act" }, [input, kit.button({ label: t("problems.long.accept"), kind: "secondary", icon: "check",
+          disabled: busy || Boolean((state.busy || []).length),
+          onClick: function () { ctx.op("acceptLong", { id: row.id, note: input.value }); } })]),
+        // A refused acceptance says why in this row, and the same card's run slot shows progress and Undo.
+        error ? el("p", { class: "pr-miss-error", role: "status", text: error }) : null]);
+    }
+
+    /**
+     * The Long texts card: every translation more than four times as long as its English plus ten characters (the
+     * tool's check "length.blowup"). Each row's fix is its own Accept This Text button, or Edit in the list below for a
+     * value that really is too long; the card says both, so its warning never stands without a fix (style guide 7.11).
+     */
+    function drawLong() {
+      parts.long.replaceChildren();
+      const all = (state.rows || []).filter(function (r) { return r.blowup && r.value !== null && !r.known; });
+      const holdsResult = Boolean(state.notice && state.notice.anchor === "long")
+        || (state.undos || []).some(function (u) { return u.anchor === "long"; });
+      if (!all.length && !holdsResult) { return; }
+      const shown = all.slice(0, LONG_LIMIT);
+      const children = [];
+      if (all.length) {
+        children.push(el("p", { text: tp("problems.long.text", all.length) }));
+        children.push(el("ul", { class: "pr-long-list" }, shown.map(longRow)));
+        if (all.length > shown.length) {
+          children.push(el("p", { class: "kit-muted", text: tp("problems.long.more", all.length - shown.length) }));
+        }
+      }
+      // The run bar, a refusal's line and the result with its Undo appear here, under the rows.
+      children.push(kit.runSlot("long"));
+      const spec = { id: "fold.problems.long", title: t("problems.long.title"), open: true, class: "pr-long", children: children };
+      // The header's warning only while a text is left to accept; the emptied card holding the result line has none.
+      if (all.length) {
+        spec.count = all.length;
+        spec.level = "attention";
+      }
+      parts.long.appendChild(kit.fold(spec).node);
     }
 
     /** The old tool's saved translations that fail the checks: count first, then the one button. */

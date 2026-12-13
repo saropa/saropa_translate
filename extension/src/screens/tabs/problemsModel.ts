@@ -172,6 +172,11 @@ export interface RowView {
   value: string | null;
   /** One line from the checks, for the row's detail line (English from the tool, as the contract says). */
   detail: string;
+  /**
+   * Rows with the `length.blowup` check only: the limit it set and the value's length, as the tool measured them. The
+   * Long texts list reads these two numbers and nothing else, so the 4 x + 10 rule lives only in the tool.
+   */
+  blowup?: { limit: number; length: number };
   known: boolean;
   /** Places the app uses this text: a label ("lib/home.dart:42") and a token for openRef. */
   where: { label: string; ref: string }[];
@@ -498,6 +503,8 @@ export function keepWords(english: string): string[] {
 export type AllowKind = "parity" | "identical";
 
 /** The validator check whose span count mismatch a parity exception (D4) silences. */
+/** The check id of a value far longer than its English (the Long texts list); an id, not the rule's numbers. */
+export const BLOWUP_CHECK = "length.blowup";
 const PARITY_CHECK = "parity.count";
 /** The validator check whose "same as English" finding an identical-allowed entry (D5) silences. */
 const IDENTICAL_CHECK = "english.leftover";
@@ -644,6 +651,9 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
       resource: p.resource, english: p.english, value: p.value, detail: p.detail || "", known: !!p.known,
+      // Only a row whose check list holds length.blowup and whose numbers the tool sent is a long text; any other
+      // row has no such field, so the list never guesses a limit.
+      ...(p.blowup && (p.checks || []).includes(BLOWUP_CHECK) ? { blowup: { limit: p.blowup.limit, length: p.blowup.length } } : {}),
       where: placesOf(p).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })),
       file: translationPlace(p, ref),
       repair: repair ? { id: repair.id, kind: repair.kind, before: repair.before, after: repair.after, highlight: repair.highlight,
