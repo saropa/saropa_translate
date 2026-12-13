@@ -36,6 +36,9 @@ const MAX_ID = 120;
 /** Helper job states, as daemon/status.py names them. */
 const ENDED = new Set(["done", "failed", "stopped"]);
 
+/** Helper job kinds that offer no Pause while they run (Activity plan 5.4: no clean stop point). */
+const NO_PAUSE_KINDS = new Set(["compare", "speed_test", "trial", "meaning_check", "after_run"]);
+
 /** Who started a row, in plain words on the screen (plan section 3: "who started it and how"). */
 export type StartedBy = "click" | "terminal" | "background" | "agent";
 
@@ -236,8 +239,11 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
   const total = progress ? progress.total : job.total;
   const actions: string[] = [];
   if (state === "running") {
-    // The helper stops a translation cleanly at a pause; another kind stops and starts its step again on resume.
-    actions.push("pause");
+    // The helper stops a translation cleanly at a pause; a download stops and starts its step again on resume. A
+    // compare, speed test, trial or meaning check has no clean stop point: Stop only (plan 5.4).
+    if (!NO_PAUSE_KINDS.has(kind)) {
+      actions.push("pause");
+    }
     if (kind === "translate" || kind === "redo") {
       actions.push("pauseAfter");
     }

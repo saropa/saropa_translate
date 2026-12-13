@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { RunState } from "../../src/screens/protocol";
-import { QueueSubmit, QueuedJob, RunQueue, RunRequest, RunService, RunServiceDeps, localesOfArgs } from "../../src/screens/runService";
+import { QueueSubmit, QueuedJob, RunQueue, RunRequest, RunService, RunServiceDeps, localesOfArgs, queueKind } from "../../src/screens/runService";
 import { FakeSpawn, flush } from "./fakeChild";
 import { t } from "./helpers";
 
@@ -22,9 +22,12 @@ const TRANSLATE: RunRequest = { tab: "translate", label: "Translating", script: 
 /** A Review redo. */
 const REDO: RunRequest = { tab: "review", label: "Redoing", script: "translate", args: ["redo", "run", PROJECT, "--select", "x.json"],
   ownerGo: true, click: true, writesProject: true, writesLocales: "all", log: "always" };
-/** Compare Models: a model run that has not moved to the line yet (Step 6). */
+/** Compare Models: queued as kind compare since Step 6. */
 const BENCH: RunRequest = { tab: "benchmark", label: "Comparing models", script: "translate", args: ["bench_run", "--size", "s"],
   ownerGo: true, click: true, log: "always", anchor: "bench" };
+/** Regional English adapted by the model: a model run that is no job kind of the plan, so it runs in this window. */
+const ADAPT: RunRequest = { tab: "translate", label: "Adapting", script: "translate", args: ["variants", PROJECT, "--adapt", "--language", "en"],
+  ownerGo: true, click: true, writesProject: true, writesLocales: "all", log: "always" };
 
 /** A fake helper line: records what was submitted and lets a test move each job along. */
 class FakeLine implements RunQueue {
@@ -170,8 +173,8 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     await flush();
     assert.equal(helper.line.submitted.length, 1, "the line runs one job at a time; the helper's job is not in the way");
     const { s, line, spawn } = service();
-    void s.start(BENCH);
-    assert.equal(spawn.calls.length, 1, "Compare Models still runs in this window (Step 6)");
+    void s.start(ADAPT);
+    assert.equal(spawn.calls.length, 1, "a regional adapt still runs in this window");
     const outcome = await s.start(TRANSLATE);
     assert.equal(outcome.reason, "busy");
     assert.equal(outcome.cause?.code, "model_busy");
@@ -194,8 +197,48 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(line.submitted.length, 0, "a count runs no model and stays a quick action");
   });
 
-  it("reads the languages of a command line in both spellings", () => {
+  it("reads the languages of a command line in every spelling", () => {
     assert.deepEqual(localesOfArgs(["run", "p", "--locale", "de", "--locale=fr", "--key=a"]), ["de", "fr"]);
+    assert.deepEqual(localesOfArgs(["semantic_check", "--project", "p", "--locales", "de,fr", "--json"]), ["de", "fr"]);
     assert.deepEqual(localesOfArgs(["redo", "run", "p"]), []);
+  });
+
+  // Step 6: Compare Models, the speed test, a trial and the meaning check join the line too.
+  it("names the job kind of every model run a click queues, and leaves the rest here", () => {
+    const kind = (args: string[]) => queueKind({ script: "translate", args });
+    assert.equal(kind(["run", PROJECT]), "translate");
+    assert.equal(kind(["run", PROJECT, "--preview", "--limit", "5", "--model", "q", "--json"]), "translate");
+    assert.equal(kind(["redo", "run", PROJECT, "--select", "x"]), "redo");
+    assert.equal(kind(["bench_run", "--size", "s", "--i-said-run-it"]), "compare");
+    assert.equal(kind(["bench_speed", "--slots", "1,2", "--i-said-run-it"]), "speed_test");
+    assert.equal(kind(["engines", "trial", "--new", "q"]), "trial");
+    assert.equal(kind(["semantic_check", "--project", PROJECT, "--locales", "de", "--json"]), "meaning_check");
+    assert.equal(kind(["variants", PROJECT, "--adapt"]), null, "no job kind of the plan");
+    assert.equal(kind(["run", PROJECT, "--dry-run"]), null, "a count loads no model");
+    assert.equal(kind(["engines", "pull", "q"]), null, "downloads join in Step 7");
+  });
+
+  it("queues Compare Models with no project, and gives its card the child's JSON document and summary", async () => {
+    const { s, line, spawn } = service();
+    const pending = s.start(BENCH);
+    await flush();
+    assert.equal(spawn.calls.length, 0);
+    assert.deepEqual(line.submitted[0], { kind: "compare", script: "translate", args: ["bench_run", "--size", "s"],
+      label: "Comparing models", project: null, locales: [] });
+    assert.equal(s.state("setup")!.pausable, undefined, "only a translation stops cleanly at a pause");
+    line.move("j1", { state: "failed", result: { code: 2, json: { summary: "No candidate model is installed." } } });
+    const outcome = await pending;
+    assert.deepEqual(outcome.json, { summary: "No candidate model is installed." });
+    assert.equal(outcome.summary, "No candidate model is installed.", "the command's own summary, as for a run here");
+  });
+
+  it("queues the meaning check under its --project", async () => {
+    const { s, line } = service();
+    void s.start({ tab: "problems", label: "Checking meaning", script: "translate", ownerGo: true, click: true, log: "always",
+      args: ["semantic_check", "--project", PROJECT, "--locales", "de,fr", "--json"] });
+    await flush();
+    assert.equal(line.submitted[0].kind, "meaning_check");
+    assert.equal(line.submitted[0].project, PROJECT);
+    assert.deepEqual(line.submitted[0].locales, ["de", "fr"]);
   });
 });
