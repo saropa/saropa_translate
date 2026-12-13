@@ -90,6 +90,9 @@ ACTIONS: dict[str, tuple[str, ...]] = {
 QUEUE_OPTIONAL = ("keys", "priority", "limits", "expires_at")
 # Optional fields of jobs.queue_job (the rest of the job.v2 record a client may set).
 QUEUE_JOB_OPTIONAL = ("project", "locales", "label", "chain", "priority")
+# The go-aheads a jobs.queue_job may record: the click that sent it (the default), or the owner's own switch for a
+# step that runs by itself (schedule), which sets no owner go-ahead for the child (plan 5.7).
+QUEUE_JOB_CONSENTS = (schema.CONSENT_CLICK, schema.CONSENT_SCHEDULE)
 # Error codes in the envelope.
 ERR_TOKEN = "token"            # missing or wrong session token (HTTP 403)
 ERR_INVALID = "invalid"        # the action is malformed
@@ -122,6 +125,10 @@ def check_action(action: object) -> list[str]:
         problems.append("jobs.reorder: position must be a whole number of 0 or more")
     if kind == "jobs.queue_job" and action.get("job_kind") not in schema.CHILD_KINDS:
         problems.append(f"jobs.queue_job: job_kind must be one of {', '.join(sorted(schema.CHILD_KINDS))}")
+    # Step 8: a step the owner set to run by itself (after-run steps) is queued with the schedule's go-ahead, which
+    # gives its child no owner go-ahead; a client may ask for that, never for more than its click.
+    if kind == "jobs.queue_job" and action.get("consent", schema.CONSENT_CLICK) not in QUEUE_JOB_CONSENTS:
+        problems.append(f"jobs.queue_job: consent must be one of {', '.join(QUEUE_JOB_CONSENTS)}")
     # Pause After {language} is the one variant of Pause; anything but a boolean is a malformed request.
     if kind == "jobs.pause" and not isinstance(action.get("after_language", False), bool):
         problems.append("jobs.pause: after_language must be true or false")
@@ -160,9 +167,11 @@ def job_from_queue_job_action(action: Mapping, owner: Mapping, now) -> dict:
     """The job.v2 record for a ``jobs.queue_job`` action; raises ``schema.JobRefused``.
 
     The click that sent the action is the job's go-ahead (Activity plan 5.7): ``consent.by`` is ``click`` on the
-    surface of the *owner* record the server made after checking the token.
+    surface of the *owner* record the server made after checking the token. A step the owner set to run by itself
+    asks for ``schedule`` instead (Step 8: the steps after translation), which gives its child no go-ahead.
     """
     extra = {k: action[k] for k in QUEUE_JOB_OPTIONAL if k in action}
-    consent = schema.consent_record(schema.CONSENT_CLICK, owner.get("surface"), now)
+    by = action.get("consent", schema.CONSENT_CLICK)
+    consent = schema.consent_record(by if by in QUEUE_JOB_CONSENTS else schema.CONSENT_CLICK, owner.get("surface"), now)
     command = action["command"] if isinstance(action["command"], Mapping) else {}
     return schema.new_child_job(owner, action["job_kind"], command, now, consent=consent, **extra)
