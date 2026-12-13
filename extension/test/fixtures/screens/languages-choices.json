@@ -1,0 +1,377 @@
+{
+ "runSettings": {
+  "title": "How this project is translated",
+  "about": "Choices for translation runs of this project.",
+  "tone": {
+   "id": "D8",
+   "label": "Tone",
+   "about": "Formal or informal wording for each language of this project. Not set lets the model choose the usual tone.",
+   "outcome": null,
+   "all": "",
+   "items": [
+    {
+     "locale": "zh",
+     "name": "Chinese",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    },
+    {
+     "locale": "fr",
+     "name": "French",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    },
+    {
+     "locale": "de",
+     "name": "German",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    },
+    {
+     "locale": "it",
+     "name": "Italian",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    },
+    {
+     "locale": "ja",
+     "name": "Japanese",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    },
+    {
+     "locale": "ko",
+     "name": "Korean",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    },
+    {
+     "locale": "pt-BR",
+     "name": "Portuguese (Brazil)",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    },
+    {
+     "locale": "es",
+     "name": "Spanish",
+     "value": "",
+     "text": null,
+     "own": null,
+     "source": "none",
+     "fromName": null,
+     "unset": "none",
+     "unsetName": null,
+     "hand": false,
+     "defaultTone": null,
+     "someTexts": 0
+    }
+   ],
+   "missing": 0,
+   "maxTone": 0
+  },
+  "nearby": {
+   "id": "C12",
+   "label": "Show nearby texts as examples",
+   "about": "When on, each text is translated with up to three finished texts from the same screen as examples. This keeps the wording the same across a screen. Off translates each text alone.",
+   "outcome": null,
+   "on": true,
+   "off": null
+  },
+  "cloud": {
+   "id": "C5",
+   "label": "Online services may receive this project's texts",
+   "about": "When on, online translation services may receive this project's texts. When off, texts never leave this PC.",
+   "outcome": null,
+   "on": false,
+   "off": null
+  },
+  "reuse": {
+   "id": "C6",
+   "label": "Reuse translations from other projects",
+   "about": "Exact matches reuses a finished translation when another project has the same text. Off keeps this project's translations to itself.",
+   "outcome": null,
+   "value": "exact",
+   "off": null
+  },
+  "reuseLocales": {
+   "id": "C7",
+   "label": "Reuse per language",
+   "about": "A different reuse choice for single languages. Languages not listed follow the choice above.",
+   "outcome": null,
+   "items": [
+    {
+     "locale": "zh",
+     "name": "Chinese",
+     "value": "same"
+    },
+    {
+     "locale": "fr",
+     "name": "French",
+     "value": "same"
+    },
+    {
+     "locale": "de",
+     "name": "German",
+     "value": "same"
+    },
+    {
+     "locale": "it",
+     "name": "Italian",
+     "value": "same"
+    },
+    {
+     "locale": "ja",
+     "name": "Japanese",
+     "value": "same"
+    },
+    {
+     "locale": "ko",
+     "name": "Korean",
+     "value": "same"
+    },
+    {
+     "locale": "pt-BR",
+     "name": "Portuguese (Brazil)",
+     "value": "same"
+    },
+    {
+     "locale": "es",
+     "name": "Spanish",
+     "value": "same"
+    }
+   ],
+   "off": null
+  },
+  "active": null,
+  "app": {
+   "id": "D13",
+   "label": "What this app is",
+   "about": "A sentence or two about what the app does. Every translation request includes it, so words get the meaning the app intends. Left empty, the request only says the text is for a software product.",
+   "outcome": null,
+   "description": "",
+   "audience": "",
+   "maxDescription": 500,
+   "maxAudience": 200,
+   "suggestion": {
+    "text": "A contacts app for small teams.",
+    "source": "pubspec.yaml"
+   },
+   "audienceText": {
+    "id": "D14",
+    "label": "Who uses it",
+    "about": "The people who use the app, such as nurses or children. Every translation request includes it, so the wording suits them. Left empty, nothing is said about them."
+   }
+  },
+  "confirmId": null
+ },
+ "projectSettings": {
+  "title": "This project's languages",
+  "about": "Choices about this project's languages, stored in the project's own settings file. They apply only to this project.",
+  "copyHeld": false,
+  "regional": {
+   "id": "D9",
+   "label": "Regional varieties",
+   "about": "Sets how a language with regional varieties, such as Brazilian and European Portuguese, is made. Pick the base variety that the main file holds. Tick the regional versions the project ships. Regional versions are made from the base by rules, with no model, unless Adapt with the model is on.",
+   "outcome": null,
+   "languages": [
+    {
+     "locale": "pt",
+     "name": "Portuguese",
+     "base": "pt-BR",
+     "explicit": false,
+     "enabled": true,
+     "adapt": false,
+     "bases": [
+      {
+       "tag": "pt-BR",
+       "name": "Portuguese (Brazil)",
+       "isDefault": true
+      },
+      {
+       "tag": "pt-PT",
+       "name": "Portuguese (Portugal)",
+       "isDefault": false
+      }
+     ],
+     "regions": [
+      {
+       "tag": "pt-BR",
+       "name": "Portuguese (Brazil)",
+       "on": true
+      },
+      {
+       "tag": "pt-PT",
+       "name": "Portuguese (Portugal)",
+       "on": false
+      }
+     ],
+     "writtenIn": null,
+     "oldName": null,
+     "keepBase": {
+      "id": "D9:keep:pt",
+      "label": "Regional varieties",
+      "about": "",
+      "outcome": null,
+      "kind": "keep",
+      "locale": "pt",
+      "items": [],
+      "maxEntry": 200
+     },
+     "phrases": {
+      "id": "D9:phrase:pt",
+      "label": "Regional varieties",
+      "about": "",
+      "outcome": null,
+      "kind": "phrase",
+      "locale": "pt",
+      "items": [],
+      "maxEntry": 200
+     }
+    }
+   ],
+   "files": [
+    {
+     "resource": "app",
+     "value": "full",
+     "isDefault": true,
+     "defaultValue": "full"
+    }
+   ],
+   "allow": null,
+   "allowLine": "",
+   "confirm": null
+  },
+  "varieties": null,
+  "variants": {
+   "id": "D12",
+   "label": "Make British, Australian and other English from rules",
+   "about": "When on, other English versions are made from US English by spelling rules. When off, they are translated like other languages.",
+   "outcome": null,
+   "on": true
+  },
+  "keepKeys": {
+   "id": "D10",
+   "label": "Texts that keep US spelling",
+   "about": "Texts that keep US spelling in British, Australian and other English versions. Use it for names that must not change.",
+   "outcome": null,
+   "items": [],
+   "maxEntry": 200
+  },
+  "phrases": {
+   "id": "D11",
+   "label": "Phrases that keep US spelling",
+   "about": "Phrases no spelling rule may change, such as Labor Day. They stay as written in every English version.",
+   "outcome": null,
+   "items": [],
+   "maxEntry": 200
+  },
+  "runLocales": {
+   "id": "E3",
+   "label": "Languages in background runs",
+   "about": "Limits background runs of this project to the ticked languages. With none ticked, every language takes part.",
+   "outcome": null,
+   "items": [
+    {
+     "locale": "zh",
+     "name": "Chinese",
+     "on": false
+    },
+    {
+     "locale": "fr",
+     "name": "French",
+     "on": false
+    },
+    {
+     "locale": "de",
+     "name": "German",
+     "on": false
+    },
+    {
+     "locale": "it",
+     "name": "Italian",
+     "on": false
+    },
+    {
+     "locale": "ja",
+     "name": "Japanese",
+     "on": false
+    },
+    {
+     "locale": "ko",
+     "name": "Korean",
+     "on": false
+    },
+    {
+     "locale": "pt-BR",
+     "name": "Portuguese (Brazil)",
+     "on": false
+    },
+    {
+     "locale": "es",
+     "name": "Spanish",
+     "on": false
+    }
+   ]
+  }
+ },
+ "background": {
+  "included": true,
+  "projectsPage": true
+ }
+}

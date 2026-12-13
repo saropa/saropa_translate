@@ -197,6 +197,9 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
      (`busyOnClick: false`); it is never the tab's blue button, which acts on the tab's own list.
    - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", x, Refresh,
      Expand All. Never a filled square.
+   - Info mark (an (i) icon, a tooltip and the same words as its accessible name): holds a sentence that explains a
+     section or row and opens nothing; it is not a control. Setup > Languages uses it so a section's explanation
+     leaves the surface without leaving the page. Anything that expands uses a fold or **Explain**, never (i).
    - Explanation of a setting (`kit.explain`): a link toggle with a chevron and the word **Explain**, opening
      the paragraph inline. **No (i) icon** for something that expands, and no tooltip or label built as a
      sentence around a setting's name; the name reaches a screen reader through `aria-describedby`.

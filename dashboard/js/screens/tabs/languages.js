@@ -1,24 +1,30 @@
 /*
  * Setup > Languages (UI plan 4.3a, work item 6a): the one page for the open project's own setup.
  *
+ * Density limit (owner: screens are too dense): the default state shows one main button and at most six controls,
+ * the Add pick list and button counting as two, and no information is removed; everything that left the surface
+ * is one click away in a labelled fold or behind an (i) tooltip. Fold nesting is one level: a fold holds flat
+ * sections (a small title, never another fold), so the shared builders' inner folds are flattened by flattenFolds.
+ *
  * Parts, in order:
  *   1. Headline: "{project}: translated into {k} languages", with Translate {n} Texts (opens Translate).
- *   2. Languages: one row per language (flag, name, code, share translated, plural checks, remove x), Add a Language,
- *      and the Save to Project bar. Removing runs on its click and the row offers Undo (plan 9.8).
- *   3. Changes to this project's files: a native switch, Allowed / Not allowed, "Every change keeps a backup."
- *   4. Translation files: a fold, open only when no file was found. Choose File, the found candidates, the
- *      files left out of the settings, and (Flutter) the text list's folder and English file with Change.
- *      For saropa.com, "Page texts: N pages, N texts" with the folder of the English page files (plain info).
- *   4b. Names kept in English: a fold, closed, with the count. One row per name with its remove x, a field and
- *      Add Name (owner decision 3, saropa.com support). A removal's line offers Undo. No warning: it is a choice.
- *   5. Regional English and varieties: a fold, closed.
- *   6. How this project is translated: a fold, closed, no status marker. Its languages in background runs
- *      are editable; whether the project is in background runs at all is read-only here (owner ruling: set
- *      on the tool-wide Projects page).
- *   7. Git: "After review, commit the translation files" and "Push after committing", both Off by default
- *      (UI plan 9.1; moved from Translate > Finish, which shows them read-only).
- *   8. After translating: one line with the count of the project's steps and a link to Setup > After Translating, where
- *      the steps are (they were the last closed card of this page, and nobody found them).
+ *   2. Languages: one row per language (flag, name, code, share translated, plural checks as one icon, remove x),
+ *      Add a Language, and the Save to Project bar. Removing runs on its click and the row offers Undo (plan 9.8).
+ *   3. Fold "Files, changes and commits" (closed; opens by itself while a warning inside needs a click). Sections:
+ *      - Translation files: Choose File, the found candidates, the files left out of the settings, and (Flutter)
+ *        the text list's folder and English file with Change. For saropa.com, "Page texts: N pages, N texts".
+ *      - Notes about this project's settings, with their fixes (Add to Settings, Add All, Fix Literal Text).
+ *      - Changes to this project's files: a native switch, Allowed / Not allowed.
+ *      - Git: "After review, commit the translation files" and "Push after committing", both Off by default
+ *        (UI plan 9.1; moved from Translate > Finish, which shows them read-only).
+ *      - After translating: the count of the project's steps and a link to Setup > After Translating.
+ *   4. Fold "Tone and wording" (closed). Sections: How this project is translated (tone, app description, examples,
+ *      reuse, online services, the project's languages in background runs; whether the project is in background
+ *      runs at all is read-only here, owner ruling: set on the tool-wide Projects page), Regional English and
+ *      varieties, and Names kept in English (one row per name with its remove x, a field and Add Name; a removal's
+ *      line offers Undo; no warning: it is a choice).
+ *   Explanations that used to be paragraphs (what a section is for, that every change keeps a backup) are the
+ *   tooltip of the section's (i) icon, with the same words.
  *
  * The add pick list, the file choice, the save bar and the regional choices are Overview's builders
  * (root.SaropaOverviewParts); the run choices are Translate's (root.SaropaTranslateParts). Their ops reach
@@ -88,9 +94,68 @@
       action: action });
   }
 
-  /** A subsection's title inside a section: smaller than the section's own, so it reads as part of it. */
-  function subheading(key) {
-    return el("h3", { class: "lang-sub", text: t(key) });
+  /**
+   * True when changes to the project's files are allowed: the switch's own value when the tool sent one, else the
+   * approval state. One reader for the switch and for the fold header's warning, so they never disagree.
+   */
+  function approvalAllowed(state) {
+    const sw = state.approvalSwitch;
+    return sw ? sw.allowed : state.approval === "ok_or_unknown";
+  }
+
+  /**
+   * An (i) icon whose tooltip is `text` (owner rule: nothing is removed, an explanation that took a paragraph
+   * moves behind this). Focusable and named by the same words, so a keyboard or screen reader user reads it too.
+   * It is not a control: it runs nothing, so it does not count toward the density limit.
+   */
+  function infoTip(text) {
+    return el("span", { class: "lang-info", title: text, tabindex: "0", role: "img", "aria-label": text }, kit.icon("info"));
+  }
+
+  /**
+   * A flat section inside a fold: a small title (with an optional count and an (i) tooltip) over its content.
+   * It is a heading, not a box, so a fold holds sections without a second level of containers (style guide 5.3).
+   * `count` is shown as the kit's count badge, so a number the old fold header carried is not lost.
+   */
+  function section(titleKey, tip, children, count) {
+    return el("div", { class: "lang-section" }, [
+      el("h3", { class: "lang-sub" }, [el("span", { text: t(titleKey) }),
+        count === null || count === undefined ? null : el("span", { class: "kit-count", text: kit.number(count) }),
+        tip ? infoTip(tip) : null])
+    ].concat(children));
+  }
+
+  /**
+   * Replace every fold inside `root` (kit.fold: a <details>) by its content under a small title. The shared
+   * builders (Translate's choices, Overview's notes) draw closed folds of their own; inside this page's fold they
+   * would be a second level. The title keeps the old header's parts (name, count, status icon, note), so no fact
+   * or warning the header carried is lost; the body is moved, not copied, so every button keeps its handler.
+   * Deepest folds first, so a fold inside a fold flattens completely.
+   */
+  function flattenFolds(root) {
+    Array.prototype.slice.call(root.children).forEach(function (child) {
+      // Text nodes have no tag and nothing to flatten.
+      if (!child.tagName) { return; }
+      flattenFolds(child);
+      if (child.tagName.toLowerCase() !== "details") { return; }
+      const kids = Array.prototype.slice.call(child.children);
+      const summary = kids.filter(function (k) { return k.tagName && k.tagName.toLowerCase() === "summary"; })[0];
+      const body = kids.filter(function (k) { return k !== summary; })[0];
+      // The chevron only means "opens and closes"; with nothing to open it is dropped, the rest stays.
+      const head = summary ? Array.prototype.slice.call(summary.children).filter(function (n) {
+        return !(n.classList && n.classList.contains("kit-fold-chevron"));
+      }) : [];
+      const flat = el("div", { class: "lang-flat" }, [el("h3", { class: "lang-sub" }, head)]
+        .concat(body ? Array.prototype.slice.call(body.children) : []));
+      root.insertBefore(flat, child);
+      child.remove();
+    });
+    return root;
+  }
+
+  /** A plain holder for nodes another builder drew, flattened (see flattenFolds). */
+  function flatHolder(nodes) {
+    return flattenFolds(el("div", { class: "lang-flat-holder" }, nodes));
   }
 
   /** The headline: the project and its language count; Translate {n} Texts when texts wait. */
@@ -116,9 +181,9 @@
 
   /**
    * The row's plural checks, compact (owner ruling: no sentence repeated on every row). A language with both
-   * checks gets one green check icon, its words in the tooltip and for screen readers. A missing check is
-   * spelled out in muted text with no warning icon: no button can add a rule for a language, so it is neutral
-   * info (style guide 7.11). Nothing is drawn when the tool did not say (an older tool).
+   * checks gets one green check icon, its words in the tooltip and for screen readers. A missing check is an
+   * (i) icon whose tooltip spells it out, with no warning icon: no button can add a rule for a language, so it is
+   * neutral info (style guide 7.11). Nothing is drawn when the tool did not say (an older tool).
    */
   function checksMark(row) {
     const c = row.checks;
@@ -129,7 +194,8 @@
     // One sentence per case, so no line is built from fragments (style guide 3.4).
     const key = !c.plural && !c.ordinal ? "languages.row.checks.none"
       : !c.plural ? "languages.row.checks.no_plural" : "languages.row.checks.no_ordinal";
-    return el("span", { class: "kit-muted lang-checks", title: t("languages.row.checks.why"), text: t(key) });
+    // Density: the sentence used to be a line on the row; it is now the tooltip of an (i) icon, with its reason.
+    return infoTip(t(key) + " " + t("languages.row.checks.why"));
   }
 
   /** One language row: flag, name, code, the share translated or the row's state, the checks, and its action. */
@@ -198,12 +264,13 @@
   /**
    * Changes to this project's files: a native switch, one click each way (the one-click token; without
    * one the op makes the extension say why nothing changed). Read-only projects show a plain sentence.
+   * A section of the "Files, changes and commits" fold; "Every change keeps a backup." is its (i) tooltip.
    */
   function changesPart(state, ctx) {
     const p = parts();
     const sw = state.approvalSwitch;
     const readOnly = state.approval === "read_only";
-    const allowed = sw ? sw.allowed : state.approval === "ok_or_unknown";
+    const allowed = approvalAllowed(state);
     const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(allowed),
       "aria-label": t("languages.changes.title") },
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
@@ -213,13 +280,12 @@
       node.disabled = true;
       if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); }
     });
-    // Not allowed is a warning whose fix is this switch; read-only cannot be changed, so it is plain info.
-    const level = state.approval === "needed" ? "attention" : null;
-    return card(t("languages.changes.title"), level, [
+    // Not allowed is a warning whose fix is this switch (the fold around it shows the warning and opens by itself);
+    // read-only cannot be changed, so it is plain info.
+    return section("languages.changes.title", t("languages.changes.backup"), [
       el("div", { class: "set-setting-head" }, [
         el("span", { text: readOnly ? t("languages.changes.read_only") : allowed ? t("languages.changes.on") : t("languages.changes.off") }),
         readOnly ? null : el("span", { class: "set-setting-control" }, node)]),
-      el("p", { class: "kit-muted", text: t("languages.changes.backup") }),
       // The warning's fix in words beside its switch (7.11): "Not allowed" alone did not say what to do.
       state.approval === "needed" && !allowed ? el("p", { text: t("languages.changes.turn_on") }) : null,
       p.resultLine(state.approvalResult, "approval", ctx),
@@ -269,10 +335,9 @@
     // Enter in the field adds, as a form would.
     input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } });
     const n = d.note;
-    const fold = kit.fold({ id: "languages.dnt", title: t("languages.dnt.title"), class: "kit-card lang-fold",
-      count: d.terms.length,
-      children: [
-        el("p", { class: "kit-muted", text: t("languages.dnt.about") }),
+    // A section of the "Tone and wording" fold (it was a fold of its own); the count is on its title, the
+    // explanation is the (i) tooltip. `reveal` is true when a result inside must open the fold around it.
+    return { reveal: Boolean(n), node: section("languages.dnt.title", t("languages.dnt.about"), [
         d.terms.length ? el("ul", { class: "lang-list" }, d.terms.map(function (term) {
           return el("li", { class: "lang-row" }, el("div", { class: "lang-row-main" }, [
             el("span", { class: "lang-name", text: term }),
@@ -283,69 +348,81 @@
         n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
           n.undo ? kit.button({ label: t("languages.dnt.undo"), kind: "secondary", onClick: function () { ctx.op("addDnt", { term: n.undo }); } }) : null]) : null,
         kit.runSlot("dnt")
-      ] });
-    // A result inside must not sit in a closed part.
-    if (n) { fold.reveal(); }
-    return fold.node;
+      ], d.terms.length) };
   }
 
-  /** The Translation files part: open only when no file was found, so a working setup stays out of the way. */
-  function filesPart(state, ctx) {
+  /**
+   * The Translation files section: Choose File, the found candidates, the files left out of the settings and (Flutter)
+   * the text list's place. Returns the node with the level of the worst warning inside it (the fold around it shows
+   * that level while closed) and whether a result inside must open the fold. What the section is for is its (i)
+   * tooltip; "No translation file was found" stays a visible sentence, because it is the warning's own words.
+   */
+  function filesSection(state, ctx) {
     const p = parts();
     const pl = state.place;
     const chosen = Boolean(pl.chosen.folder || pl.chosen.template);
     const none = state.view === "no_files";
-    const fold = kit.fold({ id: "languages.files", title: t("languages.files.title"), class: "kit-card lang-fold",
-      // No file found is a warning; Choose File… inside clears it.
-      level: none ? "attention" : null, open: none,
-      children: [
-        el("p", { class: "kit-muted", text: none ? t("languages.files.none") : t("languages.files.about") }),
-        el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.pick"), icon: "folder-opened",
-          disabled: Boolean(state.busy), onClick: function () { ctx.op("pickSource"); } })),
-        pageTextsLine(state),
-        p.sourceChoice(state, ctx),
-        p.unlistedBlock(state, ctx),
-        // The Flutter text list's place (UI plan 4.4c): shown with its path, found or chosen.
-        pl.flutter ? el("div", { class: "lang-places" }, [
-          subheading("languages.files.list_title"),
-          el("p", { class: "kit-muted", text: t("languages.files.list_about") }),
-          placeRow(t("languages.files.folder"), pl.chosen.folder, pl.found.folder, "manifestFolder", "languages.files.change_folder", state, ctx),
-          placeRow(t("languages.files.template"), pl.chosen.template, pl.found.template, "manifestTemplate", "languages.files.change_file", state, ctx),
-          chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.auto"), disabled: Boolean(state.busy),
-            onClick: function () { ctx.op("manifestReset"); } })) : null,
-          state.placeNote ? el("p", { role: "status", text: state.placeNote }) : null
-        ]) : null,
-        state.resultAt === "files" ? p.resultLine(state.result, "general", ctx) : null,
-        kit.runSlot("files")
-      ] });
-    // A result inside must not sit in a closed part.
-    if (state.placeNote || (state.resultAt === "files" && state.result)) { fold.reveal(); }
-    return fold.node;
+    const source = p.sourceChoice(state, ctx);
+    const unlisted = p.unlistedBlock(state, ctx);
+    const node = section("languages.files.title", t("languages.files.about"), [
+      none ? el("p", { class: "kit-muted", text: t("languages.files.none") }) : null,
+      el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.pick"), icon: "folder-opened",
+        disabled: Boolean(state.busy), onClick: function () { ctx.op("pickSource"); } })),
+      pageTextsLine(state),
+      source,
+      unlisted,
+      // The Flutter text list's place (UI plan 4.4c): shown with its path, found or chosen. Its explanation is the
+      // (i) tooltip of its own small title.
+      pl.flutter ? el("div", { class: "lang-places" }, [
+        el("h3", { class: "lang-sub" }, [el("span", { text: t("languages.files.list_title") }), infoTip(t("languages.files.list_about"))]),
+        placeRow(t("languages.files.folder"), pl.chosen.folder, pl.found.folder, "manifestFolder", "languages.files.change_folder", state, ctx),
+        placeRow(t("languages.files.template"), pl.chosen.template, pl.found.template, "manifestTemplate", "languages.files.change_file", state, ctx),
+        chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.auto"), disabled: Boolean(state.busy),
+          onClick: function () { ctx.op("manifestReset"); } })) : null,
+        state.placeNote ? el("p", { role: "status", text: state.placeNote }) : null
+      ]) : null,
+      state.resultAt === "files" ? p.resultLine(state.result, "general", ctx) : null,
+      kit.runSlot("files")
+    ]);
+    return {
+      node: node,
+      // No file found, a left-out file (red) and two English file sets are warnings; each has its button inside.
+      level: none ? "attention" : unlisted ? "problem" : source ? "attention" : null,
+      reveal: Boolean(state.placeNote || (state.resultAt === "files" && state.result))
+    };
   }
 
   /**
    * W9: the project settings notes, moved here from Overview: the notes about this project's settings and files with
    * their fixes (Add to Settings, Add All, Fix Literal Text), or the neutral line on the tool's own folder. Drawn by
-   * Overview's builder; null when there are none to show (the gear option can hide them).
+   * Overview's builder; null when there are none to show (the gear option can hide them). Overview draws them as a
+   * fold; inside this page's fold they are flattened to a titled section (every note, fix and status icon kept).
    */
-  function notesPart(state, ctx) {
+  function notesSection(state, ctx) {
     // Nothing to draw without notes and off the tool's own folder (the builder would draw nothing either).
     if (!state.notes && !state.hubRepo) { return null; }
     const holder = el("div", { class: "lang-notes" });
     parts().notesPart(state, holder, ctx);
-    return holder;
+    flattenFolds(holder);
+    const notes = state.notes || [];
+    return {
+      node: holder,
+      // The worst note sets the level; no notes is nothing to mark (green is only for something checked and fine here).
+      level: notes.some(function (n) { return n.level === "problem"; }) ? "problem" : notes.length ? "attention" : null
+    };
   }
 
-  /** The Regional English part: Overview's regional rows only; null when the project has none. */
-  function regionalPart(state, ctx) {
+  /** The Regional English section: Overview's regional rows only; null when the project has none. */
+  function regionalSection(state, ctx) {
     const ps = state.projectSettings;
     if (!ps || !REGIONAL_ROWS.some(function (k) { return ps[k]; })) { return null; }
-    const fold = kit.fold({ id: "languages.regional", title: t("languages.regional.title"), class: "kit-card lang-fold",
-      children: parts().projectSettingsContent(ps, ctx, state, REGIONAL_ROWS).concat([kit.runSlot("regional")]) });
     const rows = REGIONAL_ROWS.map(function (k) { return ps[k]; }).filter(Boolean);
-    // A click's outcome must not sit in a closed part.
-    if (rows.some(function (r) { return r.outcome; })) { fold.reveal(); }
-    return fold.node;
+    return {
+      // A click's outcome must not sit in a closed part.
+      reveal: rows.some(function (r) { return r.outcome; }),
+      node: section("languages.regional.title", null,
+        [flatHolder(parts().projectSettingsContent(ps, ctx, state, REGIONAL_ROWS).concat([kit.runSlot("regional")]))])
+    };
   }
 
   /** The background runs line, read-only, with the link to the Projects page once it exists. */
@@ -358,30 +435,47 @@
         : el("span", { class: "kit-muted", text: t("languages.background.where") })]);
   }
 
-  /** How this project is translated: Translate's choices with this page's ctx; no status marker (4.3a). */
-  function runPart(state, ctx) {
+  /** How this project is translated: Translate's choices with this page's ctx, as a section of the wording fold. */
+  function runSection(state, ctx) {
     const s = state.runSettings;
     const ps = state.projectSettings;
     const locales = ps && ps.runLocales ? ps : null;
     if (!s && !state.background && !locales) { return null; }
     // Translate's builders read state.settings and state.confirm; this page names them runSettings.
     const choices = s ? root.SaropaTranslateParts.makeChoices(runCtx(ctx), { settings: s, confirm: state.confirm }) : null;
-    const fold = kit.fold({ id: "languages.run", title: t("languages.run.title"), class: "kit-card lang-fold",
-      children: (choices ? choices.content(s) : []).concat([backgroundLine(state, ctx)],
-        // Languages in background runs (E3): Overview's ticks, sent as Overview's op (this project's own setup).
-        // Only the row itself (the last part): the group text and held-copy note belong to the regional part.
-        locales ? parts().projectSettingsContent(locales, ctx, state, RUN_ROWS).slice(-1) : [], [kit.runSlot("settings")]) });
+    // Translate's per-language reuse choice is a fold of its own there; flatHolder makes it a titled part of this section.
+    const content = flatHolder((choices ? choices.content(s) : []).concat([backgroundLine(state, ctx)],
+      // Languages in background runs (E3): Overview's ticks, sent as Overview's op (this project's own setup).
+      // Only the row itself (the last part): the group text and held-copy note belong to the regional part.
+      locales ? parts().projectSettingsContent(locales, ctx, state, RUN_ROWS).slice(-1) : [], [kit.runSlot("settings")]));
     const rows = (s ? [s.tone, s.app, s.nearby, s.cloud, s.reuse, s.reuseLocales] : []).concat(locales ? [locales.runLocales] : []).filter(Boolean);
-    // An inline question or a click's outcome must not sit in a closed part.
-    if ((choices && choices.asks()) || rows.some(function (r) { return r.outcome; })) { fold.reveal(); }
+    return {
+      // An inline question or a click's outcome must not sit in a closed part.
+      reveal: Boolean((choices && choices.asks()) || rows.some(function (r) { return r.outcome; })),
+      node: section("languages.run.title", null, [content])
+    };
+  }
+
+  /**
+   * The Tone and wording fold: how the project is translated, regional English and the names kept in English. These
+   * were three cards or folds; they are one closed fold with a titled section each. Null when the project has none.
+   */
+  function wordingFold(state, ctx) {
+    const parts3 = [runSection(state, ctx), regionalSection(state, ctx), dntPart(state, ctx)].filter(Boolean);
+    if (!parts3.length) { return null; }
+    const fold = kit.fold({ id: "languages.wording", title: t("languages.wording.title"), class: "kit-card lang-fold",
+      children: parts3.map(function (x) { return x.node; }) });
+    // A question or an outcome inside must not sit in a closed fold.
+    if (parts3.some(function (x) { return x.reveal; })) { fold.reveal(); }
     return fold.node;
   }
 
   /**
    * One Git choice as a native switch that saves on one click. It flips and says Saving at once; the redraw shows
-   * the saved value. Disabled when this window cannot save (the card says so).
+   * the saved value. Disabled when this window cannot save (the card says so). `tip` is the choice's explanation as
+   * the (i) tooltip beside its name; `note` is a state sentence that stays visible (a dependency on another choice).
    */
-  function gitSwitch(key, on, label, about, disabled, ctx) {
+  function gitSwitch(key, on, label, tip, note, disabled, ctx) {
     const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(on)), "aria-label": label },
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     sw.disabled = Boolean(disabled);
@@ -393,20 +487,21 @@
       ctx.op("gitSetting", { key: key, on: !on });
     });
     return el("div", { class: "set-setting-head lang-git-row" }, [
-      el("span", { class: "lang-git-text" }, [el("span", { text: label }), el("span", { class: "kit-muted", text: about })]),
+      el("span", { class: "lang-git-text" }, [el("span", {}, [el("span", { text: label }), tip ? infoTip(tip) : null]),
+        note ? el("span", { class: "kit-muted", text: note }) : null]),
       el("span", { class: "set-setting-control" }, [words, sw])
     ]);
   }
 
-  /** The Git card: the two choices the automatic commit after review reads. Off is the default, not a warning. */
-  function gitPart(state, ctx) {
+  /** The Git section: the two choices the automatic commit after review reads. Off is the default, not a warning. */
+  function gitSection(state, ctx) {
     const g = state.git;
     if (!g) { return null; }
-    return card(t("languages.git.title"), null, [
-      gitSwitch("commitAfterReview", g.commitAfterReview, t("languages.git.commit"), t("languages.git.commit_about"), !g.canSave, ctx),
-      gitSwitch("pushAfterCommit", g.pushAfterCommit, t("languages.git.push"),
-        g.commitAfterReview ? t("languages.git.push_about") : t("languages.git.push_needs_commit"), !g.canSave, ctx),
-      el("p", { class: "kit-muted", text: t("languages.git.history") }),
+    return section("languages.git.title", t("languages.git.history"), [
+      gitSwitch("commitAfterReview", g.commitAfterReview, t("languages.git.commit"), t("languages.git.commit_about"), null, !g.canSave, ctx),
+      // With the automatic commit off, push has nothing to push: that stays a visible sentence, the rest is a tooltip.
+      gitSwitch("pushAfterCommit", g.pushAfterCommit, t("languages.git.push"), g.commitAfterReview ? t("languages.git.push_about") : null,
+        g.commitAfterReview ? null : t("languages.git.push_needs_commit"), !g.canSave, ctx),
       // Neutral: nothing on screen can make this window save; the values are shown as they are.
       !g.canSave || g.saveFailed ? el("p", { class: "kit-muted", role: "status", text: t("languages.git.values_only") }) : null,
       kit.runSlot("git")
@@ -418,16 +513,40 @@
    * card of a long page). This is one line with their count and the way there; the way there is a navigation link, so
    * it runs nothing. Not drawn while the list has not been read (nothing is known to say).
    */
-  function afterPointer(state, ctx) {
+  function afterSection(state, ctx) {
     const a = state.afterSteps;
     if (!a) { return null; }
-    return card(t("languages.after_line.title"), null, [
+    return section("languages.after_line.title", null, [
       el("p", { class: "kit-muted", text: a.total
         ? tp("languages.after_line.count", a.total, { count: kit.number(a.total), auto: kit.number(a.auto) })
         : t("languages.after_line.none") }),
       el("div", { class: "kit-actions" }, kit.button({ label: t("languages.after_line.open"), kind: "link", icon: "arrow-right",
         busyOnClick: false, onClick: function () { ctx.op("openAfter"); } }))
     ]);
+  }
+
+  /**
+   * The Files, changes and commits fold: translation files, the notes about the project's settings, the switch for
+   * changes to the project's files, Git and the line to After Translating. It is closed in a healthy project. A warning
+   * inside (no file found, a file left out, two English file sets, changes not allowed, a settings note) puts its level
+   * on the closed header with a line saying to open it, and the fold opens by itself when its fix is a button here
+   * (style guide 7.11: the fix is in the same section as the warning, never hidden behind a click the user must guess).
+   */
+  function filesFold(state, ctx) {
+    const files = filesSection(state, ctx);
+    const notes = notesSection(state, ctx);
+    // Not allowed (and not read-only) is a warning; its fix is the switch in the changes section.
+    const needsAllow = state.approval === "needed" && !approvalAllowed(state);
+    const levels = [files.level, notes ? notes.level : null, needsAllow ? "attention" : null];
+    const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention" : null;
+    const fold = kit.fold({ id: "languages.files", title: t("languages.more.title"), class: "kit-card lang-fold",
+      level: level, note: level ? t("languages.more.warn") : "",
+      // Open by itself while a fix button here is waiting for a click (notes keep their own closed default).
+      open: Boolean(files.level || needsAllow),
+      children: [files.node, notes ? notes.node : null, changesPart(state, ctx), gitSection(state, ctx), afterSection(state, ctx)] });
+    // A result inside must not sit in a closed part.
+    if (files.reveal) { fold.reveal(); }
+    return fold.node;
   }
 
   /**
@@ -459,14 +578,9 @@
       // A failed check keeps the last good list under its card, which says the list may be old.
       failed ? failedCard(state, ctx, !unread) : null,
       unread ? null : languagesPart(state, ctx),
-      changesPart(state, ctx),
-      filesPart(state, ctx),
-      dntPart(state, ctx),
-      notesPart(state, ctx),
-      regionalPart(state, ctx),
-      runPart(state, ctx),
-      gitPart(state, ctx),
-      afterPointer(state, ctx)
+      // Two closed folds hold everything else (density limit); each says on its own header when a fix waits inside.
+      filesFold(state, ctx),
+      wordingFold(state, ctx)
     ];
   }
 

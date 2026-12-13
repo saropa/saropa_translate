@@ -6,86 +6,15 @@
  * is written (repo rules: test with fakes; never the owner go-ahead outside a confirm click).
  */
 import * as assert from "node:assert/strict";
-import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectConfig } from "../../src/checks/types";
-import { GEAR_OPTIONS, SECTION_TABS, TabId } from "../../src/screens/protocol";
-import { RunOutcome, RunRequest } from "../../src/screens/runService";
-import { ConfirmRequest, KeptStore, TabContext } from "../../src/screens/tab";
+import { CheckKind, CheckResult, ProjectConfig } from "../../src/checks/types";
+import { SECTION_TABS } from "../../src/screens/protocol";
 import { LanguagesState, controller, languagesState } from "../../src/screens/tabs/languages";
 import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
 import { keptKey } from "../../src/git/finishModel";
-import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
-import { DASHBOARD, FIXTURES, t } from "./helpers";
-
-const FOLDER = "D:\\src\\my_app";
-const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
-  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
-
-/** One fixture file of contract C-D. */
-function fixture<T = unknown>(name: string): T {
-  return JSON.parse(fs.readFileSync(path.join(FIXTURES, "screens", name), "utf8")) as T;
-}
-
-/** A passed check result made at a fixed time. */
-function passed<T>(kind: CheckKind, data: T): CheckResult<T> {
-  return { kind, at: "2026-11-29T14:03:11Z", ok: true, data, lastGood: null };
-}
-
-/** The usual results: prerequisite, the project check (eight languages) and the project settings. */
-function results(): Partial<Record<CheckKind, CheckResult>> {
-  return {
-    prereq: passed("prereq", PRE),
-    project: passed("project", fixture<ProjectCheck>("project-check.ok.json")),
-    projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.ok.json"), save_preview: null }),
-  };
-}
-
-/** What a fake context recorded. */
-interface Rec {
-  runs: Omit<RunRequest, "tab" | "click">[];
-  confirms: ConfirmRequest[];
-  opened: TabId[];
-  refreshes: number;
-}
-
-/** A kept store over a plain object, as VS Code's global state would hold it. */
-function keptStore(): KeptStore {
-  const all: Record<string, unknown> = {};
-  return { get: (key) => all[key], set: (key, value) => { if (value === undefined) { delete all[key]; } else { all[key] = value; } } };
-}
-
-/** A fake tab context over check results; runs succeed. */
-function fakeCtx(checks: Partial<Record<CheckKind, CheckResult>>, opts: {
-  memory?: Record<string, unknown>; rec?: Rec; clicked?: boolean; confirmData?: unknown; picked?: string | null; kept?: KeptStore;
-  tab?: TabId;
-} = {}): { ctx: TabContext; rec: Rec } {
-  const rec: Rec = opts.rec || { runs: [], confirms: [], opened: [], refreshes: 0 };
-  const ctx: TabContext = {
-    t, tab: opts.tab || "languages", project: { name: "my_app", folder: FOLDER }, dev: false, translation: true,
-    option: (key) => !!(GEAR_OPTIONS as Record<string, boolean>)[key],
-    check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T>) || null,
-    requestCheck: () => undefined,
-    run: async (request) => {
-      rec.runs.push(request);
-      return { ok: true, code: 0, reason: "exit", json: null, log: "L.log", summary: "Finished." } as RunOutcome;
-    },
-    askConfirm: (request) => { rec.confirms.push(request); return "c" + rec.confirms.length; },
-    confirmData: () => (opts.clicked ? opts.confirmData : null),
-    oneClick: (key) => "tok:" + key,
-    clicked: !!opts.clicked,
-    ref: (file) => "ref:" + file,
-    refresh: () => { rec.refreshes += 1; },
-    memory: opts.memory || {},
-    open: (tab) => { rec.opened.push(tab); },
-    focus: () => null,
-    pickFile: async () => (opts.picked === undefined ? null : opts.picked),
-    kept: opts.kept,
-  };
-  return { ctx, rec };
-}
+import { FOLDER, fakeCtx, fixture, keptStore, passed, results, screen, siteResults } from "./languagesHarness";
 
 describe("languages controller", () => {
   it("is second in Setup, after Engines; the optional Compare Models is last (W10)", () => {
@@ -238,16 +167,6 @@ describe("languages controller", () => {
   });
 });
 
-/** The usual results as saropa.com sends them: one page-texts set with its counts, and two names kept in English. */
-function siteResults(): Partial<Record<CheckKind, CheckResult>> {
-  const r = results();
-  const pc = r.projconf!.data as ProjectConfig;
-  const site = { name: "site", adapter: "html_tm", source: "i18n/catalogs/*.en.json", pattern: "i18n/tm/{file_tag}.json",
-    locales: ["de"], catalogs: "i18n/catalogs/*.en.json", pages: 42, texts: 19535 };
-  return { ...r, projconf: passed("projconf", { ...pc, detected: { ...pc.detected, resources: [site] },
-    config: { ...pc.config, dnt_terms: ["Saropa", "Flutter"] } }) };
-}
-
 describe("languages: saropa.com support", () => {
   it("names the page texts with their folder and counts; no line for any other project", () => {
     assert.deepEqual(languagesState(fakeCtx(siteResults()).ctx).pageTexts, { folder: "i18n/catalogs", pages: 42, texts: 19535 });
@@ -292,34 +211,6 @@ describe("languages: saropa.com support", () => {
   });
 });
 
-/** Draw the Languages screen for a state in a fake window. */
-function screen(state: unknown) {
-  const win = new FakeWindow();
-  win.useFakeTimers();
-  const doc = win.document;
-  doc.documentElement.setAttribute("lang", "en");
-  const root = doc.createElement("div");
-  root.setAttribute("id", "screen");
-  doc.body.appendChild(root);
-  const posted: Record<string, unknown>[] = [];
-  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
-    setState: () => undefined });
-  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
-  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
-  win.advance(0);
-  const strings = Object.assign({}, ...["kit", "languages", "overview", "translate"].map((a) =>
-    JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
-  const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
-  send({ type: "init", section: "setup", active: "languages", strings, features: {}, dev: false, folds: {},
-    tabs: [{ id: "engines", label: "Engines", count: null }, { id: "languages", label: "Languages", count: null }],
-    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
-  send({ type: "tab", tab: "languages", version: 1, state });
-  const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
-  const primaries = (): FakeElement[] => blueButtons(root);
-  // The host's warnings (a failed update, two primaries) land in the fake window's console.
-  return { root, posted, buttons, primaries, errors: win.warnings };
-}
-
 describe("languages screen", () => {
   const stateFor = (over: Partial<LanguagesState> = {}) => ({ ...languagesState(fakeCtx(results()).ctx), ...over, confirm: null });
 
@@ -330,7 +221,8 @@ describe("languages screen", () => {
     assert.ok(text.includes("my_app: translated into 8 languages"), text.slice(0, 200));
     assert.ok(text.includes("German") && text.includes("99% translated"));
     assert.ok(text.includes("lib/l10n") && text.includes("(found automatically)"));
-    assert.ok(text.includes("Every change keeps a backup."));
+    // Density limit: the backup sentence is the (i) tooltip of the changes section, with the same words.
+    assert.ok(s.root.findAll((e) => e.getAttribute("title") === "Every change keeps a backup.").length === 1);
     assert.deepEqual(s.primaries().map((b) => b.textContent), ["Translate 48 Texts"]);
     s.primaries()[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "openTranslate", args: null });
@@ -338,7 +230,7 @@ describe("languages screen", () => {
 
   // Owner ruling: no sentence repeated on every row. Both checks: one green icon whose words are its tooltip.
   // A missing check is spelled out as muted text with no warning icon (neutral: no button can add a rule).
-  it("a row with both checks shows one green icon; a missing check is muted text, not a warning", () => {
+  it("a row with both checks shows one green icon; a missing check is an (i) tooltip, not a warning", () => {
     const base = stateFor();
     const languages = base.languages.map((r) => (r.locale === "de" ? { ...r, checks: { plural: true, ordinal: false } }
       : r.locale === "ja" ? { ...r, checks: null } : r));
@@ -350,7 +242,10 @@ describe("languages screen", () => {
     assert.equal(ok[0].getAttribute("title"), "Plural forms and ordinals (1st, 2nd) are checked");
     assert.ok(!fr.textContent.includes("not checked"));
     const de = row("de");
-    assert.ok(de.textContent.includes("Ordinals (1st, 2nd) not checked"));
+    // The sentence moved to the (i) icon's tooltip (same words, plus the reason); nothing is drawn as a status.
+    const tip = de.findAll((e) => (e.getAttribute("class") || "").includes("lang-info"));
+    assert.equal(tip.length, 1);
+    assert.ok(String(tip[0].getAttribute("title")).startsWith("Ordinals (1st, 2nd) not checked"));
     assert.equal(de.findAll((e) => (e.getAttribute("class") || "").includes("kit-status")).length, 0);
     assert.equal(de.findAll((e) => (e.getAttribute("class") || "").includes("codicon-warning")).length, 0);
     // No claim either way when the tool did not say.

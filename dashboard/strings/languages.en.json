@@ -1,5 +1,8 @@
 {
   "languages.aria": "Languages",
+  "languages.more.title": "Files, changes and commits",
+  "languages.more.warn": "Open this section for the fix.",
+  "languages.wording.title": "Tone and wording",
   "languages.project_unknown": "This project",
   "languages.headline.one": "{project}: translated into {count} language",
   "languages.headline.other": "{project}: translated into {count} languages",
