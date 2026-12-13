@@ -16,7 +16,6 @@
  * against each other.
  */
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
-import { SidebarRun, viewBadge } from "./running";
 import { GEAR_OPTIONS, RETIRED_TABS, RUN_VIEW, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
 import { TabGate } from "./screens/tab";
@@ -84,80 +83,6 @@ export function sections(t: Translate): Section[] {
   ];
 }
 
-/**
- * The kinds of child row under a run row, in display order: the progress bar and percent, the start and elapsed
- * times, the pace (speed and expected end, or "Measuring speed..."), the text just translated ("Now: German,
- * appTitle"), a paused run's note, and the button row of a refused Resume's fix. The run panel moved from the Translate
- * home into the sidebar (owner request: always in view, and no layout shift on the page), so the facts it showed are
- * these rows.
- *
- * Fix (review): the refusal's fix was the note row's description, which a narrow sidebar clips after the long note, so
- * the one way to clear the refusal could be out of sight. It is now its own row ("noteFix") named for the button.
- * Fix (review): the panel's "Now:" line (run.text) was shown nowhere after the move; "now" is its row.
- */
-export const RUN_DETAIL_KINDS = ["bar", "times", "pace", "now", "note", "noteFix"] as const;
-export type RunDetailKind = typeof RUN_DETAIL_KINDS[number];
-
-/**
- * A run row of the tree (W4), or one of its child rows. VS Code hands the row itself to the command of an icon on it,
- * so the commands read the run from this shape (runOfNode).
- */
-export interface RunNode {
-  kind: "run" | RunDetailKind;
-  run: SidebarRun;
-}
-
-/**
- * The run row to reveal and select (Sidebar.revealRun): the window run named by `runId`, else the window run under
- * way (Show It of a refused Resume names no run: the one in the way is the running one), else a paused window run.
- * Helper jobs are never picked: the commands that show a run act on this window's runs. Returns the very object of
- * `nodes`, since TreeView.reveal finds a row by identity. Null with no window run row.
- */
-export function pickRunNode<T extends { run: SidebarRun }>(nodes: readonly T[], runId?: string): T | null {
-  const own = nodes.filter((n) => n.run.source === "window");
-  // A named run that is no longer drawn falls back to the others, so the click still lands on a run.
-  return (runId ? own.find((n) => n.run.runId === runId) : undefined) ?? own.find((n) => n.run.phase === "running") ?? own[0] ?? null;
-}
-
-/** The child rows a run row has now: only the kinds whose fact the run carries, so no row is ever blank. */
-export function runDetails(run: SidebarRun): RunDetailKind[] {
-  return RUN_DETAIL_KINDS.filter((kind) => !!run[kind]);
-}
-
-/**
- * The run a row icon's command was given, or null when the command came from elsewhere (the palette, a menu, a
- * screen), which passes nothing or a section id. Checked by shape, since a command argument can be anything.
- */
-export function runOfNode(value: unknown): SidebarRun | null {
-  const node = value as Partial<RunNode> | null;
-  // Any row of a run (the run row or a child row) names that run.
-  const known = !!node && typeof node === "object" && (node.kind === "run" || (RUN_DETAIL_KINDS as readonly string[]).includes(String(node.kind)));
-  const run = known ? node!.run : null;
-  return run && typeof run === "object" && typeof run.id === "string" ? run : null;
-}
-
-/**
- * The context value of a run row, which package.json's view/item/context `when` clauses read to pick its icons:
- * Pause, Pause After This Language (while more than one language is left) and Stop while it runs; Keep Going and Stop
- * while it waits to pause after its language; Stop alone while a Pause is under way; Resume and Stop while it is
- * paused. The parts keep this order, so the `when` regexes can anchor on them.
- */
-export function runContext(run: SidebarRun): string {
-  const parts = ["saropaRun", run.source, run.phase];
-  // A pause already asked hides Pause: asking twice changes nothing, and "Pausing..." is the one signal.
-  if (run.source === "window" && run.phase === "running" && run.pausable && !run.pausing) {
-    parts.push("pausable");
-  }
-  // Waiting for the language's end: Keep Going takes the request back (it was a button on the page's run bar).
-  if (run.waiting) {
-    parts.push("waiting");
-  }
-  if (run.multiLanguage) {
-    parts.push("multi");
-  }
-  return parts.join(".");
-}
-
 /** The context value of the Translate row while nothing blocks a run: its inline play icon (owner decision D5). */
 export const TRANSLATE_READY_CONTEXT = "saropaTranslateReady";
 
@@ -177,19 +102,6 @@ export function badgeFor(count: number | null, enabled: boolean, t: Translate): 
   }
   // "1 problems" would be wrong English, so one problem has its own text.
   return { value: count, tooltip: count === 1 ? t("1 problem in this project") : t("{count} problems in this project", { count }) };
-}
-
-/**
- * The badges of the Check and Translate views. VS Code adds the numeric view badges of one view container on its
- * activity-bar icon, so a 37% run beside 162 problems read as 199. While a run's percent badge is set, the Check
- * view's problem-count badge is therefore cleared (the count stays on the Problems row inside the view), and it comes
- * back as soon as the run badge clears. `problems` is the problem count with the badge option already applied.
- */
-export function sidebarBadges(problems: number | null, runs: readonly SidebarRun[], t: Translate):
-  { check: { value: number; tooltip: string } | undefined; run: { value: number; tooltip: string } | undefined } {
-  const run = viewBadge(runs);
-  // One number on the icon: the run's percent while it goes or waits, else the problem count.
-  return { check: run ? undefined : badgeFor(problems, true, t), run };
 }
 
 // ---- what the entries show -------------------------------------------------------
@@ -257,8 +169,12 @@ export interface SidebarInput {
    * blocked step's words otherwise. Absent or null: neither.
    */
   gate?: TabGate | null;
-  /** W4: the run rows (running.sidebarRuns): this window's translation runs and the helper's jobs. */
-  runs?: readonly SidebarRun[];
+  /**
+   * What runs now (Activity plan surface 2: the sidebar has no run rows; the Activity row spins while anything runs):
+   * `window` while a run of this window goes or waits paused (the play icon then hides: a second start would be
+   * refused), `any` while that or a background helper job runs.
+   */
+  busy?: { window: boolean; any: boolean };
 }
 
 /** How one entry looks. */
@@ -283,13 +199,6 @@ export interface EntryState {
 
 export interface SidebarState {
   entries: Record<TabId, EntryState>;
-  /** W4: the run rows at the top of the Translate section, in order: this window's runs, then the helper's jobs. */
-  runs: SidebarRun[];
-  /**
-   * W4: a run of the Translate tab itself is under way or paused, so its run row stands in for the Translate row (7.1
-   * "Running"): one row per run, and that row's click opens the same home.
-   */
-  hideTranslate: boolean;
   /** The Check badge count, or null. */
   badge: number | null;
   /** The problem count of the project (broken, plus warnings when that option is on), or null. */
@@ -508,17 +417,13 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     // A row spins for a run started from its own tab, or while its one check kind runs.
     // A row without a check kind (Logs) spins only for a run of its own tab.
     const kind = ENTRY_CHECKS[tab];
-    const spinning = input.runningTabs.includes(tab) || (!!kind && input.running(kind));
+    const spinning = (tab === "activity" && !!input.folder && !!input.busy?.any) || input.runningTabs.includes(tab) || (!!kind && input.running(kind));
     const level: StatusLevel | null = spinning ? "checking" : judged?.level || null;
     return { entry, own, count, judged, level };
   });
-  // Without a folder there is no project, so no run row of a project and no step may linger from the last one.
-  const runs = input.folder ? [...(input.runs || [])] : [];
-  // Only this window's runs can hide the Translate row: a helper job may be for another project.
-  const hideTranslate = runs.some((r) => r.source === "window" && r.tab === "translate");
   const gate = input.folder ? input.gate ?? null : null;
   // The play icon only when nothing blocks and no run of this window goes: a second start would be refused as busy.
-  const play = !!gate?.ready && !runs.some((r) => r.source === "window");
+  const play = !!gate?.ready && !input.busy?.window;
   const words = gate && !gate.ready ? blockedWords(gate.step, t) : null;
   const entries = {} as Record<TabId, EntryState>;
   for (const { entry, own, count, judged, level } of parts) {
@@ -545,7 +450,7 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
       blocked: stepWords?.short || "",
     };
   }
-  return { entries, problems, badge: input.option("audit.problemBadge") && problems ? problems : null, runs, hideTranslate };
+  return { entries, problems, badge: input.option("audit.problemBadge") && problems ? problems : null };
 }
 
 /** A tooltip time: the 12-hour clock for today, else the date. */

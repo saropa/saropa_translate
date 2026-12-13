@@ -221,11 +221,6 @@ export interface BarInput {
   /** A screen's run under way, or null. */
   run: { label: string; done?: number; total?: number } | null;
   /**
-   * The expected end of the run under way, already formatted ("9:40 PM"), or null while nothing is measured
-   * (runEndMs). W1: the bar says when the run ends without opening any screen.
-   */
-  runEnd?: string | null;
-  /**
    * A translation run paused and waiting for Resume (a screen's paused bar, also after an editor restart),
    * or null. tab is the screen tab whose paused bar holds Resume. Fix: the bar showed nothing for a paused
    * run, so once its screen was closed a run waiting for Resume was invisible.
@@ -499,21 +494,10 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
       tooltip: `${input.activity}\n${shown.tooltip}` } : shown);
   // Something the user started comes first; a run on another screen does not hide a paused one either.
   if (input.run) {
-    const { label, done, total } = input.run;
-    const text = done !== undefined && total !== undefined
-      ? t("Saropa: {label} {done} of {total}", { label, done: input.number(done), total: input.number(total) })
-      : t("Saropa: {label}", { label });
-    // Fix (W1, B2): the click opened Overview, not the run, and with any Saropa screen on view the bar was a bare
-    // spinner. A run's words now always stand on the bar, with the expected end once it is measured, and the
-    // click opens the run's own tab, so the run is watched from anywhere.
-    const shown = item("checking", text, t("Click to open the run."), "run");
-    const words = input.activity || text;
-    // Fix (UX redesign wording): the bar said "ends {time}" while the sidebar and the run panel said "ends about
-    // {time}"; the end is an estimate, so every place says "about".
-    const line = input.runEnd ? t("{activity} · ends about {time}", { activity: words, time: input.runEnd }) : words;
-    // The tooltip's first line is already the label: the bar's line heads it only when it says more (no repeat).
-    const tooltip = line === text ? shown.tooltip : `${line}\n${shown.tooltip}`;
-    return withWait(withPaused({ ...shown, text: `${shown.text} ${line}`, tooltip }));
+    // Activity plan section 6, surface 1: the bar no longer repeats the run's counts, pace and end; it is one plain
+    // link to Activity, where the run's progress and controls are. The spinner says that something runs.
+    const shown = item("checking", t("Saropa: {label}", { label: input.run.label }), t("Click to open Activity."), "run");
+    return withWait(withPaused({ ...shown, text: `${shown.text} ${t("Activity")}` }));
   }
   if (!input.toolFound) {
     // Fix (style guide 7.11): the warning named no way out; the second line says what the click does.
@@ -522,7 +506,7 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
         t("Click to set the translation tool location.")].join("\n"), "locateTool");
   }
   if (daemon && !daemon.quiet) {
-    return withPaused(helperItem(daemon));
+    return withPaused(helperItem(daemon, t));
   }
   // With nothing paused the order is as before: a running check shows over the last check's counts.
   if (input.checking && !input.paused) {
@@ -546,12 +530,12 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
   // keeps its normal colors (no warning without its fix); a click opens the screen that holds Resume.
   if (input.paused) {
     return withWait({ level: "ok", click: "paused", color: "statusBar.foreground", background: null, text: PAUSED_ICON,
-      tooltip: [pausedHead(input, t), t("Click to open the paused run, then press Resume.")].join("\n") });
+      tooltip: [pausedHead(t), t("Click to open Activity, then press Resume.")].join("\n") });
   }
   // A wait that ends by itself is only information (7.11), so it ranks below every project warning and
   // the paused run, and keeps the bar's normal colors. A click still opens the job controls.
   if (daemon) {
-    return helperItem(daemon);
+    return helperItem(daemon, t);
   }
   // All clean, or no folder to report on: the item disappears (plan 4A.7).
   return null;
@@ -562,7 +546,14 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
  * to the tooltip. The leading $(icon) is matched, not split on a space: a line without one would
  * otherwise put its first word on the bar.
  */
-function helperItem(daemon: BarModel): BarItem {
+function helperItem(daemon: BarModel, t?: Translate): BarItem {
+  // Activity plan surface 1: a helper translating is a plain link to Activity, which shows its progress; the bar
+  // keeps no count of its own.
+  if (daemon.state === "translating" && t) {
+    return { level: "checking", click: "run", color: barColor("checking"), background: barBackground("checking"), heading: daemon.heading,
+      text: `${leadIcon(daemon) || `$(${STATUS_ICONS.checking.icon})`} ${t("Activity")}`,
+      tooltip: [t("Saropa: translating in the background"), t("Click to open Activity.")].join("\n") };
+  }
   // A quiet wait is "ok": no warning color or background, since nothing is asked of the user.
   const level: StatusLevel = daemon.state === "error" ? "problem" : daemon.state === "translating" ? "checking"
     : daemon.quiet ? "ok" : "attention";
@@ -591,21 +582,20 @@ function helperWords(daemon: BarModel): string {
 /** The paused run's icon: alone when nothing is more urgent, after the urgent item's icon otherwise. */
 export const PAUSED_ICON = "$(debug-pause)";
 
-/** The paused run's first line ("translation paused, 40 of 120 texts done"). */
-function pausedHead(input: BarInput, t: Translate): string {
-  const { done, total } = input.paused!;
-  return t("Saropa: translation paused, {done} of {total} texts done", { done: input.number(done), total: input.number(total) });
+/** The paused run's first line: no counts (Activity plan surface 1), Activity holds them with Resume. */
+function pausedHead(t: Translate): string {
+  return t("Saropa: a translation is paused");
 }
 
 /**
  * The paused run's tooltip line under a more urgent item, or "" when nothing is paused. The click of that
- * item opens something else, so the line names the command that resumes it (7.11: the fix is named).
+ * item opens something else, so the line names where Resume is (7.11: the fix is named).
  */
 function pausedTooltip(input: BarInput, t: Translate): string {
   if (!input.paused) {
     return "";
   }
-  return [pausedHead(input, t), t("To resume it, run \"Resume the paused translation run\" from the Command Palette.")].join("\n");
+  return [pausedHead(t), t("Resume it on Translate > Activity.")].join("\n");
 }
 
 /**

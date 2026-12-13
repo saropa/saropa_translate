@@ -149,6 +149,23 @@ describe("activity: controls", () => {
   });
 });
 
+describe("activity: also on this PC", () => {
+  it("reads the processes when asked and names each by purpose and project; no reader lists none", async () => {
+    const r = rig({});
+    assert.equal(r.view().others, null);
+    (r.ctx as unknown as { processes: () => Promise<unknown[]> }).processes = async () => [
+      { pid: 9, ppid: 0, name: "python.exe", start: "", cmd: "python.exe C:\\tool\\scripts\\translate.py run contacts --json" }];
+    await r.op("processes");
+    const others = r.view().others!;
+    assert.equal(others.reading, false);
+    assert.deepEqual(others.rows.map((o) => [o.label, o.project, o.model]), [["Translating", "contacts", true]]);
+    const none = rig({});
+    (none.ctx as unknown as { processes?: unknown }).processes = undefined;
+    await none.op("processes");
+    assert.deepEqual(none.view().others, { rows: [], reading: false });
+  });
+});
+
 describe("activity: the log beside the list", () => {
   it("shows the running row's log by default, a chosen row's log on select, and follows new lines with tail", async () => {
     const runFile = logFile("run line\n");
@@ -256,6 +273,16 @@ describe("activity: the screen", () => {
     assert.equal(s.rows()[0], row, "the row node is kept");
     assert.equal(s.button("Stop"), stop, "the buttons are kept while the controls do not change");
     assert.ok(s.root.textContent.includes("5 of 8"));
+  });
+
+  it("opening Also on this PC reads the processes once and lists them", () => {
+    const s = screen({ ...viewOf({}), others: null });
+    const fold = s.root.findAll((n) => n.tagName === "details")[0];
+    (fold as unknown as { open: boolean }).open = true;
+    fold.dispatch("toggle");
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "processes", args: null });
+    s.update({ ...viewOf({}), others: { rows: [{ id: "pid:9", label: "Translating", project: "contacts", detail: "Process 9", model: true }], reading: false } });
+    assert.ok(s.root.textContent.includes("contacts"));
   });
 
   it("shows Resume Line when the helper's line is held, and sends it", () => {
