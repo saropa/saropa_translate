@@ -17,7 +17,7 @@ the approved projects only, under one action id, and reports the others.
 ``--select`` is refused with it, because a selection names no project.
 
 ``preview`` only reads: it lists the stored values a stricter hard check
-fails (PLAN_stricter_check_preview). It exits 0 when nothing would fail,
+fails (plans/history/2026.12/2026.12.13/stricter_check_preview.md). It exits 0 when nothing would fail,
 1 when at least one string would, 2 for usage, config or unreadable input.
 
 Filters and scopes (C12): ``--resource`` (path or config name), ``--key``

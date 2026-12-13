@@ -43,6 +43,8 @@ from . import builder, element_notes, encode, languages, modes, units
 #    only); a text held under 8 is sent again once by the next run the person starts, as on the bump to 8.
 # 10: a retry after a repeated word (loop.echo, loop.run) says to write each word once. First prompts are
 #     unchanged; as on every bump, a text held under 9 is sent again once.
-PROMPT_VERSION: str = "10"
+# 11: the ordinal branch hint names the written form for four more languages (bn, ru, uk, ur, from the CLDR 49
+#     RBNF rulesets in hub/validate/ordinal_forms.py). Other languages get the version 10 prompt word for word.
+PROMPT_VERSION: str = "11"
 
 __all__ = ["PROMPT_VERSION", "builder", "element_notes", "encode", "languages", "modes", "units"]

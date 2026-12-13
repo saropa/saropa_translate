@@ -207,7 +207,8 @@ _ICU_TEXT = {
         "variant": "{label}：{text}",
         # Chinese names for ordinal_forms' variant labels, so the prompt stays in one language.
         "labels": {"feminine": "阴性", "masculine": "阳性", "plural": "复数", "feminine plural": "阴性复数",
-                   "masculine oblique": "阳性间接格", "before a masculine noun": "用于阳性名词前"},
+                   "masculine oblique": "阳性间接格", "before a masculine noun": "用于阳性名词前",
+                   "neuter": "中性"},
         # The hub's rule sentences are English; the hub's Chinese template labels its English hint the same way.
         "number_rule": '（英文说明）For the "{selector}" form of {name}:{rule}',
         "number_source": ' English text: "{text}"',

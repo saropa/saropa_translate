@@ -1,6 +1,6 @@
 # Plans
 
-Status: 2026-12-13. Cut down from 45 plans to the work that is really open. Finished, obsolete and
+Status: 2026-12-13. Cut down from 45 plans to 9: the work that is really open. Finished, obsolete and
 PC-only plans moved to `history/2026.12/2026.12.13/`; their PC and model-run items are files in
 `bugs/human/` (listed below). The full design is the local, git-ignored `PLAN_translation_hub.md`.
 
@@ -18,8 +18,6 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 | [activity_page_and_queue.md](activity_page_and_queue.md) | One Activity view and one job queue instead of the many progress bars | Researched; build waits for the owner's go |
 | [issues_page_remaining.md](issues_page_remaining.md) | Issues history: daemon view, job failures as issues, paging, two-writer test | Open, not started |
 | [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory | Not started; its key open point (which Windows counter shows a spill) needs research on the owner's PC |
-| [followup_ordinal_spelling_dictionary.md](followup_ordinal_spelling_dictionary.md) | How each language writes ordinals, for the prompt | 12 locales built; 12 open |
-| [PLAN_stricter_check_preview.md](PLAN_stricter_check_preview.md) | Read-only list of stored translations a stricter check would fail | Built; task 5 (timing on 140,000 values) open |
 | [workstreams/ws09_write_path.md](workstreams/ws09_write_path.md) | The one catalog write path | Built; backup retention (open item 12) not built |
 | [workstreams/ws12_tm_service.md](workstreams/ws12_tm_service.md) | Translation memory | Blocked: D22 and the owner's approval of the database dependencies; D19 is recorded in the plan as the Dart single writer |
 | [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Blocked: waits for the owner to open the phase |
@@ -27,7 +25,8 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 
 Blocked features from archived plans: overnight runs (wow feature 8) wait for ruling O3; "fix once,
 fixed everywhere" (wow feature 10) waits for the translation memory (WS12); queueing a job with a scope
-and a time window (from WS13) waits for O3.
+and a time window (from WS13) waits for O3. Ordinal spellings for `de fa pl sw tr ar he fil` wait for a
+source other than CLDR, such as a native speaker (`hub/validate/ordinal_forms.py` says why per language).
 
 ## Work on the owner's PC
 

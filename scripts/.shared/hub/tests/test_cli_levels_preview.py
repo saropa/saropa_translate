@@ -1,4 +1,4 @@
-"""``levels preview`` (PLAN_stricter_check_preview) and ``levels --all-projects`` (C12 point 10).
+"""``levels preview`` (plans/history/2026.12/2026.12.13/stricter_check_preview.md) and ``levels --all-projects`` (C12 point 10).
 
 Why these tests: the preview exists so the owner sees which stored strings
 a stricter check fails before the gate does. So it must agree with the
