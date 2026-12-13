@@ -49,5 +49,7 @@ export const NEVER_ECHOED = ["value"] as const;
 /** The session file schema written by daemon/server.py session_file_data. */
 export const SESSION_SCHEMA = "daemon-session.v1";
 
-/** The status document schema (daemon/status.py SCHEMA). */
-export const STATUS_SCHEMA = "jobs.v1";
+/** The status document schema the helper writes now (daemon/status.py SCHEMA; Activity plan 5.2). */
+export const STATUS_SCHEMA = "jobs.v2";
+/** Every status schema the extension reads: jobs.v2 only adds fields, so an older helper's jobs.v1 still reads. */
+export const STATUS_SCHEMAS: readonly string[] = ["jobs.v1", STATUS_SCHEMA];
