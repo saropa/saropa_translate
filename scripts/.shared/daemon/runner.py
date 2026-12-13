@@ -49,6 +49,8 @@ DROPPED = frozenset({OWNER_GO_ENV, CLICK_ENV, "SAROPA_TRANSLATE_TARGET", "SAROPA
 # Set by another VS Code extension in the editor's environment (pageGate.ts LEAKED_BY_ANOTHER_EXTENSION): removed
 # for a job a person clicked, so the click is not refused as an agent session.
 LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION"
+# The child runs its own command, never queues it again (daemon/cli_queue.py).
+NO_QUEUE_ENV = "SAROPA_TRANSLATE_NO_QUEUE"
 # Progress lines on (contract C-A).
 PROGRESS_ENV = "SAROPA_PROGRESS"
 PROGRESS_MODE = "json"
@@ -115,6 +117,8 @@ def job_env(job: Mapping, base: Mapping[str, str]) -> dict[str, str]:
     out["PYTHONIOENCODING"] = "utf-8"
     if by in GO_CONSENTS:
         out[OWNER_GO_ENV] = OWNER_GO_VALUE
+    # Step 9: the child runs its command itself; without this a job-kind command would put itself in the line again.
+    out[NO_QUEUE_ENV] = "1"
     # The click is the typed "yes" of a command that asks for one (pageGate.ts asksTypedYes, owner ruling O1).
     if by == schema.CONSENT_CLICK:
         out[CLICK_ENV] = CLICK_VALUE

@@ -516,11 +516,24 @@ def main(argv: list[str] | None = None) -> int:
     if cmd is None:
         print(f"{ENTRY}: unknown command {name!r}\n\n{usage()}", file=sys.stderr)
         return USAGE_ERROR
+    # Activity plan Step 9: a job-kind command (a translation, a download...) joins the background helper's line and
+    # the terminal follows it; --no-queue and --detach are read there and never reach the command.
+    queued, rest = queue_or_run(name, rest)
+    if queued is not None:
+        return queued
     # A command that lets an exception escape still tells the screens why (hub.causes); imported
     # here so the usage text and menu stay free of the library.
     from hub import causes  # noqa: PLC0415
 
     return causes.guard(lambda: run_command(cmd, rest))
+
+
+def queue_or_run(name: str, rest: list[str]) -> tuple[int | None, list[str]]:
+    """Put a job-kind command in the helper's line (daemon/cli_queue.py): its exit code, or None to run it here."""
+    from daemon import cli_queue  # noqa: PLC0415 - loaded on use, so other commands stay free of the daemon
+    from hub.settings import paths  # noqa: PLC0415
+
+    return cli_queue.route(name, rest, hub_root=paths.hub_root(None), scripts=SCRIPTS)
 
 
 if __name__ == "__main__":

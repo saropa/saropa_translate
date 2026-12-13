@@ -787,6 +787,9 @@ export interface UndoPlan {
   locales: string[] | "all";
 }
 
+/** Set for every child this window runs itself: the command never joins the helper's line (daemon/cli_queue.py). */
+export const NO_QUEUE_ENV = "SAROPA_TRANSLATE_NO_QUEUE";
+
 /** Progress updates sent at most this often; phase changes are always sent. */
 const PROGRESS_EVERY_MS = 100;
 /** The Python file each run script names (RunRequest.script). */
@@ -1877,6 +1880,9 @@ export class RunService {
         // The args decide whether this click also stands for a typed "yes" (translate.py only).
         ...childEnvFor(this.deps.env(), !!request.ownerGo, !!request.click, request.script === "translate" ? request.args : []),
         [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1",
+        // Activity plan Step 9: a run this window starts runs its command itself. A job a click queues already went to
+        // the helper's line (queueRun); this child must not put itself there a second time (daemon/cli_queue.py).
+        [NO_QUEUE_ENV]: "1",
       };
       // Text sent to stdin (a service key) never reaches the log, even when the tool echoes it.
       const hushed = (text: string) => (request.stdin ? text.split(request.stdin).join("[removed]") : text);
