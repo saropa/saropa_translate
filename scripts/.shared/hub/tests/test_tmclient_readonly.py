@@ -48,12 +48,13 @@ class ReadOnlyTests(unittest.TestCase):
         return path
 
     def test_reads_supported_version(self):
-        """Version 1 opens and reads."""
-        conn = tc.open_readonly(self.make(1))
-        try:
-            self.assertEqual(conn.execute("SELECT text FROM source_strings").fetchall(), [("Cancel",)])
-        finally:
-            conn.close()
+        """Versions 1 and 2 open and read (2 added WS12 task 7's level columns only)."""
+        for version in (1, 2):
+            conn = tc.open_readonly(self.make(version, f"v{version}.sqlite"))
+            try:
+                self.assertEqual(conn.execute("SELECT text FROM source_strings").fetchall(), [("Cancel",)])
+            finally:
+                conn.close()
 
     def test_cannot_write(self):
         """mode=ro: an insert fails and the row count stays 1."""
@@ -70,8 +71,10 @@ class ReadOnlyTests(unittest.TestCase):
 
     def test_unknown_version(self):
         """A schema newer than the reader is refused, not guessed at."""
+        # One past the newest version the reader knows (2 since WS12 task 7).
+        newer = max(tc.READER_SCHEMA_VERSIONS) + 1
         with self.assertRaises(tc.TmSchemaMismatch):
-            tc.open_readonly(self.make(2))
+            tc.open_readonly(self.make(newer))
         # Version 0 is a database no migration has run on (Drift starts at 1).
         with self.assertRaises(tc.TmSchemaMismatch):
             tc.open_readonly(self.make(0, "empty.sqlite"))
