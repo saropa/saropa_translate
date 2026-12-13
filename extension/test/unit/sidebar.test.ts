@@ -16,7 +16,10 @@ import { devCheckout, repoRoot } from "../../src/paths";
 import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
 import { CheckKind, CheckResult } from "../../src/checks/types";
-import { GEAR_OPTIONS, SECTION_IDS, TAB_IDS, TabId } from "../../src/screens/protocol";
+import { GEAR_OPTIONS, HIDDEN_TABS, SECTION_IDS, TAB_IDS as ALL_TAB_IDS, TabId } from "../../src/screens/protocol";
+
+// The Issues record is the History filter of Problems: it has no sidebar row, so the rows are every tab but the hidden ones.
+const TAB_IDS = ALL_TAB_IDS.filter((id) => !HIDDEN_TABS.includes(id));
 import { sectionLabel, tabLabel } from "../../src/screens/registry";
 import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
 import { COUNTED_TABS, ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SIDEBAR_CLICK, SidebarInput, TRANSLATE_READY_CONTEXT, badgeFor,
@@ -95,7 +98,7 @@ describe("sections (R36)", () => {
     // so it is last, after Projects. W10 (D4): Finish is named Commit.
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Commit"],
       // W9: no Overview row; its language table is the Translate home's.
-      ["Problems", "Issues", "Reports", "Logs"], ["Engine", "Languages", "After Translating", "Settings", "Projects", "Compare Models"]]);
+      ["Problems", "Reports", "Logs"], ["Engine", "Languages", "After Translating", "Settings", "Projects", "Compare Models"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);
@@ -625,19 +628,18 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.deepEqual([open.level, open.count], ["attention", ""]);
   });
 
-  it("only Translate, Review, Commit, Problems and Issues show a number, each with its unit in the tooltip", () => {
-    assert.deepEqual([...COUNTED_TABS].sort(), ["finish", "issues", "problems", "review", "translate"]);
+  it("only Translate, Review, Commit and Problems show a number, each with its unit in the tooltip", () => {
+    assert.deepEqual([...COUNTED_TABS].sort(), ["finish", "problems", "review", "translate"]);
     // Every tab offers a number; only the five counted ones may show it.
     const tabs = TAB_IDS.map((id) => ({ id, count: 1 }));
     const s = sidebarState(input({ project: totals(1, 0, 0) }, { tabs }), t).entries;
-    assert.deepEqual(TAB_IDS.filter((id) => s[id].count).sort(), ["finish", "issues", "problems", "review", "translate"]);
+    assert.deepEqual(TAB_IDS.filter((id) => s[id].count).sort(), ["finish", "problems", "review", "translate"]);
     // UX redesign 7.1 ("Commit 3"): the Commit row's unit is the translation files waiting for a commit.
     assert.match(s.finish.tooltip, /\n1 translation file changed since the last commit(\n|$)/);
     // One of each has its own sentence ("1 texts" is wrong English), and no language count is shown unknown.
     assert.match(s.translate.tooltip, /\n1 text to translate(\n|$)/);
     assert.match(s.review.tooltip, /\n1 text waiting for review(\n|$)/);
     assert.match(s.problems.tooltip, /\n1 text translated wrongly(\n|$)/);
-    assert.match(s.issues.tooltip, /\n1 open issue(\n|$)/);
     // With the gear option on, the Problems unit says it holds doubtful texts too.
     const both = sidebarState(input({ project: totals(2, 3, 0) }, { option: (k) => k === "audit.warningsAsProblems" || !!GEAR_OPTIONS[k] }), t);
     assert.match(both.entries.problems.tooltip, /\n5 texts translated wrongly or that may be wrong(\n|$)/);

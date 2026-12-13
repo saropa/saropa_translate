@@ -154,7 +154,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("issues.undo", "issues"),
   control("issues.fix", "issues"),
   // Fix All Mechanical Issues: the same fixes as one previewed change.
-  control("issues.fix_all", "issues"),
+  control("issues.fix_all", "issues", { also: ["problems"] }),
   // The tool's own bug reports sit on the Issues tab's developer card (owner ruling), developer only.
   control("findings.qa", "issues", { dev: true }),
   control("findings.qa_close", "issues", { dev: true }),
@@ -230,7 +230,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("levels.list", "review"),
   auto("levels.detect", "review"),
   control("levels.detect_apply", "review"),
-  control("levels.queue", "review"),
+  control("levels.queue", "review", { also: ["problems"] }),
   control("levels.clear", "review"),
   control("levels.approve", "review"),
   // The Undo line Approve offers: its level changes and the newer-check findings it accepted, by action id.

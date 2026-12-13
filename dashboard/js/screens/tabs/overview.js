@@ -1006,6 +1006,9 @@
       children: [
         groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx, state); }))
           : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
+        // The record of these notes (Open, Fixed, Ignored) lives on Problems, History: one place for fixes and history.
+        notes.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "issues"); } })) : null,
         orphaned ? resultLine(state.notesResult, NOTES_TARGET, ctx) : null,
         // The run slot is one node: it is placed here only while no card holds it and an outcome is kept here.
         orphaned && state.notesResult ? notesSlot() : null] }).node;
@@ -1754,7 +1757,9 @@
       v.rows,
       v.empty]);
     // No box around the two: the list is the section, the chart a closed part below it (one level, plan 5.3).
-    v.node = el("div", { class: "ov ov-table" }, [v.languages, v.progressFold.node]);
+    // The texts behind each language's counts are listed and fixed on Problems: one link there, not a second list here.
+    v.node = el("div", { class: "ov ov-table" }, [v.languages, el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })), v.progressFold.node]);
     /** Redraw from the home's table and the screen's open question. */
     v.update = function (table, confirm) {
       // The remembered sort (this panel's memory) is told to the extension once, on the first table.

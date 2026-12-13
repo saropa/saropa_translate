@@ -88,7 +88,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { nextStep, plan, stepped, stoppedIn, unstepped } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
-  BLOWUP_CHECK, FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
+  BLOWUP_CHECK, FixAllView, FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs, revertEnglishArgs,
   RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
@@ -100,13 +100,20 @@ import {
 import { outdatedSentence } from "../../outdated";
 import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
 import { ImportOptions, prepareImport, reviewHooks } from "./review";
-import { issueOfRow } from "./issuesModel";
-import { modelLabel } from "./reviewModel";
+import { issueOfRow, toolFixable } from "./issuesModel";
+import { modelLabel, queueArgs, selectionJson } from "./reviewModel";
+// The History filter is the Issues record drawn inside this screen: its controller runs with a context of its own
+// (historyCtx), the way Overview's Repairs needed card does (cardCtx). Fix N Problems also runs its project-file step.
+import { controller as issuesTab, fixProjectFiles, issuesState } from "./issues";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 const CONTROLS: ControlSpec[] = [
   // Plan 4.7a R-P11: the primary names what Fix is ("by Rule"); it writes only fixes that need no checking.
   { fn: "repair.apply", label: "Fix Texts by Rule", gate: "write" },
+  // Fix N Problems: the one primary button. Its project-file step is the tool's own fix-all of the issue record.
+  { fn: "issues.fix_all", label: "Fix N Problems", gate: "write" },
+  // Retranslate: marks looped or garbled texts for the next run. It queues; it never runs a model.
+  { fn: "levels.queue", label: "Retranslate", gate: "write" },
   // W9: Overview's Repairs needed card is drawn here: its preview of the safe fixes, and the bad saved translations
   // it reads (the same list as Remove Bad Translations).
   { fn: "repair.preview", label: "Repairs needed", gate: "auto" },
@@ -272,6 +279,8 @@ interface Memory {
   unusedAt: string[] | null;
   /** Where that button sits when it is neither a row nor the action bar ("block", "totals"), else null. */
   unusedFrom: string | null;
+  /** An old link to the Issues screen (openScreen("issues", ...)): show the History filter, once per sequence number. */
+  historyFocus?: { seq: number; number: number | null } | null;
 }
 
 /** How the last undoable action is undone. */
@@ -316,7 +325,13 @@ type Undo =
    * Remove Bad Translations: the purge's journal id (bad-translations.v1 `undo_id`). Undo puts the removed saved
    * translations back, except any saved again since.
    */
-  | { kind: "bad"; id: string };
+  | { kind: "bad"; id: string }
+  /**
+   * Fix N Problems: every Undo its steps made (rule fixes, unused-text removals, bad saved translations, project files),
+   * oldest first, taken back newest first by one click. What an Undo could not reach stays here, so the next click
+   * continues where this one stopped.
+   */
+  | { kind: "all"; parts: Undo[] };
 
 /** One standing Undo and the line it is offered on. */
 interface UndoEntry {
@@ -353,7 +368,9 @@ type Pending =
   /** The notice button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approveProject"; name: string; allow: boolean }
   /** A Remove Unused Text button's one click: the removable rows its token was issued for (removeUnusedToken). */
-  | { kind: "removeUnusedClick"; ids: string[] };
+  | { kind: "removeUnusedClick"; ids: string[] }
+  /** Fix N Problems: every rule-based fix at once (named apart from the Issues record's own "fixAll" question). */
+  | { kind: "fixProblems" };
 
 /**
  * Clear the tab's notice line. Fix (third review round, item 1): a carried Accept as Is refusal (heldRefused) is drawn
@@ -604,6 +621,18 @@ function cardCtx(ctx: TabContext): TabContext {
   return partCtx(ctx, "repairCard");
 }
 
+/**
+ * True for the question or Undo of the History filter. The Issues record asks "fix", "fixAll" (its own, with a digest),
+ * "manifest", "approve" and "qaClose"; its Undo lines name a card that is not the Repairs needed card ("card:...").
+ */
+function isHistoryOwned(data: unknown): boolean {
+  if (isUndoData(data as UndoData)) {
+    return !(data as UndoData).card.startsWith("card:");
+  }
+  const kind = (data as { kind?: unknown } | null)?.kind;
+  return kind === "fix" || kind === "fixAll" || kind === "manifest" || kind === "approve" || kind === "qaClose";
+}
+
 /** True for the question or Undo of the Repairs needed card: its target (or the Undo's card) is "card:...". */
 function cardOwned(data: unknown): boolean {
   if (isUndoData(data as UndoData)) {
@@ -695,6 +724,9 @@ export function problemsState(ctx: TabContext): ProblemsState {
     importRefused: refusedView(mem, []),
     // W9: Overview's Repairs needed card (empty while nothing can be repaired, and while the check is unavailable).
     repairs: repairsView(ctx),
+    // The History filter: the tool's record of these problems (Open, Back Again, Fixed, Ignored), shown on this screen.
+    history: issuesState(historyCtx(ctx)),
+    historyFocus: mem.historyFocus ?? null,
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -729,7 +761,7 @@ export function problemsState(ctx: TabContext): ProblemsState {
     };
   }
   const open = filled.rows.length > 0;
-  return { ...filled, status: open ? "attention" : "success", checkedAt: result.at };
+  return { ...filled, status: open ? "attention" : "success", checkedAt: result.at, fixAll: fixAllOf(ctx, filled) };
 }
 
 /**
@@ -840,6 +872,52 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
 
 /** The one-click key of every Remove Unused Text button (OneClickStore). */
 const REMOVE_UNUSED_KEY = "removeUnused";
+
+/** The op prefix of the History filter's buttons: the screen sends them to the embedded Issues record. */
+const HISTORY_PREFIX = "history:";
+
+/** The one-click key of the Fix N Problems button (OneClickStore). */
+const FIX_ALL_KEY = "fixProblems";
+
+/**
+ * The context the embedded Issues record (the History filter) runs with. Its memory is a part of this tab's memory of
+ * its own: both keep `busy`, `pending` and result lines under the same names, which must not mix (as cardCtx does).
+ */
+function historyCtx(ctx: TabContext): TabContext {
+  const inner = partCtx(ctx, "history");
+  // One-click tokens are kept per key, newest data winning. The record asks for its own "approval" and Undo keys, which
+  // would replace this tab's Allow Changes data under the same key, so its keys carry a prefix of their own.
+  if (ctx.oneClick) {
+    const issue = (key: string, data: unknown): string => ctx.oneClick!(HISTORY_PREFIX + key, data);
+    Object.defineProperty(inner, "oneClick", { value: issue, enumerable: true });
+  }
+  if (ctx.oneClickStatus) {
+    const status = (key: string): { busy: boolean; stale: boolean } => ctx.oneClickStatus!(HISTORY_PREFIX + key);
+    Object.defineProperty(inner, "oneClickStatus", { value: status, enumerable: true });
+  }
+  return inner;
+}
+
+/**
+ * What Fix N Problems will do now, counted from the list the person sees (known problems left out, as every bulk button
+ * does). Only rule-based work counts: a text whose suggestion needs a person's reading, a held text or a looped value is
+ * never in it. Null while nothing at all can be fixed by a rule, so the screen draws no button (the rows say what to do).
+ */
+function fixAllOf(ctx: TabContext, state: ProblemsState): FixAllView | null {
+  const shown = state.rows.filter((r) => !r.known);
+  const rules = splitFixes(shown).byRule.length;
+  const unused = shown.filter((r) => r.actions.includes("removeUnused")).length;
+  const bad = state.bad?.found || 0;
+  const files = toolFixable(issuesState(historyCtx(ctx)).issues).length;
+  const retranslate = shown.filter((r) => needsRetranslation(r)).length;
+  const count = rules + unused + bad + files;
+  if (!count && !retranslate) {
+    return null;
+  }
+  // The click is the tool's own "yes" for the removals (O1), as for Remove Unused Text: a token where the host has one.
+  const token = count && ctx.oneClick ? ctx.oneClick(FIX_ALL_KEY, { kind: "fixProblems" } satisfies Pending) : null;
+  return { count, rules, unused, bad, files, token, retranslate };
+}
 
 /**
  * The one-click token every Remove Unused Text button sends (plan 9.8, undo not confirm), or null when none can act.
@@ -2524,11 +2602,117 @@ async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
   }
 }
 
+/**
+ * Fix N Problems, the one primary button: only rule-based fixes, never a model. In order: texts fixed by rule, unused
+ * texts removed from the language files, bad saved translations removed, then the project-file fixes. Each step keeps its
+ * own backup; the Undo line of every step is folded into ONE Undo here, so one click gives one result and one Undo. A step
+ * that stops (refused, failed, Stop) leaves its own line on its rows and the steps after it still run, except after Stop.
+ * The project check and the issue record read themselves again at the end, so what is gone closes in the History filter.
+ */
+async function doFixProblems(ctx: TabContext): Promise<void> {
+  // One action: Stop ends the steps that follow (steps.ts).
+  ctx = stepped(ctx);
+  const mem = memoryOf(ctx);
+  const now = problemsState(ctx);
+  const shown = now.rows.filter((r) => !r.known);
+  const rules = splitFixes(shown).byRule;
+  const unused = shown.filter((r) => r.actions.includes("removeUnused"));
+  const badFound = now.bad?.found || 0;
+  const startUndos = mem.undos.length;
+  const done = { rules: 0, unused: 0, bad: 0, files: 0 };
+  // What a step reported as not done, kept so the one result line still says it (a warning names its fix: the rows).
+  const said: string[] = [];
+  const keepSaid = (): void => {
+    if (mem.notice && (mem.notice.tone === "warn" || mem.notice.tone === "bad")) {
+      said.push(mem.notice.text);
+    }
+    clearNotice(mem);
+  };
+  clearNotice(mem);
+  if (rules.length) {
+    // Rows written leave the list at once (mem.gone), so the growth of that list is the count written.
+    const before = mem.gone.length;
+    await doFix(ctx, rules);
+    done.rules = Math.max(0, mem.gone.length - before);
+    keepSaid();
+  }
+  if (unused.length && !stoppedIn(ctx)) {
+    const before = mem.gone.length;
+    await confirmed(ctx, { kind: "removeUnused", rows: unused });
+    done.unused = Math.max(0, mem.gone.length - before);
+    keepSaid();
+  }
+  if (badFound && !stoppedIn(ctx)) {
+    await handle("forgetBad", undefined, ctx);
+    // The purge leaves an Undo entry only when it removed something; that is the count it removed.
+    done.bad = mem.undos.slice(startUndos).some((e) => e.undo.kind === "bad") ? badFound : 0;
+    keepSaid();
+  }
+  let filesRun: string | null = null;
+  if (!stoppedIn(ctx)) {
+    const out = await fixProjectFiles(historyCtx(ctx));
+    done.files = out.applied;
+    filesRun = out.run;
+    if (out.refused) {
+      said.push(out.refused);
+    }
+  }
+  // The steps' own Undo lines become the parts of one Undo; the project files' backup run joins them.
+  const parts: Undo[] = mem.undos.splice(startUndos).map((e) => e.undo);
+  if (filesRun) {
+    parts.push({ kind: "fix", run: filesRun, ids: [], locales: [] });
+  }
+  const total = done.rules + done.unused + done.bad + done.files;
+  // Every row the project check lists again after this is a problem still open: the check below says how many.
+  ctx.requestCheck("project", "fix problems");
+  ctx.requestCheck("repairs", "fix problems");
+  ctx.requestCheck("issues", "fix problems");
+  if (!parts.length && !total) {
+    setNotice(ctx, said.length ? "warn" : "neutral", said.length ? said.join(" ")
+      : ctx.t("Nothing was changed. These texts no longer need a rule fix."));
+    return;
+  }
+  const line = ctx.t("Fixed {total} problems: {rules} texts by rule, {unused} unused texts removed, {bad} bad saved translations removed, {files} project file fixes. A backup is kept, and Undo takes all of it back.",
+    { total, rules: done.rules, unused: done.unused, bad: done.bad, files: done.files });
+  setResult(ctx, said.length ? "warn" : "ok", said.length ? `${line} ${said.join(" ")}` : line, parts.length ? { kind: "all", parts } : null);
+}
+
+/**
+ * Undo of Fix N Problems: every step's Undo, newest first. Each part runs through the same code as its own Undo line
+ * (a temporary entry stands in for it). A part that does not go through stays, with what is older than it, as the
+ * Undo of this line, and its reason is shown here, so one click never half-undoes without saying so.
+ */
+async function undoAll(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { kind: "all" }>): Promise<void> {
+  ctx = stepped(ctx);
+  const mem = memoryOf(ctx);
+  for (let i = undo.parts.length - 1; i >= 0; i -= 1) {
+    const part: UndoEntry = { id: `${entry.id}-part`, undo: undo.parts[i], tone: "ok", text: "", subject: "", title: "", anchor: entry.anchor };
+    mem.undos.push(part);
+    await runEntry(ctx, part);
+    // Still standing: its Undo did not finish (it kept itself offered with the reason).
+    if (mem.undos.includes(part)) {
+      mem.undos = mem.undos.filter((e) => e !== part);
+      entry.undo = { kind: "all", parts: [...undo.parts.slice(0, i), part.undo] };
+      keepUndo(ctx, entry, part.tone, part.text);
+      if (part.logRef) {
+        entry.logRef = part.logRef;
+      }
+      return;
+    }
+  }
+  endUndo(ctx, entry, "ok", ctx.t("Undone: every change of that fix is back as it was."));
+}
+
 /** The runs of one Undo, and what becomes of its line. */
 async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
   // The same one action as doUndo's (stepped keeps its context), stated here since the runs are here.
   ctx = stepped(ctx);
   const undo = entry.undo;
+  // Fix N Problems: one Undo over every step's Undo.
+  if (undo.kind === "all") {
+    await undoAll(ctx, entry, undo);
+    return;
+  }
   // A Fix run is undone by one restore of that run (R-P13).
   if (undo.kind === "fix") {
     await undoFix(ctx, entry, undo);
@@ -2740,6 +2924,9 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   switch (data.kind) {
+    case "fixProblems":
+      await doFixProblems(ctx);
+      return;
     case "edit": {
       // The backup run the write names (set.v1 backup_run): Undo of exactly this text (plan 6b and 9.8).
       let run: string | null = null;
@@ -3055,7 +3242,57 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const t = ctx.t;
   const mem = memoryOf(ctx);
+  // The History filter's buttons: the Issues record's own ops, run with its own memory (historyCtx).
+  if (op.startsWith(HISTORY_PREFIX)) {
+    await issuesTab.handle(op.slice(HISTORY_PREFIX.length), args, historyCtx(ctx));
+    return;
+  }
   switch (op) {
+    case "fixAll": {
+      // The primary button without a one-click token (a host with none): the question is the preview, with the counts.
+      if (outdatedRefused(ctx) || writeBlocked(ctx)) {
+        return;
+      }
+      const view = fixAllOf(ctx, problemsState(ctx));
+      if (!view || !view.count) {
+        // Nothing here is a rule fix: neutral, each remaining row says what to do instead.
+        setNotice(ctx, "neutral", t("No problem here can be fixed by a rule. Each text below says what to do."));
+        return;
+      }
+      ask(ctx, t("Fix {count} problems? This changes {rules} texts by rule, removes {unused} unused texts and {bad} bad saved translations, and makes {files} project file fixes. No model runs. A backup is kept, and Undo takes all of it back.",
+        { count: view.count, rules: view.rules, unused: view.unused, bad: view.bad, files: view.files }),
+      t("Fix {count} Problems", { count: view.count }), { kind: "fixProblems" });
+      return;
+    }
+    case "retranslate": {
+      // Marks the texts for the next run only: nothing is translated here, so no model is started and no go-ahead is used.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      const rows = rowsOf(ctx, args).filter((r) => needsRetranslation(r));
+      if (!rows.length) {
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
+        return;
+      }
+      const file = problemsFiles.writeTemp(selectionJson(rows));
+      let outcome: RunOutcome;
+      try {
+        outcome = await ctx.run({ label: rows.length === 1 ? t("Marking 1 text for the next run") : t("Marking {count} texts for the next run", { count: rows.length }),
+          script: "translate", args: queueArgs(projectArg(ctx), file), writesProject: true, writesLocales: [], log: "onFailure", resultInTab: true });
+      } finally {
+        problemsFiles.removeTemp(file);
+      }
+      if (!outcome.ok) {
+        sayRunFailed(ctx, outcome, t("The texts could not be marked for the next run."));
+        return;
+      }
+      // The fix of this line is Translate, where the owner starts the run: this button never does.
+      setNotice(ctx, "ok", rows.length === 1
+        ? t("1 text is marked for the next translation run. Nothing was translated. Start the run on Translate when ready.")
+        : t("{count} texts are marked for the next translation run. Nothing was translated. Start the run on Translate when ready.", { count: rows.length }),
+      false, outcome.log, { label: t("Open Translate"), tab: "translate" });
+      return;
+    }
     case "fix":
       // An older window would write with rules the installed version knows are wrong (item 28): the screen has these
       // buttons off, so only a stale click gets here, and it is told the fix in the same line.
@@ -3402,6 +3639,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // The row's issue number, checked against the row itself so the screen cannot open another one.
       const row = rowOf(ctx, args);
       if (row?.issue && ctx.open) {
+        // The Issues screen is the History filter of this one: openScreen maps the old name here.
         ctx.open("issues", { number: row.issue });
         return;
       }
@@ -3496,11 +3734,13 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
   // "after_run": the Repairs needed card says whether the step that updates the app's files ran since a repair.
   // "app_files": which translated texts the app's own copy of the files does not hold yet (by content).
-  checks: ["prereq", "project", "repairs", "after_run", "app_files"],
+  // "issues": the History filter reads the tool's record of these problems on this screen's own opening.
+  checks: ["prereq", "project", "repairs", "after_run", "app_files", "issues"],
   // The settings catalog names Allow This Difference and Add to Glossary with their (i) texts once it is read;
   // the issue record gives each row its issue number (both follow other checks, so neither is run here).
   // The run plan ("flutter", run-dry.v1) lists the held texts; it follows every project check by itself.
-  watches: ["settings", "issues", "flutter"],
+  // "projconf": the History filter's project-file fixes read the tool's copy of the project settings.
+  watches: ["settings", "flutter", "projconf"],
   controls: CONTROLS,
   state: problemsState,
   count: problemCount,
@@ -3534,6 +3774,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
    * itself. Undo and the notice's Allow Changes stay where their line is.
    */
   anchor(op, args, ctx) {
+    // The History filter's buttons open their run bar, question and result in the Issues cards they were clicked in.
+    if (op.startsWith(HISTORY_PREFIX)) {
+      return issuesTab.anchor!(op.slice(HISTORY_PREFIX.length), args, historyCtx(ctx));
+    }
     const a = record(args);
     const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
     // A button of the top block or the totals line: its run, question and result stay under it (style guide 7.14).
@@ -3546,6 +3790,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       return "row:" + a.row;
     }
     switch (op) {
+      // Fix N Problems: its question, run bar, result and Undo open under its button.
+      case "fixAll":
+        return "fixall-problems";
+      case "retranslate":
+        return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "fix":
       case "accept":
       case "reject":
@@ -3599,6 +3848,14 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "approveProject":
         return memoryOf(ctx).notice?.anchor ?? "actions";
       case "oneClick": {
+        // Fix N Problems' one click, and the Issues cards' Undo and Allow Changes buttons inside the History filter.
+        if (args === FIX_ALL_KEY) {
+          return "fixall-problems";
+        }
+        // The record's own keys carry the history prefix (historyCtx); the record reads them without it.
+        if (typeof args === "string" && args.startsWith(HISTORY_PREFIX)) {
+          return issuesTab.anchor!("oneClick", args.slice(HISTORY_PREFIX.length), historyCtx(ctx));
+        }
         // A Remove Unused Text button: like the op, one row's button names that row, a button for many the action bar.
         if (args === REMOVE_UNUSED_KEY) {
           const mem = memoryOf(ctx);
@@ -3650,6 +3907,12 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       await removeDuplicatesHere(ctx, data);
       return;
     }
+    // The History filter's questions (a file fix, Fix All of the record, Allow Changes, Close Fixed Reports) and Undo
+    // lines belong to the Issues record: its controller answers them. Problems' own kinds never share these names.
+    if (isHistoryOwned(data)) {
+      await issuesTab.confirm!(id, historyCtx(ctx));
+      return;
+    }
     // W9: the Repairs needed card's question or Undo is answered by the controller that asked it.
     if (cardOwned(data)) {
       await overview.confirm!(id, cardCtx(ctx));
@@ -3672,6 +3935,13 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
    */
   focus(args, ctx) {
     const mem = memoryOf(ctx);
+    // An old link to the Issues screen (openScreen maps it here with history: true, and the issue's number).
+    if (record(args).history === true) {
+      mem.historyFocus = { seq: (mem.historyFocus?.seq ?? 0) + 1, number: typeof record(args).number === "number" ? record(args).number as number : null };
+      issuesTab.focus(args, historyCtx(ctx));
+      ctx.refresh();
+      return;
+    }
     const focus = parseFocus(args);
     if (focus) {
       mem.focus = focus;

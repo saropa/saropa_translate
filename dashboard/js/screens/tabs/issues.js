@@ -189,7 +189,9 @@
       gone: t("issues.result.gone"), empty: t("issues.note.empty") };
   }
 
-  function create() {
+  function create(options) {
+    // Embedded in Problems (its History filter): no top block, no Fix All, no form of its own beside the list.
+    const embedded = Boolean(options && options.embedded);
     let ctx = null;
     let state = null;
     let holder = null;
@@ -329,7 +331,8 @@
       holder.replaceChildren(slots.state.node, slots.stale, slots.summaryCard, slots.listCard, slots.formCard, slots.dev.node);
       // The open question goes into the slot of the card that asked; the summary card is the fallback.
       slots.confirmTop = el("div", { class: "is-confirm-top", hidden: true });
-      slots.summaryCard.appendChild(slots.confirmTop);
+      // Embedded, the summary card is hidden, so the fallback place of a question is the holder itself.
+      (embedded ? holder : slots.summaryCard).appendChild(slots.confirmTop);
       placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return slots.confirmTop; }, confirmWith);
     }
 
@@ -392,6 +395,7 @@
       if (off) { return; }
       // A failure with nothing good before it has no list to show.
       const none = status === "failed" && !state.stale;
+      // Embedded, the summary (count, trend, sync line) stays; only its two fix buttons are Problems' own Fix N Problems.
       slots.summaryCard.hidden = none;
       slots.listCard.hidden = none;
       slots.summary.draw([status, state.summary, state.level, state.syncError, state.notes && state.notes.sync, state.checkedAt,
@@ -578,7 +582,8 @@
         detail = t(state.level === "problem" ? "issues.summary.broken_detail" : "issues.summary.warning_detail",
           { number: kit.number(lead.number), title: titleOf(lead) });
       }
-      const button = lead ? leadButton(lead) : null;
+      // Embedded in Problems, the one Fix button of that screen does this work; the sentence naming the issue stays.
+      const button = lead && !embedded ? leadButton(lead) : null;
       const busy = (state.busy || []).indexOf("sync") >= 0;
       // The record missed the last check: the line and its fix, inside this card (every warning has a fix).
       // Not after a failed read: the failure block above already offers Update Issue List.
@@ -601,7 +606,7 @@
         // Update Issue List's progress and failure appear here, under its button.
         state.status === "failed" ? null : kit.runSlot("summary"),
         noteLine(ctx, state.notes && state.notes.sync, { synced: t("issues.sync.done") }),
-        state.status === "failed" ? null : fixAllPart()
+        state.status === "failed" || embedded ? null : fixAllPart()
       ];
     }
 
@@ -1269,5 +1274,7 @@
       _view: view, _shown: function () { return state ? filtered().map(function (r) { return r.number; }) : []; } };
   }
 
+  // Problems draws this record in its History filter (root.SaropaIssuesPart.create({ embedded: true })).
+  root.SaropaIssuesPart = { create: create };
   root.SaropaScreen.register("issues", create());
 })(typeof window !== "undefined" ? window : globalThis);
