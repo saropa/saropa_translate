@@ -10,6 +10,7 @@
  * Command lines always put the options first and the positional parts after "--": a translation
  * that starts with "-" ("-5 items") must reach the tool as a value, never as an option.
  */
+import type { FailedView } from "./problemsFailed";
 import type { AppUpdateView } from "../repairStatus";
 import { CauseCard, Fix, ScreenFix } from "../../causes";
 import * as crypto from "crypto";
@@ -392,6 +393,8 @@ export function removalsView(block: ProjectCheck["removals"], languages: readonl
 }
 
 export interface ProblemsState {
+  /** The Failed translations card: the report for an AI made after every check (problemsFailed.ts). */
+  failed?: FailedView | null;
   /** The Removed translations card (C12 points 1-2); null or absent when it has nothing to say. */
   removals?: RemovalsView | null;
   /** Fix N Problems: the counts the one primary button covers (null until the first check). */

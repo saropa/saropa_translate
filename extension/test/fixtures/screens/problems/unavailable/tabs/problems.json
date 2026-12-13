@@ -108,6 +108,23 @@
     }
   },
   "historyFocus": null,
+  "failed": {
+    "state": "loading",
+    "items": 0,
+    "languages": 0,
+    "repeats": 0,
+    "check": 0,
+    "held": 0,
+    "removed": 0,
+    "unread": [],
+    "preview": [],
+    "latest": null,
+    "current": false,
+    "past": [],
+    "error": null,
+    "logRef": null,
+    "note": null
+  },
   "unavailable": {
     "title": "No translation files found",
     "why": "Problems appear here once the folder has translation files.",

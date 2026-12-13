@@ -211,6 +211,10 @@ COMMANDS: tuple[Command, ...] = (
     Command("problems_export", "hub", "problems_export",
             "Every translation problem of a project in one file for an AI, with fixes and instructions",
             "none; no model; writes only the export file, never a translation file", "projects"),
+    # Failed translations as a report for an AI or a person, made after every check (failed-translations.v1).
+    Command("failed_report", "hub", "failed_report",
+            "The failed translations of a project as a report for an AI or a translator",
+            "none; no model; writes only the report in the tool's data folder, never the project", "projects"),
     Command("keyscan", "hub", "keyscan",
             "Two-way key scan of a project; remove unused keys after a preview",
             "remove writes through C6 after a typed yes", "projects"),

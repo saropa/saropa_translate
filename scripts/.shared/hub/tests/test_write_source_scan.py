@@ -50,6 +50,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "report/render.py": "report files (md, csv, json, html) into the --out folder only (WS08)",
     # Fix: the QA ledger arrived without its row, so this scan failed on the merged tree.
     "audit/qa_ledger.py": "QA queue status ledger bugs/qa_queue/qa_status.json (findings qa-close); never a catalog",
+    "failed_report/store.py": "failed translation reports (JSON, Markdown, index) in the hub folder; never a catalog",
     "redo/journal.py": "redo journal in the hub folder (old and new values for review); never a catalog",
     "engines/blobs.py": "unused Ollama model files: verified copy to another folder and the ignore list in the hub folder; never a catalog",
     "engines/store_models.py": "Ollama model files moved between model folders (hash-checked copy of blobs and manifests); never a catalog",

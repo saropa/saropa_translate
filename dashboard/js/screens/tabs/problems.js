@@ -233,6 +233,8 @@
     // True while the top block holds the tab's one primary button: the action bar, the bulk bar and the Missing view
     // then add none (style guide: one primary per tab).
     let blockPrimary = false;
+    // The Failed translations card's last drawn data (JSON), so it is rebuilt only when that changes (drawFailed).
+    let failedShown = null;
     // The kind the top block states ("broken", "warning", "missing", "unused"), so the totals under it do not say
     // the same fact again; null without a block.
     let blockKind = null;
@@ -346,6 +348,9 @@
       parts.bad = el("div", { class: "pr-bad-slot" });
       // C12 points 1-2: every removed translation counted, the texts that keep breaking with their help.
       parts.removals = el("div", { class: "pr-removals-slot" });
+      // The Failed translations card (owner, 2026-12-13): the report for an AI, made after every check.
+      parts.failed = el("div", { class: "pr-failed-slot" });
+      failedShown = null;
       parts.plurals = el("div", { class: "pr-plurals-slot" });
       // The Long texts card: translations over the length limit, each with Accept This Text.
       parts.long = el("div", { class: "pr-long-slot" });
@@ -405,7 +410,7 @@
         // What is inside, in plain words, so nothing behind the toggle is a surprise.
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.removals, parts.historyBar, parts.more, parts.historyHost,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
         parts.listTitle, parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
       rebuildList();
@@ -592,6 +597,8 @@
       drawOutdatedAlone();
       drawHistoryBar();
       drawTotals(status);
+      // Before the notice: an import or paste line names this card's slot, which must exist when the line is placed.
+      drawFailed();
       drawNotice();
       drawPlurals();
       drawLong();
@@ -1663,6 +1670,92 @@
           // The cleanup's run bar, question and result line appear here, under its button.
           kit.runSlot("bad")
         ] }).node);
+    }
+
+    /**
+     * Failed translations (owner, 2026-12-13: "an easy way ... to see reports (automatically created) that I can give to
+     * an AI (etc) for manual translation & fixing"). The report is made by itself after every check; the card says how
+     * many texts failed, shows the first few, and hands the report over: Copy for AI (the blue step when texts failed and
+     * a gray button: the tab's blue one is the broken rows' fix), Open Report, Paste Fixes (the AI's answer from the clipboard) and Import Fixes...
+     * (from a file). The answers go through Problems' own import: checked first, then written with a backup and Undo,
+     * whose lines open in this card. Drawn only when something failed or a past report exists; redrawn only when its
+     * data changes, so a button keeps the focus (style guide 7.16).
+     */
+    function drawFailed() {
+      const f = state.failed;
+      const show = Boolean(f) && (f.items > 0 || f.latest || f.state === "failed" || f.past.length > 0);
+      const key = show ? JSON.stringify(f) : "";
+      if (key === failedShown) { return; }
+      failedShown = key;
+      parts.failed.replaceChildren();
+      if (!show) { return; }
+      const children = [];
+      if (f.state === "failed") {
+        children.push(el("div", { class: "pr-line", role: "status" }, [
+          kit.status({ level: "problem", compact: true }).node,
+          el("span", { class: "pr-text", text: t("problems.failed.failed_line", { reason: f.error || "" }) }),
+          f.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+            onClick: function () { ctx.openRef(f.logRef); } }) : null]));
+      }
+      if (f.items > 0) {
+        children.push(el("p", { text: tp("problems.failed.text", f.items, { languages: kit.number(f.languages) }) }));
+        if (f.repeats) {
+          children.push(el("p", { class: "kit-muted", text: tp("problems.failed.repeats", f.repeats) }));
+        }
+      } else if (f.state !== "failed") {
+        children.push(el("p", { class: "kit-muted", text: t("problems.failed.none") }));
+      }
+      f.unread.forEach(function (part) {
+        children.push(el("p", { class: "kit-muted", text: t("problems.failed.unread." + part) }));
+      });
+      if (f.latest && f.items > 0) {
+        children.push(el("p", { class: "kit-muted" }, [kit.relTime(f.latest.at, "problems.failed.latest")]));
+        if (!f.current) {
+          children.push(el("p", { class: "kit-muted", text: t("problems.failed.old") }));
+        }
+        // Gray, not blue: failed texts are broken rows, so the tab's one blue button is already its fix (style guide 5.2).
+        children.push(el("div", { class: "kit-actions" }, [
+          kit.button({ label: t("problems.failed.copy"), icon: "copy", onClick: function () { ctx.op("copyFailed"); } }),
+          kit.button({ label: t("problems.failed.open"), icon: "go-to-file", busyOnClick: false,
+            onClick: function () { ctx.openRef(f.latest.mdRef); } }),
+          kit.button({ label: t("problems.failed.paste"), icon: "clippy", onClick: function () { ctx.op("pasteFixes"); } }),
+          kit.button({ label: t("problems.failed.import"), icon: "cloud-download", title: t("problems.failed.import_tip"),
+            onClick: function () { ctx.op("importCorrections", { origin: "ai", from: "failed" }); } })]));
+        children.push(el("p", { class: "kit-muted", text: t("problems.failed.how") }));
+      }
+      if (f.note) {
+        children.push(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
+          kit.status({ level: kit.level(f.note.tone), compact: true }).node,
+          el("span", { class: "pr-notice-text", text: f.note.text }),
+          kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismissFailed"); })]), f.note.tone));
+      }
+      // The run bar, the import's question, its result and Undo open here, under the buttons (style guide 7.14).
+      children.push(kit.runSlot("failed"));
+      if (f.preview.length && f.items > 0) {
+        children.push(el("p", { class: "pr-check-line", text: t("problems.failed.preview") }));
+        f.preview.forEach(function (p) {
+          children.push(el("div", { class: "pr-line pr-failed-row" }, [
+            el("span", { class: "pr-text", text: t("problems.failed.row", { language: p.language, id: p.key }) +
+              (p.repeat ? " (" + t("problems.failed.repeat") + ")" : "") }),
+            el("span", { class: "kit-muted pr-text", text: p.why })]));
+        });
+      }
+      if (f.past.length) {
+        const rows = f.past.map(function (r) {
+          return el("div", { class: "pr-line" }, [kit.relTime(r.at), " ",
+            el("span", { class: "kit-muted", text: tp("problems.failed.past_row", r.items) }),
+            kit.button({ label: t("problems.failed.open_past"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+              ariaLabel: t("problems.failed.open_past_aria", { time: r.at }),
+              onClick: function () { ctx.openRef(r.mdRef); } })]);
+        });
+        children.push(kit.fold({ id: "fold.problems.failed.past", title: t("problems.failed.past"), count: f.past.length,
+          class: "engines-more", children: rows }).node);
+      }
+      // Open while texts failed (it holds the step to fix them); a quiet closed header otherwise.
+      const card = kit.fold({ id: "fold.problems.failed", title: t("problems.failed.title"), count: f.items || null,
+        level: f.state === "failed" ? "problem" : f.items ? "attention" : null, open: f.items > 0, class: "pr-failed",
+        children: children });
+      parts.failed.appendChild(card.node);
     }
 
     /**

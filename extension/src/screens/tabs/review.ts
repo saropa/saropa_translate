@@ -1537,6 +1537,11 @@ export interface ImportOptions {
    * shows only progress and the line carries the log.
    */
   failed?: (reason: string) => string;
+  /**
+   * A file to import instead of asking with the picker (Problems' Paste Fixes: an AI's answer from the clipboard,
+   * saved to a temp file), and the name the lines call it by. Absent: the picker asks, as before.
+   */
+  file?: { path: string; name: string };
 }
 
 /**
@@ -1547,7 +1552,8 @@ export interface ImportOptions {
 export async function prepareImport(ctx: TabContext, project: string, say: ImportSay, origin: ImportOrigin = "person",
   options: ImportOptions = {}): Promise<ImportPlan | null> {
   const t = ctx.t;
-  const file = await reviewHooks.pickFile(t("Corrected translations"), t("Import Corrections"));
+  // A file handed over by the tab (Paste Fixes) needs no picker; otherwise the person picks one.
+  const file = options.file ? options.file.path : await reviewHooks.pickFile(t("Corrected translations"), t("Import Corrections"));
   // Closing the picker is the user's choice: the busy button ends, nothing else changes.
   if (!file) {
     ctx.refresh();
@@ -1562,7 +1568,7 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
     return null;
   }
   const overrides = overridesFromFile(file, text);
-  const name = path.basename(file);
+  const name = options.file ? options.file.name : path.basename(file);
   // The calling tab's own words when it gave them (Problems names its Export for AI); Review's otherwise.
   if (overrides === null) {
     say({ tone: "problem", text: options.notFile ? options.notFile(name)
