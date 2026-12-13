@@ -220,6 +220,16 @@
     ]);
 
     /**
+     * The words for a job's cause: the plain sentence of its code (what failed and what to do) when the dashboard
+     * has one, else the helper's own line (bugs: run failure causes, remaining gaps). A code with no sentence in
+     * the strings keeps the raw line, so no cause is ever hidden.
+     */
+    function causeWords(job) {
+      const key = job.cause_code ? "jobs.cause_word." + job.cause_code : "";
+      return key && root.SaropaI18n.has(key) ? t(key) : job.cause;
+    }
+
+    /**
      * The cause line, its fix and the Show Log link (owner: errors were not useful and no log was exposed).
      * A failed job is red, so it always carries what to do (style guide 7.11); a job waiting to try again
      * after an engine failure says when, and needs nothing from the person.
@@ -228,9 +238,9 @@
       const failedJob = current.state === "failed";
       const retrying = Boolean(current.retry_at) && current.state === "queued";
       if (retrying) {
-        cause.textContent = t("jobs.retry", { time: ui.clock(current.retry_at), cause: current.cause || t("fmt.unknown") });
+        cause.textContent = t("jobs.retry", { time: ui.clock(current.retry_at), cause: causeWords(current) || t("fmt.unknown") });
       } else {
-        cause.textContent = failedJob && current.cause ? t("jobs.cause", { cause: current.cause }) : "";
+        cause.textContent = failedJob && current.cause ? t("jobs.cause", { cause: causeWords(current) }) : "";
       }
       fix.textContent = failedJob ? t(live && current.log_id ? "jobs.failed_fix" : "jobs.failed_fix_static") : "";
       // A log id without a live page (a static report) cannot be read, so no link is drawn.

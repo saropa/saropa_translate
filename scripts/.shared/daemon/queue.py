@@ -101,6 +101,9 @@ class JobEntry:
     started_at: str | None = None
     updated_at: str | None = None
     cause: str | None = None
+    # The stable code of the failure behind ``cause`` (hub.causes.CODES), or None: the dashboard words it in plain
+    # words with what to do. Set with a failed job's cause; cleared with it.
+    cause_code: str | None = None
     retry_at: str | None = None
     retries: int = 0
     log: str | None = None
@@ -186,6 +189,8 @@ class JobQueue:
                 entry.retries = int(rec.get("retries") or 0)
             if rec.get("cause"):
                 entry.cause = str(rec["cause"])
+                # A newer cause replaces the code with it: a cause with no code must not keep an old one.
+                entry.cause_code = str(rec["cause_code"]) if rec.get("cause_code") else None
             # The run log rides on the state record that starts a run (no new event: an older helper's journal
             # loader refuses unknown events, so a downgrade would not open the journal).
             if rec.get("log"):
@@ -220,6 +225,7 @@ class JobQueue:
                 # The engine answered again: the transient back-off starts over and its cause no longer applies.
                 entry.retries = 0
                 entry.cause = None
+                entry.cause_code = None
             else:
                 entry.pending.discard(sid)
         elif event == jn.ATTEMPT_FAILED:
@@ -446,6 +452,8 @@ class JobQueue:
                          "fixed": [dict(r) for r in entry.fixed],
                          # Additive: what last went wrong in plain words (engine cause, failure), or null.
                          "cause": entry.cause,
+                         # Additive: the stable code behind the cause (hub.causes.CODES), or null.
+                         "cause_code": entry.cause_code,
                          # Additive: after a transient engine failure, when the job tries again (stamp), or null.
                          "retry_at": entry.retry_at,
                          # Additive: transient failures in a row (the back-off doubles with each).
