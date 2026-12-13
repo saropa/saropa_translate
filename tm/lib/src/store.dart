@@ -24,6 +24,7 @@ import 'package:drift/drift.dart';
 
 import 'files.dart';
 import 'hashes.dart';
+import 'levels_import.dart';
 import 'opener.dart';
 import 'schema.dart';
 
@@ -117,7 +118,7 @@ class _Fields {
 }
 
 /// Every call name of API version 1.
-const Set<String> _calls = {'health', 'lookup', 'put', 'mark_bad', 'usages', 'export'};
+const Set<String> _calls = {'health', 'lookup', 'put', 'mark_bad', 'usages', 'export', 'level_event'};
 
 /// The calls over one opened database.
 class TmStore {
@@ -161,6 +162,7 @@ class TmStore {
       'mark_bad' => markBad(payload),
       'usages' => usages(payload),
       'export' => export(payload),
+      'level_event' => levelEvent(payload),
       _ => throw TmError('not_found', 404, 'unknown call $name'),
     };
   }
@@ -417,6 +419,32 @@ class TmStore {
       });
     }
     return {'usages': result};
+  }
+
+  /// `level_event`: one C12 level record from the hub's `LevelStore`, stored in `events`.
+  ///
+  /// Additive to API version 1 (a client that never sends it is unaffected).
+  /// The record is a `levels.v1` object exactly as `levels.jsonl` holds it and
+  /// is checked like an imported line (`parseLevelRecord`). Idempotent by
+  /// record id, so a record queued twice by the hub is stored once.
+  Future<Map<String, Object?>> levelEvent(Map<String, Object?> payload) async {
+    final project = _Fields(payload).text('project');
+    final ParsedLevelRecord parsed;
+    try {
+      parsed = parseLevelRecord(payload['record'], project, 'level_event');
+    } on LevelsImportError catch (error) {
+      throw TmError.badRequest(error.message);
+    }
+    _requireWrites();
+    final db = _db;
+    return db.transaction(() async {
+      final existing = await (db.select(db.events)..where((e) => e.recordId.equals(parsed.recordId))).getSingleOrNull();
+      if (existing != null) {
+        return {'id': parsed.recordId, 'created': false};
+      }
+      await db.into(db.events).insert(parsed.row);
+      return {'id': parsed.recordId, 'created': true};
+    });
   }
 
   /// `export`: sorted JSONL per locale into an absolute folder, then the manifest.
