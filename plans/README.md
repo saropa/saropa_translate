@@ -1,6 +1,6 @@
 # Plans
 
-Status: 2026-12-13. Cut down from 45 plans to 9: the work that is really open. Finished, obsolete and
+Status: 2026-12-13. Cut down from 45 plans to 8: the work that is really open. Finished, obsolete and
 PC-only plans moved to `history/2026.12/2026.12.13/`; their PC and model-run items are files in
 `bugs/human/` (listed below). The full design is the local, git-ignored `PLAN_translation_hub.md`.
 
@@ -13,7 +13,6 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 
 | Plan | What | State |
 |---|---|---|
-| [findings_surfacing.md](findings_surfacing.md) | Translation findings in VS Code's Problems panel, clickable settings notes, `path:line` gate output, a publish check, rollout | Items 1-2 built; 3-7 have build specs; waits for the owner's go |
 | [detect_missed_error_types.md](detect_missed_error_types.md) | Checks for the error types no hub check finds (8 machine-checkable, 10 not) | Plan with build order; waits for the owner's go |
 | [activity_page_and_queue.md](activity_page_and_queue.md) | One Activity view and one job queue instead of the many progress bars | Researched; build waits for the owner's go |
 | [issues_page_remaining.md](issues_page_remaining.md) | Issues history: daemon view, job failures as issues, paging, two-writer test | Open, not started |
@@ -40,6 +39,7 @@ Each file says why, the exact steps, the expected result and where to record it.
 | [QWEN4_LLAMACPP_8GB_PC_CHECKS.md](../bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md) | Qwen4-35B-A3B on an 8 GB card |
 | [MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md](../bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md) | Model-run checks for plural forms and wrong script |
 | [OLLAMA_OFFLOAD_SPEED_CHECK.md](../bugs/human/OLLAMA_OFFLOAD_SPEED_CHECK.md) | Ollama offload speed |
+| [FINDINGS_SURFACING_ROLLOUT.md](../bugs/human/FINDINGS_SURFACING_ROLLOUT.md) | Problems panel, note links, gate lines and publish check in a real window; commit and publish checks installed per project (archived `findings_surfacing.md` item 7) |
 
 `bugs/human/` is git-ignored; these files are force-added so cloud sessions can write them. The owner's
 local, untracked files in that folder stay as they are.
