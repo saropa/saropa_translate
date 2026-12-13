@@ -61,7 +61,7 @@ the other license files is a model-registry task, not a release blocker, because
 The root `README.md` was rewritten for people outside the project: what the tool does, status,
 requirements, install from source, safety gates, folder settings, model licenses, how reports,
 bugs and plans are kept, a contributor section and the license with its third-party table.
-The owner reviews it.
+The owner reviews it: `bugs/human/README_REVIEW_PUBLIC_RELEASE.md`.
 
 ## 3. Machine folders are settings (task 3)
 
@@ -89,11 +89,39 @@ Enforced by:
 Docs, plans and test fixtures keep drive paths as examples, as the WS19 plan allows. Every
 Windows-only part is marked LOCAL-VERIFY in the pull request.
 
+## 4. History scan for personal data and secrets (task 4, 2026-12-13)
+
+Scope: every blob reachable from every branch and tag (206 commits, all branches on GitHub on
+2026-12-13), every commit's author and committer, and every commit message. Patterns: e-mail
+addresses, Windows and POSIX user-profile paths, private-key headers, API key shapes (OpenAI,
+Anthropic, AWS, GitHub, Google, Slack, Hugging Face), quoted password/secret/token assignments,
+Windows machine names (`DESKTOP-`, `LAPTOP-`), private IP addresses and phone numbers. Nothing was
+rewritten.
+
+| Finding | Where | Assessment | Action |
+|---|---|---|---|
+| The owner's Windows account name inside user-profile paths (`C:\Users\<user>\...`) | 3 files on main and their earlier versions in history (a logs bug report, a GPU analysis note, a 2026-12-01 history note) | Personal data under contributor rule 3.4: one first name, no other identifier | Replaced with `<user>` on main in this change. Earlier commits keep it until the owner decides about a history rewrite |
+| Commit authors | `saropa` and `Saropa Developer` with GitHub's noreply address; `Claude` with a noreply address | No personal address | None |
+| E-mail addresses in files | `dev@saropa.com` (code of conduct), `security@saropa.com` (security policy); the rest are `example.com`/`example.invalid` test data and `model@llama.cpp` model tags | Published contact addresses and fake data | None |
+| Secret shapes | Only fake test tokens (`tok-...`, `fake-...`, `test-key-value-`) | No real key, token or private key found | None |
+| Private IP addresses | `192.168.1.5`, `10.0.0.2` (tests), `192.168.1.151` (an example in a copied saropa_lints translation) | Examples, not a real network map | None |
+| Other users' paths | `C:\Users\dev`, `me`, `x`, `u`, `Jo`, `/home/someuser`: test fixtures | Fake | None |
+| Commit messages | No profile path, address or key | Clean | None |
+
+Not covered by the scan: images (`docs/images/*.png` are screenshots of test data, checked by eye
+when added), the layout of the owner's drives (`D:\src\<project>` in docs and the benchmark set;
+not personal data, kept as examples by the WS19 plan), and GitHub-side data outside git (pull
+request text and comments).
+
+Open decision for the owner: rewrite history to remove the account name from old commits. That
+needs a force-push of `main`, breaks every existing clone and the commit links in pull requests,
+and does not reach GitHub's own copies of old pull request refs without GitHub support.
+
 ## Left for later
 
 | Task | State |
 |---|---|
-| 4. Scan the full history for personal data and secrets | Not started (cloud task, not in this round) |
+| 4. Scan the full history for personal data and secrets | Done 2026-12-13 (section 4); a history rewrite waits on the owner |
 | 5. Add the hub to the saropa_suite package | Owner-gated |
 | 6. Publish a page on saropa.com | Owner-gated |
 | 7. Change repository visibility | Owner's action. The GitHub API reported the repository as public on 2026-12-13 |
