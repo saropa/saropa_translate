@@ -203,7 +203,7 @@ describe("Problems screen: the list", () => {
     // Plan 4.7b: the critical block states the broken texts with their number and unit.
     assert.match(text, /\d+ broken texts must be fixed/);
     assert.ok(text.includes("Placeholder changed"));
-    assert.ok(text.includes("A value the app fills in, such as a name, was lost or renamed. Use Fix or Edit."));
+    assert.ok(text.includes("A value the app fills in, such as a name or a number, is missing or changed."));
     // Plan 5.3 (item 11): every group starts closed, a summary row with its count, spread and one gray action.
     assert.equal(rowIds(s.panel()).length, 0);
     const placeholder = s.panel().findAll((el) => el.classList.contains("kit-group") && el.textContent.includes("Placeholder changed"))[0];
@@ -1502,10 +1502,17 @@ describe("Problems screen: the simple view", () => {
     assert.equal(buttons(panel, "History").length, 1);
     // The tools (chips, search, export) wait behind the History toggle.
     assert.equal(panel.findAll((el) => el.tagName === "input" && el.getAttribute("type") !== "checkbox" && shown(el)).length, 0);
-    // Owner limit: at most six controls before any group is expanded, group headers apart.
-    const nonGroup = visibleControls(panel).filter((el) => !el.classList.contains("kit-group-toggle") && !el.classList.contains("kit-row-open"));
+    // Owner limit: at most six controls before any group is expanded, group headers apart. Each cause's one gray action
+    // (Fix N by Rule, or Hand Over) sits in its group header (plan 5.3), so it is part of the header.
+    const inHeader = (el: FakeElement): boolean => { for (let at: FakeElement | null = el; at; at = at.parentNode as FakeElement | null) { if (at.classList?.contains("kit-group-action")) { return true; } } return false; };
+    const nonGroup = visibleControls(panel).filter((el) => !el.classList.contains("kit-group-toggle") && !el.classList.contains("kit-row-open") && !inHeader(el));
     // Fix, History and the one Translate link.
     assert.equal(nonGroup.length, 3, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
+    // Each cause has exactly one action: Fix by Rule where a rule fixes some of its texts, otherwise Hand Over.
+    const groups = panel.findAll((el) => el.classList.contains("kit-group") && shown(el));
+    const actions = groups.map((g) => g.findAll((el) => el.tagName === "button" && el.parentNode !== null && inHeader(el) && shown(el)).length);
+    assert.ok(actions.every((n) => n <= 1), `actions per group: ${actions.join(",")}`);
+    assert.ok(buttons(panel, "Hand Over").length >= 1);
   });
 
   it("opens the tools and the record of earlier problems with the one History toggle", () => {
