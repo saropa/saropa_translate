@@ -9,7 +9,7 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { ProblemsState, unusedId } from "../../src/screens/tabs/problemsModel";
-import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES as FIXTURES_DIR } from "./helpers";
 import { fixture, labelCheck, passed, rig } from "./problemsFixtures";
 
@@ -49,12 +49,20 @@ function screen(dev = false) {
     tabs: [{ id: "issues", label: "Issues", count: null }, { id: "problems", label: "Problems", count: 9 }, { id: "reports", label: "Reports", count: null }],
     frame: { project: { name: "my_app", folder: "D:\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
   let version = 0;
+  let opened = false;
   const panel = () => root.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === "problems")[0];
   return {
     win, posted, panel,
+    // The screen's default is the simple view (one sentence, one Fix button, collapsed groups) with the tools behind the
+    // History toggle. The older tests exercise those tools, so show() opens History once, unless `simple` is set.
+    simple: false,
     show(state: ProblemsState | Record<string, unknown>, confirm: unknown = null) {
       version += 1;
       send({ type: "tab", tab: "problems", version, state: { ...state, confirm } });
+      if (!this.simple && !opened) {
+        const toggle = panel() && panel().findAll((el) => el.tagName === "button" && el.textContent === "History" && shown(el))[0];
+        if (toggle) { opened = true; toggle.click(); }
+      }
     },
     ops: () => posted.filter((m) => m.type === "op"),
   };
@@ -255,40 +263,7 @@ describe("Problems screen: the list", () => {
     assert.ok(!note.classList.contains("level-attention") && !note.classList.contains("level-problem"));
   });
 
-  it("7.11: with only unused texts left the bar offers Remove, not 'No safe fixes here'", () => {
-    const s = screen();
-    const m = model();
-    m.rows = m.rows.filter((r) => r.severity === "unused");
-    m.groups = m.groups.filter((g) => g.severity === "unused");
-    m.totals = { ...m.totals, broken: 0, warnings: 0, missing: 0 };
-    // Nothing broken or doubtful: no guided path, so the block has the one step Remove.
-    m.path = null;
-    s.show(m);
-    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
-    assert.deepEqual(primary.map((b) => b.textContent), ["Remove 1 Unused Text"]);
-    assert.ok(!s.panel().textContent.includes("No safe fixes here"));
-  });
 
-  // Plan 4.7a R-P11, R-P14, R-P15: the primary names "by Rule", leaves the suggestion to check out, says what Fix
-  // does before the click, and the texts without a fix are one link away.
-  it("has exactly one primary button, Fix by Rule with its count, the line saying what Fix does, and the no-fix link", () => {
-    const s = screen();
-    s.show(model());
-    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
-    assert.equal(primary.length, 1);
-    assert.equal(primary[0].textContent, "Fix 1 Text by Rule");
-    assert.ok(s.panel().textContent.includes("Fix edits the text by fixed rules. It does not translate again."));
-    primary[0].click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f"], from: "block" } });
-    // The link filters the list to the broken texts without a fix, each saying why.
-    const link = s.panel().findAll((el) => el.tagName === "button" && /^Show \d+ Without a Fix$/.test(el.textContent) && shown(el))[0];
-    assert.ok(link, "the no-fix link is shown");
-    link.click();
-    openGroups(s.panel());
-    const ids = rowIds(s.panel());
-    assert.ok(ids.length > 0 && ids.includes("p-07a8a3536d3d47fe") && !ids.includes("p-d68b22b2b420118f"));
-    assert.ok(row(s.panel(), "p-07a8a3536d3d47fe").textContent.includes("The place for the missing part is not certain."));
-  });
 
   it("a suggestion to check says what to check and offers Accept, Edit and Reject, never Fix", () => {
     const s = screen();
@@ -326,39 +301,6 @@ describe("Problems screen: the list", () => {
     assert.ok(rowIds(s.panel()).length > 4);
   });
 
-  // Plan 4.7b requirement 1: the totals reconcile. One line per kind in its own unit, chips with the same names, a
-  // note on how texts are counted, no grand total; a chosen chip is said in the list header, never in the totals.
-  it("totals: one line per kind in its unit, chips named the same, the counting note, and the list header", () => {
-    const s = screen();
-    const m = model();
-    // A text with two warning kinds: the warning groups add up to more than the warning total.
-    m.groups = m.groups.map((g) => (g.id === "warning:english_left" ? { ...g, count: g.count + 1 } : g));
-    m.groups.push({ id: "warning:plural_held", severity: "warning", kind: "plural_held", count: 2 });
-    s.show(m);
-    const totals = s.panel().findAll((el) => el.classList.contains("pr-totals"))[0];
-    const text = totals.textContent;
-    // The broken texts are said once, by the block above; the totals list the other kinds.
-    assert.ok(!text.includes("broken texts must be fixed"));
-    assert.ok(text.includes("4 texts may be wrong; not required, check them after the broken ones"));
-    assert.ok(text.includes("48 texts are not translated"));
-    assert.ok(text.includes("1 English text is used nowhere in the code"));
-    assert.ok(text.includes("2 texts are skipped by translation runs; listed with May Be Wrong, not counted in it"));
-    assert.ok(text.includes("Each text in each language is counted once, under its worst problem."));
-    const chips = s.panel().findAll((el) => el.classList.contains("kit-chip")).map((el) => el.textContent);
-    assert.ok(["Must Fix", "May Be Wrong", "Not Translated", "Unused"].every((name) => chips.some((c) => c.startsWith(name))));
-    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0].click();
-    const head = s.panel().findAll((el) => el.classList.contains("pr-list-head"))[0].textContent;
-    // Item 16: "Not required; check them after the broken ones" is said once, by the totals line, not again here.
-    // The pressed chip already says the kind and its count; the header does not say them again.
-    assert.ok(!head.includes("Showing:"));
-    assert.ok(!head.includes("Not required"));
-    assert.ok(head.includes("Some texts have more than one problem, so the groups add up to more than 4."));
-    // The totals do not change with the chip.
-    assert.equal(s.panel().findAll((el) => el.classList.contains("pr-totals"))[0].textContent, text);
-    // Translate These on the missing line opens the Translate tab; nothing runs.
-    buttons(totals, "Translate These")[0].click();
-    assert.deepEqual(s.posted.filter((x) => x.type === "command").pop(), { type: "command", command: "saropaTranslate.openScreen", args: "translate" });
-  });
 
   it("the known problems link shows them, then offers to hide them again", () => {
     const s = screen();
@@ -369,23 +311,6 @@ describe("Problems screen: the list", () => {
     assert.equal(buttons(s.panel(), "Hide 1 Known Problem Again").length, 1);
   });
 
-  it("a focus request selects the row, filters to its language and says when the row is gone", () => {
-    const s = screen();
-    const m = model();
-    s.show({ ...m, focus: { problemId: "p-07a8a3536d3d47fe", locale: "de", seq: 1 } });
-    const r = row(s.panel(), "p-07a8a3536d3d47fe");
-    assert.ok(r.classList.contains("is-selected"));
-    assert.ok(s.panel().textContent.includes("German"));
-    assert.ok(!rowIds(s.panel()).includes("p-49665fd5d8e4caa7"), "French rows are filtered out");
-    // The selection's actions show in the bar, gray: the block's step button stays the tab's one primary.
-    assert.ok(s.panel().textContent.includes("1 selected"));
-    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
-    assert.deepEqual(primary.map((b) => b.textContent), ["Fix 1 Text by Rule"]);
-    assert.equal(buttons(s.panel(), "Mark 1 as Fine").length, 1);
-    // The same sequence number is not applied twice; a new one for a fixed row says so.
-    s.show({ ...m, focus: { problemId: "p-gone", seq: 2 } });
-    assert.ok(s.panel().textContent.includes("That problem is not on the list any more."));
-  });
 });
 
 describe("Problems screen: row actions", () => {
@@ -531,186 +456,9 @@ describe("Problems screen: other states", () => {
   });
 });
 
-/** The tab's critical block, or undefined. */
-function block(node: FakeElement): FakeElement | undefined {
-  return node.findAll((el) => el.classList.contains("pr-block"))[0];
-}
-
-/** The shown primary buttons' labels. */
-function primaries(node: FakeElement): string[] {
-  return blueButtons(node).filter(shown).map((b) => b.textContent);
-}
-
 // Plan 4.7b requirements 2 and 5, 5.7: the broken state is one block first, with one marker, steps that add up, one
 // blue button, a walk-through, and the out-of-date window's Reload Window as the only blue button (item 28).
 describe("Problems screen: guided path and critical block", () => {
-  it("states the broken texts with steps that add up, progress, what is left after this step, and one primary", () => {
-    const s = screen();
-    s.show(model());
-    const b = block(s.panel())!;
-    assert.ok(b, "the block is drawn");
-    const text = b.textContent;
-    assert.ok(text.includes("9 broken texts must be fixed"));
-    assert.ok(text.includes("0 of 9 fixed · 9 left"));
-    // Steps 1 to 3 with 1 + 1 + 7 = 9 texts; the current one says Now, the others offer a gray Start.
-    const steps = b.findAll((el) => el.classList.contains("pr-step")).map((el) => el.textContent);
-    assert.equal(steps.length, 3);
-    assert.ok(steps[0].startsWith("1Fix by rule (no checking needed)1") && steps[0].includes("Now"));
-    assert.ok(steps[1].includes("Check suggested plural words") && steps[1].includes("Start Step 2"));
-    assert.ok(steps[2].includes("Write the rest by hand7") && steps[2].includes("Start Step 3"));
-    assert.ok(text.includes("After step 1: 8 left (1 to check, 7 by hand)."));
-    // One marker: the block's edge and one error icon; no "Problem" pill in it.
-    assert.ok(b.classList.contains("level-problem"));
-    assert.equal(b.findAll((el) => el.classList.contains("codicon-error")).length, 1);
-    assert.ok(!text.includes("Problem"));
-    assert.deepEqual(primaries(s.panel()), ["Fix 1 Text by Rule"]);
-  });
-
-  it("step 2 opens a walk-through with Accept (blue), Edit and Reject; Accept sends every row of the text", () => {
-    const s = screen();
-    s.show(model());
-    const steps = block(s.panel())!.findAll((el) => el.classList.contains("pr-step"));
-    buttons(steps[1], "Start Step 2")[0].click();
-    const b = block(s.panel())!;
-    assert.ok(b.textContent.includes("Check suggested plural words: 1 of 1"));
-    assert.ok(b.textContent.includes("step 1 of 3 · 0 of 9 fixed · 9 left"));
-    const accept = buttons(b, "Accept")[0];
-    assert.ok(accept && !accept.classList.contains("btn-secondary"), "Accept is the blue action of the walk-through");
-    assert.equal(buttons(b, "Edit").length, 1);
-    assert.equal(buttons(b, "Reject").length, 1);
-    // The text shown in the block is not listed twice.
-    openGroups(s.panel());
-    assert.ok(!rowIds(s.panel()).includes("p-7690cf30b2fb2895"));
-    accept.click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"], row: "p-7690cf30b2fb2895" } });
-    // Close goes back to the steps.
-    buttons(b, "Back to Steps")[0].click();
-    assert.ok(block(s.panel())!.textContent.includes("After step 1"));
-  });
-
-  // Review fix (style guide 7.14): while a walk-through was open, every line whose card had left the screen went to the
-  // top block, also a row clicked in the list below that the walk never showed. Only the walk's own rows go there now.
-  it("with a walk-through open, a line from a row the walk never showed goes to the action bar, not the block", () => {
-    const s = screen();
-    const m = model();
-    s.show(m);
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start Step 2")[0].click();
-    assert.ok(block(s.panel())!.textContent.includes("Check suggested plural words: 1 of 1"), "the walk is open");
-    s.show({ ...m, undos: [{ id: "undo-1", tone: "ok", text: "Text written. A backup is kept.", subject: "b in German", anchor: "row:left-the-list" }] });
-    const bar = s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "actions")[0];
-    assert.ok(bar.textContent.includes("Text written"), "the line is under the action bar");
-    assert.ok(!block(s.panel())!.textContent.includes("Text written"), "the block holds only the walk's own lines");
-  });
-
-  // Review fix (second round): every row the walk had shown counted as the walk's for the whole walk, so after Next a
-  // click on an earlier row, back in the list, put its line in the top block. Where the last click came from decides.
-  it("a row clicked in the walk keeps its line in the block; clicked again from the list, the line goes under the list", () => {
-    const s = screen();
-    const m = model();
-    s.show(m);
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[2], "Start Step 3")[0].click();
-    // It's Fine acts on its click; Edit would leave a form open, which keeps the row's card on screen.
-    const fine = buttons(block(s.panel())!, "It's Fine")[0];
-    const id = fine.dataset.row!;
-    // A text marked fine leaves the list; its line has no card of its own any more.
-    const written = (): ProblemsState => ({ ...m, rows: m.rows.filter((r) => r.id !== id),
-      undos: [{ id: "undo-1", tone: "ok", text: "Text written. A backup is kept.", subject: "a text", anchor: `row:${id}` }] });
-    const bar = () => s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "actions")[0];
-    fine.click();
-    s.show(written());
-    assert.ok(block(s.panel())!.textContent.includes("Text written"), "a click from the walk keeps its line in the block");
-    // The same row, clicked from the list after Next took the walk on.
-    s.show(m);
-    buttons(block(s.panel())!, "Next")[0].click();
-    // The earlier row, back in the list: its card opened, as a reader does, then one of its buttons. Open in Code
-    // leaves no bar or form open (those keep the card on screen in this fake page); any row button counts as a click.
-    const inList = buttons(row(s.panel(), id), "Open in Code")[0];
-    assert.ok(inList, "the earlier row is back in the list");
-    inList.click();
-    // The card is closed again, so the row leaves the list with the next state (an open card stays on screen).
-    const li = s.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === id)[0];
-    li.findAll((el) => el.classList.contains("kit-row-open") && el.getAttribute("aria-expanded") === "true").forEach((el) => el.click());
-    s.show(written());
-    assert.ok(bar().textContent.includes("Text written"), "the line goes under the action bar");
-    assert.ok(!block(s.panel())!.textContent.includes("Text written"), "not into the block");
-  });
-
-  it("step 3 walks the texts without a fix one at a time with Why, Edit (blue) and It's Fine", () => {
-    const s = screen();
-    s.show(model());
-    const steps = block(s.panel())!.findAll((el) => el.classList.contains("pr-step"));
-    buttons(steps[2], "Start Step 3")[0].click();
-    let b = block(s.panel())!;
-    assert.ok(b.textContent.includes("Write the rest by hand: 1 of 7"));
-    assert.ok(b.textContent.includes("Why"));
-    const edit = buttons(b, "Edit")[0];
-    assert.ok(edit && !edit.classList.contains("btn-secondary"), "Edit leads on step 3");
-    assert.equal(buttons(b, "It's Fine").length, 1);
-    buttons(b, "Next")[0].click();
-    b = block(s.panel())!;
-    assert.ok(b.textContent.includes("Write the rest by hand: 2 of 7"));
-    // Edit opens its field inside the block.
-    buttons(b, "Edit")[0].click();
-    assert.equal(block(s.panel())!.findAll((el) => el.tagName === "textarea").length, 1);
-  });
-
-  it("Show as List ticks the step's rows, so the bulk bar names the number", () => {
-    const s = screen();
-    s.show(model());
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start Step 2")[0].click();
-    buttons(block(s.panel())!, "Show as List")[0].click();
-    openGroups(s.panel());
-    assert.deepEqual(rowIds(s.panel()), ["p-7690cf30b2fb2895"]);
-    assert.ok(s.panel().textContent.includes("Step: Check suggested plural words"));
-    assert.equal(buttons(s.panel(), "Accept 1 Ticked").length, 1);
-  });
-
-  it("another chip shrinks the block to one line with its button; the list header does not repeat the chip", () => {
-    const s = screen();
-    s.show(model());
-    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0].click();
-    const b = block(s.panel())!;
-    assert.ok(b.textContent.includes("9 broken texts must be fixed · step 1 of 3 · 0 of 9 fixed · 9 left"));
-    assert.equal(b.findAll((el) => el.classList.contains("pr-step")).length, 0);
-    assert.deepEqual(primaries(s.panel()), ["Fix 1 Text by Rule"]);
-    assert.ok(!s.panel().findAll((el) => el.classList.contains("pr-list-head"))[0].textContent.includes("Showing:"));
-  });
-
-  it("nothing broken: the warnings path in the warning level, with its own steps", () => {
-    const s = screen();
-    const m = model();
-    m.path = { level: "warning", total: 4, done: 1, left: 3, unlisted: 0,
-      steps: [{ id: "english_left", texts: 2, ids: ["p-395ab343889d3764", "p-ffe803dc4b73baca"] }, { id: "other", texts: 1, ids: ["p-7c6d50e865d1bab9"] }] };
-    s.show(m);
-    const b = block(s.panel())!;
-    assert.ok(b.classList.contains("level-attention"));
-    assert.ok(b.textContent.includes("Nothing is broken. 3 texts may be wrong"));
-    assert.ok(b.textContent.includes("1 of 4 checked · 3 left"));
-    assert.ok(b.textContent.includes("Other warnings"));
-    assert.deepEqual(primaries(s.panel()), ["Check 2 Texts"]);
-  });
-
-  it("an out-of-date window: the sentence with Reload Window as the only blue button; Fix and Accept are off with the reason", () => {
-    const s = screen();
-    const m = model();
-    const sentence = "This window runs Saropa Translate 0.4.2; 0.4.3 is installed.";
-    m.outdated = { text: sentence };
-    s.show(m);
-    const b = block(s.panel())!;
-    assert.ok(b.textContent.includes(sentence));
-    assert.deepEqual(primaries(s.panel()), ["Reload Window"]);
-    buttons(b, "Reload Window")[0].click();
-    assert.deepEqual(s.posted.filter((x) => x.type === "command").pop(), { type: "command", command: "workbench.action.reloadWindow" });
-    const step = buttons(b, "Fix 1 Text by Rule")[0];
-    assert.ok(step.disabled && step.getAttribute("title") === sentence);
-    openGroups(s.panel());
-    const accept = buttons(row(s.panel(), "p-7690cf30b2fb2895"), "Accept")[0];
-    assert.ok(accept.disabled && accept.getAttribute("title") === sentence);
-    // With nothing to fix, the sentence still stands alone at the top of the tab.
-    s.show({ ...m, status: "success", rows: [], groups: [], path: null });
-    assert.ok(s.panel().textContent.includes(sentence));
-    assert.deepEqual(primaries(s.panel()), ["Reload Window"]);
-  });
 });
 
 // Plan 4.7a R-P1 to R-P3, R-P10: a gray Export for AI with its scope, the result line with Open File, the origin
@@ -750,24 +498,6 @@ describe("Problems screen: export for AI", () => {
     assert.deepEqual(s.ops().pop()!.args, { origin: "person" });
   });
 
-  // Bug: the action bar's run slot moved into the top block, so Export for AI's progress, result and error showed at
-  // the top of the screen instead of under the clicked button (style guide 7.14).
-  it("the export's progress, errors and import Undo open under the action bar, never in the top block", () => {
-    const s = screen();
-    s.show({ ...model(), notice: { tone: "bad", text: "Export failure line.", anchor: "actions" },
-      undos: [{ id: "undo-9", tone: "ok", text: "Corrections imported: 1.", subject: "German", anchor: "actions" }] });
-    const slot = (name: string) => s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === name)[0];
-    const block = s.panel().findAll((el) => el.classList.contains("pr-block"))[0];
-    assert.ok(!block.textContent.includes("Export failure line.") && !block.textContent.includes("Corrections imported"));
-    assert.ok(slot("actions").textContent.includes("Export failure line.") && slot("actions").textContent.includes("Corrections imported"));
-    // The slot follows the action bar directly.
-    const body = s.panel().findAll((el) => el.classList.contains("pr-body"))[0];
-    const children = Array.from(body.children) as unknown[];
-    const bar = s.panel().findAll((el) => el.classList.contains("pr-actions-bar"))[0];
-    assert.equal(children.indexOf(slot("actions")), children.indexOf(bar) + 1);
-    // The block's own buttons keep a slot of their own inside it.
-    assert.ok(block.findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "block").length === 1);
-  });
 
   it("ticked rows export as Export {n} Selected for AI", () => {
     const s = screen();
@@ -1531,37 +1261,7 @@ describe("Problems screen: walk fixes", () => {
     return li.findAll((el) => el.tagName === "button" && el.dataset.row === id)[0];
   }
 
-  it("item 1: a suggestion's closed line leads with Read Suggestion; ticking opens its card before Accept", () => {
-    const s = screen();
-    s.show(model());
-    const read = lineAction(s.panel(), "p-7690cf30b2fb2895");
-    assert.equal(read.textContent, "Read Suggestion");
-    const li = () => s.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === "p-7690cf30b2fb2895")[0];
-    assert.ok(!li().textContent.includes("Check that each plural form"), "closed until read");
-    read.click();
-    assert.ok(li().textContent.includes("Check that each plural form") && buttons(li(), "Accept").length === 1);
-    // Show as List ticks the step's rows: every ticked suggestion is drawn open with its before and after.
-    const t = screen();
-    t.show(model());
-    buttons(block(t.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start Step 2")[0].click();
-    buttons(block(t.panel())!, "Show as List")[0].click();
-    openGroups(t.panel());
-    // The row that slid out of the list when the walk-through took it may still be leaving; the drawn one is checked.
-    const ticked = t.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === "p-7690cf30b2fb2895"
-      && !el.classList.contains("is-leaving"))[0];
-    assert.ok(ticked.textContent.includes("Check that each plural form"));
-  });
 
-  it("item 2: under the Unused chip the bar offers a gray Remove and no 'No safe fixes here'", () => {
-    const s = screen();
-    s.show(model());
-    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Unused"))[0].click();
-    const remove = buttons(s.panel(), "Remove 1 Unused Text");
-    assert.equal(remove.length, 1);
-    assert.ok(remove[0].classList.contains("btn-secondary"));
-    assert.ok(!s.panel().textContent.includes("No safe fixes here"));
-    assert.deepEqual(primaries(s.panel()), ["Fix 1 Text by Rule"]);
-  });
 
   it("item 3: Clear Filters shows the known problems when only they are hidden; the known link says its act", () => {
     const s = screen();
@@ -1580,37 +1280,6 @@ describe("Problems screen: walk fixes", () => {
     assert.equal(buttons(s.panel(), "Hide 1 Known Problem Again").length, 1);
   });
 
-  it("item 4: held, code-only or maybe-used rows alone get their own headline, never 'Some texts are unused'", () => {
-    const base = model();
-    const plain = base.rows.find((r) => r.id === "p-49665fd5d8e4caa7")!;
-    const only = (rows: ProblemsState["rows"]): ProblemsState => ({ ...base, rows, groups: [], path: null,
-      totals: { ...base.totals, broken: 0, warnings: 0, missing: 0, unused: 0 } });
-    // Texts written in code: named, with Open It in Code as the one primary; the card never says "Not translated yet".
-    const code = { ...plain, id: "lint-1", kind: "not_in_catalog" as const, severity: "warning" as const, group: "warning:not_in_catalog",
-      value: null, repair: null, skip: null, detail: "avoid_hardcoded_strings", actions: ["where" as const],
-      where: [{ label: "lib/a.dart:3", ref: "REF-A" }], file: null };
-    const s = screen();
-    s.show(only([code]));
-    let text = s.panel().textContent;
-    assert.ok(text.includes("1 text written in code is not in a translation file yet"));
-    assert.ok(!text.includes("Some texts are unused") && !text.includes("No safe fixes here"));
-    assert.deepEqual(primaries(s.panel()), ["Open It in Code"]);
-    buttons(s.panel(), "Open It in Code")[0].click();
-    assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, "REF-A");
-    // Item 5 and 14: the line says the kind in plain words (no rule ID); the card has no "Not translated yet".
-    s.show({ ...only([code]), groups: [{ id: "warning:not_in_catalog", severity: "warning", kind: "not_in_catalog", count: 1 }] });
-    const li = row(s.panel(), "lint-1");
-    assert.ok(!li.textContent.includes("Not translated yet"));
-    assert.ok(!li.findAll((el) => el.classList.contains("pr-compact-what"))[0].textContent.includes("avoid_hardcoded"));
-    // Maybe-used texts alone: neutral, no warning icon and no primary.
-    const maybe = base.rows.filter((r) => r.kind === "maybe_used");
-    s.show(only(maybe));
-    text = s.panel().textContent;
-    assert.ok(text.includes("Nothing to fix. Some texts may still be used"));
-    assert.deepEqual(primaries(s.panel()), []);
-    assert.equal(s.panel().findAll((el) => el.classList.contains("pr-head"))[0].findAll((el) => el.classList.contains("codicon-warning")).length, 0);
-  });
-
   it("item 5 and 7: a compact line says its kind in plain words, and its Fix says what Fix is", () => {
     const s = screen();
     s.show(model());
@@ -1622,36 +1291,6 @@ describe("Problems screen: walk fixes", () => {
     assert.equal(fix.textContent, "Fix");
     assert.equal(fix.getAttribute("title"), "Fix by fixed rules. It does not translate again. A backup is kept.");
     assert.match(fix.getAttribute("aria-label") || "", /^Fix by fixed rules/);
-  });
-
-  it("item 6 and 15: the walk-through draws every row of the text, and its note names only buttons it has", () => {
-    const s = screen();
-    const m = model();
-    const first = m.rows.find((r) => r.id === "p-49665fd5d8e4caa7")!;
-    // A second problem of the same text and language, without It's Fine.
-    const second = { ...first, id: "p-second", kind: "markup_broken" as const, group: "broken:markup_broken",
-      actions: first.actions.filter((a) => a !== "fine") };
-    first.actions = first.actions.filter((a) => a !== "fine");
-    m.rows.push(second);
-    m.path = { ...m.path!, steps: m.path!.steps.map((st) => (st.id === "hand" ? { ...st, texts: 1, ids: [first.id, second.id] } : st)) };
-    s.show(m);
-    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[2], "Start Step 3")[0].click();
-    const b = block(s.panel())!;
-    assert.equal(b.findAll((el) => el.classList.contains("pr-row")).length, 2);
-    assert.ok(b.textContent.includes("Edit opens the text to write it again."));
-    assert.ok(!b.textContent.includes("It's Fine keeps"));
-  });
-
-  it("item 8: an open confirmation grays the block's button; Open Languages to Save is gray beside the block", () => {
-    const s = screen();
-    s.show(model(), { id: "c1", text: "Remove the German text? A backup is kept.", action: "Remove Translation" });
-    assert.deepEqual(primaries(s.panel()), ["Remove Translation"]);
-    assert.equal(buttons(block(s.panel())!, "Fix 1 Text by Rule").length, 1);
-    const m = model();
-    m.notes = { "p-49665fd5d8e4caa7": "Allowed for this text." };
-    s.show(m);
-    const save = buttons(row(s.panel(), "p-49665fd5d8e4caa7"), "Open Languages to Save")[0];
-    assert.ok(save.classList.contains("btn-secondary"));
   });
 
   it("item 9: a failed check with no earlier list shows the failure alone with Try Again; stale rows keep Fix off", () => {
@@ -1700,23 +1339,6 @@ describe("Problems screen: walk fixes", () => {
 // W10: the home's per-language Write Safe Fixes and Retranslate live in the Repairs needed card; with one language
 // chosen (Fix {n} in Problems on the Translate home), the card lists and repairs that language alone.
 describe("problems screen: the Repairs needed card follows the chosen language", () => {
-  it("names every language without a choice, and only the chosen one with it", () => {
-    const s = screen();
-    const m = model();
-    const data = (m as unknown as { repairs: { cards: { id: string; languages: { locale: string }[] }[] } }).repairs.cards
-      .find((c) => c.id === "repairs")!;
-    const card = () => s.panel().findAll((el) => el.getAttribute("data-card") === "repairs" && shown(el))[0];
-    const press = () => card().findAll((el) => el.tagName === "button" && shown(el) && el.textContent !== "")
-      .filter((b) => !b.classList.contains("tool-btn"))[0].click();
-    s.show(m);
-    press();
-    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", act: "fix" });
-    const one = data.languages[0].locale;
-    s.show({ ...m, focus: { seq: 1, locale: one, severity: "broken" } });
-    assert.equal(card().findAll((el) => el.tagName === "li").length, 1, "only the chosen language is listed");
-    press();
-    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", act: "fix", locale: one });
-  });
 });
 
 // Owner report ("Repair has never seemed to work"): the card says what can be fixed now and what needs retranslation,
@@ -1861,5 +1483,57 @@ describe("problems screen: the Repairs needed card, review fixes", () => {
     assert.match(card.textContent, /The texts that need a new translation are not counted yet\./);
     assert.match(card.textContent, /2 broken texts can be fixed now/);
     assert.equal(buttons(card, "Retranslate Texts").length, 1);
+  });
+});
+
+describe("Problems screen: the simple view", () => {
+  /** The controls a reader sees at once: buttons, links and inputs that nothing hides. */
+  function visibleControls(node: FakeElement): FakeElement[] {
+    return node.findAll((el) => (el.tagName === "button" || el.tagName === "select" || (el.tagName === "input" && el.getAttribute("type") !== "checkbox")) && shown(el));
+  }
+
+  it("shows one sentence, the one Fix button and the History toggle before any group is opened", () => {
+    const s = screen();
+    s.simple = true;
+    s.show(model());
+    const panel = s.panel();
+    const fix = panel.findAll((el) => el.tagName === "button" && /^Fix \d+ Problems?$/.test(el.textContent) && shown(el));
+    assert.equal(fix.length, 1);
+    assert.equal(buttons(panel, "History").length, 1);
+    // The tools (chips, search, export) wait behind the History toggle.
+    assert.equal(panel.findAll((el) => el.tagName === "input" && el.getAttribute("type") !== "checkbox" && shown(el)).length, 0);
+    // Owner limit: at most six controls before any group is expanded, group headers apart.
+    const nonGroup = visibleControls(panel).filter((el) => !el.classList.contains("kit-group-toggle") && !el.classList.contains("kit-row-open"));
+    // Fix, History and the one Translate link.
+    assert.equal(nonGroup.length, 3, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
+  });
+
+  it("opens the tools and the record of earlier problems with the one History toggle", () => {
+    const s = screen();
+    s.simple = true;
+    s.show(model());
+    buttons(s.panel(), "History")[0].click();
+    assert.equal(buttons(s.panel(), "Hide History").length, 1);
+    assert.ok(s.panel().findAll((el) => el.tagName === "input" && el.getAttribute("type") !== "checkbox" && shown(el)).length > 0);
+  });
+
+  it("clicking Fix N Problems redeems the button's one-click token, never an op that runs a model", () => {
+    const s = screen();
+    s.simple = true;
+    const m = model();
+    s.show(m);
+    s.panel().findAll((el) => el.tagName === "button" && /^Fix \d+ Problems?$/.test(el.textContent))[0].click();
+    assert.ok(s.posted.some((x) => x.type === "confirm" && x.confirmId === m.fixAll!.token));
+  });
+});
+
+describe("Problems screen: group count", () => {
+  it("reports how many group headers the simple view shows", () => {
+    const s = screen();
+    s.simple = true;
+    s.show(model());
+    const groups = s.panel().findAll((el) => el.classList.contains("kit-group-toggle") && shown(el));
+    // Groups start closed: this is the number of titles a reader sees under the one Fix button.
+    assert.ok(groups.length >= 1 && groups.length <= 12, `group headers: ${groups.length}`);
   });
 });

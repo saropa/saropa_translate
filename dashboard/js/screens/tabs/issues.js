@@ -189,7 +189,9 @@
       gone: t("issues.result.gone"), empty: t("issues.note.empty") };
   }
 
-  function create() {
+  function create(options) {
+    // Embedded in Problems (its History filter): no top block, no Fix All, no form of its own beside the list.
+    const embedded = Boolean(options && options.embedded);
     let ctx = null;
     let state = null;
     let holder = null;
@@ -329,7 +331,8 @@
       holder.replaceChildren(slots.state.node, slots.stale, slots.summaryCard, slots.listCard, slots.formCard, slots.dev.node);
       // The open question goes into the slot of the card that asked; the summary card is the fallback.
       slots.confirmTop = el("div", { class: "is-confirm-top", hidden: true });
-      slots.summaryCard.appendChild(slots.confirmTop);
+      // Embedded, the summary card is hidden, so the fallback place of a question is the holder itself.
+      (embedded ? holder : slots.summaryCard).appendChild(slots.confirmTop);
       placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return slots.confirmTop; }, confirmWith);
     }
 
@@ -392,7 +395,8 @@
       if (off) { return; }
       // A failure with nothing good before it has no list to show.
       const none = status === "failed" && !state.stale;
-      slots.summaryCard.hidden = none;
+      // The top block (lead fix, Fix All) is Problems' own Fix N Problems when embedded: not drawn twice.
+      slots.summaryCard.hidden = none || embedded;
       slots.listCard.hidden = none;
       slots.summary.draw([status, state.summary, state.level, state.syncError, state.notes && state.notes.sync, state.checkedAt,
         state.busy, (state.issues || []).length, state.trend || null, state.fixAll, state.allResult, state.allNote,
@@ -1269,5 +1273,7 @@
       _view: view, _shown: function () { return state ? filtered().map(function (r) { return r.number; }) : []; } };
   }
 
+  // Problems draws this record in its History filter (root.SaropaIssuesPart.create({ embedded: true })).
+  root.SaropaIssuesPart = { create: create };
   root.SaropaScreen.register("issues", create());
 })(typeof window !== "undefined" ? window : globalThis);
