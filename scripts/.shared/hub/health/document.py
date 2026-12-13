@@ -20,6 +20,7 @@ from hub.audit.run import MISSING_FILE_RULE
 from hub.memory._common import value_hash
 from hub.report.numbers import floor_share
 from hub.validate import HARD
+from hub.validate.format import blowup_limit
 
 from . import kinds as K
 from .catalogs import Catalogs, extra_keys
@@ -65,8 +66,10 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
             lead = (hard or items)[0]
             # Known only when the project's known-problems list covers every check of this exact value.
             known = all((pair.path, key, pair.locale, c, value_hash(lead["value"])) in baseline for c in checks)
-            rows.append(_row(pair, key, kind, K.BROKEN if hard else K.WARNING, checks, lead["english"],
-                             lead["value"], lead["detail"], known, where))
+            row = _row(pair, key, kind, K.BROKEN if hard else K.WARNING, checks, lead["english"],
+                       lead["value"], lead["detail"], known, where)
+            row["blowup"] = _blowup(items, lead["english"], lead["value"])
+            rows.append(row)
         # What only the old checks found: warnings, one row per (text, kind) with no validator row.
         old: dict[tuple[str, str], list[dict]] = {}
         for item in pair.result["old_findings"]:
@@ -87,6 +90,23 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
     return rows
 
 
+def _blowup(items: list[dict], english: str, value: str) -> dict | None:
+    """``{"limit", "length"}`` of the row's ``length.blowup`` finding, or None when the row has none.
+
+    The numbers come from the finding itself (``expected`` is the limit, ``actual`` the length), so the
+    4 x + 10 rule lives only in ``validate.format``. A verdict cached before the finding carried them has
+    neither number: the same module's ``blowup_limit`` fills the gap for the whole value, never a copy of
+    the constants here.
+    """
+    found = next((i for i in items if i["check_id"] == "length.blowup"), None)
+    if found is None:
+        return None
+    limit, length = found.get("expected"), found.get("actual")
+    if limit is None or length is None:
+        limit, length = blowup_limit(len(english)), len(value)
+    return {"limit": limit, "length": length}
+
+
 def _row(pair, key: str, kind: str, severity: str, checks: list[str], english: str, value: str | None,
          detail: str, known: bool, where: dict) -> dict:
     """One ``problems[]`` row in the contract's field order.
@@ -99,7 +119,7 @@ def _row(pair, key: str, kind: str, severity: str, checks: list[str], english: s
     line = None if value is None else (pair.result.get("lines") or {}).get(key)
     return {"id": K.problem_id(pair.path, key, pair.locale, kind), "kind": kind, "severity": severity,
             "checks": checks, "resource": pair.path, "key": key, "locale": pair.locale, "english": english,
-            "value": value, "detail": detail, "known": known, "found_by": [],
+            "value": value, "detail": detail, "known": known, "found_by": [], "blowup": None,
             "where": [dict(p) for p in where.get((pair.resource, key), [])], "file": pair.path, "line": line}
 
 

@@ -91,19 +91,26 @@ const shown = (el: FakeElement) => {
 };
 const buttons = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
 const primaries = (root: FakeElement) => blueButtons(root);
+/** Choose a group in the group picker, as a user's pick would (density limit: the chips became one picker). */
+const pickGroup = (root: FakeElement, id: string) => {
+  const select = byClass(root, "review-group-select")[0];
+  select.value = id;
+  select.dispatch("change");
+};
 /** Open every closed language group (plan 5.3: they all start closed), as a user's clicks would. */
 const openGroups = (root: FakeElement) => byClass(root, "kit-group-toggle")
   .filter((b) => b.getAttribute("aria-expanded") !== "true").forEach((b) => b.click());
 
 describe("review screen", () => {
-  it("draws the chips with counts, opens on the largest group, and has one primary button", () => {
+  it("draws the groups in one picker with counts, opens on the largest group, and has one primary button", () => {
     const s = load();
     s.tab(viewOf(READY));
-    const chips = byClass(s.screen, "kit-chip");
-    // Plan 4.5: the empty "Fails a newer check" chip waits behind the Show Empty Groups toggle.
-    assert.deepEqual(chips.map((c) => c.textContent), ["Held back1", "English changed1", "Made by an old engine2", "Redone, not accepted1",
-      "Approved2", "Locked1"]);
-    assert.equal(chips[2].getAttribute("aria-pressed"), "true");
+    // Density limit: no chips and no toggle; every group, the empty one too, is an option with its count.
+    assert.equal(byClass(s.screen, "kit-chip").length, 0);
+    const select = byClass(s.screen, "review-group-select")[0];
+    assert.deepEqual(select.findAll((o) => o.tagName === "option").map((o) => o.textContent), ["Held back (1)", "English changed (1)",
+      "Made by an old engine (2)", "Redone, not accepted (1)", "Fails a newer check (0)", "Approved (2)", "Locked (1)"]);
+    assert.equal(select.value, "old_engine");
     const primary = primaries(s.screen);
     assert.equal(primary.length, 1);
     assert.equal(primary[0].textContent, "Redo 2 Texts");
@@ -112,15 +119,12 @@ describe("review screen", () => {
     assert.deepEqual(s.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
   });
 
-  it("the empty chips open from one toggle, and chips carry no color (plan 4.5, 5.7)", () => {
+  it("there is no Show Empty Groups toggle, and the picker carries no color (plan 4.5, 5.7)", () => {
     const s = load();
     s.tab(viewOf(READY));
-    const toggle = buttons(s.screen, "Show Empty Groups")[0];
-    toggle.click();
-    assert.ok(byClass(s.screen, "kit-chip").some((c) => c.textContent === "Fails a newer check0"));
-    assert.equal(buttons(s.screen, "Hide Empty Groups").length, 1);
-    // No chip is status-framed: the headline carries the level once.
-    assert.equal(byClass(s.screen, "kit-chip").filter((c) => c.classList.contains("kit-framed")).length, 0);
+    assert.equal(buttons(s.screen, "Show Empty Groups").length, 0);
+    assert.equal(buttons(s.screen, "Hide Empty Groups").length, 0);
+    assert.ok(!byClass(s.screen, "review-group")[0].classList.contains("kit-framed"));
   });
 
   it("the primary sits in the headline and sends from there", () => {
@@ -134,11 +138,12 @@ describe("review screen", () => {
   });
 
   // Plan critical-state table, Review row: "steps by group when groups differ in their fix". Four groups wait in
-  // this fixture, so the headline lists four steps, the group on screen marked, the others with Show.
-  it("lists one step per waiting group in the headline; Show switches the group", () => {
+  // this fixture, so "More tools" lists four steps, the group on screen marked, the others with Show.
+  it("lists one step per waiting group in More tools; Show switches the group", () => {
     const s = load();
     s.tab(viewOf(READY));
-    const head = byClass(s.screen, "kit-headline")[0];
+    const head = byClass(s.screen, "review-tools")[0];
+    assert.equal(byClass(byClass(s.screen, "kit-headline")[0], "review-step").length, 0);
     const steps = byClass(head, "review-step");
     assert.deepEqual(steps.map((li) => li.findAll((e) => e.tagName === "span")[0].textContent), [
       "Held back: Redo 1 Text", "English changed: Redo 1 Text", "Made by an old engine: Redo 2 Texts", "Redone, not accepted: Keep 1 New Text"]);
@@ -147,7 +152,7 @@ describe("review screen", () => {
     // Still one primary: the step links are text links, not blue buttons.
     assert.equal(primaries(s.screen).length, 1);
     buttons(steps[0], "Show")[0].click();
-    assert.equal(byClass(s.screen, "kit-chip")[0].getAttribute("aria-pressed"), "true");
+    assert.equal(byClass(s.screen, "review-group-select")[0].value, "held_back");
     assert.equal(byClass(head, "review-step")[0].getAttribute("aria-current"), "step");
     assert.equal(primaries(s.screen)[0].textContent, "Redo 1 Text");
   });
@@ -290,7 +295,7 @@ describe("review screen", () => {
     assert.equal((op.args as { from: string }).from, "group");
     assert.ok((op.args as { ids: string[] }).ids.length > 0);
     // A held-back group is redone, not approved.
-    byClass(s.screen, "kit-chip")[0].click();
+    pickGroup(s.screen, "held_back");
     assert.ok(byClass(s.screen, "kit-group-action").some((a) => a.textContent.startsWith("Redo 1 ")));
     // Rows carry no status of their own.
     assert.equal(byClass(s.screen, "kit-row").filter((r) => r.classList.contains("kit-framed")).length, 0);
@@ -320,10 +325,10 @@ describe("review screen", () => {
     assert.deepEqual(op.args, { chip: "old_engine", ids: [], from: "head", model: null, oldModel: "", source: "" });
   });
 
-  it("a chip switches the list, the button and the picker; redone texts show old and new", () => {
+  it("the group picker switches the list, the button and the model line; redone texts show old and new", () => {
     const s = load();
     s.tab(viewOf(READY));
-    byClass(s.screen, "kit-chip")[3].click();
+    pickGroup(s.screen, "redone");
     assert.equal(primaries(s.screen)[0].textContent, "Keep 1 New Text");
     assert.ok(!shown(byClass(s.screen, "review-model")[0]));
     const compare = byClass(s.screen, "review-compare");
@@ -333,8 +338,7 @@ describe("review screen", () => {
     openGroups(s.screen);
     buttons(s.screen, "Restore Old")[0].click();
     assert.equal(s.ops().pop()!.op, "restore");
-    // The empty chip is not drawn, so Locked is the sixth.
-    byClass(s.screen, "kit-chip")[5].click();
+    pickGroup(s.screen, "locked");
     assert.equal(primaries(s.screen)[0].textContent, "Unlock 1 Text");
   });
 
@@ -355,11 +359,15 @@ describe("review screen", () => {
   it("Edit opens an editor in the row that warns about a lost placeholder, then saves", () => {
     const s = load();
     s.tab(viewOf(READY));
-    byClass(s.screen, "kit-chip")[0].click();
+    pickGroup(s.screen, "held_back");
     // Rows of the old chip slide out first.
     s.win.advance(1000);
     openGroups(s.screen);
-    buttons(s.screen, "Edit")[0].click();
+    // Density limit: Edit is no inline button; it is in the row's "..." menu and right-click menu.
+    assert.equal(buttons(s.screen, "Edit").length, 0);
+    const row = byClass(s.screen, "review-row").find((r) => shown(r))!;
+    row.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
+    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Edit This Translation…")[0].click();
     const box = byClass(s.screen, "review-edit-box")[0];
     assert.equal(box.value, "{anzahl} Kontakte");
     const warn = byClass(s.screen, "review-edit-warn")[0];
@@ -429,18 +437,23 @@ describe("review screen: labels name their object", () => {
     assert.equal(buttons(holder, "Keep")[0].getAttribute("title"), "Leave this translation as it is and take it off this list");
   });
 
-  it("the model and redo filters sit in Settings for Redo, not in Narrow the list", () => {
+  it("the model and redo filters sit in Redo options, not in Filter the list", () => {
     const s = load();
     s.tab(viewOf(READY));
     assert.equal(byClass(byClass(s.screen, "review-redo")[0], "review-model-name").length, 1);
     assert.equal(byClass(byClass(s.screen, "review-narrow")[0], "review-model-name").length, 0);
   });
 
-  it("Held back says what to do once, in the headline", () => {
+  it("Held back says what to do once in the headline; the group's own sentence is a tip, not a line", () => {
     const s = load();
     s.tab(viewOf(READY));
-    byClass(s.screen, "kit-chip")[0].click();
-    assert.ok(!shown(byClass(s.screen, "review-chip-hint")[0]));
+    pickGroup(s.screen, "held_back");
+    const tip = byClass(s.screen, "review-chip-hint")[0];
+    // An icon with a tooltip: no paragraph of text under the picker.
+    assert.equal(tip.tagName, "span");
+    assert.equal(tip.getAttribute("title"), strings()["review.hint.held_back"]);
+    assert.equal(tip.getAttribute("aria-label"), strings()["review.hint.held_back"]);
+    assert.ok(!s.screen.textContent.includes(strings()["review.hint.held_back"]));
   });
 });
 
@@ -508,7 +521,8 @@ describe("review screen: a failed backup preview", () => {
     const asked = () => s.ops().filter((o) => o.op === "restoreOpen").length;
     s.tab(state);
     assert.equal(asked(), 0);
-    byClass(s.screen, "review-restore")[0].findAll((el) => el.tagName === "summary")[0].click();
+    // The backup section is a part of the one "More tools" fold: opening that fold asks.
+    byClass(s.screen, "review-tools")[0].findAll((el) => el.tagName === "summary")[0].click();
     assert.equal(asked(), 1);
   });
 });
@@ -622,5 +636,160 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
       "review.glossary.translation", "review.glossary.save"]) {
       assert.ok(catalog[key], key);
     }
+  });
+});
+
+/**
+ * Density limit (owner ruling): at most six controls in the default state, one main button, and nothing
+ * removed: every item that left the default state is still reachable behind a labelled fold or an (i) tip.
+ */
+describe("review screen: density limit", () => {
+  /**
+   * The controls a person can see and press in the tab's default state: buttons, drop-downs, boxes, fold headers
+   * and focusable tips. A hidden node and everything in it is skipped; a closed fold shows only its header; the
+   * list's own rows (the grouped list) are content, not tab controls, and are counted separately.
+   */
+  function visibleControls(root: FakeElement, skipList = true): FakeElement[] {
+    const found: FakeElement[] = [];
+    const walk = (el: FakeElement): void => {
+      if (el.hidden) { return; }
+      if (skipList && el.classList.contains("kit-list")) { return; }
+      const tag = el.tagName;
+      const input = tag === "input" && el.getAttribute("type") !== "hidden";
+      if (tag === "button" || tag === "select" || tag === "textarea" || tag === "summary" || input || el.getAttribute("tabindex") === "0") {
+        found.push(el);
+      }
+      // A closed fold shows only its header: its body is behind the click.
+      const closed = tag === "details" && !el.hasAttribute("open");
+      for (const child of el.children) {
+        // Text nodes hold no controls.
+        if (!(child instanceof FakeElement)) { continue; }
+        if (closed && child.tagName !== "summary") { continue; }
+        walk(child);
+      }
+    };
+    walk(root);
+    return found;
+  }
+  const tabOf = (s: ReturnType<typeof load>) => byClass(s.screen, "review-tab")[0];
+  const withRestoreAndPast = (v: Record<string, unknown>, error = false) => ({ ...v,
+    restore: { runs: [{ run: "r1", savedAt: new Date(NOW).toISOString(), files: "app_de.arb" }], run: "r1", loading: false, refused: null,
+      error: error ? "Another run is under way" : null, items: error ? null : [{ id: "i1", key: "save", locale: "de", status: "ready", current: "x", before: "y" }] },
+    past: { runs: [], run: "", decision: "", loading: false, error: null, entries: [{ locale: "de", key: "k", oldValue: "a", newValue: "b", decision: "kept" }] } });
+
+  it("the default state has at most six controls and one main button, in every group", () => {
+    const s = load();
+    const view = withRestoreAndPast(viewOf(READY) as Record<string, unknown>);
+    s.tab(view);
+    for (const id of ["held_back", "english_changed", "old_engine", "redone", "stricter", "approved", "locked"]) {
+      pickGroup(s.screen, id);
+      s.win.advance(1000);
+      const controls = visibleControls(tabOf(s));
+      // Counted by name so a failure says which control broke the limit.
+      assert.ok(controls.length <= 6, `${id}: ${controls.length} controls: ` + controls.map((c) => c.getAttribute("aria-label") || c.textContent || c.className).join(" | "));
+      assert.ok(primaries(s.screen).length <= 1, id);
+    }
+    // The state named in the audit (two or more groups waiting, several languages): primary, Show in Problems, group
+    // picker, the group's (i) tip (focusable, so counted), Filter header, More tools header.
+    pickGroup(s.screen, "old_engine");
+    assert.equal(visibleControls(tabOf(s)).length, 6);
+    assert.equal(primaries(s.screen).length, 1);
+  });
+
+  it("with writes not allowed or a failed backup read the default state stays within six", () => {
+    const s = load();
+    const notApproved = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck), approval: { approved: false, name: "my_app" } }) };
+    s.tab(withRestoreAndPast(viewOf(notApproved) as Record<string, unknown>, true));
+    assert.ok(visibleControls(tabOf(s)).length <= 6);
+    assert.ok(buttons(s.screen, "Allow Changes").length >= 1);
+  });
+
+  it("every group is still listed, with its count, in the picker", () => {
+    const s = load();
+    const v = viewOf(READY) as { chips: { id: string; count: number }[] };
+    s.tab(v);
+    const options = byClass(s.screen, "review-group-select")[0].findAll((o) => o.tagName === "option");
+    assert.deepEqual(options.map((o) => o.getAttribute("value")).sort(), v.chips.map((c) => c.id).sort());
+    for (const c of v.chips) {
+      assert.ok(options.some((o) => o.getAttribute("value") === c.id && o.textContent.endsWith(`(${c.count})`)), c.id);
+    }
+  });
+
+  it("every group's one-line explanation is still there, as the (i) tip", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const catalog = strings();
+    for (const id of ["held_back", "english_changed", "old_engine", "redone", "stricter", "approved", "locked"]) {
+      pickGroup(s.screen, id);
+      const tip = byClass(s.screen, "review-chip-hint")[0];
+      assert.equal(tip.getAttribute("title"), catalog["review.hint." + id], id);
+      assert.equal(tip.getAttribute("aria-label"), catalog["review.hint." + id], id);
+    }
+  });
+
+  it("the Language picker and the filters moved into the closed Filter fold, which says what is inside", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const fold = byClass(s.screen, "review-narrow")[0];
+    assert.equal(fold.hasAttribute("open"), false);
+    assert.ok(byClass(fold, "review-language-select").length === 1);
+    assert.ok(byClass(fold, "review-narrow-since").length === 1);
+    assert.ok(byClass(fold, "review-narrow-select").length === 1);
+    assert.ok(byClass(fold, "kit-fold-note")[0].textContent.length > 0);
+    // Not in the default state: the picker is behind the fold.
+    assert.ok(!visibleControls(tabOf(s)).some((c) => c.classList.contains("review-language-select")));
+    // A chosen language opens the fold, so a narrowed list is never mistaken for the whole list.
+    s.tab({ ...(viewOf(READY) as object), language: "es" });
+    assert.equal(byClass(s.screen, "review-narrow")[0].hasAttribute("open"), true);
+  });
+
+  it("steps, redo options, import and export, backups and earlier redos moved into one closed More tools fold", () => {
+    const s = load();
+    s.tab(withRestoreAndPast(viewOf(READY) as Record<string, unknown>));
+    const tools = byClass(s.screen, "review-tools")[0];
+    assert.equal(tools.hasAttribute("open"), false);
+    const inside = (cls: string) => assert.equal(byClass(tools, cls).filter(shown).length, 1, cls);
+    inside("review-steps-section");
+    inside("review-redo");
+    inside("review-actions-section");
+    inside("review-restore");
+    inside("review-past");
+    // The model line, the Change Model button and the file buttons are in there, not on the page.
+    assert.equal(buttons(tools, "Change Model").length, 1);
+    assert.equal(buttons(tools, "Import Corrections...").length, 1);
+    assert.equal(buttons(tools, "Export for a Translator").length, 1);
+    assert.equal(buttons(tools, "Restore 1 Text").length, 1);
+    // The header names every part on offer, so a closed fold says what is inside.
+    const note = byClass(tools, "kit-fold-note")[0].textContent;
+    const catalog = strings();
+    for (const key of ["review.steps.label", "review.redo_options.title", "review.more.title", "review.restore.title", "review.past.title"]) {
+      assert.ok(note.includes(catalog[key]), `${key} missing from "${note}"`);
+    }
+    // None of those buttons is a visible control in the default state.
+    const names = visibleControls(tabOf(s)).map((c) => c.textContent);
+    for (const label of ["Change Model", "Import Corrections...", "Export for a Translator", "Restore 1 Text"]) {
+      assert.ok(!names.includes(label), label);
+    }
+  });
+
+  it("a failed backup read marks the closed More tools header and keeps its fix inside", () => {
+    const s = load();
+    s.tab(withRestoreAndPast(viewOf(READY) as Record<string, unknown>, true));
+    const tools = byClass(s.screen, "review-tools")[0];
+    assert.equal(tools.hasAttribute("open"), false);
+    assert.equal(byClass(tools.findAll((e) => e.tagName === "summary")[0], "level-problem").length, 1);
+    assert.equal(buttons(tools, "Read Backup Again").length, 1);
+  });
+
+  it("Edit is in the row's menu, with Keep and Redo inline", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    openGroups(s.screen);
+    const holder = byClass(s.screen, "review-row").find((r) => shown(r))!;
+    assert.equal(buttons(holder, "Edit").length, 0);
+    assert.equal(buttons(holder, "Keep").length + buttons(holder, "Redo").length, 2);
+    holder.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
+    const items = s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item")).map((el) => el.textContent);
+    assert.ok(items.includes("Edit This Translation…"), items.join());
   });
 });
