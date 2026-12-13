@@ -54,6 +54,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Problems: Retranslate on a looped or garbled text only marks it for the next translation run (`translate.py levels queue`); it starts no model, and the run is started on Translate
 
 ### Fixed
+- Settings: a section the person had closed opens itself when a warning newly appears in it, so the warning's fix button is never hidden; the After Translating strings are listed in the translation config.
 
 - After Translating: the step actions (Stop Allowing, Open Log, Edit, Remove) and Open Log Folder are secondary buttons, not text links, so the link-button style rule passes; every action stays available.
 - French and Arabic "could not create the translation file" regional-variants message now carries exactly the English placeholders (locale, reason); the stale path placeholder is gone, clearing the Placeholder changed finding for both languages.

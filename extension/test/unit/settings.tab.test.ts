@@ -606,6 +606,38 @@ describe("settings screen", () => {
     }
   });
 
+  it("a section the person closed opens itself when a warning newly arrives in it, with its fix button", () => {
+    // A calm setup list first (nothing to fix), then the same tab with open setup steps.
+    const calm = rig({ results: { pc: good("pc", pcData("setup-check.ok.json")) } }).state();
+    const warned = rig({ results: { pc: good("pc", pcData("setup-check.items.json")) } }).state();
+    const l = screen(calm);
+    const setup = () => l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "setup")[0];
+    const head = () => setup().findAll((e) => e.tagName === "summary")[0];
+    // Open the section, then close it again: the person's own close, remembered by the screen.
+    l.press(head());
+    assert.equal(setup().hasAttribute("open"), true, "the person opened it");
+    l.press(head());
+    assert.equal(setup().hasAttribute("open"), false, "the person closed it");
+    // A warning arrives in the closed section.
+    l.send({ type: "tab", tab: "settings", version: 2, state: warned });
+    assert.equal(setup().classList.contains("level-attention") || setup().classList.contains("level-problem"), true,
+      "the section now carries the warning");
+    assert.equal(setup().hasAttribute("open"), true, "the warning opened the closed section");
+    const names = setup().findAll((e) => e.tagName === "button").map((b) => b.textContent);
+    assert.ok(names.length > 0, "the warning's fix button is on screen in the same card: " + names.join("|"));
+    // The same state again is not a new warning: a close the person makes now holds.
+    l.press(head());
+    l.send({ type: "tab", tab: "settings", version: 3, state: warned });
+    assert.equal(setup().hasAttribute("open"), false, "a warning already shown does not reopen what the person closed");
+    // Every closed section header still names what is inside it (or its warning).
+    const heads = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") !== null && !e.hasAttribute("open"));
+    assert.ok(heads.length > 0);
+    heads.forEach((d) => {
+      const note = d.findAll((e) => e.classList.contains("kit-fold-note"))[0];
+      assert.ok(note && note.textContent.length > 0, "closed section " + d.getAttribute("data-section") + " names what is inside");
+    });
+  });
+
   it("uses only strings that exist", () => {
     const l = screen(rig({ dev: true }).state());
     assert.deepEqual(l.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);

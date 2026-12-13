@@ -1384,10 +1384,26 @@
     const pc = state.pc || {};
     const put = function (id, count, level, note) {
       if (!sections[id]) { return; }
+      const before = sections[id].level;
+      const wasWarning = before === "problem" || before === "attention";
+      // The first paint, and a section still being checked, have no earlier verdict: a warning found by the
+      // first read is the screen's default (closed folds stay closed until the person opens them), not news.
+      const hadVerdict = sections[id].painted && before !== "checking";
+      sections[id].painted = true;
       sections[id].level = level || null;
       sections[id].note = note || null;
       // A failed check's fix is the card at the top, not something inside the section.
       sections[id].failed = note === t("settings.failed_note");
+      // Fix: a section the person closed once stayed closed when a warning newly arrived in it, hiding the
+      // warning's fix button (UI guide 7.11: a warning shows its fix in the same card). A warning that was not
+      // there on the last paint opens its section (and the app-wide fold holding it), even over the person's
+      // earlier close; reveal() is not recorded as the person's choice, so their choice holds otherwise.
+      // A failed check holds no fix inside, so it does not force anything open.
+      if (hadVerdict && !wasWarning && !sections[id].failed && (level === "problem" || level === "attention")) {
+        closedHere[id] = false;
+        if (!outside(id)) { appwideClosed = false; if (appwide) { appwide.reveal(); } }
+        sections[id].fold.reveal();
+      }
       // A closed section with nothing wrong still says what is inside (density audit), so a person finds the
       // setting without opening every fold; a reason to act always replaces that line.
       sections[id].fold.update({ count: count, level: level, note: note || inside(id, groups) });
