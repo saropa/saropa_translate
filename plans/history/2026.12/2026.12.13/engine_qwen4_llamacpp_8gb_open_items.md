@@ -6,7 +6,7 @@ already be done"). Check each item against main before working on it.
 ## Background
 
 On 2026-12-05 the owner pasted a guide on running Qwen4-35B-A3B on an 8 GB card with llama.cpp hybrid
-offload. Plan: `plans/PLAN_qwen4_llamacpp_8gb.md` (it lists the guide's claims, which were checked and
+offload. Plan: `plans/history/2026.12/2026.12.13/qwen4_llamacpp_8gb.md` (it lists the guide's claims, which were checked and
 corrected). Merged so far:
 
 - PR #1: runner core (`hub/engines/llamacpp/`, `hub/engines/route.py`, model id `qwen4-35b-a3b@llama.cpp`).

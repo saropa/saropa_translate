@@ -1,6 +1,6 @@
 # Finish report: translate-first redesign (W3-W11) and the count-never-blocks fix
 
-The translate-first redesign (spec `docs/analysis/ux_redesign_translate_first.md`, commits a52da36a, 434dc0ed, 864412f0, 671a934c, 280823ce, 4f52ede4, bf3fd068, b81e3437, f3f20307, 14a123af, 6ff6cbe2, 6707aa0f, b53b61ac, a4844894, merged in b1350647) left four places where a Translate click could be blocked or lose state, and one place where a stopped redo could record later edits as its own. The review below found them; all five are fixed, each with a regression test that fails on the old code.
+The translate-first redesign (spec `plans/history/2026.12/2026.12.05/ux_redesign_translate_first.md`, commits a52da36a, 434dc0ed, 864412f0, 671a934c, 280823ce, 4f52ede4, bf3fd068, b81e3437, f3f20307, 14a123af, 6ff6cbe2, 6707aa0f, b53b61ac, a4844894, merged in b1350647) left four places where a Translate click could be blocked or lose state, and one place where a stopped redo could record later edits as its own. The review below found them; all five are fixed, each with a regression test that fails on the old code.
 
 ## Scope
 

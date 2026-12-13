@@ -23,7 +23,7 @@ import unittest  # noqa: E402
 from hub import validate  # noqa: E402
 from hub.validate import Finding, ValidateContext, finding, is_hard_clean  # noqa: E402
 
-# The ids exactly as plans/workstreams/ws03_validate.md lists them.
+# The ids exactly as plans/history/2026.12/2026.12.13/ws03_validate.md lists them.
 PLAN_HARD = (
     "empty", "parity.count", "parity.pair_order", "parity.whitespace_edge",
     "parity.newline_count", "brace.imbalance", "icu.parse", "icu.skeleton",

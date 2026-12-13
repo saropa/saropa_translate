@@ -1,6 +1,6 @@
 # Engines CLI: JSON for the Engines page
 
-`scripts/translate.py engines <action>` is the Python side of `plans/PLAN_engine_upgrade.md`. The Engines page
+`scripts/translate.py engines <action>` is the Python side of `plans/history/2026.12/2026.12.13/engine_upgrade.md`. The Engines page
 calls it and reads JSON. Code: `scripts/.shared/hub/cli/engines.py` and `scripts/.shared/hub/engines/`
 (`upgrade.py`, `online.py`, `actions.py`, `eventlog.py`); model choice: `scripts/.shared/hub/models/model_pick.py`.
 
@@ -324,7 +324,7 @@ values cannot tell qwen2.5 from qwen3, so they are counted apart.
 ## `translate.py llamacpp` (the hub's own llama.cpp server)
 
 For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card, system memory and disk
-(`plans/PLAN_qwen4_llamacpp_8gb.md`). A run reaches them through the same model choice as an Ollama tag.
+(`plans/history/2026.12/2026.12.13/qwen4_llamacpp_8gb.md`). A run reaches them through the same model choice as an Ollama tag.
 
 `status --format json` (read only, offline; it writes no file, the record below included):
 

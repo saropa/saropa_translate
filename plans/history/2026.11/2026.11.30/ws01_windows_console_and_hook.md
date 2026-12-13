@@ -2,7 +2,7 @@
 
 **Status: Closed 2026-11-30.** Verified by an agent on the owner's PC, 2026-11-30. (1) `chcp 1252` console, PYTHONUTF8 and PYTHONIOENCODING unset: `build.py check` printed the heading symbol and exited 0. (2) Git for Windows with `core.hooksPath` = `d:\src\saropa_translate\.githooks`: staging the fake key from `test_precommit_secret.py` gave "Commit blocked: 1 key-shaped string(s) staged" and no commit; ordinary commits pass the same hook daily.
 
-Plan: `plans/workstreams/ws01_foundation.md` (task 3 LOCAL-VERIFY, task 6 LOCAL-VERIFY).
+Plan: `plans/history/2026.12/2026.12.13/ws01_foundation.md` (task 3 LOCAL-VERIFY, task 6 LOCAL-VERIFY).
 
 ## 1. Checks on an old-code-page console
 

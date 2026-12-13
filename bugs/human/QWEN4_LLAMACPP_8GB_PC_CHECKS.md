@@ -1,6 +1,6 @@
 # PC checks: Qwen4-35B-A3B on the 8 GB card through llama.cpp
 
-Plan: `plans/PLAN_qwen4_llamacpp_8gb.md` (tasks 1-3 merged). These steps need the real PC
+Plan: `plans/history/2026.12/2026.12.13/qwen4_llamacpp_8gb.md` (tasks 1-3 merged). These steps need the real PC
 (RTX 3070 8 GB, 32 GB RAM) and the owner's go-ahead for each install and download. Tick each box and
 write the numbers in the Results section. File a bug in `bugs/` for anything that fails.
 

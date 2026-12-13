@@ -1,6 +1,6 @@
 # Region variety files: full or only differences, per format
 
-WS27 Design 7 (`plans/workstreams/ws27_regional_varieties.md`). A region variety such as `pt-PT` or
+WS27 Design 7 (`plans/history/2026.12/2026.12.13/ws27_regional_varieties.md`). A region variety such as `pt-PT` or
 `fr-CA` is made from its language's base. Its translation file is filled one of two ways, set per
 resource as `variety_fallback`:
 

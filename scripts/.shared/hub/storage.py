@@ -830,7 +830,7 @@ def save_report(report: dict, path: Path) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Report schema (version 1). Documented in plans/workstreams/ws18_storage_profile.md,
+# Report schema (version 1). Documented in plans/history/2026.12/2026.12.13/ws18_storage_profile.md,
 # "Storage report schema". The pc_profile `storage` section and WS08's setup
 # screen read these reports, so the layout is checked here, next to the code
 # that writes it, instead of in each reader.

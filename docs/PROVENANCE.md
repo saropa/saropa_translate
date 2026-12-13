@@ -282,10 +282,10 @@ All files under `scripts/.shared/i18n/tests/` also gained the `import _isolation
 | `.github/ISSUE_TEMPLATE/bug_report.yml` | `.github/ISSUE_TEMPLATE/bug_report.yml` | `dc6cf2abef018280` | adapted |
 | `.github/ISSUE_TEMPLATE/feature_request.yml` | `.github/ISSUE_TEMPLATE/feature_request.yml` | `e3d5edc87fa77d80` | adapted |
 | `bugs/ISSUE_REPORT_GUIDE.md` | `bugs/ISSUE_REPORT_GUIDE.md` | `fd4bf7ac89685b44` | adapted |
-| `plans/PORTING_i18n_pipeline_pending_signoff.md` | `plans/PORTING_i18n_pipeline_pending_signoff.md` | `08ed538795b441f5` | verbatim |
-| `plans/deferred/ADD_15_PROGRAMMER_LOCALES.md` | `plans/deferred/ADD_15_PROGRAMMER_LOCALES.md` | `0fc68df0206606b4` | verbatim |
-| `plans/deferred/ext_translation_status_screen.md` | `plans/deferred/ext_translation_status_screen.md` | `62cc429707f72213` | verbatim |
-| `plans/guides/EXTENSION_LOCALIZATION_GUIDE.md` | `plans/guides/EXTENSION_LOCALIZATION_GUIDE.md` | `6ec0064eaaf66785` | verbatim |
+| `plans/history/2026.12/2026.12.13/porting_i18n_pipeline.md` | `plans/PORTING_i18n_pipeline_pending_signoff.md` | `08ed538795b441f5` | verbatim; archived 2026-12-13 with a note |
+| `plans/history/2026.12/2026.12.13/add_15_programmer_locales.md` | `plans/deferred/ADD_15_PROGRAMMER_LOCALES.md` | `0fc68df0206606b4` | verbatim; archived 2026-12-13 with a note |
+| `plans/history/2026.12/2026.12.13/ext_translation_status_screen.md` | `plans/deferred/ext_translation_status_screen.md` | `62cc429707f72213` | verbatim; archived 2026-12-13 with a note |
+| `plans/history/2026.12/2026.12.13/extension_localization_guide.md` | `plans/guides/EXTENSION_LOCALIZATION_GUIDE.md` | `6ec0064eaaf66785` | verbatim; archived 2026-12-13 with a note |
 | `plans/history/2026.06/2026.06.10/extension-translation-pipeline-nllb-i18n.md` | `plans/history/2026.06/2026.06.10/extension-translation-pipeline-nllb-i18n.md` | `b376ec7415b17d9d` | verbatim |
 | `plans/history/2026.06/2026.06.10/i18n_brand_identifier_shield_and_nllb_phrase_split.md` | `plans/history/2026.06/2026.06.10/i18n_brand_identifier_shield_and_nllb_phrase_split.md` | `21da5f03ef7d02cf` | verbatim |
 | `plans/history/2026.06/2026.06.10/i18n-manual-gap-fill-bn-fa.md` | `plans/history/2026.06/2026.06.10/i18n-manual-gap-fill-bn-fa.md` | `2c4e1f20fa553c08` | verbatim |

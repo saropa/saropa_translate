@@ -53,7 +53,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/blobs.py": "unused Ollama model files: verified copy to another folder and the ignore list in the hub folder; never a catalog",
     "engines/store_models.py": "Ollama model files moved between model folders (hash-checked copy of blobs and manifests); never a catalog",
     "engines/nllb.py": "the old NLLB engine's model-folder path file in the engine config folder (path only); never a catalog",
-    "engines/eventlog.py": "engine event log under reports/ (PLAN_engine_upgrade.md B10); never a catalog",
+    "engines/eventlog.py": "engine event log under reports/ (plans/history/2026.12/2026.12.13/engine_upgrade.md B10); never a catalog",
     "engines/llamacpp/server.py": "the hub's llama-server log in the hub logs folder (its output, for a failed start); never a catalog",
     # The install log has its own module, so the llamacpp command itself stays held to the one-write-path rule.
     "engines/llamacpp/install_log.py": "one log per llama.cpp install attempt in the hub logs folder; never a catalog",
