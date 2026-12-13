@@ -37,6 +37,17 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.8.1] - Unreleased
+
+### Fixed
+
+- A translated value longer than 4 times its English plus 10 characters (an echoed rule list or a loop) is now refused as the hard check `length.blowup` and offered for retranslation; `length.ratio` stays a soft note (validator version 15)
+- An html_tm value that keeps every valid `[[b]]` token but adds a stray `[[ b ]]` is now refused by the token-count check
+
+### Internal
+
+- Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`
+
 ## [0.8.0] - 2026-12-11
 
 Screens are easier to read, errors say what to do and link the files they name, and the extension no longer updates itself. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-0)
