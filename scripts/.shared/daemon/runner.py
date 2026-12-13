@@ -54,6 +54,15 @@ PROGRESS_ENV = "SAROPA_PROGRESS"
 PROGRESS_MODE = "json"
 PROGRESS_PREFIX = "saropa-progress:"
 CAUSE_PREFIX = "saropa-cause:"
+# A model the run could not load, with why (the extension's progressLine.ts REFUSAL_PREFIX).
+REFUSAL_PREFIX = "saropa-refusal:"
+# Cause codes that report counts or notes, never why a run ended: the job's own cause is the last other one.
+NOTE_CAUSES = frozenset({"run_tally", "duplicates_fixed"})
+# Most cause, refusal and plain lines kept in a job's result (it is journaled once, at the end; plan 5.2).
+MAX_CAUSES = 100
+MAX_REFUSALS = 20
+MAX_TAIL = 10
+MAX_TAIL_CHARS = 300
 # The flag Compare Models, the speed test and trials need beside the variable (bench/gates.py).
 I_SAID_RUN_IT = "--i-said-run-it"
 # Kinds whose child gets the go-ahead flag as well as the variable.
@@ -125,9 +134,9 @@ def child_args(job: Mapping, pause_file: Path | None) -> list[str]:
 
 
 def parse_line(line: str) -> tuple[str, dict] | None:
-    """A progress or cause line as ("progress" | "cause", record), or None for any other line."""
+    """A progress, cause or refusal line as (kind, record), or None for any other line."""
     text = line.strip()
-    for kind, prefix in (("progress", PROGRESS_PREFIX), ("cause", CAUSE_PREFIX)):
+    for kind, prefix in (("progress", PROGRESS_PREFIX), ("cause", CAUSE_PREFIX), ("refusal", REFUSAL_PREFIX)):
         if text.startswith(prefix):
             try:
                 record = json.loads(text[len(prefix):])
@@ -152,12 +161,25 @@ class Reading:
     words: int = 0
     run: str | None = None
     cause: dict | None = None
+    # Activity plan Step 5: what a screen's run read from its child, kept for the screen that queued the job, so its
+    # result card, the finish notice and Undo This Run read the same as when the screen ran it itself.
+    causes: list = field(default_factory=list)
+    refusals: list = field(default_factory=list)
+    tail: list = field(default_factory=list)
 
     def take(self, kind: str, record: Mapping) -> None:
         """Fold one parsed line into the reading."""
+        if kind == "refusal":
+            if len(self.refusals) < MAX_REFUSALS:
+                self.refusals.append(dict(record))
+            return
         if kind == "cause":
-            # The last cause wins: a child reports the one that ended it last.
-            self.cause = dict(record)
+            if len(self.causes) < MAX_CAUSES:
+                self.causes.append(dict(record))
+            # The last cause wins: a child reports the one that ended it last. A count or a note (run_tally) is
+            # never why a run ended, so it does not replace the cause.
+            if record.get("code") not in NOTE_CAUSES:
+                self.cause = dict(record)
             return
         done, total = _count(record.get("done")), _count(record.get("total"))
         item = record.get("item")
@@ -313,6 +335,9 @@ class ChildRunner:
         """Read every line the child prints: machine lines update the job, all lines go to the log."""
         for line in process.stdout:
             parsed = parse_line(line)
+            if parsed is None and line.strip():
+                # The newest plain lines: a failure's own words (the screen picks its reason line from them).
+                reading.tail = [*reading.tail, line.strip()[:MAX_TAIL_CHARS]][-MAX_TAIL:]
             if parsed is not None:
                 reading.take(*parsed)
                 if parsed[0] == "progress":
@@ -324,10 +349,19 @@ class ChildRunner:
     def _outcome(entry: q.JobEntry, code: int | None, asked: str | None, reading: Reading) -> ChildOutcome:
         """The end state and result of a child that exited with *code* after *asked* (None, pause or stop)."""
         cause_code = str(reading.cause.get("code")) if reading.cause else None
+        # A resumed job keeps the result of its earlier part on the queue entry (queue.py JobEntry.result).
+        earlier = entry.result if isinstance(getattr(entry, "result", None), Mapping) else {}
+        parts = [p for p in earlier.get("parts") or [] if isinstance(p, str)]
+        if reading.run and reading.run not in parts:
+            parts.append(reading.run)
         result = {"code": code, "cause_code": cause_code, "written": reading.tally["written"],
                   "held": reading.tally["held"], "failed": reading.tally["failed"], "words": reading.words,
                   # The backup run of this run or resumed part: Undo This Run restores it (plan 8, risk list).
-                  "backup_run": reading.run}
+                  "backup_run": reading.run,
+                  # Every part's backup run, oldest first: a resumed job's Undo This Run takes back all of them.
+                  "parts": parts,
+                  # The child's cause and refusal lines and its last plain lines, for the screen that queued it.
+                  "causes": reading.causes, "refusals": reading.refusals, "tail": reading.tail}
         if asked == "stop":
             return ChildOutcome(st.STOPPED, q.CANCELED, dict(result, verdict="stopped"))
         if asked == "pause" or cause_code == CAUSE_PAUSED:

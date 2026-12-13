@@ -280,7 +280,8 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
 
 /** Every row from both sources, before they are split into Now, Waiting and Finished. */
 function allItems(ctx: TabContext): ActivityItem[] {
-  const runs = (ctx.allRuns?.() ?? []).map(fromRun);
+  // A run that went into the helper's line (Activity plan Step 5) is listed once, as its helper job.
+  const runs = (ctx.allRuns?.() ?? []).filter((run) => !run.jobId).map(fromRun);
   const open = ctx.jobs?.() ?? [];
   // The first queued job in run order is "Next"; the rest wait behind it.
   const firstQueued = [...open].filter((j) => j.state === "queued").sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
