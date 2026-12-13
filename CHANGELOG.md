@@ -61,7 +61,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Settings check: `code.sentence_from_pieces` notes a sentence joined from translation calls and literal words (Dart, TypeScript)
 - Settings check: `plural.count_without_plural` notes English ARB texts that show a count with no ICU plural
 - Settings check: `code.dry_run_writes` notes a Python script with a dry-run flag that writes a file outside a dry-run test
-- Problems: a translation whose English changed since the translation last changed is an Outdated warning (one per language, at the key's line), from a record the check keeps in the tool's data folder; the first check starts the record (`outdated_tracking`), a changed translation clears the row, and `findings accept --check text.outdated` marks it fine
+- Problems: a translation whose English changed since the translation last changed is an Outdated warning (one per language, at the key's line), from a record the check keeps in the tool's data folder; the first check starts the record (`outdated_tracking`), a changed translation clears the row, and It's Fine on the row (or `findings accept --check text.outdated`) marks it fine, with Undo
 - With `--doctor`, the project check notes a language file that holds values for texts the settings keep in English (`settings.english_only_translated`)
 
 ### Fixed
