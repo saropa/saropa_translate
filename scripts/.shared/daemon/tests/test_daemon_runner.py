@@ -353,14 +353,14 @@ class ServiceTests(unittest.TestCase):
 
     def test_a_step_that_runs_by_itself_is_queued_with_the_schedules_go_ahead(self):
         # Step 8: the steps after translation run by the owner's own switch, so their child gets no owner go-ahead;
-        # a client may ask for that, never for terminal or agent consent.
+        # a client may ask for that, never for an agent's consent.
         action = {"kind": "jobs.queue_job", "job_kind": "after_run", "consent": "schedule",
                   "command": {"script": "translate", "args": ["after_run", "D:/p", "run-auto", "--json"]}}
         self.assertEqual(api.check_action(action), [])
         job = api.job_from_queue_job_action(action, env.owner(surface="extension"), env.fake_clock().now())
         self.assertEqual(job["consent"]["by"], "schedule")
         self.assertNotIn(GO, runner.job_env(job, {"PATH": "x", GO: "run-it"}))
-        self.assertTrue(api.check_action({**action, "consent": "terminal"}))
+        self.assertTrue(api.check_action({**action, "consent": "agent"}))
         clicked = api.job_from_queue_job_action({**action, "consent": "click"},
                                                 env.owner(surface="extension"), env.fake_clock().now())
         self.assertEqual(clicked["consent"]["by"], "click")
