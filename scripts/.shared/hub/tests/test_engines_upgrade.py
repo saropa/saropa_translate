@@ -17,7 +17,7 @@ import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
@@ -849,6 +849,15 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(model_settings.load_selection(folder)["version"], "qwen3:8b")
 
 
+def windows_posix(path) -> str:
+    """*path*, a Windows folder value, with forward slashes on any OS.
+
+    ``Path("F:\\Ollama").as_posix()`` keeps the backslash off Windows (a backslash is a name character in a POSIX
+    path), so these Windows values are read with the Windows rules wherever the test runs.
+    """
+    return PureWindowsPath(str(path)).as_posix()
+
+
 class ModelFolderTests(unittest.TestCase):
     """The folder and free space come from what Ollama uses, and low space is flagged."""
 
@@ -878,21 +887,21 @@ class ModelFolderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = self._tree(tmp, log="F:\\Ollama", app="X:\\other")
             path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\\Ollama\\models"})
-        self.assertEqual((path.as_posix(), source), ("F:/Ollama", "server"))
+        self.assertEqual((windows_posix(path), source), ("F:/Ollama", "server"))
 
     def test_app_setting_beats_variable(self):
         """With no server record the app's Model location is next."""
         with tempfile.TemporaryDirectory() as tmp:
             home = self._tree(tmp, app="F:\\Ollama")
             path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\\Ollama\\models"})
-        self.assertEqual((path.as_posix(), source), ("F:/Ollama", "app"))
+        self.assertEqual((windows_posix(path), source), ("F:/Ollama", "app"))
 
     def test_variable_then_default(self):
         """The variable is the fallback; with nothing set the per-user default."""
         with tempfile.TemporaryDirectory() as tmp:
             home = self._tree(tmp)
             path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\\M"})
-            self.assertEqual((path.as_posix(), source), ("D:/M", "env"))
+            self.assertEqual((windows_posix(path), source), ("D:/M", "env"))
             path, source = self._resolve(home, {})
             self.assertEqual((path, source), (home / ".ollama" / "models", "default"))
 

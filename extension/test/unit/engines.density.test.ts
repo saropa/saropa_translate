@@ -297,11 +297,16 @@ describe("engines density: a warning inside an expander opens it, so its fix is 
   });
 
   it("the larger model's expander starts open while its card holds a warning, and closed when it does not", () => {
-    const status = (server: Record<string, unknown>, next = "download") => llamaView({ memory: {}, check: () => ({ ok: true, data: { llamacpp: {
+    const status = (server: Record<string, unknown>, next = "download") => {
+      const view = llamaView({ memory: {}, check: () => ({ ok: true, data: { llamacpp: {
       model: "qwen4-35b-a3b@llama.cpp", name: "Qwen4-35B-A3B (llama.cpp)", registry_id: "big", next, fit_reason: null,
       quant: "UD-IQ4_XS", card: { name: "RTX 3070", total_gb: 8.6, free_gb: 7.9 }, ram: { total_gb: 29, free_gb: 20 }, server,
       disk: { kind: "nvme", warning: null, free_gb: 400 }, folder: "F:\\models", folder_source: "ollama",
       quants: [{ quant: "UD-IQ4_XS", download_gb: 32.04, fits: true, n_cpu_moe: 33, ram_need_gb: 21.4, downloaded: false, chosen: true }] } } }) } as unknown as Parameters<typeof llamaView>[0], []);
+      // A fitting quant always gives a card; a null here is the failure under test, not a value to judge.
+      assert.ok(view, "the llama.cpp card is drawn");
+      return view;
+    };
     const expander = (state: Record<string, unknown>) => {
       const d = draw(state);
       // The Models section itself is opened by a click; only the expander inside it is judged.

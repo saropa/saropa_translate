@@ -1189,8 +1189,9 @@ describe("screen host: one tab opens another with a focus (TabContext.open and f
       blockedBy: () => null,
     } as unknown as Scheduler;
     // Overview opens Problems with a language; Problems reads the hand-over through ctx.focus().
-    // W9: Overview is no tab any more; Issues (same section as Problems) stands in as the linking tab.
-    const linker: TabController = { id: "issues", section: "audit", checks: [], controls: [], count: () => null,
+    // W9: Overview is no tab any more; Reports (same section as Problems) stands in as the linking tab. Not Issues:
+    // opening Issues now opens Problems at its History filter, so Problems would already be the tab on screen.
+    const linker: TabController = { id: "reports", section: "audit", checks: [], controls: [], count: () => null,
       state: () => ({}), handle: async (_op, args, ctx) => { ctx.open!("problems", args); } };
     const reader: TabController = { id: "problems", section: "audit", checks: [], controls: [], count: () => null,
       state: (ctx) => { seen.push(ctx.focus!()); return {}; }, handle: async () => undefined };
@@ -1205,12 +1206,12 @@ describe("screen host: one tab opens another with a focus (TabContext.open and f
       } },
       project: () => ({ name: "p", folder: FOLDER }), dev: () => false, translation: true, options: () => ({}), strings: () => ({}), lang: "en",
       openFile: () => undefined, executeCommand: () => undefined, newId: () => "id", fixtures: null, log: () => undefined,
-      controllers: (tab) => (tab === "issues" ? linker : tab === "problems" ? reader : linker),
+      controllers: (tab) => (tab === "reports" ? linker : tab === "problems" ? reader : linker),
     });
-    host.open("issues");
+    host.open("reports");
     await new Promise((r) => setImmediate(r));
-    await host.message("audit", { type: "op", tab: "issues", op: "go", args: { locale: "de" } });
-    await host.message("audit", { type: "op", tab: "issues", op: "go", args: { locale: "fr" } });
+    await host.message("audit", { type: "op", tab: "reports", op: "go", args: { locale: "de" } });
+    await host.message("audit", { type: "op", tab: "reports", op: "go", args: { locale: "fr" } });
     assert.deepEqual(created, ["audit"], "the same screen is reused");
     assert.ok(posted.some((p) => p.msg.type === "activate" && p.msg.tab === "problems"));
     const values = seen.filter(Boolean) as { seq: number; value: unknown }[];

@@ -2064,18 +2064,20 @@ describe("daily hours and helper defaults (plan 4.6 item 4, gap G4)", () => {
 describe("protected folders (ruling O-S5)", () => {
   it("saropa_lints first and never removable, saved folders with Remove, PC folders read only", () => {
     const data = withEffective({ B60: ["D:\\private", "D:\\src\\saropa_lints\\extra"] });
-    data.view.overrides.push({ id: "G4", name: "SAROPA_TRANSLATE_PROTECTED", value: ["E:\\one", "F:\\two"].join(path.delimiter),
+    // The variable is split on this OS's list separator (";" on Windows, ":" elsewhere), so its folders are this OS's own.
+    const pc = process.platform === "win32" ? ["E:\\one", "F:\\two"] : ["/media/one", "/media/two"];
+    data.view.overrides.push({ id: "G4", name: "SAROPA_TRANSLATE_PROTECTED", value: pc.join(path.delimiter),
       hidden: false, settings: [], beats: false, level: "ok", fix: null });
     const r = rig({ results: { settings: good("settings", data) } });
     const row = rowOf(r.state(), "B60");
     assert.equal(row.kind, "protected");
-    assert.deepEqual(row.protect, { builtIn: "saropa_lints", env: ["E:\\one", "F:\\two"],
+    assert.deepEqual(row.protect, { builtIn: "saropa_lints", env: pc,
       saved: [{ folder: "D:\\private", removable: true }, { folder: "D:\\src\\saropa_lints\\extra", removable: false }] });
     const l = screen(r.state());
     const b60 = l.root.findAll((e) => e.getAttribute("data-row") === "B60")[0];
     assert.ok(b60.textContent.includes("saropa_lints (always protected)"));
     assert.equal(b60.findAll((e) => e.tagName === "button" && e.textContent === "Remove").length, 1);
-    assert.ok(b60.textContent.includes("E:\\one") && b60.textContent.includes("Set on this PC"));
+    assert.ok(b60.textContent.includes(pc[0]) && b60.textContent.includes("Set on this PC"));
     b60.findAll((e) => e.tagName === "button" && e.textContent === "Remove")[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "removeProtected", args: { index: 0 } });
     b60.findAll((e) => e.tagName === "button" && e.textContent === "Add Folder…")[0].click();
