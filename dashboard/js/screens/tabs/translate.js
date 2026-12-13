@@ -19,6 +19,16 @@
  * unmet step's fix is blue; later fixes are text, and Allow Changes is one of the steps.
  *
  * Exactly one primary button shows at a time (see pickPrimary).
+ *
+ * Density (owner ruling, ui_density_audit.md): in the healthy default state the tab shows the Translate button
+ * and closed section headers only. Nothing was removed; each part moved behind a labeled section:
+ *   - "This run" holds the languages, model and background-run lines with their Change buttons, Preview Texts
+ *     and the model details (what the old Run settings block and the Model details fold held);
+ *   - "Languages" holds the language table with its filter, sort, per-language rows, links and chart. Its header
+ *     carries the worst status and one sentence saying where to look, so a closed table hides no warning;
+ *   - each language row keeps its one fix on the row and holds the "..." menu and the per-language count in the
+ *     opened row.
+ * The waiting count is said once, on the Translate button (the headline names the state without a number).
  */
 (function (root) {
   "use strict";
@@ -274,13 +284,17 @@
         ready ? kit.button({ label: t("translate.engine.see"), onClick: openEngines, busyOnClick: false }) : null
       ]) : null
     ];
-    // W3: what blocks the engine is said once, on the numbered steps, so the fold carries no second marker for
+    // W3: what blocks the engine is said once, on the numbered steps, so the section carries no second marker for
     // it (one signal per status): neutral while a step is open, its own level (the memory warning) otherwise.
     const level = memory ? "attention" : ready ? engine.level : "neutral";
-    // Open only for the memory warning, the one thing this fold still asks to be read.
+    // The model details are a titled part of "This run" (they were their own fold; a closed fold per fact made the
+    // tab dense). The status that fold carried now sits on the This run header, so a memory warning stays visible.
     // Fix: a neutral status with no word of its own reads "Not tested", which said nothing about the model.
-    view.engine.replaceChildren(card("engine", t("translate.engine.title"), level,
-      level === "neutral" ? t("translate.engine.word_not_ready") : undefined, body, Boolean(memory)));
+    view.engine.replaceChildren();
+    kit.append(view.engine, [el("h3", { class: "translate-title", text: t("translate.engine.title") }), body]);
+    view.runFold.update({ level: level, word: level === "neutral" ? t("translate.engine.word_not_ready") : undefined });
+    // Open only for the memory warning, the one thing this section still asks to be read.
+    view.runFold.defaultOpen(Boolean(memory));
   }
 
   /**
@@ -296,7 +310,8 @@
       plan[locale] = Object.assign({}, p, { modelLabel: modelLabel });
     });
     // The numbered steps carry their own Change Languages, so the table's head leaves its button out then.
-    return Object.assign({}, table, { plan: plan, noChange: stepsShown() });
+    // Change Languages lives in "This run" (or in the steps), and the Languages section's header is the table's title.
+    return Object.assign({}, table, { plan: plan, noChange: true, noTitle: true });
   }
 
   /**
@@ -319,6 +334,8 @@
     if (!focus || focus.seq <= view.focusSeq) { return; }
     // Applied once per request: a redraw (a frame, a check) must not pull the page back to the row.
     view.focusSeq = focus.seq;
+    // The table sits in a closed section by default: the hand-over opens it (by code, so it is not remembered).
+    view.langFold.setOpen(true);
     // W9: the language table is a fixed section (no fold to open); its row of that language is scrolled to.
     const row = view.table ? view.table.rowOf(focus.locale) : null;
     if (row && typeof row.scrollIntoView === "function") {
@@ -353,13 +370,37 @@
     if (shown) {
       if (!view.table) {
         view.table = parts.languageTable(ctx);
-        view.languages.appendChild(view.table.node);
+        view.tableHolder.appendChild(view.table.node);
       }
       view.table.update(withModels(table), state.confirm || null);
     }
     if (view.table) { view.table.node.hidden = !shown; }
+    view.langFold.node.hidden = !shown;
+    if (shown) { drawLanguagesHeader(table); }
     drawFocus();
     drawSummary();
+  }
+
+  /**
+   * The Languages section's header: how many languages, the worst status among them (so a closed table never
+   * hides a warning) and, while any is not fine, one plain sentence saying where the fix is (style guide 7.11).
+   * The section opens by itself while a row holds a question, a result or a run, so that feedback is never
+   * out of sight (a click's outcome shows where the click was).
+   */
+  function drawLanguagesHeader(table) {
+    const rows = table.languages;
+    const worst = rows.some(function (r) { return r.level === "problem"; }) ? "problem"
+      : rows.some(function (r) { return r.level === "attention"; }) ? "attention" : "ok";
+    view.langFold.update({ count: rows.length, level: worst,
+      note: worst === "ok" ? "" : t("translate.lang.fold_note") });
+    // A row's own feedback (open question, result with Undo, run bar, refusal note) forces the section open once
+    // when it appears; a reader who then closes it stays in charge until the next new feedback.
+    const only = table.only || {};
+    const anchored = Boolean(state.confirm && typeof state.confirm.anchor === "string" && state.confirm.anchor.indexOf("lang:") === 0);
+    const feedback = anchored || rows.some(function (r) { return r.result || r.busy || r.running; })
+      || Object.keys(only).some(function (k) { return only[k] && (only[k].busy || only[k].note); });
+    if (feedback && !view.langFeedback) { view.langFold.setOpen(true); }
+    view.langFeedback = feedback;
   }
 
   /**
@@ -391,7 +432,8 @@
     // W3: the languages step of the steps list says the same fact with the same Change Languages, so the line
     // is left out while the steps show (each fact once per screen).
     // Fix: the line also repeated the names of the language table right below it.
-    if (rows.length && !stepsShown() && !tableShown()) {
+    // The table below is closed by default, so the line (with Change Languages) stays here, in "This run".
+    if (rows.length && !stepsShown()) {
       const tip = rows.map(function (r) { return t("translate.summary.language_tip", { language: r.name, count: kit.number(r.total) }); }).join("\n");
       lines.push(el("p", { class: "translate-summary-line", title: tip }, [
         el("span", { class: "translate-summary-label", text: t("translate.summary.languages") }),
@@ -422,10 +464,14 @@
       lines.unshift(el("p", { class: "kit-muted translate-summary-line", text: t("translate.lang.last_good") }));
     }
     view.summary.replaceChildren();
-    // Fix: the lines floated between the button and the table with no title saying what they belong to.
-    if (lines.length) { lines.unshift(el("h3", { class: "translate-title", text: t("translate.summary.title") })); }
+    // The lines sit under the "This run" header (the old Run settings title); no second title here.
     kit.append(view.summary, lines);
     view.summary.hidden = !lines.length;
+    // The closed header says the run in one sentence (languages, then model), so it is readable without opening.
+    const said = [];
+    if (rows.length) { said.push(languagesText(rows)); }
+    if (state.modelLine) { said.push(modelText(state.modelLine)); }
+    view.runFold.update({ note: said.join(" \u00b7 ") });
   }
 
   /**
@@ -612,7 +658,8 @@
     // the count runs or after it failed, Translate stays (owner ruling, contacts report).
     view.actions.hidden = counted() && state.total === 0;
     // Preview lists counted texts, so without a count it has nothing to show.
-    view.previewButton.hidden = !counted();
+    // It sits in "This run" now; with nothing waiting there is nothing to preview, as before.
+    view.previewButton.hidden = !counted() || state.total === 0;
     const blocked = blockedReason();
     view.go.querySelectorAll("span.btn-label")[0].textContent = goLabel();
     // W8: the button also waits while its own one click is being acted on, so a double click starts one run.
@@ -658,6 +705,9 @@
       t(state.preview.open ? "translate.preview.close" : "translate.preview.open");
     // A screen reader hears whether the preview below is open.
     view.previewButton.setAttribute("aria-expanded", String(Boolean(state.preview.open)));
+    // Opening the preview opens the section that holds its button (by code, once), so Close Preview is in view.
+    if (state.preview.open && !view.previewWasOpen) { view.runFold.setOpen(true); }
+    view.previewWasOpen = Boolean(state.preview.open);
 
     view.preview.replaceChildren();
     if (state.preview.open) {
@@ -1427,7 +1477,7 @@
       return node;
     }
 
-    /** A labelled pick; choices are [value, words]. */
+    /** A labeled pick; choices are [value, words]. */
     function settingPick(id, locale, name, choices, value, disabled, valueKey) {
       const select = el("select", { class: "set-select", dataset: { focus: "translate-" + id + "-" + locale },
         "aria-label": t("translate.settings.pick_for", { language: name }) }, choices.map(function (c) {
@@ -1788,7 +1838,12 @@
       view.focusSeq = 0;
       // W9: the language table's holder (built on the first state with rows) and the failure card of its check.
       view.tableFailure = el("div", { class: "translate-table-failure" });
-      view.languages = el("div", { class: "translate-languages" }, [view.tableFailure]);
+      // The table sits in a closed section (its header carries the worst status); the failure card stays outside it.
+      view.tableHolder = el("div", { class: "translate-table-holder" });
+      view.langFold = kit.fold({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "translate-title",
+        class: "kit-card translate-card", children: view.tableHolder });
+      view.langFold.node.hidden = true;
+      view.languages = el("div", { class: "translate-languages" }, [view.tableFailure, view.langFold.node]);
       view.table = null;
       // W8 (UX redesign D1): with a one-click token the click starts the run (sent as a confirm, only from a person's
       // click: tokenClick); without one (the gear option "Ask before every file change", a paused run, an older host)
@@ -1802,7 +1857,10 @@
       view.engineFix = el("span", { class: "translate-engine-fix" });
       // The small batch and the model for one run left this card (UI plan 4.8): the run uses the model line.
       view.actions = el("div", { class: "translate-actions" }, [
-        el("div", { class: "kit-actions" }, [view.go, view.previewButton, view.engineFix]), view.goLine]);
+        el("div", { class: "kit-actions" }, [view.go, view.engineFix]), view.goLine]);
+      // Preview Texts moved into "This run": it shows what the run would translate, so it belongs with the run's settings.
+      view.runFold = kit.fold({ id: "translate.run", title: t("translate.summary.title"), titleClass: "translate-title",
+        class: "kit-card translate-card", children: [view.summary, el("div", { class: "kit-actions" }, view.previewButton), view.engine] });
       // The translation's run bar (progress, Stop, failure) and its question open here, under Translate. Fix:
       // the slot sat inside the actions box, which is hidden with nothing counted, hiding the run with it.
       view.runSlot = kit.runSlot("translate");
@@ -1828,7 +1886,7 @@
       // W7: the run panel leads, so what is translating (or how the last run ended) is the first thing seen.
       // Texts a stopped run left unsaved come right after the run panel: they are the last run's unfinished part.
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.steps, view.actions, view.runSlot,
-        view.preview, view.summary, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList, view.engine]);
+        view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
