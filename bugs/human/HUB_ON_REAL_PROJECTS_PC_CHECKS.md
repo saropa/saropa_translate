@@ -63,9 +63,11 @@ Created: 2026-11-30.
 11. **Vendor prompt wording** (WS15 item 3): compare `bench/adapters/hy_mt2.py` with the template on
     https://huggingface.co/tencent/Hy-MT2-7B and `bench/adapters/translategemma.py` with
     https://ollama.com/library/translategemma:4b; fix any sentence that differs.
-12. **Plural examples** (WS10): compare `CARDINAL_EXAMPLES` and `ORDINAL_EXAMPLES` in
-    `hub/validate/cldr_plurals.py` for ar, pl, ru and uk with the `@integer` samples of CLDR 49
-    `plurals.xml` and `ordinals.xml`.
+12. **Plural examples** (WS10): done in the cloud on 2026-12-13. `CARDINAL_EXAMPLES`, `ORDINAL_EXAMPLES`,
+    the category sets and the covers in `hub/validate/cldr_plurals.py` were checked against CLDR 49
+    `plurals.xml` and `ordinals.xml` (release-49 tag, fetched from GitHub): all CLDR 49 rows match, including
+    ar, pl, ru and uk. The one difference (Bulgarian ordinals, kept at CLDR 47 on purpose) is noted in the
+    module.
 
 ## After owner decisions
 

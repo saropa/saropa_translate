@@ -200,6 +200,13 @@ ORDINAL: dict[str, frozenset[str]] = {
 # rows are CLDR 49's plurals.xml and ordinals.xml; the 19 later targets are CLDR 47, as compiled into the
 # ICU 77.1 of Node.js 25.2.1 (see the module text). Kept here, once, so a guard or a person can tell which
 # rows to re-read when a newer CLDR changes a language; test_intl_plural_rules names it when intl disagrees.
+#
+# Checked 2026-12-13 against CLDR 49's plurals.xml and ordinals.xml (release-49 tag): every CLDR 49 row
+# (categories, covers and the example numbers below) matches. One CLDR 47 row differs from CLDR 49:
+# Bulgarian ordinals, which CLDR 49 splits into one, two, few and other (CLDR 47 and 48: other only).
+# It stays at CLDR 47 with the other later targets: moving it would make every Bulgarian ordinal need three
+# more forms, which an ICU built on CLDR 47 or 48 (such as Node.js 25.2.1's ICU 77.1) never selects. Move the
+# later targets to CLDR 49 together, and "bg" with them, once the runtimes the projects use carry CLDR 49.
 CLDR_RELEASE = "49"
 LATER_CLDR_RELEASE = "47"
 LATER_TARGETS: frozenset[str] = _cats("bg ca cs da el et fi hr hu lt lv ms nb ro sk sl sr sv ta")
