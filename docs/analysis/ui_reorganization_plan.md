@@ -634,7 +634,7 @@ Button changes:
 - **Issues:** "Translate {n} Texts" is handled like Overview's (D5). Of the seven blue "action" buttons per issue card, only the issue's fix stays blue; the rest become gray.
 - **Reports:** "Check Before Every Commit" moves to Translate > Finish (section 9.1). It is a commit step. "Export Report" gives the same counts as the Problems screen, or names what it leaves out (4.7a, R-P12).
 
-### 4.7a Check > Problems: export for an AI, what Fix does, Undo (bug report `bugs/infra_problems_tab_no_ai_export_and_unclear_fix.md`)
+### 4.7a Check > Problems: export for an AI, what Fix does, Undo (bug report `plans/history/2026.12/2026.12.13/infra_problems_tab_no_ai_export_and_unclear_fix.md`)
 
 Owner's words: "there are known issues with my translations. i want to give it to an AI. where it the report. What does "fix" do - is it Re-translate?" Every requirement of that report is listed here as R-P1 to R-P16 and lands in a work item (section 8, items 22 to 28). Nothing on the tab is dropped: every row button, menu item, selection action, Hide Known Problems, Translate These and Translate Again stay.
 
@@ -1320,7 +1320,7 @@ Glossary list editor, overnight time and day pickers, the pause threshold preset
 
 ### 9.10 Problems: export for an AI, Fix explained, Undo, reading flagged fixes (new)
 
-From `bugs/infra_problems_tab_no_ai_export_and_unclear_fix.md`; design in 4.7a, work items 22 to 28.
+From `plans/history/2026.12/2026.12.13/infra_problems_tab_no_ai_export_and_unclear_fix.md`; design in 4.7a, work items 22 to 28.
 
 - New (4.7b): step assignment and progress kept across checks; the walk-through; group text counts; the screen reading the uncut snapshot with paging; selection across pages.
 - New: the `problems_export` command and its file; the AI origin in Import Corrections; skip reasons and the `needs_review` split on rows; Undo of a Fix run; the reading step for flagged fixes; the old-window check.
