@@ -336,6 +336,7 @@ class Extension {
       // Activity plan Step 5: a translation or redo a person clicks joins the helper's line. Not in fixture mode (no
       // run starts there) or the report build (no helper).
       ...(TRANSLATION_FEATURES && fixtures === null ? { queue: this.runQueue() } : {}),
+      fallbackNotice: (text) => void vscode.window.showWarningMessage(text),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined),
@@ -2273,13 +2274,14 @@ class Extension {
   private runQueue(): RunQueue {
     return {
       submit: async (job) => {
+        // helperDown: the run service runs the click in this window instead (usability fix 2026-12-13).
         if (!this.lastStatus && !(await this.helperUp())) {
-          return { problem: t("The background helper did not start, so nothing was added to the line. Check that Python is installed, then try again.") };
+          return { helperDown: true, problem: t("The background helper did not start, so nothing was added to the line. Check that Python is installed, then try again.") };
         }
         const bridge = this.bridge();
         // The helper stopped between the poll and the click: said in words, and the next click starts it again.
         if (!bridge) {
-          return { problem: t("Nothing changed: the background helper stopped. Try again, and it starts by itself.") };
+          return { helperDown: true, problem: t("Nothing changed: the background helper stopped. Try again, and it starts by itself.") };
         }
         const answer = await bridge.handle({ type: "act", id: 0, request: { kind: "jobs.queue_job", job_kind: job.kind,
           command: { script: job.script, args: job.args }, label: job.label, locales: job.locales,

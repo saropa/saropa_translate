@@ -320,8 +320,11 @@ export interface QueueSubmit {
  * fixture mode, the report build): the run service runs it itself, as before.
  */
 export interface RunQueue {
-  /** Put the job in the line (starting the helper when it is not running); a refusal comes back in words. */
-  submit(job: QueueSubmit): Promise<{ jobId: string } | { problem: string }>;
+  /**
+   * Put the job in the line (starting the helper when it is not running); a refusal comes back in words. *helperDown*
+   * marks a helper that could not be started or reached: the run service then runs the job in this window instead.
+   */
+  submit(job: QueueSubmit): Promise<{ jobId: string } | { problem: string; helperDown?: boolean }>;
   /** Call *each* with every new status row of the job, and resolve with its row once it ends (QUEUE_FINAL). */
   follow(jobId: string, each: (job: QueuedJob) => void): Promise<QueuedJob>;
   /** Stop the job (the card's Stop); its outcome still arrives through follow(). */
@@ -465,6 +468,11 @@ export interface RunServiceDeps {
   helperTranslating?(): boolean;
   /** The background helper's line (Activity plan Step 5); absent: translation runs and redos run here. */
   queue?: RunQueue;
+  /**
+   * Told once per window when the helper could not be started or reached and a clicked run ran in this window
+   * instead (usability fix 2026-12-13); the text says so in plain words.
+   */
+  fallbackNotice?(text: string): void;
 }
 
 /**
@@ -910,6 +918,8 @@ export class RunService {
   private readonly latest = new Map<SectionId, string>();
   /** The paused translation runs waiting for Resume, by pausedKey (screen and project; also kept in deps.kept). */
   private readonly paused = new Map<string, Live>();
+  /** True once this window told the person that a run fell back from the helper to this window. */
+  private fellBack = false;
 
   constructor(private readonly deps: RunServiceDeps) {
     this.loadPaused();
@@ -2060,6 +2070,19 @@ export class RunService {
       ...(request.ownerGo ? {} : { byItself: true }) };
     return queue.submit(submit).then(async (sent) => {
       if ("problem" in sent) {
+        // Usability fix (2026-12-13): a helper that cannot start or be reached must not stop every Translate and Redo
+        // click. The run goes ahead in this window, as before Step 5, with one plain notice per window.
+        const repo = sent.helperDown ? this.deps.repo() : null;
+        // This queued record is no run of this window: it is taken out before asking whether a model run goes here.
+        this.live.delete(id);
+        if (repo && !(isModelRun(request) && this.modelBusy())) {
+          if (!this.fellBack) {
+            this.fellBack = true;
+            this.deps.fallbackNotice?.(this.deps.t("The background helper is not available, so this run is running in this window instead. Keep the window open until it ends."));
+          }
+          return this.spawnRun(request, section, repo);
+        }
+        this.live.set(id, live);
         return this.endQueued(live, null, sent.problem);
       }
       state.jobId = sent.jobId;

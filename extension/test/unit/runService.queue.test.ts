@@ -34,11 +34,14 @@ class FakeLine implements RunQueue {
   readonly submitted: QueueSubmit[] = [];
   readonly stopped: string[] = [];
   refuse: string | null = null;
+  /** Set with refuse: the helper could not be started or reached (the run falls back to this window). */
+  down = false;
   private readonly followed = new Map<string, { each: (job: QueuedJob) => void; done: (job: QueuedJob) => void }>();
 
   submit(job: QueueSubmit): Promise<{ jobId: string } | { problem: string }> {
     this.submitted.push(job);
-    return Promise.resolve(this.refuse ? { problem: this.refuse } : { jobId: `j${this.submitted.length}` });
+    return Promise.resolve(this.refuse ? { problem: this.refuse, ...(this.down ? { helperDown: true } : {}) }
+      : { jobId: `j${this.submitted.length}` });
   }
 
   follow(jobId: string, each: (job: QueuedJob) => void): Promise<QueuedJob> {
@@ -147,6 +150,27 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(outcome.summary, "The background helper did not start.");
     assert.equal(s.state("run")!.phase, "failed");
     assert.equal(spawn.calls.length, 0);
+  });
+
+  it("runs a click in this window when the helper cannot start, with one notice per window (usability fix)", async () => {
+    const notices: string[] = [];
+    const { s, spawn, line } = service({ fallbackNotice: (text) => notices.push(text) });
+    line.refuse = "The background helper did not start.";
+    line.down = true;
+    void s.start(TRANSLATE);
+    await flush();
+    assert.equal(line.submitted.length, 1, "the line was tried first");
+    assert.equal(spawn.calls.length, 1, "then the run started here, as before Step 5");
+    assert.equal(s.state("run")!.phase, "running");
+    assert.ok(!s.state("run")!.jobId, "a run of this window, not a helper job");
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /running in this window/);
+    spawn.last.child.close(0);
+    await flush();
+    void s.start(TRANSLATE);
+    await flush();
+    assert.equal(spawn.calls.length, 2);
+    assert.equal(notices.length, 1, "said once per window, not at every click");
   });
 
   it("queues a redo as kind redo, and keeps its selection file until the job ends", async () => {
