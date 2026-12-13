@@ -23,7 +23,7 @@ approve and outdate records carry it; a string whose history has no
 English hash (written before that, or never recorded) is counted as
 "source not known", never guessed as changed or unchanged.
 
-``preview`` (``levels preview``, PLAN_stricter_check_preview) lists the
+``preview`` (``levels preview``, plans/history/2026.12/2026.12.13/stricter_check_preview.md) lists the
 stored values that the named hard checks fail and says what the stricter
 rules would do to each. It only reads: its verdicts come from the same
 validator context and owner-accepted exclusions as the catalog gate.
