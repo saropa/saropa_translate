@@ -34,6 +34,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
     Published version: "version" in extension/package.json.
 -->
+- `build.py test --changed-since <ref>` selects the test files covering what changed since a git ref (an agent's merge base), by path only, and lists the files not run; a test asserts every extension test that calls `readdirSync` is detected as a source-scanning guard
 
 ---
 
