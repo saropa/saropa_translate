@@ -121,6 +121,9 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
         # ICU frames exist only in ICU profiles; elsewhere braces are tokens.
         icu_compare = _icu.compare_blocks if "icu" in _profile_kinds(ctx.profile) else None
         hard += _parity.compare_level(en_parsed.items, tr_parsed.items, ctx, (), icu_compare)
+    # Raw strings: a spaced "[[ b ]]" is plain text to the span parser, so only the raw text shows it.
+    if "markup_open" in _profile_kinds(ctx.profile):
+        hard += _parity.stray_markup(english, value, ctx)
     # Judged on the value alone: the overlap loses text whatever the English holds.
     if tr_parsed is not None and ctx.profile in _FLUTTER_PROFILES:
         hard += _icu.selector_overlaps(tr_parsed)
@@ -151,6 +154,8 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
             stray = (en_text, tr_text)
     hard += _garble.commentary(english, value, stray)
     hard += _garble.code(english, value)
+    # Raw lengths: an echoed rule list or a loop is far longer than the source whatever it holds.
+    hard += _format.length_blowup(english, value)
     # A word loop is hard (loop.run); CJK and letter runs stay soft (loop.repeat), sorted apart below.
     loops = _loops.check(english, value)
     hard += loops
