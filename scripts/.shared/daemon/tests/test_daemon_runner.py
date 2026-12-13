@@ -182,6 +182,25 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual((outcome.state, outcome.cause_code, outcome.cause),
                          (st.FAILED, "ollama_down", "Ollama is not running"))
 
+    def test_the_result_keeps_what_the_screen_that_queued_it_reads(self):
+        # Step 5: a screen's translation now runs in the line; its result card, finish notice and Undo This Run read
+        # the child's cause and refusal lines, its last plain lines and every part's backup run from the result.
+        tally = runner.CAUSE_PREFIX + ' {"v":1,"code":"run_tally","locale":"de","written":1,"held":0,"failed":0}\n'
+        refusal = runner.REFUSAL_PREFIX + ' {"model":"qwen","reason":"too big"}\n'
+        down = runner.CAUSE_PREFIX + ' {"v":1,"code":"ollama_down","detail":"Ollama is not running"}\n'
+        rig = Rig(self, lines=[progress(done=1, total=2, item="de", key="a", outcome="written", run="r-2"), down, tally,
+                               refusal, "Traceback line\n"], code=1)
+        entry = rig.add()
+        # The earlier part of a resumed job named its own backup run.
+        entry.result = {"parts": ["r-1"]}
+        outcome = rig.run(entry)
+        self.assertEqual(outcome.result["parts"], ["r-1", "r-2"])
+        self.assertEqual([c["code"] for c in outcome.result["causes"]], ["ollama_down", "run_tally"])
+        # A count is never why the run ended: the cause stays the last real one.
+        self.assertEqual(outcome.cause_code, "ollama_down")
+        self.assertEqual(outcome.result["refusals"], [{"model": "qwen", "reason": "too big"}])
+        self.assertEqual(outcome.result["tail"], ["Traceback line"])
+
     def test_pause_writes_the_pause_file_for_a_translation(self):
         rig = Rig(self, lines=[runner.CAUSE_PREFIX + ' {"v":1,"code":"run_paused"}\n'], code=1, polls=3)
         entry = rig.add()

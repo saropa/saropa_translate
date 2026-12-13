@@ -561,7 +561,8 @@
         lastPhase = run.id + ":" + run.phase;
       }
       // Running: the plain fact and where to follow it. Ended: the verdict; a clean finish with no summary says Done.
-      runLabel.textContent = running ? t("kit.run.running_line", { label: run.label || "" })
+      // Activity plan Step 5: a run in the helper's line says so until the helper starts it (or while it is paused there).
+      runLabel.textContent = running ? t(run.waiting ? "kit.run.queued_line" : "kit.run.running_line", { label: run.label || "" })
         : run.phase === "done" && !run.summary ? t("kit.run.done") : runWords(run);
       runLabel.hidden = !runLabel.textContent;
       placeRun();

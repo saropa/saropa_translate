@@ -90,6 +90,14 @@ describe("activity: the lists", () => {
     assert.deepEqual(v.waiting[0].actions, ["runNext", "up", "down", "pause", "cancel"]);
   });
 
+  // Activity plan Step 5: a translation clicked on a screen is a helper job; its window run is not listed a second time.
+  it("lists a run that went into the helper's line once, as its helper job", () => {
+    const r = rig({ runs: [run({ id: "r1", phase: "running", pausable: true, jobId: "a", waiting: true })],
+      jobs: [job({ job_id: "a", position: 0 })] });
+    const v = r.view();
+    assert.deepEqual([...v.now, ...v.waiting].map((i) => i.id), ["job:a"]);
+  });
+
   it("says why a job waits: no go-ahead, a background schedule, or the helper's line held after a stop", () => {
     const v = rig({ jobs: [job({ job_id: "a", consent: null }), job({ job_id: "b", kind: "strings", consent: undefined, position: 1 }),
       job({ job_id: "c", state: "paused", reason: "helper_closed", position: 2 })] }).view();
