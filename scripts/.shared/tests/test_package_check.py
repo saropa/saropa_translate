@@ -366,7 +366,7 @@ class OutputLocationTests(unittest.TestCase):
 
     NAME = "saropa-translate-9.9.9.vsix"
 
-    def _package(self, content: list[str], start: list[str]) -> tuple[int, bool, bool, str]:
+    def _package(self, content: list[str], start: list[str], missing: tuple[str, ...] = ()) -> tuple[int, bool, bool, str]:
         """Run main() in a temp repo; *content* and *start* are the two checks' problems.
 
         Returns the exit code, whether the file is at the root and in extension/, and the output.
@@ -397,10 +397,12 @@ class OutputLocationTests(unittest.TestCase):
                                      check_vsix=mock.Mock(return_value=[]),
                                      build_service=mock.Mock(return_value=None),
                                      verify_vsix=mock.Mock(return_value=start)), \
-                    mock.patch.object(cmd_package.shutil, "which", return_value="tool"), \
+                    mock.patch.object(cmd_package.shutil, "which", side_effect=lambda n: None if n in missing else "tool"), \
                     mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
-                    mock.patch("sys.stderr", new_callable=io.StringIO):
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
                 code = cmd_package.main()
+                self.service_built = cmd_package.build_service.called
+            self.stderr = err.getvalue()
             return code, (repo / self.NAME).exists(), (extension / self.NAME).exists(), out.getvalue()
 
     def test_clean_package_is_moved_to_the_root(self):
@@ -409,6 +411,16 @@ class OutputLocationTests(unittest.TestCase):
         self.assertEqual((code, at_root, in_extension), (0, True, False), out)
         self.assertRegex(out.splitlines()[-1], re.escape(self.NAME) + r" \(\d+ bytes\)$")
         self.assertNotIn(str(Path("extension") / self.NAME), out)
+
+    def test_package_without_dart_is_made_without_the_service(self):
+        """No Dart SDK: a warning, no service build, and the package is still made."""
+        code, at_root, _, out = self._package([], [], missing=("dart",))
+        self.assertEqual((code, at_root), (0, True), out + self.stderr)
+        self.assertFalse(self.service_built)
+        self.assertIn("WARNING: the Dart SDK", self.stderr)
+        code, _, _, _ = self._package([], [])
+        self.assertEqual(code, 0)
+        self.assertTrue(self.service_built)
 
     def test_refused_package_never_reaches_the_root(self):
         """Either check refusing leaves no file in either place, the stale one included."""

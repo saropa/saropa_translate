@@ -9,7 +9,7 @@ Steps: remove ``extension/out`` (no stale compiled file can ship), ``npm test``
 Python tool (git-tracked files of ``scripts/`` and ``dashboard/``, plus the
 benchmark test set) into ``extension/tool`` for the duration of the packaging,
 builds the translation memory service into that copy (``build_service``: ``dart build cli``
-in ``tm/``, so the Dart SDK must be on PATH), ``vsce package`` (whose ``vscode:prepublish`` writes ``extension/CHANGELOG.md`` from the
+in ``tm/`` when the Dart SDK is on PATH; without it the package is made without the service, with a warning), ``vsce package`` (whose ``vscode:prepublish`` writes ``extension/CHANGELOG.md`` from the
 root CHANGELOG.md), then open the .vsix and refuse it when it lacks the manifest, README
 or changelog, when that changelog differs from the root CHANGELOG.md, holds a file outside
 the allowlist, a local path or a secret, when a relative ``require`` in its
@@ -252,12 +252,17 @@ def _is_example_path(text: str) -> bool:
     return False
 
 
+def examples_allowed(name: str, bundled: bool) -> bool:
+    """True when a packaged file may hold the documented example paths: a tool file or compiled extension code."""
+    return bundled or name.startswith(COMPILED_PREFIX)
+
+
 def text_problems(name: str, text: str, user: str, bundled: bool = False, built_from: str | None = None) -> list[str]:
     """Forbidden text in one file's content, each reported as ``name:line: kind``.
 
     The one scan for packaged files and, in ``build.py check``, for the root
-    CHANGELOG.md before a release edits any file. *bundled* marks a tool file,
-    where the documented example paths are accepted. *user* is refused as a word,
+    CHANGELOG.md before a release edits any file. *bundled* marks a tool file;
+    there and in compiled extension code the documented example paths are accepted. *user* is refused as a word,
     or only as a home-folder path when it is one of GENERIC_USERS. *built_from*
     marks a compiled memory service file: that file URI (the entry script on the
     building PC) is removed first, and drive paths, which a third-party library's
@@ -265,6 +270,10 @@ def text_problems(name: str, text: str, user: str, bundled: bool = False, built_
     """
     problems: list[str] = []
     service = bundled and built_from is not None
+    # Fix: compiled extension code keeps its doc comments, so the paths.ts example "C:\\x\\run-1"
+    # refused every package while tests/test_no_drive_paths.py passed it. Code files (tool files and
+    # compiled extension code) accept the documented examples; the readme and changelog do not.
+    examples = examples_allowed(name, bundled)
     # Only the one known URI is removed, so any other path or name in the binary is still found.
     if service:
         text = re.sub(re.escape(built_from), "", text, flags=re.IGNORECASE)
@@ -277,7 +286,7 @@ def text_problems(name: str, text: str, user: str, bundled: bool = False, built_
         if service and label == "drive path":
             continue
         found = next((m for m in pattern.finditer(text)
-                      if not (bundled and label == "drive path"
+                      if not (examples and label == "drive path"
                               and _is_example_path(text[m.start():m.start() + 80]))), None)
         if found:
             # The line number only: a secret must not be echoed to a log.
@@ -604,8 +613,7 @@ def build_service(repo: Path, tool: Path, env: dict[str, str]) -> str | None:
     beside it in ``lib/``. The packages come from ``tm/pubspec.lock`` as committed.
     """
     dart = shutil.which("dart")
-    # Without the SDK the package would ship without its memory, which the screens would show as
-    # "not installed" on every PC; refusing here says why at the one place it can be fixed.
+    # main() skips this step with a warning when the SDK is missing; this answer covers a direct call.
     if not dart:
         return "the Dart SDK (dart) must be on PATH to build the translation memory service"
     source = repo / "tm"
@@ -689,11 +697,19 @@ def main() -> int:
     try:
         print(f"package: bundling {copy_tool(REPO, TOOL, tool_names)} tool files", flush=True)
         # The memory service is compiled into the copy, so the bundled hub starts it like a checkout does.
-        failed = build_service(REPO, TOOL, env)
-        if failed:
-            print(f"package: {failed}", file=sys.stderr)
-            return 1
-        print(f"package: built the translation memory service into {TOOL.name}/{SERVICE_BUILD}", flush=True)
+        # Fix: a PC without the Dart SDK could not make any package. Translating works without the
+        # memory (tm_process reports it "unavailable" and the screens say so), so the package is made
+        # without it and the warning says what is missing.
+        if not shutil.which("dart"):
+            print("package: WARNING: the Dart SDK (dart) is not on PATH, so this package has no "
+                  "translation memory service. Translating works; the memory shows as not installed. "
+                  "Install Dart and package again to include it.", file=sys.stderr, flush=True)
+        else:
+            failed = build_service(REPO, TOOL, env)
+            if failed:
+                print(f"package: {failed}", file=sys.stderr)
+                return 1
+            print(f"package: built the translation memory service into {TOOL.name}/{SERVICE_BUILD}", flush=True)
         # Dependencies are included so the icon font ships; .vscodeignore picks its three files.
         code = _run(vsce_args(node, target.name), env)
     finally:
