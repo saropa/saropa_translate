@@ -1,6 +1,6 @@
 # Hub on real projects: checks an agent runs on the owner's PC
 
-Status: Open. Moved here from `bugs/human/HUB_ON_REAL_PROJECTS_PC_CHECKS.md` on 2026-12-13, when the plans folder was
+Status: Open. Collected here on 2026-12-13, when the plans folder was
 cut down to work that is really open; the workstream plans these items came from (WS02, WS03, WS05, WS06,
 WS07, WS08, WS15, WS23) are archived under `plans/history/2026.12/2026.12.13/`.
 
@@ -15,7 +15,8 @@ Windows PC, so none of them needs the owner. Each still follows the hub rules: n
 download; no write into another project before that project's migration is approved; saropa_lints
 read-only. Source items are archived under `plans/history/2026.11/2026.11.30/` and `plans/history/2026.12/2026.12.13/`.
 
-Created: 2026-11-30.
+Created: 2026-11-30. Reviewed 2026-12-13: item 12 (done in the cloud) and the pointer to the memory service
+checks (now in `TRANSLATION_MEMORY_PC_CHECKS.md`) were removed. Do `FIRST_RUN_GOLDEN_PATH.md` first.
 
 ## Ready now (build/integ is on main); no recorded result
 
@@ -39,8 +40,8 @@ Created: 2026-11-30.
 6. **Key scan** (WS23 task 5): `keyscan scan <project>`; must find saropa_lints 9 missing keys in 13 locales,
    the saropa_log_capture orphans and jupiter 51 missing keys. Never `keyscan remove`.
 7. **Precision sample, preparation** (WS03 task 8): pick at least 50 flagged values per check id across
-   projects into one CSV with an empty `correct` column. The owner marks it
-   (`bugs/human/WS03_PRECISION_SAMPLE.md`).
+   projects into one CSV with an empty `correct` column. Save it in the tool's data
+   folder and add a line here naming it; the owner marks the `correct` column.
 8. **Report page screenshots** (WS08 task 5): `report --audit <file> --format html --out <temp>`; screenshot
    each page at 1280 and 380 px, light and dark, populated, empty and error; rerun to the same `--out`
    with one page open in a browser. Hand the set to the owner with the release build (W4-Z).
@@ -63,16 +64,9 @@ Created: 2026-11-30.
 11. **Vendor prompt wording** (WS15 item 3): compare `bench/adapters/hy_mt2.py` with the template on
     https://huggingface.co/tencent/Hy-MT2-7B and `bench/adapters/translategemma.py` with
     https://ollama.com/library/translategemma:4b; fix any sentence that differs.
-12. **Plural examples** (WS10): done in the cloud on 2026-12-13. `CARDINAL_EXAMPLES`, `ORDINAL_EXAMPLES`,
-    the category sets and the covers in `hub/validate/cldr_plurals.py` were checked against CLDR 49
-    `plurals.xml` and `ordinals.xml` (release-49 tag, fetched from GitHub): all CLDR 49 rows match, including
-    ar, pl, ru and uk. The one difference (Bulgarian ordinals, kept at CLDR 47 on purpose) is noted in the
-    module.
 
 ## After owner decisions
 
-13. **Dart translation memory service** (WS12): built and tested in the cloud on 2026-12-13. The Windows
-    checks and tasks 4-6 are in `bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md`.
 13a. **Golden corpus from real damaged values** (WS04 task 5): after the owner approves the export of
     damaged values (WS16 task 4), add the records with `origin: export:<date>` and no personal data, then
     run the golden verdict runner.

@@ -1,0 +1,63 @@
+# PC checks: Check > Problems on a real project (broken translations and the failed-translations report)
+
+Merged on 2026-12-13 from `ALWAYS_REMOVE_BROKEN_PC_CHECKS.md` and `FAILED_TRANSLATIONS_REPORT_PC_CHECKS.md`: both need the
+same setup, a project that allows changes and has one broken translation (edit one `{placeholder}` by hand in a
+language file and save). An agent on the PC runs these; no model run is needed. Do `FIRST_RUN_GOLDEN_PATH.md` first.
+
+## A. Always remove broken translations, Removed translations card, Reject Meaning
+
+Work: contract C12 points 1-2 and 3 (owner rulings 2026-12-13). Unit tests cover the tool and the screens' logic on
+Linux; these steps check the real extension on the owner's PC. Use a project that allows changes and has a broken
+translation (a damaged `{placeholder}` is enough: edit one value by hand in a language file and save).
+
+- [ ] Setup > Settings: the group "Broken translations" shows "Always remove broken translations", off.
+- [ ] With it off, open Check > Problems: the broken text is listed and stays after a few minutes (only a click removes it).
+- [ ] Turn the setting on. The inline confirm appears; confirm it.
+- [ ] Save the language file again (or use Refresh on Problems). Within a minute a notice says "Removed 1 broken
+      translation in ...". The language file no longer holds the key; a backup is listed under Logs.
+- [ ] Problems: the "Removed translations" card counts 1 text, says the setting is on, and "Change in Settings" opens Settings.
+      The text is now a missing row with "Removed before: Removed 1 time before."
+- [ ] Break the same text again and let it be removed again. The card now says 1 text keeps breaking, with Show Text
+      (jumps to its row) and Choose Another Model (opens Setup > Engine). The row says it keeps breaking.
+- [ ] Turn the setting off. Break a text: nothing is removed by itself.
+- [ ] A project that does not allow changes, with the setting on: nothing is removed and no failed run bar appears.
+- [ ] Translate > Review: on a translated row, the menu has "Reject the Meaning of This Text". It asks first; after
+      confirming, the translation leaves the file (backup kept), and Problems' card counts it with "a rejected meaning".
+
+## B. Failed translations report
+
+Work: the "Failed translations" card (owner, 2026-12-13: an easy place to see reports, made by themselves, to give to
+an AI or a person for translation and fixing). Unit tests cover the tool (`failed_report`, 13 tests) and the card's
+logic and drawing on Linux; these steps check the real extension, clipboard and import on the owner's PC. Use a project
+that allows changes and has a broken translation (a damaged `{placeholder}` is enough: edit one value by hand in a
+language file and save).
+
+- [ ] Open Check > Problems. Within a minute of the check, a "Failed translations" card shows above "Removed
+      translations": "N translations failed, in M languages", the first texts, and "Report made just now".
+- [ ] Open Report opens the Markdown page in an editor tab. It lists each text with File, US English, Failed translation,
+      Why it failed, placeholders to keep, glossary terms and "In the file now", and ends with an "Answer format" JSON block.
+- [ ] The report lives in the tool's data folder (`failed_reports\<project>\`), not in the project: `git status` in the
+      project shows nothing new.
+- [ ] Copy for AI: the card says "Copied the report of N failed texts...". Paste into an AI chat (any) and ask it to answer.
+- [ ] Copy the AI's whole answer (prose around the JSON block is fine), then Paste Fixes. The check runs first, then the
+      answers are written; the result line and its Undo show inside the card. Problems no longer lists the fixed texts.
+- [ ] Undo on that line puts the old values back.
+- [ ] Paste Fixes with an empty clipboard, and with plain text: the card says why, nothing runs.
+- [ ] Import Fixes...: pick the report's JSON with its `overrides` filled in by hand. Same check, write and Undo.
+- [ ] Save the language file again without a change: no new report is added (Earlier reports count stays the same).
+      Break another text: a new report is made and the previous one moves under "Earlier reports".
+- [ ] A project with nothing broken: the card is not shown (or shows "No translation fails now" with earlier reports).
+- [ ] The tab still has one blue button (the card's buttons are gray), and the card's lines never jump to the top.
+
+## Expected
+
+Every step behaves as written. Note anything else (wording, a second blue button, a slow check on a big project such
+as contacts) in the table.
+
+## Results
+
+| Part and step | OK / what happened |
+|---|---|
+| | |
+
+When every step passes, delete this file.
