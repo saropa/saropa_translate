@@ -1308,7 +1308,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const folder = check?.project.folder || ctx.project?.folder || "";
     const outcome = await runFor(ctx, target, { label: ctx.t("Exporting {language}", { language: row.name }), script: "translate",
       args: ["report", "--out", path.join(folder, "reports"), "--projects", check?.project.name || "", "--locales", row.locale,
-        "--format", "html"], log: "always" });
+        "--format", "html"], log: "always",
+      // The card's own result line says how the export ended; the run bar repeated the same sentence (bugs: run failure causes).
+      resultInTab: true });
     setResult(ctx, target, outcomeLine(ctx, outcome, ctx.t("{language}: the report was saved in the reports folder.", { language: row.name })));
   }
 
@@ -1472,7 +1474,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     const folder = ctx.project?.folder || checkOf(ctx)?.project.folder || "";
     const outcome = await runFor(ctx, "manifestText", { label: ctx.t("Reading the texts in package.json"), script: "translate",
-      args: ["projconf", folder, "manifest-text", "--preview", "--json"], log: "onFailure" });
+      args: ["projconf", folder, "manifest-text", "--preview", "--json"], log: "onFailure",
+      // The result line below says a failure; the run bar repeated it (resultInTab: the bar steps aside once the run ends).
+      resultInTab: true });
     const doc = outcome.json as ManifestTextPlan | null;
     if (!doc || !Array.isArray(doc.changes)) {
       setResult(ctx, "manifestText", outcomeLine(ctx, outcome, ""));
@@ -1522,7 +1526,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const outcome = await runFor(ctx, "manifestText", { label: ctx.t("Moving the texts into package.nls.json"), script: "translate",
       args: ["projconf", folder, "manifest-text", "--apply", "--expect", plan.digest, "--json"],
       // Writes package.json and the English package.nls.json only: no language's translation file.
-      writesProject: true, writesLocales: [], log: "always" });
+      writesProject: true, writesLocales: [], log: "always",
+      // The result line below is the one place the outcome is said.
+      resultInTab: true });
     const doc = outcome.json as ManifestTextPlan | null;
     if (doc && doc.refused && doc.refused.length) {
       // The files changed since the preview, or the tool got no digest: that plan is stale, so it is dropped
@@ -1849,7 +1855,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const outcome = await runFor(ctx, "save", { label: ctx.t("Saving the project's settings"), script: "translate",
       args: ["projconf", folder, "save", "--apply", "--json"],
       // Writes the project's settings file, not a translation file.
-      writesProject: true, writesLocales: [], log: "always" });
+      writesProject: true, writesLocales: [], log: "always",
+      // The result line below is the one place the outcome is said; the bar repeated its failure sentence.
+      resultInTab: true });
     const doc = outcome.json as ProjectConfigSave | null;
     if (doc && doc.refused && doc.refused.length) {
       setResult(ctx, "save", { level: "problem", line: doc.refused[0].reason });

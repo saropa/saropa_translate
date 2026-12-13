@@ -50,7 +50,9 @@ from typing import Literal
 #    language's "one" serves 0 and 1 (French, Hindi, Bengali)
 # 14: a word said twice in a row taking half the text or more (loop.echo) and a
 #    word or phrase said three or more times in a row (loop.run) are hard
-VALIDATOR_VERSION: str = "14"
+# 15: a value longer than 4 times English plus 10 characters (length.blowup) is
+#    hard; length.ratio stays soft
+VALIDATOR_VERSION: str = "15"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -75,6 +77,8 @@ HARD_IDS: tuple[str, ...] = (
     # A model that said a word again (contacts report); new ids, because loop.repeat and
     # loop.doubled stay soft (an id never moves between hard and soft).
     "loop.echo", "loop.run",
+    # An extreme blowup (4 x English + 10): length.ratio stays soft, so this is a new id.
+    "length.blowup",
 )
 # Hard check id -> the validator version that added or last tightened it, so
 # ``levels preview --since`` can pick the checks stored values have not met.
@@ -108,6 +112,8 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     "newline.escaped": "8", "tag.invented": "8",
     # Added in 14: stored loops show up in "levels preview" for repair or retranslation.
     "loop.echo": "14", "loop.run": "14",
+    # Added in 15: stored blown-up values show up in "levels preview" for retranslation.
+    "length.blowup": "15",
 }
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.

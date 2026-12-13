@@ -16,7 +16,13 @@ How a changed file selects tests, for the Python suites and the extension:
 * a test (or test helper) that names the file in a string is selected: this
   covers scripts started as child processes and files read by path;
 * a repository-wide check (``SCANNERS``) is selected when anything changes in
-  the folder it reads, because it neither imports nor names those files;
+  the folder it reads, because it neither imports nor names those files; an
+  extension test that lists a folder with ``readdirSync`` is such a check too,
+  and its folders are read from the folder names in its code (``SCAN_FOLDERS``),
+  so a new guard needs no entry in the table;
+* a test that imports a module a changed test imports itself (a sibling test of
+  the same module) is selected: a change that updated one test of a module
+  usually needs the others updated too;
 * a file none of those reaches (a module loaded by a computed name, a data
   file) selects the tests named after it (``after_run.py``: ``test_after_run*``);
 * a changed source file that none of the above reaches selects the tests that
@@ -82,6 +88,13 @@ SCANNERS: dict[str, tuple[str, ...]] = {
     "extension/test/unit/strings.keys.test.ts": ("dashboard/", "extension/src/", "extension/l10n/"),
     "extension/test/unit/style.guards.test.ts": ("dashboard/", "extension/src/"),
 }
+# Extension tests that list a folder with readdirSync scan it without importing its files.
+# Folder name found in the test's code -> the repo-relative folder a change there concerns.
+SCAN_FOLDERS: dict[str, str] = {
+    "src": "extension/src/",
+    "dashboard": "dashboard/",
+    "l10n": "extension/l10n/",
+}
 # Settings of tools that are not tests (the linter): no test reads them.
 NO_TEST_EFFECT = ("extension/eslint.config.mjs",)
 # Names that tests give to their own temporary files; the repository's file of that name,
@@ -108,6 +121,8 @@ class Source:
     imports: set[str] = field(default_factory=set)
     # Path-like strings in it: the file and folder names it can read.
     names: set[str] = field(default_factory=set)
+    # Whether the file lists a folder's contents (readdirSync): a guard that scans sources.
+    scans: bool = False
 
 
 @dataclass
@@ -263,6 +278,8 @@ def _python_source(name: str, text: str, files: set[str], by_name: dict[str, set
 def _ts_source(name: str, text: str, files: set[str]) -> Source:
     """The relative imports and path strings of one TypeScript file."""
     source = Source()
+    # Listing a folder is how a guard reaches every source file without importing any.
+    source.scans = "readdirSync" in text
     folder = PurePosixPath(name).parent.as_posix()
     for spec in _TS_IMPORT.findall(text):
         target = os.path.normpath(f"{folder}/{spec}").replace("\\", "/")
@@ -334,6 +351,22 @@ def _is_source(name: str) -> bool:
     return name.startswith(SOURCE_ROOTS) and not name.endswith(NOT_SOURCE)
 
 
+def scan_table(every: set[str], direct: dict[str, set[str]], sources: dict[str, Source]) -> dict[str, tuple[str, ...]]:
+    """``SCANNERS`` plus the extension tests (or their helpers) that list a folder, with the folders their code names."""
+    table = dict(SCANNERS)
+    for test in every:
+        if test in table or not test.startswith(EXTENSION_TESTS):
+            continue
+        used = [f for f in direct[test] if f in sources and f.startswith(TEST_FOLDERS)]
+        if not any(sources[f].scans for f in used):
+            continue
+        names = set().union(*(sources[f].names for f in used))
+        folders = tuple(folder for name, folder in SCAN_FOLDERS.items() if name in names)
+        if folders:
+            table[test] = folders
+    return table
+
+
 def select(changed: list[str], files: list[str], sources: dict[str, Source]) -> Selection:
     """The test files that cover *changed* (repo-relative paths) in a repository of *files*."""
     every = test_files(files)
@@ -352,6 +385,12 @@ def select(changed: list[str], files: list[str], sources: dict[str, Source]) -> 
         test_names[test] = set().union(*(sources[f].names for f in used
                                          if f in sources and f.startswith(TEST_FOLDERS)), set())
         module_names[test] = set().union(*(sources[f].names for f in used if f in sources), set())
+
+    scanners = scan_table(every, direct, sources)
+
+    def modules_of(test: str) -> set[str]:
+        """The program modules *test* imports itself, helpers and package inits left out."""
+        return {f for f in direct[test] if not f.startswith(TEST_FOLDERS) and not f.endswith("/__init__.py")}
 
     def pick(tests, reason: str) -> None:
         """Select *tests*, remembering the first reason of each."""
@@ -390,6 +429,14 @@ def select(changed: list[str], files: list[str], sources: dict[str, Source]) -> 
 
     # Changed tests first, so their reason reads as what it is.
     pick([name for name in changed if name in every], "changed test")
+    # Sibling tests: another test of a module that a changed test covers. Selected by path,
+    # one module at a time, so the selection stays a list of files and never a folder.
+    for name in changed:
+        if name not in every:
+            continue
+        for module in sorted(modules_of(name)):
+            pick(sorted(t for t in every if t != name and module in modules_of(t)),
+                 f"import what a changed test imports: {name}")
     for name in changed:
         # A linter setting, or a document sharing its name with test fixtures, decides no test.
         if name in NO_TEST_EFFECT or (not _is_source(name) and PurePosixPath(name).name in COMMON_NAMES):
@@ -403,7 +450,7 @@ def select(changed: list[str], files: list[str], sources: dict[str, Source]) -> 
         if not imported and not named and name not in every:
             imported = through_importers(name)
             pick(sorted(imported), f"cover an importer of a changed file: {name}")
-        scanning = [t for t, folders in SCANNERS.items()
+        scanning = [t for t, folders in scanners.items()
                     if t in every and _is_source(name) and name.startswith(folders)]
         pick(scanning, f"repository check: {name}")
         # Reached directly (or a changed test itself): nothing more to guess.

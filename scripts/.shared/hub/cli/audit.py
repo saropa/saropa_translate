@@ -46,11 +46,17 @@ def project_block(target: _common.Target, *, locales=None, doctor: bool = False,
         block["key_scan"] = scan
     # Doctor findings join the audit under config_findings (WS06 plan).
     if doctor:
-        block["config_findings"] += doctor_findings(target.root, config.name)
+        # Fix: one raising rule used to end the whole audit; it is collected, and the rest still report.
+        crashed: list[tuple[str, str]] = []
+        block["config_findings"] += doctor_findings(target.root, config.name, failures=crashed)
         # Which rules actually ran, so the QA engine can tell a rule that ran
         # clean from one that was skipped or never run (no evidence is never
         # a pass). Only written with --doctor: without it no WS06 rule ran.
-        block["config_checks"] = configcheck.checked_rules(target.root)
+        # A rule that crashed (in its run or its predicate) never ran: it is left out so the QA
+        # engine cannot close a report on it.
+        block["config_checks"] = configcheck.checked_rules(target.root, failures=crashed)
+        crashed_ids = {rule_id for rule_id, _error in crashed}
+        block["config_checks"] = [r for r in block["config_checks"] if r not in crashed_ids]
     return block
 
 
@@ -69,10 +75,14 @@ def key_scan_block(root: Path, config) -> dict | None:
         return None
 
 
-def doctor_findings(root: Path, name: str) -> list[dict]:
-    """WS06 findings in the C5 ``config_findings`` shape (project implied by the parent)."""
+def doctor_findings(root: Path, name: str, failures: list[tuple[str, str]] | None = None) -> list[dict]:
+    """WS06 findings in the C5 ``config_findings`` shape (project implied by the parent).
+
+    *failures*, when given, collects ``(rule_id, error)`` for each rule that raised and the other
+    rules still report (configcheck.run). Without it a raising rule raises, as before.
+    """
     return [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
-             "audit_ref": f.audit_ref} for f in configcheck.run(root, name)]
+             "audit_ref": f.audit_ref} for f in configcheck.run(root, name, failures=failures)]
 
 
 def new_hard_findings(root: Path, block: dict) -> list[dict]:
