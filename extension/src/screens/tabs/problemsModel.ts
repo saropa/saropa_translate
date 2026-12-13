@@ -126,18 +126,25 @@ const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
 export const LABEL_KIND: ProblemKind = "short_label";
 
 /**
+ * Kinds whose "It's fine" goes through `findings accept --check <id>` (not `set --accept-finding`): their check is not
+ * a validator finding of the value, so `set` refuses it. Short labels and outdated texts (hub/health/kinds.py OWN_CHECKS).
+ */
+export const OWN_CHECK_KINDS: Readonly<Record<string, string>> = { short_label: "label.suspicious", outdated: "text.outdated" };
+
+/**
  * `findings accept <project> (--all | --select FILE)`: dismiss short-label warnings (dismiss.v1).
  * Fix: this sent the folder, and the tool now writes a project's own records only for a project named by
  * its registered name (hub.write.approval); the caller passes the project argument (name when known).
  */
-export function dismissLabelArgs(project: string, selectFile: string | null, reason: string): string[] {
-  return ["findings", "accept", ...(selectFile ? ["--select", selectFile] : ["--all"]), "--reason", reason, "--format", "json",
-    "--", project];
+export function dismissLabelArgs(project: string, selectFile: string | null, reason: string,
+  check: string = OWN_CHECK_KINDS[LABEL_KIND]): string[] {
+  return ["findings", "accept", ...(selectFile ? ["--select", selectFile] : ["--all"]), "--check", check, "--reason", reason,
+    "--format", "json", "--", project];
 }
 
 /** `findings unaccept <project> --select FILE`: the undo (named like the accept, for the same reason). */
-export function restoreLabelArgs(project: string, selectFile: string): string[] {
-  return ["findings", "unaccept", "--select", selectFile, "--format", "json", "--", project];
+export function restoreLabelArgs(project: string, selectFile: string, check: string = OWN_CHECK_KINDS[LABEL_KIND]): string[] {
+  return ["findings", "unaccept", "--select", selectFile, "--check", check, "--format", "json", "--", project];
 }
 
 /** One dismissed text, as dismiss.v1 names it. */
@@ -145,17 +152,21 @@ export interface LabelItem {
   resource: string;
   key: string;
   locale: string;
+  /** The check the dismissal recorded (dismiss.v1 `check`); the Undo takes back that one. */
+  check?: string;
 }
 
 /** The texts of a dismiss.v1 document; [] for anything else. */
 export function dismissedItems(json: unknown): LabelItem[] {
-  const doc = json && typeof json === "object" ? json as { schema?: unknown; items?: unknown } : null;
+  const doc = json && typeof json === "object" ? json as { schema?: unknown; items?: unknown; check?: unknown } : null;
   if (doc?.schema !== "dismiss.v1" || !Array.isArray(doc.items)) {
     return [];
   }
+  // Every item of one document carries the document's check, so a mixed Undo takes each back with its own.
+  const check = typeof doc.check === "string" ? doc.check : OWN_CHECK_KINDS[LABEL_KIND];
   return doc.items.filter((i) => i && typeof i === "object").map((i) => {
     const x = i as Record<string, unknown>;
-    return { resource: String(x.resource ?? ""), key: String(x.key ?? ""), locale: String(x.locale ?? "") };
+    return { resource: String(x.resource ?? ""), key: String(x.key ?? ""), locale: String(x.locale ?? ""), check };
   });
 }
 
