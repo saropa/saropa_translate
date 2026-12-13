@@ -666,7 +666,7 @@ def _empty_catalog(project: ProjectRef, resource: adapter_base.ResourceRef, sour
     source_bytes = adapter_base.read_bytes(project.root, source)
     newline = "\r\n" if b"\r\n" in source_bytes else "\n"
     # A static_json English file with arrays cannot seed a same-shaped new file: refuse before any write.
-    refuse_array_shape(resource.adapter, source_bytes, resource.path)
+    refuse_array_shape(resource.adapter, source_bytes, source.path)
     return empty_catalog(resource.adapter, resource, newline)
 
 
