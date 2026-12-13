@@ -992,6 +992,29 @@ describe("Problems: suspicious short labels", () => {
     assert.equal(r.state().notice!.text, "Undone.");
   });
 
+  // A10: an outdated row's check is no validator finding, so It's Fine must go through findings accept --check.
+  it("an outdated row is marked fine with findings accept --check text.outdated and undone the same way", async () => {
+    const check = labelCheck();
+    // Built apart, as labelCheck builds its rows: the row type does not list "checks" (it is read loosely).
+    const row = { id: "p-old-bye", kind: "outdated" as const, severity: "warning" as const, checks: ["text.outdated"],
+      resource: "lib/l10n/app_de.arb", key: "bye", locale: "de", english: "Goodbye for now", value: "Auf Wiedersehen",
+      detail: "the English changed since this translation was last changed", known: false, where: [], found_by: ["history"] };
+    check.problems.push(row);
+    const select = captureSelect();
+    try {
+      const r = rig({ checks: { project: passed("project", check) },
+        outcome: () => ({ json: { schema: "dismiss.v1", check: "text.outdated",
+          items: [{ resource: "lib/l10n/app_de.arb", key: "bye", locale: "de" }] } }) });
+      assert.ok(r.state().rows.find((x) => x.id === "p-old-bye")!.actions.includes("fine"));
+      await controller.handle("fine", { ids: ["p-old-bye"], reason: "correct" }, r.ctx);
+      assert.deepEqual(r.runs[0].args.slice(0, 6), ["findings", "accept", "--select", "SELECT.json", "--check", "text.outdated"]);
+      await controller.handle("undo", {}, r.ctx);
+      assert.deepEqual(r.runs[1].args.slice(0, 6), ["findings", "unaccept", "--select", "SELECT.json", "--check", "text.outdated"]);
+    } finally {
+      select.restore();
+    }
+  });
+
   // Plan 9.8 (undo, not confirm): the dismissals can be taken back, so the whole group runs on its click.
   it("the whole group runs once with --all on its click and offers Undo", async () => {
     const r = rig({ checks: checks(), outcome: () => answer(["ok", "go", "more"]) });
