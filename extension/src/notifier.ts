@@ -226,10 +226,12 @@ export function newBrokenNotice(input: NoticeInput, t: Translate, time: (iso: st
     }
   }
   const top = Object.entries(kinds).sort((a, b) => b[1] - a[1]);
+  // One time only: the notice appears right after the later check, so its own time says nothing new. The older
+  // check's time is the one fact the person needs ("since when"); it used to be printed twice, e.g. "at 9:22 AM,
+  // compared with the check at 9:22 AM".
   const head = input.beforeAt
-    ? t("Found by a check of {project} at {now}, compared with the check at {before}: {what}",
-      { project: input.project, now: time(input.afterAt), before: time(input.beforeAt), what })
-    : t("Found by a check of {project} at {now}: {what}", { project: input.project, now: time(input.afterAt), what });
+    ? t("{project}, since the check at {before}: {what}", { project: input.project, before: time(input.beforeAt), what })
+    : t("{project}: {what}", { project: input.project, what });
   const parts = [head, causeLine(input, t, time)];
   // At most three reasons, so the notification stays one short paragraph; Problems has them all.
   if (top.length) {
@@ -260,17 +262,22 @@ function causeLine(input: NoticeInput, t: Translate, time: (iso: string) => stri
     return t("In between, this ran in this window: {work}, ended {time}.", { work: last.label, time: time(last.endedAt) });
   }
   const { reread, reused } = input;
-  // Some files read again and others reused: exactly those files changed since the tool's last check.
+  // Some files read again and others reused: exactly those files changed since the tool's last check. Fix: the
+  // count includes English source files, so it no longer says "language files"; and a changed English text is the
+  // usual cause here (its old translation then fails the check, e.g. a placeholder removed from the English), so
+  // the sentence says that instead of blaming "something else".
   if (reread !== null && reread > 0 && reused !== null && reused > 0) {
-    return t("No translation by this window or the background helper ran in between; {count} language files were changed by something else, such as a commit, a merge or another tool.",
-      { count: reread });
+    return reread === 1
+      ? t("1 file changed since then, by a commit, a merge or an edit. When the English text of a string changed, its old translation no longer fits.")
+      : t("{count} files changed since then, by a commit, a merge or an edit. When the English text of a string changed, its old translation no longer fits.", { count: reread });
   }
-  // Every file read again: the tool does that after its own update, a rule change or a cleared cache, so
-  // a change in the counts does not prove the files changed.
+  // Every file read again: the tool does that after its own update, a rule change or a cleared cache. Fix: this
+  // is the checker-updated case (a new check or a changed rule re-judges old texts with no file change), so the
+  // sentence names the checker as the cause and says what to do, instead of implying the files were edited.
   if (reread !== null && reread > 0 && reused === 0) {
-    return t("No translation by this window or the background helper ran in between. The check read every file again, as it does after a tool update, a rule change or a cleared cache, so the files themselves may be unchanged.");
+    return t("The checker was updated, so it judged every text again; the files may be unchanged. Show These Texts lists what it now counts as wrong, to translate again if the new check is right.");
   }
-  return t("No translation by this window or the background helper ran in between.");
+  return t("No translation ran in between.");
 }
 
 // ---- a run ended ---------------------------------------------------------------------
