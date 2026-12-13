@@ -1137,8 +1137,8 @@ describe("overview files", () => {
       assert.ok(at >= 0, selector);
       return css.slice(at, css.indexOf("}", at));
     };
-    // The fix column is sized by its widest row's buttons; the menu column follows it.
-    assert.match(rule(".ov-rows"), /\[fix\] max-content \[menu\]/);
+    // The fix column is sized by its widest row's buttons and is the last column: the "..." menu moved into the opened row.
+    assert.match(rule(".ov-rows"), /\[fix\] max-content;/);
     assert.match(rule(".ov-row"), /grid-template-columns: subgrid/);
     assert.match(rule(".ov-row-main"), /grid-template-columns: subgrid/);
     // The switch follows the list's width in em, not the viewport's in px.
