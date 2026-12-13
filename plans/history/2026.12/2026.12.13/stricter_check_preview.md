@@ -93,4 +93,4 @@ Measured on the cloud machine, not the owner's PC: **measured** there, **unverif
 
 ## Open points
 
-* Whether a recorded `translated` level should move to `failed` after a version change (contract C12 allows the `fail` transition; nothing performs it). Separate work, carried by contract C12 (`plans/workstreams/contract_c12_quality_levels.md`, the `translated -> failed` row): the preview only reports.
+* Whether a recorded `translated` level should move to `failed` after a version change (contract C12 allows the `fail` transition; nothing performs it). Separate work, carried by contract C12 (`plans/history/2026.12/2026.12.13/contract_c12_quality_levels.md`, the `translated -> failed` row): the preview only reports.

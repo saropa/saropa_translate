@@ -235,7 +235,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("levels.approve", "review"),
   // The Undo line Approve offers: its level changes and the newer-check findings it accepted, by action id.
   control("levels.undo", "review"),
-  without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
+  // C12 point 3 is decided (reject clears the value and records why; the CLI does it); the Review button is not built.
+  without("levels.reject", "review", "blocked", "the Review button is not built yet"),
   control("levels.block", "review"),
   control("levels.unblock", "review"),
   // The "Fails a newer check" group fills itself; "Narrow the list" sets its --since and --check, and the

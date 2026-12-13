@@ -396,9 +396,9 @@ def plan(action: str, rows: Iterable[Row], *, reason: str | None = None, include
 
 def _check(action: str, row: Row, reason: str | None, include_translated: bool) -> str | None:
     """Why *row* cannot take *action*, or None when it can."""
-    # Clearing a missing string changes nothing.
-    if action == "clear" and row.value is None:
-        return "no value to clear"
+    # Clearing or rejecting a missing string changes nothing.
+    if action in ("clear", "reject") and row.value is None:
+        return f"no value to {action}"
     if action == "approve" and row.findings:
         return f"the value has hard findings ({', '.join(row.findings)}); it cannot be approved"
     level, wanted = row.level, ACTION_MAP[action]
@@ -407,6 +407,9 @@ def _check(action: str, row: Row, reason: str | None, include_translated: bool) 
         # a failed level only derived here is "translated" to the write path
         # (C12 open point 11), which clears it with the owner's clear row.
         level, wanted = ("failed", lv.REMOVE_FAILED) if row.recorded else ("translated", lv.CLEAR)
+    if action == "reject" and row.level == "failed" and not row.recorded:
+        # The same derived level: the write path sees an unrecorded failed value as "translated".
+        level = "translated"
     try:
         lv.find_rule(level, wanted, ACTOR_KIND, allow_upgrade=include_translated)
     except lv.TransitionRefused as exc:
@@ -459,8 +462,11 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
                         for row in the_plan.changes]
         return out
     store = store or lv.LevelStore.for_project(project.root)
-    if the_plan.action == "clear":
-        run_id = f"levels-clear-{out.action_id[:12]}"
+    # Reject removes like clear (C12 point 3), through the write path with its own history row.
+    if the_plan.action in ("clear", "reject"):
+        from hub.write.commit import REMOVAL_CLEAR, REMOVAL_REJECT  # noqa: PLC0415
+        removal = REMOVAL_REJECT if the_plan.action == "reject" else REMOVAL_CLEAR
+        run_id = f"levels-{the_plan.action}-{out.action_id[:12]}"
         owner = Provenance(tier="manual", engine=None, model=None, model_digest=None, prompt_version=None,
                            validator_version=VALIDATOR_VERSION, actor="owner")
         ref_of = _refs(project)
@@ -468,7 +474,7 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
             for row in the_plan.changes:
                 try:
                     commit_value(project, ref_of[(row.resource, row.locale)], row.key, row.locale, None, owner,
-                                 run_id=run_id, reason=reason, action_id=out.action_id)
+                                 run_id=run_id, reason=reason, action_id=out.action_id, removal=removal)
                     out.done.append(row)
                 except RefusedWrite as exc:
                     out.refused.append((row, str(exc)))

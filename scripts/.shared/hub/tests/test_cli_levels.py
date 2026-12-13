@@ -6,8 +6,8 @@ action at each scope on a fixture project, a blocked string is skipped,
 and history records are written through WS09 (``LevelStore``,
 ``commit_value``). The tests also pin the safety rules: a dry run writes
 nothing, ``--apply`` writes only into a registered project whose
-migration is approved, ``reject`` stays refused while C12 open point 3 is
-undecided, and a damaged value cannot be approved.
+migration is approved, ``reject`` removes the value and records the
+rejection (C12 point 3), and a damaged value cannot be approved.
 """
 from __future__ import annotations
 
@@ -407,7 +407,7 @@ class ScopeMatrixTests(_Project):
         "queue":   {"string": 0, "selection": 1, "key": 2, "language": 1, "project": 9, "level": 7},
         "clear":   {"string": 1, "selection": 1, "key": 2, "language": 6, "project": 11, "level": 0},
         "approve": {"string": 1, "selection": 1, "key": 1, "language": 5, "project": 9, "level": 0},
-        "reject":  {"string": 0, "selection": 0, "key": 0, "language": 0, "project": 0, "level": 0},
+        "reject":  {"string": 1, "selection": 1, "key": 2, "language": 6, "project": 11, "level": 0},
         "block":   {"string": 1, "selection": 2, "key": 3, "language": 6, "project": 18, "level": 7},
         "unblock": {"string": 0, "selection": 0, "key": 0, "language": 0, "project": 0, "level": 0},
     }
@@ -434,15 +434,19 @@ class ScopeMatrixTests(_Project):
         self.assertEqual(self.cli("unblock", "seeded_app", "--key", "items", "--reason", REASON, "--apply")[0], 0)
         self.assertEqual(self.level(DE, "items", "de"), "native_approved")
         self.assertEqual(self.level(FR, "items", "fr"), "translated")
-        code, out, _ = self.cli("reject", "seeded_app", "--key", "title", "--reason", REASON, "--apply")
-        self.assertEqual(code, 0)
-        self.assertIn("C12 open point 3", out)
+        # C12 point 3: the rejected value leaves the file and its level is missing, so the next run translates it.
+        code, out, _ = self.cli("reject", "seeded_app", "--key", "title", "--locale", "de", "--reason", REASON,
+                                "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.level(DE, "title", "de"), "missing")
         recs = self.records()
-        self.assertEqual({r["action"] for r in recs}, {"approve_native", "queue", "block", "unblock"})
+        self.assertEqual({r["action"] for r in recs}, {"approve_native", "queue", "block", "unblock", "reject"})
         # One action id per bulk action (C12: one actions row per bulk action).
-        self.assertEqual(len({r["action_id"] for r in recs}), 4)
-        self.assertTrue(all(r["actor_kind"] == "owner" and r["actor_name"] == "cli" for r in recs))
-        self.assertTrue(all(r["reason"] == REASON for r in recs if r["action"] in ("block", "unblock")))
+        self.assertEqual(len({r["action_id"] for r in recs}), 5)
+        self.assertTrue(all(r["actor_kind"] == "owner" for r in recs))
+        # Level-only actions name the CLI; a rejection goes through commit_value, which names the owner.
+        self.assertTrue(all(r["actor_name"] == ("owner" if r["action"] == "reject" else "cli") for r in recs))
+        self.assertTrue(all(r["reason"] == REASON for r in recs if r["action"] in ("block", "unblock", "reject")))
 
     def test_clear_removes_values_through_commit_value(self):
         """clear at language scope: values leave the file, backups are made, levels become missing."""

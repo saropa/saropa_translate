@@ -18,13 +18,17 @@ A second source settles four more languages: the CLDR 49 RBNF files
 github.com/unicode-org/cldr), read 2026-12-13 (``SOURCE_CLDR49``):
 ``bn``, ``ru``, ``uk`` and ``ur``. Their entries say so where they are listed.
 
-A locale has no entry, and its prompt keeps the older wording, when neither
-source settles its spelling:
+Five more carry the spelling in common use, with no CLDR rule behind it
+(``CONVENTION``): ``de``, ``pl`` and ``tr`` write a period after the digits
+(``1.``), ``fa`` adds ``م`` (``1م``), and ``fil`` writes ``ika-`` and the
+digits. The owner ruled on 2026-12-13 that there are no native speakers to
+ask, so the usual form is used and fixed when a report shows it wrong.
 
-* ``de``, ``fa``, ``pl``, ``sw``, ``tr``: the ICU has no ordinal rules for
-  the language, and CLDR 49 has no digit ordinal ruleset for it either
-  (spelled-out words only), so only the root default ``=#,##0=.`` would
-  apply, which is no language's own rule;
+A locale has no entry, and its prompt keeps the older wording, when no
+written form helps a model:
+
+* ``sw``: the ordinal word agrees with the noun's class (``wa``, ``ya``,
+  ``la`` ...), so no single form is right;
 * ``bg``, ``cs``, ``da``, ``el``, ``et``, ``fi``, ``hr``, ``hu``, ``lt``,
   ``lv``, ``nb``, ``sk``, ``sl``, ``sr``, ``ta`` (read 2026-12-10): the same,
   their ``%digits-ordinal`` is the root default ``=#,##0=.``, as German's;
@@ -32,10 +36,8 @@ source settles its spelling:
   place for the number) and the rest as ``ke-{n}``;
 * ``ro``: its rules write every number ``{n}a``, which does not follow the
   ``one``/``other`` split CLDR gives Romanian ordinals;
-* ``ar``, ``he``: their rules, in ICU 68.2 and in CLDR 49, write the bare
-  digits (``=#,##0=``), which says nothing a model can use;
-* ``fil``: both sources write ``ika2``, without the hyphen Filipino spelling
-  puts between ``ika`` and digits, so it is not passed on to a model.
+* ``ar``, ``he``: digits are written bare (both sources say so too), which
+  is the spelling but gives a model nothing to add.
 
 For the same reason the Hindi feminine form of ``other`` is left out: the
 data spells it with a candrabindu where current spelling uses an anusvara.
@@ -50,6 +52,9 @@ from . import cldr_plurals
 
 # Where every ruleset named below was read from (see the module text).
 SOURCE = "ICU 68.2 / CLDR 38.1 RBNF OrdinalRules (Windows 11 icu.dll), read 2026-11-29"
+# Languages whose entry is the spelling in common use, not read from a source (owner ruling 2026-12-13: no native
+# speakers to ask; fix on a report). Their ruleset names say which CLDR ruleset would hold the form.
+CONVENTION: frozenset[str] = frozenset({"de", "fa", "fil", "pl", "tr"})
 # Where the bn, ru, uk and ur rulesets were read from (see the module text).
 SOURCE_CLDR49 = "CLDR 49 common/rbnf/<language>.xml (release-49 tag), read 2026-12-13"
 
@@ -172,6 +177,12 @@ WRITTEN: dict[str, dict[str, Ordinal]] = {
     "ru": _same(_slavic("-й", "-е", "-я"), other=2),
     # Ukrainian: %digits-ordinal is the masculine ruleset; "few" (3, 23, 33 ...) takes -ій, -є, -я.
     "uk": {"few": Ordinal(3, _slavic("-ій", "-є", "-я")), "other": Ordinal(2, _slavic("-ий", "-е", "-а"))},
+    # CONVENTION (see the module text): the usual spelling, fixed when a report shows it wrong.
+    "de": _same(_plain("{n}."), other=2),
+    "pl": _same(_plain("{n}."), other=2),
+    "tr": _same(_plain("{n}."), other=2),
+    "fa": _same(_plain("{n}م"), other=2),
+    "fil": _same(_plain("ika-{n}"), one=1, other=2),
     # Urdu: %digits-ordinal is the masculine ruleset; the oblique and the feminine write ویں.
     "ur": _same((Written("{n}واں", "%digits-ordinal-masculine"),
                  Written("{n}ویں", "%digits-ordinal-masculine-oblique", "masculine oblique"),
