@@ -8,7 +8,7 @@ contract both sides test against.
 
 Routes (``http://127.0.0.1:<port>`` only, D27)::
 
-    GET  /api/status                 the jobs.v1 status document (status.py)
+    GET  /api/status                 the jobs.v2 status document (status.py)
     GET  /api/view/<name>?<params>   one report-data.v1 view (hub.report)
     GET  /api/strings?locale=<tag>   the page catalog
     POST /api/action                 one action (below), JSON body
@@ -74,6 +74,11 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "jobs.cancel_stuck": ("job_id",),
     "jobs.priority": ("job_id", "priority"),
     "jobs.reorder": ("job_id", "position"),
+    # Activity plan Step 3: queue a job of a kind that runs a CLI child (job.v2). The click that sent it is its
+    # go-ahead, recorded on the job (plan 5.7). Its own kind, so an older helper refuses it as unknown.
+    "jobs.queue_job": ("job_kind", "command"),
+    # Activity plan 5.5: release the line held after the helper stopped under a running job. No fields.
+    "jobs.resume_line": (),
     # Agent proposals (WS25, level "ask" of D36): listed, then approved or
     # rejected by a click. An approved job proposal is queued with the
     # click's owner record, like jobs.queue.
@@ -83,6 +88,8 @@ ACTIONS: dict[str, tuple[str, ...]] = {
 }
 # Optional fields of jobs.queue (the rest of the job.v1 record).
 QUEUE_OPTIONAL = ("keys", "priority", "limits", "expires_at")
+# Optional fields of jobs.queue_job (the rest of the job.v2 record a client may set).
+QUEUE_JOB_OPTIONAL = ("project", "locales", "label", "chain", "priority")
 # Error codes in the envelope.
 ERR_TOKEN = "token"            # missing or wrong session token (HTTP 403)
 ERR_INVALID = "invalid"        # the action is malformed
@@ -113,6 +120,11 @@ def check_action(action: object) -> list[str]:
     if kind == "jobs.reorder" and "position" in action and not (
             schema.whole(action["position"]) and action["position"] >= 0):
         problems.append("jobs.reorder: position must be a whole number of 0 or more")
+    if kind == "jobs.queue_job" and action.get("job_kind") not in schema.CHILD_KINDS:
+        problems.append(f"jobs.queue_job: job_kind must be one of {', '.join(sorted(schema.CHILD_KINDS))}")
+    # Pause After {language} is the one variant of Pause; anything but a boolean is a malformed request.
+    if kind == "jobs.pause" and not isinstance(action.get("after_language", False), bool):
+        problems.append("jobs.pause: after_language must be true or false")
     if kind == "setup.apply" and action.get("confirmed_by") != "click":
         problems.append("setup.apply: confirmed_by must be 'click' (WS22: fix only after a preview)")
     return problems
@@ -142,3 +154,15 @@ def job_from_queue_action(action: Mapping, owner: Mapping, now) -> dict:
     return schema.new_job(owner, action["project"], action["locales"], now, levels=action["levels"],
                           window=action["window"],
                           expires_at=clock.parse(expires) if expires else None, **extra)
+
+
+def job_from_queue_job_action(action: Mapping, owner: Mapping, now) -> dict:
+    """The job.v2 record for a ``jobs.queue_job`` action; raises ``schema.JobRefused``.
+
+    The click that sent the action is the job's go-ahead (Activity plan 5.7): ``consent.by`` is ``click`` on the
+    surface of the *owner* record the server made after checking the token.
+    """
+    extra = {k: action[k] for k in QUEUE_JOB_OPTIONAL if k in action}
+    consent = schema.consent_record(schema.CONSENT_CLICK, owner.get("surface"), now)
+    command = action["command"] if isinstance(action["command"], Mapping) else {}
+    return schema.new_child_job(owner, action["job_kind"], command, now, consent=consent, **extra)

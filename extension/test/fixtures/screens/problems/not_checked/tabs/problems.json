@@ -44,5 +44,56 @@
       "update": null,
       "result": null
     }
-  }
+  },
+  "history": {
+    "status": "not_checked",
+    "checkedAt": null,
+    "stale": false,
+    "syncError": null,
+    "summary": {
+      "open": 0,
+      "reopened": 0,
+      "ignored": 0,
+      "closed": 0,
+      "broken": 0,
+      "warning": 0
+    },
+    "level": "ok",
+    "trend": null,
+    "issues": [],
+    "languages": [],
+    "open": [],
+    "details": [],
+    "lead": null,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null,
+    "approvalError": null,
+    "approvalAt": null,
+    "translation": true,
+    "fixPreview": null,
+    "undo": null,
+    "form": {
+      "languages": [],
+      "note": null
+    },
+    "fixAll": {
+      "count": 0,
+      "picks": []
+    },
+    "allPreview": null,
+    "allResult": null,
+    "allNote": null,
+    "notes": {
+      "detail": null,
+      "sync": null
+    },
+    "pending": null,
+    "focus": null,
+    "busy": [],
+    "dev": false,
+    "qa": null,
+    "qaPreview": null,
+    "qaNote": null
+  },
+  "historyFocus": null
 }

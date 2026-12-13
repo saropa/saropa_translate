@@ -86,11 +86,105 @@
       "result": null
     }
   },
+  "history": {
+    "status": "not_checked",
+    "checkedAt": null,
+    "stale": false,
+    "syncError": null,
+    "summary": {
+      "open": 0,
+      "reopened": 0,
+      "ignored": 0,
+      "closed": 0,
+      "broken": 0,
+      "warning": 0
+    },
+    "level": "ok",
+    "trend": null,
+    "issues": [],
+    "languages": [],
+    "open": [],
+    "details": [],
+    "lead": null,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null,
+    "approvalError": null,
+    "approvalAt": null,
+    "translation": true,
+    "fixPreview": null,
+    "undo": null,
+    "form": {
+      "languages": [
+        {
+          "locale": "zh",
+          "name": "Chinese",
+          "file": ""
+        },
+        {
+          "locale": "fr",
+          "name": "French",
+          "file": ""
+        },
+        {
+          "locale": "de",
+          "name": "German",
+          "file": ""
+        },
+        {
+          "locale": "it",
+          "name": "Italian",
+          "file": ""
+        },
+        {
+          "locale": "ja",
+          "name": "Japanese",
+          "file": ""
+        },
+        {
+          "locale": "ko",
+          "name": "Korean",
+          "file": ""
+        },
+        {
+          "locale": "pt-BR",
+          "name": "Portuguese (Brazil)",
+          "file": ""
+        },
+        {
+          "locale": "es",
+          "name": "Spanish",
+          "file": ""
+        }
+      ],
+      "note": null
+    },
+    "fixAll": {
+      "count": 0,
+      "picks": []
+    },
+    "allPreview": null,
+    "allResult": null,
+    "allNote": null,
+    "notes": {
+      "detail": null,
+      "sync": null
+    },
+    "pending": null,
+    "focus": null,
+    "busy": [],
+    "dev": false,
+    "qa": null,
+    "qaPreview": null,
+    "qaNote": null
+  },
+  "historyFocus": null,
   "rowsLocale": "",
   "snapshot": null,
   "snapshotFailed": null,
   "rowsCut": null,
   "rowsFailed": null,
+  "removals": null,
   "path": null,
-  "removeUnusedClick": null
+  "removeUnusedClick": null,
+  "fixAll": null
 }

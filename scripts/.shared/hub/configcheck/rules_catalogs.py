@@ -14,6 +14,9 @@ both "still there" and "gone":
   ``CFBundleLocalizations`` (contacts #12) or whose Android manifest has no
   ``localeConfig`` and whose Gradle file does not generate one (contacts #13).
 * Empty values in default ASP.NET global resources (web.app.dotnet N4).
+* An English ARB text with a count placeholder and no ICU plural (error
+  type A17, 2026-11-30 report): "{count} files" reads "1 files" in English
+  and cannot take the plural forms other languages need.
 
 A file a rule must judge but cannot read or parse is itself a finding: a
 rule that ran must never pass on a file it did not see, because the QA
@@ -376,6 +379,40 @@ PLACEHOLDER_UNUSED = Rule(
     summary="Template @key placeholders that the English text no longer uses",
     applies=_has_l10n_yaml, check=_check_placeholder_unused)
 
+# A placeholder name that holds a number of things: count, n, num, total, itemCount, file_count.
+_COUNT_NAME = re.compile(r"^(?:n|num|number|count|total|amount|quantity|qty|\w*_?[cC]ount|num_?\w+|\w+_total)$")
+# A plain use of a placeholder in an ICU text: {name} with nothing after the name.
+_PLAIN_SLOT = re.compile(r"\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}")
+# An ICU plural or select on any placeholder: {count, plural, ...}.
+_ICU_PLURAL = re.compile(r"\{\s*[A-Za-z_][A-Za-z0-9_]*\s*,\s*plural\s*,")
+
+
+def _check_count_without_plural(root: Path) -> list[ConfigFinding]:
+    """One finding per template ARB with English texts that show a count with no ICU plural.
+
+    ARB is ICU, so the fix is always available: ``{count, plural, =1{1 file} other{{count} files}}``.
+    A text that already has a plural for any placeholder is left alone (it chose its form on purpose).
+    """
+    out = []
+    for rel, data, lines, problem in _templates(root):
+        # A template this rule cannot read is not clean (module docstring).
+        if problem:
+            out.append(finding(COUNT_NO_PLURAL, rel, f"template ARB {problem}; counts not checked"))
+            continue
+        found = [key for key in _messages(data)
+                 if isinstance(data[key], str) and not _ICU_PLURAL.search(data[key])
+                 and any(_COUNT_NAME.match(name) for name in _PLAIN_SLOT.findall(data[key]))]
+        if found:
+            out.append(finding(COUNT_NO_PLURAL, f"{rel}:{_key_line(lines, found[0])}",
+                               f"{len(found)} English text(s) show a count with no ICU plural: {_names(found)}"))
+    return out
+
+
+COUNT_NO_PLURAL = Rule(
+    rule_id="plural.count_without_plural", severity="low",
+    summary="English ARB text shows a count with no ICU plural",
+    applies=_has_l10n_yaml, check=_check_count_without_plural)
+
 UNTRANSLATED_UNSET = Rule(
     rule_id="arb.untranslated_messages_unset", severity="low",
     summary="l10n.yaml sets no untranslated-messages-file",
@@ -400,5 +437,5 @@ RESX_EMPTY = Rule(
     applies=_has_global_resx, check=_check_resx_empty,
     audit_refs={"web.app.dotnet": "web.app.dotnet N4"})
 
-RULES = [NO_METADATA, NO_DESCRIPTION, EMPTY_VALUE, PLURAL_OVERLAP, PLACEHOLDER_UNUSED, UNTRANSLATED_UNSET, IOS_LOCALES,
-         ANDROID_LOCALES, RESX_EMPTY]
+RULES = [NO_METADATA, NO_DESCRIPTION, EMPTY_VALUE, PLURAL_OVERLAP, PLACEHOLDER_UNUSED, COUNT_NO_PLURAL,
+         UNTRANSLATED_UNSET, IOS_LOCALES, ANDROID_LOCALES, RESX_EMPTY]

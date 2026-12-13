@@ -11,7 +11,7 @@ model (default ``bge-m3``, multilingual) and compares cosine similarity. It is N
 MT pipeline and writes nothing to the translation cache. Output is advisory (soft):
 precision is UNMEASURED, so nothing here auto-deletes or gates CI.
 
-  python semantic_check.py --locales de,ja --limit 200 --out D:\\tmp\\semantic_check.json
+  python semantic_check.py --locales de,ja --limit 200 --out <folder>/semantic_check.json
   python semantic_check.py --project <folder or name> [--locales de] [--json]
 
 ``--project`` reads a hub project (see ``project_mode``) and writes a file
@@ -38,6 +38,7 @@ sys.path.insert(0, str(HERE))  # sibling imports work as script or module
 from verify_locales import discover, flatten  # noqa: E402  (path tweak first)
 import target_paths  # noqa: E402
 import ollama_url  # noqa: E402
+import machine_defaults  # noqa: E402  (scripts/.shared, put on sys.path by target_paths)
 
 # This PC's server, on the port OLLAMA_HOST names (see ollama_url).
 OLLAMA_URL = ollama_url.local_base_url() + "/api/embed"
@@ -241,7 +242,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.out:
             target_paths.require_writable(args.out, "semantic_check --out")
         return run_project(args, wanted)
-    args.out = args.out or r"D:\tmp\semantic_check.json"
+    # The scratch folder (SAROPA_TRANSLATE_SCRATCH_DIR, else the system temp folder), never a fixed drive.
+    args.out = args.out or machine_defaults.scratch_file("semantic_check.json")
     ext = target_paths.require_target("semantic_check", args.ext or str(target_paths.target_root()))
     target_paths.require_writable(args.out, "semantic_check --out")
 

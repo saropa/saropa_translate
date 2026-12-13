@@ -7,8 +7,9 @@ with ``hub.validate`` and writes a new run folder that ``bench_report`` and
 whose hard verdict changed). Contacts nothing; no model runs; the original
 folder is never changed.
 
-Usage:
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_rescore --in D:\\tmp\\bench_round1 --out D:\\tmp\\bench_round1_rescored
+Usage (from the repository root; <scratch> is any folder outside a repository, such as the
+``SAROPA_TRANSLATE_SCRATCH_DIR`` folder or the system temp folder):
+    py -3 scripts/translate.py bench_rescore --in <scratch>/bench_round1 --out <scratch>/bench_round1_rescored
 """
 from __future__ import annotations
 

@@ -6,8 +6,8 @@ caches to avoid, the harness allows only three kinds of output location:
 1. the tool's ``reports\`` folder (``data_paths.reports_dir``: git-ignored in
    a checkout, in the data folder for a bundled copy);
 2. the system temp folder;
-3. any folder that is not inside a git work tree at all (``D:\tmp\...``,
-   which the plan's commands use).
+3. any folder that is not inside a git work tree at all (such as the scratch folder of
+   ``machine_defaults.scratch_dir``, which the commands' usage lines call ``<scratch>``).
 
 Everything else is refused, including any path with a ``.cache`` component
 and anything ``target_paths.is_protected`` flags.
@@ -55,7 +55,7 @@ def out_dir_problem(path: Path | str) -> str | None:
     root = _git_root(resolved)
     if root is not None:
         return (f"{resolved} is inside the git work tree {root}; use {REPORTS_DIR}, "
-                "the temp folder, or a folder outside any repository such as D:\\tmp")
+                "the temp folder, or a folder outside any repository")
     return None
 
 

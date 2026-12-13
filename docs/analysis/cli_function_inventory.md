@@ -59,9 +59,11 @@ Commands are `scripts/translate.py <name>` unless marked `build.py`. One functio
 | 35 | `levels queue` (`--include-translated`) | Marks strings for translation | W | Hidden |
 | 36 | `levels clear` | Removes values | W | Hidden |
 | 37 | `levels approve` | Approves strings | W | Hidden |
-| 38 | `levels reject` | Rejects strings (refused by the write layer) | W | Hidden |
+| 38 | `levels reject` | Rejects a meaning: removes the value (the app shows US English), records why, the next run translates it again | W | Hidden |
 | 39 | `levels block` | Blocks strings | W | Hidden |
 | 40 | `levels unblock` | Unblocks strings | W | Hidden |
+| 40a | `levels remove-broken` (`--apply --json --backup-root`) | With the setting "Always remove broken translations" on, removes stored values failing a hard check; off, does nothing | W | Hidden |
+| 40b | `levels removals` (`--repeats --format`) | Lists every removed translation per text and language with its count | R | No |
 | | **Engines, models, storage** | | | |
 | 41 | `qwen_status` | Shows Qwen/Ollama status | R | No |
 | 42 | `nllb_status` | Shows NLLB status | R | No |

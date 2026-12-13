@@ -1,6 +1,6 @@
 # Plans
 
-Status: 2026-12-13. Cut down from 45 plans to 9: the work that is really open. Finished, obsolete and
+Status: 2026-12-13. Cut down from 45 plans to 8: the work that is really open. Finished, obsolete and
 PC-only plans moved to `history/2026.12/2026.12.13/`; their PC and model-run items are files in
 `bugs/human/` (listed below). The full design is the local, git-ignored `PLAN_translation_hub.md`.
 
@@ -14,19 +14,17 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 | Plan | What | State |
 |---|---|---|
 | [findings_surfacing.md](findings_surfacing.md) | Translation findings in VS Code's Problems panel, clickable settings notes, `path:line` gate output, a publish check, rollout | Items 1-2 built; 3-7 have build specs; waits for the owner's go |
-| [detect_missed_error_types.md](detect_missed_error_types.md) | Checks for the error types no hub check finds (8 machine-checkable, 10 not) | Plan with build order; waits for the owner's go |
 | [activity_page_and_queue.md](activity_page_and_queue.md) | One Activity view and one job queue instead of the many progress bars | Researched; build waits for the owner's go |
 | [issues_page_remaining.md](issues_page_remaining.md) | Issues history: daemon view, job failures as issues, paging, two-writer test | Open, not started |
 | [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory | Not started; its key open point (which Windows counter shows a spill) needs research on the owner's PC |
 | [workstreams/ws09_write_path.md](workstreams/ws09_write_path.md) | The one catalog write path | Built; backup retention (open item 12) not built |
 | [tm_hub_wiring.md](tm_hub_wiring.md) | Hub calls the translation memory service: write path, reuse, level history, start and stop | Open, not started; the service itself is built (WS12, closed 2026-12-13) |
-| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Blocked: waits for the owner to open the phase |
-| [workstreams/contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Quality level per string and language | Reference contract; 6 points need owner rulings (1, 2, 3, 6, 8, 9) |
+| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Tasks 1-3 prepared 2026-12-13 (`docs/RELEASE.md`); license text awaits owner approval; task 4 history scan open; 5-7 owner-gated; nothing is published |
 
 Blocked features from archived plans: overnight runs (wow feature 8) wait for ruling O3; "fix once,
-fixed everywhere" (wow feature 10) waits for the hub wiring of the translation memory (`tm_hub_wiring.md`); queueing a job with a scope
-and a time window (from WS13) waits for O3. Ordinal spellings for `de fa pl sw tr ar he fil` wait for a
-source other than CLDR, such as a native speaker (`hub/validate/ordinal_forms.py` says why per language).
+fixed everywhere" (wow feature 10) waits for the hub wiring of the translation memory
+(`tm_hub_wiring.md`); queueing a job with a scope
+and a time window (from WS13) waits for O3.
 
 ## Work on the owner's PC
 
@@ -40,6 +38,7 @@ Each file says why, the exact steps, the expected result and where to record it.
 | [QWEN4_LLAMACPP_8GB_PC_CHECKS.md](../bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md) | Qwen4-35B-A3B on an 8 GB card |
 | [MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md](../bugs/human/MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md) | Model-run checks for plural forms and wrong script |
 | [OLLAMA_OFFLOAD_SPEED_CHECK.md](../bugs/human/OLLAMA_OFFLOAD_SPEED_CHECK.md) | Ollama offload speed |
+| [MISSED_ERROR_TYPE_CHECKS_PC_RUN.md](../bugs/human/MISSED_ERROR_TYPE_CHECKS_PC_RUN.md) | Hits and false hits of the new error-type checks on the real projects (read only, no model) |
 | [TRANSLATION_MEMORY_PC_CHECKS.md](../bugs/human/TRANSLATION_MEMORY_PC_CHECKS.md) | Translation memory service on Windows, level history import, WS12 tasks 4-6 |
 
 `bugs/human/` is git-ignored; these files are force-added so cloud sessions can write them. The owner's
@@ -66,7 +65,7 @@ with a one-line note on where any remaining item went.
 | C9 | Model registry and selection (`hub.models`) | WS17 | WS17 (done) | WS08, WS10, WS11 |
 | C10 | Storage profile JSON | WS18 | WS18 (done; schema to write down) | WS09, WS11, WS12 |
 | C11 | Quality results `quality.v1.json`: benchmark report to model registry to configuration screen | WS15, WS17 | WS15 writes, WS17 stores and serves | WS08, WS13 |
-| C12 | Quality level per string and language (`missing`, `failed`, `translated`, `blind_approved`, `native_approved`, `blocked`, `outdated`), transitions, actors, history | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | WS09 enforces and stores; WS03 and the audit trigger | ruling R25 plus two decisions; of 11 points 5 settled, 6 open (1, 2, 3, 6, 8, 9) |
+| C12 | Quality level per string and language (`missing`, `failed`, `translated`, `blind_approved`, `native_approved`, `blocked`, `outdated`), transitions, actors, history | [contract_c12_quality_levels.md](history/2026.12/2026.12.13/contract_c12_quality_levels.md) | WS09 enforces and stores; WS03 and the audit trigger | ruling R25; every point settled (1-3, 6, 8, 9 by the owner on 2026-12-13) |
 | C13 | Key store: `Protector`, `key_status`, `get_key`, `set_key`, `delete_key`, `redact` | WS20 | WS20 | WS08, WS10, WS11, WS13, WS17 |
 | C14 | PC setup profile `profile.json` (`profile_version` 1) and setup gaps | WS18 | WS18 | WS08, WS09, WS10, WS11, WS12, WS13, WS17 |
 | C15 | Settings view `settings.v1` and change requests (shared and per project) | WS13 (text), WS07 (code) | WS07 | WS08, WS11, WS13 |
@@ -88,8 +87,8 @@ configuration screens, with a stated default. Converted in the workstream plans:
 | Model per language | the global selection | WS17 task 7 |
 | Cloud-API engines per project | off | WS20 open item 5 |
 | Also read an engine key from an environment variable | off | WS20 open item 2 |
-| Native reviewers may block | off | C12 open point 9 |
-| Language action scope; queue `translated` for upgrade | current project; off | C12 open point 10 |
+| Native reviewers may block (only in their own languages) | off | C12 point 9 |
+| Language action scope; queue `translated` for upgrade | current project; off | C12 point 10 |
 | Daily cap, overnight window, keep-awake, auto-pause, failure limit, job alerts, logs | 4 GPU-hours; 23:30-06:30 with 6 GPU-hours and no project until picked; only while running; plan 6.4 values; 3; start, finish, failure, every 10 percent; JSON lines, info, 30 days | WS11 task 7 |
 | Translation memory location, export folder, cross-project reuse | per-machine folder or the profiled cache folder; `saropa_translate_data` next to the hub; share exact hits | WS12 task 8 |
 

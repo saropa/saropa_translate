@@ -28,7 +28,7 @@ import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
-import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_TABS, SectionId, TabId, ToScreen, visibleTabs, isTabId, parseFromScreen,
+import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_IDS, SECTION_TABS, SectionId, TabId, ToScreen, visibleTabs, isTabId, parseFromScreen,
   sectionOf, sidebarRun } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService, projectKey, writtenLocales } from "./runService";
@@ -163,7 +163,7 @@ export interface ScreenHostDeps {
   /** The helper's ended jobs from the same poll, for TabContext.endedJobs. Absent like `jobs`. */
   endedJobs?(): JobRow[];
   /** W7: one job control on one job (extension.ts jobCommand), for TabContext.jobAction. Absent: no job buttons. */
-  jobAction?(kind: string, jobId: string): Promise<void>;
+  jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<void>;
   /**
    * Every reports folder that may hold run logs (extension.ts: logFile.logFolders for the open project), for
    * TabContext.logFolders and the Logs tab. Absent in tests and older hosts: the Logs tab then lists none.
@@ -563,6 +563,9 @@ export class ScreenHost {
 
   /** The run service changed a screen's run bar; the frame carries it. */
   runChanged(section: SectionId): void {
+    // Activity lists every screen's runs, so any run change redraws it where it is shown (an unchanged state posts
+    // nothing). Its rows change numbers in place (style guide 7.16).
+    this.sendTab("activity", true);
     // W7: the home draws the finished state of a translation or redo (its verdict, next step and Undo This Run) from
     // the run itself, whichever tab started it, so its state is sent again when a run of the Translate screen ends.
     if (section === "run" && !this.deps.runs.busy(section)) {
@@ -882,6 +885,8 @@ export class ScreenHost {
    */
   helperChanged(): void {
     this.sendTab("translate", true);
+    // Activity shows the helper's line, so every poll that changed it redraws the tab.
+    this.sendTab("activity", true);
     // Finish says when a helper job is writing this project's files, so it follows the jobs too.
     this.sendTab("finish", true);
   }
@@ -1357,7 +1362,11 @@ export class ScreenHost {
       pausedRun: () => this.deps.runs.pausedState?.(sectionOf(tab)) ?? null,
       undoPlan: (runId) => this.deps.runs.undoPlan?.(runId) ?? null,
       jobs: () => this.deps.jobs?.() ?? [],
-      jobAction: this.deps.jobAction ? (kind, jobId) => this.deps.jobAction!(kind, jobId) : undefined,
+      jobAction: this.deps.jobAction ? (kind, jobId, extra) => this.deps.jobAction!(kind, jobId, extra) : undefined,
+      // Activity: every screen's runs (running or ended, and the paused one) and a run's log, from the run service.
+      allRuns: () => SECTION_IDS.flatMap((s) => [this.deps.runs.state(s), this.deps.runs.pausedState?.(s) ?? null])
+        .filter((r): r is RunState => !!r),
+      runLog: (runId) => this.deps.runs.logOf?.(runId) ?? null,
       whenIdle: (callback) => {
         const section = sectionOf(tab);
         const waits = this.idleWaits.get(section) ?? [];

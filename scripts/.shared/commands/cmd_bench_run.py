@@ -25,7 +25,7 @@ held, another model loaded, too little free VRAM) it waits up to
 refused unless OLLAMA_NUM_PARALLEL is known and covers every slot count.
 
 Usage (dry run of the small comparison):
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_run --dry-run
+    py -3 scripts/translate.py bench_run --dry-run
 """
 from __future__ import annotations
 

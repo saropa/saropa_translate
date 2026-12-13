@@ -42,7 +42,7 @@ from hub.settings import paths
 from hub.validate import VALIDATOR_VERSION
 from hub.write import baseline as _baseline
 
-from . import catalogs, document, fixes, labels, oldchecks, project, saved, store
+from . import catalogs, document, fixes, labels, oldchecks, outdated, project, saved, store
 from . import unused as _unused
 
 # Progress step ids (docs/contracts/saropa-progress.md, health row).
@@ -52,6 +52,10 @@ STEP_SETTINGS, STEP_UNUSED, STEP_SAVE = "settings", "unused", "save"
 SETTINGS_CHECK_FAILED = "settings.check_failed"
 # rule_id of a settings note that says the settings leave out the extension's manifest strings.
 MANIFEST_NOT_LISTED = "settings.manifest_not_listed"
+# rule_id of a settings note that says a text kept in English has a translation anyway (error type A18).
+ENGLISH_ONLY_TRANSLATED = "settings.english_only_translated"
+# Keys named in one such note; the count beside them stays exact.
+_SHOWN_KEYS = 10
 # reason_key of ``issues_error``: the check finished but the issue database was not updated.
 ISSUES_SYNC_FAILED = "issues.error.sync_failed"
 
@@ -155,6 +159,26 @@ def _manifest_notes(found: project.Found) -> list[dict]:
     return [{"rule_id": MANIFEST_NOT_LISTED, "severity": "high", "evidence": d.source,
              "detail": t("health.settings.manifest_not_listed", folder=str(found.folder), file=d.source)}
             for d in detect.unlisted(files.detected(found.folder), sources)]
+
+
+def _english_only_notes(judged: catalogs.Catalogs) -> list[dict]:
+    """A note per language file holding values for texts the settings keep in English (error type A18).
+
+    The run never sends such a text (``translate.runner._skip_reason``), so the value is either a stray
+    translation to remove or a sign that the setting is out of date; the note says which file and keys.
+    """
+    notes = []
+    seen: set[str] = set()
+    for pair in judged.pairs:
+        keys = pair.result.get("english_only_translated") or []
+        # One note per file, also when several English files share it.
+        if not keys or pair.path in seen:
+            continue
+        seen.add(pair.path)
+        shown = ", ".join(keys[:_SHOWN_KEYS]) + (f" and {len(keys) - _SHOWN_KEYS} more" if len(keys) > _SHOWN_KEYS else "")
+        notes.append({"rule_id": ENGLISH_ONLY_TRANSLATED, "severity": "low", "evidence": pair.path,
+                      "detail": t("health.settings.english_only_translated", count=len(keys), keys=shown)})
+    return notes
 
 
 def _with_fixes(notes: list[dict]) -> list[dict]:
@@ -304,12 +328,15 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     cache_stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
     previous = store.load_files(hub, found.folder, cache_stamp) if incremental else {}
     names = _language_names(config)
+    # The outdated record of the last check; None on the first one (no warnings can be told yet).
+    history = outdated.load(hub, found.folder)
     try:
         judged = catalogs.read(found.folder, config, previous=previous, incremental=incremental,
                                on_source=lambda done, total: progress(STEP_SOURCE, done, total,
                                                                       document.SOURCE_LOCALE, None),
                                on_locale=lambda tag, done, total: progress(STEP_LOCALE, done, total, tag,
-                                                                           names.get(tag, tag)))
+                                                                           names.get(tag, tag)),
+                               history=history)
         known = _baseline.load(_baseline.baseline_path(found.folder))
         # Dismissed warnings leave before anything is counted, so every screen agrees.
         labels.drop_dismissed(judged, found.folder, hub)
@@ -323,6 +350,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         _add_settings(doc, found, doctor, progress)
         return Outcome(doc, str(exc))
     doc["state"] = document.OK
+    # Said on the document, so a screen can tell "no outdated texts" from "not known yet".
+    doc["outdated_tracking"] = outdated.TRACKING if history is not None else outdated.FIRST_CHECK
     c5_extra: list[dict] = []
     checked: list[str] | None = None
     # The settings check reads the whole project tree; only on request.
@@ -334,6 +363,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     if doctor:
         progress(STEP_SETTINGS, None, None, None, None)
         doc["settings_notes"], c5_extra, checked = _settings_notes(found)
+        # Needs the judged files, so it is added here rather than in the tree-only settings check.
+        doc["settings_notes"] += _with_fixes(_english_only_notes(judged))
     progress(STEP_UNUSED, None, None, None, None)
     try:
         scanned = _unused.scan(found.folder, config)
@@ -346,6 +377,7 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
                                        rows_locale=rows_locale)
     progress(STEP_SAVE, 0, 1, None, None)
     outcome = Outcome(doc)
+    _add_removals(doc, hub, found, outcome.notes)
     doc["saved_translations"], saved_note = saved.count(hub, found.folder, config)
     outcome.notes += [n for n in (saved_note, fixes.fill(doc["problems"], judged, found.folder, config, hub)) if n]
     counts = document.counts_by_kind(rows, unused_count)
@@ -368,11 +400,56 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
             store.save_files(hub, found.folder, cache_stamp, judged.cache)
         store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
                         audit_file=doc["audit_file"])
+        # The record the next check compares with: this check's translations and their anchors.
+        outdated.save(hub, found.folder, outdated.collect(judged.pairs))
     except OSError as exc:
         # The result is right; only the next check is slower and has no change note.
         outcome.notes.append(f"cache: {exc}")
     progress(STEP_SAVE, 1, 1, None, None)
     return outcome
+
+
+def _add_removals(doc: dict, hub: Path, found: project.Found, notes: list[str]) -> None:
+    """Every removed translation, per text and language with its count (C12 points 1-2); reads only.
+
+    The project's level history is the record (``hub.memory.removals``). Each problem row of a removed
+    text gets ``removed`` (``{count, by_setting, repeat}``), so a text that broke again shows how often it
+    did. A damaged history is said in ``removals.error``, never read as "nothing removed"; the check
+    itself stays ``ok``.
+
+    ``auto_ready`` is true when the setting is on and the project, by its registered name, may be written
+    (``hub.write.approval``): the screens then run ``levels remove-broken --apply`` after a check that found
+    broken text. The check itself never writes the project.
+    """
+    from hub.memory import removals  # noqa: PLC0415
+
+    block = document.empty_removals()
+    block["always_remove"] = removals.enabled(hub)
+    block["auto_ready"] = block["always_remove"] and found.registered and _may_write(found, hub)
+    try:
+        removed = removals.of_project(found.folder)
+        block.update(removals.summary(removed, document.REMOVAL_ROWS))
+    except (StoreReadError, OSError) as exc:
+        removed = []
+        block["error"] = "unreadable"
+        notes.append(f"removals: {exc}")
+    doc["removals"] = block
+    by_text = {(r.resource, r.key, r.locale): r for r in removed}
+    for row in doc["problems"]:
+        hit = by_text.get((row["resource"], row["key"], row["locale"]))
+        row["removed"] = ({"count": hit.count, "by_setting": hit.by_setting, "repeat": hit.repeat}
+                          if hit else None)
+
+
+def _may_write(found: project.Found, hub: Path) -> bool:
+    """True when the project may be written by its registered name (the gate every writing command shares)."""
+    from hub.cli._common import Target  # noqa: PLC0415
+    from hub.write import approval  # noqa: PLC0415
+
+    try:
+        return approval.write_refusal(Target(found.name, found.folder, True), hub) is None
+    except Exception:  # noqa: BLE001 - an unreadable project list must not fail a finished check; it reads "no"
+        return False
 
 
 def _sync_issues(hub: Path, found: project.Found, doc: dict, rows: list[dict], doctor: bool, stamp_time: str,

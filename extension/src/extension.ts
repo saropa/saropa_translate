@@ -88,6 +88,7 @@ import { AutoCommit } from "./git/autoCommit";
 import { filtersOf, previewFilterArgs } from "./screens/tabs/reviewFilters";
 import { TRANSLATE_KEY } from "./screens/tabs/translate";
 import { AfterRunAuto } from "./services/afterRunAuto";
+import { AlwaysRemoveBroken } from "./services/alwaysRemoveBroken";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
 import { KeptStore } from "./screens/tab";
@@ -214,6 +215,8 @@ class Extension {
   private readonly autoCommit: AutoCommit;
   /** The project's own steps after a translation run, after the Git step when one is on (UI plan 9.6). */
   private readonly afterRun: AfterRunAuto;
+  /** The setting "Always remove broken translations" carried out after each project check (C12 points 1-2). */
+  private readonly alwaysRemove: AlwaysRemoveBroken;
   /** The three screens (Setup, Translate, Check). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
@@ -392,6 +395,15 @@ class Extension {
       // The before-commit steps ended: the automatic commit goes on, or stops with the failed step's reason.
       prepared: (folder, failure) => this.autoCommit.prepared(folder, failure),
     });
+    this.alwaysRemove = new AlwaysRemoveBroken({
+      t, start: (request) => this.runs.start(request), log: (line) => this.log.appendLine(line),
+      acting: () => this.screens.writingAction(),
+      // The removal is the setting's, not a click's: the window says so once, with the way to the list.
+      removed: (count, project) => this.notices.offer({ severity: "info",
+        text: count === 1 ? t("Removed 1 broken translation in {project} (Always remove broken translations is on). The app shows US English there.", { project })
+          : t("Removed {count} broken translations in {project} (Always remove broken translations is on). The app shows US English there.", { project, count }),
+        actions: [{ label: t("Show Removed Translations"), run: () => this.openScreen("problems") }] }),
+    });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
       logFolders: () => this.logFoldersNow(),
@@ -429,7 +441,9 @@ class Extension {
       jobs: () => (this.lastStatus?.jobs || []).filter((j) => !FINAL_JOB_STATES.has(j.state)),
       // Finish reads Git again after a job's end, also one that started and ended before it was ever drawn.
       endedJobs: () => (this.lastStatus?.jobs || []).filter((j) => FINAL_JOB_STATES.has(j.state)),
-      jobAction: (kind, jobId) => this.jobCommand(kind, jobId),
+      // Activity passes the control's extra fields (a queue position, Pause After {language}) and shows its outcome in
+      // the list itself, so a success raises no notice.
+      jobAction: (kind, jobId, extra) => this.jobCommand(kind, jobId, extra, true),
       // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
       // project whose translation files were not detected could never be pointed at them.
       pickFile: async (request) => {
@@ -1072,23 +1086,13 @@ class Extension {
     }
     // The tooltip's paths become links (style guide 7.15).
     paintBar(this.bar, item, (id) => new vscode.ThemeColor(id), (text) => linkedTooltip(text, this.projectFolder()));
-    // A running or paused translation's click focuses the sidebar's run rows (with Pause, Resume and Stop); any other
-    // run's click opens the tab that shows it; every other click that opens a screen opens the Translate home (W9: it
-    // took over Overview's language table).
+    // Activity plan section 3: a run under way or paused (any kind) and a check at work open Activity, the one list
+    // of what runs and waits, with its controls; every other click that opens a screen opens the Translate home (W9:
+    // it took over Overview's language table).
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
-      // A check at work opens What Is Running, which names it, its project and its time.
-      : item.click === "running" ? "saropaTranslate.showRunning"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
-        // Fix (review): a paused translation run or redo waits in the sidebar's Translate section (with Resume), which
-        // the click now selects (its row, by id); it opened the Translate page, which no longer draws the run. Any
-        // other paused run opens the tab that shows it.
-        : item.click === "paused" && paused ? (sidebarRun(paused) ? { command: SHOW_RUN_COMMAND, title: t("Resume"), arguments: [paused.id] }
-          : { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [panelTab(paused), undefined, STATUS_CLICK] })
-          // Fix (W1, B2): a run under way opened Overview; its click now opens where it is shown. Fix (review): a
-          // translation or redo is shown by the sidebar's run rows, so the click selects its row; any other run
-          // opens its own tab.
-          : item.click === "run" && run ? (sidebarRun(run) ? { command: SHOW_RUN_COMMAND, title: t("Open"), arguments: [run.id] }
-            : { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [panelTab(run), undefined, STATUS_CLICK] })
+        : item.click === "running" || (item.click === "paused" && paused) || (item.click === "run" && run)
+          ? { command: "saropaTranslate.openScreen", title: t("Activity"), arguments: ["activity", undefined, STATUS_CLICK] }
           // A failed check's click opens the tab that shows it, with its failure card.
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab, undefined, STATUS_CLICK] }
           : { command: "saropaTranslate.openScreen", title: t("Translate"), arguments: ["translate", undefined, STATUS_CLICK] };
@@ -1980,6 +1984,8 @@ class Extension {
       }
       this.suite.checkDone(result, this.projectFolder());
       this.noticeNewBroken(result);
+      // With the setting on, broken text the check found is removed (its own run, with a backup).
+      this.alwaysRemove.checkDone(result);
       // Review's newest list may be the go-ahead for the automatic commit after review.
       this.autoCommit.checkDone(result);
       // A Git step settled by hand (Finish's Commit, or the automatic commit turned off) releases the waiting steps.
@@ -2534,9 +2540,17 @@ class Extension {
    * One job control through the live bridge, with its outcome shown. `jobId` (W4): the job of the sidebar row whose
    * icon was clicked, so no list is shown; a job that can no longer take the action gets the same line as none.
    */
-  private async jobCommand(kind: string, jobId?: string): Promise<void> {
+  private async jobCommand(kind: string, jobId?: string, extra?: Record<string, unknown>, quiet = false): Promise<void> {
     // A job control needs the helper, so the click starts it itself.
     if (!this.lastStatus && !(await this.helperUp())) {
+      return;
+    }
+    // Activity's Resume Line names no job: the helper's whole line waits after a PC restart or a helper crash.
+    if (kind === "jobs.resume_line") {
+      if (!(await this.setupReady())) {
+        return;
+      }
+      await this.sendJobAction({ kind }, t("Resume Line"), quiet);
       return;
     }
     const jobs = this.jobsFor(kind).filter((j) => jobId === undefined || j.job_id === jobId);
@@ -2551,8 +2565,9 @@ class Extension {
       void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
       return;
     }
-    const action: Action = { kind, job_id: pick.job.job_id };
-    if (kind === "jobs.priority" || kind === "jobs.reorder") {
+    // Activity's controls carry their own fields (a queue position, after_language); only the palette asks for them.
+    const action: Action = { ...(extra ?? {}), kind, job_id: pick.job.job_id };
+    if ((kind === "jobs.priority" || kind === "jobs.reorder") && extra === undefined) {
       const value = await vscode.window.showInputBox({ prompt: kind === "jobs.priority" ? t("Priority (0 or more)")
         : t("Queue position (0 is first)"), validateInput: (v) => /^\d+$/.test(v.trim()) ? null : t("Enter a whole number of 0 or more.") });
       if (value === undefined) {
@@ -2569,6 +2584,14 @@ class Extension {
     if ((kind === "jobs.run_now" || kind === "jobs.resume") && this.refuseJobStart(pick.job)) {
       return;
     }
+    await this.sendJobAction(action, pick.label, quiet);
+  }
+
+  /**
+   * Send one job action to the helper and say its outcome: a success in a notice unless `quiet` (Activity shows it in
+   * its own list), a refusal or failure always in a notice naming the helper's log.
+   */
+  private async sendJobAction(action: Action, label: string, quiet: boolean): Promise<void> {
     // The helper may have stopped while the person was choosing; then the action is refused in words.
     const bridge = this.bridge();
     if (!bridge) {
@@ -2579,7 +2602,9 @@ class Extension {
     const answer = await bridge.handle({ type: "act", id: 0, request: action });
     if (answer?.ok) {
       // The job's own words, never the action's id ("jobs.pause"), which means nothing to a person.
-      void vscode.window.showInformationMessage(t("Done: {job}.", { job: pick.label }));
+      if (!quiet) {
+        void vscode.window.showInformationMessage(t("Done: {job}.", { job: label }));
+      }
       void this.refresh(false);
     } else {
       const failed = failureOutcome(answer, t, this.helperLogPlace());
