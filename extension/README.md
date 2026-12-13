@@ -69,7 +69,8 @@ The full list is under **Settings > Extensions > Saropa Translate**.
 ## Your files and data
 
 - Translated files are written into your project and left for you to review and commit; the
-  extension never commits, pushes or edits `.gitignore`.
+  extension commits or pushes only when the project turns on its automatic commit (off by
+  default), and never edits `.gitignore`.
 - Runs keep a log without color codes or secrets, under `reports/` in the open folder (or in the
   data folder for a read-only project).
 - Translation runs use the local model through Ollama on your computer.
@@ -96,4 +97,7 @@ Maintainers release with `py -3 scripts/publish.py` (a dry run unless `full` is 
 
 ## License
 
-MIT. The bundled icon font is VS Code's `@vscode/codicons` (CC BY 4.0).
+MIT. Bundled third-party material keeps its own license, and each notice ships with it: VS Code's
+`@vscode/codicons` icon font (CC BY 4.0), the `flag-icons` flag pictures (MIT) and tables derived
+from Unicode CLDR data (Unicode License v3). Translation models are not included; each is
+downloaded on a click under its publisher's license, which Setup shows.

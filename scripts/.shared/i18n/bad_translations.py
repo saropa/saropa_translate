@@ -42,6 +42,7 @@ from verify_locales import (  # noqa: E402  (path tweak above must run first)
 )
 
 import target_paths  # noqa: E402  (sibling; HERE is already on sys.path)
+import machine_defaults  # noqa: E402  (scripts/.shared, put on sys.path by target_paths)
 
 # saropa_translate: target from target_paths.py, not this file's location.
 EXT = target_paths.target_root()
@@ -548,7 +549,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="exit 1 if any HARD flag ships")
     ap.add_argument("--purge", action="store_true",
                     help="delete HARD-flagged entries from the MT cache (next generate refills)")
-    ap.add_argument("--out", default=r"D:\tmp\bad_translations.json", help="candidates JSON")
+    # The scratch folder (SAROPA_TRANSLATE_SCRATCH_DIR, else the system temp folder), never a fixed drive.
+    ap.add_argument("--out", default=machine_defaults.scratch_file("bad_translations.json"), help="candidates JSON")
     # None, not the default folder, so an explicit --ext beside --project can be refused.
     ap.add_argument("--ext")
     ap.add_argument("--project", help="check a project's saved translations: folder or registered name")

@@ -89,7 +89,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { nextStep, plan, stepped, stoppedIn, unstepped } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
-  BLOWUP_CHECK, FixAllView, FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
+  BLOWUP_CHECK, FixAllView, FocusArgs, LABEL_KIND, LabelItem, OWN_CHECK_KINDS, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs, revertEnglishArgs,
   RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
@@ -2267,12 +2267,16 @@ async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promi
     setNotice(ctx, "warn", ctx.t("These texts cannot be marked as fine here. Edit them instead."));
     return;
   }
-  // Short labels go to their own command in one run; every other check is accepted row by row.
-  const labelRows = fine.filter((r) => r.kind === LABEL_KIND);
-  const others = fine.filter((r) => r.kind !== LABEL_KIND);
+  // Short labels and outdated texts go to their own command, one run per kind; every other check is accepted row by
+  // row. Fix: an outdated row's check (text.outdated) is no validator finding, so set --accept-finding refused it.
+  const ownKinds = Object.keys(OWN_CHECK_KINDS).filter((kind) => fine.some((r) => r.kind === kind));
+  const others = fine.filter((r) => !(r.kind in OWN_CHECK_KINDS));
   // Named before the first run, so a Stop on the labels still lists the other rows as not done (steps.ts).
-  plan(ctx, [...(labelRows.length ? [labelsItem(ctx)] : []), ...rowItems(ctx, others).values()]);
-  const labels = labelRows.length ? await dismissLabels(ctx, labelRows, reason) : [];
+  plan(ctx, [...(ownKinds.length ? [labelsItem(ctx)] : []), ...rowItems(ctx, others).values()]);
+  const labels: LabelItem[] = [];
+  for (const kind of ownKinds) {
+    labels.push(...await dismissLabels(ctx, fine.filter((r) => r.kind === kind), reason, kind));
+  }
   const checks = new Map(others.map((r) => [r.id, firstCheck(ctx, r)]));
   // After a Stop during the short labels' run, eachRow starts none of the other rows.
   const written = others.length ? await eachRow(ctx, others,
@@ -2320,10 +2324,11 @@ async function doAcceptLong(ctx: TabContext, row: RowView, note: unknown): Promi
  * Dismiss short-label warnings: the given rows, or with null every one the project has (more than
  * the list shows). Returns the texts the tool says it dismissed.
  */
-async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: string): Promise<LabelItem[]> {
+async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: string,
+  kind: string = LABEL_KIND): Promise<LabelItem[]> {
   const mem = memoryOf(ctx);
-  // The rows that leave the list: the chosen ones, or every listed short label.
-  const leaving = rows ?? problemsState(ctx).rows.filter((r) => r.kind === LABEL_KIND);
+  // The rows that leave the list: the chosen ones, or every listed row of this kind.
+  const leaving = rows ?? problemsState(ctx).rows.filter((r) => r.kind === kind);
   const ids = leaving.map((r) => r.id);
   startRows(ctx, mem, ids);
   const file = rows
@@ -2331,7 +2336,7 @@ async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: st
   let outcome: RunOutcome;
   try {
     outcome = await ctx.run({ label: ctx.t("Dismissing short label warnings"), script: "translate",
-      args: dismissLabelArgs(projectArg(ctx), file, reason), log: "onFailure", item: labelsItem(ctx),
+      args: dismissLabelArgs(projectArg(ctx), file, reason, OWN_CHECK_KINDS[kind]), log: "onFailure", item: labelsItem(ctx),
       // Review fix: this declared the leaving rows' languages, so those rows read as being written. findings
       // accept only records the dismissal (protected.jsonl, or the tool's store); no translation file changes.
       writesProject: true, writesLocales: [] });
@@ -2751,16 +2756,21 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
   // What is still not undone, kept for the next Undo (the labels as one part, then each row).
   let labelsLeft: LabelItem[] = [];
   const rowsLeft: typeof undo.rows = [];
-  // Dismissed short labels come back with one run.
-  if (undo.labels?.length) {
-    const file = problemsFiles.writeTemp(JSON.stringify(undo.labels));
+  // Dismissed short labels (and outdated texts) come back with one run per check.
+  const byCheck = new Map<string, LabelItem[]>();
+  for (const item of undo.labels ?? []) {
+    const check = item.check || OWN_CHECK_KINDS[LABEL_KIND];
+    byCheck.set(check, [...(byCheck.get(check) ?? []), item]);
+  }
+  for (const [check, items] of byCheck) {
+    const file = problemsFiles.writeTemp(JSON.stringify(items.map(({ resource, key, locale }) => ({ resource, key, locale }))));
     try {
       const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
-        args: restoreLabelArgs(projectArg(ctx), file), log: "onFailure", item: labelsItem(ctx),
+        args: restoreLabelArgs(projectArg(ctx), file, check), log: "onFailure", item: labelsItem(ctx),
         // findings unaccept only removes the dismissal records: no translation file changes (review fix).
         writesProject: true, writesLocales: [] });
-      failed += outcome.ok ? 0 : undo.labels.length;
-      labelsLeft = outcome.ok ? [] : undo.labels;
+      failed += outcome.ok ? 0 : items.length;
+      labelsLeft = outcome.ok ? labelsLeft : [...labelsLeft, ...items];
       log = outcome.ok ? log : outcome.log;
     } finally {
       problemsFiles.removeTemp(file);

@@ -181,7 +181,7 @@ export interface PrereqData {
 
 /** The fixed problem kinds (C-D). */
 export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_broken" | "english_left" | "garbage" | "short_label" | "brand_changed"
-  | "script_wrong" | "missing" | "unused";
+  | "script_wrong" | "outdated" | "missing" | "unused";
 export type ProblemSeverity = "broken" | "warning" | "missing" | "unused";
 
 /** One removed text of project-check.v1 `removals.rows` (hub.memory.removals.Removal.as_dict). */

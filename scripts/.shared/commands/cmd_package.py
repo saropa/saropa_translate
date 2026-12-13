@@ -83,16 +83,8 @@ TOOL_PATH_EXAMPLES = (
     # Fix: the fallback when SystemRoot is unset (after_run/runner.py) is the bare Windows
     # folder, which "c:/windows/system32" did not cover; the one entry covers both.
     "c:/windows",
-    "d:/tmp",
-    # Fix: written without the slash so the bare folder in a docstring (after_run/python.py)
-    # passes too; the boundary rule below still refuses a longer name such as "python314".
-    "d:/tools/python",
-    # The fixed install folders the Python scan looks in (after_run/python.py, Saropa Workspace's
-    # list), and the PythonNNN placeholder its docstring names for the versioned ones.
-    "c:/python",
-    "d:/python",
-    "c:/pythonnnn",
-    "d:/src/saropa_translate/scripts/",
+    # WS19 task 3: the development PC's own folders (scratch folder, Python tools folder, checkout)
+    # are no longer accepted here; they live only in TOOL_PATH_DEFAULTS_FILE, as setting defaults.
     "d:/path/",
     "d:/data/",
     "d:/my run",
@@ -100,6 +92,11 @@ TOOL_PATH_EXAMPLES = (
     # A comment's example of a drive-relative join (write/backup.py), like "d:/x" above.
     "c:/x",
 )
+
+# The one tool file whose drive paths are machine setting defaults, not examples (WS19 task 3):
+# each is used only when its folder exists, and an environment variable overrides it. Every
+# other drive path in shipped code still refuses the package.
+TOOL_PATH_DEFAULTS_FILE = "scripts/.shared/machine_defaults.py"
 
 # Everything a .vsix may hold (names inside the zip). An allowlist, so a new
 # private file is refused until someone adds it here on purpose.
@@ -250,6 +247,9 @@ def text_problems(name: str, text: str, user: str, bundled: bool = False) -> lis
     problems: list[str] = []
     for label, pattern in FORBIDDEN.items():
         # Every match is looked at, so an accepted example cannot hide a later real path.
+        # The defaults file is exempt from the drive-path rule only, never from the secret rules.
+        if bundled and label == "drive path" and name.endswith(TOOL_PATH_DEFAULTS_FILE):
+            continue
         found = next((m for m in pattern.finditer(text)
                       if not (bundled and label == "drive path"
                               and _is_example_path(text[m.start():m.start() + 80]))), None)

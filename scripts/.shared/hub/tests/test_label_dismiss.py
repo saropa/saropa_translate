@@ -128,6 +128,20 @@ class LabelDismissTests(unittest.TestCase):
         write_json(self.project / FILE, dict(GERMAN, ok="Okay!"))
         self.assertEqual([r["key"] for r in self.labels(self.check())], ["ok"])
 
+    def test_outdated_warnings_are_dismissed_the_same_way(self):
+        """``findings accept --check text.outdated`` hides an outdated row for that exact translation (A10)."""
+        self.check()
+        write_json(self.project / "lib/l10n/app_en.arb", dict(ENGLISH, bye="Goodbye for now"))
+        rows = [r for r in self.check()["problems"] if r["kind"] == "outdated"]
+        self.assertEqual([(r["key"], r["checks"]) for r in rows], [("bye", ["text.outdated"])])
+        self.approve()
+        done = self.run_cli("findings", "accept", self.arg, "--all", "--check", "text.outdated", "--reason", "fine",
+                            "--format", "json")
+        self.assertEqual((done["count"], done["check"]), (1, "text.outdated"))
+        self.assertEqual([r for r in self.check()["problems"] if r["kind"] == "outdated"], [])
+        # The short labels were not touched by that dismissal.
+        self.assertEqual({r["key"] for r in self.labels(self.check())}, {"ok", "go"})
+
     def test_known_problems_list_covers_them(self):
         """The first known list takes them, and a shrink keeps them."""
         self.check()
