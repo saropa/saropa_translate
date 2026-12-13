@@ -523,8 +523,8 @@ describe("project choices (screens)", () => {
     assert.ok(l.root.textContent.includes("None ticked: every language takes part."));
   });
 
-  /** The Regional English part of Setup > Languages, which holds the held-copy note and its Allow Changes. */
-  const regionalPart = (root: FakeElement) => root.findAll((e) => e.getAttribute("data-fold") === "languages.regional")[0];
+  /** The Tone and wording fold of Setup > Languages: its Regional English section holds the held-copy note and its Allow Changes. */
+  const regionalPart = (root: FakeElement) => root.findAll((e) => e.getAttribute("data-fold") === "languages.wording")[0];
 
   it("Languages says the tool keeps the choices while changes are not allowed", () => {
     // The fixture's project check registers my_app (approved), so the tool's flag is laid over here.

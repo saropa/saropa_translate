@@ -75,3 +75,14 @@
 /* App files (After translation finishes): each set's copy with its list and how it was decided, on one wrapping line. */
 .lang-app { display: grid; gap: var(--space-2); }
 .lang-app-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
+
+/* Density limit: a fold holds flat sections (a small title over its content), not boxes. A hairline parts them. */
+.lang-section, .lang-flat, .lang-flat-holder { display: flex; flex-direction: column; gap: var(--space-2); }
+.lang-section + .lang-section, .lang-section + .lang-notes, .lang-notes + .lang-section {
+  padding-top: var(--space-3); border-top: 1px solid var(--screen-border);
+}
+/* A section or flattened fold title: the name, its count or status, and the (i) tooltip on one line. */
+.lang-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+/* The (i) icon: a quiet, focusable mark whose tooltip holds the explanation; it runs nothing. */
+.lang-info { display: inline-flex; align-items: center; margin-left: var(--space-1); color: var(--screen-muted); cursor: help; }
+.lang-info:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 2px; }
