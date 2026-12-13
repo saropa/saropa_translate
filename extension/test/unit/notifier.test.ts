@@ -242,10 +242,10 @@ describe("the new-broken notice says it was a check, since when, and why (owner 
   const before = brokenByLanguage(reasoned({ ar: { garbage: 1 }, he: { garbage: 2 } }));
   const after = brokenByLanguage(reasoned({ ar: { garbage: 2 }, he: { garbage: 4, script_wrong: 5 } }));
 
-  it("names the check, the earlier check, files changed outside the tool, and the reasons", () => {
+  it("names the project, the earlier check, the files that changed, and the reasons", () => {
     const n = newBrokenNotice({ ...base, before, after }, t, time, words)!;
-    assert.match(n.text, /^Found by a check of contacts at 14:29, compared with the check at 13:56: 8 more texts translated wrongly in 2 languages\./);
-    assert.match(n.text, /3 language files were changed by something else/);
+    assert.match(n.text, /^contacts, since the check at 13:56: 8 more texts translated wrongly in 2 languages\./);
+    assert.match(n.text, /3 files changed since then, by a commit, a merge or an edit/);
     assert.match(n.text, /Reasons: Wrong writing system \(5\), Damaged text \(3\)\.$/);
     // Two languages and two reasons: Problems opens on all wrong translations.
     assert.deepEqual(n.focus, { severity: "broken" });
@@ -257,10 +257,16 @@ describe("the new-broken notice says it was a check, since when, and why (owner 
     assert.match(n.text, /In between, this ran in this window: Translate 4 languages, ended 14:10\./);
   });
 
-  it("does not claim the files changed when the check read every file again", () => {
+  it("blames the updated checker, not changed files, when the check read every file again", () => {
     const n = newBrokenNotice({ ...base, before, after, reread: 23, reused: 0 }, t, time, words)!;
-    assert.match(n.text, /read every file again/);
-    assert.doesNotMatch(n.text, /were changed by something else/);
+    assert.match(n.text, /The checker was updated/);
+    assert.doesNotMatch(n.text, /files changed since then/);
+  });
+
+  it("says the check time once and never calls English files language files", () => {
+    const n = newBrokenNotice({ ...base, before, after }, t, time, words)!;
+    assert.equal((n.text.match(/13:56|14:29/g) || []).length, 1);
+    assert.doesNotMatch(n.text, /language files|something else/);
   });
 
   it("narrows Show These Texts to one language and one reason when only those grew", () => {

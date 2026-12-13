@@ -1,6 +1,6 @@
 # BUG: One crashing settings rule ends the whole `doctor` command
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -72,19 +72,19 @@ No model run is involved.
 
 ## Changes Made
 
-None.
+`doctor_findings` (`hub/cli/audit.py`) takes `failures` and passes it to `configcheck.run`. `doctor` (`hub/cli/doctor.py`) prints each crashed rule as a `settings.check_failed` note (text and `--json`) with what to do, keeps the other findings and exits 1. `audit --doctor` passes `failures` to `checked_rules` and leaves crashed rules out of `config_checks`. New string in `l10n/locales/en/cli.json`.
 
 ---
 
 ## Tests Added
 
-None.
+`scripts/.shared/hub/tests/test_doctor_rule_crash.py` (new).
 
 ---
 
 ## Commits
 
-None.
+`cdb4c8b3`.
 
 ---
 
