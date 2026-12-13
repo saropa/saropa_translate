@@ -1133,7 +1133,14 @@
     const addAll = addable > 1 ? kit.button({ label: t("overview.notes.add_all", { count: kit.number(addable) }), icon: "add",
       onClick: function () { ctx.op("addAllResources", null); } }) : null;
     const places = g.items.filter(function (n) { return n.evidence; }).map(function (n) {
-      return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: n.evidence, title: n.detail }),
+      // The evidence opens at its line when the tool named a file that is on disk (findings surfacing item 4);
+      // an older tool's note stays plain text, and a file that is gone says so instead of a dead link.
+      const label = n.ref
+        ? kit.button({ label: n.evidence, kind: "link", icon: "go-to-file", busyOnClick: false,
+          ariaLabel: t("overview.notes.open_aria", { place: n.evidence }), onClick: function () { ctx.openRef(n.ref); } })
+        : el("code", { class: "kit-path", text: n.evidence, title: n.detail });
+      return el("li", { class: "ov-source-item" }, [label,
+        n.gone ? el("span", { class: "kit-muted", text: t("overview.notes.file_gone") }) : null,
         // Adding is the existing, approval-gated change of the tool's copy; the save bar asks before writing.
         // Fix: the outcome went to the "general" slot, which a failed first check does not draw, so the click
         // showed nothing. The target sends the run bar and result to this card.

@@ -613,6 +613,8 @@ class SettingsInEveryStateTests(_Base):
                          {"rule_id": "test.always", "severity": "medium", "detail": "seen", "evidence": "README.md"})
         self.assertTrue(note["fix"])
         self.assertEqual(note["title"], "test.always")
+        # A bare-path note gets its file and a null line (findings surfacing item 4), evidence unchanged.
+        self.assertEqual((note["file"], note["line"]), ("README.md", None))
         self.assertEqual(len(doc["settings_notes"]), 1)
         self.assert_nothing_written()
 
@@ -762,6 +764,8 @@ class SettingsInEveryStateTests(_Base):
         self.assertEqual(by_id["test.good"]["detail"], "found")
         failed = by_id["settings.check_failed"]
         self.assertEqual((failed["severity"], failed["evidence"]), ("high", "test.crash"))
+        # A failed-check note's evidence names a rule, not a file, so it opens nothing.
+        self.assertEqual((failed["file"], failed["line"]), (None, None))
         self.assertIn("ValueError: bad rule", failed["detail"])
 
     def test_crashing_rule_is_not_listed_as_checked(self):

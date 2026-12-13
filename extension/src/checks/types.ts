@@ -221,8 +221,13 @@ export interface ProjectCheck {
   unused: { key: string; resource: string; dynamic: boolean; reason?: string; pattern?: string; where?: { file: string; line: number }[];
     /** The English file and the key's line in it (null when unknown); absent from older tool versions. */
     file?: string; line?: number | null }[];
-  /** `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions. */
-  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string }[] | null;
+  /**
+   * `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions.
+   * `file` and `line` are `evidence` split by the tool (a bare path: line null; a failed-check note: both
+   * null); absent from older tool versions, which then show `evidence` as text. Never parsed here.
+   */
+  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string;
+    file?: string | null; line?: number | null }[] | null;
   /** True when the settings check was skipped because the project folder is the hub's own repository; absent otherwise. */
   hub_repo?: boolean;
   release: { ready: boolean; blockers: { kind: string; count: number }[] };

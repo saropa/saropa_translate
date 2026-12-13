@@ -237,7 +237,11 @@ export interface OverviewState {
    * ruleId, title and fix let the screen group the near-identical notes of one kind into one card with
    * one fix (no warning without its fix); the tool sends the fix, never the screen.
    */
-  notes: { level: StatusLevel; detail: string; evidence: string; ruleId: string; title: string; fix: string }[] | null;
+  notes: { level: StatusLevel; detail: string; evidence: string; ruleId: string; title: string; fix: string;
+    /** Opens the evidence file at its line (openRef); null when the note names no file or the tool is older. */
+    ref: string | null;
+    /** True when the note names a file that is not on disk any more: the card says so instead of a dead link. */
+    gone: boolean }[] | null;
   /** True when the project is the tool's own folder: the settings check is skipped and the screen says so (neutral line). */
   hubRepo: boolean;
   /** The project's language settings, for the add picker, the file choice and the save bar. */
@@ -416,7 +420,33 @@ export function notesOf(doc: ProjectCheck | null | undefined, ctx: TabContext): 
   // A tool older than the fix sentences sends none: the kind's own name and the "Refresh" step still
   // say what to do, so an old tool never produces a bare warning.
   return doc.settings_notes.map((n) => ({ level: noteLevel(n.severity), detail: n.detail, evidence: n.evidence,
-    ruleId: n.rule_id, title: n.title || n.rule_id, fix: n.fix || "" }));
+    ruleId: n.rule_id, title: n.title || n.rule_id, fix: n.fix || "", ...notePlace(n, ctx) }));
+}
+
+/**
+ * Where one settings note opens: a token for its file at its line, or why there is none.
+ *
+ * Only the tool's own `file` and `line` fields are read (findings surfacing item 4): an older document
+ * without them shows the evidence as plain text, because a second parser here could split it differently.
+ * A file that is gone gets `gone` so the card says so; a click must never open nothing.
+ */
+export function notePlace(n: { file?: string | null; line?: number | null }, ctx: TabContext): { ref: string | null; gone: boolean } {
+  // No file named (older tool, failed-check note) or no open project: plain text, nothing to open.
+  if (typeof n.file !== "string" || !n.file || !ctx.project) {
+    return { ref: null, gone: false };
+  }
+  const absolute = path.join(ctx.project.folder, n.file);
+  try {
+    // A folder (a rule may name the bundle folder) cannot open in an editor: plain text, not "gone".
+    if (!fs.statSync(absolute).isFile()) {
+      return { ref: null, gone: false };
+    }
+  } catch {
+    // Removed or moved since the check: the card says the file is gone instead of drawing a dead link.
+    return { ref: null, gone: true };
+  }
+  // A null or absent line opens the file at the top (openFile's own rule).
+  return { ref: typeof n.line === "number" && n.line > 0 ? ctx.ref(absolute, n.line) : ctx.ref(absolute), gone: false };
 }
 
 // ---- building the state --------------------------------------------------------------------------
