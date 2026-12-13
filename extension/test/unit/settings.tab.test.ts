@@ -140,7 +140,9 @@ describe("settings: the background helper's one line", () => {
   it("switch off and stopped: one neutral line, no Start button anywhere, no warning", () => {
     const l = screen(rig({ helper: fake().control }).state());
     const card = cardOf(l);
-    assert.ok(card.hasAttribute("open"));
+    // Density limit: a card with nothing wrong starts closed and says what is inside on its header.
+    assert.equal(card.hasAttribute("open"), false);
+    assert.ok(card.textContent.includes("Translating while the PC is idle"));
     const appwide = l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
     assert.equal(appwide.contains(card), false);
     assert.ok(card.textContent.includes("Background helper stopped. It starts when Translate when the PC is idle is turned on."));
@@ -2378,14 +2380,14 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
   /** The app-wide fold of the drawn screen. */
   const appwideNode = (l: ReturnType<typeof screen>) => l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
 
-  it("the project section comes first and open; every other section is inside the app-wide fold, closed", () => {
+  it("the project section comes first and closed while nothing is wrong; every other section is inside the all-projects fold, closed", () => {
     const l = screen(rig({ project: MY_APP }).state());
     const project = sectionNode(l, "project");
     const appwide = appwideNode(l);
     assert.ok(project.textContent.includes("This project: my_app"));
-    assert.ok(project.hasAttribute("open"), "the project section starts open");
-    assert.equal(appwide.hasAttribute("open"), false, "app-wide settings start closed");
-    assert.ok(appwide.textContent.includes("App-wide settings"));
+    assert.equal(project.hasAttribute("open"), false, "a project with nothing wrong starts closed (density limit)");
+    assert.equal(appwide.hasAttribute("open"), false, "settings for all projects start closed");
+    assert.ok(appwide.textContent.includes("Settings for all projects"));
     // The project section is not inside the fold; the app-wide groups and the PC sections are.
     assert.equal(appwide.findAll((e) => e.getAttribute("data-section") === "project").length, 0);
     for (const id of ["languages", "assistants", "folders", "setup", "history"]) {
@@ -2692,5 +2694,139 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     assert.ok(setup.textContent.includes("Press Re-check."));
     setup.findAll((e) => e.tagName === "button" && e.textContent === "Re-check")[0].dispatch("click");
     assert.equal(l.posted.filter((m) => m.type === "op").at(-1).op, "recheck");
+  });
+});
+
+// Density limit (UI density audit, Settings): the default state is a search box and a few headers, every
+// setting is still reachable behind a labelled expander, jargon is renamed with an info tooltip, and the
+// sections are grouped by task under plain headings. Nothing is removed: the tests prove the move, not a loss.
+describe("settings: density limit", () => {
+  type Dom = ReturnType<typeof screen>;
+  /** Controls a person can see or reach with one click: buttons, boxes, lists and fold headers, hidden or inside a closed fold excluded. */
+  const visibleControls = (l: Dom): FakeElement[] => {
+    const out: FakeElement[] = [];
+    const isControl = (e: FakeElement) => ["button", "input", "select", "textarea", "summary"].includes(e.tagName);
+    const walk = (node: FakeElement, shown: boolean) => {
+      for (const c of node.children) {
+        if (!(c instanceof FakeElement) || c.hidden) { continue; }
+        // The body of a closed fold is not on screen; its header (the summary) is.
+        const childShown = node.tagName === "details" && c.tagName !== "summary" ? shown && node.hasAttribute("open") : shown;
+        if (childShown && isControl(c)) { out.push(c); }
+        walk(c, childShown);
+      }
+    };
+    // Only the Settings tab's own content: the frame's tab strip and refresh icons belong to every screen.
+    walk(l.root.findAll((e) => e.className.split(" ").includes("set-tab"))[0], true);
+    return out;
+  };
+  const healthy = () => rig({ project: MY_APP, results: { pc: good("pc", { ...pcData(), setup: [] }) } }).state();
+  const rowNode = (l: Dom, id: string) => l.root.findAll((e) => e.getAttribute("data-row") === id)[0];
+  /** True when a node sits inside a fold (a labelled expander). */
+  const insideFold = (node: FakeElement): boolean => {
+    for (let at = node.parentNode as FakeElement | null; at; at = at.parentNode as FakeElement | null) {
+      if (at.tagName === "details") { return true; }
+    }
+    return false;
+  };
+
+  it("the healthy default state shows at most 6 controls and no button", () => {
+    const l = screen(healthy());
+    const controls = visibleControls(l);
+    const names = controls.map((c) => `${c.tagName}:${c.textContent.slice(0, 30)}`);
+    assert.ok(controls.length <= 6, names.join(" | "));
+    assert.equal(controls.filter((c) => c.tagName === "button").length, 0, names.join(" | "));
+  });
+
+  it("a state with something to fix still shows at most 6 controls before any fold opens", () => {
+    // The default PC data has setup items open; their fix is inside the closed all-projects fold, named on its header.
+    const controls = visibleControls(screen(rig({ project: MY_APP }).state()));
+    assert.ok(controls.length <= 6, controls.map((c) => c.textContent.slice(0, 30)).join(" | "));
+  });
+
+  it("a project that does not allow changes opens its own section, with Allow Changes beside the warning", () => {
+    const l = screen(rig({ project: OLD_SITE }).state());
+    const project = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "project")[0];
+    assert.ok(project.hasAttribute("open"));
+    assert.equal(project.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
+    // Search box, the attention box, the project header and its fix, its picks, then two more headers: within the 12-control budget.
+    assert.ok(visibleControls(l).length <= 12);
+  });
+
+  it("every catalog setting is still on the screen, inside a labelled expander, with its explanation", () => {
+    const state = rig({ project: MY_APP, dev: true }).state();
+    const l = screen(state);
+    const rows: Any[] = [];
+    for (const g of state.settings.catalog) { rows.push(...g.rows); }
+    rows.push(...state.settings.project.rows);
+    assert.ok(rows.length > 40, `the fixture catalog is the whole catalog (${rows.length} rows)`);
+    const missing: string[] = [];
+    for (const row of rows) {
+      const node = rowNode(l, row.id);
+      if (!node || !insideFold(node)) { missing.push(row.id); }
+      // The explanation stays reachable on the same row (the Explain toggle opens it).
+      else if (!node.textContent.includes(row.about)) { missing.push(`${row.id} (explanation)`); }
+    }
+    assert.deepEqual(missing, []);
+  });
+
+  it("every closed section says what is inside it on its header", () => {
+    const l = screen(healthy());
+    const sections = l.root.findAll((e) => e.tagName === "details" && !!e.getAttribute("data-section"));
+    assert.ok(sections.length >= 10);
+    const bare: string[] = [];
+    for (const section of sections) {
+      const note = section.findAll((e) => e.className.includes("kit-fold-note"))[0];
+      if (!note || !note.textContent.trim()) { bare.push(section.getAttribute("data-section") as string); }
+    }
+    assert.deepEqual(bare, []);
+  });
+
+  it("jargon is shown in plain words and the tool's own name stays in an info tooltip and in the search", () => {
+    const l = screen(rig({ project: MY_APP }).state());
+    const row = rowNode(l, "B16");
+    const label = row.findAll((e) => e.className.includes("set-setting-label"))[0];
+    assert.equal(label.textContent, "Saved translations folder");
+    const tip = row.findAll((e) => e.className.includes("set-tip"))[0];
+    assert.ok(tip, "an info icon stands beside the renamed label");
+    assert.match(tip.getAttribute("title") as string, /Also called "Translation memory folder"\. Translations the tool already made/);
+    assert.equal(tip.getAttribute("aria-label"), tip.getAttribute("title"));
+    // The old name still finds the row.
+    const search = l.root.findAll((e) => e.tagName === "input" && e.getAttribute("type") === "search")[0];
+    search.value = "translation memory";
+    search.fire("input");
+    assert.equal(row.hidden, false);
+    // The group that holds it keeps its explanation, with no lost word.
+    assert.ok(l.root.textContent.includes("translation memory"));
+  });
+
+  it("sections sit under plain task headings, in the headings' order, and none is left without one", () => {
+    const l = screen(healthy());
+    const appwide = l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
+    const flow = appwide.findAll((e) => e.className.includes("set-bucket") && !e.className.includes("-title") && !e.className.includes("-about")
+      || (e.tagName === "details" && !!e.getAttribute("data-section")));
+    // Track the heading each section follows.
+    let heading = "";
+    const under: Record<string, string> = {};
+    for (const node of flow) {
+      if (node.className.includes("set-bucket")) { heading = node.getAttribute("data-bucket") as string; }
+      else { under[node.getAttribute("data-section") as string] = heading; }
+    }
+    assert.equal(under.languages, "translating");
+    assert.equal(under.notifications, "notices");
+    assert.equal(under.folders, "files");
+    assert.equal(under.assistants, "assistants");
+    assert.equal(under.setup, "pc");
+    assert.deepEqual(Object.keys(under).filter((id) => !under[id]), []);
+    const titles = appwide.findAll((e) => e.className.includes("set-bucket-title")).map((e) => e.textContent);
+    assert.ok(titles.includes("Translating") && titles.includes("AI assistants"), titles.join(", "));
+  });
+
+  it("the new strings follow the screen's wording rules: short sentences, no first person", () => {
+    const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8"));
+    for (const [key, value] of Object.entries(strings as Record<string, string>)) {
+      if (!/^settings\.(inside|bucket|plain)\./.test(key)) { continue; }
+      assert.ok(value.split(/\s+/).length <= 20, key);
+      assert.doesNotMatch(value, /\b(I|we|our|my)\b/i, key);
+    }
   });
 });

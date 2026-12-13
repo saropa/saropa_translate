@@ -111,7 +111,7 @@
 .ov-rows {
   display: grid;
   grid-template-columns: [name] minmax(9em, 14.5em) [progress] minmax(calc(11.75em + var(--space-2)), 1fr)
-    [plan] minmax(7em, 10em) [status] 11em [busy] 1.25em [fix] max-content [menu] 1.75em;
+    [plan] minmax(7em, 10em) [status] 11em [busy] 1.25em [fix] max-content;
   column-gap: var(--space-3);
   row-gap: 0;
   margin: 0;

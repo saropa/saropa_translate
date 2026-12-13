@@ -21,7 +21,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    Logs; the Issues record is Problems' History view), Setup (Engine, Languages, After Translating, Settings, Projects, then the optional Compare Models). Translate's first
    tab is the home: the Translate button or the steps that block it, the run panel, and the language table
    (Overview is no tab; its repair cards are on Problems, its project notes on Setup > Languages, its export
-   and Check Every Project on Reports). Commit commits the translation files (the tab once named Finish).
+   and Check Every Project on Reports). In its healthy default state the home shows the Translate button and closed section headers only (This run: languages, model, background runs, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
    Languages holds the open project's own setup; After Translating holds the steps the project runs after a run (publishing, code generation): three visible lines per step, one Details toggle, at most six controls before any toggle opens; Settings is tool-wide; Projects is the tool-wide list of
    projects (background runs on or off, priority, Open). The user meets Setup through the home's fix buttons.
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
@@ -67,7 +67,12 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 7. **No mockups.** Screens are built in the extension and judged from real screenshots.
 8. **Developer functions** show only with the Setup gear option "Show tool developer functions".
 9. **Settings is tool-wide**: the open project's assistant choices first, then background runs, then one
-   "App-wide settings" section, closed by default, whose header shows the worst status inside it.
+   "Settings for all projects" section, all closed by default (a section that needs attention opens itself, so its
+   fix is on screen). A closed header says what is inside, or the worst status inside it. The healthy default is a
+   search box, the attention box and three headers (at most 6 controls). Inside the last section the groups sit
+   under plain task headings (Translating, Messages and screens, Folders and helper, AI assistants, This PC).
+   A tool term a new person does not know (translation memory) shows in plain words, with the tool's name and its
+   meaning in an (i) tooltip beside it, and the old name still finds the row in the search.
 
 ## 3. Words
 
@@ -220,6 +225,10 @@ drop-downs share one rule at 26 px with the input and dropdown colors. Focus is 
   or the Problems panel. Columns line up row to row (name, bar, percent, status, then actions at the end).
 - **Collapsible sections** (`kit.fold`): a hairline above, a 22 px header with chevron, title, count and
   status icon. No colored edge.
+- **Density limit on a section's first level**: an opened section shows about six controls. What does not fit
+  stays in the section as a labeled expander (`kit.fold`, class `engines-more` on Setup > Engine) whose header says
+  what is inside, with a count where there is one. This is the one allowed fold inside a fold, and nothing is
+  removed to make room. An expander starts open while its content holds a warning, a question or a running step.
 - **A chevron means "opens and closes", nothing else.** Never draw one as a separator or a "then" arrow
   between steps or cards; numbered steps say their own order.
 - **A card's values are body text.** A version, model name or count inside a step, card or tile uses

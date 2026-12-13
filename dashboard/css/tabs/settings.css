@@ -180,3 +180,15 @@
 /* The open project's approval line: its icon and sentence on one wrapping line, beside its button. */
 .set-approval { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .set-approval-block { display: grid; gap: 8px; }
+
+/* The all-projects fold, open, says the same thing in its body (the task headings), so the header line that
+   stood in for it while it was closed goes, as it does on a section. */
+.set-appwide[open] > .kit-fold-head .kit-fold-note { display: none; }
+/* A task heading inside the all-projects fold (density audit): a semibold title and one muted line saying what
+   its sections hold. No box and no edge: the sections below stay the only containers. */
+.set-bucket { display: grid; gap: var(--space-1); padding-top: var(--space-2); }
+.set-bucket-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
+.set-bucket-about { margin: 0; color: var(--screen-muted); max-width: 72ch; }
+/* The (i) beside a renamed label: a quiet icon that shows its plain-text tooltip on hover and keyboard focus. */
+.set-tip { display: inline-flex; align-items: center; color: var(--screen-muted); cursor: help; }
+.set-tip:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }

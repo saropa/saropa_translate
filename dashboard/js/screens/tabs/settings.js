@@ -31,6 +31,22 @@
   const BACKGROUND = "background";
   /** True for a section that stands above the app-wide fold rather than inside it. */
   function outside(id) { return id === PROJECT || id === BACKGROUND; }
+  // Density limit (UI density audit): the sections of the "all projects" fold are grouped by the task a person
+  // came for, each group with a plain title and one line saying what is inside. Nothing is removed: every
+  // section stays, only its place under a heading is decided here. The order of this list is the page order;
+  // a section the table does not know falls into "more", and the tool's developer groups into "dev".
+  const BUCKETS = ["translating", "notices", "files", "assistants", "pc", "more", "dev"];
+  const BUCKET_OF = { languages: "translating", schedule: "translating", limits: "translating", automatic: "translating",
+    engines: "translating", ollama: "translating", engine_tuning: "translating", engine_address: "translating",
+    old_nllb: "translating", notifications: "notices", screens: "notices", updates: "notices", reset_prompts: "notices",
+    folders: "files", tool_location: "files", helper: "files", checked_projects: "files", assistants: "assistants",
+    this_pc: "pc", pc: "pc", setup: "pc", history: "pc", dev: "dev",
+    // The placeholder (no catalog) stands alone, so it gets no heading.
+    catalog: null };
+  // Wording the tool's catalog uses that a new person does not know, with the plain words shown instead.
+  // `key` names the plain words and the one-sentence meaning in the strings; the original name stays in the
+  // info tooltip beside the label and in the search text, so nothing is lost and old wording is still found.
+  const JARGON = [{ key: "translation_memory", test: /translation memory/i }, { key: "engine_tuning", test: /engine tuning/i }];
   const TITLES = { pc: "settings.pc.title", setup: "settings.setup.title", history: "settings.history.title",
     dev: "settings.dev.build" };
   // Units for numbers by catalog row id, so "6" reads "6 hours" (style guide 3.4: the number and its word
@@ -101,6 +117,10 @@
   // The one "App-wide settings" fold that holds every section but the open project's. Closed by default;
   // the user's open or closed choice is remembered by its id like every other section.
   let appwide = null;
+  // The task headings inside the "all projects" fold, by bucket key (made once, moved by placeSections), and the
+  // bucket each section id sits in as last placed.
+  let bucketHeads = {};
+  let bucketOfId = {};
   /** A row-level box for a confirmation bar and a run bar, as a card slot named by anchor. */
   function slotBox(anchor) {
     const box = kit.runSlot(anchor);
@@ -184,6 +204,36 @@
   /** The setting's name for people; the dotted path when the screen has no name for it. */
   function pathName(path) {
     return i18n.has("settings.path." + path) ? t("settings.path." + path) : path;
+  }
+
+  /**
+   * A label in plain words. The catalog's own names ("Translation memory folder") are kept as `original`;
+   * the screen shows the plain wording ("Saved translations folder") and puts the original name and what it
+   * means in an info tooltip, so a person who knows the old term still finds it and no wording is lost.
+   * Returns {text, original, meaning}; original and meaning are null when nothing needed renaming.
+   */
+  function plainName(label) {
+    const source = String(label || "");
+    for (let i = 0; i < JARGON.length; i += 1) {
+      const hit = JARGON[i].test.exec(source);
+      if (hit) {
+        const plain = t("settings.plain." + JARGON[i].key);
+        // The replacement follows the case of the word it replaces (start of a label, or inside a sentence).
+        const cased = hit[0].charAt(0) === hit[0].charAt(0).toUpperCase() ? plain.charAt(0).toUpperCase() + plain.slice(1) : plain;
+        return { text: source.replace(JARGON[i].test, cased), original: source, meaning: t("settings.plain.meaning." + JARGON[i].key) };
+      }
+    }
+    return { text: source, original: null, meaning: null };
+  }
+
+  /**
+   * The (i) tooltip of a renamed label: plain text on hover and focus, and read out by a screen reader.
+   * Plain text only, so it never opens anything (an explanation that opens is the Explain toggle).
+   */
+  function infoTip(plain) {
+    const words = t("settings.plain.tip", { name: plain.original, meaning: plain.meaning });
+    const node = el("span", { class: "set-tip", tabindex: "0", role: "img", title: words, "aria-label": words }, kit.icon("info"));
+    return node;
   }
 
   /** Send one edit to the controller. */
@@ -451,7 +501,8 @@
 
   /** The words a row is found by: its label, explanation and what it shows. */
   function searchText(row) {
-    return [row.label, row.about, row.env ? row.env.name : ""].join(" ").toLowerCase();
+    // Both the tool's own name and the plain wording the row shows, so either one finds it.
+    return [row.label, plainName(row.label).text, row.about, row.env ? row.env.name : ""].join(" ").toLowerCase();
   }
 
   /** A labelled <select>. choices: [[value, label]]; onPick gets the chosen value as text. */
@@ -1081,6 +1132,10 @@
    * (the section's) say which row that is for the "Needs attention" view.
    */
   function drawRow(row, g, state, reasons) {
+    // Jargon in the catalog's name is shown in plain words (the original is in the info tooltip); the row is
+    // copied so the controls below, which name themselves from row.label, agree with what is shown.
+    const plain = plainName(row.label);
+    if (plain.original) { row = Object.assign({}, row, { label: plain.text }); }
     // The label is made first: the Explain toggle points a screen reader at it.
     const label = el("span", { class: "set-setting-label", text: row.label });
     const info = infoParts(row, label);
@@ -1120,7 +1175,7 @@
     // A job kind switch (B30-B32) stands indented under the master switch it depends on.
     const node = el("li", { class: row.sub ? "set-setting set-setting-sub" : "set-setting", dataset: { row: row.id } }, [
       el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
-        [label, info.button]),
+        [label, plain.original ? infoTip(plain) : null, info.button]),
       // The save note stands beside the control (small, borderless), not in a line of its own below.
       el("span", { class: "set-setting-control" }, [status, control])]),
       info.about,
@@ -1174,8 +1229,10 @@
     // The helper's part is kept after its Start or Stop click, when it no longer wants attention.
     if (group.id === "helper") { keep(after, "helper"); }
     section.rows = found;
-    section.text = (group.label + " " + group.about).toLowerCase();
-    return [el("p", { class: "set-intro", text: group.about }), before,
+    // Found by the tool's name and by the plain one.
+    const plainGroup = plainName(group.label);
+    section.text = (group.label + " " + plainGroup.text + " " + group.about).toLowerCase();
+    return [el("p", { class: "set-intro" }, [el("span", { text: group.about }), plainGroup.original ? infoTip(plainGroup) : null]), before,
       rows.length ? el("ul", { class: "set-settings" }, rows) : el("p", { class: "kit-muted", text: t("settings.group.empty") }),
       after];
   }
@@ -1302,6 +1359,22 @@
   }
 
   /**
+   * The one line a closed section shows when nothing is wrong: what is inside it, in plain words. The two
+   * fixed cards and the tool's own sections have a string; a catalog group reads the first sentence of its own
+   * explanation, so a new group of the tool is described without a screen change.
+   */
+  function inside(id, groups) {
+    if (id === PROJECT) { return t("settings.inside.project"); }
+    if (id === BACKGROUND) { return t("settings.inside.background"); }
+    if (i18n.has("settings.inside." + id)) { return t("settings.inside." + id); }
+    const group = (groups || []).filter(function (g) { return g.id === id; })[0];
+    if (!group || !group.about) { return null; }
+    // The first sentence only: the whole explanation is inside the section, under its own title.
+    const first = /^[^.]*\./.exec(group.about);
+    return first ? first[0] : group.about;
+  }
+
+  /**
    * Each section's header: how many things it holds and its status, so a closed section never hides a
    * warning or a failed check. A catalog group takes the level the controller worked out and says its
    * first reason on the header.
@@ -1315,7 +1388,9 @@
       sections[id].note = note || null;
       // A failed check's fix is the card at the top, not something inside the section.
       sections[id].failed = note === t("settings.failed_note");
-      sections[id].fold.update({ count: count, level: level, note: note || null });
+      // A closed section with nothing wrong still says what is inside (density audit), so a person finds the
+      // setting without opening every fold; a reason to act always replaces that line.
+      sections[id].fold.update({ count: count, level: level, note: note || inside(id, groups) });
     };
     // What a part's check says before its own content can: failed is red, still reading is neutral.
     const checkLevel = function (part, hasData) {
@@ -1369,6 +1444,13 @@
     put(BACKGROUND, null, (sw && sw.level) || (bg ? bg.level : null), bgNote);
     put(PROJECT, null, bad || (project && project.name ? project.level : null),
       failedNote(settings) || (projectReason ? reasonNote(projectReason, project.rows, project.approval) : null));
+    // Density limit: the project's assistant choices and the background card start closed, so the healthy
+    // default state is a search box and a few headers. A section that needs attention opens itself, so its
+    // fix button is on screen with its warning (guide 7.11); the person's own open or close still wins.
+    [PROJECT, BACKGROUND].forEach(function (id) {
+      const level = sections[id].level;
+      sections[id].fold.defaultOpen(level === "attention" || level === "problem");
+    });
     // The app-wide header is painted by filter(), which follows every state and knows whether the fold is open.
   }
 
@@ -1408,7 +1490,8 @@
     }
     appwide.update({ level: level,
       // The sections are named, so one far down the list is known before the fold is opened.
-      note: bad ? kit.tp("settings.appwide.note", bad, { details: named }) : failed ? t("settings.failed_note") : null });
+      // With nothing to fix, the closed fold says what is inside (the headings under it name each task).
+      note: bad ? kit.tp("settings.appwide.note", bad, { details: named }) : failed ? t("settings.failed_note") : t("settings.inside.appwide") });
   }
 
   /**
@@ -1555,6 +1638,10 @@
         section.fold.restore();
       }
     });
+    // A task heading shows only while one of its sections does, so a search never leaves a bare heading.
+    Object.keys(bucketHeads).forEach(function (name) {
+      bucketHeads[name].hidden = !order.some(function (id) { return bucketOfId[id] === name && !sections[id].node.hidden; });
+    });
     // The app-wide fold follows its sections: open while one of them is shown, hidden when none is, and
     // back to the user's own choice when the narrowing ends.
     appwide.node.hidden = narrowing && inner === 0;
@@ -1659,16 +1746,63 @@
    * (developer groups after the option is turned off) leaves the page.
    */
   function placeSections(next) {
-    const key = next.join(",");
+    const key = next.map(function (id) { return id + ":" + (bucketOfId[id] || ""); }).join(",");
     if (placed === key) { return; }
     placed = key;
     Object.keys(sections).forEach(function (id) {
       if (next.indexOf(id) < 0 && sections[id].node.parentNode) { sections[id].node.remove(); }
     });
+    // The headings are taken out and put back in front of the first section of their task, so a heading
+    // never stays behind when the order changes (a task with no section left shows no heading).
+    Object.keys(bucketHeads).forEach(function (name) { bucketHeads[name].remove(); });
+    let last = null;
     // The open project's section stands first, above the fold; every other section goes inside the fold.
     next.forEach(function (id) {
-      if (outside(id)) { holder.insertBefore(sections[id].node, appwide.node); } else { appwide.body.appendChild(sections[id].node); }
+      if (outside(id)) { holder.insertBefore(sections[id].node, appwide.node); return; }
+      const name = bucketOfId[id] || null;
+      if (name && name !== last) { appwide.body.appendChild(bucketHead(name)); }
+      last = name;
+      appwide.body.appendChild(sections[id].node);
     });
+  }
+
+  /** The task heading of a bucket: its plain title and one line saying what its sections hold. */
+  function bucketHead(name) {
+    if (!bucketHeads[name]) {
+      bucketHeads[name] = el("div", { class: "set-bucket", dataset: { bucket: name } }, [
+        el("h3", { class: "set-bucket-title", text: t("settings.bucket." + name + ".title") }),
+        el("p", { class: "set-bucket-about", text: t("settings.bucket." + name + ".about") })]);
+    }
+    return bucketHeads[name];
+  }
+
+  /**
+   * The task a section belongs to. A section the table does not name goes to "more", and a developer group
+   * of the tool to "dev", so a group added to the tool later is still shown, under a heading.
+   */
+  function bucketOf(id, groups) {
+    if (Object.prototype.hasOwnProperty.call(BUCKET_OF, id)) { return BUCKET_OF[id]; }
+    const group = groups.filter(function (g) { return g.id === id; })[0];
+    return group && group.developer ? "dev" : "more";
+  }
+
+  /**
+   * The app-wide sections sorted by task (the order of BUCKETS, the tool's own order inside a task), with
+   * `first` (the PC task while its setup list has an open item, so the fix is near the top) moved to the front.
+   * Fills bucketOfId for placeSections.
+   */
+  function bucketed(ids, groups, first) {
+    bucketOfId = {};
+    ids.forEach(function (id) { bucketOfId[id] = bucketOf(id, groups); });
+    const rank = function (id) {
+      const name = bucketOfId[id];
+      if (!name) { return -2; }
+      return name === first ? -1 : BUCKETS.indexOf(name);
+    };
+    // A stable sort (index as the tie-break) keeps the tool's order inside one task.
+    return ids.map(function (id, i) { return { id: id, i: i }; })
+      .sort(function (a, b) { return rank(a.id) - rank(b.id) || a.i - b.i; })
+      .map(function (e) { return e.id; });
   }
 
   /** Put the failure cards, save bar, search row and sections into the tab (once, or again after the unavailable card). */
@@ -1710,21 +1844,22 @@
     const settings = state.settings;
     const groups = settings.catalog || [];
     // Make the sections this state needs, named by the catalog or by the screen's own titles.
-    groups.forEach(function (g) { sectionFor(g.id, g.label); });
+    // A group named in the tool's jargon is titled in plain words; its info tooltip is in the group's intro.
+    groups.forEach(function (g) { sectionFor(g.id, plainName(g.label).text); });
     sectionFor("catalog", t("settings.title"));
     AFTER_GROUPS.concat(LAST).forEach(function (id) { sectionFor(id, t(TITLES[id])); });
     // The open project's section is titled with its folder's name (UI guide 2.4); with no folder open it
     // keeps the plain title. It starts open: it is what this window is about.
     const project = settings.project || null;
     sectionFor(PROJECT, project && project.name ? t("settings.project.title", { name: project.name }) : t("settings.project.title_none"));
-    sections[PROJECT].fold.defaultOpen(true);
     order = sectionOrder(groups, state);
     // A running or just finished fix keeps the setup list first in the app-wide fold, where the click was.
     const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
     if (openItems) { order = ["setup"].concat(order.filter(function (id) { return id !== "setup"; })); }
+    // Grouped by task under plain headings; the PC task goes first while its setup list has something to fix.
+    order = bucketed(order, groups, openItems ? "pc" : null);
     // The background card is fixed and open: it holds the idle switch and the helper's line for everyone.
     sectionFor(BACKGROUND, t("settings.background.title"));
-    sections[BACKGROUND].fold.defaultOpen(true);
     order = [PROJECT, BACKGROUND].concat(order);
     placeSections(order);
     // The open project's approval, languages and own assistant rows. Before the first settings check the
@@ -1788,6 +1923,8 @@
       rowSlots = {};
       openInfo = {};
       order = [];
+      bucketHeads = {};
+      bucketOfId = {};
       built = false;
       narrowed = false;
       keptParts = {};
