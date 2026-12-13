@@ -41,6 +41,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-1)
 
+### Fixed
+
+- A new `static_json` language file is refused when the English file contains a list, instead of being created with lists turned into objects keyed "0", "1"; the card says to copy the English file and translate from there.
+
 ### Internal
 
 - Test selection (`test_select.py`) now adds the other tests of a module a changed test imports, and finds extension guards that list a source folder (`readdirSync`) by the folders their code names, so a new guard needs no table entry
