@@ -23,6 +23,11 @@ const LIST: ListedProject[] = [
   { name: "a", path: "D:\\src\\a", active: false, migration_approved: true, rank: 2 },
   { name: "c", path: "D:\\src\\c", active: true, migration_approved: false, rank: 3 },
 ];
+/**
+ * This window's folder: project "a" in another case and with forward slashes on Windows, where projectKey ignores
+ * both. Off Windows those are other folders (projectKey follows the OS), so the listed spelling is used there.
+ */
+const HERE = process.platform === "win32" ? "d:/src/a/" : "D:\\src\\a";
 
 /** A settings check answer holding *projects* (null: the list part could not be read). */
 function settings(projects: ListedProject[] | null, ok = true): CheckResult<SettingsData> {
@@ -38,7 +43,7 @@ function harness(options: { list?: CheckResult<SettingsData> | null; outcome?: P
   const requested: string[] = [];
   const list = options.list === undefined ? settings(LIST) : options.list;
   const ctx: TabContext = {
-    t, tab: "projects", project: { name: "a", folder: "d:/src/a/" }, dev: false, translation: true, option: () => false,
+    t, tab: "projects", project: { name: "a", folder: HERE }, dev: false, translation: true, option: () => false,
     check: <T>(kind: CheckKind) => (kind === "settings" ? list as CheckResult<T> | null : null),
     requestCheck: (kind) => { requested.push(kind); },
     run: async (request) => {

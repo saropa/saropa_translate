@@ -26,6 +26,7 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { CatalogGroup, CatalogRow, EnvironmentOverride, HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
+import { fileName } from "../../paths";
 import { ollamaUpSince } from "../ollamaStart";
 import { approvalKey, approvalStaleFor, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
@@ -1419,7 +1420,7 @@ export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
   }
   const folder = ctx.project.folder;
   // The section is titled with the folder's own name (UI guide 2.4), not the tool's registry name.
-  const name = nodePath.basename(folder) || ctx.project.name;
+  const name = fileName(folder) || ctx.project.name;
   const open = openProject(ctx, data)!;
   const listed = (data.projects || []).find((p) => typeof p.path === "string" && sameFolder(p.path, folder))
     || (data.projects || []).find((p) => p.name === open.name) || null;

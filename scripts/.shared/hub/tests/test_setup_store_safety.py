@@ -498,6 +498,9 @@ class EdgeCases(_Layout):
         """A REG_EXPAND_SZ value (%TEMP%\\...) names its folder: that store is kept, never freed."""
         other = Path(self._tmp.name) / "machine_store"
         _store(other, "svc-model")
+        # %VAR% values are Windows registry text (REG_EXPAND_SZ); os.path.expandvars reads them only on Windows.
+        if os.name != "nt":
+            self.skipTest("%VAR% expansion is Windows only")
         temp = os.environ.get("TEMP")
         real_other = os.path.realpath(other)
         # Only testable when the temp layout sits under %TEMP%.
@@ -516,6 +519,26 @@ class EdgeCases(_Layout):
 class Helpers(unittest.TestCase):
     """The folder safety helpers."""
 
+    def test_overlaps_store_portable(self):
+        """The same rules with this OS's own absolute paths, so they are checked on every OS."""
+        base = Path(os.path.abspath(os.path.join(os.sep, "x", "o")))
+        self.assertTrue(model_store.overlaps_store(base, base))
+        self.assertTrue(model_store.overlaps_store(Path(base.anchor), base))
+        self.assertTrue(model_store.overlaps_store(base / "blobs", base))
+        self.assertTrue(model_store.overlaps_store(base / "manifests" / "registry", base))
+        # Case and a trailing separator are ignored (the comparison lowers case on every OS).
+        self.assertTrue(model_store.overlaps_store(str(base / "blobs").upper() + os.sep, base))
+        self.assertFalse(model_store.overlaps_store(base / "blobs", base / "models"))
+        self.assertFalse(model_store.overlaps_store(base / "models" / "blobs", base))
+        self.assertFalse(model_store.overlaps_store(base / "blobs", None))
+
+    def test_dot_dot_segments_portable(self):
+        """``..`` segments name one folder with this OS's own absolute paths."""
+        base = os.path.abspath(os.path.join(os.sep, "x", "o"))
+        self.assertTrue(model_store.same_folder(os.path.join(base, "models", ".."), base))
+        self.assertTrue(model_store.folder_within(os.path.join(base, "models", "..", "blobs"), base))
+
+    @unittest.skipUnless(os.name == "nt", "drive letters and backslashes are Windows path rules")
     def test_overlaps_store(self):
         """A folder overlaps a store when it is, holds, or sits in one of the store's parts."""
         base = Path("X:\\o")
@@ -529,11 +552,15 @@ class Helpers(unittest.TestCase):
         self.assertFalse(model_store.overlaps_store(base / "models" / "blobs", base))
         self.assertFalse(model_store.overlaps_store(base / "blobs", None))
 
-    def test_expand_and_normalize(self):
-        """Unset values name nothing; ~ expands; .. segments and mixed separators name one folder."""
+    def test_expand(self):
+        """Unset values name nothing; ~ expands."""
         self.assertIsNone(model_store.expand_folder(None))
         self.assertIsNone(model_store.expand_folder("   "))
         self.assertEqual(model_store.expand_folder("~"), os.path.expanduser("~"))
+
+    @unittest.skipUnless(os.name == "nt", "drive letters and backslashes are Windows path rules")
+    def test_normalize_windows(self):
+        """.. segments and mixed separators name one folder."""
         self.assertTrue(model_store.same_folder("X:\\o\\models\\..", "X:\\o"))
         self.assertTrue(model_store.same_folder("X:/o/models", "X:\\o\\models"))
         self.assertTrue(model_store.folder_within("X:\\o\\models\\..\\blobs", "X:\\o"))
