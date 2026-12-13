@@ -42,6 +42,8 @@ PLAN_HARD = (
     "newline.escaped", "tag.invented",
     # Added after the plan: a word said twice in a row and a repeated stretch (validator version 14).
     "loop.echo", "loop.run",
+    # Added after the plan: an extreme blowup, 4 x English + 10 characters (validator version 15).
+    "length.blowup",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
              # Added after the plan: the owner's "extra form is noted" ruling.

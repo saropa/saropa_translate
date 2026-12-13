@@ -16,6 +16,7 @@ difference is a config ``parity_exceptions`` match, passed in as
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 
@@ -62,6 +63,31 @@ def compare_level(en_items: Sequence[Run | Span], tr_items: Sequence[Run | Span]
         if en_blocks or tr_blocks:
             out += icu_compare(en_blocks, tr_blocks, ctx, path)
     return out
+
+
+# A well-formed markup token of the html_tm profile (same shape as the span parser's "markup" pattern).
+_MARKUP_TOKEN = re.compile(r"\[\[/?[A-Za-z0-9]+\]\]")
+
+
+def stray_markup(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
+    """parity.count for a half-written ``[[ ... ]]`` token left in the value (html_tm).
+
+    The span parser only knows ``[[b]]`` / ``[[/b]]``; a spaced or broken
+    token such as ``[[ b ]]`` is plain text to it, so the multiset count
+    saw nothing wrong with a value that kept every valid token and added a
+    stray one. Raw text on purpose: after the valid tokens are removed,
+    each leftover double bracket must also be in English.
+    """
+    # A config parity exception allows any count difference for this key.
+    if ctx.parity_exception:
+        return []
+    want = len(re.findall(r"\[\[|\]\]", _MARKUP_TOKEN.sub("", english)))
+    got = len(re.findall(r"\[\[|\]\]", _MARKUP_TOKEN.sub("", value)))
+    # Only extra strays are damage; English's own literal brackets set the baseline.
+    if got <= want:
+        return []
+    return [finding("parity.count", f"stray [[ or ]] outside a markup token: English {want}, value {got}",
+                    span_kind="markup_open", expected=want, actual=got)]
 
 
 def _is_argument(span: Span, argument: str | None) -> bool:

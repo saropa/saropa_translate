@@ -39,7 +39,12 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.8.1] - Unreleased
 
+<<<<<<< HEAD
 Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-8-1)
+
+### Added
+
+- The Issues tab now reports a required-keys guard file with an empty list, a baseline holding more entries than the total it records, and a garble gate that only blocks when a flag or environment variable is set, each with a plain sentence saying what the project owner decides and where.
 
 ### Fixed
 
@@ -50,6 +55,16 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Test selection (`test_select.py`) now adds the other tests of a module a changed test imports, and finds extension guards that list a source folder (`readdirSync`) by the folders their code names, so a new guard needs no table entry
 
 ---
+=======
+### Fixed
+
+- A translated value longer than 4 times its English plus 10 characters (an echoed rule list or a loop) is now refused as the hard check `length.blowup` and offered for retranslation; `length.ratio` stays a soft note (validator version 15)
+- An html_tm value that keeps every valid `[[b]]` token but adds a stray `[[ b ]]` is now refused by the token-count check
+
+### Internal
+
+- Tests for `length.blowup` and the stray `[[ b ]]` case in `scripts/.shared/hub/tests/test_validate_length_blowup.py`
+>>>>>>> fix/length_hard
 
 ## [0.8.0] - 2026-12-11
 
