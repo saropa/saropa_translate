@@ -296,6 +296,52 @@ class KeyScanTests(LiveActions):
         self.assertIn("stopped after 1 values were removed", body["error"]["problems"][0])
         self.assertIn("restore demo_arb --run", body["error"]["problems"][0])
 
+    def test_failing_run_close_keeps_the_original_error_and_undo(self):
+        """Close failure on the error path: the original error and the partial-removal Undo answer still come back.
+
+        Before the fix a raise from end_run inside the error path replaced the original error, so values had been
+        removed while the page showed an unrelated close failure and no Undo hint.
+        """
+        from hub.keyscan import remove as remove_mod
+        real = remove_mod.c6_writer
+
+        def make(project, run_id, reason, provenance=None):
+            inner = real(project, run_id, reason, provenance)
+
+            class After:
+                """Writes the first value, then fails like a disk error."""
+                check = getattr(inner, "check", None)
+                calls = 0
+
+                def __call__(self, *a, **k):
+                    After.calls += 1
+                    if After.calls == 2:
+                        raise RuntimeError("disk gone")
+                    return inner(*a, **k)
+            return After()
+        path = self.arb / "lib/l10n"
+        for tag in ("en", "de"):
+            f = path / f"app_{tag}.arb"
+            data = json.loads(f.read_text(encoding="utf-8"))
+            data["spareKey"] = "x"
+            f.write_text(json.dumps(data), encoding="utf-8")
+        closes = []
+
+        def failing_close(run_id):
+            """Stands in for end_run: records the call, then fails like a re-verify that cannot read a file."""
+            closes.append(run_id)
+            raise OSError("close failed")
+        with mock.patch("hub.keyscan.c6_writer", make), mock.patch("hub.write.end_run", failing_close):
+            status, body = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey", "spareKey"]})
+        # The close was attempted exactly once and its failure did not leak into the answer.
+        self.assertEqual(len(closes), 1)
+        self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
+        problem = body["error"]["problems"][0]
+        self.assertIn("disk gone", problem)
+        self.assertNotIn("close failed", problem)
+        self.assertIn("stopped after 1 values were removed", problem)
+        self.assertIn("restore demo_arb --run", problem)
+
 
 class SetupTests(LiveActions):
     """Setup fixes (task 10) without a stored profile: a clear reason, never a blank failure."""

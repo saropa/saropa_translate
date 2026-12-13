@@ -54,6 +54,37 @@ class BlowupTests(unittest.TestCase):
         self.assertNotIn(("length.blowup", "hard"), found(english, "Speichern Sie die Datei jetzt sofort ab!"))
 
 
+class IcuPluralBlowupTests(unittest.TestCase):
+    """Long but correct multi-branch plurals pass; an echo inside one branch still fires."""
+
+    EN = "{n, plural, one {# day} other {# days}}"
+    # Six correct Arabic branches: 197 characters against 4 x 39 + 10 = 166 for the whole string.
+    AR = ("{n, plural, zero {لا أيام متبقية في هذا المشروع} one {يوم واحد متبقٍ في هذا المشروع} "
+          "two {يومان متبقيان في هذا المشروع} few {# أيام متبقية في هذا المشروع} "
+          "many {# يومًا متبقيًا في هذا المشروع} other {# يوم متبقٍ في هذا المشروع}}")
+
+    def test_correct_six_branch_plural_does_not_fire(self):
+        """Extra CLDR branches are not a blowup (the false positive being fixed)."""
+        self.assertGreater(len(self.AR), 4 * len(self.EN) + 10)
+        self.assertNotIn("length.blowup", [c for c, _ in found(self.EN, self.AR, "ar", "arb")])
+
+    def test_echo_inside_one_branch_fires(self):
+        """A looped body in one branch is a real blowup even in a multi-branch value."""
+        loop = "يوم " * 40
+        value = self.AR.replace("many {# يومًا متبقيًا في هذا المشروع}", "many {# " + loop + "}")
+        self.assertIn(("length.blowup", "hard"), found(self.EN, value, "ar", "arb"))
+
+    def test_two_branch_echo_fires(self):
+        """A same-shape two-branch value with a runaway body is refused."""
+        value = "{n, plural, one {# " + "Tag " * 30 + "} other {# Tage}}"
+        self.assertIn(("length.blowup", "hard"), found(self.EN, value, "de", "arb"))
+
+    def test_echo_outside_the_block_fires(self):
+        """Runaway text around an otherwise normal block is refused."""
+        value = ("Das ist ein Satz. " * 40) + "{n, plural, one {# Tag} other {# Tage}}"
+        self.assertIn(("length.blowup", "hard"), found(self.EN, value, "de", "arb"))
+
+
 class HtmlTmStrayTokenTests(unittest.TestCase):
     """Triage item 34: a stray ``[[ b ]]`` left after valid tokens is flagged."""
 
