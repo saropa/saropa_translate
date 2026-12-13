@@ -571,8 +571,10 @@ class HeldTextTests(unittest.TestCase):
                 run_cli._dispatch = lambda plan, settings, _go, *_a: run_cli.run_models(plan, settings, backend, "r-h")
                 run_cli.record_run = lambda _root, project: recorded.append(project)
                 try:
+                    # The write is backed up first: into the temp folder, never the real LOCALAPPDATA.
                     code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), name,
-                                                          "--locale", "de", "--model", "m:1"])
+                                                          "--locale", "de", "--model", "m:1",
+                                                          "--backup-root", str(self.tmp / "backups")])
                 finally:
                     run_cli._held_go, run_cli._dispatch, run_cli.record_run = real_go, real_dispatch, real_record
                 self.assertEqual(code, run_cli.EXIT_OK, err)

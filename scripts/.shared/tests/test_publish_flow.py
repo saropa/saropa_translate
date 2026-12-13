@@ -406,11 +406,17 @@ class CredentialTests(unittest.TestCase):
         self.assertIn("not published", flow.skip_reason(plan, "open vsx"))
 
     def test_release_workflow_follow_up(self):
-        """A new release points at the runs page; without one the dispatch command is given."""
+        """A new release points at the runs page; an existing one gets the dispatch command; none says not started."""
         plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.5", name="x")
         self.assertEqual(flow.open_vsx_follow_up(plan), "")
         plan.open_vsx_by_actions = True
-        self.assertIn("gh workflow run release.yml -f tag=v0.2.5", flow.open_vsx_follow_up(plan))
+        # The release is read from GitHub, so the answer is faked: the test must not depend on gh or the network.
+        with mock.patch.object(flow, "github_release_assets", return_value=["x-0.2.5.vsix"]):
+            self.assertIn("gh workflow run release.yml -f tag=v0.2.5", flow.open_vsx_follow_up(plan))
+        with mock.patch.object(flow, "github_release_assets", return_value=None):
+            follow_up = flow.open_vsx_follow_up(plan)
+        self.assertIn("not started", follow_up)
+        self.assertNotIn("gh workflow run", follow_up)
         plan.release_created = True
         self.assertIn("not confirmed", flow.open_vsx_follow_up(plan))
 
