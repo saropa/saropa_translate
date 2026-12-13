@@ -48,7 +48,7 @@
   // Accept as Is follows it on a row held for using the same words for one as for many: one click writes that answer.
   // A suggestion flagged for review (plan 4.7a R-P14) shows Accept, Edit and Reject in place of Fix: it is read on
   // its row and written only from its own Accept, never with a fix by rule.
-  const ROW_BUTTONS = ["fix", "accept", "edit", "reject", "handEdit", "acceptHeld", "fine", "allowDiff", "removeUnused", "retry"];
+  const ROW_BUTTONS = ["fix", "accept", "edit", "reject", "handEdit", "acceptHeld", "fine", "allowDiff", "removeUnused", "retranslate", "retry"];
   // The reason key the extension gives a row whose suggestion was turned down (problemsModel.ts REJECTED).
   const REJECTED = "rejected";
   // How long the "problem is gone" line stays: it asks for nothing, so it clears itself.
@@ -181,7 +181,16 @@
     // fix: null, or "none" (broken texts without a safe fix, from the "Show N Without a Fix" link, plan 4.7a R-P15)
     // or "check" (plural suggestions to read, flagged for review, R-P14).
     // step: null, or one step of the guided path shown as a ticked list ({level, id, ids}, from Show as List).
-    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind", fix: null, step: null };
+    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind", fix: null, step: null,
+      // The one History toggle: closed, the screen is a sentence, one Fix button and the collapsed groups. Open, it adds the
+      // record of earlier problems (Open, Back Again, Fixed, Ignored) and the tools (filters, export, repair cards).
+      history: false };
+    // The embedded record (issues.js, built once) and the newest "history" request already applied.
+    let historyPart = null;
+    // Where the step-by-step top is drawn now (the top, or the History panel), and whether the Fix button already leads.
+    let headHost = null;
+    let simpleLead = false;
+    let lastHistorySeq = 0;
     let selection = [];
     let lastFocusSeq = 0;
     // A cause asked for from Overview ({locale, kind, severity}) whose known problems may arrive later, or null.
@@ -385,8 +394,17 @@
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.totalsSlot, parts.notice, parts.confirm, parts.plurals, parts.long, parts.repairs,
-        parts.listTitle, parts.actions, parts.actionsSlot, parts.toolbar, parts.filters.node, parts.known, parts.listHead, parts.lines, parts.missing, parts.bad]);
+      // Everything that is not the sentence, the Fix button and the groups lives behind the one History toggle (owner:
+      // fewer controls at once). `more` holds the tools; `historyHost` holds the record of earlier problems.
+      parts.historyBar = el("div", { class: "kit-actions pr-history-bar" });
+      parts.historyHost = el("div", { class: "pr-history", hidden: true });
+      parts.steps = el("div", { class: "pr-steps-host", role: "region", "aria-label": t("problems.history.steps_title") });
+      parts.more = el("div", { class: "pr-more", hidden: true }, [
+        // What is inside, in plain words, so nothing behind the toggle is a surprise.
+        el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
+        parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.historyBar, parts.more, parts.historyHost,
+        parts.listTitle, parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
       rebuildList();
       kit.append(holder, [parts.outdated, parts.state, parts.body]);
@@ -480,6 +498,11 @@
     function update(next, tabCtx) {
       ctx = tabCtx || ctx;
       state = next || {};
+      // An old link to the Issues screen asks for the History view once per sequence number.
+      if (state.historyFocus && state.historyFocus.seq > lastHistorySeq) {
+        lastHistorySeq = state.historyFocus.seq;
+        view.history = true;
+      }
       applyFocus();
       // A newer state can carry the asked-for language's own rows: check its known problems again.
       applyCauseFocus();
@@ -498,6 +521,8 @@
       const focus = state.focus;
       if (!focus || !focus.seq || focus.seq <= lastFocusSeq) { return; }
       lastFocusSeq = focus.seq;
+      // A row or filter asked for by name is in the list, not in the record.
+      view.history = false;
       view.locale = focus.locale || null;
       view.kind = focus.kind || null;
       view.severity = focus.severity || null;
@@ -563,6 +588,7 @@
       drawHead(status);
       // No block took the out-of-date line: it stands alone at the top, so it is never lost on this tab.
       drawOutdatedAlone();
+      drawHistoryBar();
       drawTotals(status);
       drawNotice();
       drawPlurals();
@@ -593,6 +619,7 @@
         drawList();
       }
       drawActions();
+      drawHistory();
       // The slots of the cards exist now: the question and the notice go into their own card.
       placeNotice(state.notice || null);
       drawConfirm();
@@ -657,7 +684,8 @@
      * blue buttons never compete (item 8).
      */
     function mayLead() {
-      return !writeOff() && !state.confirm;
+      // The simple top's Fix N Problems is the one blue button, so a step button inside History stays gray.
+      return !writeOff() && !state.confirm && !simpleLead;
     }
 
     /**
@@ -973,16 +1001,35 @@
      */
     function drawHead(status) {
       walkIds = [];
+      headHost = parts.head;
+      simpleLead = false;
+      parts.steps.replaceChildren();
+      // The default top: one sentence and the one Fix button. The step list, progress, walk-through and held-text headlines
+      // are not dropped: with History open they are drawn in its panel, under "Steps and counts" (owner: hide nothing).
+      if (status === "attention" && state.fixAll !== undefined && drawSimpleHead()) {
+        if (view.history) {
+          headHost = parts.steps;
+          drawOldHead(status);
+        } else {
+          walk = null;
+        }
+        return;
+      }
+      drawOldHead(status);
+    }
+
+    /** The step-by-step top (guided path, one-step block, headline) drawn into headHost: the top itself, or History's panel. */
+    function drawOldHead(status) {
       if (status === "attention") {
         const active = root.document.activeElement;
-        const editing = active && parts.head.contains(active) && active.classList
+        const editing = active && headHost.contains(active) && active.classList
           && (active.classList.contains("pr-edit-input") || active.classList.contains("pr-bar-input")) ? active : null;
         const caret = editing && typeof editing.selectionStart === "number" ? [editing.selectionStart, editing.selectionEnd] : null;
         const block = pathBlock() || oneStepBlock();
         if (block) {
-          parts.head.replaceChildren(block);
+          headHost.replaceChildren(block);
           // A one-line block holds no run slot: the slot goes under it, so a result is never lost.
-          if (!parts.head.contains(parts.blockSlot)) { parts.head.appendChild(parts.blockSlot); }
+          if (!headHost.contains(parts.blockSlot)) { headHost.appendChild(parts.blockSlot); }
           // The editor node is kept across redraws; moving it drops focus, so it is given back.
           if (editing && holder.contains(editing) && editing.focus) {
             editing.focus();
@@ -994,12 +1041,92 @@
       walk = null;
       drawHeadline(status);
       // No block: what its buttons started (a fix that cleared the last broken text) stays where the block was.
-      parts.head.appendChild(parts.blockSlot);
+      headHost.appendChild(parts.blockSlot);
+    }
+
+    /**
+     * The simple top (owner: "N problems, M can be fixed now" and the one Fix button). The sentence counts the texts the list
+     * shows; the button is the tab's one blue button and does only rule-based work (no model). What it will change is on its
+     * tooltip and in the line under it, before the click. With nothing a rule can fix, the sentence says what is left to do
+     * by hand and offers Retranslate on the rows that need it. Returns false while the model has no counts to say.
+     */
+    function drawSimpleHead() {
+      const view_ = state.fixAll || null;
+      // Texts not translated yet are the Translate screen's job, said once as a link below; they are no "problem" here.
+      const shown = (state.rows || []).filter(function (r) { return !r.known && r.kind !== MAYBE_USED && !isMissing(r); });
+      const total = textCount(shown);
+      if (!total && !view_) { return false; }
+      const fixable = view_ ? view_.count : 0;
+      const line = fixable
+        ? tp("problems.simple.line", total, { count: kit.number(total), fixable: kit.number(fixable) })
+        : tp("problems.simple.line_none", total, { count: kit.number(total) });
+      const children = [kit.headline({ tone: state.totals && state.totals.broken ? "bad" : "warn", title: line })];
+      if (fixable) {
+        const off = writeOff();
+        const label = tp("problems.fixall.button", fixable, { count: kit.number(fixable) });
+        const preview = t("problems.fixall.preview", { rules: kit.number(view_.rules), unused: kit.number(view_.unused),
+          bad: kit.number(view_.bad), files: kit.number(view_.files) });
+        const run = function () {
+          // The click is the tool's yes for the removals where the host issues a token; otherwise the question asks first.
+          if (view_.token) {
+            ctx.confirm(view_.token);
+            return;
+          }
+          ctx.op("fixAll");
+        };
+        const button = confirmOwns(label) ? null
+          : mayLead() ? kit.primary(label, run, { icon: "wrench", title: off || preview, disabled: Boolean(off) || Boolean((state.busy || []).length) })
+            : kit.button({ label: label, icon: "wrench", onClick: run, title: off || preview });
+        if (button) { children.push(el("div", { class: "kit-actions" }, [button])); }
+        children.push(el("p", { class: "kit-muted pr-explain", text: preview }));
+        blockPrimary = true;
+        simpleLead = true;
+      }
+      children.push(kit.runSlot("fixall-problems"));
+      const missing = (state.totals && state.totals.missing) || 0;
+      if (missing) {
+        // Only opens Translate, where the owner starts a run: a text link, never a second blue button.
+        children.push(el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.block.translate", missing, { count: kit.number(missing) }),
+          kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.command("saropaTranslate.openScreen", "translate"); } })));
+      }
+      if (isOutdated()) { children.push(outdatedLine(false)); }
+      parts.head.replaceChildren(kit.statusFrame(el("section", { class: "pr-block", "aria-label": line }, children),
+        state.totals && state.totals.broken ? "problem" : "attention"));
+      if (!parts.head.contains(parts.blockSlot)) { parts.head.appendChild(parts.blockSlot); }
+      blockKind = null;
+      return true;
+    }
+
+    /** The one History toggle under the top: it opens the record of earlier problems and the tools (filters, export). */
+    function drawHistoryBar() {
+      parts.historyBar.replaceChildren(kit.button({ label: view.history ? t("problems.history.hide") : t("problems.history.show"),
+        kind: "link", icon: view.history ? "chevron-down" : "chevron-right", busyOnClick: false, title: t("problems.history.inside"),
+        onClick: function () { view.history = !view.history; draw(); } }));
+      parts.more.hidden = !view.history;
+    }
+
+    /**
+     * The record of earlier problems (Open, Back Again, Fixed, Ignored) drawn by the Issues screen's own code, built once
+     * and fed the embedded state. Its buttons send their ops with a "history:" prefix, which the extension routes to it.
+     */
+    function drawHistory() {
+      parts.historyHost.hidden = !view.history;
+      if (!view.history || !state.history || !root.SaropaIssuesPart) { return; }
+      const hctx = Object.assign(Object.create(ctx), {
+        op: function (name, args) { return ctx.op("history:" + name, args); },
+        // The embedded record keeps its own view choices in memory only: this tab's stored choices are its own.
+        ui: { get: function () { return null; }, set: function () {} }
+      });
+      if (!historyPart) {
+        historyPart = root.SaropaIssuesPart.create({ embedded: true });
+        historyPart.mount(parts.historyHost, hctx);
+      }
+      historyPart.update(state.history, hctx);
     }
 
     /** The headline: the clean verdict, or the worst kind's verdict when no block applies; nothing under a failure. */
     function drawHeadline(status) {
-      parts.head.replaceChildren();
+      headHost.replaceChildren();
       if (status === "failed") { return; }
       const totals = state.totals || {};
       // Green only when nothing is left, or nothing is left in the one language filtered to; a search or
@@ -1008,11 +1135,11 @@
       if (status === "success" || (onlyLanguage && !shownCountTotal())) {
         const title = view.locale ? t("problems.head.clean_in", { language: languageName(view.locale) }) : t("problems.head.clean");
         // The clean detail carries no language count: the language list below already says how many there are.
-        parts.head.appendChild(kit.headline({ tone: "ok", title: title,
+        headHost.appendChild(kit.headline({ tone: "ok", title: title,
           detail: tp("problems.head.clean_detail", totals.languages || 0) }));
         // "Nothing broken in German" links to the other languages (plan 7.5).
         if (view.locale) {
-          parts.head.appendChild(kit.button({ label: t("problems.head.other_languages"), kind: "secondary", busyOnClick: false, onClick: function () {
+          headHost.appendChild(kit.button({ label: t("problems.head.other_languages"), kind: "secondary", busyOnClick: false, onClick: function () {
             view.locale = null;
             draw();
           } }));
@@ -1024,7 +1151,7 @@
       if (!totals.broken && !totals.warnings && !totals.missing && !totals.unused && outsideHeadline(totals)) { return; }
       const worst = totals.broken ? ["broken", totals.broken] : totals.warnings ? ["warning", totals.warnings]
         : totals.missing ? ["missing", totals.missing] : ["unused", totals.unused || 0];
-      parts.head.appendChild(kit.headline({
+      headHost.appendChild(kit.headline({
         // The title is the verdict only: every count lives on the chips just below, so none is repeated here.
         tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1])
       }));
@@ -1075,9 +1202,9 @@
 
     /** One outside-the-totals headline, and its button beside it (the tab's one primary when blue). */
     function appendOutside(title, tone, button) {
-      parts.head.appendChild(kit.headline({ tone: tone, title: title }));
+      headHost.appendChild(kit.headline({ tone: tone, title: title }));
       if (button) {
-        parts.head.appendChild(el("div", { class: "kit-actions" }, [button]));
+        headHost.appendChild(el("div", { class: "kit-actions" }, [button]));
         blockPrimary = true;
       }
     }
@@ -1698,7 +1825,9 @@
         // Broken groups get no red edge or title marker (plan 4.7b): the block above is the one marker.
         return { id: g.id, title: t("problems.kind." + g.kind), detail: groupDetail(g, mine),
           tone: g.kind === MAYBE_USED || g.severity === "broken" ? null : SEVERITY_TONES[g.severity],
-          count: count, countLabel: g.kind === MAYBE_USED ? null : countUnit(count), fix: groupFix(mine), rows: mine.map(toRow) };
+          count: count, countLabel: g.kind === MAYBE_USED ? null : countUnit(count),
+          // The group's own Fix button is a second Fix: the one primary does it (History open keeps it for a filtered view).
+          fix: view.history ? groupFix(mine) : null, rows: mine.map(toRow) };
       }).filter(function (g) { return g.rows.length; });
     }
 
@@ -1784,7 +1913,10 @@
       // Fix (item 5): rows without a fix showed the check's raw detail here (codes such as "plural_number_outside" or
       // rule IDs). The line now says the kind in plain words, a held text why it is held, and a row without a safe
       // fix the tool's plain reason; the raw detail stays in the open card ("Found").
-      const what = row.kind === HELD ? heldWhy(row) : row.skip ? whyText(row) : t("problems.kind." + row.kind);
+      // A row with no button says why in its one line (owner: every row has a button or a why-no-fix sentence).
+      const what = row.kind === HELD ? heldWhy(row) : row.skip ? whyText(row)
+        : row.kind === MAYBE_USED ? t("problems.why.maybe_used")
+        : !firstActionId(row) ? t("problems.why.no_button") : t("problems.kind." + row.kind);
       return el("span", { class: "pr-compact" }, [
         row.severity === "unused" || row.kind === MAYBE_USED ? null : kit.flag(row.locale, { label: lang, name: lang }),
         row.severity === "unused" || row.kind === MAYBE_USED ? null : el("span", { class: "pr-lang", text: lang }),
@@ -2053,6 +2185,8 @@
       if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
       // The extension asks first (inline): it runs a model, and only the confirm click starts it.
       if (action === "retry") { ctx.op("retry", { id: row.id }); return; }
+      // Retranslate only marks the text for the next run (levels queue); it starts no model and uses no go-ahead.
+      if (action === "retranslate") { ctx.op("retranslate", { ids: [row.id] }); return; }
       // Accept as Is: one click writes the held answer as it is (a backup and Undo, so no question first).
       if (action === "acceptHeld") { ctx.op("acceptHeld", { id: row.id }); return; }
       if (action === "where" && row.where[0]) { ctx.openRef(row.where[0].ref); return; }
@@ -2705,6 +2839,8 @@
         drawBulk(chosen);
         return;
       }
+      // Closed History: no bulk, export or hide buttons up here (the simple screen has the one Fix button and the groups).
+      if (!view.history) { return; }
       // Plan 4.7a R-P11 and R-P14: the primary writes only the fixes that need no checking; suggestions to check
       // get their own button, and a fix by rule never carries one along.
       const fixable = shownRows().filter(byRule);

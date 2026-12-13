@@ -660,6 +660,11 @@
       ensureIn(p.headline, p.headActions);
       ensureIn(p.headline, p.headSlot);
       nodes.push(p.headline);
+      // Texts a check stopped are also Problems rows: their rule fixes and history live there, so this only links.
+      if (state.total) {
+        nodes.push(el("div", { class: "kit-actions" }, kit.button({ label: t("review.link.problems"), kind: "link", icon: "arrow-right", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })));
+      }
       setChildren(p.top, nodes);
     }
 

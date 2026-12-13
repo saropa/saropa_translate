@@ -892,6 +892,52 @@ async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixA
   ctx.refresh();
 }
 
+/** What Fix N Problems' project-file step did: how many file fixes it wrote, the backup run, or why it wrote none. */
+export interface ProjectFilesOutcome { applied: number; run: string | null; refused: string | null }
+
+/**
+ * The project-file fixes (ignore lines, requirements, Portuguese name, settings) as ONE step of Fix N Problems on the
+ * Problems screen. Same rule as Fix All here: the tool previews, then writes only the previewed plan (digest), and keeps
+ * one backup run. Unlike applyFixAll it touches none of this tab's cards: the caller (problems.ts) folds the backup run
+ * into its own single Undo, so the owner sees one result and one Undo for the whole click, never a second line here.
+ * A fix with a choice takes the tool's default (first) choice: a person who wants another opens the issue's own card.
+ */
+export async function fixProjectFiles(ctx: TabContext): Promise<ProjectFilesOutcome> {
+  const rows = toolFixable(issuesState(ctx).issues);
+  // Nothing to fix is not an error: the step simply has no part in the click.
+  if (!rows.length) {
+    return { applied: 0, run: null, refused: null };
+  }
+  const project = approvalName(ctx) || ctx.project?.folder || null;
+  if (!project || approvalState(ctx) !== "ok_or_unknown") {
+    return { applied: 0, run: null, refused: ctx.t("Changes to this project are not allowed, so no project file was changed.") };
+  }
+  const choices = rows.filter((r) => r.fixChoices.length > 1).sort((a, b) => a.number - b.number)
+    .map((r) => `${r.number}=${r.fixChoices[0]}`);
+  const preview = await ctx.run({ label: ctx.t("Previewing the project file fixes"), script: "translate", args: fixAllArgs(project, false, choices),
+    log: "onFailure", resultInTab: true });
+  const planned = isFixAll(preview.json) ? preview.json : null;
+  if (!planned || !planned.ok) {
+    return { applied: 0, run: null, refused: planned ? planned.reason || preview.summary : preview.summary };
+  }
+  // The digest ties the write to exactly this plan; with nothing planned there is nothing to write.
+  const todo = planned.items.filter((i) => i.status === "planned");
+  if (!todo.length || !planned.digest) {
+    return { applied: 0, run: null, refused: null };
+  }
+  const out = await ctx.run({ label: ctx.t("Writing the project file fixes"), script: "translate", args: fixAllArgs(project, true, choices, planned.digest),
+    // The same declaration as Fix All: no target language's translation file is written.
+    writesProject: true, writesLocales: [], log: "always", resultInTab: true });
+  const done = isFixAll(out.json) ? out.json : null;
+  // A settings item changes only the tool's copy, which a project write does not announce.
+  ctx.requestCheck("projconf", "project setting changed");
+  ctx.requestCheck("project", "issues fixed");
+  if (!done || !done.ok) {
+    return { applied: 0, run: null, refused: done ? done.reason || out.summary : out.summary };
+  }
+  return { applied: done.applied ? todo.length : 0, run: done.applied ? backupRunOf(out.json) : null, refused: null };
+}
+
 /**
  * Offer Undo in one card of this tab (0: the summary card's Fix All). One Undo per tab, as everywhere on this tab:
  * the newest write is the one offered, so an older card's line goes.

@@ -50,6 +50,8 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Problems: Revert This Text to English (row menu) and Revert N Texts to English (selection bar) take wrong-script translations (Korean in Hebrew) back to English in one run with one backup and Undo, with no model run; `translate.py repair <project> --revert-script --preview|--apply --select FILE`
 - Problems: a Long texts card lists translations over the length limit (`length.blowup`) with the English beside each, the limit and the actual length in plain words, an optional one-line note and Accept This Text, which records the check as fine with Undo in the same card; the project check rows carry `blowup` (limit and length) taken from the finding itself
 - Setup has a new step, After Translating, listed right after Languages: the project's steps after a run (publishing, code generation) were the last closed card of Languages and nobody found them. Each step shows its name, one plain sentence of what it does and why, and its status (off until allowed); one Details toggle holds Allow Step, Run Now, the switch, Open Log, Edit and Remove. Ready-made steps for Saropa Contacts and saropa.com come in a picker with the recognized project already selected; nothing is added or run without a click. At most six controls show before anything is opened.
+- Problems has one primary button, Fix N Problems: it applies only rule-based fixes (texts fixed by rule, unused-text removals, bad saved translations, project-file fixes) under one backup set with one Undo, runs no model, re-checks, and closes what is gone in the History record; what it will change is shown beside the button before the click
+- Problems: Retranslate on a looped or garbled text only marks it for the next translation run (`translate.py levels queue`); it starts no model, and the run is started on Translate
 
 ### Fixed
 
@@ -65,6 +67,12 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Hard `length.blowup` no longer refuses a correct long ICU plural: text outside the blocks and each branch body are judged against the English parts, so a language with more plural branches (Arabic six against English two) is not counted against the whole English string; an echo in one branch still fires
 - Dashboard removal of unused text: a failure while closing the run no longer replaces the original error, so the partial-removal answer with its Undo run is still given.
 - The "more texts translated wrongly" notification states the real cause and gives the earlier check time once: a checker update says the checker was updated and the files may be unchanged, and changed files no longer read as "language files changed by something else" (English files count too; a changed English text makes its old translation fail).
+
+### Updated
+
+- Issues and Problems are one screen named Problems: the default view is one sentence, the Fix button, a History toggle and closed groups; the Issues record (Open, Back Again, Fixed, Ignored, notes, Report an Issue) is the History view, and the old Issues name opens it
+- Reports shows a Fix on Problems link beside the texts that block a release, instead of a list with no fix of its own
+- Problems keeps every earlier detail behind its History toggle, labeled in plain words: the step list, progress and walk-through, counts by kind, filters, export, repair cards and the record's trend and sync line; Review, the Languages notes, the Translate language table and the commit check link to Problems instead of listing fixes of their own
 
 ### Internal
 

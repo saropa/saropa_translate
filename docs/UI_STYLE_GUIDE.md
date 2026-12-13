@@ -17,8 +17,8 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 ## 2. Structure rules
 
-1. **Three editor screens, translation first**: Translate (Translate, Review, Commit), Check (Problems, Issues,
-   Reports), Setup (Engine, Languages, After Translating, Settings, Projects, then the optional Compare Models). Translate's first
+1. **Three editor screens, translation first**: Translate (Translate, Review, Commit), Check (Problems, Reports,
+   Logs; the Issues record is Problems' History view), Setup (Engine, Languages, After Translating, Settings, Projects, then the optional Compare Models). Translate's first
    tab is the home: the Translate button or the steps that block it, the run panel, and the language table
    (Overview is no tab; its repair cards are on Problems, its project notes on Setup > Languages, its export
    and Check Every Project on Reports). Commit commits the translation files (the tab once named Finish).
@@ -27,7 +27,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
 2. **The sidebar** has three sections in the same order, Translate, Check, Setup; Setup is collapsed by
    default. Entries are icon plus name. The only extra text is:
-   - a count that asks for attention (Translate, Review, Commit, Problems, Issues), with its unit in the
+   - a count that asks for attention (Translate, Review, Commit, Problems), with its unit in the
      tooltip (Commit counts the translation files changed since the last commit; Problems has the error icon);
    - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
      sentence in the tooltip; the click opens the home, where the fix button is;
