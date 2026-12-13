@@ -428,7 +428,7 @@ describe("engines screen: collapsed sections", () => {
       rows: byClass(node, "kit-row").map((el) => el.getAttribute("data-id")) } : null;
   };
 
-  it("lists usable models in the Models fold and folds a too-big model into its own closed group", () => {
+  it("lists usable models in the Models fold and folds a too-big model into the one closed \"More models\" group", () => {
     // Both lists are declared up front: the state is read and written through one type, so no second cast is needed.
     const state = stateOf("current") as { models: Record<string, unknown>[] };
     const base = state.models[0];
@@ -443,9 +443,11 @@ describe("engines screen: collapsed sections", () => {
     assert.deepEqual(group(l, "models")!.rows, ["used:9b", "unknown:7b"]);
     assert.equal(group(l, "models")!.open, true);
     // Owner: "collapse/hide older models unless they are needed to fit the environment"; a model too big
-    // for this PC is in a closed group of its own, still reachable, never mixed with the usable ones.
-    assert.deepEqual(group(l, "too_big")!.rows, ["big:27b"]);
-    assert.equal(group(l, "too_big")!.open, false);
+    // for this PC is in the one closed "More models" group (density limit), still reachable, never mixed with the
+    // first usable ones.
+    assert.deepEqual(group(l, "more")!.rows, ["big:27b"]);
+    assert.equal(group(l, "more")!.open, false);
+    assert.equal(group(l, "too_big"), null);
     assert.equal(group(l, "other"), null);
     assert.ok(!/Other models/.test(l.screen.textContent));
     assert.equal(isOpen(l, "models"), false, "the Models section is closed once setup is finished");
@@ -490,9 +492,9 @@ describe("engines screen: the confirmation and the comparison-model offer render
     // Too big is said with the estimate; the row offers no download a card this size cannot use.
     assert.ok(row.textContent.includes("43"), row.textContent);
     assert.equal(row.findAll((el) => el.tagName === "button" && el.textContent.startsWith("Download")).length, 0);
-    // It is in the closed "Too big for this PC" group of the Models section, reachable by opening it.
-    const group = byClass(l.screen, "kit-group").find((g) => g.getAttribute("data-id") === "too_big")!;
-    assert.ok(group.textContent.includes("Qwen 4-35B-A3B"), "listed in the too-big group");
+    // It is in the closed "More models" group of the Models section, reachable by opening it.
+    const group = byClass(l.screen, "kit-group").find((g) => g.getAttribute("data-id") === "more")!;
+    assert.ok(group.textContent.includes("Qwen 4-35B-A3B"), "listed in the More models group");
     // Get License Text is in the row's menu, aimed at the plain license file.
     const view = stateOf("download", {}, addQwen4) as { models: { tag: string; role: string; actions: { op: string }[] }[] };
     const q = view.models.find((m) => m.tag === "qwen4:35b-a3b")!;
