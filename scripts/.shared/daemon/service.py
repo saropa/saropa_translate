@@ -39,7 +39,7 @@ import log_layout
 from . import admission as adm
 from . import alerts as al
 from . import clock as _clock
-from . import idle_jobs, locks, logs, schema, worker
+from . import idle_jobs, locks, logs, runner, schema, worker
 from . import journal as jn
 from . import queue as q
 from . import scheduler as sch
@@ -63,6 +63,9 @@ STATUS = "status.json"
 NIGHTLY = data_paths.reports_dir() / "nightly"
 # The name part of a job's run log: <project>/reports/<day>/<stamp>_helper_translate.log (log_layout).
 JOB_LOG_WHAT = "helper_translate"
+# Kinds whose child does not take the GPU lock itself, so the helper takes it for them (Activity plan 5.3). Compare
+# Models, the speed test and trials take it in the child (bench/gpu.py), and a second holder would wait on itself.
+GPU_CHILD_KINDS = frozenset({schema.KIND_TRANSLATE, schema.KIND_REDO})
 # Python logging for the helper: ``translate.py daemon serve`` sends it to stderr, which the extension keeps in
 # the hub's dated helper log, so a failure is never only in the JSON daemon log.
 _log = logging.getLogger("saropa.daemon")
@@ -167,8 +170,13 @@ class Service:
     def __init__(self, hub_root: Path, *, clock: _clock.Clock | None = None, make_backend: Callable | None = None,
                  port: int = srv.DEFAULT_PORT, signals: sg.Signals | None = None, parts: RunParts | None = None,
                  settings_loader: Callable[[], cfg.DaemonSettings] | None = None, keep_awake=None,
-                 gpu_lock: locks.GpuLock | None = None, nightly: Path = NIGHTLY):
-        """Open the queue; the lock and the server are taken in ``start``."""
+                 gpu_lock: locks.GpuLock | None = None, nightly: Path = NIGHTLY,
+                 child_runner: runner.ChildRunner | None = None):
+        """Open the queue; the lock and the server are taken in ``start``.
+
+        *child_runner* runs the jobs of every kind but ``strings`` (Activity plan Step 3); tests pass one with a fake
+        process.
+        """
         self.hub_root = Path(hub_root)
         self.clock = clock or _clock.SystemClock()
         self.folder = daemon_folder(self.hub_root)
@@ -188,6 +196,7 @@ class Service:
         self.awake = sch.KeepAwakeGuard(keep_awake or sch.FakeKeepAwake())
         self.gpu = gpu_lock or locks.GpuLock()
         self.nightly = Path(nightly)
+        self.children = child_runner or runner.ChildRunner(self.queue, pause_folder=self.folder / "pause")
         self.daemon_state = st.daemon_block(st.IDLE)
         self.alerts: list[dict] = []
         self.instance: locks.InstanceLock | None = None
@@ -347,7 +356,17 @@ class Service:
             backing_off = self.queue.retry_waiting(self.clock.now())
             entry = (self.queue.next_job([j for j in self.queue.order if j not in backing_off]) if backing_off
                      else self.queue.next_job())
-            if entry is None and backing_off:
+            if self.queue.line_held():
+                # Activity plan 5.5: after the helper stopped under a running job, nothing runs until Resume Line.
+                self.awake.update(False)
+                held = next(e for e in self.queue.entries.values() if e.reason == q.HELPER_CLOSED)
+                block = self._set(st.WAITING, "line_held", {"job_id": held.job_id})
+            elif entry is not None and schema.job_kind(entry.job) in schema.CHILD_KINDS:
+                # A job a person started (a click, a terminal) runs when the line reaches it: the PC admission rules
+                # are for background jobs only (plan 5.3). One without a go-ahead waits for Allow This Run.
+                block = (self._run_child(entry) if entry.job.get("consent")
+                         else self._set(st.WAITING, "consent", {"job_id": entry.job_id}))
+            elif entry is None and backing_off:
                 # Fix: a job requeued after a timeout showed an idle helper. It is waiting, with the cause and time.
                 self.waits.clear()
                 self.awake.update(False)
@@ -625,6 +644,87 @@ class Service:
                 else waits.wait(st.ENDS_READING, result.reason, entry.job_id))
         return self._set(st.WAITING, result.reason, params, wait)
 
+    def _child_log(self, entry: q.JobEntry) -> log_layout.RunLog:
+        """A new dated run log for a child job, in its project's reports (the hub's for tool-wide work)."""
+        job = entry.job
+        name = job["scope"].get("project")
+        folder = None
+        if name:
+            try:
+                from hub.engines.gate import _target_paths  # noqa: PLC0415 - puts target_paths on sys.path
+
+                _target_paths()
+                from hub.settings import registry  # noqa: PLC0415
+
+                found = registry.find(self._projects(), name)
+                folder = found.path if found is not None else None
+            except Exception:  # noqa: BLE001 - no project folder: the hub's reports folder takes the log
+                folder = None
+        kind = schema.job_kind(job)
+        return log_layout.open_log(log_layout.project_reports(folder), f"helper_{kind}",
+                                   command=f"background helper job {entry.job_id}", project=name,
+                                   label=job.get("label") or f"Background helper: {kind}")
+
+    def _run_child(self, entry: q.JobEntry) -> dict:
+        """Run one child job to its end, a pause or a stop (``runner.ChildRunner``); every line goes to its log."""
+        job = entry.job
+        kind = schema.job_kind(job)
+        gpu = kind in GPU_CHILD_KINDS
+        if gpu and not self.gpu.acquire(0):
+            return self._set(st.WAITING, "gpu_lock", wait=waits.wait(st.ENDS_SELF, "gpu_lock", entry.job_id))
+        run_log = self._child_log(entry)
+        log_path = None if run_log.broken else str(run_log.path)
+        try:
+            self.queue.set_state(entry.job_id, st.RUNNING, **({"log": log_path} if log_path else {}))
+        except q.QueueError:
+            # Paused or canceled between the pick and the start: the person's change stands.
+            if gpu:
+                self.gpu.release()
+            run_log.close(None, "not started", reason="cancel")
+            return self._set(st.IDLE)
+        self._set(st.TRANSLATING, current={"job_id": entry.job_id, "project": job["scope"].get("project") or "",
+                                           "locale": ", ".join(job["scope"].get("locales") or []), "key": ""})
+        self.log.log("info", "job_start", job_id=entry.job_id, kind=kind, log=log_path)
+        if self.settings.keep_awake == "while_running":
+            self.awake.update(True)
+        try:
+            outcome = self.children.run(entry, run_log.line)
+        except Exception as exc:  # noqa: BLE001 - a runner failure fails its job, never the helper
+            run_log.exception(exc, "running the job")
+            self.report("error", "job_error", exc, job_id=entry.job_id, log=log_path)
+            outcome = runner.ChildOutcome(st.FAILED, type(exc).__name__, {"verdict": "failed"}, cause=cause_of(exc),
+                                          cause_code=cause_code_of(exc))
+        finally:
+            if gpu:
+                self.gpu.release()
+            self.awake.update(False)
+        self._end_child(entry, outcome)
+        if outcome.state == st.DONE:
+            run_log.close(0, f"{outcome.result.get('written', 0)} texts written")
+        elif outcome.state == st.FAILED:
+            run_log.close(1, outcome.cause or "failed")
+        else:
+            run_log.close(None, outcome.state, reason="cancel" if outcome.state == st.STOPPED else "paused")
+        self.log.log("info", "job_end", job_id=entry.job_id, kind=kind, state=outcome.state, reason=outcome.reason)
+        return self._set(st.IDLE)
+
+    def _end_child(self, entry: q.JobEntry, outcome: runner.ChildOutcome) -> None:
+        """Record how a child job ended; a pause or stop the person asked for keeps its own record."""
+        extra: dict = {"result": outcome.result}
+        if outcome.cause:
+            extra.update(cause=outcome.cause, cause_code=outcome.cause_code)
+        current = self.queue.entries.get(entry.job_id)
+        try:
+            if current is not None and current.state == outcome.state:
+                # Already paused or stopped by the person's click: only the result is added, on the same state.
+                self.queue.record(jn.JOB_STATE, job_id=entry.job_id, state=current.state, reason=current.reason,
+                                  **extra)
+            elif current is not None and current.state == st.RUNNING:
+                self.queue.set_state(entry.job_id, outcome.state, outcome.reason, **extra)
+        except q.QueueError as exc:
+            # A change from the server thread landed between the read and the record; it stands, and is logged.
+            self.report("warning", "job_end_record", exc, job_id=entry.job_id)
+
     def _end_parts(self, job_id: str) -> None:
         """Tell the run parts the job stopped (model unload); a failure there is logged, never raised."""
         if self.parts is None or self.parts.end is None:
@@ -691,6 +791,11 @@ class Service:
                                               idle_jobs.switch_jobs(self.queue.entries.values(), (st.QUEUED,))])
         if stale:
             self.log.log("info", "idle_jobs_dropped", jobs=len(stale), why="helper_start")
+        # Activity plan 5.5: a job that was running when the helper last stopped waits paused, with the line, for the
+        # person's Resume Line; nothing starts a model by itself after a PC restart or a crash.
+        held = self.queue.hold_after_close()
+        if held:
+            self.log.log("info", "line_held", jobs=len(held))
         backend = self._backend()
         self.server = srv.LiveServer(lambda port: srv.App(backend, self.session, port, on_error=self.server_error),
                                      self.port)

@@ -64,12 +64,12 @@ def dismissal_store(folder: Path, hub: Path) -> ProtectedStore:
     return ProtectedStore(project_folder(folder) / FILE_NAME)
 
 
-def of(judged: catalogs.Catalogs) -> list[Label]:
-    """Every short-label warning of a judged project, once per string, in file order."""
+def of(judged: catalogs.Catalogs, kind: str = K.SHORT_LABEL) -> list[Label]:
+    """Every warning of *kind* (short label by default, or outdated) of a judged project, once per string."""
     found: dict[StringId, Label] = {}
     for pair in judged.pairs:
         for item in pair.result["old_findings"]:
-            if item["kind"] == K.SHORT_LABEL:
+            if item["kind"] == kind:
                 label = Label(pair.path, item["key"], pair.locale, item["value"])
                 found.setdefault(label.sid, label)
     return list(found.values())
@@ -98,9 +98,11 @@ def drop_dismissed(judged: catalogs.Catalogs, folder: Path, hub: Path) -> None:
     if not accepted.path.exists():
         return
     for index, pair in enumerate(judged.pairs):
+        # Old-check rows with a check id of their own (short labels, outdated texts) can be dismissed.
         kept_old = [item for item in pair.result["old_findings"]
-                    if item["kind"] != K.SHORT_LABEL
-                    or not is_dismissed(accepted, Label(pair.path, item["key"], pair.locale, item["value"]))]
+                    if item["kind"] not in K.OWN_CHECKS
+                    or K.OWN_CHECKS[item["kind"]] not in accepted.accepted_findings(
+                        StringId(pair.path, item["key"], pair.locale), item["value"])]
         kept = [item for item in pair.result["findings"]
                 if item["check_id"] not in accepted.accepted_findings(
                     StringId(pair.path, item["key"], pair.locale), item["value"])]

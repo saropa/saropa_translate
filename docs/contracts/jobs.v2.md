@@ -44,3 +44,16 @@ Each job row keeps every `jobs.v1` field and adds:
 | `progress` | object | `{done, total, item, pace}`. `strings`: texts finished of the job's count, `item` `{locale, key}` of the text in work. Other kinds: what the child reported (Contract C-A). `pace` is `{per_minute, ends_at}` only while running, after 3 items and 10 seconds (style guide 6.2), else null |
 
 `position` is the job's place in the line (0 is next); ended jobs carry 0.
+
+## Actions (`POST /api/action`)
+
+| Kind | Fields | What it does |
+|---|---|---|
+| `jobs.queue_job` | `job_kind`, `command`; optional `project`, `locales`, `label`, `chain`, `priority` | Queues a `job.v2` job of a kind that runs a child. The request's click is its go-ahead (`consent.by` `click`); a request never carries its own owner record or consent. Answer: `{job_id, state, position}` |
+| `jobs.pause` | `job_id`; optional `after_language` (boolean) | Pause; with `after_language` a running translation finishes the language under way first (reason `after_language`) |
+| `jobs.resume_line` | none | Resume Line: every job paused because the helper stopped under it (reason `helper_closed`) waits in its place again. Answer: `{resumed: [job_id]}` |
+
+## Waiting reasons added
+
+`daemon.reason` `line_held` (jobs that were running when the helper stopped wait, with the whole line, for Resume
+Line) and `consent` (the next job has no go-ahead yet: Allow This Run).

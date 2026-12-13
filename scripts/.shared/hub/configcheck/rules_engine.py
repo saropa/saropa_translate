@@ -5,6 +5,12 @@ Source: the audit's cross-project patterns ("Every pipeline with an
 restart ``ollama serve`` or run ``ollama pull`` without confirmation"). Each
 rule works per source file: a file that talks to Ollama is judged on what
 that file does, since the audited pipelines keep engine setup in one module.
+
+Error type D11 (2026-11-30 report), prompt context wrong or cut short: the
+English text, context or glossary sliced on its way into a translation
+prompt (``engine.prompt_cut_short``), and a prompt that names the target
+only by its code, ``{locale}``, with no language name (``engine.prompt_code_only``):
+small models mistake rare codes (``nb``, ``fil``, ``zh-Hant``) for others.
 """
 from __future__ import annotations
 
@@ -214,6 +220,100 @@ def _check_serve_pull(root: Path) -> list[ConfigFinding]:
     return out
 
 
+# A locale placeholder in a prompt string: {locale}, {target_lang}, ${this.locale}, {lang!r}.
+_LOCALE_SLOT = re.compile(r"\$?\{\s*(?:self\.|this\.)?(\w*(?:locale|lang|tag)\w*)\s*(?:[!:][^}]*)?\}", re.IGNORECASE)
+# Slot names that carry a language name rather than a code: {language}, {lang_name}, {target_language_name}.
+_NAME_SLOT = re.compile(r"name|^(?:target_?|tgt_?|source_?)?language$", re.IGNORECASE)
+# A prompt asks for a translation: the instruction word near the locale placeholder.
+_PROMPT_WORD = re.compile(r"translat", re.IGNORECASE)
+# Lines around a locale placeholder searched for the instruction word (a multi-line prompt string).
+_PROMPT_WINDOW = 15
+# A language-name lookup somewhere in the file: a names table, a display-name API, a name helper.
+_NAME_LOOKUP = re.compile(
+    r"lang(?:uage)?_?names?\b|LANGUAGE_NAMES|LOCALE_NAMES|display_?name|getDisplayName|DisplayNames|"
+    r"english_?name|languageName|language_name|langName|name_for|nameOf|locale_name|localeName", re.IGNORECASE)
+# Text-like names whose value is the English text, its context or the glossary.
+_TEXT_NAME = r"(?:\w*(?:text|source|src|english|context|ctx|glossary|terms|segment|content|message|string)\w*)"
+# Slicing inside a placeholder: {text[:200]}, ${ctx.slice(0, 500)}, ${text.substring(0, n)}, truncate(text, n).
+_SLICED_SLOT = re.compile(
+    rf"\{{\s*{_TEXT_NAME}\s*\[\s*\d*\s*:\s*-?\w+\s*\]|\$\{{\s*[\w.]*{_TEXT_NAME}\.(?:substring|slice|substr)\(\s*0\s*,|"
+    rf"\{{[^}}\n]*\btruncate\w*\(", re.IGNORECASE)
+# Slicing a text-like variable before it is used: text = text[:500]; ctx = ctx.slice(0, 500); truncate().
+_SLICED_ASSIGN = re.compile(
+    rf"^\s*(?:(?:const|let|var|final|String)\s+)?({_TEXT_NAME})\s*=\s*(?:[^=\n]*\[\s*\d*\s*:\s*-?\w+\s*\]|"
+    rf"[^=\n]*\.(?:substring|slice|substr)\(\s*0\s*,|[^=\n]*\btruncate\w*\()", re.IGNORECASE)
+
+
+def _prompt_regions(lines: list[str]) -> list[tuple[int, int, list[str]]]:
+    """(first line index, last line index, locale slot names) of each translation prompt in a file.
+
+    A prompt is the lines around a locale placeholder when the instruction word is among them; the
+    window stands in for the extent of a multi-line string, which a line scan cannot see.
+    """
+    regions: list[tuple[int, int, list[str]]] = []
+    for index, line in enumerate(lines):
+        slots = [m.group(1) for m in _LOCALE_SLOT.finditer(line)]
+        if not slots:
+            continue
+        start, end = max(0, index - _PROMPT_WINDOW), min(len(lines), index + _PROMPT_WINDOW + 1)
+        if _PROMPT_WORD.search("\n".join(lines[start:end])):
+            regions.append((start, end, slots))
+    return regions
+
+
+def _prompt_files(root: Path):
+    """(relative path, comment-free lines, prompt regions) of each code file that builds a translation prompt."""
+    for name, path, text in files.code_files(root):
+        # Cheap first test on the raw text: no instruction word, no prompt.
+        if not _PROMPT_WORD.search(text) or not _LOCALE_SLOT.search(text):
+            continue
+        lines = files.code_text(path).splitlines()
+        regions = _prompt_regions(lines)
+        if regions:
+            yield name, text, lines, regions
+
+
+def _check_prompt_cut_short(root: Path) -> list[ConfigFinding]:
+    """The English text, context or glossary sliced on its way into a translation prompt."""
+    out = []
+    for name, _text, lines, regions in _prompt_files(root):
+        flagged: set[int] = set()
+        prompt_text = "\n".join("\n".join(lines[start:end]) for start, end, _slots in regions)
+        for start, end, _slots in regions:
+            for index in range(start, end):
+                if index not in flagged and _SLICED_SLOT.search(lines[index]):
+                    flagged.add(index)
+        for index, line in enumerate(lines):
+            match = _SLICED_ASSIGN.match(line)
+            # A sliced variable counts when the prompt puts it in: {text} or ${text}.
+            if match and index not in flagged and re.search(rf"\{{\s*{re.escape(match.group(1))}\b", prompt_text):
+                flagged.add(index)
+        out += [finding(PROMPT_CUT_SHORT, f"{name}:{index + 1}",
+                        "the English text, context or glossary is cut to a fixed length on its way into the "
+                        "translation prompt, so the model translates part of it or misses context")
+                for index in sorted(flagged)]
+    return out
+
+
+def _check_prompt_code_only(root: Path) -> list[ConfigFinding]:
+    """A translation prompt that names the target only by its locale code, in a file with no name lookup."""
+    out = []
+    for name, text, lines, regions in _prompt_files(root):
+        # A file that looks up language names can put the name in another slot of the same prompt.
+        if _NAME_LOOKUP.search(text):
+            continue
+        for start, _end, slots in regions:
+            # A slot that already carries a name ({language}, {lang_name}) is not a bare code.
+            if all(_NAME_SLOT.search(slot) for slot in slots):
+                continue
+            line = start + next(i for i, ln in enumerate(lines[start:]) if _LOCALE_SLOT.search(ln))
+            out.append(finding(PROMPT_CODE_ONLY, f"{name}:{line + 1}",
+                               "the prompt names the target language only by its code; put the language name "
+                               "in it too, so the model does not mistake a rare code for another language"))
+    # One prompt can produce several overlapping regions; each line is said once.
+    return list({f.evidence: f for f in out}.values())
+
+
 HARDCODED_URL = Rule(
     rule_id="engine.ollama_url_hardcoded", severity="low",
     summary="Ollama URL hard-coded and OLLAMA_HOST not read",
@@ -241,4 +341,14 @@ SERVE_PULL = Rule(
     audit_refs={"saropa-log-capture": "saropa-log-capture #11",
                 "saropa_drift_advisor": "saropa_drift_advisor #16", "saropa.com": "saropa.com #6"})
 
-RULES = [HARDCODED_URL, HOST_NO_SCHEME, NUM_CTX, SERVE_PULL]
+PROMPT_CUT_SHORT = Rule(
+    rule_id="engine.prompt_cut_short", severity="medium",
+    summary="English text, context or glossary sliced into a translation prompt",
+    applies=_always, check=_check_prompt_cut_short)
+
+PROMPT_CODE_ONLY = Rule(
+    rule_id="engine.prompt_code_only", severity="medium",
+    summary="Translation prompt names the target language only by its code",
+    applies=_always, check=_check_prompt_code_only)
+
+RULES = [HARDCODED_URL, HOST_NO_SCHEME, NUM_CTX, SERVE_PULL, PROMPT_CUT_SHORT, PROMPT_CODE_ONLY]

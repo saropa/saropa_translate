@@ -63,7 +63,7 @@ def split_args(line: str) -> list[str]:
     """Split a typed argument line like a shell would, keeping Windows backslashes.
 
     POSIX splitting treats a backslash as an escape and would mangle
-    ``D:\\tmp\\run``, so on Windows the escape character is turned off and the
+    ``D:\\x\\run``, so on Windows the escape character is turned off and the
     rest of the POSIX quote rules stay. Raises ``ValueError`` on an unclosed
     quote.
     """

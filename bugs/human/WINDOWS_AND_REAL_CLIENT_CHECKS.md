@@ -35,3 +35,11 @@ Where to record: under the item, with the date and what was printed. Move this f
    the header line and signals, and Lints hard-coded strings appear in the key scan.
 9. **Extension in a real window** (owner): the rebuilt screens have only been seen from fixture data;
    open each tab in a real VS Code window with a real project and note anything that looks wrong.
+10. **Machine folder settings** (WS19 task 3, `docs/RELEASE.md` section 3): with no
+    `SAROPA_TRANSLATE_SCRATCH_DIR` set, run `py -3 scripts\translate.py bad_translations --help`.
+    Expected: the `--out` default is in the PC's own scratch folder, as before. Set
+    `SAROPA_TRANSLATE_SCRATCH_DIR` to another empty folder in a new terminal and run it again: the
+    default moves there. Then open Setup > After Translating, add a project script and open its Python
+    list. Expected: the same Python installs as before (the tools folder included); a folder added to
+    `SAROPA_TRANSLATE_PYTHON_ROOTS` is listed first. Setup's NVIDIA driver line still names the
+    Windows `System32` folder.

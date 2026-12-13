@@ -9,8 +9,9 @@ Contacts nothing; no model runs.
 With --json one bench-report.v1 document is printed
 (docs/contracts/bench-report.v1.md); without --out nothing is written.
 
-Usage:
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_report --in D:\\tmp\\bench_round1 --judgments D:\\tmp\\bench_round1_blind\\judgments.csv --out D:\\tmp\\bench_round1\\report.md --judge "blind model judge <name>"
+Usage (from the repository root; <scratch> is any folder outside a repository, such as the
+``SAROPA_TRANSLATE_SCRATCH_DIR`` folder or the system temp folder):
+    py -3 scripts/translate.py bench_report --in <scratch>/bench_round1 --judgments <scratch>/bench_round1_blind/judgments.csv --out <scratch>/bench_round1/report.md --judge "blind model judge <name>"
 """
 from __future__ import annotations
 

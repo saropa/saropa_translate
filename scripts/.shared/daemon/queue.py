@@ -44,6 +44,10 @@ CANCELED = "canceled"
 LIMIT_STRINGS = "limit_strings"
 LIMIT_HOURS = "limit_hours"
 EXPIRED = "expired"
+# Activity plan 5.5: a job that was running when the helper stopped (PC restart, crash) waits paused for Resume Line.
+HELPER_CLOSED = "helper_closed"
+# Activity plan 5.4: Pause After {language} on a running translation.
+REASON_AFTER_LANGUAGE = "after_language"
 # Allowed state changes; anything else is a QueueError.
 _MOVES: dict[str, frozenset[str]] = {
     st.QUEUED: frozenset({st.RUNNING, st.JOB_PAUSED, st.STOPPED}),
@@ -337,9 +341,48 @@ class JobQueue:
             self.record(jn.JOB_STATE, job_id=job_id, state=state, reason=reason, **extra)
         return entry
 
-    def pause(self, job_id: str) -> JobEntry:
-        """Hold a queued or running job (the worker stops at the next string)."""
-        return self.set_state(job_id, st.JOB_PAUSED, "owner")
+    def pause(self, job_id: str, *, after_language: bool = False) -> JobEntry:
+        """Hold a queued or running job (the worker stops at the next string).
+
+        *after_language* (a running translation child only, Activity plan 5.4): the child finishes the language under
+        way first (the runner writes ``after-language`` to its pause file).
+        """
+        return self.set_state(job_id, st.JOB_PAUSED, REASON_AFTER_LANGUAGE if after_language else "owner")
+
+    # ---- the held line (Activity plan 5.5) -------------------------------
+
+    def hold_after_close(self) -> list[str]:
+        """Pause every job that was running when the helper stopped; returns their ids.
+
+        Called once by the helper as it starts (never by a reader of the journal). ``open`` made such a job queued
+        with reason ``resumed``; it becomes paused with reason ``helper_closed`` and the time it was last heard of, so
+        the line waits for the one Resume Line click instead of starting a model by itself after a restart or crash.
+        """
+        held = []
+        with self._lock:
+            for job_id in list(self.order):
+                entry = self.entries[job_id]
+                if entry.state == st.QUEUED and entry.reason == "resumed":
+                    self.record(jn.JOB_STATE, job_id=job_id, state=st.JOB_PAUSED, reason=HELPER_CLOSED,
+                                closed_at=entry.updated_at)
+                    held.append(job_id)
+        return held
+
+    def line_held(self) -> bool:
+        """True while a job waits paused because the helper stopped under it (Resume Line releases it)."""
+        return any(e.state == st.JOB_PAUSED and e.reason == HELPER_CLOSED for e in self.entries.values())
+
+    def resume_line(self) -> list[str]:
+        """Resume Line: make every job the helper's stop paused runnable again, in its place; returns their ids.
+
+        The job keeps its go-ahead (the owner queued it; project rule: pause and resume of a queued job are covered).
+        """
+        with self._lock:
+            ids = [j for j in self.order if self.entries[j].state == st.JOB_PAUSED
+                   and self.entries[j].reason == HELPER_CLOSED]
+            for job_id in ids:
+                self.record(jn.JOB_STATE, job_id=job_id, state=st.QUEUED, reason="owner")
+        return ids
 
     def resume(self, job_id: str) -> JobEntry:
         """Make a paused job runnable again."""

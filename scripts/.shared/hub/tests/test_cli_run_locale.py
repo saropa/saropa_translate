@@ -93,6 +93,40 @@ class MissingCountTests(unittest.TestCase):
         self.assertEqual(planned["estimate"]["skipped"]["english_only"], 1)
 
 
+class EnglishOnlyWithValueTests(unittest.TestCase):
+    """Error type A18: a text the settings keep in English is never queued, also when a value is there."""
+
+    def setUp(self):
+        """German has a stray value for "b" (kept in English) and both texts are recorded as failed."""
+        configure(locale="en")
+        self._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self._tmp.name)
+        self.project = wp.make_project(tmp, {"a": "Save", "b": "Open"}, {"de": {"a": "Sichern", "b": "Offen"}})
+        path = self.project.root / ".saropa/translate" / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["english_only"] = [{"key": "b"}]
+        path.write_text(json.dumps(config), encoding="utf-8")
+        records = [{"resource": "l10n/bundle.l10n.de.json", "key": key, "locale": "de", "level_from": "translated",
+                    "level_to": "failed"} for key in ("a", "b")]
+        patch = mock.patch.object(lv.LevelStore, "records", return_value=records)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.hub = tmp / "hub"
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def test_failed_english_only_text_is_not_planned(self):
+        """Only "a" is planned for the failed level; "b" is skipped as english_only."""
+        code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), str(self.project.root), "--dry-run",
+                                              "--json", "--level", "failed", "--locale", "de"])
+        self.assertEqual(code, run_cli.EXIT_OK, err)
+        planned = json.loads(out)
+        self.assertEqual([r["key"] for r in planned["requests"]], ["a"])
+        self.assertEqual(planned["estimate"]["skipped"]["english_only"], 1)
+
+
 class NothingToSendTests(unittest.TestCase):
     """A real run with every text translated contacts nothing and tells a screen it wrote nothing."""
 
