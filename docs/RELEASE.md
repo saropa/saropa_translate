@@ -13,7 +13,7 @@ the repository, the saropa_suite package or saropa.com; those steps (tasks 5-7) 
 `build.py package` copies the root `LICENSE` beside the manifest, so the install file carries it.
 GitHub reads the license as MIT (source: the repository API, `license.spdx_id`, 2026-12-13).
 
-The text awaits the owner's approval (WS19 acceptance). Points checked:
+The owner approved the text as is on 2026-12-13 (WS19 task 1 acceptance). Points checked:
 
 | Point | Finding |
 |---|---|
