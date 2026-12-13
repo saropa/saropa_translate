@@ -28,7 +28,7 @@ All seven findings were confirmed in the code and fixed. Tests were written befo
 - `script.variant` was run over existing text: 6542 values of human-made Taiwan and Hong Kong catalogs (Android SDK, Flutter, other open catalogs), 6 flagged, all Simplified characters; 3961 values of two projects' zh-TW catalogs, 270 flagged. Four valid characters it also rejected (`卧`, `囱`, `葱`, `叁`) are accepted now. `强` stays flagged.
 - `import`, `manifest`, `catalog_check` and `run --locale zz --dry-run` were run on generated temporary projects. Dry runs and checks changed no file, a repeated import changed none, protected values and an orphan row were reported, a duplicated key was refused and the unlisted locale exited 2.
 - `catalog_check --fail-on-orphans` was added, tests first, with a small temporary project.
-- `plans/PLAN_stricter_check_preview.md` describes a preview command that is not built.
+- `plans/history/2026.12/2026.12.13/stricter_check_preview.md` describes a preview command that is not built.
 - After these changes the full `scripts/build.py test` and `scripts/build.py check` were run once; results are under Tests.
 
 ## Tests

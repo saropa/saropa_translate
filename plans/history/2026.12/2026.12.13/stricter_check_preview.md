@@ -1,8 +1,10 @@
 # Preview of a stricter check
 
+> **Archived 2026-12-13.** Every task done; task 5 timing recorded below. The open point is carried by contract C12.
+
 Status: built and on `main` (7921f9c; Review screen group 799fc29). Tasks 1-4 have code and tests
 (`hub/tests/test_cli_levels_preview.py`, not re-run); task 6 is in `scripts/README.md` and the changelog.
-Task 5 (measured time on 140,000 values) has no recorded result: unverified.
+Task 5 measured 2026-12-13 (see "Timing" below): every task is done.
 
 ## Problem
 
@@ -73,6 +75,22 @@ Exit codes: 0 nothing would fail, 1 at least one string would, 2 usage, config o
 | 5 | Timing | Measured time on a generated catalog of at least 140,000 values is recorded; one pass over each file |
 | 6 | `scripts/README.md` and changelog | Command listed with its gate, "none (read only)" |
 
+## Timing (task 5, measured 2026-12-13)
+
+Generated ARB project: 7,000 English keys (a third plain, a third with `{name}`, a third ICU plurals) in 20
+languages, 140,000 stored values, 1,421 seeded defects (a dropped `{name}` or a trailing `??`). Cloud
+session, 4 vCPU, Linux, Python 3.13.18; the throwaway script stayed outside the repository.
+
+| Run (in one process) | Time | Rows | Exit |
+|---|---|---|---|
+| First run, `--since 1` (cold: every value validated) | 13.3 s and 14.1 s (two processes) | 9,332 | 1 |
+| Later runs, default `--since` and `--since 1` (validation memo warm) | 1.2 s to 2.0 s | 0 and 9,332 | 0 and 1 |
+
+A command-line call is one process, so the cold figure, about 14 s, is what a person waits. Each language
+file was opened once. The English file was opened once per language (20 times) to see an edit since the last
+read, and parsed once (`_SourceCache` in `hub/adapters/_catalog.py` keeps the parse while the bytes match).
+Measured on the cloud machine, not the owner's PC: **measured** there, **unverified** on Windows.
+
 ## Open points
 
-* Whether a recorded `translated` level should move to `failed` after a version change (contract C12 allows the `fail` transition; nothing performs it). Separate work: the preview only reports.
+* Whether a recorded `translated` level should move to `failed` after a version change (contract C12 allows the `fail` transition; nothing performs it). Separate work, carried by contract C12 (`plans/workstreams/contract_c12_quality_levels.md`, the `translated -> failed` row): the preview only reports.

@@ -65,6 +65,18 @@ class TableTests(unittest.TestCase):
                         self.assertTrue(form.ruleset.startswith("%digits-ordinal"))
                     self.assertTrue(all(f.variant for f in entry.forms[1:]))
 
+    def test_cldr49_entries(self):
+        """The four languages read from CLDR 49 RBNF: usual form first, as the source's plain ruleset points."""
+        shown = {(loc, cat): [ordinal_forms.shown(e, f) for f in e.forms]
+                 for loc in ("bn", "ru", "uk", "ur") for cat, e in ordinal_forms.WRITTEN[loc].items()}
+        self.assertEqual(shown["bn", "two"], ["2য়"])
+        self.assertEqual(shown["ru", "other"], ["2-й", "2-е", "2-я"])
+        self.assertEqual(shown["uk", "few"], ["3-ій", "3-є", "3-я"])
+        self.assertEqual(shown["uk", "other"], ["2-ий", "2-е", "2-а"])
+        self.assertEqual(shown["ur", "other"], ["2واں", "2ویں", "2ویں"])
+        # The Russian endings are Cyrillic: CLDR 49's plural ruleset writes a Latin "e", which is left out.
+        self.assertTrue(all("e" not in form for form in shown["ru", "other"]))
+
     def test_lookup(self):
         """Regional tags read the language; unknown locales, categories and =N have nothing."""
         self.assertEqual(ordinal_forms.written("pt_BR", "other"), ordinal_forms.written("pt", "other"))

@@ -81,6 +81,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Review shows six controls instead of seventeen: one group picker with every group and its count replaces the seven group buttons and the Show Empty Groups toggle, a group's one-line explanation is an (i) tip beside it, the language picker and filters sit in one Filter the list section, and the steps by group, redo options, import and export, backups and earlier redos sit in one More tools section whose header names what is inside and shows a failed read; nothing was removed, and Edit moved into each text's ... menu.
 - Translate shows one main button and five closed section headers in its default state (27 controls with four languages before): This run now holds the languages, model and background-run lines with their Change buttons, Preview Texts and the model details; Languages holds the language table behind a header that carries the worst status and says where to look; each language row keeps its fix on the closed row and holds its "..." menu and per-language count in the opened row; the headline no longer repeats the waiting count that stands on the Translate button
 - Setup > Settings is quieter: the healthy default state is a search box, the attention box and three headers (This project, Background and idle runs, Settings for all projects; 5 controls instead of 19), a section that needs attention opens itself with its fix button, every closed header says what is inside, the groups under "Settings for all projects" sit under plain task headings (Translating, Messages and screens, Folders and helper, AI assistants, This PC), and "translation memory" and "engine tuning" show as "saved translations" and "model behavior" with the tool's name and its meaning in an (i) tooltip; no setting, count or explanation was removed and the old names still find the rows in the search.
+- Translation prompts for Bengali, Russian, Ukrainian and Urdu now say how an ordinal number is written (1ম, 2-й, 3-ій, 2واں), read from CLDR 49; prompt version 11
 
 ### Internal
 
@@ -98,6 +99,9 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Review screen tests count the visible controls in every group (at most six) and prove that each moved item is still inside its closed section or tip.
 - Tests for the Translate density limit in `extension/test/unit/translate.density.test.ts`: visible controls by state, and every moved part still present in its labeled section
 - Tests for the Settings density limit (visible controls per state, every catalog setting still inside an expander with its explanation, headers that say what is inside, task headings, plain names with tooltips) in `extension/test/unit/settings.tab.test.ts`.
+- Plans folder cut from 45 plans to 9; finished, obsolete and PC-only plans moved to `plans/history/2026.12/2026.12.13/`, PC work to `bugs/human/`
+- `levels preview` timed on 140,000 generated values (about 14 s cold on a 4-core cloud machine); the plural example and category tables checked against CLDR 49 (all match; Bulgarian ordinals stay on CLDR 47 with the other later targets)
+- Two tests no longer depend on the machine: `test_publish_flow` patches its GitHub release lookup, and `engines.density.test.ts` compiles again
 
 ---
 
