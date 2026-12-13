@@ -15,3 +15,13 @@ Each file is a snapshot of what was found on its date. It is not kept current; c
 | [run_failure_causes.md](run_failure_causes.md) | 2026-12-02 | Why runs fail, and the words and fix per cause (kept current) |
 | [screen_review_2026.11.30.md](screen_review_2026.11.30.md) | 2026-11-30 | Screen ratings before the 0.2.1 release |
 | [contacts_l10n_checks.md](contacts_l10n_checks.md) | 2026-12-04 | Saropa Contacts localization checks and steps: what the tool has, what was built, what is left out |
+| [2026.12.01_entry_script_dead_ends.md](2026.12.01_entry_script_dead_ends.md) | 2026-12-01 | Dead ends, color and progress in the entry scripts |
+| [score_setup_engines_settings.md](score_setup_engines_settings.md) | 2026-11-30 | Score sheet for Setup > Engines and Settings |
+| [gpu_utilization.md](gpu_utilization.md) | 2026-12-02 | GPU use during the French run |
+| [nllb_ollama_fallback.md](nllb_ollama_fallback.md) | 2026-12-11 (committed) | Whether Ollama can run NLLB as a fallback (no) |
+| [ui_new_user_walk.md](ui_new_user_walk.md) | 2026-12-04 | Each screen read as a first-time user |
+| [saropa_com_support.md](saropa_com_support.md) | 2026-12-10 | Translating saropa.com through the `html_tm` adapter |
+| [l10n_bug_coverage_triage.md](l10n_bug_coverage_triage.md) | 2026-12-13 | 34 l10n bug files sorted against the hub and extension |
+
+The two UI plans that used to sit here (`ui_reorganization_plan.md`, `ux_redesign_translate_first.md`) are
+built and archived under `plans/history/2026.12/`.

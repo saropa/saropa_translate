@@ -1,4 +1,4 @@
-"""Engines status: is the default model old, and what can replace it on this card (PLAN_engine_upgrade.md B3).
+"""Engines status: is the default model old, and what can replace it on this card (plans/history/2026.12/2026.12.13/engine_upgrade.md B3).
 
 Read only and offline: this module reads Ollama on 127.0.0.1 (``/api/version``
 and ``/api/tags`` only, with no go-ahead needed), the

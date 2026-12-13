@@ -31,7 +31,7 @@ def load_registry(path: Path | None = None) -> list[dict]:
     return copy.deepcopy(data["models"])
 
 
-# Top-level registry fields the engine upgrade check reads (PLAN_engine_upgrade.md
+# Top-level registry fields the engine upgrade check reads (plans/history/2026.12/2026.12.13/engine_upgrade.md
 # B1), with the value used when an older registry file lacks one. One place, so
 # the status page, the old pipeline's picker and the tests agree on them.
 META_DEFAULTS: dict = {

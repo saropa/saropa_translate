@@ -7,7 +7,7 @@ at once.
 
 ## What the plan specifies
 
-Plan: `plans/workstreams/ws27_regional_varieties.md`. Source report:
+Plan: `plans/history/2026.12/2026.12.13/ws27_regional_varieties.md`. Source report:
 `plans/history/2026.12/2026.12.03/regional_variations.md` (stays open; nothing is built yet).
 
 - A `varieties` config key per language: base variety (user pick with a default from

@@ -5,7 +5,7 @@
 end; its "Unverified" list names what the screenshots could not show.
 
 Owner request: "we need a logical UI for all settings". Follows `docs/UI_STYLE_GUIDE.md` (draft),
-`plans/PLAN_extension_ux.md` sections 6, 7.1-7.3 and 12, and owner rulings R34 (every CLI function has a
+`plans/history/2026.12/2026.12.13/extension_ux.md` sections 6, 7.1-7.3 and 12, and owner rulings R34 (every CLI function has a
 control), R39 (Setup is tooling only: Engines and Settings, no Project page), no modals, auto-checks,
 green/yellow/red border plus icon, pickers with defaults.
 

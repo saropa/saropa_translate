@@ -2,7 +2,7 @@
 
 Only config parsing and pure decisions: no project files are read or
 written, no model is called. Covers Design 1 of
-``plans/workstreams/ws27_regional_varieties.md``: defaults, typos, the
+``plans/history/2026.12/2026.12.13/ws27_regional_varieties.md``: defaults, typos, the
 ``english_variants`` / ``varieties.en`` conflict, region tags without their
 bare tag, ``written_in`` and ``variety_fallback`` values, a bare tag's
 ``file_tags`` region forcing the base, two resources disagreeing on it, and
