@@ -19,7 +19,7 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 | [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory | Not started; its key open point (which Windows counter shows a spill) needs research on the owner's PC |
 | [workstreams/ws09_write_path.md](workstreams/ws09_write_path.md) | The one catalog write path | Built; backup retention (open item 12) not built |
 | [workstreams/ws12_tm_service.md](workstreams/ws12_tm_service.md) | Translation memory | Being built: the owner allowed the Drift and sqlite3 Dart packages on 2026-12-13; D19 (Dart single writer) and D22 are decided |
-| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Prep tasks 1-3 being built (owner, 2026-12-13); nothing is published |
+| [workstreams/ws19_public_release.md](workstreams/ws19_public_release.md) | Public repository, saropa_suite, saropa.com page | Tasks 1-3 prepared 2026-12-13 (`docs/RELEASE.md`); license text awaits owner approval; task 4 history scan open; 5-7 owner-gated; nothing is published |
 
 Blocked features from archived plans: overnight runs (wow feature 8) wait for ruling O3; "fix once,
 fixed everywhere" (wow feature 10) waits for the translation memory (WS12); queueing a job with a scope
