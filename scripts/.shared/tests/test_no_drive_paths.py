@@ -41,6 +41,18 @@ def _tracked_code() -> list[str]:
             and not any(part in "/" + n for part in SKIPPED_PARTS)]
 
 
+def packaged_name(name: str) -> tuple[str, bool]:
+    """Where a tracked product-code file lands in the .vsix, and whether it is a bundled tool file.
+
+    The scan below passes this name to the package check, so the test and ``build.py package``
+    judge each file by the same rule (a mismatch let main pass here while every package was refused).
+    """
+    if name.startswith("extension/src/"):
+        # tsc writes extension/src/x.ts to extension/out/src/x.js, comments included.
+        return "extension/out/" + name[len("extension/"):].rsplit(".", 1)[0] + ".js", False
+    return cmd_package.TOOL_PREFIX + name, True
+
+
 class NoDrivePathTests(unittest.TestCase):
     """Drive-letter folders live in machine_defaults.py only (plus generic examples)."""
 
@@ -53,11 +65,24 @@ class NoDrivePathTests(unittest.TestCase):
         problems: list[str] = []
         for name in names:
             text = (REPO / name).read_text(encoding="utf-8", errors="replace")
-            # bundled=True: the documented generic examples and the defaults file are accepted,
-            # the same as when the file is packaged. Only the drive-path finding matters here.
-            problems += [p for p in cmd_package.text_problems(name, text, "", bundled=True)
+            # Judged under its packaged name, exactly as the package check will judge it.
+            # Only the drive-path finding matters here.
+            packaged, bundled = packaged_name(name)
+            problems += [p for p in cmd_package.text_problems(packaged, text, "", bundled=bundled)
                          if p.endswith("drive path")]
         self.assertEqual(problems, [])
+
+    def test_packaged_names_match_the_package_check(self):
+        """Keeps this test and the package check in step: each code root maps to where it ships."""
+        self.assertEqual(packaged_name("extension/src/paths.ts"), ("extension/out/src/paths.js", False))
+        self.assertEqual(packaged_name("scripts/a.py"), ("extension/tool/scripts/a.py", True))
+        self.assertEqual(packaged_name("dashboard/a.js"), ("extension/tool/dashboard/a.js", True))
+        self.assertTrue(cmd_package.examples_allowed("extension/out/src/paths.js", False))
+        self.assertFalse(cmd_package.examples_allowed("extension/readme.md", False))
+        # The real example that refused every package on main passes in compiled code, not in the readme.
+        example = "C:" + "\\x\\run-1"
+        self.assertEqual(cmd_package.text_problems("extension/out/src/paths.js", example, ""), [])
+        self.assertEqual(len(cmd_package.text_problems("extension/readme.md", example, "")), 1)
 
     def test_owner_folders_are_only_in_the_defaults_file(self):
         """The development PC's folders named in WS19 task 3 appear in no other code file."""
