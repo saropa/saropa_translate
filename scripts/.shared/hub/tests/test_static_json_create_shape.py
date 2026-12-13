@@ -60,6 +60,13 @@ class StaticJsonCreateShapeTests(unittest.TestCase):
         """Remove it."""
         self._tmp.cleanup()
 
+    def _assert_plain_words(self, message: str) -> None:
+        """The refusal names the existing English file (the extension links it) and not the file never made."""
+        # The English file exists, so pathLinks.ts turns it into a clickable link in the card.
+        self.assertIn(SOURCE, message)
+        # The new file does not exist, so a raw path to it would stay plain prose: it is described in words.
+        self.assertNotIn("data/fr.json", message)
+
     def test_commit_value_refuses_array_catalog(self):
         """A run creating the file from an array catalog is refused and writes nothing."""
         project = _project(self.tmp, {"items": [{"title": "Open the panel"}]})
@@ -67,6 +74,7 @@ class StaticJsonCreateShapeTests(unittest.TestCase):
             commit.commit_value(project, _fr(), "/items/0/title", "fr", "Ouvrir le panneau", wp.engine(),
                                 run_id="r-arr", create_missing=True)
         self.assertIn("list", str(caught.exception))
+        self._assert_plain_words(str(caught.exception))
         self.assertFalse((Path(project.root) / "data/fr.json").exists())
 
     def test_top_level_array_is_refused(self):
@@ -80,8 +88,9 @@ class StaticJsonCreateShapeTests(unittest.TestCase):
     def test_create_locale_file_refuses_array_catalog(self):
         """The second write path (create_locale_file) has the same refusal and leaves no file."""
         project = _project(self.tmp, {"items": [{"title": "Open the panel"}]})
-        with self.assertRaises(commit.RefusedWrite):
+        with self.assertRaises(commit.RefusedWrite) as caught:
             create.create_locale_file(project, _fr())
+        self._assert_plain_words(str(caught.exception))
         self.assertFalse((Path(project.root) / "data/fr.json").exists())
 
     def test_object_catalog_still_creates(self):
