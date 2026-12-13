@@ -8,7 +8,7 @@ Run `run-20261202T172919Z-24b783b5`: `translate.py run saropa_translate --locale
 - `GET /api/ps`, `nvidia-smi` sampled every 0.5 s for 163 s (319 samples, 12:40:37 PM to 12:43:20 PM).
 - Process CPU time over 20 s.
 - The run's own records: `.saropa-translate/provenance/fr.jsonl`, `parked.jsonl`, `levels.jsonl`.
-- Code of the running copy: `c:\Users\craig\.vscode\extensions\saropa.saropa-translate-0.4.1\tool\scripts\.shared\hub\`.
+- Code of the running copy: `c:\Users\<user>\.vscode\extensions\saropa.saropa-translate-0.4.1\tool\scripts\.shared\hub\`.
 
 ## Configuration (measured)
 

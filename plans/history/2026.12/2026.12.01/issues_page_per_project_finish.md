@@ -22,7 +22,7 @@ The tool now keeps its own per-project issue record in a SQLite database in its 
 
 - `D:\Tools\Python\Python314\python.exe -m unittest test_issues` (in `scripts/.shared/hub/tests`): 29 pass (2 added: first-writer race, rollback of a failed sync; the race test fails on the previous `store.py`).
 - `test_contract_fixtures`: 7 pass. `test_health`: 47 pass. `test_audit_qa_queue`: 28 pass.
-- Extension (throwaway `D:\tmp\st_build\tsconfig.json`, `NODE_PATH=C:/Users/craig/AppData/Roaming/npm/node_modules`, then `node --test` on `issues.kind`, `issues.controller`, `issues.screen`, `problems.controller`, `problems.screen`, `problems.fixtures`, `problems.kind`, `inventory`, `screens.host`, `screens.kit`, `sidebar`, `inline.anchors`): 264 pass, 0 fail (3 tests added for next step per source, example views and history).
+- Extension (throwaway `D:\tmp\st_build\tsconfig.json`, `NODE_PATH=C:/Users/<user>/AppData/Roaming/npm/node_modules`, then `node --test` on `issues.kind`, `issues.controller`, `issues.screen`, `problems.controller`, `problems.screen`, `problems.fixtures`, `problems.kind`, `inventory`, `screens.host`, `screens.kit`, `sidebar`, `inline.anchors`): 264 pass, 0 fail (3 tests added for next step per source, example views and history).
 - The only `tsc` error is the unrelated missing `@vscode/test-electron` module in `test/integration/run.ts`.
 
 ## Not verified
