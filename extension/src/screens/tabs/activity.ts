@@ -91,6 +91,8 @@ export interface ActivityView {
   finishedMore: number;
   /** The background helper: whether it answers, and whether its line waits for Resume Line after it stopped. */
   helper: { known: boolean; held: boolean };
+  /** The translation memory line: null while the helper reports none (not running, or older than the field). */
+  memory: MemoryLine | null;
   log: ActivityLog | null;
   /**
    * "Also on this PC" (plan section 3, item 6): the Saropa processes the operating system lists (the tool, Ollama,
@@ -99,6 +101,40 @@ export interface ActivityView {
   others: { rows: OtherRow[]; reading: boolean } | null;
   /** The last click that changed less than asked: "gone" (the row ended or left), "no_log" (it wrote none). */
   note: "gone" | "no_log" | null;
+}
+
+/** The translation memory as the screen words it. */
+export interface MemoryLine {
+  /** One of MEMORY_STATES; "unknown" for a word this window does not know (a newer helper). */
+  state: string;
+  /** The helper's technical reason, shown under the line; null when ready or when there is none. */
+  reason: string | null;
+  /** Saved translations waiting to be sent to the memory. */
+  queued: number;
+}
+
+/** The memory states the screen has words for (hub.memory.tm_process.STATES). */
+export const MEMORY_STATES = ["unavailable", "stopped", "starting", "ready", "refused", "writes_stopped", "failed"];
+
+/** The longest reason shown; the helper's own messages are one line, so more is cut. */
+const MAX_REASON = 300;
+
+/** The memory line from the helper's status document, or null when the document has no usable memory block. */
+export function memoryLine(block: unknown): MemoryLine | null {
+  // The status file is written by another process: every field is checked before use.
+  if (!block || typeof block !== "object") {
+    return null;
+  }
+  const b = block as { state?: unknown; reason?: unknown; queued?: unknown };
+  if (typeof b.state !== "string") {
+    return null;
+  }
+  const state = MEMORY_STATES.includes(b.state) ? b.state : "unknown";
+  // A ready memory needs no reason; elsewhere a reason string is kept, cut to one readable length.
+  const reason = state !== "ready" && typeof b.reason === "string" && b.reason.trim() ? b.reason.trim().slice(0, MAX_REASON) : null;
+  // Only a whole number of zero or more is a count.
+  const queued = typeof b.queued === "number" && Number.isInteger(b.queued) && b.queued > 0 ? b.queued : 0;
+  return { state, reason, queued };
 }
 
 /** One process on this PC in the "Also on this PC" fold. */
@@ -300,10 +336,12 @@ export function activityView(ctx: TabContext, nowMs: number = Date.now()): Activ
   const finished = items.filter((i) => ENDED.has(i.state) && i.endedAt && Date.parse(i.endedAt) >= since)
     .sort((a, b) => Date.parse(b.endedAt!) - Date.parse(a.endedAt!));
   // The helper is known while the status poll has a document (services/helperMonitor.ts).
-  const known = !!ctx.helperStatus?.doc();
+  const doc = ctx.helperStatus?.doc();
+  const known = !!doc;
   return {
     now, waiting, finished: finished.slice(0, FINISHED_SHOWN), finishedMore: Math.max(finished.length - FINISHED_SHOWN, 0),
     helper: { known, held: waiting.some((i) => i.why === "held") },
+    memory: memoryLine(doc?.memory),
     log: logView(ctx, logRow(ctx, items)),
     note: (ctx.memory.note as ActivityView["note"] | undefined) ?? null,
     others: (ctx.memory.others as Others | undefined) ?? null,

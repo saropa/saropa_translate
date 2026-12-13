@@ -15,6 +15,11 @@
 .activity-empty[hidden], .activity-more[hidden], .activity-helper[hidden], .activity-note[hidden], .activity-held[hidden] { display: none; }
 .activity-held { display: grid; gap: var(--space-2); justify-items: start; }
 .activity-held p { margin: 0; }
+/* The translation memory line: a compact status badge and its words, then the helper's details and the outbox count. */
+.activity-memory { display: grid; gap: var(--space-1); }
+.activity-memory p { margin: 0; overflow-wrap: anywhere; }
+.activity-memory-state { display: flex; align-items: center; gap: var(--space-2); }
+.activity-memory[hidden], .activity-memory p[hidden] { display: none; }
 
 /* A row: the part that selects its log, then its controls. Fixed parts keep their place as numbers change. */
 .activity-row { display: grid; gap: var(--space-1); padding: var(--space-1) 0; }
