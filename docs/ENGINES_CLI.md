@@ -15,6 +15,7 @@ Errors go to stderr as one plain line.
 | `trial [--old TAG] [--new TAG] [--size 20\|50\|100] [--locale L ...] --format json` | no | yes (runs models) | trial summary in hub folder; log; no project file |
 | `make-default TAG --format json` | no | no | model table choice; log |
 | `go-back --format json` | no | no | model table choice; log |
+| `check-model TAG --format text\|jsonl` | no | yes (the download's go-ahead covers the run chained after `pull`) | loads the model and runs it briefly (memory fit, load, speed, CPU split, offload gate; llama.cpp: memory and trials); keeps the result in `engines/install_checks.json`; log |
 | `remove TAG --format json` | no | yes | deletes the model; log |
 | `old-strings [--project NAME ...] [--old-model GLOB ...] --format json` | no | no | nothing |
 | `nllb-folder PATH --format json` | no | no | the old NLLB engine's folder setting (path only; reads and runs no model); log |
@@ -161,6 +162,37 @@ itself, with progress in the refused download's card, and offers Update Ollama t
 
 Not enough disk: exit 2 before any download. Stop = end the process; Ollama keeps the parts and the next `pull`
 resumes. No time estimates are produced.
+
+After the download ends, `pull` runs the install checks in the same process (below); a check that cannot run never
+changes `pull`'s exit code. `llamacpp download` does the same for the llama.cpp model once its files are complete.
+
+## `check-model TAG` (`--format jsonl`, schema `engines-check.v1`; the Check This Model button)
+
+Runs the install checks on one installed model and keeps the result (`<hub folder>/engines/install_checks.json`,
+`hub.engines.install_checks`). Loads the model, so it needs the owner go-ahead for this run; the download's own
+go-ahead covers the run chained after `pull`. Exit 0 whenever the checks ran (a failed load is a result in the
+record, not a failure of the command); 2 without the go-ahead.
+
+Ollama models, five steps: memory fit (other resident models count as freed by the load), load time, speed (three
+short answers, the last one's generation rate), card and CPU split, and the offload gate. The gate: a model in
+the `offload_models` setting skips the pre-load graphics memory check only after its speed partly on the CPU was
+measured here and is at least 5 tokens a second (`MIN_TOKENS_PER_S`); the measurement is kept per build (digest).
+The llama.cpp model, six steps: fit, start with load time and the memory figures (card, system, shared graphics
+memory of the server process), speed in texts a minute, the split trial (only when over 1 GB of card memory is left
+free), and the expert cache trials at 1024 and 2048 MiB. A trial never stays in force.
+
+```jsonc
+{"schema": "engines-check.v1", "event": "step", "tag": "...", "step": "Loading the model", "done": 1, "total": 5,
+ "percent": 20, "elapsed_s": 6.0, "elapsed_text": "6 s", "started_text": "2:03 PM"}
+{"schema": "engines-check.v1", "event": "progress", "tag": "...", "step": "...", "done": 2, "total": 5, "percent": 40,
+ "elapsed_s": 9.0, "elapsed_text": "9 s", "started_text": "2:03 PM"}
+{"schema": "engines-check.v1", "event": "done", "tag": "...", "record": {/* install-checks.v1, below */}}
+```
+
+The record (also `engines status` key `install_checks`, by lower-cased model id): `state` (`ok`, `attention`,
+`problem`, `neutral`), `headline`, `next` (the first fix, or "No action needed."), `ran_at`, `ran_text`,
+`elapsed_s`, `elapsed_text`, `log` (the run's log file), `checks` (rows of `id`, `state`, `label`, `value`,
+`detail`, `fix`) and `waiting`. Every sentence is worded here; a row in attention or problem always has its fix.
 
 ## `trial` (schema `engines-trial.v1`)
 

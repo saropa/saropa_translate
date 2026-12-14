@@ -62,7 +62,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .base import REASON_SERVER_ERROR, RUNAWAY_DONE, ModelCall, ModelReply, Stalled, Transient
 from .gate import GoAhead
@@ -290,15 +290,52 @@ def fully_resident(loaded: list[dict], model: str) -> bool:
     return False
 
 
-def vram_refusal(model: str, size: int, readings: list, measured: int | None = None) -> "LoadRefused | None":
+def reclaimable_vram(loaded: list[dict], model: str) -> int:
+    """Bytes of graphics memory held by Ollama models other than *model* (``/api/ps`` rows).
+
+    Ollama's scheduler unloads an idle model to make room for a new one, so what other resident models
+    hold is not lost to the load. Free-memory readings alone counted it as taken, which refused a model
+    that would have loaded (the check ignored resident models). Only ``size_vram`` counts: the part of a
+    model in system memory frees no card memory.
+    """
+    total = 0
+    for entry in loaded:
+        # The model being checked holds its own memory; ``fully_resident`` handles that case.
+        if model in (entry.get("name"), entry.get("model")):
+            continue
+        held = entry.get("size_vram")
+        if isinstance(held, int) and not isinstance(held, bool) and held > 0:
+            total += held
+    return total
+
+
+def with_reclaim(readings: list, reclaim: int) -> list:
+    """*readings* with *reclaim* bytes added to each readable card's free memory, never past its total."""
+    if reclaim <= 0:
+        return readings
+    out = []
+    for r in readings:
+        # An unread card stays unread: adding to a guess would admit a load on nothing.
+        if not r.ok:
+            out.append(r)
+            continue
+        # A card cannot have more free memory than it has; a reading without a total is left as read.
+        out.append(replace(r, free=min(r.free + reclaim, r.total)) if r.total else r)
+    return out
+
+
+def vram_refusal(model: str, size: int, readings: list, measured: int | None = None,
+                 reclaim: int = 0) -> "LoadRefused | None":
     """Why *model* may not load on *readings*, or None when a card has room.
 
     The need is *measured* (its size when last seen fully on the card) when known, else the file size
     *size*; ``VRAM_HEADROOM`` stays on top of either, since free memory moves and the card's own
     overhead is not in the loaded figure. One rule for the gate before a load and for the screen's
-    earlier warning, so they cannot disagree.
+    earlier warning, so they cannot disagree. *reclaim* is what other resident models hold and a load
+    frees (``reclaimable_vram``).
     """
     need = measured or size
+    readings = with_reclaim(readings, reclaim)
     from hub.pc_profile.live import (
         has_room,  # noqa: PLC0415 - WS18 reader, loaded on use
     )
@@ -694,7 +731,11 @@ class OllamaBackend:
         stream: stream chat answers for stall and runaway detection (the
             engine setting defaults to on; off here so a test opts in).
         stall_seconds: the stall limit between streamed tokens (plan 6.7).
-        sizes: the measured loaded sizes; None checks by file size and records nothing.
+        sizes: the measured loaded sizes; None checks by file size and records nothing. It also answers
+            whether a model's partly-on-CPU speed was measured (``offload_usable``).
+        measuring: True for the install checks' own backend: the model is loaded even when it does not
+            fit, because the load is what measures its speed (the gate for ``offload_ok`` opens only
+            after that measurement).
     """
 
     client: OllamaClient
@@ -704,6 +745,7 @@ class OllamaBackend:
     stream: bool = False
     stall_seconds: float = DEFAULT_STALL_SECONDS
     sizes: LoadedSizes | None = None
+    measuring: bool = False
 
     def __post_init__(self) -> None:
         """No model loaded yet; digests are read once per model."""
@@ -713,6 +755,8 @@ class OllamaBackend:
         # Models whose measured size was dropped by a load that still succeeded; the run says so.
         self.dropped: list[str] = []
         self._digests: dict[str, str | None] = {}
+        # The loaded-model rows of the last residency read, for the memory check that follows it.
+        self._loaded_rows: list[dict] = []
         # Bytes of graphics memory each prepared model needs, for the memory numbers in a failure's message.
         self._needs: dict[str, int] = {}
 
@@ -744,7 +788,8 @@ class OllamaBackend:
         self._needs[model] = (measured or size) + VRAM_HEADROOM
         # A copy already fully on the card holds the memory itself: measuring free VRAM then
         # refused a model that needed no new room.
-        if self.resources is not None and not self._already_loaded(model):
+        if self.resources is not None and not self._already_loaded(model) \
+                and not self._offload_bypass(model, digest):
             self._check_vram(model, size, measured)
             admitted_by_measure = measured is not None
         try:
@@ -769,7 +814,8 @@ class OllamaBackend:
                 self.sizes.record(model, digest, num_ctx, entry)
             return num_ctx
         dropped = self._forget(model, digest, asked_ctx, admitted_by_measure)
-        if model not in self.offload_ok:
+        # The install checks (measuring) accept a partly offloaded load: its split and speed are the result.
+        if model not in self.offload_ok and not self.measuring:
             # Plan 5.6: size_vram must equal size, or the model spills to the CPU.
             self.finish()
             raise NotResident(model, measured_dropped=dropped)
@@ -784,16 +830,37 @@ class OllamaBackend:
         self.sizes.failed(model, digest, num_ctx)
         return True
 
+    def _offload_bypass(self, model: str, digest: str | None) -> bool:
+        """True when the pre-load graphics memory check is skipped for *model* (owner ruling).
+
+        A model listed in ``offload_models`` may load partly on the CPU, but only once its speed there
+        was measured and found usable (the install checks measure it); before that the check still
+        refuses it, because a model that fits nowhere may be too slow to be worth loading. The install
+        checks' own backend (``measuring``) skips the check, since loading is how the speed is measured.
+        """
+        if self.measuring:
+            return True
+        if model not in self.offload_ok or self.sizes is None or not digest:
+            return False
+        return self.sizes.offload_usable(model, digest)
+
     def _already_loaded(self, model: str) -> bool:
         """True when *model* is fully on the card now; an unanswered question means no, so VRAM is measured."""
         try:
-            return self.client.resident(model)
+            # One /api/ps read answers both questions: is this model fully on the card, and what do the others hold.
+            self._loaded_rows = self.client.ps()
+            return fully_resident(self._loaded_rows, model)
         except (OllamaUnavailable, OllamaError):
+            self._loaded_rows = []
             return False
 
     def _check_vram(self, model: str, size: int, measured: int | None = None) -> None:
         """Measure free VRAM now (WS18 live reader); refuse when unknown or too small."""
-        refused = vram_refusal(model, size, self.resources.free_vram(), measured)
+        # What other resident models hold is freed by the load (Ollama unloads idle ones). The rows come from the
+        # read ``_already_loaded`` just made; an unanswered question left none, so nothing is counted and the
+        # check never admits a load on a guess.
+        reclaim = reclaimable_vram(self._loaded_rows, model)
+        refused = vram_refusal(model, size, self.resources.free_vram(), measured, reclaim)
         if isinstance(refused, NotEnoughVram):
             refused.name_apps(read_gpu_apps(self.resources))
         if refused is not None:
@@ -864,6 +931,8 @@ class OllamaBackend:
             "prompt_tokens": int(resp.get("prompt_eval_count") or 0),
             "output_tokens": int(resp.get("eval_count") or 0),
             "model_ms": int((resp.get("total_duration") or 0) // 1_000_000),
+            # The generation time alone (no load, no prompt reading): the speed check divides tokens by this.
+            "eval_ms": int((resp.get("eval_duration") or 0) // 1_000_000),
         }
         return ModelReply(str(message.get("content") or ""), resp.get("done_reason"), timings)
 

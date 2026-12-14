@@ -130,10 +130,43 @@ export interface CliStatus {
   ollama_data?: CliOllamaData;
   /** What starts Ollama when this user signs in (absent from an older tool). */
   signin?: CliSignin;
+  /** The install checks of downloaded models, by lower-case tag (absent from an older tool). */
+  install_checks?: Record<string, CliInstallCheck>;
   engines?: CliEngineRow[];
   lines: string[];
   /** Models short of graphics memory now; absent from an older tool. */
   memory?: CliMemoryRow[];
+}
+
+/** One result line of a model's install checks; every text is worded by the tool. */
+export interface CliInstallCheckLine {
+  id: string;
+  state: "ok" | "attention" | "problem" | "neutral";
+  label: string;
+  value: string;
+  detail: string | null;
+  /** What to do about it; an attention or problem line without it is drawn neutral. */
+  fix: string | null;
+}
+
+/** The result of the checks run after a model download (hub install checks). */
+export interface CliInstallCheck {
+  tag: string;
+  engine: "ollama" | "llamacpp";
+  state: "ok" | "attention" | "problem" | "neutral";
+  /** The verdict as one plain sentence. */
+  headline: string;
+  /** What to do next, or "No action needed."; the fix of an attention or problem record. */
+  next: string;
+  ran_at: string;
+  /** The time of day on a 12-hour clock, and how long the run took, both worded by the tool. */
+  ran_text: string;
+  elapsed_text: string;
+  /** Absolute path of the run's log file, or null when none was written. */
+  log: string | null;
+  checks: CliInstallCheckLine[];
+  /** Results that only a real run can produce, as worded lines. */
+  waiting: string[];
 }
 
 /** One log or downloaded file of Ollama's data folder. */

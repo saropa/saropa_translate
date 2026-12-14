@@ -190,6 +190,7 @@
   "Checking which files change": "Checking which files change",
   "Checking which files change: {count}": "Checking which files change: {count}",
   "Checking {count} corrections": "Checking {count} corrections",
+  "Checking {version}": "Checking {version}",
   "Checking: {step}": "Checking: {step}",
   "Checks the project after translating and reports what it found.": "Checks the project after translating and reports what it found.",
   "Choose a Size": "Choose a Size",

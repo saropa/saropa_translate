@@ -497,7 +497,9 @@ class LlamaCppBackend:
         return ModelReply(str((choice.get("message") or {}).get("content") or ""), choice.get("finish_reason"),
                           {"prompt_tokens": int(usage.get("prompt_tokens") or 0),
                            "output_tokens": int(usage.get("completion_tokens") or 0),
-                           "model_ms": int((timings.get("prompt_ms") or 0) + (timings.get("predicted_ms") or 0))})
+                           "model_ms": int((timings.get("prompt_ms") or 0) + (timings.get("predicted_ms") or 0)),
+                           # Generation time alone: the install checks' speed figure divides tokens by it.
+                           "eval_ms": int(timings.get("predicted_ms") or 0)})
 
     def _stream(self, body: dict, max_chars: int | None) -> ModelReply:
         """A streamed answer; past *max_chars* reading stops and the reply is a runaway."""
@@ -523,7 +525,9 @@ class LlamaCppBackend:
         return ModelReply("".join(pieces), finish,
                           {"prompt_tokens": int(usage.get("prompt_tokens") or 0),
                            "output_tokens": int(usage.get("completion_tokens") or 0),
-                           "model_ms": int((timings.get("prompt_ms") or 0) + (timings.get("predicted_ms") or 0))})
+                           "model_ms": int((timings.get("prompt_ms") or 0) + (timings.get("predicted_ms") or 0)),
+                           # Generation time alone: the install checks' speed figure divides tokens by it.
+                           "eval_ms": int(timings.get("predicted_ms") or 0)})
 
     def finish(self) -> None:
         """Stop the server (plan 5.6: nothing stays in memory after a run)."""

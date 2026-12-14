@@ -1107,6 +1107,39 @@ describe("engines screen: the sign-in card", () => {
   });
 });
 
+describe("engines screen: the Model checks section", () => {
+  const card = (over: Record<string, unknown> = {}) => ({ tag: "qwen3.5:9b", version: "Qwen 3.5, 9B", level: "attention",
+    headline: "Qwen 3.5, 9B is too slow partly on the CPU (3 tokens a second).", ran: { time: "2:03 PM", elapsed: "1 min 20 s" },
+    lines: [{ level: "ok", label: "Memory fit", value: "Needs 6.1 GB; 7.0 GB can be used", detail: null, fix: null },
+      { level: "attention", label: "Partly on the CPU", value: "Too slow: 3 tokens a second", detail: null, fix: "Pick a smaller model." }],
+    next: "Pick a smaller model.", waiting: [], logRef: null, unchecked: false,
+    button: { op: "checkModel", args: { tag: "qwen3.5:9b" }, label: "engines.checks.check_model" }, ...over });
+
+  it("draws the verdict, each check, the time on a 12-hour clock and one Check This Model button", () => {
+    const { screen } = showing("current", { checks: { level: "attention", cards: [card()] } });
+    const part = byClass(screen, "engines-part-checks")[0];
+    const text = part.textContent;
+    assert.ok(text.includes("too slow partly on the CPU"), text);
+    assert.ok(text.includes("2:03 PM") && text.includes("1 min 20 s"), text);
+    assert.ok(text.includes("Memory fit") && text.includes("Needs 6.1 GB"), text);
+    assert.equal(part.findAll((el) => el.tagName === "button" && el.textContent === "Check This Model").length, 1);
+  });
+
+  it("says the fix once: the closing sentence is not repeated under its line", () => {
+    const { screen } = showing("current", { checks: { level: "attention", cards: [card()] } });
+    const text = byClass(screen, "engines-part-checks")[0].textContent;
+    assert.equal(text.split("Pick a smaller model.").length - 1, 1, text);
+  });
+
+  it("a model with no result yet says when checks run, in neutral words, with the button", () => {
+    const { screen } = showing("current", { checks: { level: "neutral", cards: [card({ unchecked: true, level: "neutral", headline: null,
+      ran: null, lines: [], next: null })] } });
+    const part = byClass(screen, "engines-part-checks")[0];
+    assert.ok(part.textContent.includes("Not checked yet"), part.textContent);
+    assert.equal(part.findAll((el) => el.tagName === "button" && el.textContent === "Check This Model").length, 1);
+  });
+});
+
 describe("engines screen: walk fixes", () => {
   const button = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label);
 

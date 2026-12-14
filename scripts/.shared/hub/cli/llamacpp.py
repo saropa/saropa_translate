@@ -24,7 +24,9 @@ Command (``scripts/translate.py llamacpp ...``)::
   installed program that reports no build number is a failure, not "done".
 * ``download`` downloads the chosen quant's files from Hugging Face
   (resumable, size- and sha256-checked), after checking the drive has room.
-  Owner go-ahead for that run.
+  Owner go-ahead for that run. When the files are complete, the install checks run in the same
+  process (``hub.engines.install_checks``: memory, speed, split and cache trials); their result shows on
+  Setup > Engine > Model checks, and ``engines check-model`` runs them again.
 * ``folder`` says where the model files go, chooses that folder (``--set``) or
   goes back to the default (``--default``): a subfolder of the model folder
   Ollama uses (``hub.engines.llamacpp.places``). A change takes the installed
@@ -413,7 +415,24 @@ def _download(args, root: Path) -> int:
     got = files.find(folder, model.hf_repo, quant_name)
     _done(args.format, {"event": "done", "quant": quant_name, "complete": got.complete},
           t("llamacpp.download.done", quant=quant_name, folder=str(files.repo_folder(folder, model.hf_repo))))
+    # The files are in place: the install checks (memory, speed, split and cache trials) run in this same run;
+    # the download click is their go-ahead, and a check that cannot run never turns the download into a failure.
+    if got.complete:
+        _install_checks(args, root, model, resources, settings)
     return _common.OK if got.complete else _common.FAILED
+
+
+def _install_checks(args, root: Path, model: catalog.Model, resources, settings) -> None:
+    """Run the llama.cpp model's install checks after its download (owner ruling: the install runs them itself)."""
+    from datetime import datetime  # noqa: PLC0415
+
+    from . import _engines_checks  # noqa: PLC0415 - shared with ``engines check-model``
+
+    try:
+        _engines_checks.execute(model.id, root, fmt=args.format, name=model.name, client=None, resources=resources,
+                                settings=settings, now=lambda: datetime.now().astimezone())
+    except Exception:  # noqa: BLE001 - the download already succeeded; the checks' own rows report what went wrong
+        pass
 
 
 def _move_text(result: relocate.Result) -> str:
