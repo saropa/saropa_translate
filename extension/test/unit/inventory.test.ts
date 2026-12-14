@@ -294,7 +294,8 @@ describe("flags a screen passes (inventory flags)", () => {
     // W5: the redo pauses (--pause-file) and resumes without redoing its finished texts (--started-at).
     assert.deepEqual(pinned("redo.run"), ["--old-model", "--pause-file", "--source", "--started-at"]);
     assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);
-    assert.deepEqual(pinned("restore"), ["--key", "--locale", "--resource"]);
+    // Restore Dropped Singular Wording (Review) passes --singular; reviewModel.ts builds it (singularPreviewArgs/singularApplyArgs).
+    assert.deepEqual(pinned("restore"), ["--key", "--locale", "--resource", "--singular"]);
   });
 
   it("each flag is defined by its command and passed by the named screen source", () => {
