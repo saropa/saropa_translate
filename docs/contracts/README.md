@@ -47,6 +47,10 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [guard.v1.md](guard.v1.md) | `guard <folder> status\|install\|remove --json` | W2-17 |
 | [issues.v1.md](issues.v1.md) | `issues list\|sync\|add\|note\|close <folder> --json` | Issues page (backend) |
 | [engines-status.v1.md](engines-status.v1.md) | `engines status --format json` | engine package; adapted by W2-8 |
+| [brand-list-view.v1.md](brand-list-view.v1.md) | `brands list <project> --json` | Brand words page |
+| [brand-suggestions.v1.md](brand-suggestions.v1.md) | `brands suggest <project> --json` | Brand words page |
+| [brand-change.v1.md](brand-change.v1.md) | `brands accept\|reject\|switch-off\|switch-on\|forget <project> WORD --json` | Brand words page |
+| [brand-list.v1.md](brand-list.v1.md) | the stored decisions file `settings/brand_list.json` (no command prints it) | Brand words page |
 
 ## New JSON flags on existing commands
 

@@ -238,9 +238,29 @@ def _file_stem(project: str) -> str:
         return "-invalid-project-name"
 
 
+def _override_file(project: str, root: Path) -> Path:
+    """The override file of *project*, or a path that does not exist when the file on disk belongs to another name.
+
+    Fix (stem collision): ``safe_name`` accepts "Foo" and "foo" as different names and the registry registers both
+    (names are compared exactly), but on a case-insensitive disk (Windows, macOS) they open the same file. The
+    second project then read the first one's ``do_not_translate`` list. The file's real spelling on disk
+    (``resolve`` returns it) must equal the wanted stem, otherwise this project has no override: it never reads
+    another project's words. Names ``safe_name`` refuses all map to one stem that never exists, so they have no
+    override either and are never merged with each other.
+    """
+    path = root / "settings" / "projects" / f"{_file_stem(project)}.json"
+    try:
+        if path.exists() and path.resolve().name != path.name:
+            return path.with_name("-other-project-owns-this-file.json")
+    except OSError:
+        # An unreadable path is treated as the plain path: the reader then reports no file, the same as before.
+        pass
+    return path
+
+
 def _project_override(project: str, root: Path) -> tuple[str, ...]:
     """The hub-side override list of one project: ``settings/projects/<name>.json`` ``do_not_translate``."""
-    doc = _read_object(root / "settings" / "projects" / f"{_file_stem(project)}.json")
+    doc = _read_object(_override_file(project, root))
     settings = doc.get("settings")
     return _texts(settings.get(TOOL_WIDE_SETTING)) if isinstance(settings, dict) else ()
 
@@ -278,14 +298,15 @@ def _stamp(root: Path, project: str | None = None) -> tuple:
     Always the tool-wide setting and the stored decisions; with a project also that project's override file, so
     editing it is seen at once by a long-running process.
     """
-    names = ["shared.json", STATE_FILE]
+    files = [root / "settings" / "shared.json", root / "settings" / STATE_FILE]
     if project is not None:
-        # Same file-name rule as _project_override, so the stamp watches the file that is actually read.
-        names.append(f"projects/{_file_stem(project)}.json")
+        # Same file as _project_override reads (including its case-collision guard), so the stamp watches the
+        # file that is actually used.
+        files.append(_override_file(project, root))
     out = []
-    for name in names:
+    for file in files:
         try:
-            st = (root / "settings" / name).stat()
+            st = file.stat()
             out.append((st.st_mtime_ns, st.st_size))
         except OSError:
             out.append(None)
