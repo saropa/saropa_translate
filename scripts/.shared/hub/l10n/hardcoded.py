@@ -45,6 +45,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from hub.project_folder import project_folder
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Folders scanned, relative to the repository root (WS21 task 4).
 SCAN_ROOTS = ("scripts/.shared/hub", "dashboard", "extension")
@@ -269,7 +270,7 @@ def dnt_terms(repo: Path) -> tuple[str, ...]:
         path = project_folder(repo) / name
         # Same lookup order as hub.project_config; the first file wins.
         if path.is_file():
-            terms = json.loads(path.read_text(encoding="utf-8")).get("dnt_terms", [])
+            terms = safe_read.read_json(path, "hardcoded.dnt_terms", encoding="utf-8").get("dnt_terms", [])
             return tuple(t for t in terms if isinstance(t, str) and t.strip())
     return ()
 
@@ -294,7 +295,7 @@ def scan_tree(repo: Path, roots: Iterable[str] = SCAN_ROOTS,
     out: list[Finding] = []
     for path in _files(Path(repo), roots):
         rel = path.relative_to(repo).as_posix()
-        found = _SCANNERS[path.suffix](path.read_text(encoding="utf-8"), rel)
+        found = _SCANNERS[path.suffix](safe_read.read_text(path, "hardcoded.scan_tree", encoding="utf-8"), rel)
         out.extend(f for f in found if not _only_terms(f.text, keep))
     return out
 
@@ -303,7 +304,7 @@ def load_baseline(path: Path = BASELINE) -> Counter:
     """Accepted findings as a multiset of ``(path, sink, text)``; a missing file is empty."""
     if not path.is_file():
         return Counter()
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = safe_read.read_json(path, "hardcoded.load_baseline", encoding="utf-8")
     # A different schema may mean different fields; refuse to guess.
     if data.get("schema") != BASELINE_SCHEMA:
         raise ValueError(f"{path.name}: schema must be {BASELINE_SCHEMA!r}")

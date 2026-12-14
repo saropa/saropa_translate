@@ -35,6 +35,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hub.engines import trash
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SCHEMA = "engines-blobs.v1"
 # A finished blob: sha256- and exactly 64 lowercase hex characters. Anything else (partial, temp) is skipped.
@@ -158,7 +159,7 @@ def _digests_in(data: object) -> set[str]:
 
 def _digests_of(manifest: Path) -> set[str]:
     """Every digest one manifest file names, as blob file names (``sha256-<hex>``); raises ValueError when unreadable."""
-    return _digests_in(json.loads(manifest.read_text(encoding="utf-8")))
+    return _digests_in(safe_read.read_json(manifest, "blobs._digests_of", encoding="utf-8"))
 
 
 # A manifest kept as a blob (the entry of a manifest list) is small; anything larger is a weight file, never parsed.
@@ -182,7 +183,7 @@ def manifest_digests(store: Path, manifest: Path) -> set[str]:
         present = {d for d in listed if _entry_present(blob_dir / d)}
         return direct | present, present
 
-    top = json.loads(manifest.read_text(encoding="utf-8"))
+    top = safe_read.read_json(manifest, "blobs.manifest_digests", encoding="utf-8")
     # Same rule as before for the file itself: anything but a JSON object is an unreadable manifest.
     if not isinstance(top, dict):
         raise ValueError("not a manifest object")

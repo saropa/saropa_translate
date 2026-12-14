@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from hub.site.keys import make_key, normalize as _normalize
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 
 class MissingBs4(ImportError):
@@ -284,7 +285,7 @@ def iter_attr_units(soup: BeautifulSoup) -> Iterator[tuple[Tag, str, str, str]]:
 
 def extract_catalog(html_path: Path) -> dict[str, str]:
     """Parse a page and return ``{key: english_text}`` (deduped, ordered)."""
-    soup = BeautifulSoup(html_path.read_text(encoding="utf-8"), "html.parser")
+    soup = BeautifulSoup(safe_read.read_text(html_path, "extract.extract_catalog", encoding="utf-8"), "html.parser")
     catalog: dict[str, str] = {}
     for _node, key, text, _lead, _trail in iter_text_units(soup):
         catalog.setdefault(key, text)

@@ -30,6 +30,7 @@ from hub.write.backup import BackupError, default_root
 from hub.write.commit import ProjectRef
 
 from . import _common
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 NAME = "repair"
 HELP = "repair.help"
@@ -58,7 +59,7 @@ def configure(parser) -> None:
 
 def read_select(path: str) -> list[str]:
     """The ids in a select file: a UTF-8 JSON list of strings. ValueError or OSError when it is not."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = safe_read.read_json(Path(path), "repair.read_select", encoding="utf-8")
     # Anything but a list of strings could select the wrong rows; refuse it whole.
     if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
         raise ValueError(t("repair.error.select_shape"))

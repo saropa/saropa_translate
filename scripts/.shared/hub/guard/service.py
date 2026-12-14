@@ -18,6 +18,7 @@ from hub.settings import paths, registry
 from hub.write.atomic import atomic_write_bytes
 
 from . import hookfiles, publish, repo, tool_file
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SCHEMA = "guard.v1"
 STATUS, INSTALL, REMOVE = "status", "install", "remove"
@@ -64,7 +65,7 @@ class State:
 
 def _read(path: Path) -> bytes | None:
     """The file's bytes, or None when there is no file."""
-    return path.read_bytes() if path.is_file() else None
+    return safe_read.read_bytes(path, "service._read") if path.is_file() else None
 
 
 def _state(found: repo.Repo, folder: Path) -> State:
@@ -362,7 +363,7 @@ def _run_publish(action: str, folder: Path, data_root: Path, preview: bool, want
     # Nothing to do (a second install, a remove of an absent check) writes nothing.
     if change is not None:
         path = folder / step.file
-        data = path.read_bytes()
+        data = safe_read.read_bytes(path, "service._run_publish")
         lines = publish.lines_for(step.kind, script, project)
         new = (publish.with_block if action == INSTALL else publish.without_block)(step.kind, data, step.script, lines)
         _write_step(path, new)

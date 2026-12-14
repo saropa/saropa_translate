@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 REGISTRY_PATH = Path(__file__).resolve().parent / "model_registry.json"
 LOCAL_PREFIX = "local:"
@@ -24,7 +25,7 @@ LOCAL_PREFIX = "local:"
 
 def load_registry(path: Path | None = None) -> list[dict]:
     """Return the registry's model entries (deep copies, safe to modify)."""
-    data = json.loads((path or REGISTRY_PATH).read_text(encoding="utf-8"))
+    data = safe_read.read_json(path or REGISTRY_PATH, "model_registry.load_registry", encoding="utf-8")
     # A schema bump means fields changed meaning; refuse rather than misread.
     if data.get("schema") != 1:
         raise ValueError(f"unsupported registry schema: {data.get('schema')!r}")
@@ -52,7 +53,7 @@ def load_meta(path: Path | None = None) -> dict:
     ``META_DEFAULTS`` so a registry without them still loads (the check then
     simply has nothing to compare).
     """
-    data = json.loads((path or REGISTRY_PATH).read_text(encoding="utf-8"))
+    data = safe_read.read_json(path or REGISTRY_PATH, "model_registry.load_meta", encoding="utf-8")
     # Same schema guard as load_registry: a bump means fields changed meaning.
     if data.get("schema") != 1:
         raise ValueError(f"unsupported registry schema: {data.get('schema')!r}")

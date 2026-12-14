@@ -14,6 +14,11 @@ from typing import Any
 # pointed at the lints extension folder; see docs/PROVENANCE.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,7 +56,7 @@ def collect_view_strings() -> list[tuple[str, int, str]]:
         for glob in CODE_GLOB:
             files.extend(sorted(base.rglob(glob)))
         for file in files:
-            text = file.read_text(encoding="utf-8")
+            text = safe_read.read_text(file, "audit_coverage.collect_view_strings", encoding="utf-8")
             for i, line in enumerate(text.splitlines(), start=1):
                 stripped = line.strip()
                 if stripped.startswith("//") or stripped.startswith("*"):
@@ -69,7 +74,7 @@ def main() -> int:
     # and writes into the target's reports/: lints-specific, not yet generalized.
     target_paths.unadapted("audit_coverage.py", "scanned folders and report path are "
                            "saropa_lints extension layout.")
-    pkg = json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
+    pkg = safe_read.read_json(PACKAGE_JSON, "audit_coverage.main", encoding="utf-8")
     manifest = walk_manifest_strings(pkg)
     inline_manifest = [(p, v) for p, v in manifest if not is_nls_ref(v)]
     view_strings = collect_view_strings()

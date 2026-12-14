@@ -32,6 +32,7 @@ from pathlib import Path
 
 from hub.engines import blobs, trash
 from hub.models import model_local
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # The manifest folders Ollama has used; a model is the same relative path (host/namespace/repo/tag) in any of them.
 MANIFEST_DIRS = blobs.MANIFEST_DIRS
@@ -136,8 +137,12 @@ def _end_process(pid: int, force: bool) -> None:
 
     args = ["taskkill", "/PID", str(pid)] + (["/F"] if force else [])
     # No console window; a hung taskkill must not hold the click forever.
-    subprocess.run(args, check=False, capture_output=True, timeout=20,  # noqa: S603 - fixed program, numeric pid
-                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    done = subprocess.run(args, check=False, capture_output=True, timeout=20,  # noqa: S603 - fixed program, numeric pid
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # The holder re-check still decides the outcome; a refusal's exit code and words are kept in errors.log.
+    from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+    crash.note_exit(f"store_models end_process pid {pid} (force={force})", done)
 
 
 # Replaced by tests so no real process is ever asked about or closed.
@@ -320,9 +325,11 @@ def close_holders(paths: list[Path], allowed: list[int], forced: list[int] | Non
     for h in targets:
         try:
             end_process(h["pid"], h["pid"] in force_set)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
             # taskkill missing or timed out: the re-check below says whether the file is free now.
-            pass
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note(f"store_models close_holders pid {h['pid']}", exc)
     waited = 0.0
     while targets and waited < CLOSE_WAIT_SECONDS:
         left = {h["pid"] for h in holders(paths)}
@@ -755,7 +762,7 @@ def _copy_hashed(src: Path, target: Path, on_bytes: Callable[[int], None]) -> No
 
 def _copy_small(src: Path, target: Path) -> None:
     """Copy a manifest or metadata file through a temp name and check the bytes are identical; raises OSError."""
-    data = src.read_bytes()
+    data = safe_read.read_bytes(src, "store_models._copy_small")
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_name(target.name + blobs.MOVING_SUFFIX)
     blobs._note_copy(temp, True)  # noqa: SLF001

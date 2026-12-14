@@ -32,6 +32,7 @@ from hub.site.extract import extract_catalog
 from hub.site.page_config import PageBuild
 from hub.site.page_io import Notice
 from hub.site.seo import source_file
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Words of an English text: whitespace-separated pieces (the site's measure).
 _WORD = re.compile(r"\S+")
@@ -60,7 +61,7 @@ def tm_file(root: Path, cfg: SiteConfig, tag: str) -> Path:
 
 def _read_json_object(path: Path) -> dict:
     """A JSON object from a file; ``ValueError`` when it is not one. The caller adds the file name to the message."""
-    data = json.loads(path.read_bytes().decode("utf-8-sig"))
+    data = safe_read.loads(safe_read.read_bytes(path, "coverage._read_json_object").decode("utf-8-sig"), "coverage._read_json_object")
     if not isinstance(data, dict):
         raise ValueError("not a JSON object")
     return data

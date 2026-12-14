@@ -46,6 +46,7 @@ from ._base import (
     read_object,
     shown,
 )
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SOURCE = "scripts/.shared/l10n/manual_translation_overrides.json"
 # Folder (under the tool's data folder) and name of the converted file; one file per project, rewritten in place.
@@ -151,7 +152,7 @@ def plan(ctx: Context) -> Plan:
         """Write the converted file (the same bytes again when nothing changed) and name the import command."""
         path = output_path(ctx)
         data = (json.dumps({"overrides": converted}, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        unchanged = path.is_file() and path.read_bytes() == data
+        unchanged = path.is_file() and safe_read.read_bytes(path, "manual_overrides.write") == data
         if not unchanged:
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_bytes(path, data)

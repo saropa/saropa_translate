@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 LICENSE_MEDIA_TYPE = "application/vnd.ollama.image.license"
 DEFAULT_HOST = "registry.ollama.ai"
@@ -124,4 +125,4 @@ def read_license_file(path: Path) -> str | None:
     # could hide a restriction at the end.
     if size > MAX_LICENSE_BYTES:
         return None
-    return path.read_bytes().decode("utf-8", errors="replace")
+    return safe_read.read_bytes(path, "model_local.read_license_file").decode("utf-8", errors="replace")

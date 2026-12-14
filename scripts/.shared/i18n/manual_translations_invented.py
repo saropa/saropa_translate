@@ -22,6 +22,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Dict
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # One file per locale keeps each diff reviewable and lets a locale be repaired
 # (and committed) on its own.
@@ -39,7 +44,7 @@ def load() -> Dict[str, Dict[str, str]]:
     if not REPAIRS_DIR.is_dir():
         return out
     for path in sorted(REPAIRS_DIR.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = safe_read.read_json(path, "manual_translations_invented.load", encoding="utf-8")
         # Every value must be a string: a nested object here is a format error.
         if not all(isinstance(v, str) for v in data.values()):
             raise ValueError(f"{path.name}: every repair value must be a string")

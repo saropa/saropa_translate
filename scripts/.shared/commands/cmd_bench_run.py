@@ -189,7 +189,11 @@ def gpu_holders() -> list | None:
         from hub.pc_profile.live import real_resources  # noqa: PLC0415 - only a waiting real run reads it
 
         return real_resources().gpu_apps()
-    except Exception:  # noqa: BLE001 - the wait label then names the numbers without the apps
+    except Exception as exc:  # noqa: BLE001 - the wait label then names the numbers without the apps
+        # Logged with context (was silent): a GPU reading that fails every time would otherwise look like "no apps".
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note("bench_run gpu_holders (graphics memory app list)", exc)
         return None
 
 

@@ -386,7 +386,11 @@ def request_log():
                 # Closed with its footer when the process ends, so the list shows it done instead of "ended"
                 # (and a test's temporary folder can be removed: an open file cannot be deleted on Windows).
                 atexit.register(reset_request_log)
-            except Exception:  # noqa: BLE001 - a log that cannot be opened never stops the request it records
+            except Exception as exc:  # noqa: BLE001 - a log that cannot be opened never stops the request it records
+                # Logged to errors.log (was silent); that is a different file, so a bad reports folder does not hide this.
+                from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+                crash.note("ollama request log could not be opened", exc)
                 return None
         return _REQUEST_LOG
 

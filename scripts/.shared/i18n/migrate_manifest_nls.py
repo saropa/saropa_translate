@@ -14,6 +14,11 @@ from typing import Any
 # pointed at the lints extension folder; see docs/PROVENANCE.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,7 +27,7 @@ PACKAGE_NLS = ROOT / "package.nls.json"
 
 
 def load_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return safe_read.read_json(path, "migrate_manifest_nls.load_json", encoding="utf-8")
 
 
 def dump_json(path: Path, payload: Any) -> None:

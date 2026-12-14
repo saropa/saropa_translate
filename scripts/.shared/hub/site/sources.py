@@ -59,6 +59,7 @@ from hub.l10n import t
 from hub.site.config import SiteConfig
 from hub.site.extract import has_letters, iter_attr_units, iter_text_units, serialize_block
 from hub.site.keys import make_key
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Generator names this module owns in ``site.generators`` (the page generators and the feed belong to generators.py).
 EMERGENCY, ARTICLES, PREVIEWS, CAROUSEL = "emergency", "articles", "previews", "carousel"
@@ -254,7 +255,7 @@ def _module_literals(path: Path) -> dict[str, ast.expr]:
 
     The file is parsed, never imported: the site's code is not run. Later assignments win, as in Python.
     """
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    tree = ast.parse(safe_read.read_text(path, "sources._module_literals", encoding="utf-8"), filename=str(path))
     found: dict[str, ast.expr] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -433,7 +434,7 @@ def protect_attributions(html: str) -> str:
 
 def extract_article_page(index_html: Path) -> dict[str, str]:
     """Segments of one generated article page, attributions protected; ``{key: english}``."""
-    html = protect_attributions(index_html.read_text(encoding="utf-8"))
+    html = protect_attributions(safe_read.read_text(index_html, "sources.extract_article_page", encoding="utf-8"))
     soup = BeautifulSoup(html, "html.parser")
     catalog: dict[str, str] = {}
     for _node, key, text, _lead, _trail in iter_text_units(soup):
@@ -468,7 +469,7 @@ def extract_articles(root: Path, cfg: SiteConfig) -> dict[str, str]:
 
 def _read_json(path: Path, stem: str) -> object:
     """JSON file content; curly quotes (a merge or editor accident) get their own plain error."""
-    text = path.read_text(encoding="utf-8")
+    text = safe_read.read_text(path, "sources._read_json", encoding="utf-8")
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:

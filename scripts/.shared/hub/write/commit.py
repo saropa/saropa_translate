@@ -59,6 +59,7 @@ from hub.locale_tags import language_of as _language_of
 from . import singular_guard
 from .atomic import atomic_write_bytes
 from .backup import BackupError, RunBackup, default_root, safe_name
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Write-path refusal reasons (not C2 check ids: they are about the string's
 # state, not the value's text).
@@ -451,7 +452,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     if changed:
         # A new file is rendered from an empty catalog of the format, so the value lands as it
         # would in an existing file; nothing is on disk until the atomic write below.
-        original = _empty_catalog(project, resource, source) if created else path.read_bytes()
+        original = _empty_catalog(project, resource, source) if created else safe_read.read_bytes(path, "commit.commit_value")
         try:
             new_bytes = adapter.render(original, {adapter_base.file_key(entry): value})
         except adapter_base.AdapterError as exc:

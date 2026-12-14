@@ -68,6 +68,7 @@ from hub.site import sources
 from hub.site.config import SiteConfig
 from hub.site.extract import iter_attr_units, iter_text_units, serialize_block
 from hub.site.keys import make_key, normalize
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Generator section names owned by this module (see the module docstring for why they differ from the sources').
 EMERGENCY_PAGES, ARTICLE_PAGES, CAROUSEL_OUTPUT, FEED = "emergency_pages", "article_pages", "carousel_output", "feed"
@@ -1386,7 +1387,7 @@ def generate_carousel(root: Path, cfg: SiteConfig, locales: list[str], *, dry_ru
         if tm is None:
             continue
         # Fresh data per locale: the walk edits it in place.
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = safe_read.read_json(path, "generators.generate_carousel", encoding="utf-8")
         if not isinstance(data, list):
             run.problem("site_generators.source_shape", path, reason="the features data must be a list of sections")
             return run.result
@@ -1463,7 +1464,7 @@ def generate_feed(root: Path, cfg: SiteConfig, locales: list[str], *, dry_run: b
         tm = _load_tm(run, loc)
         if tm is None:
             continue
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = safe_read.read_json(path, "generators.generate_feed", encoding="utf-8")
         if not isinstance(data, dict):
             run.problem("site_generators.source_shape", path, reason="the feed must be an object with items")
             return run.result

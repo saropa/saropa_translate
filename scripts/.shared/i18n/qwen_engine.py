@@ -116,6 +116,11 @@ if str(_SHARED_DIR) not in sys.path:
 from hub import causes, crash  # noqa: E402 - path set just above; standard library only
 from hub.locale_tags import TARGET_LOCALES  # noqa: E402 - path set just above
 from hub.models import model_pick  # noqa: E402 - path set just above
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 _REGISTRY_MODELS, _REGISTRY_META = model_pick.load()
 
@@ -421,8 +426,9 @@ def _serve_output(ollama_bin: str) -> dict[str, object]:
             run.release()
             # Binary append after the header; the caller closes its copy once the server started.
             return {"stdout": open(run.path, "ab"), "stderr": subprocess.STDOUT}  # noqa: SIM115
-    except Exception:  # noqa: BLE001 - outside the hub layout the output is discarded as before
-        pass
+    except Exception as exc:  # noqa: BLE001 - outside the hub layout the output is discarded as before
+        # Logged (was silent): the server then runs with no log, and errors.log says why.
+        crash.note("qwen_engine ollama serve output log", exc)
     return {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
 
 
@@ -442,8 +448,9 @@ def _daemon_popen_kwargs(ollama_bin: str) -> dict[str, object]:
         # Fix: the server inherited a possibly stale OLLAMA_MODELS from the editor that started this process (an old
         # model folder the owner moved away from), so it read and wrote that old folder. The saved values win.
         env = active_store.live_ollama_env(env)
-    except Exception:  # noqa: BLE001 - outside the hub (the original saropa_lints layout) the process env stays
-        pass
+    except Exception as exc:  # noqa: BLE001 - outside the hub (the original saropa_lints layout) the process env stays
+        # Logged (was silent): a server started with a stale OLLAMA_MODELS reads the wrong folder.
+        crash.note("qwen_engine saved OLLAMA_* environment for the server", exc)
     # Set after the saved values, so the parallel count this engine needs is never overridden by a saved one.
     env["OLLAMA_NUM_PARALLEL"] = str(parallel_requests())
     kw: dict[str, object] = {
@@ -557,7 +564,9 @@ def _snapshot_processes() -> list[_ProcInfo] | None:
         if sys.platform == "win32":
             return _snapshot_processes_windows()
         return _snapshot_processes_posix()
-    except Exception:  # noqa: BLE001 — enumeration is best-effort, never fatal
+    except Exception as exc:  # noqa: BLE001 — enumeration is best-effort, never fatal
+        # Logged (was silent): None already means "could not look", and this records why.
+        crash.note("qwen_engine process snapshot", exc)
         return None
 
 
@@ -577,7 +586,7 @@ def _snapshot_processes_windows() -> list[_ProcInfo] | None:
     )
     if out.returncode != 0 or not (out.stdout or "").strip():
         return None
-    rows = json.loads(out.stdout)
+    rows = safe_read.loads(out.stdout, "qwen_engine._snapshot_processes_windows")
     # ConvertTo-Json emits a bare object, not an array, when exactly one row
     # matches. Normalizing here keeps the parse below single-shaped.
     if isinstance(rows, dict):
@@ -810,17 +819,20 @@ def _terminate_tree(pid: int, *, is_daemon: bool = False, log=None) -> bool:
     say = log or (lambda _m: None)
     if sys.platform == "win32":
         # No /F: ask the tree to close. /T is what reaches llama-server.
-        subprocess.run(  # noqa: S603
+        polite = subprocess.run(  # noqa: S603
             ["taskkill", "/PID", str(pid), "/T"],
             capture_output=True, timeout=15, check=False,
         )
+        # A refusal was ignored; its exit code and stderr tail now reach errors.log.
+        crash.note_exit(f"qwen_engine terminate pid {pid} (graceful)", polite)
         if _wait_pid_gone(pid, _GRACEFUL_WAIT_S):
             return True
         say(f"    [ollama] PID {pid} ignored graceful close — forcing tree kill")
-        subprocess.run(  # noqa: S603
+        forced = subprocess.run(  # noqa: S603
             ["taskkill", "/PID", str(pid), "/T", "/F"],
             capture_output=True, timeout=15, check=False,
         )
+        crash.note_exit(f"qwen_engine terminate pid {pid} (forced)", forced)
         return _wait_pid_gone(pid, 3.0)
 
     # POSIX: for our own daemon, signal the whole group (negative PID) so the
@@ -967,17 +979,21 @@ def _kill_all_ollama(*, log=None) -> bool:
         return False
     if sys.platform == "win32":
         # /T is the fix: without it llama-server.exe survives its parent.
-        subprocess.run(  # noqa: S603
+        killed = subprocess.run(  # noqa: S603
             ["taskkill", "/IM", "ollama.exe", "/T", "/F"],
             capture_output=True, timeout=15, check=False,
         )
+        # 128 = no ollama.exe running, which is the goal; any other code is left in errors.log.
+        crash.note_exit("qwen_engine machine-wide taskkill ollama.exe", killed, ok_codes=(0, 128))
     else:
         # SIGTERM first so daemons can stop their own model hosts; the sweep
         # below catches anything that did not.
-        subprocess.run(  # noqa: S603
+        killed = subprocess.run(  # noqa: S603
             ["pkill", "-f", "ollama serve"],
             capture_output=True, timeout=15, check=False,
         )
+        # pkill exits 1 when nothing matched, which is the goal; any other code is left in errors.log.
+        crash.note_exit("qwen_engine pkill ollama serve", killed, ok_codes=(0, 1))
         # A4 fix: pkill only matched the daemon's own command line, so its
         # model host is now parentless but may still be mid-shutdown. Wait for
         # the port to actually drop before sweeping — otherwise
@@ -1544,8 +1560,9 @@ def shutdown_engine(*, log=None) -> None:
         # sweep may reap it. This is the backstop for a daemon that died in a
         # way our own kill paths never saw.
         sweep_orphan_model_hosts(log=say)
-    except Exception:  # noqa: BLE001 — never raise out of atexit
-        pass
+    except Exception as exc:  # noqa: BLE001 — never raise out of atexit
+        # Quiet to the person (exit path) but recorded: a daemon left running holds memory.
+        crash.note("qwen_engine atexit daemon shutdown", exc)
 
 
 def long_inputs() -> list[tuple[str, int, str]]:

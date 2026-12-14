@@ -270,7 +270,11 @@ class WindowsSignals:
         """Call one reader; any failure is an unknown reading (``None``)."""
         try:
             return fn(*args)
-        except Exception:  # noqa: BLE001 - one failed reader must not stop the others
+        except Exception as exc:  # noqa: BLE001 - one failed reader must not stop the others
+            # Logged with the reader's name (was silent) so a counter that is always unknown can be traced.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note(f"signals_windows reader {getattr(fn, '__name__', repr(fn))}", exc)
             return None
 
     def _ram(self) -> tuple[int | None, int | None]:
@@ -323,8 +327,11 @@ class WindowsSignals:
         if not self._primed:
             try:
                 self.native.prime()
-            except Exception:  # noqa: BLE001 - the CPU read below fails too and reports unknown
-                pass
+            except Exception as exc:  # noqa: BLE001 - the CPU read below fails too and reports unknown
+                # Logged (was silent): the reason the CPU counter could not be primed.
+                from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+                crash.note("signals_windows CPU counter prime", exc)
             else:
                 self.cpu.restart()
                 # Ollama's baseline is taken at the same moment.

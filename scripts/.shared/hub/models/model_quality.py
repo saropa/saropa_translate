@@ -28,6 +28,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SCHEMA = "quality.v1"
 STORE_SCHEMA = "model_quality.v1"
@@ -253,7 +254,7 @@ def load_store(path: Path | None = None) -> list[dict]:
     # No store yet is the first-run state: every model is "not tested".
     if not path.is_file():
         return []
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = safe_read.read_json(path, "model_quality.load_store", encoding="utf-8")
     # A different store schema would be misread; refuse rather than show wrong numbers.
     if not isinstance(data, dict) or data.get("schema") != STORE_SCHEMA:
         raise ValueError(f"{path}: unsupported quality store schema")

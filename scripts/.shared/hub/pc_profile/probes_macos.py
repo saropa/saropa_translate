@@ -15,6 +15,7 @@ import plistlib
 import re
 
 from hub.pc_profile.probes_common import Context, ENV_PREFIXES, filter_env, section
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SYSCTL_KEYS = ("machdep.cpu.brand_string", "hw.memsize", "hw.ncpu", "hw.optional.arm64",
                "hw.pagesize")
@@ -59,7 +60,7 @@ def parse_vm_stat(text: str, page_size: int) -> int | None:
 
 def parse_displays(text: str, unified_total: int | None) -> list:
     """GPU rows from ``system_profiler SPDisplaysDataType -json``."""
-    data = json.loads(text)
+    data = safe_read.loads(text, "probes_macos.parse_displays")
     devices = []
     for item in data.get("SPDisplaysDataType", []):
         name = item.get("sppci_model") or item.get("_name")

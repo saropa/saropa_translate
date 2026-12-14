@@ -36,6 +36,7 @@ from typing import IO
 from hub.l10n import t
 
 from . import access, content, tools
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 NAME = "saropa-translate"
 VERSION = "1"
@@ -178,7 +179,7 @@ class Server:
             return {"content": [{"type": "text", "text": json.dumps(body, ensure_ascii=False)}],
                     "structuredContent": body, "isError": True}
         return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False, default=str)}],
-                "structuredContent": json.loads(json.dumps(result, default=str)), "isError": False}
+                "structuredContent": safe_read.loads(json.dumps(result, default=str), "server._call"), "isError": False}
 
     def _read(self, params: Mapping) -> dict:
         """``resources/read`` for one ``saropa://`` URI."""

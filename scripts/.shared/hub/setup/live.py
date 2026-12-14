@@ -100,6 +100,10 @@ class WindowsProcessController:
                              # taskkill also writes the OEM code page; replacement, never a crash.
                              encoding=_CONSOLE_ENCODING, errors="replace", creationflags=_NO_WINDOW)
         # 128 = the process is already gone (it exited between the list and now): the goal is met.
+        # Recorded with the stderr tail even for the ignored 128, so every taskkill answer is traceable.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note_exit(f"setup live terminate pid {pid}", out, ok_codes=(0, 128))
         if out.returncode not in (0, 128):
             why = (out.stderr or "").strip()
             raise OSError(why or "Windows could not stop the program; close it by hand, then try again")

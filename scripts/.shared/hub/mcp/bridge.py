@@ -24,6 +24,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Names, locale tags, check ids, keys: text that can never be an option or a path.
 _PLAIN = re.compile(r"^[^\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,299}$")
@@ -50,7 +51,7 @@ class Output:
 
     def json(self) -> object:
         """stdout as JSON; raises ValueError when the command printed none."""
-        return json.loads(self.out)
+        return safe_read.loads(self.out, "bridge.json")
 
 
 def run(root: Path, argv: Sequence[str]) -> Output:

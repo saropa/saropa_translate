@@ -35,6 +35,11 @@ HERE = Path(__file__).resolve().parent
 # pointed at the lints extension folder; see docs/PROVENANCE.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 EXT = target_paths.target_root()
 
 # Single source of truth for leaked MT/LLM prompt fragments. Matched
@@ -269,7 +274,7 @@ def scan_catalog(locale: str, locale_tree: Any, en_tree: Any) -> list[tuple[str,
 
 def _read(path: Path) -> Any:
     """Parse one JSON catalog."""
-    return json.loads(path.read_text(encoding="utf-8"))
+    return safe_read.read_json(path, "check_locale_garbage._read", encoding="utf-8")
 
 
 def expected_locales(ext: Path) -> list[str]:

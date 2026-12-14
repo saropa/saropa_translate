@@ -86,6 +86,7 @@ from hub.validate import VALIDATOR_VERSION
 from hub.validate.levels import LEVELS
 
 from . import _common
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 NAME = "levels"
 HELP = "cli.levels.help"
@@ -198,7 +199,7 @@ def _accepting(path: str | None) -> dict[tuple[str, str, str], frozenset[str]]:
     # No selection: nothing is accepted (a terminal approve keeps refusing a text with a hard finding).
     if path is None:
         return {}
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = safe_read.read_json(Path(path), "levels._accepting", encoding="utf-8")
     out: dict[tuple[str, str, str], frozenset[str]] = {}
     for i in data:
         ids = i.get("accept_findings")

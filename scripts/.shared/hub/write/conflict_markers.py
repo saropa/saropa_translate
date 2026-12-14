@@ -38,6 +38,7 @@ from .approval import is_read_only
 from .atomic import atomic_write_bytes
 from .backup import BackupError
 from .commit import ProjectRef
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Prefix of the backup run's id, so a person can tell this run apart in the backup folder.
 RUN_PREFIX = "resolve-conflict"
@@ -182,7 +183,7 @@ class _Group:
         member = self.members.get(self.key)
         if member is None:
             return None
-        decoded = json.loads(member[1])
+        decoded = safe_read.loads(member[1], "conflict_markers.value")
         return decoded if isinstance(decoded, str) else None
 
     def canonical(self) -> dict[str, str]:
@@ -224,7 +225,7 @@ def _side_groups(side: str, label: str, line: int) -> tuple[list[_Group], str]:
     for member in root.members:
         group = groups.setdefault(_group_key(member.key), _Group(_group_key(member.key)))
         raw = wrapped[member.key_start:member.node.end]
-        canonical = json.dumps(json.loads(wrapped[member.node.start:member.node.end]), sort_keys=True,
+        canonical = json.dumps(safe_read.loads(wrapped[member.node.start:member.node.end], "conflict_markers._side_groups"), sort_keys=True,
                                ensure_ascii=False)
         group.members[member.key] = (raw, canonical)
     return list(groups.values()), indent
@@ -571,11 +572,11 @@ def apply(project: ProjectRef, file: str, backup_root: Path) -> Result:
     path = Path(project.root) / ref.path
     # Someone saved the file since it was read: writing would throw their change away. Checked before the backup too,
     # so a mismatch never leaves an orphan backup run that Undo could not use.
-    if path.read_bytes() != original:
+    if safe_read.read_bytes(path, "conflict_markers.apply") != original:
         raise ConflictFixError(f"{ref.path} changed while the fix ran; nothing was changed")
     run = file_undo.start(Path(backup_root), project.name, Path(project.root), [ref.path], RUN_PREFIX)
     # Checked again after the backup (the save can land in between); the backup run is then removed, not left behind.
-    if path.read_bytes() != original:
+    if safe_read.read_bytes(path, "conflict_markers.apply") != original:
         shutil.rmtree(run.backup.folder, ignore_errors=True)
         raise ConflictFixError(f"{ref.path} changed while the fix ran; nothing was changed")
     atomic_write_bytes(path, plan.updated)

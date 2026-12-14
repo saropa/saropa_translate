@@ -111,7 +111,7 @@ class TranslateTableTests(unittest.TestCase):
                 # PLAN_qwen4_llamacpp_8gb.md: the hub's own llama.cpp server (status, install, download).
                 "llamacpp",
                 # The screen rebuild's commands (docs/contracts/).
-                "health", "repair", "render", "lookup", "projconf", "guard",
+                "health", "repair", "render", "lookup", "brands", "projconf", "guard",
                 # Doubled Flutter plural forms (docs/contracts/plural-forms.v1.md).
                 "plural_forms",
                 # Remove Duplicate Texts: a language file that lists a text twice (docs/contracts/duplicate-keys.v1.md).

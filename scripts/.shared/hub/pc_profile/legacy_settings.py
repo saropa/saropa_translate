@@ -17,6 +17,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # The key the old app reads; the only one this module ever changes.
 LOCATION_KEY = "modelLocation"
@@ -91,9 +92,9 @@ def write_location(path: Path | str, folder: str, backup: Path | str | None = No
     by now is refused (FileExistsError), so an earlier backup is never overwritten.
     """
     path = Path(path)
-    raw = path.read_bytes()
+    raw = safe_read.read_bytes(path, "legacy_settings.write_location")
     # utf-8-sig for the same reason as read_location (a byte-order mark).
-    data = json.loads(raw.decode("utf-8-sig"))
+    data = safe_read.loads(raw.decode("utf-8-sig"), "legacy_settings.write_location")
     # Only an object can carry the key; anything else is not the file this module knows.
     if not isinstance(data, dict):
         raise ValueError(f"{path} is not a JSON object")

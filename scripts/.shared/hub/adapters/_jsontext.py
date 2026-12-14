@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 from hub.adapters.base import (AdapterReadError, AdapterRenderError, ConflictMarkersError, DuplicateKeysError,
                                InvalidJsonError)
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 BOM = "﻿"
 # Default indentation step when a file shows none (an empty or one-line file).
@@ -112,7 +113,7 @@ class _Parser:
         raw = self.text[start:self.pos]
         # Numbers start with a digit or minus; the rest are literals.
         kind = "number" if raw[0] in "-0123456789" else "literal"
-        return Node(kind, start, self.pos, json.loads(raw))
+        return Node(kind, start, self.pos, safe_read.loads(raw, "_jsontext.scalar"))
 
     def obj(self) -> Node:
         """Parse an object, recording each member's key and value ranges."""

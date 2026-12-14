@@ -32,6 +32,7 @@ from hub.adapters._jsontext import _refuse_duplicates
 from i18n import target_paths
 
 from .atomic import atomic_write_bytes
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SCHEMA_VERSION = 1
 # Layout defaults (the contacts layout), relative to the project root.
@@ -192,6 +193,6 @@ def write(path: Path, manifest: Mapping) -> None:
     require_writable(path)
     text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
     # Keep the line endings of the file being replaced, so the diff shows only data.
-    if Path(path).is_file() and b"\r\n" in Path(path).read_bytes():
+    if Path(path).is_file() and b"\r\n" in safe_read.read_bytes(Path(path), "arb_manifest.write"):
         text = text.replace("\n", "\r\n")
     atomic_write_bytes(Path(path), text.encode("utf-8"))

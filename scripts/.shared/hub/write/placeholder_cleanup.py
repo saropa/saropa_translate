@@ -54,6 +54,7 @@ from .atomic import atomic_write_bytes
 from .backup import BackupError, default_root
 from .commit import ProjectRef, machine_write_refusal
 from .duplicate_keys import Policy
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Engine name written in the provenance record of a cleaned text.
 ENGINE_NAME = "placeholder_cleanup"
@@ -218,7 +219,7 @@ def _english(data: bytes) -> dict[str, tuple[set[str] | None, set[str]]]:
 
     # JsonDoc refuses duplicates and bad JSON first, so a plain load below is a faithful read.
     JsonDoc.parse(data, "english")
-    root = json.loads(data.decode("utf-8-sig"))
+    root = safe_read.loads(data.decode("utf-8-sig"), "placeholder_cleanup._english")
     out: dict[str, tuple[set[str] | None, set[str]]] = {}
     for key, value in root.items():
         if key.startswith(META_PREFIX) or not isinstance(value, str):
@@ -242,7 +243,7 @@ def plan_file(original: bytes, english: Mapping[str, tuple[set[str] | None, set[
     import json  # noqa: PLC0415
 
     doc = JsonDoc.parse(original, label)
-    root = json.loads(original.decode("utf-8-sig"))
+    root = safe_read.loads(original.decode("utf-8-sig"), "placeholder_cleanup.plan_file")
     sets: dict[tuple, str] = {}
     removes: list[tuple] = []
     texts: list[str] = []
@@ -360,10 +361,10 @@ def apply(project: ProjectRef, backup_root: Path, phase: str, locales: Collectio
     # Someone saved a file between the plan and the backup: writing over it would throw that save away. Compared
     # with the bytes the plan was made from, before the backup and again after it (a save can land in between);
     # the backup run is then removed, not left behind.
-    if any((root / f.file).read_bytes() != f.original for f in fixes):
+    if any(safe_read.read_bytes(root / f.file, "placeholder_cleanup.apply") != f.original for f in fixes):
         raise BackupError("a translation file changed while the cleanup ran; nothing was changed")
     run = file_undo.start(Path(backup_root), project.name, root, [f.file for f in fixes], RUN_PREFIX)
-    if any((root / f.file).read_bytes() != f.original for f in fixes):
+    if any(safe_read.read_bytes(root / f.file, "placeholder_cleanup.apply") != f.original for f in fixes):
         shutil.rmtree(run.backup.folder, ignore_errors=True)
         raise BackupError("a translation file changed while the cleanup ran; nothing was changed")
     for fix in fixes:

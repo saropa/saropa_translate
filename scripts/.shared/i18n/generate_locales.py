@@ -69,6 +69,11 @@ from term_color import c
 from tree_translate import apply_string_map, collect_unique_strings
 from translator import HybridTranslator
 from vram_report import print_vram_report
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 
 @dataclass
@@ -100,7 +105,7 @@ def _check_dictionary_locale_integrity() -> list[str]:
     import pathlib
 
     src_path = pathlib.Path(__file__).parent / "dictionaries.py"
-    tree = ast.parse(src_path.read_text(encoding="utf-8"))
+    tree = ast.parse(safe_read.read_text(src_path, "generate_locales._check_dictionary_locale_integrity", encoding="utf-8"))
 
     # Find the TRANSLATIONS = { ... } assignment.
     trans_node = None

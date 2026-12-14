@@ -35,6 +35,11 @@ HERE = Path(__file__).resolve().parent
 # pointed at the lints extension folder; see docs/PROVENANCE.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 EXT = target_paths.target_root()
 REPO = EXT.parent
 COVERAGE_PATH = EXT / "src" / "i18n" / "locale_coverage.json"
@@ -58,7 +63,7 @@ def load(path: Path = COVERAGE_PATH) -> dict:
     table of zero locales that reads like 'nothing to translate'."""
     if not path.is_file():
         raise FileNotFoundError(f"{path} not found; run generate_locales.py first")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = safe_read.read_json(path, "coverage_report.load", encoding="utf-8")
     if not data.get("locales"):
         raise ValueError(f"{path} has no locales")
     return data
@@ -106,7 +111,7 @@ def update_readme(data: dict, readme: Path = README_PATH) -> bool:
     when the markers are absent, so a README without the block is never mangled."""
     if not readme.is_file():
         return False
-    text = readme.read_text(encoding="utf-8")
+    text = safe_read.read_text(readme, "coverage_report.update_readme", encoding="utf-8")
     pattern = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
     if not pattern.search(text):
         return False
@@ -216,7 +221,7 @@ def readme_result(project, *, preview: bool, backup_root: Path | None = None, hu
     if readme is None:
         return refuse("coverage.refused.no_readme")
     # Bytes, so line endings and a byte-order mark survive; not UTF-8 raises and nothing is written.
-    text = readme.read_bytes().decode("utf-8")
+    text = safe_read.read_bytes(readme, "coverage_report.readme_result").decode("utf-8")
     table = project_table(project_rows(project, hub))
     before, new = plan_block(text, table)
     doc.update(file=readme.name, before=before, after=table, changed=new != text)

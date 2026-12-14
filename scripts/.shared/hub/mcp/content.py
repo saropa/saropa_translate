@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from hub.l10n import t
 
 from . import tools
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SCHEME = "saropa://"
 _URI = re.compile(r"^saropa://project/([^/]{1,100})/(audit|report|catalog/([A-Za-z0-9_-]{2,35}))$")
@@ -56,7 +57,7 @@ def _audit(ctx: tools.Context, name: str) -> object:
     latest = audit.latest_audit(paths.audits_folder(ctx.root))
     if latest is None:
         return None
-    doc = json.loads(latest.read_text(encoding="utf-8"))
+    doc = safe_read.read_json(latest, "content._audit", encoding="utf-8")
     return next((p for p in doc.get("projects") or [] if p.get("name") == name), None)
 
 

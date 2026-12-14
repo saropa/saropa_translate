@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 import log_layout
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 LOG_DIR_ENV = log_layout.LOG_DIR_ENV
 # The day's file name after its date: <YYYYMMDD>_000000_engine_events.log.
@@ -85,7 +86,7 @@ def read(path: Path) -> list[tuple[str, str, dict]]:
     # A day without events has no file yet.
     if not path.is_file():
         return out
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in safe_read.read_text(path, "eventlog.read", encoding="utf-8").splitlines():
         parts = raw.split(" ", 2)
         # A header line, a hand-edited or a cut-off line is skipped, not fatal.
         if len(parts) != 3:

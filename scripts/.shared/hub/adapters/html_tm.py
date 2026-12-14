@@ -49,6 +49,7 @@ from pathlib import Path
 from hub.adapters import base
 from hub.adapters._catalog import JsonCatalog, _plain
 from hub.adapters._jsontext import JsonDoc
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Provenance file suffix beside each TM file, and the meta key it fills.
 PROV_SUFFIX = ".prov.json"
@@ -152,7 +153,7 @@ def render_made_by(original: bytes | None, changes: Mapping[str, object]) -> byt
     data: dict = {}
     if original is not None:
         newline, unit, ascii_escapes, sorted_keys = _made_by_style(original)
-        data = json.loads(original.decode("utf-8-sig"))
+        data = safe_read.loads(original.decode("utf-8-sig"), "html_tm.render_made_by")
         # The site's made-by file is one object of records; anything else is not one to edit.
         if not isinstance(data, dict):
             raise base.AdapterRenderError("html_tm: made-by file is not a JSON object")
@@ -178,7 +179,7 @@ def made_by_entry(root: Path, tm_path: str, key: str) -> object:
     # No made-by file: nothing was recorded for any key.
     if not path.is_file():
         return ABSENT
-    data = json.loads(path.read_bytes().decode("utf-8-sig"))
+    data = safe_read.loads(safe_read.read_bytes(path, "html_tm.made_by_entry").decode("utf-8-sig"), "html_tm.made_by_entry")
     # A file that is not an object holds no per-key record.
     if not isinstance(data, dict):
         return ABSENT
@@ -192,7 +193,7 @@ def made_by_edit(root: Path, tm_path: str, changes: Mapping[str, object]) -> tup
     """
     rel = provenance_path(tm_path)
     path = Path(root) / rel
-    original = path.read_bytes() if path.is_file() else None
+    original = safe_read.read_bytes(path, "html_tm.made_by_edit") if path.is_file() else None
     return rel, original, render_made_by(original, changes)
 
 

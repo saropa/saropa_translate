@@ -25,6 +25,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Windows creation flags, as numbers so this module and its tests load on every system.
 DETACHED_PROCESS = 0x00000008
@@ -61,7 +62,11 @@ def server_log(argv: list[str], what: str = "ollama_serve", label: str = "Ollama
         run.line("starting; the program's own output follows")
         run.release()
         return str(run.path)
-    except Exception:  # noqa: BLE001 - a missing log never stops the start it records
+    except Exception as exc:  # noqa: BLE001 - a missing log never stops the start it records
+        # Logged (was silent): the start goes on without a program log, and errors.log says why.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"detach program log '{what}' could not be opened", exc)
         return None
 
 
@@ -149,7 +154,7 @@ def _first(stdin, popen: Callable) -> None:
 
 def _second(parent: int, stdin, popen: Callable, wait: Callable[[int], bool]) -> None:
     """The second go-between: wait for the first to be gone, then start the program."""
-    data = json.loads(stdin.read())
+    data = safe_read.loads(stdin.read(), "detach._second")
     # A bare list is the command (no log); an object carries the command and the log file for its output.
     argv, log = (data.get("argv"), data.get("log")) if isinstance(data, dict) else (data, None)
     # Starting while the first one lives would leave the program inside the tree Stop ends.

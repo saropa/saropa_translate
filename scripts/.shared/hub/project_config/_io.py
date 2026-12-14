@@ -20,6 +20,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 
 class JsonFileError(ValueError):
@@ -125,7 +126,7 @@ def read_jsonl(path: Path, *, label: str) -> list[dict]:
     if not path.is_file():
         return []
     out: list[dict] = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for number, line in enumerate(safe_read.read_text(path, "_io.read_jsonl", encoding="utf-8").splitlines(), start=1):
         # Blank lines carry nothing; skipping them keeps a hand-edited file usable.
         if not line.strip():
             continue

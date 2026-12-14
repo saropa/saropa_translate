@@ -39,6 +39,11 @@ from verify_locales import discover, flatten  # noqa: E402  (path tweak first)
 import target_paths  # noqa: E402
 import ollama_url  # noqa: E402
 import machine_defaults  # noqa: E402  (scripts/.shared, put on sys.path by target_paths)
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # This PC's server, on the port OLLAMA_HOST names (see ollama_url).
 OLLAMA_URL = ollama_url.local_base_url() + "/api/embed"
@@ -65,7 +70,7 @@ def embed(texts: list[str], model: str) -> list[list[float]]:
         body = json.dumps({"model": model, "input": texts[i:i + BATCH]}).encode()
         req = urllib.request.Request(OLLAMA_URL, body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+            data = safe_read.loads(resp.read().decode("utf-8"), "semantic_check.embed")
         got = data.get("embeddings")
         if not got or len(got) != len(texts[i:i + BATCH]):
             raise RuntimeError(f"embed: unexpected response shape for batch at {i}")
@@ -79,14 +84,14 @@ def collect_pairs(ext: Path, locales: set[str] | None) -> dict[str, list[tuple[s
     fams, all_locales = discover(ext)
     out: dict[str, list[tuple[str, str, str]]] = {}
     for fam, (src, pathfn) in fams.items():
-        en = flatten(json.loads(src.read_text(encoding="utf-8")))
+        en = flatten(safe_read.read_json(src, "semantic_check.collect_pairs", encoding="utf-8"))
         for locale in all_locales:
             if locales and locale not in locales:
                 continue
             p = pathfn(locale)
             if not p.is_file():
                 continue
-            loc = flatten(json.loads(p.read_text(encoding="utf-8")))
+            loc = flatten(safe_read.read_json(p, "semantic_check.collect_pairs", encoding="utf-8"))
             for key, ev in en.items():
                 lv = loc.get(key)
                 if isinstance(ev, str) and isinstance(lv, str) and lv != ev and ev.strip():

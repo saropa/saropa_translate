@@ -63,6 +63,7 @@ from hub.write.commit import (
 from hub.write.create import create_locale_file
 
 from . import english, script_edit, varieties
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Engine name recorded in provenance for every rule-made value.
 ENGINE = "english_variants"
@@ -133,7 +134,7 @@ def rules_version(rules_path=english.RULES_PATH) -> str:
     A later rescan can then tell which rule set made a value, the way a
     prompt version tells which prompt made a model value.
     """
-    digest = hashlib.sha256(rules_path.read_bytes()).hexdigest()[:12]
+    digest = hashlib.sha256(safe_read.read_bytes(rules_path, "generate.rules_version")).hexdigest()[:12]
     return f"rules-{digest}"
 
 
@@ -521,7 +522,7 @@ def variety_rules_version(code: str, glossary_rows: Sequence[tuple[str, str, str
     name = _rules.RULE_FILES.get(code)
     # A language without a rule file still records which glossary rows made its values.
     if name:
-        digest.update((_rules._HERE / name).read_bytes())
+        digest.update(safe_read.read_bytes(_rules._HERE / name, "generate.variety_rules_version"))
     for row in sorted(glossary_rows):
         digest.update("\x1f".join(row).encode("utf-8") + b"\x1e")
     return f"rules-{digest.hexdigest()[:12]}"

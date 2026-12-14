@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 APP_FOLDER = "saropa-translate"
 PROFILE_FILE = "profile.json"
@@ -44,4 +45,4 @@ def load_profile(path: Path) -> dict | None:
     # No profile yet is a normal first-run state.
     if not path.is_file():
         return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    return safe_read.read_json(path, "loader.load_profile", encoding="utf-8")

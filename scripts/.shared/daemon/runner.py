@@ -220,7 +220,11 @@ def kill_tree(process) -> None:
         return
     if sys.platform == "win32":
         # /T takes the children with it (a model server the child started); /F does not wait for a window close.
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+        done = subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+        # check=False hid a refusal ("Access is denied"): a non-zero exit is now left in errors.log with its stderr.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note_exit(f"daemon runner kill_tree pid {process.pid}", done)
     else:
         import signal  # noqa: PLC0415 - only off Windows
         try:

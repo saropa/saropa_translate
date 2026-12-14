@@ -15,6 +15,7 @@ import platform
 from pathlib import Path
 
 from hub.pc_profile.probes_common import Context, filter_env, section
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 HKCU, HKLM = "HKCU", "HKLM"
 CPU_KEY = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
@@ -141,7 +142,7 @@ def parse_nvidia_smi(text: str) -> list:
 
 def parse_ram_modules(text: str) -> list:
     """One ``{bytes, speed_mhz, configured_mhz}`` row per memory module."""
-    rows = json.loads(text)
+    rows = safe_read.loads(text, "probes_windows.parse_ram_modules")
     if not isinstance(rows, list):
         raise ValueError("module list is not a JSON array")
 

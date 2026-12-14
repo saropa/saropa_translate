@@ -33,6 +33,7 @@ from pathlib import Path
 
 import data_paths
 from hub.configcheck import runner as _rules
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Schema id of the JSON form (``findings qa --format json``), so a UI can
 # check what it reads, like ``audit.v1`` for C5.
@@ -294,7 +295,7 @@ def rule_index(rules: Iterable[_rules.Rule] | None = None) -> dict[tuple[str, st
 
 def parse(path: Path, *, known: Iterable[str] = (), repo_root: Path = REPO_ROOT) -> QaItem:
     """One report as a :class:`QaItem`; missing header fields are listed in ``problems``, never guessed."""
-    text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+    text = safe_read.read_text(path, "qa_queue.parse", encoding="utf-8", errors="replace").replace("\r\n", "\n")
     # Identifiers are read from the header and summary only (see _EVIDENCE_HEADING).
     cut = _EVIDENCE_HEADING.search(text)
     head = text[: cut.start()] if cut else text

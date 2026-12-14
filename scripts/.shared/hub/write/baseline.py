@@ -46,6 +46,7 @@ from hub.validate import HARD, Finding, validate
 
 from .atomic import atomic_write_bytes
 from .commit import ProjectRef, validate_context
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 FILE_NAME = "baseline.json"
 SCHEMA = "baseline.v1"
@@ -392,7 +393,7 @@ def _key_lines(adapter, view: Path, ref) -> dict[str, int]:
 def _disk(root: Path, rel: str) -> bytes | None:
     """Working-tree bytes of *rel*, or None when absent."""
     path = root / rel
-    return path.read_bytes() if path.is_file() else None
+    return safe_read.read_bytes(path, "baseline._disk") if path.is_file() else None
 
 
 def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad,

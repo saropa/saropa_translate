@@ -14,6 +14,7 @@ import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # scripts/.shared/hub/report/html_out.py -> repository root is four folders up.
 DASHBOARD = Path(__file__).resolve().parents[4] / "dashboard"
@@ -51,7 +52,7 @@ def _fragments(root: Path, tag: str) -> list[Path]:
 def _merge(catalog: dict, files: list[Path]) -> dict:
     """*catalog* with every file's keys laid over it (a later file wins)."""
     for path in files:
-        catalog.update(json.loads(path.read_text(encoding="utf-8")))
+        catalog.update(safe_read.read_json(path, "html_out._merge", encoding="utf-8"))
     return catalog
 
 
@@ -95,13 +96,13 @@ def _inline(match: re.Match, root: Path, tag: str) -> str:
     # Only files inside the dashboard folder may be inlined.
     if root.resolve() not in path.parents or not path.is_file():
         raise TemplateError(f"dashboard file not found: {match.group(1)}")
-    body = path.read_text(encoding="utf-8").replace("</" + tag, "<\\/" + tag)
+    body = safe_read.read_text(path, "html_out._inline", encoding="utf-8").replace("</" + tag, "<\\/" + tag)
     return f"<{tag}>\n{body}\n</{tag}>"
 
 
 def page(bundle: Mapping, locale: str | None = None, root: Path = DASHBOARD) -> str:
     """The self-contained static report page for *bundle* in *locale* (English fallback)."""
-    template = (root / "index.html").read_text(encoding="utf-8")
+    template = safe_read.read_text(root / "index.html", "html_out.page", encoding="utf-8")
     # Both markers must exist, or the data would silently be left out.
     if DATA_MARK not in template or NOSCRIPT_MARK not in template:
         raise TemplateError("index.html lost a saropa marker")

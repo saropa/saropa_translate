@@ -29,6 +29,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
 from check_locale_garbage import expected_locales  # noqa: E402
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 EXT = target_paths.target_root()
 CLASSES = ["missing", "extra", "empty", "placeholder", "identical", "suspicious"]
 
@@ -62,7 +67,7 @@ def flatten(obj, prefix=""):
 
 
 def load(path: Path):
-    return flatten(json.loads(path.read_text(encoding="utf-8")))
+    return flatten(safe_read.read_json(path, "verify_locales.load", encoding="utf-8"))
 
 
 def tokens(s: str) -> dict:
@@ -123,7 +128,7 @@ def suspicious(en: str, loc: str):
 
 
 def load_allow(path: Path) -> dict:
-    d = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    d = safe_read.read_json(path, "verify_locales.load_allow", encoding="utf-8") if path.exists() else {}
     return {
         "values": {v.lower() for v in d.get("values", [])},
         "words": {w.lower() for w in d.get("words", [])},

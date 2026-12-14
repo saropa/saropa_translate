@@ -431,8 +431,11 @@ def _install_checks(args, root: Path, model: catalog.Model, resources, settings)
     try:
         _engines_checks.execute(model.id, root, fmt=args.format, name=model.name, client=None, resources=resources,
                                 settings=settings, now=lambda: datetime.now().astimezone())
-    except Exception:  # noqa: BLE001 - the download already succeeded; the checks' own rows report what went wrong
-        pass
+    except Exception as exc:  # noqa: BLE001 - the download already succeeded; the checks' own rows report what went wrong
+        # Logged (was silent): the checks' rows may not exist if the failure came before they were built.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"llamacpp install checks after download of {model.id}", exc)
 
 
 def _move_text(result: relocate.Result) -> str:

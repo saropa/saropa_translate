@@ -48,6 +48,7 @@ from hub.project_config._io import JsonFileError
 from hub.settings import paths, registry
 
 from . import _common
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 NAME = "findings"
 HELP = "cli.findings.help"
@@ -167,7 +168,7 @@ def run(args) -> int:
 
 def _selected(path: str) -> set[tuple[str, str, str]]:
     """The identities of a ``--select`` file; ValueError when it is not a list of them."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = safe_read.read_json(Path(path), "findings._selected", encoding="utf-8")
     if not isinstance(data, list) or not all(
             isinstance(i, dict) and all(isinstance(i.get(f), str) for f in ("resource", "key", "locale"))
             for i in data):

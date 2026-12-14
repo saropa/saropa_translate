@@ -32,6 +32,7 @@ from pathlib import Path
 
 from hub.l10n import t
 from hub.models import model_pick, model_registry
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SCHEMA = "engines-status.v1"
 # Ollama states.
@@ -273,7 +274,7 @@ def read_trials(hub_root: Path) -> dict[str, dict]:
     # No trial run yet.
     if not path.is_file():
         return out
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in safe_read.read_text(path, "upgrade.read_trials", encoding="utf-8").splitlines():
         try:
             record = json.loads(line)
         except ValueError:

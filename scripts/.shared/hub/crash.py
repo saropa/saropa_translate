@@ -74,6 +74,20 @@ def _redact(text: str) -> str:
         return text[:20000]
 
 
+def _append_entry(context: str, body: str) -> str | None:
+    """Append one redacted entry (*context* header, then *body*) to the errors log; the path, or None on failure."""
+    try:
+        path = errors_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        entry = f"=== {stamp} pid {os.getpid()} | {context}\n{_redact(body)}\n"
+        with _LOCK, path.open("a", encoding="utf-8") as handle:
+            handle.write(entry)
+        return str(path)
+    except Exception:  # noqa: BLE001 - see below: never let the log's own failure replace the real one
+        return None
+
+
 def append_log(context: str, exc: BaseException) -> str | None:
     """Append *exc*'s full traceback, with *context*, to the errors log; the log path, or None when it cannot be written.
 
@@ -81,17 +95,7 @@ def append_log(context: str, exc: BaseException) -> str | None:
     (read-only data folder, full disk) must not replace it. The caller then keeps the traceback on stderr so
     it is never lost.
     """
-    try:
-        path = errors_log_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        body = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-        entry = f"=== {stamp} pid {os.getpid()} | {context}\n{_redact(body)}\n"
-        with _LOCK, path.open("a", encoding="utf-8") as handle:
-            handle.write(entry)
-        return str(path)
-    except Exception:  # noqa: BLE001 - see above: never let the log's own failure replace the real one
-        return None
+    return _append_entry(context, "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
 
 
 def note(where: str, exc: BaseException) -> None:
@@ -101,6 +105,33 @@ def note(where: str, exc: BaseException) -> None:
     the failure, with *where* it happened, is in ``errors.log`` for whoever asks why something was blank.
     """
     append_log(f"swallowed in {where}", exc)
+
+
+# How much of a program's stderr an exit-code entry keeps: enough for the program's own sentence, no flood.
+_STDERR_TAIL = 600
+
+
+def note_exit(where: str, result: object, ok_codes: Sequence[int] = (0,)) -> bool:
+    """Record a child program's non-success exit (code and the tail of its stderr); True when it was recorded.
+
+    Why: ``taskkill``, ``pkill`` and ``typeperf`` calls ran with ``check=False`` and their result was dropped, so a
+    refusal ("Access is denied", a missing process) left no trace. The caller keeps its behavior; this only
+    leaves the evidence. *result* is a ``CompletedProcess`` or anything with ``returncode`` / ``stderr``; a result
+    without an integer code (a test double, a launch that never ran) is ignored. Never raises.
+    """
+    try:
+        code = getattr(result, "returncode", None)
+        # Not a real exit status (None, a mock): nothing to record, and nothing to guess.
+        if not isinstance(code, int) or isinstance(code, bool) or code in ok_codes:
+            return False
+        err = getattr(result, "stderr", None)
+        if isinstance(err, bytes):
+            err = err.decode("utf-8", errors="replace")
+        tail = (err if isinstance(err, str) else "").strip()[-_STDERR_TAIL:]
+        _append_entry(f"program exit code {code} in {where}", f"stderr tail: {tail or '(empty)'}")
+        return True
+    except Exception:  # noqa: BLE001 - recording must never break the call it observes
+        return False
 
 
 def wants_json(argv: Sequence[str]) -> bool:

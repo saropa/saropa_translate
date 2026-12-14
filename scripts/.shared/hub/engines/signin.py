@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Protocol
 
 from hub.engines import signin_launch
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # The one value name this tool writes and removes.
 OUR_NAME = "SaropaTranslateOllama"
@@ -148,12 +149,12 @@ class Launch:
             config = json.loads((self.folder / signin_launch.CONFIG_NAME).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        return script == Path(signin_launch.__file__).read_bytes() and config == self._config()
+        return script == safe_read.read_bytes(Path(signin_launch.__file__), "signin.current") and config == self._config()
 
     def install(self) -> None:
         """Write the launcher and its configuration; an older record goes, since it is another entry's."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        _replace(self.folder / SCRIPT_NAME, Path(signin_launch.__file__).read_bytes())
+        _replace(self.folder / SCRIPT_NAME, safe_read.read_bytes(Path(signin_launch.__file__), "signin.install"))
         _replace(self.folder / signin_launch.CONFIG_NAME, json.dumps(self._config()).encode("utf-8"))
         (self.folder / signin_launch.LAST_NAME).unlink(missing_ok=True)
 

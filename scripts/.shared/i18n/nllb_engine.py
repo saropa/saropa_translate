@@ -68,6 +68,21 @@ _SHARED_DIR = Path(__file__).resolve().parent.parent
 if str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
 from hub import locale_tags  # noqa: E402 - path set just above
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
+
+
+def _note_swallowed(where: str, exc: BaseException) -> None:
+    """Leave a trace of an error a best-effort block survived; never raises, even outside the hub layout."""
+    try:
+        from hub import crash  # noqa: PLC0415 - loaded on use; the original saropa_lints layout has no hub
+    except ImportError:
+        # No hub to record into: the block's own fallback already ran, so staying quiet is the only choice.
+        return
+    crash.note(where, exc)
 
 # ---------------------------------------------------------------------------
 # Module state — loaded model/tokenizer and one-shot install/error flags.
@@ -285,7 +300,7 @@ def _config_path() -> Path:
 def _load_saved_dir() -> str | None:
     cfg = _config_path()
     if cfg.is_file():
-        saved = cfg.read_text(encoding="utf-8").strip()
+        saved = safe_read.read_text(cfg, "nllb_engine._load_saved_dir", encoding="utf-8").strip()
         if saved:
             return saved
     return None
@@ -388,8 +403,9 @@ def _add_nvidia_dll_path(pkg_dir: str) -> None:
         import site
         for sp in site.getsitepackages():
             candidate_roots.append(Path(sp))
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001 - site-packages lookup is optional; other roots are still searched
+        # Logged (was silent): a missing cuBLAS path later shows as a CPU fallback, and this says why.
+        _note_swallowed("nllb_engine site-packages lookup for CUDA libraries", exc)
     ct2_spec = importlib.util.find_spec("ctranslate2")
     if ct2_spec and ct2_spec.origin:
         candidate_roots.append(Path(ct2_spec.origin).parent.parent)
@@ -421,7 +437,9 @@ def _ensure_cuda_deps(pkg_dir: str) -> None:
         import ctranslate2  # type: ignore[import-untyped]
         if ctranslate2.get_cuda_device_count() == 0:
             return
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - no usable ctranslate2 means no CUDA: nothing to install
+        # Logged (was silent): a broken ctranslate2 import is otherwise indistinguishable from "no GPU".
+        _note_swallowed("nllb_engine ctranslate2 CUDA device probe", exc)
         return
 
     _add_nvidia_dll_path(pkg_dir)

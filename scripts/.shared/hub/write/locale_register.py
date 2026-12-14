@@ -43,6 +43,7 @@ from .backup import BackupError, default_root
 from .commit import ProjectRef
 from .duplicate_keys import Policy
 from .locale_detect import UNCLEAR, lists_of
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Prefix of the backup run id, so a person can tell this run apart in the backup folder.
 RUN_PREFIX = "locale-register"
@@ -475,10 +476,10 @@ def apply(project: ProjectRef, backup_root: Path, locales: Collection[str]) -> R
         return Registration((), tuple(refused)) if refused else None
     root = Path(project.root)
     # Someone saved a file between the plan and the backup: writing would throw that save away.
-    if any((root / e.file).read_bytes() != e.original for e in edits):
+    if any(safe_read.read_bytes(root / e.file, "locale_register.apply") != e.original for e in edits):
         raise BackupError("a locale list changed while the registration ran; nothing was changed")
     run = file_undo.start(Path(backup_root), project.name, root, [e.file for e in edits], RUN_PREFIX)
-    if any((root / e.file).read_bytes() != e.original for e in edits):
+    if any(safe_read.read_bytes(root / e.file, "locale_register.apply") != e.original for e in edits):
         shutil.rmtree(run.backup.folder, ignore_errors=True)
         raise BackupError("a locale list changed while the registration ran; nothing was changed")
     for edit in edits:

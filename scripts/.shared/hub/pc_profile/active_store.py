@@ -11,6 +11,7 @@ started, written or downloaded.
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
 
 from hub.pc_profile import legacy_settings, model_store
@@ -125,7 +126,12 @@ def resolve(env: dict | None = None, home: Path | None = None,
         return Path(value), SOURCE_SERVER
     try:
         value = model_store.expand_folder((read_app_settings(db).get("app") or {}).get("models"))
-    except Exception:  # noqa: BLE001 - sqlite3.Error, OSError: the app database is optional
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        # The app database is optional (absent or locked is normal); the cause is kept in errors.log.
+        # Narrowed from Exception so a programming error surfaces instead of reading as "no folder".
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"active_store models folder from the app database ({db})", exc)
         value = None
     if value:
         return Path(value), SOURCE_APP
@@ -181,11 +187,16 @@ def all_named(env: dict | None = None, home: Path | None = None,
     try:
         named.append(model_store.expand_folder((read_server_log(log).get("server") or {}).get("OLLAMA_MODELS")))
     except OSError:
+        # No server log yet is normal on a fresh install; the next read covers the app database.
         pass
     try:
         named.append(model_store.expand_folder((read_app_settings(db).get("app") or {}).get("models")))
-    except Exception:  # noqa: BLE001 - sqlite3.Error, OSError: the app database is optional
-        pass
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        # The app database is optional (absent or locked is normal); anything else is a damaged file worth a trace.
+        # Narrowed from Exception: a programming error here should surface, not vanish.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"active_store app database models folder read ({db})", exc)
     # Fix (a leftover model folder could not be deleted): this appended the raw process OLLAMA_MODELS. The hub runs
     # with VS Code's environment, which still held the old folder after the saved variable moved to another drive,
     # so the old one was "protected" and every Delete was refused as "the store Ollama uses" while the card said it

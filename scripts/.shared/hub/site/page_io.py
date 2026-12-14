@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub.l10n import t
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Statuses of one output file.
 WRITTEN, UNCHANGED, WOULD_WRITE = "written", "unchanged", "would_write"
@@ -60,7 +61,7 @@ def normalize_newlines(text: str) -> str:
 
 def read_text(path: Path) -> str:
     """A file as LF text. Raises ``OSError`` or ``UnicodeDecodeError``; callers turn those into a problem."""
-    return normalize_newlines(Path(path).read_bytes().decode("utf-8"))
+    return normalize_newlines(safe_read.read_bytes(Path(path), "page_io.read_text").decode("utf-8"))
 
 
 def write_text(path: Path, text: str, *, dry_run: bool, locale: str | None = None, stem: str | None = None) -> str:

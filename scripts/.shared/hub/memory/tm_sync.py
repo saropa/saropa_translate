@@ -40,6 +40,7 @@ from pathlib import Path
 
 from . import tm_client, tm_settings
 from ._common import new_id, utc_now
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 OUTBOX_FILE = "tm_outbox.jsonl"
 OUTBOX_SCHEMA = "tm-outbox.v1"
@@ -164,7 +165,7 @@ def read_outbox(root: Path | str | None = None) -> list[dict]:
     if not path.is_file():
         return []
     records = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for number, line in enumerate(safe_read.read_text(path, "tm_sync.read_outbox", encoding="utf-8").splitlines(), start=1):
         # A blank line carries nothing (an interrupted append leaves none, but an editor may).
         if not line.strip():
             continue

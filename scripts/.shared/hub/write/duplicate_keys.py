@@ -37,6 +37,7 @@ from .approval import is_read_only
 from .atomic import atomic_write_bytes
 from .backup import BackupError, default_root
 from .commit import ProjectRef
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Prefix of the backup run's id, so a person can tell this run apart in the backup folder.
 RUN_PREFIX = "duplicate-keys"
@@ -150,7 +151,7 @@ def plan_bytes(data: bytes, label: str) -> Plan:
 def _value(text: str, node: Node) -> str:
     """The value of *node* as canonical JSON: compared by meaning ("a" and "\u0061" are the same text, key order in
     an object does not count) and by type (true, 1 and 1.0 differ, which a Python == would not see)."""
-    return json.dumps(json.loads(text[node.start:node.end]), sort_keys=True, ensure_ascii=False)
+    return json.dumps(safe_read.loads(text[node.start:node.end], "duplicate_keys._value"), sort_keys=True, ensure_ascii=False)
 
 
 def _norm(path: str) -> str:
@@ -206,11 +207,11 @@ def apply(project: ProjectRef, file: str, backup_root: Path) -> Result:
     path = Path(project.root) / ref.path
     # Someone saved the file since it was read: writing would throw their change away. Checked before the backup is
     # made too (Fix, review: a mismatch found only after it left an orphan backup run that Undo could never use).
-    if path.read_bytes() != original:
+    if safe_read.read_bytes(path, "duplicate_keys.apply") != original:
         raise DuplicateFixError(f"{ref.path} changed while the fix ran; nothing was changed")
     run = file_undo.start(Path(backup_root), project.name, Path(project.root), [ref.path], RUN_PREFIX)
     # Checked again after the backup (the save can land in between); the backup run is then removed, not left behind.
-    if path.read_bytes() != original:
+    if safe_read.read_bytes(path, "duplicate_keys.apply") != original:
         shutil.rmtree(run.backup.folder, ignore_errors=True)
         raise DuplicateFixError(f"{ref.path} changed while the fix ran; nothing was changed")
     atomic_write_bytes(path, plan.updated)

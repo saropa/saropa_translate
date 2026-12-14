@@ -33,6 +33,7 @@ from pathlib import Path
 from hub.spans import brand_list
 
 from .findings import HARD, Finding, ValidateContext
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # The record's file name inside the cache folder (git-ignored with the rest of that folder). The shared
 # record adds its fingerprint to the stem (``_cache_path``); this plain name is the one of releases before.
@@ -136,7 +137,7 @@ def _decode(text: str) -> list[Finding]:
     if text == _NONE:
         return []
     return [Finding(cid, HARD, detail, kind, expected, actual, tuple(branch))
-            for cid, detail, kind, expected, actual, branch in json.loads(text)]
+            for cid, detail, kind, expected, actual, branch in safe_read.loads(text, "memo._decode")]
 
 
 class HardMemo:

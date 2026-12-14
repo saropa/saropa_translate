@@ -61,6 +61,7 @@ from .atomic import atomic_write_bytes
 from . import file_undo
 from .backup import BackupError
 from .commit import ProjectRef
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Only ARB catalogs are compiled by gen-l10n, so only they have the overlap.
 ADAPTER = "arb"
@@ -378,7 +379,7 @@ def _raw_offsets(literal: str) -> list[int]:
 
 def cut_literal(literal: str, ranges: list[Edit]) -> str:
     """The JSON string *literal* with the decoded *ranges* applied; ValueError if the result differs."""
-    value = json.loads(literal)
+    value = safe_read.loads(literal, "plural_forms.cut_literal")
     at = _raw_offsets(literal)
     # One offset per decoded character, or the mapping cannot be trusted.
     if len(at) != len(value) + 1:
@@ -387,7 +388,7 @@ def cut_literal(literal: str, ranges: list[Edit]) -> str:
     new = cut(literal, [(at[start], at[end], json.dumps(text, ensure_ascii=False)[1:-1])
                         for start, end, text in ranges])
     # Proof that the cut in the file's spelling equals the cut in the text.
-    if json.loads(new) != cut(value, ranges):
+    if safe_read.loads(new, "plural_forms.cut_literal") != cut(value, ranges):
         raise ValueError("cut string does not read back as expected")
     return new
 

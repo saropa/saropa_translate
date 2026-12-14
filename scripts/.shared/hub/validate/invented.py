@@ -16,6 +16,7 @@ from pathlib import Path
 from hub.locale_tags import language_of
 
 from .findings import Finding, finding
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # scripts/.shared/hub/validate/invented.py -> scripts/.shared/i18n/.
 PHRASES_PATH = Path(__file__).resolve().parents[2] / "i18n" / "invented_phrases.json"
@@ -28,7 +29,7 @@ def _table() -> dict[str, tuple[tuple[str, re.Pattern[str] | None], ...]]:
     A missing or damaged file raises: a validator that silently dropped a
     check would pass damage under the current VALIDATOR_VERSION.
     """
-    data = json.loads(PHRASES_PATH.read_text(encoding="utf-8"))["phrases"]
+    data = safe_read.read_json(PHRASES_PATH, "invented._table", encoding="utf-8")["phrases"]
     return {
         language: tuple(
             (item["phrase"].lower(), re.compile(item["en_excuse"], re.I) if item.get("en_excuse") else None)

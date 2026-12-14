@@ -18,6 +18,7 @@ import re
 import tempfile
 import uuid
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SETTINGS_ENV = "SAROPA_TRANSLATE_SETTINGS_DIR"
 SELECTION_FILE = "selection.json"
@@ -53,7 +54,7 @@ def _read_json(path: Path, default: dict) -> dict:
     # Absent file is the first-run state.
     if not path.is_file():
         return default
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = safe_read.read_json(path, "model_settings._read_json", encoding="utf-8")
     # A non-object top level is damage, not an empty store.
     if not isinstance(data, dict):
         raise ValueError(f"{path}: expected a JSON object")

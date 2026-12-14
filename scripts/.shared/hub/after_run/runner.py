@@ -53,6 +53,7 @@ from hub.project_config import AfterRunStep
 
 from . import steps as _steps
 from . import toolchain as _toolchain
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Lines of output a result document carries; the whole output is in the log.
 TAIL_LINES = 200
@@ -228,7 +229,7 @@ def folder_lock(hub: Path, project: _steps.Project) -> Iterator[None]:
         # Only our own lock is removed: if it was judged stale and taken over (a run past the time limit), the
         # new holder keeps its lock.
         with contextlib.suppress(OSError):
-            if path.read_text(encoding="utf-8", errors="replace").strip() == mine:
+            if safe_read.read_text(path, "runner.folder_lock", encoding="utf-8", errors="replace").strip() == mine:
                 path.unlink()
 
 
@@ -331,14 +332,21 @@ def kill_tree(proc: subprocess.Popen) -> None:
         if os.name == "nt":
             # The full path: the project folder must never supply a taskkill of its own.
             exe = Path(machine_defaults.system32(), "taskkill.exe")
-            subprocess.run([str(exe), "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            # stderr is captured (was discarded) so a refusal's own words reach errors.log with its exit code.
+            done = subprocess.run([str(exe), "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note_exit(f"after_run kill_tree pid {proc.pid}", done)
         else:
             os.killpg(proc.pid, signal.SIGKILL)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
         # The tree could not be walked (taskkill missing, the group already gone): the process itself still goes.
-        pass
+        # Recorded (was silent) so a step that survived its stop can be traced.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"after_run kill_tree walk of pid {proc.pid}", exc)
     with contextlib.suppress(OSError):
         proc.kill()
 

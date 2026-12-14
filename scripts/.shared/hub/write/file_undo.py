@@ -40,6 +40,7 @@ from pathlib import Path
 
 from .atomic import atomic_write_bytes
 from .backup import BackupError, RunBackup, _rel, safe_name
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # The record of what the run left, beside the backup copies; its presence marks a whole-file run.
 WRITTEN = "written.json"
@@ -120,7 +121,7 @@ def _digest(path: Path) -> str | None:
     # A missing file is a state of its own: Undo of a created file must see that it is still there.
     if not path.is_file():
         return None
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(safe_read.read_bytes(path, "file_undo._digest")).hexdigest()
 
 
 def _write_json(path: Path, data: dict) -> None:

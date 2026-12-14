@@ -340,8 +340,11 @@ def run_ollama(model: str, *, name: str, backend, client, resources, store: Chec
         # Plan 5.6: nothing stays in memory after the checks.
         try:
             backend.finish()
-        except Exception:  # noqa: BLE001 - the unload is best effort; the engine drops the model on its own timer
-            pass
+        except Exception as exc:  # noqa: BLE001 - the unload is best effort; the engine drops the model on its own timer
+            # Quiet to the person (shutdown path) but recorded: a model left loaded holds graphics memory.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note("install_checks ollama backend.finish (model unload)", exc)
 
 
 def _finish(model: str, engine: str, name: str, rows: list[dict], steps: Steps, ran_at: datetime, log: str | None,
@@ -474,10 +477,19 @@ def read_shared_gpu(pid: int | None) -> int | None:
     if pid is None or sys.platform != "win32":
         return None
     try:
-        out = subprocess.run(["typeperf", r"\GPU Process Memory(*)\Shared Usage", "-sc", "1"], capture_output=True,
-                             text=True, timeout=20, check=False).stdout
-    except (OSError, subprocess.SubprocessError):
+        done = subprocess.run(["typeperf", r"\GPU Process Memory(*)\Shared Usage", "-sc", "1"], capture_output=True,
+                              text=True, timeout=20, check=False)
+        out = done.stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        # Recorded (was silent): an unreadable counter reads as "unknown", and this says why.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note("install_checks typeperf shared GPU memory", exc)
         return None
+    # A non-zero exit (counter missing, access denied) was ignored; it is now left in errors.log.
+    from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+    crash.note_exit("install_checks typeperf shared GPU memory", done)
     return parse_shared_usage(out, pid)
 
 
@@ -580,8 +592,11 @@ def run_llamacpp(model: str, *, name: str, make_backend: Callable[[], object], r
         if backend is not None:
             try:
                 backend.finish()
-            except Exception:  # noqa: BLE001 - best effort; the program is ended with this process
-                pass
+            except Exception as exc:  # noqa: BLE001 - best effort; the program is ended with this process
+                # Quiet to the person (shutdown path) but recorded: a program left running holds memory.
+                from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+                crash.note("install_checks llamacpp backend.finish (server stop)", exc)
 
 
 def _refusal_fix(exc: Exception, name: str) -> str:

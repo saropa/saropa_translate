@@ -43,6 +43,11 @@ from verify_locales import (  # noqa: E402  (path tweak above must run first)
 
 import target_paths  # noqa: E402  (sibling; HERE is already on sys.path)
 import machine_defaults  # noqa: E402  (scripts/.shared, put on sys.path by target_paths)
+import sys as _sys  # noqa: E402 - the shared folder must be importable before safe_read
+from pathlib import Path as _Path  # noqa: E402
+if str(_Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # saropa_translate: target from target_paths.py, not this file's location.
 EXT = target_paths.target_root()
@@ -157,7 +162,7 @@ def load_blocklist(path: Path = BLOCKLIST_PATH) -> list[dict]:
     """Known-wrong renderings: {locale, en_regex, bad_regex}. Missing file = empty."""
     if not path.is_file():
         return []
-    return json.loads(path.read_text(encoding="utf-8")).get("entries", [])
+    return safe_read.read_json(path, "bad_translations.load_blocklist", encoding="utf-8").get("entries", [])
 
 
 def detect(en: str, loc: str, locale: str, blocklist: list[dict],
@@ -272,7 +277,7 @@ def load_invented_phrases(path: Path | None = None) -> dict[str, list[tuple[str,
     p = path or INVENTED_PHRASES_PATH
     table: dict[str, list[tuple[str, re.Pattern | None]]] = {}
     if p.is_file():
-        data = json.loads(p.read_text(encoding="utf-8")).get("phrases", {})
+        data = safe_read.read_json(p, "bad_translations.load_invented_phrases", encoding="utf-8").get("phrases", {})
         for locale, items in data.items():
             # An empty en_excuse means the phrase is never legitimate.
             table[locale] = [
@@ -326,12 +331,12 @@ def scan_shipped(ext: Path) -> dict[str, list[dict]]:
     fams, locales = discover(ext)
     found: dict[str, list[dict]] = {l: [] for l in locales}
     for fam, (src, pathfn) in fams.items():
-        en = flatten(json.loads(src.read_text(encoding="utf-8")))
+        en = flatten(safe_read.read_json(src, "bad_translations.scan_shipped", encoding="utf-8"))
         for locale in locales:
             p = pathfn(locale)
             if not p.is_file():
                 continue
-            loc_map = flatten(json.loads(p.read_text(encoding="utf-8")))
+            loc_map = flatten(safe_read.read_json(p, "bad_translations.scan_shipped", encoding="utf-8"))
             for key, ev in en.items():
                 lv = loc_map.get(key)
                 if not isinstance(lv, str) or not isinstance(ev, str):
@@ -440,7 +445,7 @@ def undo_purge(undo_id: str) -> dict:
     path = _undo_folder() / f"{undo_id}.json" if _UNDO_ID.fullmatch(undo_id or "") else None
     if path is None or not path.is_file():
         return {**doc, "refused_reason": UNDO_UNKNOWN}
-    journal = json.loads(path.read_text(encoding="utf-8"))
+    journal = safe_read.read_json(path, "bad_translations.undo_purge", encoding="utf-8")
     entries = journal.get("entries") if isinstance(journal, dict) else None
     # Fix (review): a damaged journal ended in a KeyError traceback part-way through the loop. Every entry is
     # checked before the cache is touched, so a damaged one refuses the whole Undo (ValueError, which

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from hub.pc_profile.probes_common import Context
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 MIB = 1024 * 1024
 
@@ -235,7 +236,7 @@ class SystemResources:
         # Linux and others: the kernel's own estimate of allocatable memory.
         def probe() -> tuple:
             """MemAvailable and MemTotal from /proc/meminfo."""
-            text = self._ctx.abs_path("/proc/meminfo").read_text(encoding="ascii", errors="replace")
+            text = safe_read.read_text(self._ctx.abs_path("/proc/meminfo"), "live.probe", encoding="ascii", errors="replace")
             return parse_meminfo(text)
         return self._reading(KIND_RAM, "system", "/proc/meminfo", probe)
 

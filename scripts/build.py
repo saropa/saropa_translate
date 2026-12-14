@@ -484,4 +484,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # An exception that escapes main() is recorded in errors.log, reported with a plain cause and exits 70
+    # (hub.crash) instead of leaving a bare traceback; main() itself stays directly callable for tests.
+    # Imported here so the usage text and a bundled-copy refusal never depend on the library.
+    from hub import crash  # noqa: E402
+
+    raise SystemExit(crash.run_guarded(main, sys.argv[1:], command="build"))

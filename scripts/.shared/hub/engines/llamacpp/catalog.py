@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SUFFIX = "@llama.cpp"
 CATALOG_FILE = Path(__file__).resolve().parents[2] / "models" / "llamacpp_models.json"
@@ -89,7 +90,7 @@ def parse(data: dict) -> tuple[Model, ...]:
 @lru_cache(maxsize=1)
 def models() -> tuple[Model, ...]:
     """The shipped catalog, read once."""
-    return parse(json.loads(CATALOG_FILE.read_text(encoding="utf-8")))
+    return parse(safe_read.read_json(CATALOG_FILE, "catalog.models", encoding="utf-8"))
 
 
 def find(model_id: str, listed: tuple[Model, ...] | None = None) -> Model | None:

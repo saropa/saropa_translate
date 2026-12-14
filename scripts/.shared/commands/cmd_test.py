@@ -525,6 +525,11 @@ def _count(names: list[str], env: dict[str, str],
             _before, marker, payload = line.partition(publish_log.EVENT)
             if marker:
                 return int(json.loads(payload).get("total", 0))
+        # No count event: the child failed or printed nothing. The exit code was ignored; it now reaches errors.log
+        # with the stderr tail, so "could not be counted" has a reason.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note_exit(f"cmd_test count of suite {name}", shown)
         return None
 
     # No suites (all reused) needs no pool.

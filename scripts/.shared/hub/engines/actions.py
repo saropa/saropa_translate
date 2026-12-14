@@ -32,6 +32,7 @@ from hub.engines import base as eb
 from hub.engines import eventlog
 from hub.spans import DEFAULT_DNT, SpanParseError, parse
 from hub.validate import HARD, ValidateContext
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 GB = 1_000_000_000
 # The benchmark set the trial samples (plan 5.7); scripts/.shared/hub/engines -> repo root.
@@ -150,11 +151,11 @@ def pull(client, tag: str, *, need_bytes: int | None, free_bytes: int | None,
 def load_sample(path: Path = SAMPLE_SET) -> list[dict]:
     """The benchmark rows the trial may use (the plan 5.7 60-row subset, in file order)."""
     rows = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in safe_read.read_text(Path(path), "actions.load_sample", encoding="utf-8").splitlines():
         # Blank lines separate nothing; skip them.
         if not line.strip():
             continue
-        row = json.loads(line)
+        row = safe_read.loads(line, "actions.load_sample")
         if row.get("subset") and row.get("english"):
             rows.append(row)
     return rows

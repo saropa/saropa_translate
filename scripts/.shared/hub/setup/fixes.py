@@ -44,6 +44,7 @@ from .items import (
     FixResult,
     SetupContext,
 )
+import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Log record kinds, one place each.
 EVENT_GO_AHEAD = "go_ahead"
@@ -252,10 +253,10 @@ def read_log(path: Path) -> list[dict]:
     if not path.is_file():
         return []
     out: list[dict] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in safe_read.read_text(path, "fixes.read_log", encoding="utf-8").splitlines():
         # Skip blank lines left by an editor.
         if line.strip():
-            out.append(json.loads(line))
+            out.append(safe_read.loads(line, "fixes.read_log"))
     return out
 
 
