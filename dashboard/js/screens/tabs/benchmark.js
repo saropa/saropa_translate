@@ -169,6 +169,8 @@
 
   /** What a model that is not downloaded offers: its download, or why this PC cannot get it yet. */
   function getControls(m, ctx, locked) {
+    // The sizes under a llama.cpp model carry its Download (the chosen size's row), so it is not offered twice.
+    if ((m.get === "download" || m.get === "no_disk") && m.sizes && m.sizes.length) { return null; }
     if (m.get === "download") {
       // The click starts the download at once (no second card); its progress and Stop show in this row. Never greyed
       // by a prompt or by another job: a click that cannot start says why in this row. While this row downloads,
@@ -187,11 +189,99 @@
     return m.get === "no_fit" ? el("span", { class: "kit-muted", text: ctx.t("benchmark.model.no_fit") }) : null;
   }
 
+  // ---------------------------------------------------------------- the sizes of one model
+
+  /** A size's plain name with its exact name small beside it (style guide 3.3: the file code is only the tooltip's detail). */
+  function sizeName(s, ctx) {
+    return el("span", { class: "bench-model-cells" }, [
+      el("span", { class: "bench-model-name", text: ctx.t("benchmark.size.level." + s.quality) }),
+      el("span", { class: "kit-muted bench-model-tag", text: s.quant, title: ctx.t("benchmark.size.code_why") }),
+      el("span", { class: "bench-model-size", text: ctx.t("benchmark.size.download", { size: s.downloadGb.toFixed(1) }) }),
+      // Memory is plain information here: closing apps clears it and the model still runs, so it is no warning.
+      typeof s.needGb === "number" ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.need", { need: s.needGb.toFixed(1) }) }) : null,
+      s.slowNow && !s.chosen ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.slow_now") }) : null]);
+  }
+
+  /** Where a size stands, in one phrase: the chosen one says whether it is on this PC. */
+  function sizeState(s, ctx) {
+    const key = s.chosen ? (s.state === "downloaded" ? "chosen" : "chosen_missing") : s.state === "downloaded" ? "on_pc" : "not_pc";
+    return el("span", { class: "kit-muted", text: ctx.t("benchmark.size.state." + key) });
+  }
+
+  /**
+   * The chosen size runs slower while memory is short: one warning with the number it needs and Check Again, which
+   * reads the free memory again. A size that does not fit at all is not "slower", so it has no such line.
+   */
+  function sizeMemory(s, ctx, locked) {
+    if (!s.chosen || !s.slowNow || s.state !== "downloaded") { return null; }
+    const known = typeof s.needGb === "number" && typeof s.freeGb === "number";
+    return warning(known ? ctx.t("benchmark.size.slower", { need: s.needGb.toFixed(1), free: s.freeGb.toFixed(1) })
+      : ctx.t("benchmark.size.slower_plain"), checkAgain(ctx, "again-" + s.id, locked));
+  }
+
+  /** The buttons of one size: Download, Use This Size, and for a chosen size that is missing, the size that is here. */
+  function sizeControls(m, s, ctx, locked) {
+    const at = "model-" + s.id;
+    const running = Boolean(ctx.frame() && ctx.frame().run && ctx.frame().run.phase === "running" && ctx.frame().run.anchor === at);
+    const out = [];
+    if (s.get === "download" && !running) {
+      out.push(act("get-" + s.id, ctx.t("benchmark.action.download"), false, function () { ctx.op("download", { id: s.id }); }));
+    } else if (s.get === "no_disk") {
+      out.push(warning(ctx.t("benchmark.model.no_disk"), openTab(ctx, "disk-" + s.id, "engines")));
+    } else if (s.get === "no_fit") {
+      out.push(el("span", { class: "kit-muted", text: ctx.t("benchmark.size.too_big") }));
+    }
+    if (s.canUse) {
+      out.push(act("use-size-" + s.id, ctx.t("benchmark.size.use"), locked, function () { ctx.op("useSize", { id: s.id, at: s.id }); }));
+    }
+    if (s.usePc) {
+      // The value the button acts on is in its label, so it never reads as an orphan control.
+      out.push(act("use-pc-" + s.id, ctx.t("benchmark.size.use_pc", { size: ctx.t("benchmark.size.level." + s.usePc.quality) + ", "
+        + s.usePc.downloadGb.toFixed(1) + " GB" }), locked, function () { ctx.op("useSize", { id: m.id + "@" + s.usePc.quant, at: s.id }); }));
+    }
+    return out;
+  }
+
+  /** One size sub-row: its names, state, Compare tick and buttons; its download progress and notes open under it. */
+  function sizeRow(m, s, ctx, locked) {
+    const label = el("span", { class: "bench-model-cells" }, [sizeName(s, ctx), sizeState(s, ctx)]);
+    // A size on this PC that can run is ticked to be a contestant of its own; the tick's label is the size's name. The
+    // buttons stay outside the label, so pressing one never also toggles the tick.
+    const head = el("div", { class: "bench-model-cells" }, [
+      s.canTick ? choice("checkbox", "bench-size", "size-" + s.id, s.selected, locked, label,
+        function (on) { ctx.op("size", { id: s.id, on: on }); }) : label,
+      sizeControls(m, s, ctx, locked)]);
+    return el("li", { class: "bench-model bench-size", title: ctx.t("benchmark.size.why") }, [head, sizeMemory(s, ctx, locked),
+      noteIn("model-" + s.id, last, ctx), kit.runSlot("model-" + s.id)]);
+  }
+
+  /** A size this PC cannot hold: named, sized and said so, with no tick and no download. */
+  function tooBigRow(s, ctx) {
+    return el("li", { class: "bench-model bench-size", title: ctx.t("benchmark.size.why") }, el("div", { class: "bench-model-cells" }, [
+      sizeName(s, ctx), el("span", { class: "kit-muted", text: ctx.t("benchmark.size.too_big") })]));
+  }
+
+  /** The sizes of a llama.cpp model: the ones this PC holds, then the folded ones it cannot (hide nothing). */
+  function sizesBlock(m, state, ctx, locked) {
+    if (!m.sizes || !m.sizes.length) { return null; }
+    const big = m.tooBig || [];
+    const fold = big.length ? kit.fold({ id: "benchmark.toobig." + m.id, title: ctx.t("benchmark.size.too_big_title"), count: big.length,
+      countLabel: kit.tp("benchmark.size.too_big_count", big.length), class: "bench-toobig" }) : null;
+    if (fold) { kit.append(fold.body, el("ul", { class: "bench-models bench-sizes" }, big.map(function (s) { return tooBigRow(s, ctx); }))); }
+    return el("div", { class: "bench-size-block" }, [
+      el("p", { class: "kit-muted", text: ctx.t("benchmark.size.heading") }),
+      // Sizes are compared on the sample texts only: said once, where the ticks would be, with what to do.
+      state.textsFrom !== "sample" && m.sizes.some(function (s) { return s.state === "downloaded"; })
+        ? el("p", { class: "kit-muted", text: ctx.t("benchmark.size.sample_only") }) : null,
+      el("ul", { class: "bench-models bench-sizes" }, m.sizes.map(function (s) { return sizeRow(m, s, ctx, locked); })),
+      fold ? fold.node : null]);
+  }
+
   /**
    * One model's row. Only a downloaded model has a checkbox (disabled while it cannot run). The exact model tag
    * is the row's tooltip. Its question, progress and failure open under it (the run slot).
    */
-  function modelRow(m, ctx, locked) {
+  function modelRow(m, ctx, locked, state) {
     const downloaded = m.state === "downloaded";
     const name = el("span", { class: "bench-model-name", text: modelLabel(m, ctx) });
     const size = el("span", { class: "bench-model-size", text: modelSize(m, ctx) });
@@ -209,6 +299,8 @@
     // A build row (a smaller or larger size of a model) says in its tooltip what the size trades off.
     return el("li", { class: "bench-model", title: m.quant ? ctx.t("benchmark.model.quant_why") : m.tag }, [head,
       downloaded ? blockedLine(m, ctx, locked) : null,
+      // The sizes of a llama.cpp model sit under it, wherever the model is listed (a size may be here while the chosen one is not).
+      state ? sizesBlock(m, state, ctx, locked) : null,
       // What a click left in this row: a download that could not start, in plain words, beside its Download button.
       noteIn("model-" + m.id, last, ctx),
       // A failed llama.cpp step of this row: what it said, its log, and the button above to try again.
@@ -218,10 +310,10 @@
   }
 
   /** One group of rows under its heading; nothing when the group is empty. */
-  function modelGroup(heading, models, ctx, locked) {
+  function modelGroup(heading, models, ctx, locked, state) {
     if (!models.length) { return null; }
     return el("div", { class: "bench-group" }, [el("h3", { class: "bench-group-title", text: ctx.t(heading) }),
-      el("ul", { class: "bench-models" }, models.map(function (m) { return modelRow(m, ctx, locked); }))]);
+      el("ul", { class: "bench-models" }, models.map(function (m) { return modelRow(m, ctx, locked, state); }))]);
   }
 
   /** The models by whether they are on this PC; while that is unknown, why and what to do. */
@@ -242,9 +334,9 @@
     const of = function (kind) { return state.models.filter(function (m) { return m.state === kind; }); };
     const unknown = of("unknown");
     return [
-      modelGroup("benchmark.group.downloaded", of("downloaded"), ctx, locked),
-      modelGroup("benchmark.group.not_downloaded", of("not_downloaded"), ctx, locked),
-      modelGroup("benchmark.group.unknown", unknown, ctx, locked),
+      modelGroup("benchmark.group.downloaded", of("downloaded"), ctx, locked, state),
+      modelGroup("benchmark.group.not_downloaded", of("not_downloaded"), ctx, locked, state),
+      modelGroup("benchmark.group.unknown", unknown, ctx, locked, state),
       unknown.length ? warning(t("benchmark.models.unknown_fix"),
         [checkAgain(ctx, "again-unknown", locked), openTab(ctx, "engine-unknown", "engines")]) : null
     ];
@@ -276,6 +368,8 @@
       problem: el("div", { class: "bench-slot" }),
       confirm: el("div", { class: "bench-slot" }),
       setup: el("div", { class: "kit-card bench-card" }),
+      // The verdict on the sizes compared; empty (and hidden) until a compare that fixed a size has results.
+      verdict: el("div", { class: "kit-card bench-card bench-verdict" }),
       results: el("div", { class: "kit-card bench-card bench-results" })
     };
     advanced = kit.fold({ id: "benchmark.advanced", class: "bench-advanced" });
@@ -284,7 +378,7 @@
     openedAdvanced = 0;
     // The question goes into the slot of its card; the kit bar's "label" is the extension's "action".
     placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, null);
-    holder.replaceChildren(parts.problem, parts.confirm, parts.setup, parts.results, advanced.node);
+    holder.replaceChildren(parts.problem, parts.confirm, parts.setup, parts.verdict, parts.results, advanced.node);
   }
 
   /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
@@ -340,6 +434,54 @@
         kit.runSlot("setup")
       ];
     });
+  }
+
+  // ---------------------------------------------------------------- the verdict on sizes
+
+  /** A contestant as the verdict names it: the model, then its size in words ("Qwen 4 lowest size"), else the exact size name. */
+  function contestant(label, ctx) {
+    if (label.quality) { return ctx.t("benchmark.sizes_verdict.sized", { name: label.name, size: ctx.t("benchmark.size.word." + label.quality) }); }
+    return label.quant ? ctx.t("benchmark.sizes_verdict.coded", { name: label.name, quant: label.quant }) : label.name;
+  }
+
+  /**
+   * The one plain verdict of a compare that ran sizes: who scored better, worse or about the same on how many texts,
+   * every score, what to do next, and Use This Model for the best. A compare that did not finish says so and what to do.
+   */
+  function verdictCard(state, ctx, locked) {
+    const t = ctx.t;
+    const v = state.verdict;
+    if (!v) { return []; }
+    const title = el("h2", { class: "bench-title", text: t("benchmark.sizes_verdict.title") });
+    if (v.state !== "ready") {
+      // Plain information, not a warning: the sentence says what to do (press Compare again, above).
+      return [title, el("p", { class: "kit-muted", role: "status", text: t("benchmark.sizes_verdict.incomplete." + v.reason) }),
+        noteIn("verdict", state, ctx), kit.runSlot("verdict")];
+    }
+    const win = v.winner;
+    const step = win.use
+      ? act("verdict-use", t("benchmark.action.use"), locked,
+        function () { ctx.op("useDefault", { tag: win.use, at: "verdict", quant: win.quant || undefined }); })
+      : win.inUse ? el("span", { class: "kit-muted", text: t("benchmark.model.in_use") }) : null;
+    return [title,
+      v.comparisons.map(function (c) {
+        return el("p", { role: "status", text: t("benchmark.sizes_verdict." + c.relation,
+          { subject: contestant(v.subject, ctx), other: contestant(c.other, ctx), count: kit.number(v.texts) }) });
+      }),
+      table([t("benchmark.table.model"), t("benchmark.table.broken"), ""], v.scores.map(function (r) {
+        return [contestant(r, ctx), share(r.broken, ctx), r.best ? t("benchmark.sizes_verdict.best") : ""];
+      })),
+      el("p", { text: t("benchmark.sizes_verdict.next." + v.next, { name: contestant(win, ctx) }) }),
+      el("div", { class: "kit-actions" }, [step]),
+      noteIn("verdict", state, ctx),
+      kit.runSlot("verdict")];
+  }
+
+  /** The verdict card; its place is hidden while there is no verdict. */
+  function drawVerdict(state, ctx, locked) {
+    const note = state.note && state.note.card === "verdict" ? state.note : null;
+    parts.verdict.hidden = !state.verdict;
+    redraw("verdict", [state.verdict, state.models, locked, note], function () { return verdictCard(state, ctx, locked); });
   }
 
   // ---------------------------------------------------------------- results
@@ -680,6 +822,7 @@
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
     drawSetup(state, ctx, locked);
+    drawVerdict(state, ctx, locked);
     drawResults(state, ctx, locked);
     drawAdvanced(state, ctx, locked);
     // The question opens inside the card or row of the button clicked (its slot exists only after the

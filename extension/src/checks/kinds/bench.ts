@@ -84,6 +84,8 @@ export interface BenchModel {
   sample: number;
   judged: number;
   date: string | null;
+  /** The llama.cpp size this contestant ran at when the run fixed one (`bench_run --quant`); absent or null otherwise. */
+  quant?: { quant: string; download_gb: number; model: string } | null;
   gate_pass: boolean | null;
   verdict: "pass" | "fail" | "incomplete";
   reasons: string[];

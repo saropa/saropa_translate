@@ -45,6 +45,15 @@
 /* The line under a model that cannot run yet is indented under its name. */
 .bench-model > .bench-line { padding-left: 21px; }
 
+/* The sizes of one model sit indented under it; each is a lighter row so the model's own name stays the heading. */
+.bench-size-block { display: flex; flex-direction: column; gap: 4px; padding-left: 21px; }
+.bench-size-block > p { margin: 0; }
+.bench-size .bench-model-name { min-width: 9em; font-weight: 400; }
+.bench-sizes { gap: 4px; }
+.bench-size > .bench-line { padding-left: 21px; }
+/* The verdict on the sizes compared reads as a paragraph of its own, then its scores. */
+.bench-verdict p { margin: 4px 0; }
+
 .bench-picks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .bench-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bench-select {

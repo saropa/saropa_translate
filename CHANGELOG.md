@@ -46,6 +46,8 @@ A failed action now says so where it was clicked, and the steps before translati
 ### Added
 - `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
 - Setup > Engine has a llama.cpp status card that checks by itself and shows green, yellow or red for installed, build against the build needed (for example 13023, needs 12973 or newer), folder and starts, with Set Up llama.cpp, Update llama.cpp, Set Up Again or Choose Folder in the same card for each fault; with no model using it the card is neutral "Not needed".
+- Compare Models lists every size of Qwen 4 as a sub-row under it (plain quality name, exact size name, download size, memory need, Compare tick, Download with progress in the row, Use This Size); the chosen size says "Chosen, not on this PC" with Download and Use the size on this PC, and sizes this PC cannot hold sit in one folded section with a count.
+- Ticked sizes are compared against any other model on the sample texts (each size is its own run of `bench_run --quant`, never saved to a setting) and the result is one plain verdict card (better, worse or about the same on N texts) with the scores, what to do next and Use This Model, which also chooses the winning size.
 
 ### Fixed
 - Add Found Regional English now confirms in the card once the languages are added, naming them in plain words, instead of showing nothing after they leave the found list

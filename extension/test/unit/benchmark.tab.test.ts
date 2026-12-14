@@ -357,14 +357,20 @@ describe("benchmark tab: the model list", () => {
       quant("UD-IQ2_XXS", 23.39), quant("UD-IQ1_S", 21.27), quant("UD-Q8_0", 60, { fits: false })] };
     const make = () => harness({ data: data({ plans: { small: plan, full: plan } }), engines: { ...status(["qwen3.5:9b"]), llamacpp } });
 
-    it("lists each fitting build that is not on disk and not chosen, as its own not-downloaded row", () => {
-      const rows = make().state().models.filter((m: { quant?: string }) => m.quant);
-      assert.deepEqual(rows.map((m: { quant: string }) => m.quant), ["UD-Q3_K_XL", "UD-Q2_K_XL", "UD-IQ2_XXS", "UD-IQ1_S"]);
-      const first = rows[0];
-      assert.equal(first.name, "Qwen 4 UD-Q3_K_XL");
-      assert.equal((first.bytes / 1e9).toFixed(1), "30.9");
-      // Display only: not on disk, never ticked, nothing blocks or compares it.
-      assert.deepEqual([first.state, first.get, first.selected, first.variant], ["not_downloaded", "download", false, false]);
+    it("lists every size under its model, best first, with the too-big ones folded apart", () => {
+      const model = make().state().models.find((m: { id: string }) => m.id === "Q4");
+      assert.deepEqual(model.sizes.map((x: { quant: string }) => x.quant),
+        ["UD-IQ4_XS", "UD-Q3_K_XL", "UD-Q2_K_XL", "UD-IQ2_XXS", "UD-IQ1_S"]);
+      assert.deepEqual(model.tooBig.map((x: { quant: string }) => x.quant), ["UD-Q8_0"]);
+      const [first, second] = model.sizes;
+      // The plain name follows the model list's order; the chosen size is on this PC here.
+      assert.deepEqual([first.quality, first.chosen, first.state, first.canTick], ["best", true, "downloaded", true]);
+      assert.equal((second.downloadGb).toFixed(1), "30.9");
+      assert.deepEqual([second.state, second.get, second.selected, second.canTick, second.canUse], ["not_downloaded", "download", false, false, false]);
+      // Named by place in the whole list (six sizes here, the one too big included), as Setup > Engine names them.
+      assert.equal(model.sizes[4].quality, "low");
+      // The models list holds models only: no size is a row of its own any more.
+      assert.equal(make().state().models.filter((m: { quant?: string }) => m.quant).length, 0);
     });
 
     it("one Download click asks directly for exactly that build, and the run downloads it", async () => {
@@ -389,13 +395,164 @@ describe("benchmark tab: the model list", () => {
       assert.equal(h.runs.length, 0);
     });
 
-    it("adds no rows while the program is too big for this PC or the model is not the status's", () => {
+    it("lists no sizes while the program is too big for this PC or the model is not the status's", () => {
       const none = harness({ data: data({ plans: { small: plan, full: plan } }),
         engines: { ...status(["qwen3.5:9b"]), llamacpp: { ...llamacpp, next: "no_fit" } } });
-      assert.equal(none.state().models.filter((m: { quant?: string }) => m.quant).length, 0);
+      assert.equal(none.state().models.find((m: { id: string }) => m.id === "Q4").sizes, undefined);
       const other = harness({ data: data({ plans: { small: plan, full: plan } }),
         engines: { ...status(["qwen3.5:9b"]), llamacpp: { ...llamacpp, model: "other@llama.cpp" } } });
-      assert.equal(other.state().models.filter((m: { quant?: string }) => m.quant).length, 0);
+      assert.equal(other.state().models.find((m: { id: string }) => m.id === "Q4").sizes, undefined);
+    });
+  });
+});
+
+/*
+ * Sizes as contestants (W3, W7): a size on this PC is ticked, runs through `bench_run --quant` for that run only, and
+ * its result is one plain verdict. Nothing here starts a model: every run is the harness's fake.
+ */
+describe("sizes of Qwen 4 as contestants", () => {
+  const q4 = "qwen4-35b-a3b@llama.cpp";
+  const plan = { counts: { A: 40, Q4: 40 }, tags: { A: "qwen3.5:9b", Q4: q4 }, languages: ["de"] };
+  const quant = (name: string, gb: number, extra: Record<string, unknown> = {}) =>
+    ({ quant: name, download_gb: gb, downloaded: false, chosen: false, fits: true, ...extra });
+  /** The chosen 32 GB size is NOT on this PC; two smaller ones are. */
+  const quants = [quant("UD-IQ4_XS", 32.04, { chosen: true }), quant("UD-Q3_K_XL", 30.88), quant("UD-IQ2_XXS", 23.39, { downloaded: true }),
+    quant("UD-IQ1_S", 21.27, { downloaded: true, fits_now: false, need_now_gb: 22.1 })];
+  const make = (over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => harness({
+    data: data({ plans: { small: plan, full: plan }, ...extra }),
+    engines: { cli: { ...status(["qwen3.5:9b"]).cli, default: { tag: "zzz" } },
+      llamacpp: { model: q4, next: "ready", in_use: false, ram: { free_gb: 6 }, disk: { enough: true }, quants, ...over } } });
+  const sizeOf = (h: ReturnType<typeof make>, id: string) =>
+    h.state().models.find((m: { id: string }) => m.id === "Q4").sizes.find((x: { id: string }) => x.id === id);
+
+  it("a chosen size that is not on this PC says so and offers the size that is", () => {
+    const chosen = sizeOf(make(), "Q4@UD-IQ4_XS");
+    assert.deepEqual([chosen.chosen, chosen.state, chosen.get], [true, "not_downloaded", "download"]);
+    // The best size that is here and fits, with the number the button acts on.
+    assert.deepEqual(chosen.usePc, { quant: "UD-IQ2_XXS", quality: "low", downloadGb: 23.39 });
+    assert.equal(sizeOf(make(), "Q4@UD-IQ2_XXS").usePc, null);
+    assert.equal(sizeOf(make(), "Q4@UD-IQ2_XXS").canUse, true);
+  });
+
+  it("a size short of free memory now runs slower; the Qwen 4 row stays usable", () => {
+    const short = sizeOf(make(), "Q4@UD-IQ1_S");
+    assert.deepEqual([short.slowNow, short.needGb, short.freeGb, short.canTick], [true, 22.1, 6, true]);
+  });
+
+  it("ticking a size makes it a contestant: --quant for that run, never saved", async () => {
+    const h = make();
+    await h.op("model", { id: "Q4", on: false });
+    await h.op("size", { id: "Q4@UD-IQ2_XXS", on: true });
+    assert.deepEqual(h.state().models.find((m: { id: string }) => m.id === "Q4").sizes.map((x: { selected: boolean }) => x.selected), [false, false, true, false]);
+    await h.op("compare");
+    assert.deepEqual(h.runs[0].args, ["bench_run", "--size", "small", "--candidates", "A,Q4", "--quant", "Q4=UD-IQ2_XXS", "--dry-run"]);
+    // The question names the size that is sent, and its click is the go-ahead.
+    assert.match(h.asked[0].text, /Qwen 4 UD-IQ2_XXS/);
+    assert.equal(h.asked[0].direct, true);
+    await h.confirm();
+    const real = h.runs[h.runs.length - 1];
+    assert.deepEqual(real.args.slice(0, 7), ["bench_run", "--size", "small", "--candidates", "A,Q4", "--quant", "Q4=UD-IQ2_XXS"]);
+    assert.equal(real.ownerGo, true);
+    // No run of this click wrote a size setting.
+    assert.ok(!h.runs.some((r) => r.args[0] === "llamacpp"));
+  });
+
+  it("a size that is not on this PC, or only for the project's texts, cannot be ticked", async () => {
+    const h = make();
+    await h.op("model", { id: "Q4", on: false });
+    await h.op("size", { id: "Q4@UD-Q3_K_XL", on: true });
+    await h.op("size", { id: "Q4@invented", on: true });
+    await h.op("compare");
+    // Nothing ticked is a contestant but the one model: the usual command, no --quant.
+    assert.ok(!h.runs[0].args.includes("--quant"));
+    await h.op("size", { id: "Q4@UD-IQ2_XXS", on: true });
+    await h.op("textsFrom", { value: "project" });
+    assert.equal(sizeOf(h, "Q4@UD-IQ2_XXS").canTick, false);
+  });
+
+  it("two sizes of one model are two runs, the second in a folder of its own", async () => {
+    const h = make();
+    await h.op("size", { id: "Q4@UD-IQ2_XXS", on: true });
+    await h.op("size", { id: "Q4@UD-IQ1_S", on: true });
+    await h.op("compare");
+    const dry = h.runs.filter((r) => r.args.includes("--dry-run")).map((r) => r.args.filter((a) => a.startsWith("Q4=") || a === "A,Q4" || a === "Q4"));
+    // Usual size first (with the other models), then each fixed size alone.
+    assert.deepEqual(dry, [["A,Q4"], ["Q4", "Q4=UD-IQ2_XXS"], ["Q4", "Q4=UD-IQ1_S"]]);
+    await h.confirm();
+    const real = h.runs.filter((r) => r.args.includes("--i-said-run-it"));
+    assert.equal(real.length, 3);
+    const out = real.map((r) => path.basename(r.args[r.args.indexOf("--out") + 1]));
+    assert.equal(new Set(out).size, 3);
+    assert.ok(out[1].endsWith("_2") && out[2].endsWith("_3"));
+  });
+
+  it("Use This Size stores only a size on this PC that is not chosen yet", async () => {
+    const h = make();
+    await h.op("useSize", { id: "Q4@UD-Q3_K_XL", at: "Q4@UD-IQ4_XS" });
+    await h.op("useSize", { id: "Q4@UD-IQ4_XS", at: "Q4@UD-IQ4_XS" });
+    assert.equal(h.runs.length, 0);
+    await h.op("useSize", { id: "Q4@UD-IQ2_XXS", at: "Q4@UD-IQ4_XS" });
+    assert.deepEqual(h.runs[0].args, ["llamacpp", "quant", "--set", "UD-IQ2_XXS", "--format", "json"]);
+    assert.ok(h.checks.includes("engines"));
+    // The run bar of the row the click was in carries its progress and any failure.
+    assert.equal(h.controller.anchor!("useSize", { id: "Q4@UD-IQ2_XXS", at: "Q4@UD-IQ4_XS" }, h.ctx), "model-Q4@UD-IQ4_XS");
+    assert.equal(h.controller.anchor!("download", { id: "Q4@UD-Q3_K_XL" }, h.ctx), "model-Q4@UD-Q3_K_XL");
+  });
+
+  describe("verdict", () => {
+    /** A report model of one contestant; broken is the share of texts it broke. */
+    const entry = (id: string, tag: string, broken: number | null, extra: Record<string, unknown> = {}) =>
+      ({ id, model_id: id, tag, mode: "raw", broken_rate: broken, good_rate: null, wrong_rate: null, sample: 40, judged: 0, date: null,
+        gate_pass: null, verdict: "incomplete", reasons: [], quant: null, ...extra });
+
+    /** Runs the compare of the size UD-IQ2_XXS against Qwen 3.5, then adds the results folder it wrote. */
+    async function ran(a: number | null, size: number | null, failed = false) {
+      const extra: { runs: unknown[] } = { runs: [] };
+      const h = make({}, extra);
+      await h.op("model", { id: "Q4", on: false });
+      await h.op("size", { id: "Q4@UD-IQ2_XXS", on: true });
+      await h.op("compare");
+      await h.confirm();
+      const folder = h.runs[h.runs.length - 1].args[h.runs[h.runs.length - 1].args.indexOf("--out") + 1];
+      if (!failed) {
+        extra.runs.push({ folder, name: path.basename(folder), started: null, size: "small", rescored: false, set: null, sheets: false,
+          reportFile: null, error: null, report: { ...REPORT, models: [entry("A", "qwen3.5:9b", a),
+            entry("Q4", q4, size, { quant: { quant: "UD-IQ2_XXS", download_gb: 23.39, model: "Qwen 4" } })] } });
+      }
+      return h;
+    }
+
+    it("says the size is better, worse or about the same, on how many texts, with the scores", async () => {
+      // Lower broken share wins; one point apart is "about the same".
+      for (const [a, size, relation] of [[0.05, 0.02, "better"], [0.02, 0.05, "worse"], [0.02, 0.025, "same"]] as const) {
+        const v = (await ran(a, size)).state().verdict;
+        assert.equal(v.state, "ready");
+        assert.deepEqual([v.comparisons[0].relation, v.texts], [relation, 40]);
+        assert.deepEqual([v.subject.name, v.subject.quality, v.subject.quant], ["Qwen 4", "low", "UD-IQ2_XXS"]);
+        assert.equal(v.scores.length, 2);
+      }
+    });
+
+    it("offers Use This Model for the winner: the size when it won, the other model when it did not", async () => {
+      const better = (await ran(0.05, 0.02)).state().verdict;
+      assert.deepEqual([better.next, better.winner.use, better.winner.quant], ["use_size", q4, "UD-IQ2_XXS"]);
+      const worse = (await ran(0.02, 0.05)).state().verdict;
+      assert.deepEqual([worse.next, worse.winner.use, worse.winner.quant], ["keep_other", "qwen3.5:9b", null]);
+    });
+
+    it("Use This Model for a winning size chooses that size first, then the model", async () => {
+      const h = await ran(0.05, 0.02);
+      const before = h.runs.length;
+      await h.op("useDefault", { tag: q4, at: "verdict", quant: "UD-IQ2_XXS" });
+      assert.deepEqual(h.runs[before].args, ["llamacpp", "quant", "--set", "UD-IQ2_XXS", "--format", "json"]);
+      assert.ok(h.runs.length > before + 1);
+      assert.equal(h.controller.anchor!("useDefault", { tag: q4, at: "verdict" }, h.ctx), "verdict");
+    });
+
+    it("scores that cannot be read say there is no verdict, and results not read yet show nothing", async () => {
+      assert.equal((await ran(0.02, 0.05, true)).state().verdict, null);
+      assert.deepEqual((await ran(null, 0.05)).state().verdict, { state: "incomplete", reason: "unscored" });
+      assert.equal(make().state().verdict, null);
     });
   });
 });
