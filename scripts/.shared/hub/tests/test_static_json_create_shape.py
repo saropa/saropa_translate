@@ -1,9 +1,10 @@
-"""A new static_json file must keep the English shape or be refused (bug: arrays became objects).
+"""A new static_json file keeps the English shape, lists included (owner gap: lists were refused).
 
-Why: a created file starts as ``{}`` and the adapter's insert builds an object for every missing
-step, so English ``{"items": [{"title": ...}]}`` came out as ``{"items": {"0": {...}}}`` and read
-back fine. The write path now refuses to create the file when English holds an array; an
-object-only English file still creates normally. No model is contacted.
+Why: a created file starts empty and the adapter's insert builds an object for every missing step, so
+English ``{"items": [{"title": ...}]}`` used to come out as ``{"items": {"0": {...}}}``. The write path now
+builds a skeleton (lists and the objects inside them, no texts) so the same insert fills the right items; a
+list of plain texts cannot start empty and is still refused in plain words with no file left behind. No model
+is contacted.
 """
 from __future__ import annotations
 
@@ -49,7 +50,7 @@ def _fr() -> ResourceRef:
 
 
 class StaticJsonCreateShapeTests(unittest.TestCase):
-    """Array English is refused with no file left behind; object English still creates."""
+    """Lists of objects keep their shape; a list of plain texts is refused; object English still creates."""
 
     def setUp(self):
         """A temp folder."""
@@ -67,29 +68,46 @@ class StaticJsonCreateShapeTests(unittest.TestCase):
         # The new file does not exist, so a raw path to it would stay plain prose: it is described in words.
         self.assertNotIn("data/fr.json", message)
 
-    def test_commit_value_refuses_array_catalog(self):
-        """A run creating the file from an array catalog is refused and writes nothing."""
-        project = _project(self.tmp, {"items": [{"title": "Open the panel"}]})
+    def _fr_json(self, project) -> object:
+        """The created French file, parsed."""
+        return json.loads((Path(project.root) / "data/fr.json").read_text(encoding="utf-8"))
+
+    def test_list_of_objects_keeps_its_shape(self):
+        """A run creating the file from a list-of-objects catalog writes the value into the right item."""
+        project = _project(self.tmp, {"items": [{"title": "Open the panel"}, {"title": "Close it"}]})
+        commit.commit_value(project, _fr(), "/items/1/title", "fr", "Fermer", wp.engine(),
+                            run_id="r-arr", create_missing=True)
+        # The first item is still an (empty) object: the list has its two items, only the second holds a text.
+        self.assertEqual(self._fr_json(project), {"items": [{}, {"title": "Fermer"}]})
+
+    def test_top_level_list_keeps_its_shape(self):
+        """A top-level list catalog is built as a list, not as an object keyed by numbers."""
+        project = _project(self.tmp, [{"title": "Open the panel"}])
+        commit.commit_value(project, _fr(), "/0/title", "fr", "Ouvrir le panneau", wp.engine(),
+                            run_id="r-top", create_missing=True)
+        self.assertEqual(self._fr_json(project), [{"title": "Ouvrir le panneau"}])
+
+    def test_create_locale_file_builds_the_skeleton_without_texts(self):
+        """The second write path creates the skeleton: nested lists kept, no English text copied, ids and flags dropped."""
+        project = _project(self.tmp, {"name": "Menu", "sections": [{"id": "a1", "rows": [{"label": "Open"}]}]})
+        create.create_locale_file(project, _fr())
+        self.assertEqual(self._fr_json(project), {"sections": [{"rows": [{}]}]})
+
+    def test_list_of_plain_texts_is_refused(self):
+        """A list of bare strings cannot start empty: refused in plain words, no file left behind."""
+        project = _project(self.tmp, {"tips": ["Save often", "Back up"]})
         with self.assertRaises(commit.RefusedWrite) as caught:
-            commit.commit_value(project, _fr(), "/items/0/title", "fr", "Ouvrir le panneau", wp.engine(),
-                                run_id="r-arr", create_missing=True)
-        self.assertIn("list", str(caught.exception))
+            create.create_locale_file(project, _fr())
+        self.assertIn("list of plain texts", str(caught.exception))
         self._assert_plain_words(str(caught.exception))
         self.assertFalse((Path(project.root) / "data/fr.json").exists())
 
-    def test_top_level_array_is_refused(self):
-        """A top-level array catalog is refused the same way."""
-        project = _project(self.tmp, [{"title": "Open the panel"}])
-        with self.assertRaises(commit.RefusedWrite):
-            commit.commit_value(project, _fr(), "/0/title", "fr", "Ouvrir le panneau", wp.engine(),
-                                run_id="r-top", create_missing=True)
-        self.assertFalse((Path(project.root) / "data/fr.json").exists())
-
-    def test_create_locale_file_refuses_array_catalog(self):
-        """The second write path (create_locale_file) has the same refusal and leaves no file."""
-        project = _project(self.tmp, {"items": [{"title": "Open the panel"}]})
+    def test_commit_value_refuses_list_of_plain_texts(self):
+        """The run's own create path has the same refusal and writes nothing."""
+        project = _project(self.tmp, {"tips": ["Save often"]})
         with self.assertRaises(commit.RefusedWrite) as caught:
-            create.create_locale_file(project, _fr())
+            commit.commit_value(project, _fr(), "/tips/0", "fr", "Sauvez", wp.engine(),
+                                run_id="r-tips", create_missing=True)
         self._assert_plain_words(str(caught.exception))
         self.assertFalse((Path(project.root) / "data/fr.json").exists())
 
@@ -98,8 +116,7 @@ class StaticJsonCreateShapeTests(unittest.TestCase):
         project = _project(self.tmp, {"a": {"title": "Open the panel"}})
         commit.commit_value(project, _fr(), "/a/title", "fr", "Ouvrir le panneau", wp.engine(),
                             run_id="r-obj", create_missing=True)
-        data = json.loads((Path(project.root) / "data/fr.json").read_text(encoding="utf-8"))
-        self.assertEqual(data, {"a": {"title": "Ouvrir le panneau"}})
+        self.assertEqual(self._fr_json(project), {"a": {"title": "Ouvrir le panneau"}})
 
 
 if __name__ == "__main__":
