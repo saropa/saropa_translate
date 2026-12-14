@@ -66,7 +66,7 @@
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
 import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
-import { brokenCard, brokenFilesView, isResolveConflict, RESOLVE_CONFLICT_KEY_PREFIX, ResolveConflictData, resolveConflict, resolveUndoText } from "../conflicts";
+import { brokenCard, brokenFilesView, isResolveConflict, RESOLVE_CONFLICT_KEY_PREFIX, resolveConflictFile, ResolveConflictData, resolveConflict, resolveUndoText } from "../conflicts";
 import { duplicatesUndoText, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
 import { controller as overview, partCtx, repairCards, setTargetLine, shownResult } from "./overview";
@@ -4029,7 +4029,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         }
         // Resolve Conflict: the run bar, result and Undo open in the broken file's own card.
         if (typeof args === "string" && args.startsWith(RESOLVE_CONFLICT_KEY_PREFIX)) {
-          return brokenCard(args.slice(RESOLVE_CONFLICT_KEY_PREFIX.length));
+          return brokenCard(resolveConflictFile(args));
         }
         // Run Update's one click: its run bar and result open in the Repairs needed card.
         if (typeof args === "string" && args.startsWith(APP_UPDATE_KEY_PREFIX)) {

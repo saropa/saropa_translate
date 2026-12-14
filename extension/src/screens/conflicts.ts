@@ -16,26 +16,12 @@ import { approvalRefusal, approvalState } from "./approval";
 import { RunOutcome } from "./runService";
 import { TabContext } from "./tab";
 
-/** The one-click key prefix of a Resolve Conflict button: one per file, so the token names the file it fixes. */
-export const RESOLVE_CONFLICT_KEY_PREFIX = "resolveConflict:";
-
-/** What a Resolve Conflict token carries back to the controller's confirm(). */
-export interface ResolveConflictData {
-  kind: "resolveConflict";
-  file: string;
-  locale: string | null;
-}
-
-/** True for the data of a Resolve Conflict token. */
-export function isResolveConflict(data: unknown): data is ResolveConflictData {
-  return !!data && typeof data === "object" && (data as { kind?: unknown }).kind === "resolveConflict"
-    && typeof (data as { file?: unknown }).file === "string";
-}
-
-/** The one-click key of one file's button. */
-export function resolveConflictKey(file: string): string {
-  return `${RESOLVE_CONFLICT_KEY_PREFIX}${file}`;
-}
+// The token's key, data and test live in causes.ts (single source): a skipped language's row on Translate offers the
+// same button as this file's card on Problems, and both click the same token.
+import { RESOLVE_CONFLICT_KEY_PREFIX, ResolveConflictData, isResolveConflict, resolveConflictFile, resolveConflictKey,
+  resolveConflictLocale } from "../causes";
+export { RESOLVE_CONFLICT_KEY_PREFIX, isResolveConflict, resolveConflictFile, resolveConflictKey, resolveConflictLocale };
+export type { ResolveConflictData };
 
 /** The Undo card name of one file ("broken:<file>"), shared by the offer, the screen and the Undo click. */
 export function brokenCard(file: string): string {
@@ -178,7 +164,7 @@ export function brokenFilesView(files: readonly BrokenFile[] | undefined, names:
       needsPerson: (resolve?.needs_person || []).map((p) => ({ key: p.key, reason: p.reason, ours: p.ours, theirs: p.theirs,
         english: p.english, line: p.line })),
       truncated: !!resolve?.truncated, refused,
-      token: conflict && resolve && !refused && oneClick ? oneClick(resolveConflictKey(f.path), data) : null,
+      token: conflict && resolve && !refused && oneClick ? oneClick(resolveConflictKey(f.path, f.locale || null), data) : null,
     };
   });
 }

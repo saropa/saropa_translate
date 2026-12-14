@@ -220,6 +220,7 @@
   "overview.files.title": "Translation file settings",
   "overview.dev.check_all": "Check Every Project",
   "overview.result.open": "Open Log",
+  "overview.result.open_file": "Open File",
   "overview.result.dismiss": "Close this message",
   "overview.progress.empty": "No history yet. It starts with this project's next check.",
   "overview.progress.one": "One check so far. The line starts with the next one.",

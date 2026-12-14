@@ -44,8 +44,10 @@ import { GitData, classify, translationPatterns } from "../../git/finishModel";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
-import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, causeText, isRemoveDuplicates, outcomeCard,
-  removeDuplicatesLocale, screenFix } from "../../causes";
+import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RESOLVE_CONFLICT_KEY_PREFIX, RemoveDuplicatesData, ResolveConflictData, ScreenFix,
+  causeCard, causeText, fileToken, isRemoveDuplicates, isResolveConflict, outcomeCard, removeDuplicatesLocale, resolveConflictLocale,
+  screenFix } from "../../causes";
+import { resolveConflict, resolveUndoText } from "../conflicts";
 import { CleanedPass, FixedFile, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
@@ -1281,6 +1283,9 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     if (r.code === "duplicate_keys_not_allowed") {
       // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
       parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Settings.", { language }));
+    } else if (r.code === "merge_conflict") {
+      // Git conflict markers in the file: Resolve Conflict on the language's row fixes it in place.
+      parts.push(ctx.t("Skipped {language}: its translation file still holds git merge-conflict markers. Press Resolve Conflict on the {language} row of the language table.", { language }));
     } else if (r.code === "duplicate_keys") {
       // A duplicate still skipped is one whose fix failed: the row's button tries it again. The row is named, not
       // placed ("below" depended on the layout).
@@ -1646,7 +1651,12 @@ function unreadableLine(ctx: TabContext, locale: string): HomeTable["languages"]
   if (bad.code === "duplicate_keys") {
     return { level: "attention", line: `${text.line} ${text.fix}`, ...(action ? { action } : {}) };
   }
-  return { level: "problem", line: `${ctx.t("Not translated in this run.")} ${text.line} ${text.fix}`, ...(action ? { action } : {}) };
+  // Owner bug report (contacts, run/translate screen): a file left with git conflict markers read only "cannot be
+  // read". The row now says why and offers Resolve Conflict (the action above); the file's path is its own link, so
+  // the person can open it first (hide nothing, and the button's fallback is Open File only where no token exists).
+  const fileRef = bad.code === "merge_conflict" ? fileToken(ctx, bad.file) : null;
+  return { level: "problem", line: `${ctx.t("Not translated in this run.")} ${text.line} ${text.fix}`, ...(action ? { action } : {}),
+    ...(fileRef ? { fileRef } : {}) };
 }
 
 /**
@@ -1787,6 +1797,26 @@ async function removeDuplicatesHere(ctx: TabContext, data: RemoveDuplicatesData)
       ...(result.locale ? { locales: [result.locale] } : {}), ...duplicatesUndoText(ctx.t) });
     ctx.refresh();
   }
+}
+
+/**
+ * A Resolve Conflict click on this tab (the row of a skipped language or the run's skipped notice). The result and its
+ * Undo go on the language's row, where the problem was shown, so the click ends in a visible outcome in the same card.
+ * Changes not allowed: the line (with Allow Changes named in it) is the refusal, nothing runs.
+ */
+async function resolveConflictHere(ctx: TabContext, data: ResolveConflictData): Promise<void> {
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  const project = facts?.project || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx);
+  const result = await resolveConflict(ctx, data, project);
+  // Without a language (a token that named only the file), the run panel's card holds the line.
+  const target = data.locale ? "lang:" + data.locale : PANEL_CARD;
+  setTargetLine(ctx, target, { level: result.level, line: result.line, ...(result.log ? { ref: ctx.ref(result.log) } : {}) });
+  // Offered after the line, since setting a line clears the target's older Undo.
+  if (result.run) {
+    offerUndo(ctx, target, { run: result.run, project, recheck: ["flutter", "project"],
+      ...(data.locale ? { locales: [data.locale] } : {}), ...resolveUndoText(ctx.t) });
+  }
+  ctx.refresh();
 }
 
 /** The home's language table: Overview's rows (overview.languageTableView) and this tab's run plan per language. */
@@ -2261,6 +2291,8 @@ export const controller: TabController = {
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
     // Owner bug report (contacts): a skipped language's file that lists a text twice, fixed on its row.
     { fn: "duplicate_keys", label: "Remove Duplicate Texts", gate: "write" },
+    // Owner bug report (contacts): a skipped language's file left with git conflict markers, fixed on its row.
+    { fn: "resolve_conflict", label: "Resolve Conflict", gate: "write" },
     // The holding card: its status fills itself; each button is that card's fix.
     { fn: "holding", label: "Texts waiting to be saved", gate: "auto" },
     { fn: "holding.write", label: "Save Them Now", gate: "write" },
@@ -2355,6 +2387,11 @@ export const controller: TabController = {
         // Remove Duplicate Texts and its Undo report on the language's row; a key without a language on the run panel.
         if (args.startsWith(REMOVE_DUPLICATES_KEY_PREFIX)) {
           const locale = removeDuplicatesLocale(args);
+          return locale ? "lang:" + locale : PANEL_CARD;
+        }
+        // Resolve Conflict reports on the language's row too, the same place its button was.
+        if (args.startsWith(RESOLVE_CONFLICT_KEY_PREFIX)) {
+          const locale = resolveConflictLocale(args);
           return locale ? "lang:" + locale : PANEL_CARD;
         }
         if (args.startsWith(undoKey("lang:"))) {
@@ -2511,6 +2548,11 @@ export const controller: TabController = {
     // Remove Duplicate Texts (owner bug report, contacts): the file of a skipped language, fixed in place.
     if (isRemoveDuplicates(data)) {
       await removeDuplicatesHere(ctx, data);
+      return;
+    }
+    // Resolve Conflict (owner bug report, contacts): the same fix for a language file with git conflict markers.
+    if (isResolveConflict(data)) {
+      await resolveConflictHere(ctx, data);
       return;
     }
     if (data.kind === "approve") {
