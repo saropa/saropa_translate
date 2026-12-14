@@ -32,6 +32,7 @@
  * Everything here is pure with an injected clock, so the limits have unit tests.
  */
 import { thrownReason } from "./causes";
+import { reportError } from "./errorReport";
 import { ProjectCheck } from "./checks/types";
 import { RunState, TabId, sidebarRun } from "./screens/protocol";
 import { AlertRow, StatusDoc, Translate } from "./types";
@@ -75,7 +76,11 @@ export class NoticeGate {
       }
     };
     // A failed show must not block every later notification.
-    void this.show(notice.severity, notice.text, notice.actions.map((a) => a.label)).then(closed, () => closed());
+    // Reported quietly (a notification that cannot show cannot be told by a notification) so the failure is in the log.
+    void this.show(notice.severity, notice.text, notice.actions.map((a) => a.label)).then(closed, (err) => {
+      reportError("notification", err, { quiet: true, severity: "warning" });
+      closed();
+    });
   }
 }
 

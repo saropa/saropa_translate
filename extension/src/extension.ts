@@ -43,7 +43,7 @@ import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, ex
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { causeText } from "./causes";
-import { configureErrorReporting, errorLogFile, installGlobalSafetyNet, safeCommand } from "./errorReport";
+import { configureErrorReporting, errorLogFile, installGlobalSafetyNet, reportError, safeCommand, safeHandler } from "./errorReport";
 import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
@@ -143,6 +143,9 @@ const runner: Runner = (file, args, env, timeoutMs) => new Promise((resolve, rej
     (err, stdout, stderr) => {
       // A non-zero exit is an answer (the report command exits 1 for an error-state report).
       if (err && typeof (err as NodeJS.ErrnoException & { code?: unknown }).code !== "number") {
+        // The command could not run or was stopped (missing program, timeout, output too large): logged with its command
+        // line and stderr; quiet, since the caller turns the rejection into the card of the screen that asked.
+        reportError("hub command", err, { quiet: true, severity: "warning", command: [file, ...args].join(" "), stderrTail: String(stderr || "") });
         reject(err);
         return;
       }
@@ -844,7 +847,8 @@ class Extension {
           enableForms: false,
         });
         panel.webview.html = this.screenHtml(panel.webview, dashboard, section);
-        panel.webview.onDidReceiveMessage(events.message);
+        // Trapped: a throw in the message handler must not leave the click with nothing said.
+        panel.webview.onDidReceiveMessage(safeHandler(`screen ${section} message`, events.message));
         this.panels.set(section, panel);
         panel.onDidDispose(() => {
           this.panels.delete(section);
@@ -1046,7 +1050,8 @@ class Extension {
     // The elapsed time moves each second, only while something runs; otherwise no timer is left going.
     this.stopActivityTick();
     if (input.checking) {
-      this.activityTick = setInterval(paint, 1000);
+      // Trapped: a throw here repeats every second, so it is reported once and then counted, never silent.
+      this.activityTick = setInterval(safeHandler("status bar tick", paint, { severity: "warning" }), 1000);
     }
   }
 
@@ -1086,10 +1091,10 @@ class Extension {
       this.sidebarTick = null;
     }
     if (running) {
-      this.sidebarTick = setTimeout(() => {
+      this.sidebarTick = setTimeout(safeHandler("sidebar tick", () => {
         this.sidebarTick = null;
         this.queueView();
-      }, 1000);
+      }, { severity: "warning" }), 1000);
     }
   }
 
@@ -2277,8 +2282,10 @@ class Extension {
   private schedule(): void {
     this.stop();
     const seconds = Math.max(2, this.config().get<number>("statusPollSeconds", 5));
-    this.timers.push(setInterval(() => void this.refresh(false), seconds * 1000));
-    this.timers.push(setInterval(() => this.showToast(this.limiter.flush()), FLUSH_MS));
+    // Both polls are trapped: an uncaught throw would end the poll's work every turn with nothing said (identical repeats
+    // are counted by the error facility, not shown again).
+    this.timers.push(setInterval(safeHandler("status poll", () => this.refresh(false)), seconds * 1000));
+    this.timers.push(setInterval(safeHandler("toast flush", () => this.showToast(this.limiter.flush())), FLUSH_MS));
   }
 
   private stop(): void {

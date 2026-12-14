@@ -1,0 +1,499 @@
+# Error handling audit
+
+Owner demand: errors are trapped and reported everywhere non-trivial. The facility is `extension/src/errorReport.ts` (reportError, safe, safeHandler, safeCommand, installGlobalSafetyNet) and `extension/src/safeSpawn.ts`; the page twin is `kit.reportError` in `dashboard/js/screens/kit.js`.
+
+Method: a heuristic scan of `extension/src` and `dashboard/js` (first pass, not a proof). A site counts as trapped when it sits inside a `try { }` block or within six lines of `.catch(`, `safe*(` or `reportError(`. A trapped site can still swallow its error silently (an empty `catch`); the ones that handle tool output are listed under Gaps in the Python and hub section. Event listeners are DOM or editor callbacks: counted per file, not listed by line.
+
+## Totals
+
+Note on op handlers: the 23 `handle(op, args, ctx)` sites are all reached through `screenPanel.dispatch`, whose single try/catch now reports with the stack and shows the card line, so no tab op can fail unseen; the per-site count stays untrapped because a tab that catches its own error must call `kit`-side or `reportError` itself for a better message (G4).
+
+| Category | Sites | Untrapped |
+|---|---|---|
+| command | 3 | 0 |
+| webview message handler | 2 | 1 |
+| op/screen handler | 23 | 23 |
+| child process | 9 | 8 |
+| fs read/write | 92 | 22 |
+| network | 1 | 1 |
+| timer/scheduler | 34 | 26 |
+| event listener | 199 | 193 |
+| JSON.parse | 35 | 3 |
+| promise chain w/o catch | 51 | 44 |
+| void promise | 109 | 100 |
+| **All** | 558 | 421 |
+
+## Wired in this change (phase 2)
+
+- Every registered VS Code command (`extension.ts` start(): `register`, the open-path link, the suite commands) goes through `safeCommand`.
+- Screen messages: `onDidReceiveMessage` through `safeHandler`; the op and message dispatch catch in `screens/screenPanel.ts` reports with the full stack (the card text is unchanged); a page `clientError` reports through the facility with the page stack.
+- Run spawn: `screens/runService.ts` reports a failed run end (spawn failure, bad exit, timeout) with command, exit code and stderr tail (quiet: the run card and its one failure notification already tell the person).
+- Check child: `checks/scheduler.ts` runCheckChild reports spawn failure, timeout and overflow; the run call, lock-poll timer and repeat timer are trapped.
+- Helper service: `services/helper.ts` reports a failed start (thrown and error event) and an error exit with the output tail (quiet: the Translate card shows the outcome and its fix).
+- Hub command runner (`extension.ts` runner): spawn failure, timeout and over-large output reported with command and stderr.
+- Timers in `extension.ts`: status poll, toast flush, status bar tick and sidebar tick trapped.
+- `notifier.ts` NoticeGate: a notification that fails to show is reported.
+- Global safety net: `installGlobalSafetyNet(process, ...)` in start(): unhandledRejection and uncaughtException that name this extension's own folder. Page side: window `error` and `unhandledrejection` in `dashboard/js/screens/host.js` now send the page stack and context.
+
+## Python and hub side: how failures reach the extension
+
+Channels: stderr lines `saropa-cause: {json}`, `saropa-progress:`, `saropa-refusal:` (parsed by `progressLine.ts`, worded by `causes.ts`); the exit code; JSON on stdout; the daemon's HTTP JSON error envelope (`envelope.ts`, `daemonClient.ts` HubError). Run children and the helper also write a live log (LiveLog).
+
+Confirmed: a run that ends with a non-zero exit, a spawn failure or a timeout now reaches reportError with the stderr tail (runService.ts). A check child's spawn failure, timeout and overflow reach it (scheduler.ts). A helper start failure or error exit reaches it (helper.ts). The hub runner's spawn failure reaches it (extension.ts runner).
+
+Gaps (non-zero exit or malformed output that is swallowed with no report; owner of each: follow-up group in the list below):
+- `extension/src/screens/runService.ts:907-921` parseJson: unreadable stdout becomes `null` with no report. A run that expects JSON and prints something else shows only the generic end.
+- `extension/src/checks/scheduler.ts:135`: stdout that is not JSON becomes `null`; the kind decides, none logs the head of the output.
+- `extension/src/setup.ts:38` parseItems: non-JSON or wrong-shaped output returns `null`; the caller (extension.ts) shows setup as unavailable without the output.
+- `extension/src/checks/kinds/prereq.ts:23` and `:51` (`ctx.exec`): the probe's last line is parsed in a try that ignores a failure.
+- `extension/src/daemonClient.ts:172`: a non-JSON body from the daemon becomes `null`; for a 2xx answer the caller gets `null` as if it were data.
+- `extension/src/services/render.ts:186` and `services/lookup.ts:166`: an unreadable reply line is logged to `deps.log` only (no errors.log, no notification, no card).
+- `extension/src/extension.ts:2746` and `:1548`: `runner(...)` results are used without checking `code !== 0` and the stderr tail in one place.
+- `extension/src/screens/tabs/reviewModel.ts:187`: JSON cut from the output; a failed parse returns undefined silently.
+- `extension/src/git/gitCli.ts:61`, `services/processes.ts:30`, `services/lookup.ts:145`, `screens/tabs/reports.ts:168`, `logFile.ts:80`: child processes outside safeSpawn (non-zero exit and stderr are not reported).
+- Python side: the helper and CLI print the cause line, then exit with a code; there is no JSON error envelope on stdout for a CLI command that crashes before printing a cause (a Python traceback reaches only stderr). A traceback is kept in the run's log and the stderr tail of the entry; nothing parses it into a cause.
+
+## Follow-up groups (long tail, one agent each)
+
+| Group | Files with untrapped sites | Untrapped (excluding event listeners) |
+|---|---|---|
+| G2 extension/src top level (extension, suite, statusBar, logFile, ...) | 8 | 104 |
+| G3 extension/src/screens (host, services, run, confirm) | 4 | 13 |
+| G4 extension/src/screens/tabs | 16 | 33 |
+| G5 extension/src/checks | 5 | 7 |
+| G6 extension/src/services, git, siblings | 10 | 21 |
+| G7 dashboard/js/screens/tabs | 15 | 6 |
+| G8 dashboard/js (all) | 11 | 44 |
+
+Order of value: G2 (extension.ts has about 70 `void promise()` calls), G3, G5, G6, G4 (one op `handle` per tab: wrap with safeHandler at the registry so all 15 tabs are covered at once), then G7 and G8 (use `kit.reportError` in each catch and `.then` chain).
+
+## Per file counts (untrapped)
+
+| File | command | webview message handler | op/screen handler | child process | fs read/write | network | timer/scheduler | event listener | JSON.parse | promise chain w/o catch | void promise |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| extension/src/bridge.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/daemonClient.ts |  |  |  |  | 1 | 1 |  | 4 |  |  |  |
+| extension/src/errorReport.ts |  |  |  |  |  |  |  | 2 |  |  |  |
+| extension/src/extension.ts |  |  |  | 1 | 9 |  | 2 | 11 |  | 5 | 69 |
+| extension/src/hover.ts |  |  |  |  |  |  | 1 |  |  |  |  |
+| extension/src/logFile.ts |  |  |  | 1 | 1 |  |  |  |  |  | 1 |
+| extension/src/safeSpawn.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
+| extension/src/suiteHost.ts |  |  |  |  | 2 |  |  | 1 |  | 1 | 7 |
+| extension/src/screens/protocol.ts |  |  |  |  |  |  |  |  | 1 |  |  |
+| extension/src/screens/runService.ts |  |  |  |  |  |  | 3 | 5 |  | 1 |  |
+| extension/src/screens/screenPanel.ts |  |  | 1 |  |  |  |  |  | 1 |  | 5 |
+| extension/src/screens/tab.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/after.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/benchmark.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/engines.ts |  |  | 1 |  |  |  |  |  |  |  | 1 |
+| extension/src/screens/tabs/finish.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/issues.ts |  |  | 1 |  |  |  |  |  |  |  | 1 |
+| extension/src/screens/tabs/languages.ts |  |  | 6 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/overview.ts |  |  | 1 |  | 2 |  |  |  |  |  |  |
+| extension/src/screens/tabs/problems.ts |  |  | 2 |  | 1 |  |  |  |  |  | 1 |
+| extension/src/screens/tabs/problemsFailed.ts |  |  |  |  | 2 |  |  |  |  |  |  |
+| extension/src/screens/tabs/projects.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/reports.ts |  |  | 1 | 1 |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/reportsInclude.ts |  |  |  |  | 1 |  |  |  |  |  |  |
+| extension/src/screens/tabs/review.ts |  |  | 1 |  | 3 |  |  |  |  |  |  |
+| extension/src/screens/tabs/settings.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/translate.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/website.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/checks/kinds/prereq.ts |  |  |  | 1 |  |  |  |  |  |  |  |
+| extension/src/checks/kinds/review.ts |  |  |  |  |  |  |  |  |  |  | 1 |
+| extension/src/checks/scheduler.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
+| extension/src/checks/types.ts |  |  |  | 1 |  |  |  |  |  |  |  |
+| extension/src/checks/watch.ts |  |  |  |  |  |  | 3 |  |  |  |  |
+| extension/src/git/autoCommit.ts |  |  |  |  |  |  |  |  |  |  | 3 |
+| extension/src/git/gitCli.ts |  |  |  | 1 |  |  |  |  |  |  |  |
+| extension/src/services/afterRunAuto.ts |  |  |  |  |  |  |  |  |  |  | 6 |
+| extension/src/services/alwaysRemoveBroken.ts |  |  |  |  |  |  |  |  |  |  | 1 |
+| extension/src/services/helper.ts |  |  |  |  |  |  | 1 | 2 |  |  | 3 |
+| extension/src/services/lookup.ts |  |  |  | 1 |  |  | 1 | 5 |  |  |  |
+| extension/src/services/processes.ts |  |  |  | 1 |  |  |  |  |  |  |  |
+| extension/src/services/render.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
+| extension/src/siblings/captureLog.ts |  |  |  |  |  |  |  |  |  |  | 1 |
+| extension/src/siblings/chats.ts |  |  |  |  |  |  | 1 |  |  |  |  |
+| dashboard/js/screens/tabs/activity.js |  |  |  |  |  |  | 1 | 2 |  |  |  |
+| dashboard/js/screens/tabs/after.js |  |  |  |  |  |  |  | 5 |  |  |  |
+| dashboard/js/screens/tabs/engines.js |  |  |  |  |  |  |  | 7 |  | 1 |  |
+| dashboard/js/screens/tabs/finish.js |  |  |  |  |  |  |  | 3 |  |  |  |
+| dashboard/js/screens/tabs/issues.js |  |  |  |  |  |  |  | 9 |  |  |  |
+| dashboard/js/screens/tabs/languages.js |  |  |  |  |  |  |  | 3 |  |  |  |
+| dashboard/js/screens/tabs/logs.js |  |  |  |  |  |  | 1 | 2 |  |  |  |
+| dashboard/js/screens/tabs/overview.js |  |  |  |  |  |  |  | 14 |  |  |  |
+| dashboard/js/screens/tabs/problems.js |  |  |  |  |  |  | 1 | 11 |  |  |  |
+| dashboard/js/screens/tabs/projects.js |  |  |  |  |  |  | 1 | 2 |  |  |  |
+| dashboard/js/screens/tabs/reports.js |  |  |  |  |  |  |  | 3 |  |  |  |
+| dashboard/js/screens/tabs/review.js |  |  |  |  |  |  |  | 17 |  |  |  |
+| dashboard/js/screens/tabs/settings.js |  |  |  |  |  |  |  | 13 |  | 1 |  |
+| dashboard/js/screens/tabs/translate.js |  |  |  |  |  |  |  | 9 |  |  |  |
+| dashboard/js/screens/tabs/website.js |  |  |  |  |  |  |  | 4 |  |  |  |
+| dashboard/js/app.js |  |  |  |  |  |  |  | 2 |  | 3 |  |
+| dashboard/js/components.js |  |  |  |  |  |  | 1 |  |  | 1 |  |
+| dashboard/js/data.js |  |  |  |  |  |  |  |  | 1 | 2 |  |
+| dashboard/js/pages.js |  |  |  |  |  |  |  | 1 |  | 26 |  |
+| dashboard/js/progress.js |  |  |  |  |  |  |  | 10 |  |  |  |
+| dashboard/js/screens/benchParts.js |  |  |  |  |  |  |  | 2 |  |  |  |
+| dashboard/js/screens/frame.js |  |  |  |  |  |  | 2 | 4 |  |  |  |
+| dashboard/js/screens/host.js |  | 1 |  |  |  |  | 1 | 3 |  | 1 |  |
+| dashboard/js/screens/kit.js |  |  |  |  |  |  | 2 | 24 |  | 1 |  |
+| dashboard/js/screens/pluralPreview.js |  |  |  |  |  |  | 1 |  |  | 1 |  |
+| dashboard/js/ui.js |  |  |  |  |  |  |  | 1 |  |  |  |
+
+## Untrapped sites by file (file:line)
+
+### G2 extension/src top level (extension, suite, statusBar, logFile, ...)
+
+**extension/src/bridge.ts**
+- extension/src/bridge.ts:122 [op/screen handler] `async handle(message: unknown): Promise<BridgeAnswer | null> {`
+
+**extension/src/daemonClient.ts**
+- extension/src/daemonClient.ts:48 [fs read/write] `export function readSession(file: string, read: (f: string) => string = (f) => f`
+- extension/src/daemonClient.ts:81 [network] `const req = http.request(call.url, { method: call.method, headers, timeout: call`
+
+**extension/src/extension.ts**
+- extension/src/extension.ts:142 [child process] `execFile(file, args, { env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHi`
+- extension/src/extension.ts:179 [void promise] `available: (on) => void vscode.commands.executeCommand("setContext", CAPTURE_LOG`
+- extension/src/extension.ts:286 [void promise] `openLog: (file) => void this.openFile(file),`
+- extension/src/extension.ts:320 [fs read/write] `fs.mkdirSync(path.dirname(file), { recursive: true });`
+- extension/src/extension.ts:321 [fs read/write] `fs.writeFileSync(file, body, "utf8");`
+- extension/src/extension.ts:325 [fs read/write] `fs.mkdirSync(path.dirname(file), { recursive: true });`
+- extension/src/extension.ts:336 [fs read/write] `remove: (file) => { fs.rmSync(file, { force: true }); } }, () => this.data(), ()`
+- extension/src/extension.ts:365 [void promise] `set: (key, value) => void context.globalState.update(runService.${key}, value)`
+- extension/src/extension.ts:374 [void promise] `fallbackNotice: (text) => void vscode.window.showWarningMessage(text),`
+- extension/src/extension.ts:386 [void promise] `poll: () => void this.refresh(false),`
+- extension/src/extension.ts:397 [void promise] `poll: () => void this.refresh(false),`
+- extension/src/extension.ts:413 [void promise] `set: (key, value) => void context.globalState.update(screenKept.${key}, value)`
+- extension/src/extension.ts:468 [void promise] `writesEnded: () => { void this.autoCommit.attempt(); this.afterRun.startPutOff()`
+- extension/src/extension.ts:478 [void promise] `set: (id, open) => void context.globalState.update("screenFolds",`
+- extension/src/extension.ts:650 [fs read/write] `return repo ? pageStrings(dashboardFolder(repo), vscode.env.language, (f) => fs.`
+- extension/src/extension.ts:788 [void promise] `void vscode.window.showInformationMessage(t("Saropa Log Capture has no log yet. `
+- extension/src/extension.ts:865 [void promise] `post: (message) => void panel.webview.postMessage(message),`
+- extension/src/extension.ts:931 [void promise] `void vscode.commands.executeCommand("setContext", openedContext(id), true);`
+- extension/src/extension.ts:956 [void promise] `void vscode.commands.executeCommand("setContext", openedContext("translate"), tr`
+- extension/src/extension.ts:1209 [void promise] `void vscode.commands.executeCommand("setContext", MULTI_LANGUAGE_RUN_CONTEXT, on`
+- extension/src/extension.ts:1218 [void promise] `void vscode.commands.executeCommand("setContext", PAUSE_AFTER_LANGUAGE_CONTEXT, `
+- extension/src/extension.ts:1234 [void promise] `void this.rate.runChanged(run);`
+- extension/src/extension.ts:1267 [void promise] `actions.unshift({ label: t("Open Log"), run: () => void this.openFile(file) });`
+- extension/src/extension.ts:1273 [void promise] `actions.push({ label: t("Do not show again"), run: () => void this.stopRunNotice`
+- extension/src/extension.ts:1293 [void promise] `actions.push({ label: t("Open Log"), run: () => void this.openFile(file) });`
+- extension/src/extension.ts:1332 [fs read/write] `list: (folder) => fs.readdirSync(folder),`
+- extension/src/extension.ts:1459 [void promise] `void vscode.window.showInformationMessage(t("No log has been written yet."));`
+- extension/src/extension.ts:1470 [fs read/write] `.flatMap((folder) => logFiles(folder, (dir) => fs.readdirSync(dir)));`
+- extension/src/extension.ts:1491 [void promise] `void vscode.window.showInformationMessage(t("No repair log has been written yet.`
+- extension/src/extension.ts:1501 [void promise] `void vscode.window.showInformationMessage(t("No log has been written yet."));`
+- extension/src/extension.ts:1510 [fs read/write] `fs.mkdirSync(folder, { recursive: true });`
+- extension/src/extension.ts:1533 [void promise] `void vscode.window.showInformationMessage(t("No report yet. This project has not`
+- extension/src/extension.ts:1539 [fs read/write] `fs.mkdirSync(out, { recursive: true });`
+- extension/src/extension.ts:1567 [void promise] `void vscode.window.showWarningMessage(linkNotification(${failed} ${t("Open the `
+- extension/src/extension.ts:1568 [promise chain w/o catch] `this.projectFolder()), ...(file ? [open] : [])).then((choice) => {`
+- extension/src/extension.ts:1570 [void promise] `void this.openFile(file);`
+- extension/src/extension.ts:1699 [void promise] `void vscode.window.showInformationMessage(t("Canceled; nothing changed."));`
+- extension/src/extension.ts:1708 [void promise] `void vscode.window.showWarningMessage(t("That page does not exist. Open Saropa T`
+- extension/src/extension.ts:1794 [void promise] `void vscode.window.showWarningMessage(found`
+- extension/src/extension.ts:1796 [promise chain w/o catch] `: t("The Saropa Translate tool is not located yet. This is the tool's own folder`
+- extension/src/extension.ts:1814 [void promise] `void vscode.window.showInformationMessage(t("Canceled; nothing changed."));`
+- extension/src/extension.ts:1841 [void promise] `void vscode.window.showInformationMessage(t("Canceled; nothing changed."));`
+- extension/src/extension.ts:1846 [void promise] `void vscode.window.showInformationMessage(linkNotification(t("Saropa Translate t`
+- extension/src/extension.ts:1966 [void promise] `void vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBund`
+- extension/src/extension.ts:1970 [void promise] `void vscode.commands.executeCommand("setContext", TRANSLATION_CONTEXT, TRANSLATI`
+- extension/src/extension.ts:1991 [void promise] `void this.refresh(false);`
+- extension/src/extension.ts:2044 [void promise] `void this.gitApi();`
+- extension/src/extension.ts:2058 [timer/scheduler] `const timer = setTimeout(() => {`
+- extension/src/extension.ts:2065 [void promise] `void this.captureLog.connect();`
+- extension/src/extension.ts:2218 [void promise] `void vscode.window.showInformationMessage(t("No agent proposal is waiting."));`
+- extension/src/extension.ts:2224 [void promise] `void vscode.window.showInformationMessage(t("Canceled; nothing changed."));`
+- extension/src/extension.ts:2232 [void promise] `void vscode.window.showInformationMessage(t("Canceled; nothing changed."));`
+- extension/src/extension.ts:2278 [void promise] `void this.refresh(false);`
+- extension/src/extension.ts:2333 [void promise] `void this.autoRestartRefusedHelper();`
+- extension/src/extension.ts:2341 [void promise] `void this.idleRuns.tick(doc);`
+- extension/src/extension.ts:2346 [void promise] `void vscode.window.showInformationMessage(t("Status refreshed: {state}.", { stat`
+- extension/src/extension.ts:2388 [void promise] `void this.refresh(false);`
+- extension/src/extension.ts:2404 [void promise] `stop: (jobId) => void this.sendJobAction({ kind: "jobs.cancel", job_id: jobId },`
+- extension/src/extension.ts:2451 [promise chain w/o catch] `.then(() => vscode.window.showInformationMessage(t("Automatic actions are paused`
+- extension/src/extension.ts:2482 [void promise] `void vscode.window.showInformationMessage(t("Alerts are back on: new wrong trans`
+- extension/src/extension.ts:2497 [void promise] `void vscode.window.showInformationMessage(t("No per-language counts were reporte`
+- extension/src/extension.ts:2516 [void promise] `void this.openFile(run.log);`
+- extension/src/extension.ts:2542 [void promise] `void vscode.window.showInformationMessage(notice.text, ...actions.map((a) => a.l`
+- extension/src/extension.ts:2549 [void promise] `void vscode.window.showInformationMessage(t("Path copied: {path}", { path }));`
+- extension/src/extension.ts:2626 [void promise] `refresh: () => { void this.refresh(false); },`
+- extension/src/extension.ts:2713 [void promise] `void vscode.window.showInformationMessage(t("Done: {job}.", { job: label }));`
+- extension/src/extension.ts:2715 [void promise] `void this.refresh(false);`
+- extension/src/extension.ts:2720 [void promise] `void this.refresh(false);`
+- extension/src/extension.ts:2764 [void promise] `void vscode.window.showWarningMessage(linkNotification(${text} ${t("Open the lo`
+- extension/src/extension.ts:2765 [promise chain w/o catch] `this.projectFolder()), ...(file ? [open] : [])).then((choice) => {`
+- extension/src/extension.ts:2767 [void promise] `void this.openFile(file);`
+- extension/src/extension.ts:2778 [promise chain w/o catch] `void vscode.window.showWarningMessage(attentionText(attention, t), ...buttons).t`
+- extension/src/extension.ts:2778 [void promise] `void vscode.window.showWarningMessage(attentionText(attention, t), ...buttons).t`
+- extension/src/extension.ts:2780 [void promise] `void this.fixSetupItem();`
+- extension/src/extension.ts:2786 [void promise] `void vscode.window.showInformationMessage(t("The translation setup is ready."));`
+- extension/src/extension.ts:2811 [void promise] `void vscode.window.showInformationMessage(t("No setup item can be fixed with a c`
+- extension/src/extension.ts:2817 [void promise] `void vscode.window.showInformationMessage(t("Canceled; nothing changed."));`
+- extension/src/extension.ts:2824 [void promise] `void vscode.window.showInformationMessage(t("Canceled; nothing changed."));`
+- extension/src/extension.ts:2833 [void promise] `void vscode.window.showInformationMessage(result.text || t("The setup fix was ap`
+- extension/src/extension.ts:2841 [void promise] `void vscode.window.showErrorMessage(linkNotification(result?.text || (error && i`
+- extension/src/extension.ts:2844 [void promise] `void this.checkSetup(false);`
+- extension/src/extension.ts:2869 [timer/scheduler] `pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),`
+- extension/src/extension.ts:2929 [void promise] `void vscode.window.showErrorMessage(t("The background helper could not be restar`
+- extension/src/extension.ts:2934 [void promise] `void vscode.window.showInformationMessage(t("The background helper was restarted`
+- extension/src/extension.ts:2957 [void promise] `void this.helperUp();`
+- extension/src/extension.ts:2995 [void promise] `void show(linkNotification(outcome.text), ...(fix ? [fix.label] : [])).then((pic`
+
+**extension/src/hover.ts**
+- extension/src/hover.ts:247 [timer/scheduler] `await new Promise<void>((resolve) => { deps.timers.setTimeout(() => resolve(), H`
+
+**extension/src/logFile.ts**
+- extension/src/logFile.ts:80 [child process] `void execFileSync(file, args, { windowsHide: true, timeout: 10_000, stdio: "igno`
+- extension/src/logFile.ts:80 [void promise] `void execFileSync(file, args, { windowsHide: true, timeout: 10_000, stdio: "igno`
+- extension/src/logFile.ts:184 [fs read/write] `fs.mkdirSync(folder, { recursive: true });`
+
+**extension/src/safeSpawn.ts**
+- extension/src/safeSpawn.ts:129 [timer/scheduler] `timer = setTimeout(() => {`
+
+**extension/src/suiteHost.ts**
+- extension/src/suiteHost.ts:99 [fs read/write] `fs.mkdirSync(storage, { recursive: true });`
+- extension/src/suiteHost.ts:100 [fs read/write] `fs.writeFileSync(path.join(storage, JOURNAL_FILE), body, "utf8");`
+- extension/src/suiteHost.ts:267 [void promise] `void vscode.window.showWarningMessage(this.deps.t("This link does not name a tex`
+- extension/src/suiteHost.ts:278 [void promise] `void vscode.window.showWarningMessage(this.deps.t("This link does not name a pro`
+- extension/src/suiteHost.ts:291 [void promise] `void vscode.window.showWarningMessage(this.deps.t("This link does not name a pro`
+- extension/src/suiteHost.ts:311 [void promise] `void vscode.window.showInformationMessage(this.deps.t("The project {project} is `
+- extension/src/suiteHost.ts:312 [promise chain w/o catch] `...(exists ? [open] : [])).then((pick) => {`
+- extension/src/suiteHost.ts:314 [void promise] `void vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(project`
+- extension/src/suiteHost.ts:324 [void promise] `void this.join();`
+- extension/src/suiteHost.ts:325 [void promise] `this.disposables.push(vscode.extensions.onDidChange(() => void this.join()));`
+
+### G3 extension/src/screens (host, services, run, confirm)
+
+**extension/src/screens/protocol.ts**
+- extension/src/screens/protocol.ts:553 [JSON.parse] `return text.length <= MAX_COMMAND_ARGS ? JSON.parse(text) as unknown[] : null;`
+
+**extension/src/screens/runService.ts**
+- extension/src/screens/runService.ts:1702 [timer/scheduler] `outputTimer = setTimeout(() => {`
+- extension/src/screens/runService.ts:1975 [timer/scheduler] `forced = setTimeout(() => finish(null), 5000);`
+- extension/src/screens/runService.ts:2005 [timer/scheduler] `timer = setTimeout(() => halt("timeout"), limit);`
+- extension/src/screens/runService.ts:2134 [promise chain w/o catch] `return queue.submit(submit).then(async (sent) => {`
+
+**extension/src/screens/screenPanel.ts**
+- extension/src/screens/screenPanel.ts:340 [void promise] `message: (raw) => void this.message(section, raw),`
+- extension/src/screens/screenPanel.ts:356 [op/screen handler] `await this.act(ctx, () => this.controller(tab).handle(op, undefined, ctx));`
+- extension/src/screens/screenPanel.ts:383 [void promise] `void this.message(sectionOf(tab), { type: "confirm", tab, confirmId: token });`
+- extension/src/screens/screenPanel.ts:527 [void promise] `void this.deps.executeCommand(SHOW_RUN_COMMAND, run.id);`
+- extension/src/screens/screenPanel.ts:531 [void promise] `void this.deps.runs.resume(run.id);`
+- extension/src/screens/screenPanel.ts:612 [JSON.parse] `if (this.lastWriting !== "null" && stoppedWriting(JSON.parse(this.lastWriting), `
+- extension/src/screens/screenPanel.ts:768 [void promise] `void this.deps.runs.resume(m.runId);`
+
+**extension/src/screens/tab.ts**
+- extension/src/screens/tab.ts:442 [op/screen handler] `handle(op: string, args: unknown, ctx: TabContext): Promise<void>;`
+
+### G4 extension/src/screens/tabs
+
+**extension/src/screens/tabs/after.ts**
+- extension/src/screens/tabs/after.ts:94 [op/screen handler] `async handle(op, args, ctx) {`
+
+**extension/src/screens/tabs/benchmark.ts**
+- extension/src/screens/tabs/benchmark.ts:924 [op/screen handler] `async handle(op, args, ctx) {`
+
+**extension/src/screens/tabs/engines.ts**
+- extension/src/screens/tabs/engines.ts:1876 [void promise] `void handleBlobsOp("blobsScan", null, ctx);`
+- extension/src/screens/tabs/engines.ts:1880 [op/screen handler] `async handle(op, args, ctx) {`
+
+**extension/src/screens/tabs/finish.ts**
+- extension/src/screens/tabs/finish.ts:411 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
+
+**extension/src/screens/tabs/issues.ts**
+- extension/src/screens/tabs/issues.ts:1202 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
+- extension/src/screens/tabs/issues.ts:1408 [void promise] `void readHistory(ctx, focus.number);`
+
+**extension/src/screens/tabs/languages.ts**
+- extension/src/screens/tabs/languages.ts:506 [op/screen handler] `async handle(op, args, ctx) {`
+- extension/src/screens/tabs/languages.ts:529 [op/screen handler] `await overview.handle(op, args, ctx);`
+- extension/src/screens/tabs/languages.ts:536 [op/screen handler] `await overview.handle(op, args, ctx);`
+- extension/src/screens/tabs/languages.ts:542 [op/screen handler] `await overview.handle(op, args, ctx);`
+- extension/src/screens/tabs/languages.ts:557 [op/screen handler] `await overview.handle(op, args, ctx);`
+- extension/src/screens/tabs/languages.ts:564 [op/screen handler] `await overview.handle(op, args, ctx);`
+
+**extension/src/screens/tabs/overview.ts**
+- extension/src/screens/tabs/overview.ts:339 [fs read/write] `fs.mkdirSync(dir, { recursive: true });`
+- extension/src/screens/tabs/overview.ts:341 [fs read/write] `fs.writeFileSync(file, text, "utf8");`
+- extension/src/screens/tabs/overview.ts:1994 [op/screen handler] `async handle(op, args, ctx) {`
+
+**extension/src/screens/tabs/problems.ts**
+- extension/src/screens/tabs/problems.ts:195 [fs read/write] `fs.writeFileSync(file, text, "utf8");`
+- extension/src/screens/tabs/problems.ts:1229 [void promise] `void loadLanguage(ctx, locale, true, auto + 1);`
+- extension/src/screens/tabs/problems.ts:3358 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
+- extension/src/screens/tabs/problems.ts:3363 [op/screen handler] `await issuesTab.handle(op.slice(HISTORY_PREFIX.length), args, historyCtx(ctx));`
+
+**extension/src/screens/tabs/problemsFailed.ts**
+- extension/src/screens/tabs/problemsFailed.ts:78 [fs read/write] `readText: (file: string): string => fs.readFileSync(file, "utf8"),`
+- extension/src/screens/tabs/problemsFailed.ts:82 [fs read/write] `fs.writeFileSync(file, body, "utf8");`
+
+**extension/src/screens/tabs/projects.ts**
+- extension/src/screens/tabs/projects.ts:260 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
+
+**extension/src/screens/tabs/reports.ts**
+- extension/src/screens/tabs/reports.ts:168 [child process] `const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHid`
+- extension/src/screens/tabs/reports.ts:622 [op/screen handler] `await overview.handle(op, args, partCtx(ctx, CHECK_ALL_PART));`
+
+**extension/src/screens/tabs/reportsInclude.ts**
+- extension/src/screens/tabs/reportsInclude.ts:108 [fs read/write] `fs.writeFileSync(file, JSON.stringify(doc), "utf8");`
+
+**extension/src/screens/tabs/review.ts**
+- extension/src/screens/tabs/review.ts:248 [fs read/write] `fs.writeFileSync(file, body, "utf8");`
+- extension/src/screens/tabs/review.ts:260 [fs read/write] `readText: (file: string): string => fs.readFileSync(file, "utf8"),`
+- extension/src/screens/tabs/review.ts:264 [fs read/write] `fs.mkdirSync(dir, { recursive: true });`
+- extension/src/screens/tabs/review.ts:1915 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
+
+**extension/src/screens/tabs/settings.ts**
+- extension/src/screens/tabs/settings.ts:2557 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
+
+**extension/src/screens/tabs/translate.ts**
+- extension/src/screens/tabs/translate.ts:2676 [op/screen handler] `await overview.handle(op, args, ctx);`
+
+**extension/src/screens/tabs/website.ts**
+- extension/src/screens/tabs/website.ts:537 [op/screen handler] `async handle(op, args, ctx) {`
+
+### G5 extension/src/checks
+
+**extension/src/checks/kinds/prereq.ts**
+- extension/src/checks/kinds/prereq.ts:51 [child process] `const probe = await ctx.exec(["-c", PROBE]);`
+
+**extension/src/checks/kinds/review.ts**
+- extension/src/checks/kinds/review.ts:133 [void promise] `void Promise.allSettled(Object.values(pending).filter((part) => part !== null));`
+
+**extension/src/checks/scheduler.ts**
+- extension/src/checks/scheduler.ts:150 [timer/scheduler] `const timer = setTimeout(() => {`
+
+**extension/src/checks/types.ts**
+- extension/src/checks/types.ts:96 [child process] `exec(args: string[]): Promise<CliResult>;`
+
+**extension/src/checks/watch.ts**
+- extension/src/checks/watch.ts:22 [timer/scheduler] `setTimeout(fn: () => void, ms: number): unknown;`
+- extension/src/checks/watch.ts:28 [timer/scheduler] `setTimeout: (fn, ms) => setTimeout(fn, ms),`
+- extension/src/checks/watch.ts:98 [timer/scheduler] `this.handle = this.timers.setTimeout(() => this.flush(), this.delayMs);`
+
+### G6 extension/src/services, git, siblings
+
+**extension/src/git/autoCommit.ts**
+- extension/src/git/autoCommit.ts:229 [void promise] `void this.attempt();`
+- extension/src/git/autoCommit.ts:240 [void promise] `void this.attempt();`
+- extension/src/git/autoCommit.ts:432 [void promise] `void this.attempt();`
+
+**extension/src/git/gitCli.ts**
+- extension/src/git/gitCli.ts:61 [child process] `execFile(gitPath, args, { cwd, env, windowsHide: true, timeout: options?.timeout`
+
+**extension/src/services/afterRunAuto.ts**
+- extension/src/services/afterRunAuto.ts:165 [void promise] `void this.prepare(folder);`
+- extension/src/services/afterRunAuto.ts:168 [void promise] `void this.runAuto(folder, "written");`
+- extension/src/services/afterRunAuto.ts:233 [void promise] `void this.prepare(folder);`
+- extension/src/services/afterRunAuto.ts:239 [void promise] `void this.runAuto(folder, wait.when ?? "after");`
+- extension/src/services/afterRunAuto.ts:271 [void promise] `void this.runAuto(folder);`
+- extension/src/services/afterRunAuto.ts:287 [void promise] `void this.prepare(folder);`
+
+**extension/src/services/alwaysRemoveBroken.ts**
+- extension/src/services/alwaysRemoveBroken.ts:87 [void promise] `void this.pass(data.project.name);`
+
+**extension/src/services/helper.ts**
+- extension/src/services/helper.ts:340 [void promise] `void pending.finally(() => { this.pending = null; });`
+- extension/src/services/helper.ts:351 [void promise] `(this.deps.kill ?? ((c) => void c.kill()))(child);`
+- extension/src/services/helper.ts:366 [timer/scheduler] `const timer = setTimeout(resolve, 10_000);`
+- extension/src/services/helper.ts:385 [void promise] `void this.stop();`
+
+**extension/src/services/lookup.ts**
+- extension/src/services/lookup.ts:110 [timer/scheduler] `const timer = this.deps.timers.setTimeout(() => {`
+- extension/src/services/lookup.ts:145 [child process] `const child = this.deps.spawn(context.python[0], args,`
+
+**extension/src/services/processes.ts**
+- extension/src/services/processes.ts:30 [child process] `execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", READ_PR`
+
+**extension/src/services/render.ts**
+- extension/src/services/render.ts:269 [timer/scheduler] `return (this.deps?.setTimer ?? ((f: () => void, t: number) => setTimeout(f, t)))`
+
+**extension/src/siblings/captureLog.ts**
+- extension/src/siblings/captureLog.ts:164 [void promise] `void this.connect();`
+
+**extension/src/siblings/chats.ts**
+- extension/src/siblings/chats.ts:44 [timer/scheduler] `const timer = setTimeout(() => resolve(fallback), ms);`
+
+### G7 dashboard/js/screens/tabs
+
+**dashboard/js/screens/tabs/activity.js**
+- dashboard/js/screens/tabs/activity.js:194 [timer/scheduler] `timer = root.setInterval(function () { ctx.op("tail"); }, TAIL_MS);`
+
+**dashboard/js/screens/tabs/engines.js**
+- dashboard/js/screens/tabs/engines.js:95 [promise chain w/o catch] `clip.writeText(text).then(done, failed);`
+
+**dashboard/js/screens/tabs/logs.js**
+- dashboard/js/screens/tabs/logs.js:162 [timer/scheduler] `timer = root.setInterval(function () { ctx.op("tail"); }, ms);`
+
+**dashboard/js/screens/tabs/problems.js**
+- dashboard/js/screens/tabs/problems.js:1436 [timer/scheduler] `root.setTimeout(function () { if (focusNote === shownNote) { focusNote = null; d`
+
+**dashboard/js/screens/tabs/projects.js**
+- dashboard/js/screens/tabs/projects.js:301 [timer/scheduler] `root.setTimeout(function () { restoreFocus(busy); }, 0);`
+
+**dashboard/js/screens/tabs/settings.js**
+- dashboard/js/screens/tabs/settings.js:534 [promise chain w/o catch] `clip.writeText(copyText || text).then(function () { say("settings.copied"); }, f`
+
+### G8 dashboard/js (all)
+
+**dashboard/js/app.js**
+- dashboard/js/app.js:118 [promise chain w/o catch] `pages.routes[route.name](layer, route.params, meta).then(function (node) {`
+- dashboard/js/app.js:146 [promise chain w/o catch] `return layer.strings(doc.documentElement.lang || "").then(function (strings) {`
+- dashboard/js/app.js:149 [promise chain w/o catch] `}).then(function (meta) {`
+
+**dashboard/js/components.js**
+- dashboard/js/components.js:304 [timer/scheduler] `root.setTimeout(function () {`
+- dashboard/js/components.js:310 [promise chain w/o catch] `Promise.resolve().then(fn).then(again, again);`
+
+**dashboard/js/data.js**
+- dashboard/js/data.js:58 [JSON.parse] `return JSON.parse(node.textContent);`
+- dashboard/js/data.js:122 [promise chain w/o catch] `.then(function (response) {`
+- dashboard/js/data.js:126 [promise chain w/o catch] `return response.json().then(function (body) {`
+
+**dashboard/js/pages.js**
+- dashboard/js/pages.js:173 [promise chain w/o catch] `return layer.view("overview").then(function (view) {`
+- dashboard/js/pages.js:201 [promise chain w/o catch] `return Promise.all([layer.view("project", { name: params[0] }), layer.view("leve`
+- dashboard/js/pages.js:238 [promise chain w/o catch] `return Promise.all([layer.view("language", { locale: params[0] }), layer.view("l`
+- dashboard/js/pages.js:352 [promise chain w/o catch] `return layer.view("findings").then(function (view) {`
+- dashboard/js/pages.js:416 [promise chain w/o catch] `return layer.view("levels").then(function (view) {`
+- dashboard/js/pages.js:494 [promise chain w/o catch] `layer.act({ kind: "levels.preview", action: action, filters: scope() }).then(fun`
+- dashboard/js/pages.js:504 [promise chain w/o catch] `.then(function (done) {`
+- dashboard/js/pages.js:575 [promise chain w/o catch] `return layer.view("models").then(function (view) {`
+- dashboard/js/pages.js:603 [promise chain w/o catch] `value: { model: m.model_id, version: v.tag }, reason: "" } }).then(function (res`
+- dashboard/js/pages.js:630 [promise chain w/o catch] `.then(function (res) { holder.replaceChildren(settingsOutcome(res)); },`
+- dashboard/js/pages.js:739 [promise chain w/o catch] `layer.act({ kind: "keys.delete", engine: row.engine }).then(function (res) {`
+- dashboard/js/pages.js:758 [promise chain w/o catch] `layer.act({ kind: "keys.set", engine: row.engine, value: value }).then(function `
+- dashboard/js/pages.js:769 [promise chain w/o catch] `return layer.view("config").then(function (view) {`
+- dashboard/js/pages.js:865 [promise chain w/o catch] `layer.act({ kind: kind, request_id: p.request_id }).then(function (res) {`
+- dashboard/js/pages.js:882 [promise chain w/o catch] `return layer.act({ kind: "proposals.list" }).then(function (res) {`
+- dashboard/js/pages.js:930 [promise chain w/o catch] `return layer.view("jobs").then(function (view) {`
+- dashboard/js/pages.js:1009 [promise chain w/o catch] `return layer.view("jobs").then(function (next) {`
+- dashboard/js/pages.js:1030 [promise chain w/o catch] `return layer.view("pc").then(function (view) {`
+- dashboard/js/pages.js:1067 [promise chain w/o catch] `return layer.view("setup").then(function (view) {`
+- dashboard/js/pages.js:1107 [promise chain w/o catch] `layer.act({ kind: "setup.apply", item_id: item.item_id, confirmed_by: "click" })`
+- dashboard/js/pages.js:1120 [promise chain w/o catch] `return layer.view("keyscan").then(function (view) {`
+- dashboard/js/pages.js:1196 [promise chain w/o catch] `layer.act({ kind: "keyscan.preview_remove", project: projectName, keys: chosen }`
+- dashboard/js/pages.js:1201 [promise chain w/o catch] `layer.act({ kind: "keyscan.remove", project: projectName, keys: chosen }).then(f`
+- dashboard/js/pages.js:1285 [promise chain w/o catch] `return layer.view("log", { id: row.id, offset: String(offset) }).then(function (`
+- dashboard/js/pages.js:1403 [promise chain w/o catch] `return layer.view("logs").then(function (view) {`
+- dashboard/js/pages.js:1451 [promise chain w/o catch] `return layer.view("logs").then(function (next) {`
+
+**dashboard/js/screens/frame.js**
+- dashboard/js/screens/frame.js:283 [timer/scheduler] `checkTimer = root.setInterval(tickActivity, RUN_TICK_MS);`
+- dashboard/js/screens/frame.js:609 [timer/scheduler] `? root.setInterval(function () { kit.refreshTimes(screen); }, TIME_TICK_MS) : nu`
+
+**dashboard/js/screens/host.js**
+- dashboard/js/screens/host.js:481 [promise chain w/o catch] `fonts.load("16px codicon").then(function (faces) {`
+- dashboard/js/screens/host.js:537 [webview message handler] `root.addEventListener("message", onMessage);`
+- dashboard/js/screens/host.js:551 [timer/scheduler] `root.setTimeout(boot, 0);`
+
+**dashboard/js/screens/kit.js**
+- dashboard/js/screens/kit.js:89 [timer/scheduler] `root.setTimeout(fn, ms);`
+- dashboard/js/screens/kit.js:1461 [timer/scheduler] `const timer = setTimeout(function () { if (note.remove) { note.remove(); } }, NO`
+- dashboard/js/screens/kit.js:2149 [promise chain w/o catch] `clip.writeText(command).then(function () { say("kit.copy.done"); }, refused);`
+
+**dashboard/js/screens/pluralPreview.js**
+- dashboard/js/screens/pluralPreview.js:280 [promise chain w/o catch] `ctx.service("render", request).then(function (reply) {`
+- dashboard/js/screens/pluralPreview.js:302 [timer/scheduler] `timer = root.setTimeout(send, delay);`
+

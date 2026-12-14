@@ -25,6 +25,7 @@
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
+import { reportError, t } from "../errorReport";
 import { LiveLog, lastLine, openLiveLog } from "../logFile";
 import { childEnvFor, isAgentMarker, withoutAgentMarkers } from "../pageGate";
 import { StatusDoc } from "../types";
@@ -277,6 +278,9 @@ export class HelperService implements HelperControl {
       } catch (err) {
         const detail = String((err as Error)?.message || err);
         this.deps.log?.(`helper start failed: ${detail}`);
+        // Quiet: the Translate card shows the outcome with its own fix; the entry keeps the facts for the log and channel.
+        reportError("helper start", err, { what: t("The background helper could not be started."), quiet: true,
+          command: [file, ...args].join(" "), ...(log ? { paths: [log.path] } : {}) });
         log?.close({ reason: "spawn", code: null, cause: detail });
         resolve({ ok: false, why: "not_started", detail, ...(log ? { log: log.path } : {}) });
         return;
@@ -301,6 +305,8 @@ export class HelperService implements HelperControl {
       });
       child.once("error", (err) => {
         this.deps.log?.(`helper start failed: ${err.message}`);
+        reportError("helper start", err, { what: t("The background helper could not be started."), quiet: true,
+          command: [file, ...args].join(" "), ...(log ? { paths: [log.path] } : {}) });
         this.child = null;
         log?.close({ reason: "spawn", code: null, cause: err.message });
         answer({ ok: false, why: "not_started", detail: err.message, ...(log ? { log: log.path } : {}) });
@@ -311,6 +317,12 @@ export class HelperService implements HelperControl {
         const last = lastLine(tail);
         this.deps.log?.(`helper ended with code ${code}${last ? `: ${last}` : ""}`);
         log?.close({ reason: "exit", code: typeof code === "number" ? code : null, cause: code === 0 ? "" : last });
+        // A helper that ends with an error (not a clean stop, not "another helper already runs") leaves its last output in
+        // the log and channel. Quiet: the Translate card reads the helper's state and offers Start again.
+        if (typeof code === "number" && code !== 0 && code !== EXIT_ALREADY_RUNNING) {
+          reportError("helper exit", new Error(last || `exit code ${code}`), { what: t("The background helper stopped with an error."),
+            quiet: true, exitCode: code, stderrTail: tail, severity: "warning", ...(log ? { paths: [log.path] } : {}) });
+        }
         if (this.child === child) {
           this.child = null;
         }

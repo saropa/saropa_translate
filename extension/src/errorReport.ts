@@ -136,6 +136,18 @@ export function configureErrorReporting(next: ErrorSinks): () => void {
   };
 }
 
+/**
+ * Translate with the configured translator, for modules that have no Translate of their own (the helper service, the
+ * schedulers). Before configuration it fills the {name} placeholders of the English text itself. Named `t` so the l10n
+ * generator (tools/l10n.js) finds the strings.
+ */
+export function t(message: string, args?: Record<string, string | number>): string {
+  if (sinks) {
+    return sinks.t(message, args);
+  }
+  return args ? message.replace(/\{(\w+)\}/g, (whole, name: string) => (name in args ? String(args[name]) : whole)) : message;
+}
+
 /** Forget the throttle memory and the sinks (tests). */
 export function resetErrorReporting(): void {
   sinks = null;

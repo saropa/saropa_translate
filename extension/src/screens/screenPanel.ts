@@ -701,6 +701,10 @@ export class ScreenHost {
       const line = String((err as Error)?.message || err).split("\n")[0];
       this.deps.log(`screen ${section}: ${m.type} failed: ${line}`);
       const tab = "tab" in m ? m.tab : screen.active;
+      // The one facility: structured entry (with the whole stack) in the Output channel and errors.log, and a notification
+      // in plain words. The card below still says it where the control was clicked, as the UI rules require.
+      reportError(`screen ${section} ${m.type}${m.type === "op" ? ` ${m.tab}.${m.op}` : ""}`, err,
+        { what: this.deps.t("The last action did not finish.") });
       // Reported in the card of the clicked control, not at the top of the screen. The card carries
       // the error's own line (cleaned) and what to do; the full text stays in the extension log above.
       // An open (log or link) that threw is said in the card of the link clicked (the screen names it), not at the top.

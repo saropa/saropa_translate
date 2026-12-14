@@ -35,7 +35,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, TALLY_CODE, causeText, cleanDetail, pickCause } from "../causes";
+import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, TALLY_CODE, causeText, cleanDetail, ended, pickCause } from "../causes";
 import { CheckKind, Disposable } from "../checks/types";
 import { LiveLog, LogHeader, openLiveLog, slug, writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
@@ -43,6 +43,7 @@ import { CAUSE_PREFIX, Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, REFU
   reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
+import { reportError } from "../errorReport";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { NOTHING_WRITTEN, wroteNothing } from "./wroteNothing";
 import { LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
@@ -1759,6 +1760,15 @@ export class RunService {
         const causes = progress.causes().map((c) => (typeof c.facts.detail === "string"
           ? { code: c.code, facts: { ...c.facts, detail: hush(c.facts.detail) } } : c));
         const cause = this.cause(request.tab, reason, code, causes, refusals, line, own);
+        // Every failed spawn, bad exit or timeout leaves a structured entry (command, exit code, stderr tail) in the Output
+        // channel and errors.log. Quiet: the run's own card, sidebar row and one failure notification already tell the person,
+        // so a second notification would repeat it.
+        if (!ok && (reason === "exit" || reason === "spawn" || reason === "timeout")) {
+          reportError(`run ${request.script}`, new Error(spawnError || line || `exit code ${code}`), {
+            what: this.deps.t("{label} did not finish.", { label: request.label }),
+            ...(line ? { why: ended(line) } : {}), quiet: true, exitCode: code,
+            command: `${request.script} ${hush(request.args.join(" "))}`, stderrTail: hush(stderr) });
+        }
         // This part's per-language counts join the earlier parts'. The run_tally lines (sent at a finish or a pause)
         // are the tool's own end count, so they replace the live counts when present; without them (a failure, a part
         // the editor cut off) the live counts from the progress lines stand. Before the paused record is made below,

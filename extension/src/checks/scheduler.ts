@@ -29,6 +29,7 @@ import { CheckCache } from "./cache";
 import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
 import { PROJECT_FOLDER, SHARED_FOLDER } from "../projectFolder";
+import { reportError, safeHandler } from "../errorReport";
 
 /**
  * The most one check child may print; a check prints a JSON document, rarely more than a few megabytes.
@@ -138,6 +139,12 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
         json = null;
       }
       const cause = pickCause(stream.causes());
+      // A check that could not start, timed out or overflowed is a failure whatever the kind makes of it; a plain non-zero
+      // exit is an answer the kind reads, so it is not reported here. Quiet: the check's own card says it, the log has the tail.
+      if (reason === "spawn" || reason === "timeout" || error) {
+        reportError("check child", new Error(error || `check command ${reason}`), { quiet: true, exitCode: code,
+          command: [file, ...args].join(" "), stderrTail: stderr, severity: "warning" });
+      }
       resolve({ code, stdout, stderr, json, reason, ...(cause ? { cause } : {}) });
     };
     const timer = setTimeout(() => {
@@ -374,7 +381,10 @@ export class Scheduler {
     this.deps.mark?.(`check ${kind} started`);
     this.deps.log?.(`check ${kind}: started (${reason})`);
     // The lock is released when the run ends, whatever way it ends.
-    void this.run(def).finally(() => { if (locked) { cache!.unlock(kind); } });
+    // A run that throws (a bug in a check kind) must not become an unhandled rejection with no word: it is reported, and
+    // the lock is still released.
+    void this.run(def).catch((err) => reportError(`check ${kind}`, err, { severity: "warning" }))
+      .finally(() => { if (locked) { cache!.unlock(kind); } });
   }
 
   /**
@@ -388,12 +398,12 @@ export class Scheduler {
       return;
     }
     this.deps.log?.(`check ${kind}: another window is running it, waiting for its result`);
-    this.lockWaits.set(kind, this.deps.timers.setTimeout(() => {
+    this.lockWaits.set(kind, this.deps.timers.setTimeout(safeHandler(`check ${kind} lock poll`, () => {
       this.lockWaits.delete(kind);
       if (!this.useShared(def)) {
         this.request(kind, reason);
       }
-    }, LOCK_POLL_MS));
+    }), LOCK_POLL_MS));
   }
 
   /** Run a kind only when its cached result is stale (a tab opened). */
@@ -625,7 +635,8 @@ export class Scheduler {
 
   private repeat(kind: CheckKind): void {
     const ms = this.defs.get(kind)!.triggers.everyMs!;
-    this.repeats.set(kind, this.deps.timers.setTimeout(() => {
+    // Trapped: a throw in one turn would otherwise end the repeat for good, with nothing said.
+    this.repeats.set(kind, this.deps.timers.setTimeout(safeHandler(`check ${kind} repeat`, () => {
       // The timer may have been cleared between firing and running.
       if (!this.repeats.has(kind)) {
         return;
@@ -635,7 +646,7 @@ export class Scheduler {
         this.request(kind, "repeat");
       }
       this.repeat(kind);
-    }, ms));
+    }, { severity: "warning" }), ms));
   }
 
   private emitProgress(kind: CheckKind, event: ProgressEvent | null): void {
