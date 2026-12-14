@@ -250,10 +250,15 @@ def _override_file(project: str, root: Path) -> Path:
     """
     path = root / "settings" / "projects" / f"{_file_stem(project)}.json"
     try:
-        if path.exists() and path.resolve().name != path.name:
+        # Fix: the guard compared ``path.resolve().name`` with the wanted name, but ``resolve`` does not restore the
+        # on-disk case on macOS, so the guard did nothing there. The folder's own name list is compared instead,
+        # case-insensitively, so it holds on every OS: when the exact name is absent and only a case-variant is
+        # present, the variant belongs to another project and this one has no override.
+        names = os.listdir(path.parent)
+        if path.name not in names and any(n.lower() == path.name.lower() for n in names):
             return path.with_name("-other-project-owns-this-file.json")
     except OSError:
-        # An unreadable path is treated as the plain path: the reader then reports no file, the same as before.
+        # A missing or unreadable folder is treated as the plain path: the reader then reports no file.
         pass
     return path
 

@@ -114,6 +114,20 @@ class ProjectLayerTests(_Hub):
         # Another project sees only the tool-wide layer.
         self.assertNotIn("Gamma", brand_list.effective("parser", project="q"))
 
+    def test_override_file_of_a_case_variant_name_is_never_read(self):
+        """Another project's file that differs only in letter case is not this project's override, on any OS.
+
+        The guard reads the folder's own name list, so it does not depend on ``resolve`` restoring case
+        (it does not on macOS). Bug: "Foo" read the override file of "foo" on a case-insensitive disk.
+        """
+        _write(self.root / "settings" / "projects" / "foo.json",
+               {"schema": "settings-project.v1", "project": "foo", "settings": {"do_not_translate": ["OnlyFoo"]}})
+        self.assertIn("OnlyFoo", brand_list.effective("parser", project="foo"))
+        self.assertNotIn("OnlyFoo", brand_list.effective("parser", project="Foo"))
+        # The guard itself, without the answer memo: the variant maps to a path that never exists.
+        self.assertNotEqual(brand_list._override_file("Foo", self.root).name, "Foo.json")  # noqa: SLF001
+        self.assertEqual(brand_list._override_file("foo", self.root).name, "foo.json")  # noqa: SLF001
+
     def test_switch_off_applies_to_one_project_or_all(self):
         """A shipped term can be switched off for a project or everywhere, and back on."""
         self.assertTrue(brand_list.set_default_off("Google", True, project="p"))
