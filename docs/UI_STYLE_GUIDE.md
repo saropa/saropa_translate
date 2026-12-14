@@ -369,6 +369,11 @@ except a spinner. Under reduce motion nothing moves.
     - Only a log box scrolls itself, and only while already scrolled to its end. Pages never scroll themselves. The
       browser dashboard keeps the old page on screen until the new one is ready.
     - Notices: only a job ending or failing (7.6). No notice for a job starting and no progress notices.
+17. **Every collapsible section shows a count pill in its header.** The count of what is inside (0 included), drawn by
+    `kit.fold` and the grouped list's collapsed groups only; no screen draws its own pill and none uses a raw
+    `<details>`. A section whose content cannot be counted (a form, free text, buttons) passes `fact` instead, its one key fact,
+    which marks it countless and is the pill's words. `extension/test/unit/screens.collapsible.test.ts` fails on a header
+    without a pill and on a fold built outside `kit.fold`.
 
 ## 8. Before a screen goes to the owner
 

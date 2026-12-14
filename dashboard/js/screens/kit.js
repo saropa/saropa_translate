@@ -660,7 +660,11 @@
 
   /**
    * A collapsible section on the native <details>, so Tab, Enter and Space work without extra code.
-   * spec: {id (remembered by it), title, count (drawn as a pill), countLabel (its unit, "4 models"), level and word (the header's status, so a closed part
+   * Every header carries a pill (style guide 7.17): the count of what is inside (0 included), or, for a fold whose content cannot be
+   * counted (a form, free text, buttons), spec.fact, the one key fact as the pill's words ("Draft", "Off"); a fact marks the fold
+   * data-countless. A fold with neither is drawn without a pill and marked data-pill="missing", which
+   * screens.collapsible.test.ts fails on.
+   * spec: {id (remembered by it), title, count (drawn as a pill), countLabel (its unit, "4 models"), fact (see above), level and word (the header's status, so a closed part
    * never hides a warning), note (a short line on the header), fixes (the header's warnings with their buttons, shown while closed), open (default when the user never
    * chose; closed otherwise), class, titleClass, children, onToggle(open)}.
    * Returns {node, body, update(next), isOpen(), setOpen(open), reveal(), defaultOpen(open), restore()}.
@@ -714,6 +718,16 @@
         // The count is a pill named by its unit (n.countLabel, "4 models"), never a bare number.
         if (!none) { pill(counter, n.count, n.countLabel); }
       }
+      // A countless fold (form, free text) shows its one key fact in the same pill; the fact wins over a missing count.
+      if (n.fact !== undefined && n.fact !== null && n.fact !== "") {
+        counter.hidden = false;
+        // The fact is the explicit mark that this fold's content is not countable (the collapsible test allows only these).
+        node.dataset.countless = "true";
+        counter.textContent = String(n.fact);
+        pill(counter, 0, String(n.fact));
+      }
+      // Tell the checks whether the header ended up with a pill: a fold without one (and not marked countless) is a defect.
+      node.dataset.pill = counter.hidden ? "missing" : "shown";
       if ("level" in n) {
         badge.update({ level: n.level, word: n.word });
         statusFrame(node, n.level);
@@ -749,7 +763,7 @@
     // For the header's Expand All button (closedSections): the same act as a click, so a
     // later redraw cannot close the section again, and where the keyboard goes afterwards.
     node.saropaSection = { head: summary, closed: function () { return !isOpen(); }, open: function () { choose(true); } };
-    update({ title: s.title, count: s.count, countLabel: s.countLabel, level: s.level, word: s.word, note: s.note, fixes: s.fixes });
+    update({ title: s.title, count: s.count, countLabel: s.countLabel, fact: s.fact, level: s.level, word: s.word, note: s.note, fixes: s.fixes });
     restore();
     return { node: node, body: body, update: update, isOpen: isOpen, setOpen: setOpen,
       reveal: function () { setOpen(true); }, defaultOpen: defaultOpen, restore: restore };
