@@ -4,6 +4,28 @@ Plan: `plans/history/2026.12/2026.12.13/qwen4_llamacpp_8gb.md` (tasks 1-3 merged
 (RTX 3070 8 GB, 32 GB RAM) and the owner's go-ahead for each install and download. Tick each box and
 write the numbers in the Results section. File a bug in `bugs/` for anything that fails.
 
+## Done: the install runs the measurements itself
+
+Owner ruling (2026-12-14): the extension runs these checks as part of the model install, so nobody runs them by
+hand. When the llama.cpp download finishes, `llamacpp download` runs the install checks in the same run
+(`hub.engines.install_checks.run_llamacpp`); Setup > Engine > Model checks shows the result card, and Check This Model
+runs them again. Implemented and tested with fake engines (`hub/tests/test_install_checks.py`):
+
+- [x] Section 4: first load time, texts a minute, dedicated and shared graphics memory (the shared figure of the
+      server's own process), system memory used, and the layers in system memory (`n_cpu_moe`).
+- [x] Section 5: the free card memory after load, and the split trial (fewer layers in system memory, run only when
+      over 1 GB is free) with its speed. The fit constants stay estimates in `fit.py`; the measured free memory is
+      in the result card.
+- [x] Section 6: the expert cache trials at 1024 and 2048 MiB with their speeds. Each trial is switched off again
+      when it ends.
+- [x] The Results table below is filled by the card, not by hand.
+
+First result arrives on the first install run: every number above (this PC has no recorded run yet).
+
+Still a person's step: sections 1-3 are the install itself (the person presses Install llama.cpp and Download), and
+section 7's quality comparison against qwen3.5:9b (Compare Models, already in the extension) answers decision D7,
+which is the owner's and stays a plain note: nothing picks the llama.cpp model as the default until it is ruled.
+
 ## 1. Status before anything is installed
 
 - [ ] Open Setup > Engine. The Models section shows the llama.cpp card for Qwen4-35B-A3B.

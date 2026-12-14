@@ -28,6 +28,7 @@ import { EnginesData, CliModelRow, CliCommand, CliOnline, REFRESH_ARGS } from ".
 import { KeysData } from "../../checks/kinds/keys";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
+import { CHECKS_ANCHOR, CHECKS_OP, ChecksView, checksView, runCheckModel } from "./enginesChecks";
 import { SIGNIN_ANCHOR, SigninPending, SigninView, runSignin, signinConfirm, signinView } from "./enginesSignin";
 import { StartOllamaData, canStartOllama, startOllama, startOllamaKey } from "../ollamaStart";
 import { setupLevel, StatusLevel } from "../status";
@@ -390,6 +391,8 @@ export interface EnginesView {
   program: ProgramView | null;
   /** The Start Ollama at sign-in card (enginesSignin.ts); null with a tool that reports no sign-in facts. */
   signin: SigninView | null;
+  /** The closed Model checks section (enginesChecks.ts); set by the controller, null when there is no installed model. */
+  checks?: ChecksView | null;
   /** The closed Speed test section; set by the controller (benchmarkSpeed.ts speedSection). */
   speed?: ReturnType<typeof speedSection>;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
@@ -1551,6 +1554,8 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
 export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
   { fn: "engines.ollama_signin", label: "Start Ollama at Sign-In", gate: "write" },
+  // The closed Model checks section (enginesChecks.ts): runs the install checks on one downloaded model.
+  { fn: "engines.check_model", label: "Check This Model", gate: "model" },
   { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
   { fn: "engines.online", label: "Check Again", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
@@ -1702,6 +1707,8 @@ export const controller: TabController = {
         ? { ...row, fix: row.fix ? inLlamaCard(row.fix) : row.fix, actions: row.actions.map(inLlamaCard) } : row));
     }
     view.signin = signinCard(ctx);
+    // The closed Model checks section: one card per installed model, from the stored install checks.
+    view.checks = checksView(engineData(ctx)?.cli.models || [], engineData(ctx)?.cli.install_checks, (file) => ctx.ref(file));
     // The closed Speed test section (benchmarkSpeed.ts).
     view.speed = speedSection(ctx);
     // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
@@ -1782,6 +1789,9 @@ export const controller: TabController = {
       case "signin":
       case "signinCheck":
         return SIGNIN_ANCHOR;
+      case CHECKS_OP:
+        // Check This Model sits in the Model checks section; its run line and result open there.
+        return CHECKS_ANCHOR;
       case "download":
       case "makeDefault":
       case "undoDefault":
@@ -1970,6 +1980,11 @@ export const controller: TabController = {
         return;
       }
       ctx.refresh();
+      return;
+    }
+    // Check This Model: the click is the go-ahead, so it runs at once (enginesChecks.ts).
+    if (op === CHECKS_OP) {
+      await runCheckModel(args, ctx, engineData(ctx)?.cli.models || [], engineData(ctx)?.cli.install_checks);
       return;
     }
     // The sign-in card's Check Again, for entries that could not be read.

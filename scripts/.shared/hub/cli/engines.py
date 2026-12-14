@@ -5,6 +5,7 @@ Command (``scripts/translate.py engines ...``)::
     engines status       [--format text|json] [--warn-days N]
     engines online       [--format text|json] [--refresh] [--max-age-hours H]
     engines pull TAG     [--format text|jsonl]
+    engines check-model TAG [--format text|jsonl]
     engines trial        [--old TAG] [--new TAG] [--size 20|50|100] [--locale L ...] [--format text|json]
     engines make-default TAG [--format text|json]
     engines go-back      [--format text|json]
@@ -29,6 +30,11 @@ Command (``scripts/translate.py engines ...``)::
   reuses a result younger than ``--max-age-hours``.
 * ``pull`` downloads one model, with progress (done of total, percent).
   Owner go-ahead for that run (``SAROPA_TRANSLATE_OWNER_GO``).
+  After the download the install checks run by themselves (``check-model``).
+* ``check-model`` runs the install checks on one installed model (memory fit with resident models counted, load,
+  speed, card and CPU split, the offload gate; for the llama.cpp model also memory, speed and the split and
+  cache trials) and keeps the result for the Engine screen (``hub.engines.install_checks``). It loads the
+  model, so it needs the owner go-ahead for this run (the download's go-ahead covers the chained run).
 * ``trial`` runs old and new on the same sample with the hard checks; writes
   nothing to any project. Owner go-ahead for that run.
 * ``make-default`` stores the model table choice (the old pipeline and the
@@ -104,13 +110,13 @@ from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
 from hub.l10n import t
 from hub.models import model_local, model_pick, model_registry, model_settings
 
-from . import _common, _engines_data
+from . import _common, _engines_checks, _engines_data
 
 NAME = "engines"
 # Download progress goes to the run bar in megabytes (whole numbers); the GB text rides along as the item.
 MB = 1_000_000
 HELP = "engines.help"
-ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
+ACTIONS = ("status", "online", "pull", "check-model", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
            "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
@@ -200,9 +206,9 @@ def configure(parser) -> None:
         p = sub.add_parser(name, help=t(f"engines.{name.replace('-', '_')}.help"))
         p.add_argument("--registry", default=None, metavar="FILE", help=t("engines.opt.registry"))
         # pull and ollama stream one JSON line per event; the others print one document.
-        choices = ("text", "jsonl") if name in ("pull", "ollama") else ("text", "json")
+        choices = ("text", "jsonl") if name in ("pull", "ollama", "check-model") else ("text", "json")
         p.add_argument("--format", choices=choices, default="text", help=t("engines.opt.format"))
-        if name in ("pull", "make-default", "remove"):
+        if name in ("pull", "make-default", "remove", "check-model"):
             p.add_argument("tag", help=t("engines.opt.tag"))
         if name == "nllb-folder":
             p.add_argument("path", help=t("engines.opt.path"))
@@ -335,13 +341,15 @@ def _registry(args) -> tuple[list[dict], dict]:
 # ---- status ------------------------------------------------------------------------------
 
 
-def load_memory(reader, resources, sizes=None, num_ctx: int = 0) -> list[dict]:
+def load_memory(reader, resources, sizes=None, num_ctx: int = 0, offload_ok: tuple[str, ...] = ()) -> list[dict]:
     """Installed models a load would be refused for right now, with the refusal's code and numbers.
 
     Read only (two GETs and the graphics card query; nothing is loaded or run), so a screen can warn
     before the confirm click. The check at model load stays the gate. A model already fully on the
     card is left out, as the gate skips it too. With *sizes* (``LoadedSizes``) a model found loaded
-    is measured at its own context size, and the need at *num_ctx* uses the measured figure.
+    is measured at its own context size, and the need at *num_ctx* uses the measured figure. Memory held by
+    other resident models counts as free (a load unloads them), and a model in *offload_ok* whose speed
+    partly on the CPU was measured as usable is left out, as the gate skips its check too.
     """
     from hub.engines.ollama import (  # noqa: PLC0415
         NotEnoughVram,
@@ -349,6 +357,7 @@ def load_memory(reader, resources, sizes=None, num_ctx: int = 0) -> list[dict]:
         OllamaUnavailable,
         fully_resident,
         read_gpu_apps,
+        reclaimable_vram,
         vram_refusal,
     )
 
@@ -372,7 +381,10 @@ def load_memory(reader, resources, sizes=None, num_ctx: int = 0) -> list[dict]:
         if not tag or not isinstance(size, int) or fully_resident(loaded, tag):
             continue
         measured = sizes.get(tag, model.get("digest"), num_ctx) if sizes is not None else None
-        refused = vram_refusal(tag, size, readings, measured)
+        # The owner's gate: a listed model with a usable measured speed partly on the CPU is not warned about.
+        if tag in offload_ok and sizes is not None and sizes.offload_usable(tag, model.get("digest")):
+            continue
+        refused = vram_refusal(tag, size, readings, measured, reclaimable_vram(loaded, tag))
         if isinstance(refused, NotEnoughVram):
             if not apps:
                 apps.append(read_gpu_apps(resources))
@@ -414,7 +426,8 @@ def gather_status(args, root: Path) -> dict:
     # The page's commands, licenses, measured numbers and engine rows (owner rulings; hub.engines.commands).
     commands.enrich(status, models, quality=_quality, plat=_platform(), which=_which)
     # Free graphics memory against each installed model, only while the server can say what it holds.
-    status["memory"] = (load_memory(_read_client(), resources, LoadedSizes(root), engine_settings.load(root).num_ctx)
+    status["memory"] = (load_memory(_read_client(), resources, LoadedSizes(root), engine_settings.load(root).num_ctx,
+                                    tuple(engine_settings.load(root).offload_models))
                         if local.state == upgrade.RUNNING else [])
     # The program-folder card (Setup > Engine): whether a move can be offered here and whether one stopped part way.
     # Reads one small file of the tool's own; nothing of Ollama's is read or changed.
@@ -424,6 +437,8 @@ def gather_status(args, root: Path) -> dict:
     status["ollama_data"] = _engines_data.overview(root, _platform() == commands.WINDOWS)
     # The Start at sign-in card: what this user's sign-in entries hold now (read only).
     status["signin"] = signin.read_state(_signin_entries(_platform()), _signin_launch(root))
+    # The install checks' kept results (Setup > Engine > Model checks); read only, one small file.
+    _engines_checks.attach_to_status(status, root)
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status
@@ -554,7 +569,36 @@ def _pull(args, root: Path) -> int:
             return _common.FAILED
         _failure(args, exc, t("engines.pull.failed", tag=args.tag, error=str(exc)))
         return _common.FAILED
+    # The download is done: the install checks run in this same run (the download click is their go-ahead).
+    _install_checks(args, root, args.tag, client)
     return _common.OK
+
+
+def _install_checks(args, root: Path, tag: str, client=None) -> dict | None:
+    """Run the install checks for *tag* and keep the result; returns the record, or None when they could not start.
+
+    Never raises and never changes the caller's exit code: a download that succeeded stays a success even when
+    a check cannot run (the checks' own rows say what happened and what to do).
+    """
+    try:
+        models, _meta = _registry(args)
+        name = _engines_checks.display_name(tag, models)
+        return _engines_checks.execute(tag, root, fmt=args.format, name=name, client=client or _action_client(),
+                                       resources=_resources(), settings=engine_settings.load(root), now=_now)
+    except Exception as exc:  # noqa: BLE001 - see the docstring: the install already succeeded
+        eventlog.write("engines.checks.failed", {"tag": tag, "error": str(exc)})
+        return None
+
+
+def _check_model(args, root: Path) -> int:
+    """``check-model``: run the install checks on one model now (the Check This Model button)."""
+    try:
+        client = _action_client()
+    except NoGoAhead as exc:
+        _no_go(args, exc)
+        return _common.USAGE
+    record = _install_checks(args, root, args.tag, client)
+    return _common.OK if record is not None else _common.FAILED
 
 
 def _ollama_update_hint() -> None:
@@ -1927,7 +1971,7 @@ def _ollama_data_move(args, root: Path) -> int:
     return _engines_data.move(args, root, windows=_platform() == commands.WINDOWS, which=_which, no_go=_no_go)
 
 
-HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
+HANDLERS = {"status": _status, "online": _online, "pull": _pull, "check-model": _check_model, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
             "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move,
             "ollama-signin": _signin, "ollama-data": _ollama_data, "ollama-data-move": _ollama_data_move}

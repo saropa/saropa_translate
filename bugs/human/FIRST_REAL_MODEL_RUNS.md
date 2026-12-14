@@ -34,10 +34,14 @@ file to `plans/history/` when every item is recorded.
    real model trial and download from Setup > Engines (owner click). Also step B4: prove once that the
    registry hash equals the local digest of one installed model (network only, no model run); until
    then `digest_check.proven` stays false and the same-tag newer-build check stays off.
-7. **Qwen4-35B-A3B on 8 GB**: steps in `QWEN4_LLAMACPP_8GB_PC_CHECKS.md` (this folder).
+7. **Qwen4-35B-A3B on 8 GB**: steps in `QWEN4_LLAMACPP_8GB_PC_CHECKS.md` (this folder). Sections 4 to 6 (load,
+   memory, speed, split and cache trials) now run by themselves when the download finishes (Model checks card); the
+   first result arrives on the first install run. Section 7 (quality, decision D7) stays the owner's.
 8. **Plural "one" wording and engine output checks**: section A below (merged from
    `MODEL_RUN_CHECKS_PLURAL_AND_SCRIPT.md`).
-9. **Speed of a model partly on the CPU**: section B below (merged from `OLLAMA_OFFLOAD_SPEED_CHECK.md`).
+9. **Speed of a model partly on the CPU**: section B below (merged from `OLLAMA_OFFLOAD_SPEED_CHECK.md`). Now measured
+   by the install checks after a model install (Model checks card, Check This Model); the first result arrives on the
+   first install run of that model. The code change in section B (the gate) is done.
 
 ## A. Plural "one" wording and engine output checks
 
@@ -90,6 +94,12 @@ Write any failure up as a new report in `bugs/` and tell the hub thread; tick it
 filled in and nothing failed.
 
 ## B. Speed of a model run partly on the CPU through Ollama
+
+Done 2026-12-14: the steps below are automated. After a model install (and from Check This Model on Setup > Engine >
+Model checks) the tool loads the model, answers three short prompts, and records the CPU/GPU split and the last
+rate; a model in `offload_models` skips the pre-load check only when that rate is at least 5 tokens a second. No
+person runs `ollama run` by hand. The report is archived at
+`plans/history/2026.12/2026.12.14/engine_ollama_vram_check_ignores_resident_and_offload.md`.
 
 Report: `bugs/engine_ollama_vram_check_ignores_resident_and_offload.md` (its one open item). The owner ruled
 that a model listed in the engine setting `offload_models` may skip the graphics memory check before load

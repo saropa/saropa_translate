@@ -100,6 +100,16 @@ class LoadedSizes:
         row["bytes"] = held
         self._write(models)
 
+    def offload_usable(self, model: str, digest: str | None) -> bool:
+        """True when this build's speed partly on the CPU was measured by the install checks and is usable.
+
+        The owner's gate for ``offload_models``: a listed model skips the pre-load memory check only after
+        this holds. The measurement lives beside this file (``install_checks.CheckStore``).
+        """
+        from hub.engines.install_checks import CheckStore  # noqa: PLC0415 - install_checks imports this module
+
+        return CheckStore(self.path.parents[1]).offload_usable(model, digest)
+
     def failed(self, model: str, digest: str | None, num_ctx: int) -> None:
         """Drop the figure after a load it admitted did not end fully on the card."""
         if not digest:

@@ -3,6 +3,16 @@
 Status: Closed. See "Closing (2026-12-13)" at the end.
 already be done"). Check each item against main before working on it.
 
+## Done (2026-12-14)
+
+- Items 1 and 4 (the PC measurements: load time, speed, memory, fit constants, `n_cpu_moe`, `--moe-cache-mib`) are
+  now automatic steps of the install: `llamacpp download` runs `hub.engines.install_checks.run_llamacpp` when the files
+  are complete, and Setup > Engine > Model checks shows the result card with Check This Model to run it again.
+  Tests: `scripts/.shared/hub/tests/test_install_checks.py`, `extension/test/unit/engines.checks.test.ts`.
+- First result arrives on the first install run (not an owner chore).
+- Item 3 (default on 8 GB cards, D7) stays the owner's ruling and a plain note; it waits on the quality comparison in
+  Compare Models.
+
 ## Background
 
 On 2026-12-05 the owner pasted a guide on running Qwen4-35B-A3B on an 8 GB card with llama.cpp hybrid

@@ -431,6 +431,10 @@ body.vscode-reduce-motion .engines-node { animation: none; }
 .engines-baseline-title { display: flex; gap: 6px; align-items: center; font-weight: 600; margin: 0; }
 
 /* Unused Ollama files: plain lines in one container, no inner boxes. */
+/* Model checks section: one card per model, its checks as a plain list (the icons carry the status). */
+.engines-check-card { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.engines-check-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.engines-check-line p { margin: 0 0 0 24px; }
 .engines-blobs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .engines-blobs-store { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .engines-blobs-path { font-family: var(--kit-mono, monospace); overflow-wrap: anywhere; }

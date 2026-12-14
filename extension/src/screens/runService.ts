@@ -377,6 +377,8 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
     case "bench_speed":
       return "speed_test";
     case "engines":
+      // Both model runs of "engines" (trial, check-model) are listed as a trial: the daemon has no kind of its own for
+      // the install checks, and a trial is the closest (a model loaded for sample work).
       return "trial";
     case "semantic_check":
       return "meaning_check";
@@ -605,6 +607,7 @@ export function isPausable(request: Pick<RunRequest, "script" | "args">): boolea
  *   variants --adapt                   regional texts adapted by the model;
  *   bench_run, bench_speed             Compare Models and its speed test;
  *   engines trial                      a new model tried on sample texts;
+ *   engines check-model                the install checks of one downloaded model (queued as a "trial" job);
  *   semantic_check                     the meaning check (an embedding model).
  * Not model runs: downloads, removals and starting Ollama (no model does work), previews that count only (--dry-run).
  */
@@ -629,7 +632,8 @@ export function isModelRun(request: Pick<RunRequest, "script" | "args">): boolea
     case "semantic_check":
       return true;
     case "engines":
-      return action === "trial";
+      // Check This Model (Setup > Engine > Model checks) loads the model like a trial does, so it is one model run too.
+      return action === "trial" || action === "check-model";
     default:
       return false;
   }

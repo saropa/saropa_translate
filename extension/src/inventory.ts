@@ -384,6 +384,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.ollama", "engines"),
   // Start Ollama when this user signs in: state read with the status, on and off behind a confirmation (Windows).
   control("engines.ollama_signin", "engines"),
+  // Runs the install checks on one downloaded model (Setup > Engine, "Model checks"); the click is the go-ahead.
+  control("engines.check_model", "engines"),
   // Moves the Ollama program to another folder by reinstalling it there (Windows; download and confirmation in its card).
   control("engines.ollama_move", "engines"),
   // Sizes of Ollama's logs and update downloads (read with the status) and their Clean Up (confirmed; Windows).

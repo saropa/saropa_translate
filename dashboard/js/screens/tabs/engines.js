@@ -1381,6 +1381,53 @@
     return card;
   }
 
+  /**
+   * One result line of a model's checks: its status icon, label and value, then the detail and the fix as muted
+   * text. A line with level attention or problem always has a fix (enginesChecks.ts draws one without it neutral).
+   */
+  function checkLine(line, next) {
+    return el("li", { class: "engines-check-line" }, [
+      kit.status({ level: line.level, compact: true }).node,
+      el("strong", { text: line.label }), el("span", { text: " " + line.value }),
+      line.detail ? el("p", { class: "kit-muted", text: line.detail }) : null,
+      // The card's closing sentence is the first fix: a fix is said once per card, never twice.
+      line.fix && line.fix !== next ? el("p", { class: "kit-muted", text: line.fix }) : null]);
+  }
+
+  /** One model's card in the Model checks section: version, verdict, the checks, what to do next, Check This Model. */
+  function checkCard(ctx, c) {
+    const kids = [el("h3", { class: "engines-section-title", text: c.version })];
+    if (c.unchecked) {
+      // No record yet: one neutral sentence says when checks run and what the button does.
+      kids.push(el("p", { class: "kit-muted", role: "status", text: ctx.t("engines.checks.none") }));
+    } else {
+      // One status icon with the verdict; neutral stays an outline circle, never a warning.
+      kids.push(el("p", { class: "engines-check-headline", role: "status" },
+        [kit.status({ level: c.level, compact: true }).node, el("span", { text: " " + (c.headline || "") })]));
+      if (c.ran) {
+        // The tool's own 12-hour time and length of the run.
+        kids.push(el("p", { class: "kit-muted", text: c.ran.elapsed ? ctx.t("engines.checks.ran", { time: c.ran.time, elapsed: c.ran.elapsed })
+          : ctx.t("engines.checks.ran_time", { time: c.ran.time }) }));
+      }
+      if (c.lines.length) { kids.push(el("ul", { class: "engines-check-lines" }, c.lines.map(function (line) { return checkLine(line, c.next); }))); }
+      if (c.next) { kids.push(el("p", { text: c.next })); }
+      c.waiting.forEach(function (w) { kids.push(el("p", { class: "kit-muted", text: w })); });
+    }
+    const buttons = [kit.button({ label: ctx.t(c.button.label), kind: "secondary", onClick: function () { ctx.op(c.button.op, c.button.args); } })];
+    // The log is offered only when the run wrote one.
+    if (c.logRef) {
+      buttons.push(kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(c.logRef); } }));
+    }
+    kids.push(el("div", { class: "kit-actions" }, buttons));
+    return el("div", { class: "engines-check-card", role: "group", "aria-label": ctx.t("engines.checks.card", { version: c.version }) }, kids);
+  }
+
+  /** The Model checks section's body: one card per installed model, then the run slot of the Check This Model click. */
+  function checksPart(ctx, v) {
+    return v.cards.map(function (c) { return checkCard(ctx, c); }).concat([slot("checks")]);
+  }
+
   function programPart(ctx, p, asked) {
     const children = [el("p", {}, [el("span", { text: ctx.t("engines.program.folder") + " " }),
       el("code", { class: "engines-blobs-path", text: p.folder })])];
@@ -1643,6 +1690,18 @@
       } }];
   }
 
+  /**
+   * The fix lines of the Model checks section while it is closed: each model whose verdict needs the person, with the
+   * tool's own sentence saying what to do. The section opens by itself on such a verdict, so this shows only after
+   * the person closed it.
+   */
+  function checksFixes(v) {
+    if (!v) { return []; }
+    return v.cards.filter(function (c) { return warns(c.level); }).map(function (c) {
+      return { level: c.level, text: c.version + ": " + (c.next || c.headline || ""), key: [c.tag, c.level, c.next], control: null };
+    });
+  }
+
   /** The fixes of the online engines section: one line per service or engine with a warning. */
   function onlineFixes(ctx, rows, reveal) {
     return rows.filter(function (r) { return warns(r.level); }).map(function (r) {
@@ -1730,7 +1789,7 @@
   }
 
   /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
-  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", ollamaData: "folders", about: "folders", speed: "speed" };
+  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", checks: "checks", engines: "online", settings: "online", program: "folders", ollamaData: "folders", about: "folders", speed: "speed" };
 
   /**
    * The expander inside a section that holds each confirmation anchor: a question must never open inside a closed
@@ -1970,6 +2029,13 @@
       const signin = signinFixes(ctx, view.signin);
       sections.signin.node.hidden = !view.signin;
       sections.signin.update({ level: warnLevel(signin), count: null, note: "", fixes: signin });
+      // Model checks: the header carries the worst verdict inside; a verdict that needs the person opens the section by itself.
+      const checks = view.checks || null;
+      const checkLines = checksFixes(checks);
+      sections.checks.node.hidden = !checks;
+      sections.checks.update({ level: checks && checks.level !== "neutral" ? checks.level : null,
+        count: null, note: "", fixes: checkLines });
+      sections.checks.defaultOpen(checkLines.length > 0);
       const online = onlineFixes(ctx, shownEngines, revealEngine);
       const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
       sections.online.node.hidden = !(shownEngines.length || view.keysNote || (view.hiddenEngines || []).length || switches);
@@ -2052,7 +2118,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "llamacpp", "speed"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -2210,6 +2276,7 @@
         function (d) { return dataPart(ctx, d.data, d.asked); });
       redraw("signin", view.signin ? { signin: view.signin, asked: asked === "signin" } : null,
         function (d) { return signinPart(ctx, d.signin, d.asked); });
+      redraw("checks", view.checks || null, function (v) { return checksPart(ctx, v); });
       // The model list's background facts, under their own plain heading (no section inside a section).
       redraw("aboutHead", true, function () { return [el("h3", { class: "engines-section-title", text: ctx.t("engines.about.title") }), slot("about")]; });
       // Read Model Licenses and what the last click recorded.
@@ -2281,13 +2348,15 @@
         ["llama", "settings", "online", "files", "cleanup", "about"].forEach(function (name) { mores[name] = more(name); });
         sections.models = section("models", ctx.t("engines.models.title"));
         sections.signin = section("signin", ctx.t("engines.signin.title"));
+        // Closed by default: the install checks run by themselves after a download.
+        sections.checks = section("checks", ctx.t("engines.checks.title"));
         sections.online = section("online", ctx.t("engines.engines.title"));
         sections.folders = section("folders", ctx.t("engines.folders.title"));
         // The speed test, closed: an occasional measurement, not a setup step.
         sections.speed = section("speed", ctx.t("benchmark.speed.title"));
         // The headline and steps first, then what the person was just offered or told, then the closed sections.
         ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
-        ["models", "signin", "online", "speed", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
+        ["models", "signin", "checks", "online", "speed", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
         // The usable models, then the larger model under its own title, then the closed groups.
         // Density limit: the first rows, then three labeled expanders (more models, the larger model, backup models
         // and memory). Everything that stood open before is still in the section, one click deeper.
@@ -2299,6 +2368,7 @@
         parts["models-list"].appendChild(models.node);
         parts["models-folded"].appendChild(foldedModels.node);
         sections.signin.body.appendChild(part("signin"));
+        sections.checks.body.appendChild(part("checks"));
         sections.speed.body.appendChild(part("speed"));
         ["enginesTop", "engines-list", "keysNote"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
         sections.online.body.appendChild(mores.online.node);
