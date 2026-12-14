@@ -26,7 +26,7 @@ import { StatusLevel } from "./status";
 // "activity" (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the one view of what runs, waits and finished today, a
 // Translate tab right after the home, also reached from the top of the sidebar and the status bar.
 export const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "benchmark", "translate", "activity", "review", "finish", "problems",
-  "issues", "reports", "logs", "website"] as const;
+  "issues", "reports", "logs", "website", "translators"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -73,7 +73,8 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   run: ["translate", "activity", "review", "finish", "website"],
   // W9: Overview left this screen; its language table is the Translate home's. Logs follows Reports: the run logs
   // read in place (owner: "those logs should be surfaced in the web views").
-  audit: ["problems", "issues", "reports", "logs"],
+  // For Translators is last: the manual tools that need someone who reads the language, opened only by a click (no badge).
+  audit: ["problems", "issues", "reports", "logs", "translators"],
 };
 
 /**

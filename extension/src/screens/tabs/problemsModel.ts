@@ -283,6 +283,8 @@ export interface RowView {
    */
   allow: AllowKind | null;
   actions: RowAction[];
+  /** The hand tools offered on the For Translators tab only (problemsModel.translatorActions); absent on rows that have none. */
+  translatorActions?: RowAction[];
   /**
    * The number of the open issue this row belongs to in the tool's issue record (Audit > Issues), or
    * null: the row then links to it. Filled by the controller from the "issues" check.
@@ -729,30 +731,21 @@ export function repeatRevertable(p: Pick<Problem, "kind" | "severity" | "checks"
     && checks.length > 0 && checks.every((c) => REPEAT_CHECKS.includes(c));
 }
 
-/** The actions a problem row offers, worst-fit last; the screen shows the first ones as buttons. */
-export function problemActions(p: Problem, repair: Repair | null, models: boolean): RowAction[] {
+/**
+ * The actions a problem row offers in the main flow (Problems), worst-fit last; the screen shows the first ones as
+ * buttons. The tools that need someone who reads the language (Edit, It's Fine, Allow This Difference, Add to
+ * Glossary, Check Meaning with Model) are not here: translatorActions lists them, and the For Translators tab shows them.
+ */
+export function problemActions(p: Problem, repair: Repair | null, _models: boolean): RowAction[] {
   const actions: RowAction[] = [];
   if (repair) {
     actions.push("fix");
-  }
-  actions.push("edit");
-  // "It's fine" records an accepted check; one call accepts one check, so only one-check rows offer it.
-  if (p.severity !== "missing" && (p.checks || []).length === 1) {
-    actions.push("fine");
   }
   if ((KEEP_KINDS as readonly string[]).includes(p.kind) || p.severity === "missing") {
     actions.push("keepText");
   }
   if ((KEEP_KINDS as readonly string[]).includes(p.kind) && keepWords(p.english).length) {
     actions.push("keepWord");
-  }
-  // Allow This Difference only where one of the two project lists silences the row's own check.
-  if (allowKindOf(p)) {
-    actions.push("allowDiff");
-  }
-  // A glossary entry needs an English term to start from; every problem row of a text has one.
-  if (p.english.trim()) {
-    actions.push("glossary");
   }
   // Wrong-script text: the bulk way back to English, before the one-at-a-time Remove (hundreds of rows at once).
   if (revertable(p)) {
@@ -765,12 +758,51 @@ export function problemActions(p: Problem, repair: Repair | null, models: boolea
   if (placesOf(p).length) {
     actions.push("where");
   }
-  // Check Meaning runs a model, so it is offered only where model runs are allowed (`models`); it is no longer a
-  // developer function (gap 18). A missing text has no translation to compare.
+  return actions;
+}
+
+/**
+ * The hand tools of a problem row, offered only on For Translators (plans/non_native_fix_flow.md section c): Edit and
+ * It's Fine, Allow This Difference and Add to Glossary judge the language itself, and Check Meaning with Model reads
+ * both texts. Nothing is dropped from the product: each tool moved here with its handler unchanged.
+ */
+export function translatorActions(p: Problem, models: boolean): RowAction[] {
+  const actions: RowAction[] = ["edit"];
+  // "It's fine" records an accepted check; one call accepts one check, so only one-check rows offer it.
+  if (p.severity !== "missing" && (p.checks || []).length === 1) {
+    actions.push("fine");
+  }
+  // Allow This Difference only where one of the two project lists silences the row's own check.
+  if (allowKindOf(p)) {
+    actions.push("allowDiff");
+  }
+  // A glossary entry needs an English term to start from; every problem row of a text has one.
+  if (p.english.trim()) {
+    actions.push("glossary");
+  }
+  // Check Meaning runs a model, so it is offered only where model runs are allowed (`models`). A missing text has
+  // no translation to compare.
   if (models && p.severity !== "missing") {
     actions.push("meaning");
   }
   return actions;
+}
+
+/**
+ * True when a row offers an action in either place: the main flow (`actions`) or the For Translators tab
+ * (`translatorActions`). Handlers use it so a hand tool still works from its new tab, and a held row's Edit (which
+ * stays in `actions`) still works from Problems.
+ */
+export function offers(row: Pick<RowView, "actions"> & { translatorActions?: readonly RowAction[] }, action: RowAction): boolean {
+  return row.actions.includes(action) || !!row.translatorActions?.includes(action);
+}
+
+/**
+ * Where a next-step button goes in a row's main-flow actions: right after the rule fix when there is one, else first.
+ * (It followed Edit before Edit moved to For Translators; Edit no longer sits in this list.)
+ */
+function afterFix(actions: readonly RowAction[]): number {
+  return actions.includes("fix") ? actions.indexOf("fix") + 1 : 0;
 }
 
 /** How rows become tokens: the controller passes ctx.ref with the project folder applied. */
@@ -810,6 +842,8 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     // Check Meaning runs a model: offered only in a build that runs models, for everyone (gap 18). Fix (item 17):
     // with model runs off the menu still offered it and the click only said it could not run.
     const actions = problemActions(p, repair, translation);
+    // The hand tools for people who read the language: shown only on the For Translators tab.
+    const hand = translatorActions(p, translation);
     // A repeated or runaway text with no rule fix: the way back to English, placed before Remove like the script one.
     if (repeatRevertable(p, skip?.reason_key) && !actions.includes("revertEnglish")) {
       const at = actions.indexOf("remove");
@@ -818,11 +852,11 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     // D8: a plural form that needs new words can be sent to the model once more, as a gray next step beside Edit.
     // Only with model runs allowed, and never twice (a held row has it already).
     if (translation && skip?.reason_key === PLURAL_NEEDS_WORDS && !actions.includes("retry")) {
-      actions.splice(actions.indexOf("edit") + 1, 0, "retry");
+      actions.splice(afterFix(actions), 0, "retry");
     }
     // A looped or garbled saved value cannot be fixed by a rule: it needs new words. Retranslate queues it (no model run).
     if (needsRetranslation({ kind: p.kind, locale: p.locale, value: p.value }) && !actions.includes("retranslate")) {
-      actions.splice(actions.indexOf("edit") + 1, 0, "retranslate");
+      actions.splice(afterFix(actions), 0, "retranslate");
     }
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
@@ -843,6 +877,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       words: (KEEP_KINDS as readonly string[]).includes(p.kind) ? keepWords(p.english) : [],
       allow: allowKindOf(p),
       actions,
+      translatorActions: hand,
       issue: null,
       ...(p.removed && p.removed.count > 0 ? { removed: { count: p.removed.count, bySetting: p.removed.by_setting, repeat: !!p.removed.repeat } } : {}),
     };

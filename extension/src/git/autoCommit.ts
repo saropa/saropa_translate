@@ -71,7 +71,8 @@ export function readPending(value: unknown): Pending | null {
  * W9: Overview is no longer a tab; its writes now run from Problems (repairs card) and Translate (row actions).
  * Setup is left out: its after-translation steps run the project's own commands, not the tool's writes.
  */
-export const WRITING_TABS = new Set(["translate", "review", "problems"]);
+// "translators": its Edit and It's Fine writes are runs of tab "translators" (the forwarded Problems handlers run with its context).
+export const WRITING_TABS = new Set(["translate", "review", "problems", "translators"]);
 
 /** The languages a run wrote in this project folder; null when it wrote none there. */
 export function wroteIn(run: RunState, folder: string): string[] | "all" | null {

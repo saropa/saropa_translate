@@ -99,6 +99,7 @@ import {
   PathView, brokenSteps, countTexts, listedProblems, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
   retryCheckArgs, retryPlan, acceptHeldArgs, removalsView, screenRows,
 } from "./problemsModel";
+import { offers } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 // The Failed translations card: the report for an AI made after every check, its Copy, Open and Paste Fixes.
 import { FAILED_ANCHOR, copyFailed, dismissFailed, failedView, pastedAnswer } from "./problemsFailed";
@@ -111,6 +112,8 @@ import { modelLabel, queueArgs, selectionJson } from "./reviewModel";
 import { controller as issuesTab, fixProjectFiles, issuesState } from "./issues";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
+// Edit, It's Fine, Allow This Difference, Add to Glossary and Check Meaning with Model moved to the For Translators tab
+// (tabs/translators.ts CONTROLS); their handlers stay in this file, and that tab forwards to them.
 const CONTROLS: ControlSpec[] = [
   // Plan 4.7a R-P11: the primary names what Fix is ("by Rule"); it writes only fixes that need no checking.
   { fn: "repair.apply", label: "Fix Texts by Rule", gate: "write" },
@@ -126,8 +129,6 @@ const CONTROLS: ControlSpec[] = [
   { fn: "repair.apply", label: "Accept", gate: "write" },
   // R-P13: Undo on the Fix result line puts back exactly what that Fix wrote (restore of its run).
   { fn: "restore", label: "Undo", gate: "write" },
-  { fn: "set.value", label: "Edit", gate: "write" },
-  { fn: "set.accept_finding", label: "It's Fine", gate: "write" },
   // The Long texts list: a value over the length limit accepted as it is, with a one-line note (same record, Undo below).
   { fn: "set.accept_finding", label: "Accept This Text", gate: "write" },
   { fn: "set.unaccept_finding", label: "Undo", gate: "write" },
@@ -138,12 +139,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "repair.apply", label: "Revert to English", gate: "delete" },
   { fn: "keyscan.remove", label: "Remove Unused Text", gate: "delete" },
   { fn: "projconf.change", label: "Always Keep in English", gate: "write" },
-  // Settings UI plan 4.5: the project lists placed on the row they are about (tool's copy; Save to Project writes them).
-  { fn: "projconf.change", label: "Allow This Difference", gate: "write" },
-  { fn: "projconf.change", label: "Add to Glossary", gate: "write" },
   { fn: "catalog_check.init_baseline", label: "Hide Known Problems", gate: "write" },
   { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
-  { fn: "semantic_check", label: "Check Meaning with Model", gate: "model" },
   // The doubled plural form card: one press, every language file.
   { fn: "plural_forms.apply", label: "Fix Plural Texts", gate: "write" },
   // Owner report (Repair N Texts): a skipped language's file that lists a text twice, fixed in the Repairs needed card.
@@ -1246,7 +1243,7 @@ async function fixByRule(ctx: TabContext, rows: RowView[]): Promise<void> {
     // Only suggestions to check were chosen: the line names their fix, the Accept on each row.
     setNotice(ctx, "warn", review.length
       ? ctx.t("These suggestions need a check first. Read each one, then use Accept on its row.")
-      : ctx.t("None of these texts has a safe fix. Edit them or mark them as fine."));
+      : ctx.t("None of these texts has a safe fix. A person who reads the language can fix them by hand: open For Translators."));
     return;
   }
   await doFix(ctx, byRule);
@@ -1549,7 +1546,7 @@ function replaceRefused(mem: Memory, rows: RefusedRow[]): void {
  */
 function refusedView(mem: Memory, rows: readonly RowView[]): NonNullable<ProblemsState["importRefused"]> {
   return mem.importRefused.map((r) => ({ label: r.label, reason: r.reason,
-    id: rows.find((x) => x.locale === r.locale && x.key === r.key && x.actions.includes("edit"))?.id || null,
+    id: rows.find((x) => x.locale === r.locale && x.key === r.key && offers(x, "edit"))?.id || null,
     // Only the same-as-English rows get the key: the screen draws the button exactly where it is present.
     ...(r.override ? { accept: r.token } : {}) }));
 }
@@ -1947,8 +1944,8 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   const refused: Record<string, string> = {};
   for (const r of result?.refused || []) {
     const row = byRepair.get(r.id) || r.id;
-    // A refusal with no reason from the tool still names the way out (the row's Edit and It's Fine buttons).
-    refused[row] = r.reason || ctx.t("The write was refused. Edit the text or mark it as fine instead.");
+    // A refusal with no reason from the tool still names the way out (the For Translators tab's Edit and It's Fine buttons).
+    refused[row] = r.reason || ctx.t("The write was refused. A person who reads the language can fix or accept the text in For Translators.");
   }
   // No document at all (the run failed before writing): every row says why, none is lost silently. Stopped:
   // the result line says so once, and a red "Stopped." on every row would repeat it.
@@ -2005,7 +2002,7 @@ async function doRevert(ctx: TabContext, rows: RowView[], repeats = false): Prom
   const refused: Record<string, string> = {};
   for (const r of result?.refused || []) {
     // A refusal with no reason from the tool still names the way out (the row's Edit and Remove Translation).
-    refused[r.id] = r.reason || ctx.t("This text was not reverted. Edit it, or remove its translation by hand.");
+    refused[r.id] = r.reason || ctx.t("This text was not reverted. Open For Translators to edit it, or remove its translation.");
   }
   // No document at all (the run failed before writing): every row says why. Stopped: the result line says so once.
   if (!result && outcome.reason !== "cancel") {
@@ -2033,12 +2030,12 @@ async function doRevert(ctx: TabContext, rows: RowView[], repeats = false): Prom
   }
   if (!written.length) {
     setNotice(ctx, refusedCount ? "bad" : "neutral", refusedCount
-      ? ctx.t("Nothing was changed. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { refused: refusedCount })
+      ? ctx.t("Nothing was changed. Refused: {refused}. Each refused row says why; a person who reads the language can edit it or mark it as fine in For Translators.", { refused: refusedCount })
       : ctx.t("Nothing was changed. The chosen texts no longer need this."), false, outcome.log);
     return;
   }
   setResult(ctx, refusedCount ? "warn" : "ok", refusedCount
-    ? ctx.t("Texts back in English: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { written: written.length, refused: refusedCount })
+    ? ctx.t("Texts back in English: {written}. Refused: {refused}. Each refused row says why; a person who reads the language can edit it or mark it as fine in For Translators.", { written: written.length, refused: refusedCount })
     : repeats
       ? ctx.t("Repeated or runaway texts back in English: {count}. They are marked for the next translation run, and nothing was translated. A backup is kept.", { count: written.length })
       : ctx.t("Texts back in English: {count}. A backup is kept.", { count: written.length }), undo, subjectOf(ctx, writtenRows), outcome.log);
@@ -2068,10 +2065,10 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, out
     return;
   }
   if (refused) {
-    // The line names the fix: each refused row says why and keeps its Edit and It's Fine buttons.
+    // The line names the fix: each refused row says why; its Edit and It's Fine buttons are in For Translators.
     setResult(ctx, written ? "warn" : "bad", written
-      ? ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { written, refused })
-      : ctx.t("Nothing was changed. Refused: {refused}. Each refused row says why; edit it or mark it as fine.", { refused }),
+      ? ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; a person who reads the language can edit it or mark it as fine in For Translators.", { written, refused })
+      : ctx.t("Nothing was changed. Refused: {refused}. Each refused row says why; a person who reads the language can edit it or mark it as fine in For Translators.", { refused }),
     undo, subjectOf(ctx, writtenRows), outcome.log);
     return;
   }
@@ -2188,10 +2185,10 @@ function fixUndoneLine(ctx: TabContext, what: Extract<Undo, { kind: "fix" }>["wh
   // Some texts changed after the action: they stay as they are now, and the sentence says to edit them by hand.
   if (skipped) {
     return what === "remove"
-      ? ctx.t("Translations put back: {count}. Not put back: {skipped}, changed since the removal. Edit those texts by hand.", { count, skipped })
+      ? ctx.t("Translations put back: {count}. Not put back: {skipped}, changed since the removal. Edit those texts by hand in For Translators.", { count, skipped })
       : what === "write"
-        ? ctx.t("Texts put back: {count}. Not put back: {skipped}, changed since the write. Edit those texts by hand.", { count, skipped })
-        : ctx.t("Fixes undone: {count}. Not undone: {skipped}, changed since the fix. Edit those texts by hand.", { count, skipped });
+        ? ctx.t("Texts put back: {count}. Not put back: {skipped}, changed since the write. Edit those texts by hand in For Translators.", { count, skipped })
+        : ctx.t("Fixes undone: {count}. Not undone: {skipped}, changed since the fix. Edit those texts by hand in For Translators.", { count, skipped });
   }
   return what === "remove"
     ? ctx.t("Translations put back: {count}.", { count })
@@ -2342,9 +2339,10 @@ async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promi
   // Short labels, then the other rows one by one: Stop on the labels' run marks no other row (steps.ts).
   ctx = stepped(ctx);
   const reason = FINE_REASONS[reasonId] || FINE_REASONS.correct;
-  const fine = rows.filter((r) => r.actions.includes("fine"));
+  // The hand tools sit in translatorActions (For Translators), so the check looks at both lists.
+  const fine = rows.filter((r) => offers(r, "fine"));
   if (!fine.length) {
-    setNotice(ctx, "warn", ctx.t("These texts cannot be marked as fine here. Edit them instead."));
+    setNotice(ctx, "warn", ctx.t("These texts cannot be marked as fine here. A person who reads the language can edit them in For Translators."));
     return;
   }
   // Short labels and outdated texts go to their own command, one run per kind; every other check is accepted row by
@@ -2467,9 +2465,9 @@ function retryRefusal(ctx: TabContext, row: RowView, why: "level" | "no_model" |
   }
   // A text already written and recorded as fine: a run never sends it again, so writing it by hand is the way.
   if (why === "level") {
-    return ctx.t("Translate Again cannot send {id} in {language}: a run sends only texts that are missing or marked as failed. Write it with Edit.", words);
+    return ctx.t("Translate Again cannot send {id} in {language}: a run sends only texts that are missing or marked as failed. A person who reads the language can write it in For Translators.", words);
   }
-  return ctx.t("Translate Again cannot send {id} in {language}: the run leaves this text out. Write it with Edit.", words);
+  return ctx.t("Translate Again cannot send {id} in {language}: the run leaves this text out. A person who reads the language can write it in For Translators.", words);
 }
 
 /** The one check id of a row (from the project check; rows offer "fine" only with exactly one). */
@@ -2562,8 +2560,8 @@ async function doAllow(ctx: TabContext, row: RowView, reasonArg: unknown): Promi
   const mem = memoryOf(ctx);
   // The screen offers the bar only on rows with a list; a forged op still gets a visible answer.
   if (!row.allow) {
-    // The error names the way out: the row's own Edit and It's Fine buttons.
-    mem.errors[row.id] = ctx.t("This difference cannot be allowed here. Edit the text or mark it as fine instead.");
+    // The error names the way out: the For Translators tab's Edit and It's Fine buttons.
+    mem.errors[row.id] = ctx.t("This difference cannot be allowed here. A person who reads the language can edit the text or mark it as fine in For Translators.");
     ctx.refresh();
     return;
   }
@@ -2647,7 +2645,7 @@ async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
   const cause = outcome.cause;
   if (cause?.code === "all_held") {
     // The checks held the new text back again: the row's Edit button is the fix that is left.
-    setNotice(ctx, "warn", ctx.t("Not written: the checks held the new text back again. Write it with Edit."));
+    setNotice(ctx, "warn", ctx.t("Not written: the checks held the new text back again. Write it by hand in For Translators."));
     return;
   }
   if (cause) {

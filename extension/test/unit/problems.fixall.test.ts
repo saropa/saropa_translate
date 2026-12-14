@@ -75,7 +75,7 @@ describe("Issues is the History filter of Problems", () => {
   it("has no tab of its own but stays a tab id", () => {
     assert.ok(HIDDEN_TABS.includes("issues"));
     assert.ok(SECTION_TABS.audit.includes("issues"));
-    assert.deepEqual(visibleTabs("audit"), ["problems", "reports", "logs"]);
+    assert.deepEqual(visibleTabs("audit"), ["problems", "reports", "logs", "translators"]);
   });
 
   it("carries the record in the Problems state, and an old link to an issue asks for the History view", () => {

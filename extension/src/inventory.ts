@@ -19,7 +19,7 @@
 // W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
 // "logs" offers no command-line function: it reads the run logs the other tabs' runs write.
 export const INVENTORY_TABS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports",
-  "translate", "review", "finish", "benchmark", "logs", "website"] as const;
+  "translate", "review", "finish", "benchmark", "logs", "website", "translators"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
 /**
@@ -105,15 +105,16 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("check_locale_garbage", "problems", { by: "health" }),
   auto("bad_translations.check", "problems"),
   control("bad_translations.purge", "problems"),
-  control("semantic_check", "problems"),
+  // Check Meaning with Model moved to For Translators with the other hand tools.
+  control("semantic_check", "translators"),
   control("catalog_check.init_baseline", "problems"),
   // Runs after a fix, so the known list drops what was fixed.
   auto("catalog_check.shrink_baseline", "problems", { by: "screens/tabs/problemsModel.ts" }),
   // Review's Keep As Is (WS27) sends set --keep-as-is of the same text.
-  control("set.value", "problems", { also: ["review"], flags: [{ flag: "--keep-as-is", by: "screens/tabs/reviewModel.ts" }] }),
+  control("set.value", "problems", { also: ["review", "translators"], flags: [{ flag: "--keep-as-is", by: "screens/tabs/reviewModel.ts" }] }),
   control("set.remove", "problems"),
-  control("set.accept_finding", "problems"),
-  control("set.unaccept_finding", "problems"),
+  control("set.accept_finding", "problems", { also: ["translators"] }),
+  control("set.unaccept_finding", "problems", { also: ["translators"] }),
   // Accept as Is on a held row: writes the run's held answer (set --accept-held), one click with Undo.
   control("set.accept_held", "problems"),
   // The short-label warnings: one, or the whole group, and the undo.
@@ -340,7 +341,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Review adds glossary entries with it too (settings UI plan 4.5: Add to Glossary on a reviewed text);
   // Setup > Languages sets the tone per language with it (settings UI plan 4.5, D8; moved off Translate by item 8),
   // and adds and removes languages and saves the list with them (UI plan 4.3a).
-  control("projconf.change", "languages", { also: ["problems", "review", "issues"] }),
+  control("projconf.change", "languages", { also: ["problems", "review", "issues", "translators"] }),
   control("projconf.save", "languages"),
   // The note card for literal package.json text (Setup > Languages since W9): preview the %key% fix, then write it.
   control("projconf.manifest_text", "languages"),
@@ -361,7 +362,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Setup > Languages holds the switch both ways (UI plan 4.3a), for the open project only; Settings allows
   // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Translate, Problems, Review and Reports show an Allow Changes button where a write is
   // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.
-  control("projects.approve", "languages", { also: ["settings", "translate", "problems", "review", "reports", "finish", "website"] }),
+  control("projects.approve", "languages", { also: ["settings", "translate", "problems", "review", "reports", "finish", "website", "translators"] }),
   control("projects.revoke", "languages"),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),

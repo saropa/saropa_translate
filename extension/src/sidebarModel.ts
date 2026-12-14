@@ -67,6 +67,10 @@ export function sections(t: Translate): Section[] {
       { tab: "reports", icon: "file", label: t("Reports") },
       // The dated run logs, read in place (owner: failed work must leave something to inspect). No number.
       { tab: "logs", icon: "output", label: t("Logs") },
+      // The manual tools for a person who reads the language (Edit, It's Fine, Allow This Difference, Add to Glossary,
+      // Check Meaning). Last, no number, no status: it is opened on purpose and never asks for attention.
+      { tab: "translators", icon: "account", label: t("For Translators"),
+        hint: t("For people who read the language. Most projects do not need this page.") },
     ] },
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
       { tab: "engines", icon: "server-process", label: t("Engine") },

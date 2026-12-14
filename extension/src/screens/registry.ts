@@ -22,6 +22,7 @@ import { controller as reports } from "./tabs/reports";
 import { controller as review } from "./tabs/review";
 import { controller as settings } from "./tabs/settings";
 import { controller as translate } from "./tabs/translate";
+import { controller as translators } from "./tabs/translators";
 import { controller as website } from "./tabs/website";
 
 /** Every tab controller, in TAB_IDS order. */
@@ -30,7 +31,7 @@ import { controller as website } from "./tabs/website";
 // Logs (the dated run logs, read in place) is the last Check tab.
 // Activity (the one list of what runs and waits) follows the Translate home.
 export const TABS: readonly TabController[] = [engines, languages, after, settings, projects, benchmark, translate, activity, review, finish, problems,
-  issues, reports, logs, website];
+  issues, reports, logs, website, translators];
 
 /** The controller of a tab. */
 export function controllerOf(tab: TabId): TabController {
@@ -48,7 +49,7 @@ export function tabLabel(tab: TabId, t: Translate): string {
     // W10 (owner decision D4): "Finish" said nothing of the act; the tab commits translation files. The tab id stays
     // "finish" (a contract: links, saved state and the inventory name it).
     translate: t("Translate"), activity: t("Activity"), review: t("Review"), finish: t("Commit"),
-    problems: t("Problems"), issues: t("Issues"), reports: t("Reports"), logs: t("Logs"), website: t("Website"),
+    problems: t("Problems"), issues: t("Issues"), reports: t("Reports"), logs: t("Logs"), website: t("Website"), translators: t("For Translators"),
   };
   return labels[tab];
 }
