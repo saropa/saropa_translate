@@ -45,8 +45,12 @@ function stateOf(name: string, extra: Record<string, unknown> = {},
   return { ...(controller.state(ctx) as Record<string, unknown>), confirm: null, ...extra };
 }
 
-/** screens.html's scripts in a fake window, initialized for the Setup screen on the Engine tab. */
-function load() {
+/**
+ * screens.html's scripts in a fake window, initialized for the Setup screen on the Engine tab. W4: with `variant` "models" the
+ * tab's registered screen is the model tools' drawing (engines.js create("models"), which Setup > Models mounts around its
+ * compare cards), so the sections that moved there are tested with the same fixtures; ops still go out for this tab.
+ */
+function load(variant: "engine" | "models" = "engine") {
   const win = new FakeWindow();
   win.useFakeTimers();
   const doc = win.document;
@@ -60,6 +64,9 @@ function load() {
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   (win.SaropaKit as { setNow(f: () => number): void }).setNow(() => NOW);
   win.advance(0);
+  if (variant === "models") {
+    (win.SaropaScreen as { register(tab: string, impl: unknown): void }).register("engines", (win.SaropaEnginesTab as { create(v: string): unknown }).create("models"));
+  }
   const send = (msg: Record<string, unknown>) => { win.emit("message", JSON.parse(JSON.stringify(msg))); win.advance(20); };
   send({ type: "init", section: "setup", tabs: [{ id: "engines", label: "Engines", count: null }, { id: "settings", label: "Settings", count: null }],
     active: "engines", frame: { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] },
@@ -91,13 +98,17 @@ const folderRows = (over: Record<string, unknown> = {}, level = "ok") => ({ leve
     { op: "folderDefault", label: "engines.folderrow.use_default", args: { id: "ollama_models" } }],
   outcome: null, undo: null, busy: false, ...over }] });
 
-function showing(name: string, extra: Record<string, unknown> = {}, edit?: (checks: Map<CheckKind, CheckResult>) => void) {
-  const l = load();
+function showing(name: string, extra: Record<string, unknown> = {}, edit?: (checks: Map<CheckKind, CheckResult>) => void, variant: "engine" | "models" = "engine") {
+  const l = load(variant);
   l.send({ type: "tab", tab: "engines", state: stateOf(name, extra, edit), version: 1 });
   // The host swallows a tab's exception into a console warning; none may appear, nor a second primary.
   assert.deepEqual(l.win.warnings, []);
   return l;
 }
+
+/** The same, drawn as the model tools of Setup > Models (W4: model rows, upgrade, checks, licenses and the larger model moved there). */
+const showingModels = (name: string, extra: Record<string, unknown> = {}, edit?: (checks: Map<CheckKind, CheckResult>) => void) =>
+  showing(name, extra, edit, "models");
 
 describe("engines screen: flowchart", () => {
   it("says setup is not finished in the headline, with no Ready step", () => {
@@ -122,7 +133,15 @@ describe("engines screen: flowchart", () => {
     assert.ok(nodes[1].textContent.includes("6.6 GB"));
     assert.ok(!nodes[1].textContent.includes("qwen3.5:9b"));
     assert.ok(nodes[2].textContent.includes("English"));
-    assert.equal(byClass(l.screen, "has-step").length, 0, "nothing to do: no step");
+    // W4: no step has anything to do, but the Model step always says where the model is chosen: one gray Open Models button
+    // (the model tools moved to Setup > Models), never a blue one.
+    const steps = byClass(l.screen, "has-step");
+    assert.equal(steps.length, 1, "only the Model step carries a button");
+    assert.equal(steps[0].dataset.id, "models");
+    const openModels = steps[0].findAll((el) => el.tagName === "button");
+    assert.deepEqual(openModels.map((b) => b.textContent), ["Open Models"]);
+    openModels[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "switchTab").map((m) => m.tab), ["benchmark"], "Open Models switches to the Models tab");
     // Every step's status is the shared component, with its word.
     assert.equal(byClass(nodes[0], "kit-status").length, 1);
     // W10: with every step done the one primary leads on to translating: the Translate home (was Setup > Languages).
@@ -169,7 +188,7 @@ describe("engines screen: flowchart", () => {
 
 describe("engines screen: each fact once", () => {
   it("the model in use leaves its size, build and date to the Model step; its row answers yes", () => {
-    const l = showing("current");
+    const l = showingModels("current");
     const row = byClass(l.screen, "engines-model").find((m) => m.textContent.includes("qwen3.5:9b"))!;
     assert.ok(!row.textContent.includes("6.6 GB ·") && !row.textContent.includes("build "), row.textContent);
     assert.ok(row.textContent.includes("On this PCyes"), row.textContent);
@@ -185,7 +204,7 @@ describe("engines screen: a model's \"...\" menu", () => {
   // Owner report: the menu said "Use for One Language" and "Copy Download Command" without saying of which model,
   // and its button floated apart from the model.
   it("sits on the model's title line, and every item names the model", () => {
-    const l = showing("current");
+    const l = showingModels("current");
     const row = byClass(l.screen, "engines-model").find((m) => m.textContent.includes("qwen3.5:9b"))!;
     const title = byClass(row, "engines-model-name")[0];
     const button = byClass(title, "kit-menu-button")[0];
@@ -287,7 +306,7 @@ describe("engines screen: node detail lines", () => {
 
 describe("engines screen: models, upgrade and engines", () => {
   it("every model row states its version and tag; untested numbers say so in gray", () => {
-    const l = showing("outdated");
+    const l = showingModels("outdated");
     const rows = byClass(l.screen, "engines-model");
     assert.ok(rows.length >= 3);
     assert.ok(rows.every((r) => /Qwen \d/.test(r.textContent)));
@@ -296,20 +315,24 @@ describe("engines screen: models, upgrade and engines", () => {
   });
 
   it("the upgrade card shows the suggestion beside the model in use, with Not Now", () => {
-    const l = showing("download");
+    const l = showingModels("download");
     const card = byClass(l.screen, "engines-upgrade")[0];
     assert.ok(card.textContent.includes("Qwen 3, 8B"));
     assert.ok(card.textContent.includes("Qwen 3.5, 9B"));
     const notNow = card.findAll((el) => el.tagName === "button" && el.textContent === "Not Now")[0];
     notNow.click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "notNow", args: { tag: "qwen3.5:9b" } });
-    // The offer is optional: its download is not the tab's primary, which stays Open Translate (W10).
+    // The offer is optional: its download is no primary. The model tools draw no blue button at all (W4): Setup > Models'
+    // own Compare button is the screen's one, and Open Translate stays the Engine headline's.
     assert.equal(primaries(card).length, 0);
-    assert.deepEqual(primaries(l.screen).map((b) => b.textContent), ["Open Translate"]);
+    assert.deepEqual(primaries(l.screen).map((b) => b.textContent), []);
+    // Engine: the offer's download is not drawn there, so the headline leads on to Open Translate; the Model step's own
+    // Open Models button is gray.
+    assert.deepEqual(primaries(showing("download").screen).map((b) => b.textContent), ["Open Translate"]);
   });
 
   it("after a one-click make default the notice says the new default and Undo posts one op", () => {
-    const l = showing("trial", { defaultChange: { version: "Qwen 3.5, 9B",
+    const l = showingModels("trial", { defaultChange: { version: "Qwen 3.5, 9B",
       undo: { op: "undoDefault", args: { tag: "qwen3:8b" }, label: "engines.default_changed.undo", params: { version: "Qwen 3, 8B" }, gate: "write" },
       dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" } } });
     const note = byClass(l.screen, "engines-default-changed")[0];
@@ -322,7 +345,7 @@ describe("engines screen: models, upgrade and engines", () => {
   });
 
   it("the upgrade card is neutral information: no yellow frame, no warning badge", () => {
-    const card = byClass(showing("download").screen, "engines-upgrade")[0];
+    const card = byClass(showingModels("download").screen, "engines-upgrade")[0];
     const classes = String(card.className || card.getAttribute?.("class") || "");
     assert.ok(classes.includes("level-neutral"), classes);
     assert.ok(!classes.includes("level-attention"), classes);
@@ -388,7 +411,7 @@ describe("engines screen: states", () => {
   });
 
   it("online lookup off: says so, with Look Online Now", () => {
-    const l = showing("offline-off");
+    const l = showingModels("offline-off");
     const line = byClass(l.screen, "engines-online")[0];
     assert.ok(line.textContent.includes("Online lookup is off."));
     assert.ok(line.textContent.includes("Look Online Now"));
@@ -397,7 +420,7 @@ describe("engines screen: states", () => {
 
 describe("engines screen: model licenses", () => {
   it("offers Read Model Licenses and words the result with plural forms", () => {
-    const l = showing("current", { licenses: { recorded: 3, needPerson: 1 } });
+    const l = showingModels("current", { licenses: { recorded: 3, needPerson: 1 } });
     const button = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Read Model Licenses");
     assert.equal(button.length, 1);
     button[0].click();
@@ -444,7 +467,7 @@ describe("engines screen: collapsed sections", () => {
     // Listed worst first, so the order on screen is the screen's own.
     state.models = [model("big:27b", { role: "too_big", fits: false }), model("unknown:7b", {}),
       model("used:9b", { inUse: true, role: "current", installed: true, fits: true })];
-    const l = load();
+    const l = load("models");
     l.send({ type: "tab", tab: "engines", state, version: 1 });
     assert.deepEqual(l.win.warnings, []);
     assert.deepEqual(group(l, "models")!.rows, ["used:9b", "unknown:7b"]);
@@ -457,7 +480,8 @@ describe("engines screen: collapsed sections", () => {
     assert.equal(group(l, "too_big"), null);
     assert.equal(group(l, "other"), null);
     assert.ok(!/Other models/.test(l.screen.textContent));
-    assert.equal(isOpen(l, "models"), false, "the Models section is closed once setup is finished");
+    // W4: the model list is the point of Setup > Models, so its section starts open there.
+    assert.equal(isOpen(l, "models"), true, "the Models section starts open on Setup > Models");
   });
 });
 
@@ -491,7 +515,7 @@ describe("engines screen: the confirmation and the comparison-model offer render
           remove: { line: "ollama rm qwen4:35b-a3b", run: ["engines", "remove", "qwen4:35b-a3b", "--format", "json"] } },
         license: { name: "Apache-2.0", source_url: "https://huggingface.co/Qwen/Qwen4-35B-A3B/raw/main/LICENSE", verification: "verified" } });
     };
-    const l = load();
+    const l = load("models");
     l.send({ type: "tab", tab: "engines", state: stateOf("download", {}, addQwen4), version: 1 });
     assert.deepEqual(l.win.warnings, []);
     const row = byClass(l.screen, "engines-model").find((r) => r.textContent.includes("Qwen 4-35B-A3B"))!;
@@ -544,7 +568,7 @@ describe("engines screen: the confirmation and the comparison-model offer render
     const row = ollamaRow();
     const llamacpp = llama({}, [row]);
     const state = stateOf("download") as { models: unknown[] };
-    const l = showing("download", { llamacpp, models: state.models });
+    const l = showingModels("download", { llamacpp, models: state.models });
     const card = byClass(l.screen, "engines-llama")[0];
     const seen = defaultView(card);
     assert.deepEqual(seen.buttons, ["Download Model, 32.0 GB"]);
@@ -552,13 +576,12 @@ describe("engines screen: the confirmation and the comparison-model offer render
     // No jargon without opening Advanced: no program name, file code or way to choose.
     assert.ok(!/llama\.cpp|UD-|IQ\d|Ollama|Split|build \d/.test(seen.text), seen.text);
     assert.equal(seen.advanced.getAttribute("open"), null, "Advanced starts closed");
-    // Advanced: both ways (the recommended one first) and the sizes in plain words.
-    assert.deepEqual(byClass(seen.advanced, "engines-way").map((w) => w.dataset.way), ["split", "ollama"]);
-    assert.equal(seen.advanced.textContent.split("Recommended for this PC").length - 1, 1);
+    // Advanced (W4): the Ollama row of the same model and the sizes in plain words. How the model runs (both ways, the
+    // recommendation and the memory it needs) moved to Setup > Engine, "How models run", checked below.
+    assert.deepEqual(byClass(seen.advanced, "engines-way").map((w) => w.dataset.way), ["ollama"]);
     assert.deepEqual(byClass(seen.advanced, "engines-size").map((r) => r.findAll((e) => e.tagName === "strong")[0].textContent),
       ["Best quality, 32.0 GB download", "Medium quality, 21.3 GB download", "Lowest quality, 40.0 GB download"]);
     assert.ok(!/UD-|IQ\d/.test(seen.advanced.textContent), "no file codes");
-    assert.ok(seen.advanced.textContent.includes("This graphics card cannot hold the whole model."));
     // Rule R1: Choose Folder… is a button of the folder's row under Folders and disk, beside its path, not here.
     assert.equal(seen.advanced.findAll((e) => e.tagName === "button" && e.textContent === "Choose Folder…").length, 0);
     // The row left the model list: it is drawn only in the card.
@@ -566,6 +589,19 @@ describe("engines screen: the confirmation and the comparison-model offer render
     // The one button sends the download.
     card.findAll((e) => e.tagName === "button" && e.textContent === "Download Model, 32.0 GB")[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "llamaDownload", args: null });
+    // W4: Setup > Engine's closed "How models run" section holds the two ways (the recommended one first), the memory
+    // the split way needs and the PC's memory; the larger model's card and its sizes are not drawn there.
+    const e = showing("download", { llamacpp, models: state.models });
+    const how = section(e, "how");
+    assert.equal(isOpen(e, "how"), false, "How models run starts closed");
+    assert.deepEqual(byClass(how, "engines-way").map((w) => w.dataset.way), ["split", "ollama"]);
+    assert.equal(how.textContent.split("Recommended for this PC").length - 1, 1);
+    assert.ok(how.textContent.includes("This graphics card cannot hold the whole model."));
+    assert.equal(byClass(e.screen, "engines-size").length, 0, "the size list is on Setup > Models");
+    assert.equal(byClass(e.screen, "engines-model").length, 0, "no model row on Setup > Engine");
+    // The pill names its unit: two ways.
+    const pill = byClass(byClass(how, "kit-fold-head")[0], "kit-fold-count")[0];
+    assert.equal(pill.getAttribute("aria-label"), "2 ways");
   });
 
   it("the memory warning stands in the default view with the smaller model as its fix", () => {
@@ -573,7 +609,7 @@ describe("engines screen: the confirmation and the comparison-model offer render
       fits_now: false, need_now_gb: 18.3 },
     { quant: "UD-IQ1_S", download_gb: 21.27, fits: true, n_cpu_moe: 20, ram_need_gb: 9.6, downloaded: false, chosen: false,
       fits_now: true, need_now_gb: 6.2 }];
-    const l = showing("download", { llamacpp: llama({ next: "ready", quants, ram: { total_gb: 27, free_gb: 6.1 } }) });
+    const l = showingModels("download", { llamacpp: llama({ next: "ready", quants, ram: { total_gb: 27, free_gb: 6.1 } }) });
     const card = byClass(l.screen, "engines-llama")[0];
     const seen = defaultView(card);
     // It runs anyway (slower): the warning says so instead of reading as a refusal.
@@ -588,25 +624,25 @@ describe("engines screen: the confirmation and the comparison-model offer render
       byClass(l.screen, "engines-closed-fix").find((f) => f.textContent.includes(words))
         || assert.fail(`no closed fix with "${words}": ${byClass(l.screen, "engines-closed-fix").map((f) => f.textContent).join(" | ")}`);
     // A slow drive: Choose Folder… beside it, and Download stays.
-    const slow = showing("download", { llamacpp: llama({ disk: { kind: "ssd", warning: "not_nvme", free_gb: 400 } }) });
+    const slow = showingModels("download", { llamacpp: llama({ disk: { kind: "ssd", warning: "not_nvme", free_gb: 400 } }) });
     assert.deepEqual(defaultView(byClass(slow.screen, "engines-llama")[0]).buttons, ["Choose Folder…", "Download Model, 32.0 GB"]);
     assert.ok(fixLine(slow, "not NVMe").textContent.includes("Choose Folder"));
     // No room: Download is left out; Choose Folder… is the way.
-    const full = showing("download", { llamacpp: llama({ disk: { kind: "nvme", warning: null, free_gb: 1, need_gb: 34, enough: false } }) });
+    const full = showingModels("download", { llamacpp: llama({ disk: { kind: "nvme", warning: null, free_gb: 1, need_gb: 34, enough: false } }) });
     assert.deepEqual(defaultView(byClass(full.screen, "engines-llama")[0]).buttons, ["Choose Folder…"]);
     // A left-over copy: Remove Old Copy.
     const program = { folder: "F:\\models", target: "F:\\models", found: true, elsewhere: false, error: null, leftover: "C:\\old" };
-    const leftover = showing("download", { llamacpp: llama({ program }) });
+    const leftover = showingModels("download", { llamacpp: llama({ program }) });
     assert.ok(defaultView(byClass(leftover.screen, "engines-llama")[0]).buttons.includes("Remove Old Copy"));
     assert.ok(fixLine(leftover, "C:\\old").textContent.includes("Remove Old Copy"));
     // Chosen but its files are not found: Stop Using and Choose Folder…, with the download as the next step.
-    const lost = showing("download", { llamacpp: llama({ in_use: true }) });
+    const lost = showingModels("download", { llamacpp: llama({ in_use: true }) });
     assert.deepEqual(defaultView(byClass(lost.screen, "engines-llama")[0]).buttons,
       ["Stop Using", "Choose Folder…", "Download Model, 32.0 GB"]);
     assert.ok(fixLine(lost, "not found in F:\\models").textContent.includes("Stop Using"));
     // Files used from an older folder than the chosen one: the folder is named once, with both folder buttons.
     const old = "D:\\older";
-    const elsewhere = showing("download", { llamacpp: llama({ folder: old, folder_source: "setting", files_elsewhere: true }) });
+    const elsewhere = showingModels("download", { llamacpp: llama({ folder: old, folder_source: "setting", files_elsewhere: true }) });
     const card = byClass(elsewhere.screen, "engines-llama")[0];
     assert.equal(card.textContent.split(old).length - 1, 1, "the folder is named once");
     assert.deepEqual(defaultView(card).buttons, ["Choose Folder…", "Use Default Folder", "Download Model, 32.0 GB"]);
@@ -614,12 +650,12 @@ describe("engines screen: the confirmation and the comparison-model offer render
   });
 
   it("an open Models header whose larger-model expander is closed keeps the warning's sentence and fix under the header", () => {
-    const l = showing("download", { llamacpp: llama({ disk: { kind: "ssd", warning: "not_nvme", free_gb: 400 } }) });
+    const l = showingModels("download", { llamacpp: llama({ disk: { kind: "ssd", warning: "not_nvme", free_gb: 400 } }) });
     const models = section(l, "models");
     const line = () => byClass(models, "engines-closed-line").find((f) => f.textContent.includes("not NVMe"))!;
     assert.ok(line(), "the line exists");
-    // Open Models with the larger model's card open (it opens by itself on a warning): the card has the fix, so the line steps aside.
-    byClass(models, "kit-fold-head")[0].click();
+    // Models starts open on Setup > Models (W4) with the larger model's card open (it opens by itself on a warning): the
+    // card has the fix, so the line steps aside.
     assert.ok(isOpen(l, "models"));
     assert.ok(!shown(line()), "card on screen: no second copy under the header");
     // The person closes the larger model's expander: the header's mark must keep a reason and its button in view.
@@ -638,7 +674,7 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.equal(base.main!.op, "download");
     const outcome = { text: "Moving failed.", ok: false, logRef: "ref:x.log", logPath: "x.log" };
     const state = stateOf("download") as { models: unknown[] };
-    const l = showing("download", { llamacpp: { ...base, outcome, level: "attention" }, models: state.models });
+    const l = showingModels("download", { llamacpp: { ...base, outcome, level: "attention" }, models: state.models });
     const line = byClass(l.screen, "engines-closed-fix").find((f) => f.textContent.includes("Moving failed."))!;
     assert.ok(line, "the failure shows under the closed header");
     assert.ok(line.textContent.includes("Open Log") && !line.textContent.includes("Download"), line.textContent);
@@ -650,7 +686,7 @@ describe("engines screen: the confirmation and the comparison-model offer render
     const llamacpp = llama({}, [row]);
     assert.equal(llamacpp.way, "split");
     const state = stateOf("download") as { models: unknown[] };
-    const l = showing("download", { llamacpp, models: state.models });
+    const l = showingModels("download", { llamacpp, models: state.models });
     const seen = defaultView(byClass(l.screen, "engines-llama")[0]);
     assert.ok(seen.text.includes("whole-model version is the default model, but it is not downloaded yet"), seen.text);
     assert.deepEqual(seen.buttons, ["Download", "Download Model, 32.0 GB"]);
@@ -666,7 +702,7 @@ describe("engines screen: the confirmation and the comparison-model offer render
 
   it("a download refused as too old offers Update Ollama in the upgrade card it was clicked in", () => {
     const update = { op: "ollama", args: { step: "update", card: "upgrade" }, label: "engines.action.update_ollama", params: { latest: "0.40.21" }, gate: "download" };
-    const l = showing("download", { tooOld: tooOld("upgrade", { help: "engines.too_old.update", params: { version: "Qwen 3.5, 9B", latest: "0.40.21" }, update }) });
+    const l = showingModels("download", { tooOld: tooOld("upgrade", { help: "engines.too_old.update", params: { version: "Qwen 3.5, 9B", latest: "0.40.21" }, update }) });
     const card = byClass(l.screen, "engines-upgrade")[0];
     const block = byClass(card, "engines-too-old")[0];
     assert.ok(block.textContent.includes("Qwen 3.5, 9B was not downloaded"), block.textContent);
@@ -684,14 +720,14 @@ describe("engines screen: the confirmation and the comparison-model offer render
   });
 
   it("with no button that can help, the card says what to do and where; no answer offers Look Again", () => {
-    const manual = showing("not-installed", { tooOld: tooOld("table", { state: "manual", help: "engines.too_old.manual",
+    const manual = showingModels("not-installed", { tooOld: tooOld("table", { state: "manual", help: "engines.too_old.manual",
       params: { version: "Qwen 3.5, 9B", latest: "0.40.21" }, url: "https://ollama.com/download" }) });
     const block = byClass(manual.screen, "engines-too-old")[0];
     assert.ok(block.textContent.includes("this PC has no command that updates it"), block.textContent);
     assert.equal(block.findAll((el) => el.tagName === "a" && el.getAttribute("href") === "https://ollama.com/download").length, 1);
     // A table row's refusal opens the closed Models section, so its fix is in view.
     assert.ok(isOpen(manual, "models"));
-    const failed = showing("not-installed", { tooOld: tooOld("table", { state: "failed", help: "engines.too_old.failed",
+    const failed = showingModels("not-installed", { tooOld: tooOld("table", { state: "failed", help: "engines.too_old.failed",
       again: { op: "tooOldLook", args: { card: "table" }, label: "engines.action.look_again", gate: "online" } }) });
     const again = byClass(failed.screen, "engines-too-old")[0].findAll((el) => el.tagName === "button" && el.textContent.includes("Look Again"))[0];
     again.click();
@@ -706,12 +742,12 @@ describe("engines screen: the confirmation and the comparison-model offer render
     const block = byClass(l.screen, "engines-too-old")[0];
     assert.equal(byClass(block, "codicon-warning").length, 0);
     // The upgrade card's frame is neutral, so there the block carries the one warning marker.
-    const offer = showing("download", { tooOld: tooOld("upgrade", { state: "checking", help: "engines.too_old.checking" }) });
+    const offer = showingModels("download", { tooOld: tooOld("upgrade", { state: "checking", help: "engines.too_old.checking" }) });
     assert.equal(byClass(byClass(offer.screen, "engines-too-old")[0], "codicon-warning").length, 1);
   });
 
   it("while the lookup runs the card says the fix in words; its progress is the run bar in the slot", () => {
-    const l = showing("download", { tooOld: tooOld("upgrade", { state: "checking", help: "engines.too_old.checking" }) });
+    const l = showingModels("download", { tooOld: tooOld("upgrade", { state: "checking", help: "engines.too_old.checking" }) });
     const block = byClass(l.screen, "engines-too-old")[0];
     assert.equal(block.findAll((el) => el.tagName === "button").length, 0);
     assert.ok(block.textContent.includes("Update Ollama, then download Qwen 3.5, 9B again."), block.textContent);
@@ -734,7 +770,7 @@ describe("engines screen: every warning has its fix in the same card", () => {
   });
 
   it("a model row with a warning badge has its button on the row", () => {
-    const l = showing("not-installed");
+    const l = showingModels("not-installed");
     const rows = byClass(l.screen, "engines-model");
     const buttons = rows.flatMap((r) => r.findAll((el) => el.tagName === "button" && el.textContent.startsWith("Download")));
     assert.ok(buttons.length > 0, "the in-use model that is not on this PC offers Download on its own row");
@@ -750,20 +786,21 @@ describe("engines screen: every warning has its fix in the same card", () => {
   });
 
   it("an online lookup that did not get through shows Look Online Now in the same section", () => {
-    const l = showing("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
-    const part = section(l, "folders");
-    assert.equal(isOpen(l, "folders"), false);
-    assert.equal(fixes(l, "folders")[0].textContent, "Look Online Now");
+    const l = showingModels("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
+    // W4: About the model list moved to Setup > Models with its lookup; the section is closed and keeps the fix under its header.
+    const part = section(l, "about");
+    assert.equal(isOpen(l, "about"), false);
+    assert.equal(fixes(l, "about")[0].textContent, "Look Online Now");
     const buttons = part.findAll((el) => el.tagName === "button" && el.textContent === "Look Online Now");
     assert.equal(buttons.length, 2, "one under the closed header, one inside");
-    fixes(l, "folders")[0].click();
+    fixes(l, "about")[0].click();
     assert.equal(l.posted.filter((m) => m.type === "op").pop()?.op, "recheck");
-    assert.equal(isOpen(l, "folders"), true);
+    assert.equal(isOpen(l, "about"), true);
   });
 
   it("an old model list is plain information: no warning color class, header not marked", () => {
     const base = stateOf("current") as { machine: Record<string, unknown> };
-    const l = showing("current", { machine: { ...base.machine, listDate: "2026-01-01", listStale: true, listAge: 300 } });
+    const l = showingModels("current", { machine: { ...base.machine, listDate: "2026-01-01", listStale: true, listAge: 300 } });
     assert.equal(byClass(l.screen, "engines-stale").length, 0);
     assert.ok(l.screen.textContent.includes("Model list is 300 days old"));
   });
@@ -889,9 +926,11 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
   });
 
   it("a failed online lookup keeps the section closed with Look Online Now under its header", () => {
-    const l = showing("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
-    assert.equal(isOpen(l, "folders"), false);
-    assert.equal(fixes(l, "folders")[0].textContent, "Look Online Now");
+    const l = showingModels("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
+    assert.equal(isOpen(l, "about"), false);
+    assert.equal(fixes(l, "about")[0].textContent, "Look Online Now");
+    // The Engine screen no longer carries that warning: its Folders section has no such line (the lookup is Models').
+    assert.equal(fixes(showing("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } }), "folders").length, 0);
   });
 
   it("the Free up disk space section says its title and intro once, not again inside its card", () => {
@@ -998,8 +1037,13 @@ describe("engines screen: Folders and disk", () => {
     const tab = byClass(l.screen, "engines-tab")[0];
     assert.ok((tab.children[tab.children.length - 1] as FakeElement).className.includes("engines-section-folders"));
     assert.equal(isOpen(l, "folders"), false);
-    for (const name of ["folderRows", "program", "blobs", "licenses", "list", "online"]) {
+    // W4: the model list's background (licenses, list date, online lookup) moved to Setup > Models, "About the model list".
+    for (const name of ["folderRows", "program", "blobs"]) {
       assert.equal(byClass(section(l, "folders"), "engines-part-" + name).length, 1, name);
+    }
+    for (const name of ["licenses", "list", "online"]) {
+      assert.equal(byClass(section(l, "folders"), "engines-part-" + name).length, 0, name + " is not on Engine");
+      assert.equal(byClass(section(showingModels("current"), "about"), "engines-part-" + name).length, 1, name + " is on Models");
     }
     // The old row at the top is gone: the cleanup is said in one place.
     assert.equal(byClass(l.screen, "engines-disk-row").length, 0);
@@ -1158,7 +1202,7 @@ describe("engines screen: the Model checks section", () => {
     button: { op: "checkModel", args: { tag: "qwen3.5:9b" }, label: "engines.checks.check_model" }, ...over });
 
   it("draws the verdict, each check, the time on a 12-hour clock and one Check This Model button", () => {
-    const { screen } = showing("current", { checks: { level: "attention", cards: [card()] } });
+    const { screen } = showingModels("current", { checks: { level: "attention", cards: [card()] } });
     const part = byClass(screen, "engines-part-checks")[0];
     const text = part.textContent;
     assert.ok(text.includes("too slow partly on the CPU"), text);
@@ -1168,13 +1212,13 @@ describe("engines screen: the Model checks section", () => {
   });
 
   it("says the fix once: the closing sentence is not repeated under its line", () => {
-    const { screen } = showing("current", { checks: { level: "attention", cards: [card()] } });
+    const { screen } = showingModels("current", { checks: { level: "attention", cards: [card()] } });
     const text = byClass(screen, "engines-part-checks")[0].textContent;
     assert.equal(text.split("Pick a smaller model.").length - 1, 1, text);
   });
 
   it("a model with no result yet says when checks run, in neutral words, with the button", () => {
-    const { screen } = showing("current", { checks: { level: "neutral", cards: [card({ unchecked: true, level: "neutral", headline: null,
+    const { screen } = showingModels("current", { checks: { level: "neutral", cards: [card({ unchecked: true, level: "neutral", headline: null,
       ran: null, lines: [], next: null })] } });
     const part = byClass(screen, "engines-part-checks")[0];
     assert.ok(part.textContent.includes("Not checked yet"), part.textContent);
@@ -1186,7 +1230,7 @@ describe("engines screen: walk fixes", () => {
   const button = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label);
 
   it("Open Review names the Review tab", () => {
-    const l = showing("current", { followUps: { goBack: null, remove: [], oldTexts: 3 } });
+    const l = showingModels("current", { followUps: { goBack: null, remove: [], oldTexts: 3 } });
     button(l.screen, "Open Review")[0].click();
     assert.deepEqual(l.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "review" });
   });

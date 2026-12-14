@@ -44,12 +44,12 @@ export function controllerOf(tab: TabId): TabController {
 }
 
 /**
- * The tab labels (style guide 3.1: tabs are one noun). "Compare Models" is the one two-word label, by owner
- * ruling (UI plan 4.1): "Benchmark" named the tool, not what the tab does. The sidebar uses the same words.
+ * The tab labels (style guide 3.1: tabs are one noun). "Models" (tab id "benchmark") names the model choice, by owner
+ * ruling: it was "Compare Models", and "Benchmark" before, which named the tool, not what the tab does. The sidebar uses the same words.
  */
 export function tabLabel(tab: TabId, t: Translate): string {
   const labels: Record<TabId, string> = {
-    engines: t("Engine"), languages: t("Languages"), after: t("After Translating"), benchmark: t("Compare Models"), settings: t("Settings"), projects: t("Projects"),
+    engines: t("Engine"), languages: t("Languages"), after: t("After Translating"), benchmark: t("Models"), settings: t("Settings"), projects: t("Projects"),
     // W10 (owner decision D4): "Finish" said nothing of the act; the tab commits translation files. The tab id stays
     // "finish" (a contract: links, saved state and the inventory name it).
     translate: t("Translate"), activity: t("Activity"), review: t("Review"), finish: t("Commit"),

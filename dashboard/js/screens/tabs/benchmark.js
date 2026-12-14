@@ -1,5 +1,11 @@
 /*
- * Setup > Compare Models: "Which model should translate?" — the screen side of extension/src/screens/tabs/benchmark.ts.
+ * Setup > Models (formerly Compare Models): "Which model should translate?" — the screen side of
+ * extension/src/screens/tabs/benchmark.ts.
+ *
+ * W4 (engine/model split): the model tools that used to be on Setup > Engine (model rows with their menu and sizes, the
+ * larger model, the upgrade offer, follow-ups, Model checks, Speed test, About the model list) are drawn by a "models"
+ * instance of engines.js, mounted around the compare cards below: its top parts (Engine status line, upgrade, follow-ups)
+ * above, its sections after. Its ops go out as "engine:<op>" (benchmark.ts hands them to the Engine controller).
  *
  * Top to bottom:
  *   1. which texts (the sample texts or this project's), the one language picker, the models (each once, grouped
@@ -361,6 +367,9 @@
   // ---------------------------------------------------------------- the tab
 
   let holder = null;
+  // The model tools of Setup > Engine drawn on this screen (engines.js "models" instance), and the context it is given.
+  let inner = null;
+  let innerCtx = null;
   let parts = null;
   let advanced = null;
   let drawn = {};
@@ -796,6 +805,9 @@
   function update(state, ctx) {
     last = state;
     const t = ctx.t;
+    // The model tools first: their cards (and the slots a question opens in) must exist before the compare cards
+    // decide where an open question goes. A state without the Engine view (an older host) leaves them out.
+    if (inner && state.engine) { inner.update(Object.assign({}, state.engine, { confirm: state.confirm || null }), innerCtx); }
     // The three states with nothing to choose from replace the whole tab.
     if (state.status !== "ready") {
       parts = null;
@@ -835,25 +847,36 @@
     drawAdvanced(state, ctx, locked);
     // The question opens inside the card or row of the button clicked (its slot exists only after the
     // cards are drawn, so this runs after them); the top box is only the fallback for an unanchored one.
-    placeConfirm(ctx, state.confirm || null);
+    // A question of a model tool was placed by the inner screen in its own card; it is not drawn a second time here.
+    placeConfirm(ctx, inner && inner.owns(state.confirm) ? null : state.confirm || null);
   }
 
   root.SaropaScreen.register("benchmark", {
     /** Called once, when the tab is first shown. */
     mount: function (node, ctx) {
+      // The inner screen sends its ops with a prefix, so "download" of its model rows and the compare cards' own
+      // "download" stay apart in the controller. Everything else (frame, confirm bar, links) is this screen's ctx.
+      innerCtx = Object.create(ctx, { op: { value: function (op, args) { return ctx.op("engine:" + op, args); } } });
+      inner = root.SaropaEnginesTab.create("models");
+      inner.mount(node, innerCtx);
       holder = el("div", { class: "kit-tab bench-tab" });
-      node.appendChild(holder);
+      // The compare cards sit between the inner screen's top parts and its sections.
+      inner.between().appendChild(holder);
       parts = null;
       last = null;
       holder.appendChild(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
     },
     update: update,
     /** The run bar changed: lock or unlock the choices without waiting for a new state. */
-    frame: function (_frame, ctx) {
+    frame: function (frameState, ctx) {
+      if (inner) { inner.frame(frameState, innerCtx); }
       if (last && last.status === "ready") { update(last, ctx); }
     },
     /** The tab is going away. */
     destroy: function () {
+      if (inner) { inner.destroy(); }
+      inner = null;
+      innerCtx = null;
       if (holder) { holder.remove(); }
       holder = null;
       parts = null;

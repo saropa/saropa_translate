@@ -17,6 +17,12 @@
  *   4. the model table: version stated plainly, tag, size, build, date, fit, measured numbers ("not
  *      tested" in gray, never 0), license, in use; a "..." menu per row with what applies.
  *
+ * W4 (engine/model split): this one file draws two screens. create("engine") is Setup > Engine (the runtime: the steps,
+ * the llama.cpp status card, how each model runs, backup models and memory, sign-in start, keys, Folders and disk);
+ * create("models") is the part of Setup > Models that comes from the model tools (model rows and sizes, the larger
+ * model, the upgrade offer and its follow-ups, Model checks, Speed test and About the model list). benchmark.js
+ * mounts the second one around its own compare cards. Nothing was removed: every section is drawn once, on one screen.
+ *
  * Nothing here checks anything: the tab fills itself from the automatic checks. The only manual check
  * is Re-check on an out-of-date item (owner ruling). Exactly one primary button: the view's `primary`.
  *
@@ -76,12 +82,14 @@
     return kit.button({
       label: actionLabel(ctx, action), kind: isPrimary ? "primary" : (kind || "secondary"), title: gateTitle,
       // Fix: a click that only scrolls or runs a VS Code command sends no state back, so its busy spinner never ended.
-      busyOnClick: !(action.command || action.scrollTo),
+      busyOnClick: !(action.command || action.scrollTo || action.tab),
       icon: action.gate === "download" ? "cloud-download" : action.gate === "model" ? "play" : action.gate === "online" ? "globe" : null,
       onClick: function () {
         // A warning's inline fix may live outside this card: a host command, or the list further down.
         if (action.command) { ctx.command(action.command, action.commandArg); return; }
         if (action.scrollTo) { scrollToPart(action.scrollTo); return; }
+        // W4: a step whose work moved to another screen opens it (Open Models); nothing is sent to the controller.
+        if (action.tab) { ctx.send({ type: "switchTab", tab: action.tab }); return; }
         ctx.op(action.op, action.args || null);
       }
     });
@@ -89,8 +97,12 @@
 
   /** Scroll to a part of the tab by name, opening the closed section that holds it. */
   function scrollToPart(name) {
-    // Parts carry the class made in create().part(); the tab has one mounted at a time.
-    const part = root.document.querySelector(".engines-part-" + name);
+    // Parts carry the class made in create().part(). Setup > Engine and Setup > Models both draw parts of this file and
+    // both stay mounted, so the part of the screen that is shown is the one wanted (a hidden panel's part is skipped).
+    const part = Array.prototype.slice.call((root.document.body || root.document).querySelectorAll(".engines-part-" + name)).filter(function (n) {
+      for (let at = n; at; at = at.parentNode) { if (at.hidden && at.classList && at.classList.contains("screen-panel")) { return false; } }
+      return true;
+    })[0];
     if (!part) { return; }
     // The models, folders and about parts live in closed sections: a link to them must show them.
     for (let at = part.parentNode; at; at = at.parentNode) {
@@ -346,6 +358,54 @@
     return view.flow.filter(function (n) { return n.id !== "ready"; });
   }
 
+  /**
+   * W4: the Model step on Setup > Engine states where the model stands in one line and says where it is chosen: its
+   * own buttons (Download, Update, the upgrade offer's step) moved to Setup > Models, so the step offers Open Models
+   * instead. A primary action that belonged to that step is Open Models too, so the headline never points at a button
+   * this screen no longer draws. The other steps are unchanged.
+   */
+  function engineView(view) {
+    const open = { label: "engines.models.open", tab: "benchmark" };
+    let primary = view.primary;
+    const flow = view.flow.map(function (n) {
+      if (n.id !== "models") { return n; }
+      if (primary && (same(n.next, primary) || same(n.clear, primary) || Boolean(n.outdated && same(n.outdated.run, primary)))) { primary = open; }
+      return Object.assign({}, n, { next: open, command: null, outdated: null, clear: null, link: null });
+    });
+    const next = Object.assign({}, view, { flow: flow, primary: primary });
+    // A primary that only the moved cards drew (the upgrade offer's step) has no home here: without it the headline
+    // can lead on to Open Translate when every step is done.
+    if (!headlinePrimary(next)) { next.primary = null; }
+    return next;
+  }
+
+  /**
+   * The one-line Engine status shown on Setup > Models (W4): green "Engine ready", else the first runtime problem in
+   * words, with the link that opens Setup > Engine at the card that warns. A runtime problem keeps the same fix as on
+   * Engine (Open Engine lands on its button), so the warning is never without one.
+   */
+  function engineLine(ctx, d) {
+    const text = d.key ? ctx.t(d.key, translateParams(ctx, d.params)) : ctx.t("engines.line.ready");
+    const level = warns(d.level) ? d.level : "ok";
+    // A navigation button (nothing runs): gray with the arrow, never blue, since Compare is this screen's one primary.
+    const open = kit.button({ label: ctx.t("engines.line.open_engine"), kind: "secondary", icon: "arrow-right", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } });
+    return kit.statusFrame(el("div", { class: "engines-engine-line", role: warns(level) ? "alert" : "status" },
+      [kit.status({ level: level, compact: true }).node, el("span", { text: text }), open]), level);
+  }
+
+  /** What the Engine status line says: the first runtime step or llama.cpp fact that needs the person, else ready. */
+  function engineLineData(view) {
+    const ollama = view.flow.filter(function (n) { return n.id === "ollama"; })[0] || null;
+    if (ollama && warns(ollama.level)) {
+      // A step with no sentence of its own is named by its status word (never an empty line).
+      return { level: ollama.level, key: ollama.detail || ollama.word || "engines.line.problem", params: ollama.params || null };
+    }
+    const fact = view.llamaStatus ? view.llamaStatus.facts.filter(function (f) { return warns(f.level); })[0] : null;
+    if (fact) { return { level: fact.level, key: fact.key, params: fact.params || null }; }
+    return { level: "ok", key: null, params: null };
+  }
+
   /** True when the tab's primary action belongs to a setup step, so the headline draws it. */
   function headlinePrimary(view) {
     if (!view.primary) { return false; }
@@ -555,8 +615,12 @@
     });
     if (actions.length) { parts.push(el("div", { class: "kit-actions" }, actions)); }
     // Secondary (nothing here is needed for setup to work), so it starts closed with its action count.
-    return kit.fold({ id: "engines.follow", title: ctx.t("engines.follow.title"), count: actions.length, countLabel: kit.tp("engines.count.followups", actions.length),
-      class: "engines-follow", children: parts }).node;
+    const fold = kit.fold({ id: "engines.follow", title: ctx.t("engines.follow.title"), count: actions.length, countLabel: kit.tp("engines.count.followups", actions.length),
+      class: "engines-follow", children: parts });
+    // A question or run bar in the fold's slot opens it (placeConfirm asks every card around the question to show itself),
+    // so a Go Back or Remove question is never hidden inside the closed fold it was asked from.
+    fold.node.engineReveal = function () { fold.reveal(); };
+    return fold.node;
   }
 
   // ------------------------------------------------------------------ engines
@@ -1377,10 +1441,37 @@
   }
 
   /**
-   * The larger model's Advanced section: how to run it (with the Ollama row's facts and menu), the split way's
-   * memory, program and size, and the folder with its buttons. Flat headings, no boxes.
+   * The larger model's Advanced section on Setup > Models: the Ollama row of the same model (its facts and "..." menu)
+   * with its license, and the size list. How to run it (Split or Whole model) and the memory it needs moved to Setup >
+   * Engine, "How models run" (llamaWays); the folders are rows of "Folders and disk". Flat headings, no boxes.
    */
   function llamaAdvanced(ctx, v, whole, locked, ollamaUp) {
+    const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
+    const out = [];
+    if (whole) {
+      // The row stands under its own title line (the "..." menu sits there). Its warning and fix are in the default
+      // view (on either way), so neither is repeated here.
+      const way = v.ways.filter(function (w) { return w.id === "ollama"; })[0] || null;
+      const head = el("div", { class: "engines-way-head" }, [el("strong", { text: whole.row.version }),
+        way && way.chosen ? el("span", { class: "engines-role", text: ctx.t("engines.llamacpp.way_chosen") }) : null].filter(Boolean));
+      out.push(el("div", { class: "engines-way", dataset: { way: "ollama" } },
+        [head, modelContent(ctx, Object.assign({}, whole.row, { fix: null, fixText: null }), whole.menuFor, head), ollamaUp ? null : slot("llamacppOllama")].filter(Boolean)));
+      if (v.ollama.license) { out.push(muted(ctx.t("engines.llamacpp.license", { license: v.ollama.license }))); }
+    }
+    out.push(llamaSizes(ctx, v, locked));
+    // The folders of llama.cpp (paths, size, free space, Choose Folder, Use Default Folder, Move llama.cpp) are rows of
+    // "Folders and disk" on Setup > Engine: each button stands beside the path it changes (rule R1), so none is drawn here.
+    return out;
+  }
+
+  /**
+   * How models run (Setup > Engine): per model, Split or Whole model in Ollama with its recommendation and the Use button
+   * of the way, then the memory the split way needs, the PC's memory and the llama.cpp program line. Moved out of the
+   * larger model's Advanced section when the model choice moved to Setup > Models; the runtime part stays here.
+   * *whole* is the Ollama row of the same model (null when the list has none). The slot below takes the run bar and
+   * question of the way's buttons.
+   */
+  function llamaWays(ctx, v, whole, locked) {
     const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
     const out = [];
     if (whole && v.ways.length) {
@@ -1391,28 +1482,21 @@
           way.recommended ? el("span", { class: "engines-small", text: ctx.t("engines.llamacpp.recommended") }) : null].filter(Boolean));
         const kids = [head, way.why ? muted(ctx.t(way.why)) : null,
           way.pick && !locked ? el("div", { class: "kit-actions" }, [llamaButton(ctx, way.pick)]) : null];
-        if (way.id === "ollama") {
-          // The row's own warning and fix are in the default view (on either way), so neither is repeated here.
-          kids.push(modelContent(ctx, Object.assign({}, whole.row, { fix: null, fixText: null }), whole.menuFor, head),
-            ollamaUp ? null : slot("llamacppOllama"));
-        }
         out.push(el("div", { class: "engines-way", dataset: { way: way.id } }, kids.filter(Boolean)));
       });
-      if (v.ollama.license) { out.push(muted(ctx.t("engines.llamacpp.license", { license: v.ollama.license }))); }
     }
     out.push(muted(ctx.t("engines.llamacpp.intro")));
     out.push(el("p", { text: ctx.t("engines.llamacpp.needs", { ram: gb(v.quant.ramGb) }) }));
     if (v.pc.ramGb !== null) { out.push(muted(ctx.t("engines.llamacpp.pc", { ram_gb: v.pc.ramGb }))); }
-    // A program that is there but gives no build is not "not installed". When the default view warns about it (with
+    // A program that is there but gives no build is not "not installed". When the status card warns about it (with
     // Install llama.cpp), the fact is not said again here; otherwise it is plain information.
     if (!v.warnings.some(function (w) { return w.key === "engines.llamacpp.server_broken"; })) {
       out.push(muted(v.server.build === null ? ctx.t(v.server.found ? "engines.llamacpp.server_unread" : "engines.llamacpp.server_none", { min: v.server.min })
         : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })));
     }
-    out.push(llamaSizes(ctx, v, locked));
-    // The folders of llama.cpp (paths, size, free space, Choose Folder, Use Default Folder, Move llama.cpp) are rows of
-    // "Folders and disk": each button stands beside the path it changes (rule R1), so none is drawn here.
-    return out;
+    // The run bar and question of a way's button open here, on the screen where it was clicked.
+    out.push(slot("llamacpp"));
+    return [el("div", { class: "engines-blobs engines-llama", "aria-label": ctx.t("engines.how.title") }, out)];
   }
 
   /**
@@ -1854,7 +1938,7 @@
     } }];
   }
 
-  /** The fixes of "Folders and disk": logs and downloads, program move, unused files, low disk and the online lookup. */
+  /** The fixes of "Folders and disk": logs and downloads, program move, unused files and low disk. */
   function folderFixes(ctx, view) {
     const out = dataFixes(ctx, view.ollamaData);
     const p = view.program;
@@ -1887,29 +1971,46 @@
       out.push({ level: "attention", text: ctx.t("engines.folder.low_short"), key: "disk",
         control: closedButton(ctx.t("engines.folder.show_steps"), "secondary", function () { scrollToPart("folderRows"); }) });
     }
-    const online = view.online;
-    if (online.state === "failed" || online.state === "offline") {
-      const look = online.lookNow;
-      out.push({ level: "attention", text: ctx.t(online.state === "failed" ? "engines.online.failed" : "engines.online.offline"), key: look,
-        control: !look ? null : closedButton(ctx.t(look.label), "secondary", function () { ctx.op(look.op, null); }) });
-    }
     return out;
   }
 
-  /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
-  const ANCHOR_SECTION = { llamaStatus: "models", llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", checks: "checks", engines: "online", settings: "online", program: "folders", ollamaData: "folders", about: "folders", speed: "speed" };
+  /**
+   * The fix of "About the model list" (Setup > Models) while it is closed: the online lookup that failed or found no
+   * network, with Look Online Now. It moved here from "Folders and disk" with the section it belongs to.
+   */
+  function aboutFixes(ctx, view) {
+    const online = view.online;
+    if (!online || (online.state !== "failed" && online.state !== "offline")) { return []; }
+    const look = online.lookNow;
+    return [{ level: "attention", text: ctx.t(online.state === "failed" ? "engines.online.failed" : "engines.online.offline"), key: look,
+      control: !look ? null : closedButton(ctx.t(look.label), "secondary", function () { ctx.op(look.op, null); }) }];
+  }
+
+  /**
+   * The section that holds each confirmation anchor: a question must never open inside a closed section. One map per
+   * screen (W4): the anchors of the model tools open Setup > Models' sections, the runtime's open Setup > Engine's.
+   */
+  const MODELS_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", checks: "checks", speed: "speed", about: "about" };
+  const ENGINE_SECTION = { llamacpp: "how", signin: "signin", engines: "online", settings: "online", program: "folders", ollamaData: "folders" };
 
   /**
    * The expander inside a section that holds each confirmation anchor: a question must never open inside a closed
    * expander either (the section's own map above opens the section, this one the expander).
    */
-  const ANCHOR_MORE = { llamacpp: "llama", llamacppOllama: "llama", settings: "online", program: "files", ollamaData: "files", about: "about" };
+  const MODELS_MORE = { llamacpp: "llama", llamacppOllama: "llama" };
+  const ENGINE_MORE = { settings: "online", program: "files", ollamaData: "files" };
 
   /** How many model rows (and service rows) the open section shows before "More ..." (the density limit). */
   const SHOWN_ROWS = 2;
   const SHOWN_SERVICES = 2;
 
-  function create() {
+  /**
+   * One screen's drawing. *variant* is "engine" (Setup > Engine, the default) or "models" (the model tools drawn on
+   * Setup > Models, mounted by benchmark.js). Both draw from the same view model; each mounts only the parts that belong
+   * to it, so a section is on one screen and never on both.
+   */
+  function create(variant) {
+    const MODELS = variant === "models";
     const parts = {};
     let holder = null;
     let first = null;
@@ -1924,6 +2025,8 @@
     const mores = {};
     // The service rows past the first few, drawn inside the online expander.
     let moreEngines = null;
+    // Setup > Models only: the place between the top parts and the sections where the compare cards are mounted.
+    let between = null;
     // The last "show the model folders" request seen, so each request opens the section once.
     let shownFolders = 0;
     const menus = {};
@@ -1976,9 +2079,17 @@
     function placeConfirm(ctx, view) {
       const c = view.confirm || null;
       const key = sig(c);
-      const slotNode = c && c.anchor ? Array.prototype.slice.call(holder.querySelectorAll(".run-slot")).filter(function (n) { return n.dataset.anchor === c.anchor; })[0] : null;
+      const slotNode = c && c.anchor ? ownSlots().filter(function (n) { return n.dataset.anchor === c.anchor; })[0] : null;
       const top = part("confirm");
-      const target = slotNode || top;
+      // On Setup > Models a question with no slot here belongs to the compare cards beside this one, which place it
+      // themselves (benchmark.js); only the Engine screen falls back to its top part.
+      const target = slotNode || (MODELS ? null : top);
+      if (!target) {
+        if (confirmNode && confirmNode.parentNode) { confirmNode.remove(); }
+        confirmNode = null;
+        confirmKey = key;
+        return;
+      }
       if (confirmKey === key && confirmNode && confirmNode.parentNode === target) { return; }
       if (confirmNode && confirmNode.parentNode) { confirmNode.remove(); }
       confirmNode = null;
@@ -1988,6 +2099,13 @@
       confirmNode = ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
       target.appendChild(confirmNode);
       if (target === top) { top.hidden = false; }
+      // A closed section, expander or fold around the slot opens, so the question is in view where it was asked.
+      for (let at = target; at; at = at.parentNode) { if (at.engineReveal) { at.engineReveal(); } }
+    }
+
+    /** The run slots drawn by this screen's own parts (not the compare cards that Setup > Models draws between them). */
+    function ownSlots() {
+      return Array.prototype.slice.call(holder.querySelectorAll(".run-slot")).filter(function (n) { return !between || !between.contains(n); });
     }
 
     /** The row menu of a model: what applies to it, plus copying its download command (kit context menu). */
@@ -2144,9 +2262,8 @@
       sections.models.node.hidden = !view.models.length;
       sections.models.update({ level: warnLevel(modelLines), count: view.models.length,
         countLabel: kit.tp("engines.count.models", view.models.length), note: "", fixes: modelLines });
-      // Density limit: closed in every state. While setup is unfinished the Model step above carries its own
-      // Download or Try buttons, and a model row with a warning shows its fix under this closed header.
-      sections.models.defaultOpen(false);
+      // The model list is the point of Setup > Models, so it starts open there (W4); on Engine this section is not drawn.
+      sections.models.defaultOpen(MODELS);
       const signin = signinFixes(ctx, view.signin);
       sections.signin.node.hidden = !view.signin;
       // Not countable: the pill says whether Ollama starts at sign-in.
@@ -2186,9 +2303,16 @@
           fact: ctx.t(llama.busy ? "engines.fact.working" : warns(llama.level) ? "engines.fact.attention" : "engines.fact.ready"),
           open: warns(llama.level) || Boolean(llama.busy) || Boolean(llama.outcome && !llama.outcome.ok) });
       }
-      mores.settings.node.hidden = !settingRows.length;
-      mores.settings.update({ title: ctx.t("engines.models.settings_more"), count: settingRows.length,
-        countLabel: kit.tp("engines.count.models", settingRows.length), open: false });
+      // Setup > Engine: how each model runs (Split or Whole model in Ollama, the memory it needs), closed with its count.
+      sections.how.node.hidden = !llama;
+      const wayCount = llama ? llama.ways.length : 0;
+      sections.how.update({ level: null, count: wayCount || null, countLabel: kit.tp("engines.count.ways", wayCount),
+        fact: wayCount ? undefined : ctx.t(llama && llama.busy ? "engines.fact.working" : "engines.fact.ready"), note: "", fixes: [] });
+      sections.how.defaultOpen(Boolean(llama && llama.busy));
+      // Setup > Engine: each installed model's backup models and main-memory switch, closed with its count.
+      sections.backup.node.hidden = !settingRows.length;
+      sections.backup.update({ level: null, count: settingRows.length, countLabel: kit.tp("engines.count.models", settingRows.length), note: "", fixes: [] });
+      sections.backup.defaultOpen(false);
       const hidden = (view.hiddenEngines || []).length;
       const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
       mores.online.node.hidden = !(laterEngines.length || hidden || switches);
@@ -2210,10 +2334,16 @@
       const unused = blobs && blobs.result && blobs.result.unused ? blobs.result.unused.say.params : null;
       mores.cleanup.update({ title: cleanupTitle(ctx, blobs, unused), count: storeCount, countLabel: kit.tp("engines.count.stores", storeCount), level: blobs && warns(blobs.level) ? blobs.level : null, open: Boolean(blobs && warns(blobs.level)) });
       const lookup = view.online.state === "failed" || view.online.state === "offline";
-      mores.about.node.hidden = false;
-      // Not countable (free text): the pill is the model-list lookup's state; the title says when it was listed.
-      mores.about.update({ title: aboutTitle(ctx, view.machine, view.models.length),
-        fact: ctx.t(view.online.state === "failed" ? "engines.fact.lookup_failed" : view.online.state === "offline" ? "engines.fact.lookup_offline" : "engines.fact.lookup_ok"), level: lookup ? "attention" : null, open: lookup });
+      // Setup > Models: About the model list. Not countable (free text): the pill is the lookup's state and the note says
+      // when the list was made; a failed lookup keeps its Look Online Now under the closed header.
+      const aboutLines = aboutFixes(ctx, view);
+      sections.about.node.hidden = false;
+      sections.about.update({ level: lookup ? warnLevel(aboutLines) : null,
+        fact: ctx.t(view.online.state === "failed" ? "engines.fact.lookup_failed" : view.online.state === "offline" ? "engines.fact.lookup_offline" : "engines.fact.lookup_ok"),
+        note: aboutNote(ctx, view.machine, view.models.length), fixes: aboutLines });
+      // Closed even when the lookup failed: a closed section keeps its fix (Look Online Now) under its header, as the
+      // Folders section did before the list moved here.
+      sections.about.defaultOpen(false);
     }
 
     /** "Ollama program and its logs", then the program's folder and the logs' size (path and size once, in the header). */
@@ -2228,10 +2358,9 @@
       return fact ? ctx.t("engines.folders.cleanup_more") + " \u00b7 " + fact : ctx.t("engines.folders.cleanup_more");
     }
 
-    /** "About the model list", then when it was listed and how many models it holds. */
-    function aboutTitle(ctx, machine, listed) {
-      const fact = machine.listDate ? ctx.t("engines.folders.about_fact", { date: machine.listDate, models: kit.tp("engines.count.models", listed) }) : "";
-      return fact ? ctx.t("engines.folders.about_more") + " \u00b7 " + fact : ctx.t("engines.folders.about_more");
+    /** When the model list was made and how many models it holds (the header's note of "About the model list"). */
+    function aboutNote(ctx, machine, listed) {
+      return machine.listDate ? ctx.t("engines.folders.about_fact", { date: machine.listDate, models: kit.tp("engines.count.models", listed) }) : "";
     }
 
     /** True while a run of this screen is under way. */
@@ -2245,6 +2374,8 @@
      * so the counted requests are the ones sent.
      */
     function drawSpeed(ctx, view) {
+      // The speed test is a Setup > Models section (W4); Setup > Engine does not draw it.
+      if (!MODELS) { return; }
       // Owner ruling: only this section's own open question (Replace Judging Sheets, anchored "speed") locks its
       // choices; a question open elsewhere (a key, a model) never greys these sibling controls.
       const locked = confirming(view, "speed") || running(ctx);
@@ -2261,7 +2392,10 @@
     function draw(state, ctx) {
       // While a confirmation is open its action is the one primary button (style guide: one per tab),
       // so the step that asked for it is drawn as a secondary button until the bar closes.
-      const view = state.confirm ? Object.assign({}, state, { primary: null }) : state;
+      const open = state.confirm ? Object.assign({}, state, { primary: null }) : state;
+      // W4: Setup > Engine's Model step points to Setup > Models; Setup > Models has no primary button of this file's
+      // (its Compare button is the screen's one).
+      const view = MODELS ? Object.assign({}, open, { primary: null }) : engineView(open);
       lastView = view;
       holder.classList.toggle("is-dev", Boolean(view.dev));
       // The confirmation is drawn inside the card that owns the clicked control, after the parts below
@@ -2276,10 +2410,11 @@
       parts["engines-more-list"].hidden = blocked;
       Object.keys(sections).forEach(function (name) { sections[name].node.hidden = blocked; });
       if (blocked) {
-        redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
+        // Setup > Models draws its own "needs Python" card from the compare side; a second one here would say it twice.
+        redraw("unavailable", MODELS ? null : view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "folderRows", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
+        ["error", "flow", "engineLine", "ways", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "folderRows", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -2318,6 +2453,8 @@
       // A failed Go Back follow-through stands above the closed section, so it is never hidden inside it.
       redraw("follow", view.followUps ? { f: view.followUps, kept: view.llamaKept } : null,
         function (d) { return [llamaKeptIn(ctx, view, "follow"), followUps(ctx, view, d.f)]; });
+      // Setup > Models: the one-line Engine status with Open Engine, above the model tools.
+      redraw("engineLine", MODELS ? engineLineData(view) : null, function (d) { return engineLine(ctx, d); });
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
@@ -2436,6 +2573,9 @@
       redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && withSettings(wholeRow),
         tooOld: view.tooOld, kept: view.llamaKept, primary: view.primary } : null,
         function (d) { return llamaPart(ctx, view, d.llamacpp, d.asked, d.row ? { row: d.row, menuFor: menuFor(ctx) } : null); });
+      // Setup > Engine, "How models run": the way each model runs, the memory it needs and the llama.cpp program line.
+      redraw("ways", !MODELS && view.llamacpp ? { llamacpp: view.llamacpp, asked: asked === "llamacpp", row: Boolean(wholeRow) } : null,
+        function (d) { return llamaWays(ctx, d.llamacpp, d.row ? {} : null, Boolean(d.asked) || d.llamacpp.busy); });
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
       redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
         function (d) { return programPart(ctx, d.program, d.asked); });
@@ -2476,16 +2616,21 @@
       sections.models.sync();
       drawSpeed(ctx, view);
       // A question inside a closed section opens it: the click that asked is answered in view.
-      if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
-      if (asked && ANCHOR_MORE[asked]) { mores[ANCHOR_MORE[asked]].open(); }
-      // A refused download of a table row or of the larger model's card opens the closed Models section, so its fix is in view.
-      if (view.tooOld && (view.tooOld.anchor === "table" || view.tooOld.anchor === "llamacppOllama")) { sections.models.open(); }
-      // The same for a default the llama.cpp model still outranks.
-      if (view.llamaKept && (view.llamaKept.anchor === "table" || view.llamaKept.anchor === "llamacppOllama")) { sections.models.open(); }
-      // ... and the larger model's expander, where the "llamacppOllama" slot (the refusal's place) is drawn.
-      if ((view.tooOld && view.tooOld.anchor === "llamacppOllama") || (view.llamaKept && view.llamaKept.anchor === "llamacppOllama")) { mores.llama.open(); }
-      // Another screen's "Show Model Folders": open the section at the cleanup list, once per request.
-      if (view.showFolders && view.showFolders !== shownFolders) {
+      const sectionOf = MODELS ? MODELS_SECTION : ENGINE_SECTION;
+      const moreOf = MODELS ? MODELS_MORE : ENGINE_MORE;
+      if (asked && sectionOf[asked]) { sections[sectionOf[asked]].open(); }
+      if (asked && moreOf[asked]) { mores[moreOf[asked]].open(); }
+      if (MODELS) {
+        // A refused download of a table row or of the larger model's card opens the Models section, so its fix is in view.
+        if (view.tooOld && (view.tooOld.anchor === "table" || view.tooOld.anchor === "llamacppOllama")) { sections.models.open(); }
+        // The same for a default the llama.cpp model still outranks.
+        if (view.llamaKept && (view.llamaKept.anchor === "table" || view.llamaKept.anchor === "llamacppOllama")) { sections.models.open(); }
+        // ... and the larger model's expander, where the "llamacppOllama" slot (the refusal's place) is drawn.
+        if ((view.tooOld && view.tooOld.anchor === "llamacppOllama") || (view.llamaKept && view.llamaKept.anchor === "llamacppOllama")) { mores.llama.open(); }
+      }
+      // Another screen's "Show Model Folders": open the section at the cleanup list, once per request (Engine only: the
+      // folders and the cleanup stayed on Setup > Engine).
+      if (!MODELS && view.showFolders && view.showFolders !== shownFolders) {
         shownFolders = view.showFolders;
         focusBlobs();
       }
@@ -2504,7 +2649,9 @@
         confirmKey = null;
         shownFolders = 0;
         lastView = null;
-        holder = el("div", { class: "kit-tab engines-tab" });
+        between = null;
+        // Setup > Models sits inside the compare screen's own tab holder, so it adds no second tab wrapper.
+        holder = el("div", { class: MODELS ? "engines-tab engines-models" : "kit-tab engines-tab" });
         node.appendChild(holder);
         // No remembered open state for the engines list: its one group has no visible header to reopen it.
         engines = kit.groupedList({ label: ctx.t("engines.engines.title") });
@@ -2514,7 +2661,7 @@
         foldedModels = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.modelgroups" });
         // The service rows past the first few, inside the online expander (its own memory key).
         moreEngines = kit.groupedList({ label: ctx.t("engines.engines.title") });
-        ["llama", "settings", "online", "files", "cleanup", "about"].forEach(function (name) {
+        ["llama", "online", "files", "cleanup"].forEach(function (name) {
           // The larger model's expander holds a warning the Models header can point to, so its open or close rechecks the header's line.
           mores[name] = more(name, name === "llama" ? function () { if (sections.models) { sections.models.sync(); } } : undefined);
         });
@@ -2526,44 +2673,57 @@
         sections.folders = section("folders", ctx.t("engines.folders.title"));
         // The speed test, closed: an occasional measurement, not a setup step.
         sections.speed = section("speed", ctx.t("benchmark.speed.title"));
-        // The headline and steps first, then what the person was just offered or told, then the closed sections.
-        ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
-        ["models", "signin", "checks", "online", "speed", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
-        // The usable models, then the larger model under its own title, then the closed groups.
-        // Density limit: the first rows, then three labeled expanders (more models, the larger model, backup models
-        // and memory). Everything that stood open before is still in the section, one click deeper.
-        ["tableTop", "machine", "models-list", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
-        // The llama.cpp status card stands above the larger model's expander: whether llama.cpp is set up is read first.
-        sections.models.body.appendChild(part("llamaStatus"));
-        sections.models.body.appendChild(mores.llama.node);
-        sections.models.body.appendChild(mores.settings.node);
-        mores.llama.body.appendChild(part("llamacpp"));
-        mores.settings.body.appendChild(part("modelSettings"));
-        parts["models-list"].appendChild(models.node);
-        parts["models-folded"].appendChild(foldedModels.node);
-        sections.signin.body.appendChild(part("signin"));
-        sections.checks.body.appendChild(part("checks"));
-        sections.speed.body.appendChild(part("speed"));
-        ["enginesTop", "engines-list", "keysNote"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
-        sections.online.body.appendChild(mores.online.node);
-        ["engines-more-list", "hiddenEngines", "settingSwitches"].forEach(function (name) { mores.online.body.appendChild(part(name)); });
-        parts["engines-list"].appendChild(engines.node);
-        parts["engines-more-list"].appendChild(moreEngines.node);
-        // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
-        // Density limit: the change-folder control stays in the section; the Ollama files, the cleanup and the model
-        // list's background each sit in a labeled expander.
-        sections.folders.body.appendChild(part("folderRows"));
-        ["files", "cleanup", "about"].forEach(function (name) { sections.folders.body.appendChild(mores[name].node); });
-        ["ollamaData", "program"].forEach(function (name) { mores.files.body.appendChild(part(name)); });
-        mores.cleanup.body.appendChild(part("blobs"));
-        ["aboutHead", "licenses", "list", "online"].forEach(function (name) { mores.about.body.appendChild(part(name)); });
+        // W4: how each model runs and the backup models are Engine sections; About the model list is a Models section.
+        sections.how = section("how", ctx.t("engines.how.title"));
+        sections.backup = section("backup", ctx.t("engines.models.settings_more"));
+        sections.about = section("about", ctx.t("engines.folders.about_more"));
+        if (MODELS) {
+          // Setup > Models: what the person was just offered or told, then (in the gap) the compare cards that
+          // benchmark.js mounts, then the model list, the larger model, and the closed Model checks, Speed test and About.
+          ["error", "engineLine", "changed", "follow", "upgrade"].forEach(function (name) { holder.appendChild(part(name)); });
+          between = el("div", { class: "engines-models-between" });
+          holder.appendChild(between);
+          ["models", "checks", "speed", "about"].forEach(function (name) { holder.appendChild(sections[name].node); });
+          // The usable models, then the larger model under its own title, then the closed groups.
+          ["tableTop", "machine", "models-list", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+          sections.models.body.appendChild(mores.llama.node);
+          mores.llama.body.appendChild(part("llamacpp"));
+          parts["models-list"].appendChild(models.node);
+          parts["models-folded"].appendChild(foldedModels.node);
+          sections.checks.body.appendChild(part("checks"));
+          sections.speed.body.appendChild(part("speed"));
+          // The model list's background facts, under their own plain heading (no section inside a section).
+          ["aboutHead", "licenses", "list", "online"].forEach(function (name) { sections.about.body.appendChild(part(name)); });
+        } else {
+          // The headline and steps first, then what the person was just offered or told, then the closed sections.
+          ["confirm", "unavailable", "error", "flow", "settingBanners", "llamaStatus"].forEach(function (name) { holder.appendChild(part(name)); });
+          ["how", "backup", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
+          sections.how.body.appendChild(part("ways"));
+          sections.backup.body.appendChild(part("modelSettings"));
+          sections.signin.body.appendChild(part("signin"));
+          ["enginesTop", "engines-list", "keysNote"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
+          sections.online.body.appendChild(mores.online.node);
+          ["engines-more-list", "hiddenEngines", "settingSwitches"].forEach(function (name) { mores.online.body.appendChild(part(name)); });
+          parts["engines-list"].appendChild(engines.node);
+          parts["engines-more-list"].appendChild(moreEngines.node);
+          // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
+          // Density limit: the change-folder control stays in the section; the Ollama files and the cleanup each sit in a
+          // labeled expander.
+          sections.folders.body.appendChild(part("folderRows"));
+          ["files", "cleanup"].forEach(function (name) { sections.folders.body.appendChild(mores[name].node); });
+          ["ollamaData", "program"].forEach(function (name) { mores.files.body.appendChild(part(name)); });
+          mores.cleanup.body.appendChild(part("blobs"));
+        }
         // The list parts hold a list made once and are shown or hidden by draw(); every other part starts hidden.
         const lists = ["engines-list", "engines-more-list", "models-list", "models-folded"];
+        // Every list part exists on both screens (draw() sets its visibility), though one screen mounts only its own.
+        lists.forEach(function (name) { part(name); });
         Object.keys(parts).forEach(function (name) { if (lists.indexOf(name) < 0) { parts[name].hidden = true; } });
         Object.keys(sections).forEach(function (name) { sections[name].node.hidden = true; });
         Object.keys(mores).forEach(function (name) { mores[name].node.hidden = true; });
-        first = firstCheckView(ctx);
-        holder.insertBefore(first.node, holder.firstChild);
+        // Setup > Models has its own first-check skeleton (the compare cards'), so the model tools wait without one.
+        first = MODELS ? null : firstCheckView(ctx);
+        if (first) { holder.insertBefore(first.node, holder.firstChild); }
       },
       /** A new view model: the first check's skeleton gives way to the parts, which move only where changed. */
       update: function (state, ctx) {
@@ -2573,8 +2733,10 @@
         if (waiting && !first) {
           Object.keys(parts).forEach(function (name) { parts[name].hidden = true; drawn[name] = undefined; });
           Object.keys(sections).forEach(function (name) { sections[name].node.hidden = true; });
-          first = firstCheckView(ctx);
-          holder.insertBefore(first.node, holder.firstChild);
+          if (!MODELS) {
+            first = firstCheckView(ctx);
+            holder.insertBefore(first.node, holder.firstChild);
+          }
           return;
         }
         if (first) {
@@ -2593,6 +2755,15 @@
         // A run starting or ending locks or unlocks the speed test's choices without waiting for a new state.
         if (lastView && lastView.status !== "unavailable" && ctx) { drawSpeed(ctx, lastView); }
       },
+      /** Setup > Models: the node where its compare cards are mounted, between the top parts and the sections. */
+      between: function () { return between; },
+      /**
+       * True when the open question's card is drawn by this screen's own parts, so the compare cards next to it leave
+       * the question to it (one question is drawn once, in the card of the button that asked).
+       */
+      owns: function (confirm) {
+        return Boolean(confirm && confirm.anchor && holder && ownSlots().some(function (n) { return n.dataset.anchor === confirm.anchor; }));
+      },
       destroy: function () {
         Object.keys(menus).forEach(function (k) { menus[k].destroy(); });
         if (holder) { holder.remove(); }
@@ -2600,7 +2771,7 @@
     };
   }
 
-  root.SaropaScreen.register("engines", create());
-  // Exposed for the unit tests only.
+  root.SaropaScreen.register("engines", create("engine"));
+  // Setup > Models (benchmark.js) makes its own "models" instance of the same drawing code; the unit tests use it too.
   root.SaropaEnginesTab = { create: create };
 })(typeof window !== "undefined" ? window : globalThis);

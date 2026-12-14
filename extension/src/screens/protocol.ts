@@ -64,9 +64,9 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   // Languages (UI plan 4.3a) is the project's own setup, second: after the engine, before the first run.
   // After Translating is the third: what the project does with the translations once they are written.
   // Projects (UI plan 4.3b, owner ruling) is the one tool-wide list: on/off for background runs and priority.
-  // Compare Models (tab id "benchmark") is optional (UI plan 4.1); W10 (UX redesign 7.6) puts it last, where it no
-  // longer reads as a required step between Languages and Settings.
-  setup: ["engines", "languages", "after", "settings", "projects", "benchmark"],
+  // Models (tab id "benchmark", formerly Compare Models) is the model choice: sizes, download, compare, use. Owner ruling:
+  // it sits right after Engine (the runtime), since a model is chosen once the runtime works.
+  setup: ["engines", "benchmark", "languages", "after", "settings", "projects"],
   // Finish (UI plan 9.1, labeled "Commit" since W10) closes the job: see, compare and commit the translation files a
   // run changed. The id stays "finish": links and saved state name it.
   // Activity follows the home: the run the home starts is followed there (Activity plan section 3).

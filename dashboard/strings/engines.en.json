@@ -112,7 +112,7 @@
   "engines.action.download_size": "Download {version}, {size}",
   "engines.action.download_row": "Download",
   "engines.action.download_row_size": "Download, {size}",
-  "engines.action.trial": "Try {version} in Compare Models",
+  "engines.action.trial": "Try {version} in Models",
   "engines.action.make_default": "Make {version} the Default",
   "engines.action.use_language": "Use {version} for One Language…",
   "engines.action.remove": "Remove {version}",
@@ -589,5 +589,12 @@
   "engines.fact.lookup_offline": "Offline",
   "engines.fact.lookup_ok": "Ready",
   "engines.fact.speed_done": "Tested",
-  "engines.fact.speed_none": "Not run"
+  "engines.fact.speed_none": "Not run",
+  "engines.models.open": "Open Models",
+  "engines.how.title": "How models run",
+  "engines.count.ways.one": "{count} way",
+  "engines.count.ways.other": "{count} ways",
+  "engines.line.ready": "Engine ready",
+  "engines.line.open_engine": "Open Engine",
+  "engines.line.problem": "The engine needs attention."
 }

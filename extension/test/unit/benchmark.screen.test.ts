@@ -174,7 +174,9 @@ describe("benchmark screen", () => {
 
   it("Advanced is one closed section that holds every other function", () => {
     const s = show(fixture("success"));
-    const folds = s.screen.findAll((e) => e.tagName === "details");
+    // Only the compare cards' own holder: the model tools of Setup > Engine (W4) draw their sections around it.
+    const tab = s.screen.findAll((e) => e.classList.contains("bench-tab"))[0];
+    const folds = tab.findAll((e) => e.tagName === "details");
     assert.equal(folds.length, 1, "no section inside a section");
     assert.ok(!folds[0].hasAttribute("open"));
     for (const label of ["Preview Requests", "Try on 20 Texts", "Make Judging Sheets", "Write Report", "Score Results Again",

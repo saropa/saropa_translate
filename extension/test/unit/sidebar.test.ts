@@ -89,15 +89,15 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
-  it("Translate, Check, then Setup (W4); the optional Compare Models is the last Setup row (W10)", () => {
+  it("Translate, Check, then Setup (W4); Models is the Setup row right after Engine (W4 engine/model split)", () => {
     const s = sections(t);
     // W4 (owner decision D2): the daily task first, the one-time setup last.
     assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup"]);
-    // Languages is the project's own setup, second (UI plan 4.3a); W10 (UX redesign 7.6): Compare Models is optional,
-    // so it is last, after Projects. W10 (D4): Finish is named Commit.
+    // Languages is the project's own setup (UI plan 4.3a). Owner ruling (engine/model split): Models (the former
+    // Compare Models) is the row right after Engine. W10 (D4): Finish is named Commit.
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Activity", "Translate", "Review", "Commit", "Website"],
       // W9: no Overview row; its language table is the Translate home's.
-      ["Problems", "Reports", "Logs", "For Translators"], ["Engine", "Languages", "After Translating", "Settings", "Projects", "Compare Models"]]);
+      ["Problems", "Reports", "Logs", "For Translators"], ["Engine", "Models", "Languages", "After Translating", "Settings", "Projects"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);
@@ -107,11 +107,11 @@ describe("sections (R36)", () => {
     assert.deepEqual(s.map((x) => x.id), ["run", "audit", "setup"]);
     assert.deepEqual([...s.map((x) => x.id)].sort(), [...SECTION_IDS].sort());
     assert.deepEqual(s.map((x) => x.title), s.map((x) => sectionLabel(x.id, t)));
-    // One word and an icon each (Compare Models is the one owner-ruled two-word name), and the entries are
+    // One word and an icon each and the entries are
     // exactly the screen tabs.
     for (const e of s.flatMap((x) => x.entries)) {
       // After Translating is named for the task the owner could not find otherwise (owner request).
-      assert.match(e.label, e.tab === "benchmark" ? /^Compare Models$/ : e.tab === "after" ? /^After Translating$/ : e.tab === "translators" ? /^For Translators$/ : /^[A-Z][a-z]+$/);
+      assert.match(e.label, e.tab === "after" ? /^After Translating$/ : e.tab === "translators" ? /^For Translators$/ : /^[A-Z][a-z]+$/);
       assert.ok(e.icon);
     }
     assert.deepEqual(s.flatMap((x) => x.entries.map((e) => e.tab)).sort(), [...TAB_IDS].sort());

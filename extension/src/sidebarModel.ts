@@ -74,6 +74,9 @@ export function sections(t: Translate): Section[] {
     ] },
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
       { tab: "engines", icon: "server-process", label: t("Engine") },
+      // The model choice (owner ruling: renamed Models, right after Engine): sizes, download, compare and use.
+      { tab: "benchmark", icon: "pulse", label: t("Models"),
+        hint: t("Choose, download and compare the models that translate.") },
       // The project's own setup (UI plan 4.3a): its languages, file changes, translation files and choices.
       { tab: "languages", icon: "list-unordered", label: t("Languages") },
       // What the project does once translations are written (publish, code generation): off until the owner turns a step on.
@@ -81,10 +84,6 @@ export function sections(t: Translate): Section[] {
       { tab: "settings", icon: "settings-gear", label: t("Settings") },
       // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. Its count pill is the registered projects.
       { tab: "projects", icon: "list-ordered", label: t("Projects") },
-      // Optional; the tooltip says so (plan 4.1). W10 (UX redesign 7.6): last, after the steps every setup needs; it
-      // sat third, between Languages and Settings, and read as a required step.
-      { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
-        hint: t("Optional: compare models on this PC before the first translation.") },
     ] },
   ];
 }

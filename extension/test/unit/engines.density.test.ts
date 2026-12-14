@@ -47,8 +47,11 @@ function stateOf(name: string, extra: Record<string, unknown> = {},
   return { ...(controller.state(ctx) as Record<string, unknown>), confirm: null, ...extra };
 }
 
-/** screens.html's scripts in a fake window, initialized for the Setup screen on the Engine tab. */
-function load() {
+/**
+ * screens.html's scripts in a fake window, initialized for the Setup screen on the Engine tab. W4: "models" registers the
+ * model tools' drawing (engines.js create("models"), mounted by Setup > Models) for the tab instead, to test what moved there.
+ */
+function load(variant: "engine" | "models" = "engine") {
   const win = new FakeWindow();
   win.useFakeTimers();
   const doc = win.document;
@@ -62,6 +65,9 @@ function load() {
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   (win.SaropaKit as { setNow(f: () => number): void }).setNow(() => NOW);
   win.advance(0);
+  if (variant === "models") {
+    (win.SaropaScreen as { register(tab: string, impl: unknown): void }).register("engines", (win.SaropaEnginesTab as { create(v: string): unknown }).create("models"));
+  }
   const send = (msg: Record<string, unknown>) => { win.emit("message", JSON.parse(JSON.stringify(msg))); win.advance(20); };
   send({ type: "init", section: "setup", tabs: [{ id: "engines", label: "Engines", count: null }, { id: "settings", label: "Settings", count: null }],
     active: "engines", frame: { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] },
@@ -109,8 +115,8 @@ const folderRows = (over: Record<string, unknown> = {}, level = "ok") => ({ leve
     { op: "folderDefault", label: "engines.folderrow.use_default", args: { id: "ollama_models" } }],
   outcome: null, undo: null, busy: false, ...over }] });
 
-function draw(state: Record<string, unknown>) {
-  const l = load();
+function draw(state: Record<string, unknown>, variant: "engine" | "models" = "engine") {
+  const l = load(variant);
   l.send({ type: "tab", tab: "engines", state, version: 1 });
   assert.deepEqual(l.win.warnings, []);
   return { ...l, tab: byClass(l.screen, "engines-tab")[0] };
@@ -174,13 +180,14 @@ describe("engines density: the default state", () => {
     assert.ok(controls.length <= 6, controls.map((c) => c.tagName + ":" + c.textContent).join(" | "));
     // One main button, and nothing else in the default state is a button but the section headers.
     assert.equal(blueButtons(d.tab).length, 1);
-    assert.deepEqual(controls.filter((c) => c.tagName !== "summary").map((c) => c.textContent), ["Open Translate"]);
+    // W4: the Model step always offers Open Models (the model tools moved to Setup > Models), a gray button beside the one blue one.
+    assert.deepEqual(controls.filter((c) => c.tagName !== "summary").map((c) => c.textContent).sort(), ["Open Models", "Open Translate"]);
   });
 
   it("each section stays closed by default, also while setup is unfinished (steps carry their own fixes)", () => {
     for (const name of ["stopped", "outdated", "download"]) {
       const d = draw(stateOf(name));
-      for (const section of ["models", "online", "speed", "folders"]) {
+      for (const section of ["how", "backup", "online", "folders"]) {
         const sec = byClass(d.screen, "engines-section-" + section)[0];
         assert.ok(!sec || !sec.findAll((e) => e.tagName === "details")[0].hasAttribute("open"), name + " " + section);
       }
@@ -193,20 +200,22 @@ describe("engines density: the default state", () => {
 });
 
 describe("engines density: each section opened to its first level", () => {
-  const SECTIONS = ["models", "online", "speed", "folders"];
-  for (const name of SECTIONS) {
+  // Setup > Engine's sections, and (W4) the model tools' sections on Setup > Models, where the model list starts open.
+  const SECTIONS: [string, "engine" | "models"][] = [["online", "engine"], ["folders", "engine"], ["models", "models"], ["speed", "models"]];
+  for (const [name, variant] of SECTIONS) {
     it(name + " shows six controls at most, header included", () => {
-      const d = draw(rich());
+      const d = draw(rich(), variant);
       const sec = byClass(d.screen, "engines-section-" + name)[0];
       assert.ok(sec && !sec.hidden, name + " is drawn");
-      sec.findAll((e) => e.tagName === "summary")[0].click();
+      // A section that starts open stays as it is; the others are opened by their header.
+      if (!sec.findAll((e) => e.tagName === "details")[0].hasAttribute("open")) { sec.findAll((e) => e.tagName === "summary")[0].click(); }
       const controls = visibleControls(sec);
       assert.ok(controls.length <= 6, name + ": " + controls.map((c) => c.tagName + ":" + c.textContent).join(" | "));
     });
   }
 
   it("the speed test body shows the two buttons and the two expanders, not its five choices or its table", () => {
-    const d = draw(rich());
+    const d = draw(rich(), "models");
     const sec = byClass(d.screen, "engines-section-speed")[0];
     sec.findAll((e) => e.tagName === "summary")[0].click();
     const labels = visibleControls(sec).map((c) => c.textContent);
@@ -218,7 +227,7 @@ describe("engines density: each section opened to its first level", () => {
 
 describe("engines density: every moved item is still in an expander named for it", () => {
   /** The screen of the busy PC with every section and expander open, so the moved items are in the page. */
-  function opened() {
+  function opened(variant: "engine" | "models" = "engine") {
     const state = rich();
     state.llamacpp = llamaView({ memory: {}, check: () => ({ ok: true, data: { llamacpp: {
       model: "qwen4-35b-a3b@llama.cpp", name: "Qwen4-35B-A3B (llama.cpp)", registry_id: "big", next: "download", fit_reason: null,
@@ -226,13 +235,13 @@ describe("engines density: every moved item is still in an expander named for it
       server: { found: true, build: 12980, min_build: 12973, new_enough: true },
       disk: { kind: "nvme", warning: null, free_gb: 400 }, folder: "F:\\models", folder_source: "ollama",
       quants: [{ quant: "UD-IQ4_XS", download_gb: 32.04, fits: true, n_cpu_moe: 33, ram_need_gb: 21.4, downloaded: false, chosen: true }] } } }) } as unknown as Parameters<typeof llamaView>[0], []);
-    const d = draw(state);
+    const d = draw(state, variant);
     openAll(d.screen);
     return d;
   }
 
   it("models past the first two are in More models, with the older and too-big ones", () => {
-    const d = opened();
+    const d = opened("models");
     const row = (tag: string) => byClass(d.screen, "engines-model").find((r) => r.textContent.includes("Model " + tag));
     for (const tag of ["a:1b", "b:2b", "c:3b", "d:4b", "e:5b", "f:6b"]) {
       assert.ok(row(tag), tag + " is still drawn");
@@ -254,7 +263,7 @@ describe("engines density: every moved item is still in an expander named for it
   });
 
   it("the larger model's card is in its own expander named for the model", () => {
-    const d = opened();
+    const d = opened("models");
     const card = byClass(d.screen, "engines-llama")[0];
     assert.ok(card, "the larger model's card is drawn");
     assert.ok(expanders(card).some((x) => x.startsWith("Larger model: Qwen4-35B-A3B")), expanders(card).join(" | "));
@@ -270,7 +279,7 @@ describe("engines density: every moved item is still in an expander named for it
   });
 
   it("the speed test's choices and result details are in their own expanders", () => {
-    const d = opened();
+    const d = opened("models");
     const choices = byClass(d.screen, "bench-set")[0];
     assert.ok(expanders(choices).some((x) => x.startsWith("Test choices")), expanders(choices).join(" | "));
     assert.equal(byClass(d.screen, "bench-select").length, 3);
@@ -293,9 +302,11 @@ describe("engines density: every moved item is still in an expander named for it
     const row = byClass(folders, "engines-folder-row")[0];
     assert.ok(row.textContent.includes("F:\\Ollama") && row.findAll((e) => e === change[0]).length === 1);
     const labels = byClass(folders, "engines-more").map((m) => m.findAll((e) => e.tagName === "summary")[0].textContent);
-    for (const want of ["Unused model files", "About the model list"]) {
+    // W4: About the model list moved to Setup > Models; the Ollama program and the cleanup stay here.
+    for (const want of ["Unused model files", "Ollama program and its logs"]) {
       assert.ok(labels.some((x) => x.startsWith(want)), want + " in " + labels.join(" | "));
     }
+    assert.ok(!labels.some((x) => x.startsWith("About the model list")), "About the model list is not on Engine");
   });
 });
 
@@ -305,7 +316,7 @@ describe("engines density: a warning inside an expander opens it, so its fix is 
     // The last row warns with a Download fix: it must not be pushed behind More models.
     const last = state.models[state.models.length - 1] as Record<string, unknown>;
     last.level = "attention"; last.word = "engines.action.download_row"; last.fix = { op: "pull", label: "engines.action.download_row", args: { tag: last.tag } };
-    const d = draw(state);
+    const d = draw(state, "models");
     const first = byClass(d.screen, "kit-group").find((g) => g.getAttribute("data-id") === "models")!;
     assert.ok(byClass(first, "engines-model").some((r) => r.textContent.includes("Model f:6b")));
   });
@@ -322,9 +333,8 @@ describe("engines density: a warning inside an expander opens it, so its fix is 
       return view;
     };
     const expander = (state: Record<string, unknown>) => {
-      const d = draw(state);
-      // The Models section itself is opened by a click; only the expander inside it is judged.
-      byClass(d.screen, "engines-section-models")[0].findAll((e) => e.tagName === "summary")[0].click();
+      // The Models section starts open on Setup > Models (W4); only the expander inside it is judged.
+      const d = draw(state, "models");
       return byClass(d.screen, "engines-more").find((m) => m.findAll((e) => e.tagName === "summary")[0].textContent.startsWith("Larger model"))!;
     };
     // status() returns null when it has no card to draw; both states below always draw one, so the

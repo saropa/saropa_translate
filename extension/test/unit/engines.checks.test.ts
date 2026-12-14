@@ -13,6 +13,7 @@ import { CheckKind, CheckResult } from "../../src/checks/types";
 import { RunRequest, isModelRun, queueKind } from "../../src/screens/runService";
 import { TabContext, TabRunRequest } from "../../src/screens/tab";
 import { EnginesView, controller } from "../../src/screens/tabs/engines";
+import { controller as benchmarkController } from "../../src/screens/tabs/benchmark";
 import { checkableTag, checksView, drawnLevel } from "../../src/screens/tabs/enginesChecks";
 import { FIXTURES, t } from "./helpers";
 
@@ -136,7 +137,9 @@ describe("model checks: Check This Model", () => {
     assert.equal(view.checks!.cards.length, x.installed.length);
     assert.ok(view.checks!.cards.every((c) => c.unchecked));
     assert.equal(controller.anchor!("checkModel", { tag: x.installed[0].tag }, x.ctx), "checks");
-    assert.ok(controller.controls.some((c) => c.fn === "engines.check_model"));
+    // W4: Model checks moved to Setup > Models, which hosts this controller and declares the control.
+    assert.ok(benchmarkController.controls.some((c) => c.fn === "engines.check_model"));
+    assert.ok(!controller.controls.some((c) => c.fn === "engines.check_model"));
   });
 
   it("runs the CLI with the go-ahead, never offers it again, and reads the status afterward", async () => {

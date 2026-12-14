@@ -1,7 +1,14 @@
 /*
- * Setup > Compare Models: "Which model should translate?". It sits in Setup because it is an optional step after a
- * model is installed and before the first translation; the tab id stays "benchmark" so links and saved state keep
+ * Setup > Models (formerly Compare Models): "Which model should translate?". It sits in Setup right after Engine: the
+ * Engine tab is the runtime, this tab is the model choice. The tab id stays "benchmark" so links and saved state keep
  * working.
+ *
+ * W4 (engine/model split): the model rows and their "..." menu, Use for One Language, sizes, the larger model's main
+ * button, the upgrade card, the default-changed Undo and follow-ups, the Speed test, Model checks and About the model
+ * list moved here from Setup > Engine. Their code stays in engines.ts and its helpers (one source of truth); this
+ * controller hosts it: state() adds the Engine view as `engine`, and an op sent as "engine:<op>" (the prefix keeps
+ * names such as "download" apart from this tab's own) is handled, anchored and confirmed by the Engine controller
+ * with this tab's context, so its questions, run bars and Undo lines open in the cards drawn on this screen.
  *
  * The screen asks three things and has one button:
  *
@@ -38,6 +45,7 @@ import { DownloadPending, Facts, ModelView, Note, SizeView, chosenModels, downlo
   modelIdOf, modelViews, readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
 import { ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
   projectName, quickView, resultCard, trialAnchor, trialChoose, trialConfirm, trialHandle } from "./benchmarkTrial";
+import { controller as enginesController, MODEL_CONTROLS } from "./engines";
 import { handleLlamaOp, isLlamaPending, isLlamaTag, llamaOutcome, llamaStatus, llamaUseArgs, releaseLlamaModel, runLlamaPending,
   sizeQuality } from "./enginesLlamacpp";
 
@@ -842,6 +850,40 @@ function stepName(ctx: TabContext, index: number, total: number): string {
   return ctx.t("Comparing models, run {step} of {total}", { step: index + 1, total });
 }
 
+/**
+ * The Engine view for the model tools on this screen, or null when it cannot be built. A failure is logged and the compare
+ * cards stay usable: one broken part must not take the whole tab's state down (the screen then draws no model tools, and
+ * the log names why).
+ */
+function engineView(ctx: TabContext): unknown {
+  try {
+    return enginesController.state(ctx);
+  } catch (err) {
+    ctx.log?.(`models tab: the model tools' view could not be built: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/** Prefix of an op the Models screen sends for a section that lives in the Engine controller (W4). */
+export const ENGINE_PREFIX = "engine:";
+
+/** Controls this tab already declares by id, so the moved Engine controls are not listed twice. */
+const OWN_FNS = ["engines.pull", "llamacpp.download", "engines.make_default", "llamacpp.quant", "llamacpp.install"];
+
+/**
+ * True for the data of a question this tab asks itself: a compare or tool (Pending), a trial, a llama.cpp step, a
+ * model download of its own rows, or an Undo. Anything else is a question of a moved Engine section. Null (no data)
+ * stays here, where it ends in a plain redraw.
+ */
+function ownsPending(data: unknown): boolean {
+  if (!data || typeof data !== "object") {
+    return true;
+  }
+  const kind = (data as { kind?: unknown }).kind;
+  return isUndoData(data) || isTrialPending(data) || isLlamaPending(data) || kind === "modelDownload"
+    || kind === "compare" || kind === "sheets" || kind === "report" || kind === "rescore" || kind === "send";
+}
+
 /** Build the controller over a set of file reads and a clock (the real ones in the extension). */
 export function benchmarkController(files: BenchFiles, now: () => Date): TabController {
   return {
@@ -870,12 +912,22 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "bench_report", label: "Write Report", gate: "write" },
       { fn: "bench_rescore", label: "Score Results Again", gate: "write" },
       { fn: "models.quality_import", label: "Show Scores on Engine", gate: "write" },
+      // The controls that moved here from Setup > Engine (W4), each once: the ones above (Download, Use This Model,
+      // Download of the larger model, Use This Size) are already declared with this tab's own wording.
+      ...MODEL_CONTROLS.filter((c) => !OWN_FNS.includes(c.fn)),
     ],
-    state: view,
+    // The Engine view rides along as `engine` (W4): the screen draws the moved sections from it. It is built with this
+    // tab's context, so the memory the moved ops write (a dismissed upgrade, the default-changed Undo, a refused
+    // download's lookup) is the memory this state reads back.
+    state: (ctx) => ({ ...(view(ctx) as Record<string, unknown>), engine: engineView(ctx) }),
     count: () => null,
 
     /** The card that owns each button, so its run bar, failure and question open beside the clicked button. */
     anchor(op, args, ctx) {
+      // An Engine op the Models screen draws: the Engine controller names the card (its slots are drawn here).
+      if (op.startsWith(ENGINE_PREFIX)) {
+        return enginesController.anchor?.(op.slice(ENGINE_PREFIX.length), args, ctx) ?? null;
+      }
       const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
       switch (op) {
         case "compare":
@@ -922,6 +974,12 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     },
 
     async handle(op, args, ctx) {
+      // An op of a section that moved here from Setup > Engine: that controller does the work, with this tab's context
+      // (its own click handling steps the context itself).
+      if (op.startsWith(ENGINE_PREFIX)) {
+        await enginesController.handle(op.slice(ENGINE_PREFIX.length), args, ctx);
+        return;
+      }
       // The ops below hand ctx to helpers that run: one click is one action, so a Stop ends all of it (steps.ts).
       ctx = stepped(ctx);
       // The trial and the use of project translations work without the comparison's results.
@@ -1009,6 +1067,11 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     // Run Again: a question for choices that changed since the blocked run would only be refused at its
     // click, so the card says that now.
     repeat(request, ctx) {
+      // A blocked run of a moved Engine section asks its question again through the Engine controller.
+      if (!ownsPending(request.data)) {
+        enginesController.repeat?.(request, ctx, { failedAt: "" });
+        return;
+      }
       const pending = request.data as Pending | TrialPending;
       const data = dataOf(ctx);
       const changed = !!data && ((pending.kind === "compare" && !sameArgs(ctx, data, pending.passes))
@@ -1022,6 +1085,12 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
 
     async confirm(_confirmId, ctx) {
       // A confirmed click can start several runs (one per compared model), so a Stop ends all of it (steps.ts).
+      // A question of a moved Engine section (a download of a listed model, Remove, Check This Model, the speed test)
+      // is answered by the Engine controller; only this tab's own kinds are handled below.
+      if (!ownsPending(ctx.confirmData())) {
+        await enginesController.confirm?.(_confirmId, ctx);
+        return;
+      }
       ctx = stepped(ctx);
       const pending = ctx.confirmData() as Pending | TrialPending | DownloadPending | null;
       // The Undo of used translations, the two model runs of benchmarkTrial.ts and a llama.cpp step work without

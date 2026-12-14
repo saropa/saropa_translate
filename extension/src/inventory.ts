@@ -353,10 +353,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("bench_blind_export", "benchmark"),
   control("bench_report", "benchmark"),
   control("bench_rescore", "benchmark"),
-  // Setup > Engine's closed "Speed test" section: requests at once against texts per request.
-  control("bench_speed.dry_run", "engines"),
-  control("bench_speed.real", "engines", { note: "a real run: only the user's click gives the go-ahead" }),
-  control("bench_speed.report", "engines"),
+  // The closed "Speed test" section of Setup > Models (moved from Engine, W4): requests at once against texts per request.
+  control("bench_speed.dry_run", "benchmark"),
+  control("bench_speed.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
+  control("bench_speed.report", "benchmark"),
   control("models.quality_import", "benchmark"),
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----
@@ -399,6 +399,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   without("publish.full", "settings", "none", "pushes, tags and uploads, and asks at a console; the maintainer runs it in a terminal", { dev: true }),
 
   // ---- Setup > Engine ----
+  // W4: the model rows' controls (Download, Use This Model, Remove, per-language choices, sizes, licenses, Model checks and
+  // the Speed test) moved to Setup > Models (tab id benchmark); their rows below name that tab.
   auto("qwen_status", "engines", { by: "engines.status" }),
   auto("nllb_status.status", "engines", { dev: true, by: "engines.status" }),
   without("nllb_status.setup", "engines", "unoffered", NLLB_RULE),
@@ -406,12 +408,12 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("models.table", "engines", { by: "engines.status" }),
   auto("models.selection", "engines", { by: "engines.status" }),
   auto("models.quality", "engines", { by: "engines.status" }),
-  control("models.learn", "engines"),
-  control("models.fetch_license", "engines"),
-  control("models.choose", "engines"),
-  control("models.clear_locale", "engines"),
+  control("models.learn", "benchmark"),
+  control("models.fetch_license", "benchmark"),
+  control("models.choose", "benchmark"),
+  control("models.clear_locale", "benchmark"),
   // Undo on the line of a per-language model choice: puts the language's earlier choice back.
-  control("models.locale_undo", "engines"),
+  control("models.locale_undo", "benchmark"),
   auto("keys.list", "engines", { by: "checks/kinds/keys.ts" }),
   control("keys.set", "engines"),
   control("keys.delete", "engines"),
@@ -421,14 +423,14 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("engines.online", "engines"),
   // W3: the Translate tab's blocked steps offer Download {model}, {size} in place; Compare Models offers Download
   // in the row of a model that is not on this PC.
-  control("engines.pull", "engines", { also: ["translate", "benchmark"] }),
+  control("engines.pull", "benchmark", { also: ["translate"] }),
   // The trial is under Advanced on Setup > Compare Models; Engine's upgrade card opens it there.
   control("engines.trial", "benchmark"),
   // Also the forward step of Compare Models' results, "Use This Model".
   // W3: the Translate tab's blocked steps offer Use {model} and Use {model} Instead in place.
-  control("engines.make_default", "engines", { also: ["benchmark", "translate"] }),
-  control("engines.go_back", "engines"),
-  control("engines.remove", "engines"),
+  control("engines.make_default", "benchmark", { also: ["translate"] }),
+  control("engines.go_back", "benchmark"),
+  control("engines.remove", "benchmark"),
   // Scan for unused Ollama files and stores; delete, move, ignore and use-this-folder follow from its result.
   control("engines.blobs", "engines"),
   // Read only: counts the texts made by an older model.
@@ -438,7 +440,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Start Ollama when this user signs in: state read with the status, on and off behind a confirmation (Windows).
   control("engines.ollama_signin", "engines"),
   // Runs the install checks on one downloaded model (Setup > Engine, "Model checks"); the click is the go-ahead.
-  control("engines.check_model", "engines"),
+  control("engines.check_model", "benchmark"),
   // Moves the Ollama program to another folder by reinstalling it there (Windows; download and confirmation in its card).
   control("engines.ollama_move", "engines"),
   // Sizes of Ollama's logs and update downloads (read with the status) and their Clean Up (confirmed; Windows).
@@ -457,12 +459,12 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Install and Download are also offered in the model's row on Setup > Compare Models.
   control("llamacpp.install", "engines", { also: ["benchmark"] }),
   control("llamacpp.move", "engines"),
-  control("llamacpp.download", "engines", { also: ["benchmark"], flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),
+  control("llamacpp.download", "benchmark", { flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),
   control("llamacpp.folder", "engines", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
     { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),
   // The size picker on the same card: Use This Size runs `llamacpp quant --set`, Choose Automatically `--default`.
   // The size picker is also declared by the Compare Models tab (a size fixed per contestant), so the row names both.
-  control("llamacpp.quant", "engines", { also: ["benchmark"], flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
+  control("llamacpp.quant", "benchmark", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
     { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),
 
   // ---- Setup > Settings ----

@@ -1563,13 +1563,15 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
 }
 
 /** Every control of the tab, by inventory id (owner first principle R34). */
-export const CONTROLS: ControlSpec[] = [
-  { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
-  { fn: "engines.ollama_signin", label: "Start Ollama at Sign-In", gate: "write" },
+/**
+ * The controls that moved to Setup > Models (W4): the model rows' Download, Use This Model, Remove and per-language
+ * choices, the size picker, the larger model's download, Go Back, the license buttons, Model checks and the Speed
+ * test. They are still handled by this controller (the Models tab hosts it), so the code lives once; the Models tab
+ * declares them as its own controls (benchmark.ts) and the inventory names that tab as their home.
+ */
+export const MODEL_CONTROLS: ControlSpec[] = [
   // The closed Model checks section (enginesChecks.ts): runs the install checks on one downloaded model.
   { fn: "engines.check_model", label: "Check This Model", gate: "model" },
-  { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
-  { fn: "engines.online", label: "Check Again", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
   // The closed Speed test section (benchmarkSpeed.ts).
   { fn: "bench_speed.dry_run", label: "Preview Speed Test", gate: "read" },
@@ -1578,6 +1580,24 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.make_default", label: "Use This Model", gate: "write" },
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
   { fn: "engines.remove", label: "Remove From This PC", gate: "delete" },
+  // The larger model's download and size picker (enginesLlamacpp.ts): both fetch from the network or store a size,
+  // each behind its own confirmation or Undo. The size picker stores the size (or the automatic choice); no model run.
+  { fn: "llamacpp.download", label: "Download Larger Model Files", gate: "download" },
+  { fn: "llamacpp.quant", label: "Use This Size", gate: "write" },
+  { fn: "models.choose", label: "Use for One Language", gate: "write" },
+  { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
+  // Undo on the line of a per-language choice (refused once the language holds another choice).
+  { fn: "models.locale_undo", label: "Undo", gate: "write" },
+  { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
+  { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
+];
+
+/** What stays on Setup > Engine: the runtime (Ollama steps, llama.cpp status and folders, sign-in start, keys, settings). */
+export const CONTROLS: ControlSpec[] = [
+  { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
+  { fn: "engines.ollama_signin", label: "Start Ollama at Sign-In", gate: "write" },
+  { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
+  { fn: "engines.online", label: "Check Again", gate: "read" },
   { fn: "engines.blobs", label: "Find Unused Ollama Files", gate: "delete" },
   // Moves the Ollama program by reinstalling it in another folder: a download, confirmed in its own card.
   { fn: "engines.ollama_move", label: "Move Ollama", gate: "download" },
@@ -1586,20 +1606,11 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama_data_move", label: "Move Ollama Logs and Downloads", gate: "write" },
   // Folders and disk row (enginesFolders.ts): Change, Use Default and Undo set or clear the OLLAMA_MODELS variable.
   { fn: "engines.model_folder", label: "Change Model Folder", gate: "write" },
-  // The Larger model card (enginesLlamacpp.ts): both fetch from the network, each behind its own confirmation.
+  // The llama.cpp status card (enginesLlamacpp.ts): install or update fetches from the network behind a confirmation.
   { fn: "llamacpp.install", label: "Install or Update llama.cpp", gate: "download" },
-  { fn: "llamacpp.download", label: "Download Larger Model Files", gate: "download" },
   { fn: "llamacpp.folder", label: "Choose llama.cpp and Model Folder", gate: "write" },
-  // The larger model's size picker: stores the size (or the automatic choice); no download, no model run.
-  { fn: "llamacpp.quant", label: "Use This Size", gate: "write" },
   // Copies the installed program into that folder and removes the old copy.
   { fn: "llamacpp.move", label: "Move llama.cpp", gate: "write" },
-  { fn: "models.choose", label: "Use for One Language", gate: "write" },
-  { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
-  // Undo on the line of a per-language choice (refused once the language holds another choice).
-  { fn: "models.locale_undo", label: "Undo", gate: "write" },
-  { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
-  { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
   { fn: "keys.set", label: "Add or Replace Key", gate: "write" },
   { fn: "keys.delete", label: "Delete Key", gate: "delete" },
   // The settings beside the models (settings UI plan 4.4): fixed model, key source, fallbacks, main memory.

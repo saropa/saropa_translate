@@ -377,15 +377,17 @@ describe("settings inventory (plan step 10)", () => {
    *   same     the same choice as another row (ruling O-S2: the tool's copy of a project-file field is
    *            written by the project file's own control, never by a control of its own).
    */
-  type Reach = { kind: "row"; source: string } | { kind: "action"; fns: string[]; ops?: string[] }
+  type Reach = { kind: "row"; source: string } | { kind: "action"; fns: string[]; ops?: string[]; tab?: InventoryTab }
     | { kind: "display"; fn: string } | { kind: "same"; as: string };
   const ENGINES_ROWS = "screens/tabs/enginesSettings.ts";
   const PROJECT_ROWS = "screens/tabs/projectSettings.ts";
   const PROBLEM_ROWS = "screens/tabs/problemsModel.ts";
   const REACH: Record<string, Reach> = {
     // Setup > Engine (plan 4.4).
-    B3: { kind: "action", fns: ["engines.make_default", "engines.go_back"] },
-    B4: { kind: "action", fns: ["models.choose", "models.clear_locale"] },
+    // W4: the default model and the per-language model are chosen on Setup > Models now (tab id benchmark); the catalog
+    // rows keep the place "engines", so the action names its tab.
+    B3: { kind: "action", fns: ["engines.make_default", "engines.go_back"], tab: "benchmark" },
+    B4: { kind: "action", fns: ["models.choose", "models.clear_locale"], tab: "benchmark" },
     B37: { kind: "row", source: ENGINES_ROWS },
     B51: { kind: "row", source: ENGINES_ROWS },
     B52: { kind: "row", source: ENGINES_ROWS },
@@ -447,7 +449,7 @@ describe("settings inventory (plan step 10)", () => {
 
   it("each claimed way of reaching a row exists in the code of the row's own tab", () => {
     for (const [id, reach] of Object.entries(REACH)) {
-      const tab = tabOf(id)!;
+      const tab = (reach.kind === "action" && reach.tab) || tabOf(id)!;
       if (reach.kind === "row") {
         // The source reads the row by its quoted id; its label and (i) come from the catalog with it.
         assert.match(src(reach.source), new RegExp("[\"'`]" + id + "[\"'`]"), `${id}: not read by ${reach.source}`);

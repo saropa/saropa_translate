@@ -632,7 +632,7 @@ describe("benchmark tab: result tools", () => {
   });
 });
 
-describe("speed test (Setup > Engine)", () => {
+describe("speed test (Setup > Models since W4)", () => {
   /** The shared harness's context with the speed test's own functions, as the Engine controller calls them. */
   function speed(options: Parameters<typeof harness>[0] = {}) {
     const h = harness(options);
@@ -654,11 +654,15 @@ describe("speed test (Setup > Engine)", () => {
     assert.ok(h.checks.includes("bench"));
   });
 
-  it("lives on the Engine tab", () => {
+  it("lives on the Models tab: the tab hosts the Engine controller's speed ops under the engine: prefix (W4)", async () => {
     const h = harness();
+    const models = benchmarkController(fakeFiles({}), () => new Date(2026, 10, 30, 14, 5, 9));
+    // The card of the click, found by the Engine controller and named by the Models controller.
+    assert.equal(models.anchor!("engine:speedRun", null, h.ctx), "speed");
     assert.equal(enginesController.anchor!("speedRun", null, h.ctx), "speed");
-    assert.ok(enginesController.controls.some((c) => c.fn === "bench_speed.real"));
-    assert.ok(enginesController.checks.includes("bench"));
+    assert.ok(models.controls.some((c) => c.fn === "bench_speed.real"));
+    assert.ok(!enginesController.controls.some((c) => c.fn === "bench_speed.real"), "Setup > Engine no longer declares it");
+    assert.ok(models.checks.includes("bench"));
   });
 
   it("starts with the comparison's language; only the confirm click starts the real run", async () => {
