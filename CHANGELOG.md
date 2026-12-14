@@ -94,6 +94,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Echoed capital-city and landmark names (`capitalCity*`, `capitalCityLandmark*` keys) are accepted in Latin-script languages; non-Latin languages still reject an echo and an echo never replaces an existing translation.
 - Stored values holding an echoed control token (`/no_think`, `<|im_end|>`, `<|endoftext|>`) get the repair `remove_control_token` with backup and Undo.
 - Review: Restore From Backup now offers Restore Dropped Singular Wording when a run dropped plural singular wording, listing the texts (now and after) and the texts with no digit that a person must write, then putting the wording back in one click with Undo in the same card
+- Problems shows one note when the checker was updated since the last check (every text was judged again, so the list may differ although no file changed), with Re-check All Texts to run the read-only project check again; the note clears after the re-check
 
 ### Fixed
 - After Translating: a step that is not allowed and whose last run failed now shows Allow Step beside its warning instead of only inside Details, a bad Python says its list is below, and comments use US spelling.
