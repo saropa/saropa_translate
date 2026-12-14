@@ -311,11 +311,22 @@ describe("after-run steps: the check and the click signal", () => {
       assert.deepEqual([env.CLAUDECODE, env.CLAUDE_CODE_ENTRYPOINT, env.CLAUDE_CODE_TMPDIR], [undefined, undefined, "D:\\t"], args[2]);
       assert.equal(env.SAROPA_TRANSLATE_CLICK, "confirmed", args[2]);
     }
-    // Not clicked (an automatic run, a forged op): the markers stay, so the tool still refuses an agent.
-    assert.equal(childEnvFor(base, false, false, ["after_run", FOLDER, "run", "Upload", "--json"]).CLAUDECODE, "1");
-    // run-auto, even from inside a click (the steps before a translation run), keeps them: the opt-in is not a click.
+    // Fix: childEnvFor now drops every agent marker for every child the extension spawns (click or not, run-auto or
+    // not), so the old assertions that CLAUDECODE survives an unclicked or run-auto call were stale and failed on any
+    // machine. Each case below passes its own explicit `base` (never process.env, so an ambient agent session cannot
+    // change the result) and asserts the marker is gone while the user-config name stays; the parity with the Python
+    // guard, which still refuses an agent's own shell, is covered by the sidebar marker-list test.
+    const cases: [boolean, string[]][] = [
+      [false, ["after_run", FOLDER, "run", "Upload", "--json"]],
+      [true, ["after_run", FOLDER, "run-auto", "--json"]],
+      [true, ["after_run", FOLDER, "auto", "Upload", "off", "--json"]],
+    ];
+    for (const [clicked, args] of cases) {
+      const env = childEnvFor({ ...base, CLAUDE_AGENT_SDK_VERSION: "9" }, false, clicked, args);
+      assert.deepEqual([env.CLAUDECODE, env.CLAUDE_AGENT_SDK_VERSION, env.CLAUDE_CODE_TMPDIR], [undefined, undefined, "D:\\t"], args[2]);
+    }
+    // The click signal is still withheld where it is not a click act.
     assert.equal(afterRunClickAct(["after_run", FOLDER, "run-auto", "--when", "before", "--json"]), false);
-    assert.equal(childEnvFor(base, false, true, ["after_run", FOLDER, "run-auto", "--json"]).CLAUDECODE, "1");
-    assert.equal(childEnvFor(base, false, true, ["after_run", FOLDER, "auto", "Upload", "off", "--json"]).CLAUDECODE, "1");
+    assert.equal(childEnvFor(base, false, true, ["after_run", FOLDER, "run-auto", "--json"]).SAROPA_TRANSLATE_CLICK, undefined);
   });
 });

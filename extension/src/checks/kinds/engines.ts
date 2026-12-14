@@ -103,6 +103,8 @@ export interface CliStatus {
     /** The model drive is short on space (absent in older checks). */
     low?: boolean;
   };
+  /** Every hub folder with its size and its drive's free space (Folders and disk rows); absent from an older tool. */
+  folders?: CliFolder[];
   model_list: { date: string | null; age_days: number | null; warn_after_days: number; stale: boolean };
   default: {
     tag: string; source: string; note: string | null;
@@ -313,6 +315,16 @@ export interface CliLlama {
   in_use?: boolean;
   /** Where llama.cpp is and belongs; absent from an older tool. */
   program?: CliLlamaProgram;
+  /** The program and model folders with size and free space (`llamacpp_program`, `llamacpp_models`); absent from an older tool. */
+  folders?: CliFolder[];
+}
+
+/** One folder the hub uses, read by `hub.engines.folders`: a null size means missing or too large to total quickly. */
+export interface CliFolder {
+  id: string; path: string; exists: boolean;
+  size_bytes: number | null; size_text: string | null;
+  free_bytes: number | null; free_text: string | null;
+  drive: string | null;
 }
 
 /** The `program` object of `llamacpp status` (docs/ENGINES_CLI.md). */

@@ -1017,19 +1017,35 @@
       const names = function (list) { return regionalNames(list.map(function (f) { return f.locale; })); };
       const folders = Array.from(new Set(loose.map(function (f) { return f.folder || "."; })));
       const note = r.foundNote || null;
+      // One block per folder no file set covers: its languages, the folder (a link), and its own fix button, so a
+      // click names exactly the folder it sets up. A failed set-up also offers Open Languages, where the file set can
+      // be added by hand (the failure line says why the automatic way could not).
+      const looseBlocks = folders.map(function (folder) {
+        const here = loose.filter(function (f) { return (f.folder || ".") === folder; });
+        return el("div", { class: "kit-stack" }, [
+          el("p", { text: t("translate.regional.found_loose", { languages: names(here) }) }),
+          // The folder opens in the file manager (a link) when the host issued a token for it; plain path otherwise.
+          el("p", { class: "kit-log" }, (r.folderRefs && r.folderRefs[folder])
+            ? kit.button({ label: folder, kind: "link", icon: "folder", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
+            : el("code", { class: "kit-path", text: folder })),
+          el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.set_up"), kind: "secondary",
+            busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); } }))
+        ]);
+      });
       view.regional.appendChild(card("regional", t("translate.regional.title"), "attention", t("translate.regional.word_found"), [
         el("p", { class: "kit-muted", text: t("translate.regional.about") }),
         covered.length ? el("p", { text: t("translate.regional.found_covered", { languages: names(covered) }) }) : null,
         covered.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add_found"), kind: "secondary",
-          busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalAddFound"); } })) : null,
-        loose.length ? el("p", { text: t("translate.regional.found_loose", { languages: names(loose) }) }) : null,
-        loose.length ? el("p", { class: "kit-log" }, folders.map(function (f) { return el("code", { class: "kit-path", text: f }); })) : null,
+          busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalAddFound"); } })) : null
+      ].concat(looseBlocks, [
         loose.length ? el("p", { class: "kit-muted", text: t("translate.regional.found_loose_fix") }) : null,
-        loose.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.open_languages"), busyOnClick: false,
+        loose.length && note && note.level === "problem" ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.open_languages"), busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })) : null,
         // How the last add ended: a problem names what failed, why and what to do; a log opens from its button.
         foundNoteNodes(note),
-        kit.runSlot("regional")], true, t("translate.fact.found")));
+        // Undo of the last Set Up This Folder, or how the Undo ended (shared kit.undoLine).
+        kit.undoLine(state.regionalUndo || null, ctx),
+        kit.runSlot("regional")]), true, t("translate.fact.found")));
       return;
     }
     if (!r.locales.length) {

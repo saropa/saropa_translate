@@ -37,6 +37,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from hub.engines import folders as _folder_rows
 from hub.pc_profile import model_store
 
 from . import build, catalog, files, fit, relocate
@@ -163,4 +164,6 @@ def report(model: catalog.Model, where: folders.Places, resources, *, quant_sett
                  "enough": need == 0 or bool(disk.ok and disk.free >= need)},
         "quants": quants,
         "program": program_state(where, record or relocate.Record()),
+        # Size and free space of the two folders, so Setup > Engine > Folders and disk shows them on each folder's row.
+        "folders": _folder_rows.read([("llamacpp_models", folder), ("llamacpp_program", where.program)], resources),
     }

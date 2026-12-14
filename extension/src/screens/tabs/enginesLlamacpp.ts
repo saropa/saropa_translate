@@ -246,7 +246,30 @@ export interface LlamaMove {
 }
 
 /** The tool's sentence, whether the step worked, and its log: the token behind Open Log and the full path shown. */
-export interface LlamaOutcome { text: string; ok: boolean; logRef: string | null; logPath: string | null }
+export interface LlamaOutcome {
+  text: string; ok: boolean; logRef: string | null; logPath: string | null;
+  /** The card that asked (a folder row on Folders and disk); absent: the larger-model card. The outcome is drawn only there. */
+  at?: string;
+}
+
+/** The card id a folder row sends with its buttons so their result is said on that row, not in the larger-model card. */
+export const LLAMA_FOLDERS_CARD = "folders";
+
+/** The outcome the larger-model card and Compare Models draw: one that a folder row asked for is that row's own. */
+function elsewhereOutcome(o: LlamaOutcome | null): LlamaOutcome | null {
+  return o && o.at !== LLAMA_FOLDERS_CARD ? o : null;
+}
+
+/** The outcome of a button on a Folders and disk row (null when the last step came from another card). */
+export function llamaFolderOutcome(ctx: TabContext): LlamaOutcome | null {
+  const o = mem(ctx).outcome;
+  return o && o.at === LLAMA_FOLDERS_CARD ? o : null;
+}
+
+/** True while a llama.cpp step runs (a folder row disables its buttons then). */
+export function llamaBusy(ctx: TabContext): boolean {
+  return mem(ctx).busy;
+}
 
 /** What the part keeps between clicks. */
 interface Memory {
@@ -602,7 +625,7 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   const step = stepFor(s, q.quant, q.download_gb);
   const chosen = !!s.in_use;
   const inUse = chosen && s.next === "ready";
-  const failed = !!m.outcome && !m.outcome.ok;
+  const failed = !!elsewhereOutcome(m.outcome) && !m.outcome!.ok;
   const move = moveFor(s);
   const elsewhere = split ? elsewhereFor(s, q.downloaded) : null;
   // Fix: after Choose Folder… or Use Default Folder a chosen model whose files were not found read as merely not
@@ -677,7 +700,7 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
     step: offered,
     stop,
     busy: m.busy,
-    outcome: m.outcome,
+    outcome: elsewhereOutcome(m.outcome),
     // An optional offer is neutral (never counted); any warning, or a failed step, is attention with its fix here.
     level: warnings.length || failed ? "attention" : inUse || (!split && row?.inUse) ? "ok" : "neutral",
     sizes: sizesFor(s),
@@ -786,12 +809,12 @@ export function llamaStatusCard(ctx: TabContext): LlamaStatusCard | null {
     level = facts.some((f) => f.level === "problem") ? "problem" : facts.some((f) => f.level === "attention") ? "attention" : "ok";
     word = `engines.llamastatus.word.${level}`;
   }
-  return { level, word, facts, busy: m.busy, failure: m.outcome && !m.outcome.ok ? m.outcome : null };
+  return { level, word, facts, busy: m.busy, failure: elsewhereOutcome(m.outcome) && !m.outcome!.ok ? m.outcome : null };
 }
 
 /** How the last llama.cpp step of this tab ended, or null; Compare Models draws a failure in the model's row. */
 export function llamaOutcome(ctx: TabContext): LlamaOutcome | null {
-  return mem(ctx).outcome || null;
+  return elsewhereOutcome(mem(ctx).outcome);
 }
 
 /**
@@ -829,6 +852,11 @@ export function llamaConfirm(ctx: TabContext, act: "install" | "download", ancho
 /** An outcome with its log, when one was written, both as the Open Log token and as the path in words. */
 function logged(ctx: TabContext, text: string, ok: boolean, log: string | null): LlamaOutcome {
   return { text, ok, logRef: log ? ctx.ref(log) : null, logPath: log };
+}
+
+/** Mark an outcome as belonging to the folder row that asked (so only that row draws it). */
+function placed(o: LlamaOutcome, at: string | undefined): LlamaOutcome {
+  return at === LLAMA_FOLDERS_CARD ? { ...o, at } : o;
 }
 
 /** Save the engine model setting (Use This Model, Stop Using) and read the status again. */
@@ -875,7 +903,7 @@ async function saveQuant(ctx: TabContext, quant: string | null): Promise<void> {
 export const LLAMA_MOVE_ARGS = ["llamacpp", "move", "--format", "json"];
 
 /** Move llama.cpp (a local copy: no download, no go-ahead) and read the status again. */
-async function moveProgram(ctx: TabContext): Promise<void> {
+async function moveProgram(ctx: TabContext, at?: string): Promise<void> {
   const m = mem(ctx);
   m.busy = true;
   m.outcome = null;
@@ -886,7 +914,7 @@ async function moveProgram(ctx: TabContext): Promise<void> {
   const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as { recorded?: unknown; summary?: unknown };
   // A failure the tool noted comes back with the status, with its fix: saying it here too would say it twice.
   const text = typeof doc.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary;
-  m.outcome = outcome.ok || doc.recorded === true ? null : logged(ctx, text, false, outcome.log);
+  m.outcome = outcome.ok || doc.recorded === true ? null : placed(logged(ctx, text, false, outcome.log), at);
   ctx.requestCheck("engines", "llama.cpp move");
   ctx.refresh();
 }
@@ -897,7 +925,7 @@ export function llamaFolderArgs(folder: string | null): string[] {
 }
 
 /** Save the model files' folder and read the status again; a refusal is said in the card. */
-async function saveFolder(ctx: TabContext, folder: string | null): Promise<void> {
+async function saveFolder(ctx: TabContext, folder: string | null, at?: string): Promise<void> {
   const m = mem(ctx);
   m.busy = true;
   // An earlier line (a download refused for room) is about the old folder.
@@ -915,17 +943,17 @@ async function saveFolder(ctx: TabContext, folder: string | null): Promise<void>
   const recordedMove = typeof doc.move === "string" && doc.recorded === true;
   const text = typeof doc.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary;
   // The card shows the new folder, so only a refusal gets a line.
-  m.outcome = outcome.ok || recordedMove ? null : logged(ctx, text, false, outcome.log);
+  m.outcome = outcome.ok || recordedMove ? null : placed(logged(ctx, text, false, outcome.log), at);
   ctx.requestCheck("engines", "llama.cpp folder");
   ctx.refresh();
 }
 
 /** Choose Folder…: VS Code's folder picker, then the folder is saved. Every way out leaves a line or a new status. */
-async function chooseFolder(ctx: TabContext, current: string | undefined): Promise<void> {
+async function chooseFolder(ctx: TabContext, current: string | undefined, at?: string): Promise<void> {
   const m = mem(ctx);
   if (!ctx.pickFile) {
     // The browser dashboard has no picker: the sentence says where it is.
-    m.outcome = logged(ctx, ctx.t("The folder picker is not available here. Open Saropa Translate in VS Code to choose the folder."), false, null);
+    m.outcome = placed(logged(ctx, ctx.t("The folder picker is not available here. Open Saropa Translate in VS Code to choose the folder."), false, null), at);
     ctx.refresh();
     return;
   }
@@ -933,11 +961,11 @@ async function chooseFolder(ctx: TabContext, current: string | undefined): Promi
     action: ctx.t("Use This Folder"), folders: true, folder: current });
   if (!chosen) {
     // Cancelled: the click still ends in a visible line.
-    m.outcome = logged(ctx, ctx.t("No folder chosen. Nothing changed."), true, null);
+    m.outcome = placed(logged(ctx, ctx.t("No folder chosen. Nothing changed."), true, null), at);
     ctx.refresh();
     return;
   }
-  await saveFolder(ctx, chosen);
+  await saveFolder(ctx, chosen, at);
 }
 
 /** Handle one of this part's ops; false when *op* is not one of them. */
@@ -965,18 +993,20 @@ export async function handleLlamaOp(op: string, args: unknown, ctx: TabContext):
     ctx.refresh();
     return true;
   }
+  // A folder row sends its own card id, so a refusal is said on that row and not in the larger-model card.
+  const at = args && typeof args === "object" && (args as { card?: unknown }).card === LLAMA_FOLDERS_CARD ? LLAMA_FOLDERS_CARD : undefined;
   if (op === "llamaFolder") {
-    await chooseFolder(ctx, s.folder);
+    await chooseFolder(ctx, s.folder, at);
     return true;
   }
   // Only while a folder is chosen: there is nothing to undo otherwise.
   if (op === "llamaDefaultFolder" && s.folder_source === "setting") {
-    await saveFolder(ctx, null);
+    await saveFolder(ctx, null, at);
     return true;
   }
   // Only while the status says there is something to move or remove.
   if (op === "llamaMove" && moveFor(s)) {
-    await moveProgram(ctx);
+    await moveProgram(ctx, at);
     return true;
   }
   // The screen's size name is untrusted: only a size the status lists, and not the one already chosen, is stored.

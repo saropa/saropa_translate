@@ -84,6 +84,13 @@ const fixes = (l: { screen: FakeElement }, name: string) => byClass(section(l, n
   .filter((el) => !el.hidden).flatMap((el) => el.findAll((b) => b.tagName === "button"));
 
 /** A loaded screen showing one fixture state. */
+/** The folder rows the extension sends (enginesFolders.ts): the model folder with its buttons beside the path. */
+const folderRows = (over: Record<string, unknown> = {}, level = "ok") => ({ level, rows: [{ id: "ollama_models", label: "engines.folderrow.ollama_models",
+  path: "F:\\Ollama", exists: true, size: "120.0 GB", free: "7.4 GB", drive: "F:", missing: null, warning: null, note: null,
+  buttons: [{ op: "folderChange", label: "engines.folder.change", args: { id: "ollama_models" } },
+    { op: "folderDefault", label: "engines.folderrow.use_default", args: { id: "ollama_models" } }],
+  outcome: null, undo: null, busy: false, ...over }] });
+
 function showing(name: string, extra: Record<string, unknown> = {}, edit?: (checks: Map<CheckKind, CheckResult>) => void) {
   const l = load();
   l.send({ type: "tab", tab: "engines", state: stateOf(name, extra, edit), version: 1 });
@@ -552,7 +559,8 @@ describe("engines screen: the confirmation and the comparison-model offer render
       ["Best quality, 32.0 GB download", "Medium quality, 21.3 GB download", "Lowest quality, 40.0 GB download"]);
     assert.ok(!/UD-|IQ\d/.test(seen.advanced.textContent), "no file codes");
     assert.ok(seen.advanced.textContent.includes("This graphics card cannot hold the whole model."));
-    assert.equal(seen.advanced.findAll((e) => e.tagName === "button" && e.textContent === "Choose Folder…").length, 1);
+    // Rule R1: Choose Folder… is a button of the folder's row under Folders and disk, beside its path, not here.
+    assert.equal(seen.advanced.findAll((e) => e.tagName === "button" && e.textContent === "Choose Folder…").length, 0);
     // The row left the model list: it is drawn only in the card.
     assert.equal(byClass(card, "engines-model").length, 1);
     // The one button sends the download.
@@ -715,11 +723,14 @@ describe("engines screen: every warning has its fix in the same card", () => {
     // Fix under test: the chart's border and badge followed the tab status, so a low disk made the chart
     // yellow although none of its cards had a control for it.
     const base = stateOf("current") as { machine: Record<string, unknown> };
-    const l = showing("current", { status: "attention", machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: true } });
+    const l = showing("current", { status: "attention", machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: true },
+      folderRows: folderRows({ warning: "engines.folderrow.low" }, "attention") });
     const flow = byClass(l.screen, "engines-part-flow")[0];
     assert.equal(flow.classList.contains("level-attention"), false, "the chart carries no warning frame");
-    // The disk warning still shows, with its fix open beside it.
-    assert.equal(byClass(l.screen, "engines-disk-folder-body").length, 1);
+    // The disk warning still shows, with its fix (Change Folder) in the same row.
+    const row = byClass(l.screen, "engines-folder-row")[0];
+    assert.ok(row.textContent.includes("Little space is left"));
+    assert.equal(row.findAll((e) => e.tagName === "button" && e.textContent === "Change Folder").length, 1);
   });
 
   it("a model row with a warning badge has its button on the row", () => {
@@ -762,37 +773,58 @@ describe("engines screen: model folder", () => {
   /** A fixture state with the model drive's folder and low flag set. */
   function withDisk(low: boolean) {
     const base = stateOf("current") as { machine: Record<string, unknown> };
-    return showing("current", { machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: low } });
+    return showing("current", { machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: low },
+      folderRows: folderRows(low ? { warning: "engines.folderrow.low" } : {}, low ? "attention" : "ok") });
   }
 
-  it("shows the folder once beside the free space, with a Change Folder control", () => {
+  it("shows the full path once, with its size, the drive's free space and Change Folder on the same row", () => {
     const l = withDisk(false);
-    const text = l.screen.textContent;
-    assert.ok(text.includes("7.4 GB free in F:\Ollama"));
-    assert.equal(text.split("F:\Ollama").length - 1, 1);
-    const change = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change Folder");
+    const row = byClass(l.screen, "engines-folder-row")[0];
+    assert.ok(row.textContent.includes("F:\\Ollama"));
+    assert.ok(row.textContent.includes("120.0 GB used") && row.textContent.includes("7.4 GB free on F:"));
+    // The path is not repeated by the machine line (it said "7.4 GB free in F:\Ollama" before the rows).
+    assert.equal(l.screen.textContent.split("F:\\Ollama").length - 1, 1);
+    const change = row.findAll((el) => el.tagName === "button" && el.textContent === "Change Folder");
     assert.equal(change.length, 1);
-    // Closed until asked; one click opens the explanation and the Copy command.
-    assert.equal(byClass(l.screen, "engines-disk-folder-body").length, 0);
+    // One click acts: the host gets the op for this folder, with no confirm step in between.
     change[0].click();
-    const body = byClass(l.screen, "engines-disk-folder-body")[0];
-    assert.ok(body.textContent.includes("start Ollama again"));
-    assert.ok(body.textContent.includes("OLLAMA_MODELS"));
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "folderChange", args: { id: "ollama_models" } });
+    // Use Default Folder is on the same row.
+    assert.equal(row.findAll((el) => el.tagName === "button" && el.textContent === "Use Default Folder").length, 1);
   });
 
-  it("a low disk raises attention and carries the fix open, inline", () => {
+  it("a low disk raises attention on the row and carries its fix, Change Folder, in that row", () => {
     const l = withDisk(true);
-    const body = byClass(l.screen, "engines-disk-folder-body")[0];
-    assert.equal(shown(body), true);
-    assert.ok(body.textContent.includes("Little space is left"));
-    // The change-folder card carries the warning frame; the Models list does not repeat it.
+    const row = byClass(l.screen, "engines-folder-row")[0];
+    assert.ok(row.textContent.includes("Little space is left"));
+    assert.equal(row.findAll((el) => el.tagName === "button" && el.textContent === "Change Folder").length, 1);
+    // The framed card carries the warning frame; the Models list does not repeat it.
     assert.ok(byClass(l.screen, "engines-disk-folder")[0].classList.contains("level-attention"));
     const modelsGroup = l.screen.findAll((el) => el.dataset && el.dataset.group === "models")[0];
     assert.ok(!modelsGroup || !modelsGroup.classList.contains("level-attention"), "the Models header is not a second marker");
-    // The help is always open while low, so no toggle that does nothing is drawn.
-    assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change Folder" && shown(el) && !fixes(l, "folders").includes(el)).length, 0);
-    // Closed, the section keeps the fix under its header.
-    assert.equal(fixes(l, "folders")[0].textContent, "Show Folder Steps");
+    // Closed, the section keeps the fix under its header and its button brings the rows into view.
+    assert.equal(fixes(l, "folders")[0].textContent, "Show Folders");
+  });
+
+  it("a finished change is said on the row with Undo beside it; a refusal says what to do", () => {
+    const done = showing("current", { folderRows: folderRows({ outcome: { text: "Ollama's model folder is now G:\\Models.", ok: true, logRef: null },
+      undo: { op: "folderUndo", label: "engines.folderrow.undo" } }) });
+    const row = byClass(done.screen, "engines-folder-row")[0];
+    assert.ok(row.textContent.includes("model folder is now G:"));
+    const undo = row.findAll((el) => el.tagName === "button" && el.textContent === "Undo");
+    assert.equal(undo.length, 1);
+    undo[0].click();
+    assert.deepEqual(done.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "folderUndo", args: null });
+    const failed = showing("current", { folderRows: folderRows({ outcome: { text: "The model folder was not changed: press Change Folder again.", ok: false, logRef: null } }) });
+    assert.equal(byClass(failed.screen, "engines-blobs-outcome")[0].getAttribute("role"), "alert");
+  });
+
+  it("a missing folder is plain text with what to do, and a folder's buttons give way to its status while a step runs", () => {
+    const l = showing("current", { folderRows: folderRows({ exists: false, size: null, free: "7.4 GB", missing: "engines.folderrow.missing_ollama_models", busy: true }) });
+    const row = byClass(l.screen, "engines-folder-row")[0];
+    assert.ok(row.textContent.includes("This folder does not exist yet."));
+    assert.ok(row.textContent.includes("Working..."));
+    assert.equal(row.findAll((el) => el.tagName === "button").length, 0);
   });
 
   it("no low-disk fix is drawn when the disk is fine", () => {
@@ -945,14 +977,6 @@ describe("engines screen: warnings on the Engine tab keep their fix in view", ()
     assert.equal(isOpen(l, "online"), true);
   });
 
-  it("the model folder help copies the variable name alone, not a placeholder to edit", () => {
-    // Fix under test: Copy held "OLLAMA_MODELS=<new folder>", text that had to be edited before use.
-    const base = stateOf("current") as { machine: Record<string, unknown> };
-    const l = showing("current", { machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: true } });
-    const body = byClass(l.screen, "engines-disk-folder-body")[0];
-    assert.equal(byClass(body, "engines-command-text")[0].textContent, "OLLAMA_MODELS");
-  });
-
   it("a service row says its key state once: the badge names it, the sentence says what to do", () => {
     const l = showing("current");
     const text = enginesGroup(l).textContent;
@@ -970,11 +994,11 @@ describe("engines screen: Folders and disk", () => {
   const card = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-blobs")[0];
 
   it("is the last section, closed, and holds the model folder, program, cleanup and model list parts", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }) });
+    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }), folderRows: folderRows() });
     const tab = byClass(l.screen, "engines-tab")[0];
     assert.ok((tab.children[tab.children.length - 1] as FakeElement).className.includes("engines-section-folders"));
     assert.equal(isOpen(l, "folders"), false);
-    for (const name of ["diskFolder", "program", "blobs", "licenses", "list", "online"]) {
+    for (const name of ["folderRows", "program", "blobs", "licenses", "list", "online"]) {
       assert.equal(byClass(section(l, "folders"), "engines-part-" + name).length, 1, name);
     }
     // The old row at the top is gone: the cleanup is said in one place.

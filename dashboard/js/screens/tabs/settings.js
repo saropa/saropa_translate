@@ -1057,7 +1057,14 @@
     // A Stop that did not work says so here, under its button, with what to do.
     if (h.stopFailed) { parts.push(el("p", { class: "set-row", role: "alert", text: t("settings.helper.stop_failed") })); }
     // What the last restart left to say: restarted by itself, or a job runs so nothing was stopped, or it failed.
-    if (h.restartNote) { parts.push(el("p", { class: "set-row", text: t("settings.helper.restart_" + h.restartNote) })); }
+    // Each note's key is a static literal (not built from the note name) so the string-key scan and the translation
+    // catalog see every key; the one catalog entry per note stays the single source of the text.
+    const restartTexts = {
+      auto: t("settings.helper.restart_auto"),
+      busy: t("settings.helper.restart_busy"),
+      failed: t("settings.helper.restart_failed")
+    };
+    if (h.restartNote && restartTexts[h.restartNote]) { parts.push(el("p", { class: "set-row", text: restartTexts[h.restartNote] })); }
     return parts;
   }
 
