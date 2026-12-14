@@ -90,8 +90,10 @@ export function factsOf(data: EnginesData | null, tag: string, offload: readonly
       if (!ready) {
         // The files are here but the program that runs them is missing or too old.
         facts.blocked = { why: "program", update: llama.next === "upgrade" };
-      } else if (quant?.fits_now === false) {
-        // The load's own memory check, said before a run instead of the run skipping the model.
+      } else if (quant?.fits === false) {
+        // The load's own memory check, said before a run instead of the run skipping the model. Fix (owner: Compare
+        // Models refused Qwen4): only a size too big for this PC's memory blocks it. Less free memory now does not:
+        // the model file is memory-mapped, so it runs, slower, and the load no longer refuses it.
         facts.blocked = { why: "memory", needGb: quant.need_now_gb ?? null, freeGb: llama.ram?.free_gb ?? null };
       }
       return facts;

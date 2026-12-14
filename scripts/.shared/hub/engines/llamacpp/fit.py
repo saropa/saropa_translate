@@ -19,9 +19,11 @@ of memory, and refuses the next larger quant (UD-Q2_K_XL needs 16.7 GB).
 
 ``choose`` judges total memory (what the PC can ever hold). ``options``
 adds the verdict for free memory now, and ``default`` picks the quant used
-when the person chose none: one that loads now, on disk first (fix: the
-choice by total memory offered UD-IQ4_XS, whose load then needed 18.3 GB
-free on a PC with 6 GB free). The split at load time uses free card memory
+when the person chose none: one on disk first, else one that loads now
+(fix: the choice by total memory offered a UD-IQ4_XS download on a PC with
+6 GB free). Free memory under ``need_now`` no longer refuses a load (the
+file is memory-mapped; ``backend._check_ram``), so ``fits_now`` says only
+whether it runs at full speed now. The split at load time uses free card memory
 measured just before the load, so other programs on the card push more
 experts to system memory instead of failing the load.
 """
@@ -185,13 +187,17 @@ def options(model: Model, ram_total_bytes: int | None, vram_total_bytes: int | N
 
 
 def default(opts: list[Option]) -> Option | None:
-    """The quant used when the person chose none: one that can load now, on disk first.
+    """The quant used when the person chose none: one on this PC first, then one that can load now.
 
-    Order: on disk and fits now; fits now (download offered); on disk and fits this PC (the load then
-    says how much memory to free, with the smaller option); fits this PC. None when nothing fits.
+    Order: on disk and fits now; on disk and fits this PC (it runs, slower while other programs hold
+    memory); fits now (download offered); fits this PC. None when nothing fits.
+
+    Fix (owner: Compare Models refused Qwen4): a size on disk that did not fit the free memory of the
+    moment lost to a smaller size that was not downloaded, so the screens offered a 20 GB download
+    and a comparison refused the model as not downloaded, though its files were on this PC.
     """
-    for wanted in (lambda o: o.downloaded and o.fits_now, lambda o: o.fits_now,
-                   lambda o: o.downloaded and o.fits, lambda o: o.fits):
+    for wanted in (lambda o: o.downloaded and o.fits_now, lambda o: o.downloaded and o.fits,
+                   lambda o: o.fits_now, lambda o: o.fits):
         found = next((o for o in opts if wanted(o)), None)
         # The first rule with any match wins; the list is best first, so that is the best such quant.
         if found is not None:

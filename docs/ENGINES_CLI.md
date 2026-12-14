@@ -354,14 +354,17 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
 }
 ```
 
-Without a chosen size, `quant` is the best size that fits the free memory now (one on this PC first), then the best
-that fits this PC's total memory; `fit.py` `options()` and `default()`. Every size this PC can hold is listed, with
+Without a chosen size, `quant` is a size on this PC (one that fits the free memory now first, then one that fits this
+PC's total memory), else the best size that fits the free memory now, then the best that fits this PC's total memory;
+`fit.py` `options()` and `default()`. A size on this PC is never swapped for one that needs a download. Every size this PC can hold is listed, with
 `fits_now` and `need_now_gb`, so the Engine page offers each as Use This Size.
 
 `quant [--set QUANT | --default] [--model ID] --format text|json` chooses the size (setting `engine.llamacpp_quant`;
 no download, no model run, no go-ahead). `--default` goes back to the automatic choice. An unknown size exits 2.
 
-A start refused for too little free system memory (`NotEnoughRam`, cause `ram`) carries `need_bytes`, `free_bytes`,
+A start goes ahead with less free system memory than `need_now_gb` (the model file is memory-mapped, so the rest is
+read from disk, slower) when the size fits this PC's total memory and at least 2 GB is free (`backend.MIN_FREE_RAM_GB`).
+A start refused for too little system memory (`NotEnoughRam`, cause `ram`) carries `need_bytes`, `free_bytes`,
 the apps whose closing covers the shortfall (`apps`, `apps_enough`; Windows process private memory, `pc_profile/ram_apps.py`)
 and the best smaller size that fits now (`smaller`, `smaller_need_bytes`, `smaller_download_gb`, `smaller_downloaded`).
 Missing or too old llama.cpp is cause `llamacpp_missing`; no size fitting is `llamacpp_no_fit`.

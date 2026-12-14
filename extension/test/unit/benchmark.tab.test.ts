@@ -321,14 +321,27 @@ describe("benchmark tab: the model list", () => {
     assert.equal(h.asked.length, 1);
   });
 
-  it("a model short of free memory has no tick and carries the two numbers", () => {
+  it("a model too big for this PC's memory has no tick and carries the two numbers", () => {
     const q4 = "qwen4-35b-a3b@llama.cpp";
     const plan = { counts: { A: 40, Q4: 40 }, tags: { A: "qwen3.5:9b", Q4: q4 }, languages: ["de"] };
     const llamacpp = { model: q4, next: "ready", in_use: false, ram: { free_gb: 4.7 },
-      quants: [{ chosen: true, download_gb: 32, downloaded: true, fits_now: false, need_now_gb: 20.5 }] };
+      quants: [{ chosen: true, download_gb: 32, downloaded: true, fits: false, fits_now: false, need_now_gb: 20.5 }] };
     const v = harness({ data: data({ plans: { small: plan, full: plan } }), engines: { ...status(), llamacpp } }).state();
     const model = v.models.find((m: { id: string }) => m.id === "Q4");
     assert.deepEqual([model.state, model.selected, model.blocked], ["downloaded", false, { why: "memory", needGb: 20.5, freeGb: 4.7 }]);
+  });
+
+  it("Qwen 4 on disk is ticked and compared while other apps hold memory (owner: Compare Models refused it)", async () => {
+    const q4 = "qwen4-35b-a3b@llama.cpp";
+    const plan = { counts: { A: 40, Q4: 40 }, tags: { A: "qwen3.5:9b", Q4: q4 }, languages: ["de"] };
+    // The owner's PC: 27 GB visible, 6 GB free; the size on disk fits the PC, not the free memory of the moment.
+    const llamacpp = { model: q4, next: "ready", in_use: false, ram: { free_gb: 6 },
+      quants: [{ chosen: true, download_gb: 32, downloaded: true, fits: true, fits_now: false, need_now_gb: 18.3 }] };
+    const h = harness({ data: data({ plans: { small: plan, full: plan } }), engines: { ...status(["qwen3.5:9b"]), llamacpp } });
+    const model = h.state().models.find((m: { id: string }) => m.id === "Q4");
+    assert.deepEqual([model.state, model.selected, model.blocked], ["downloaded", true, null]);
+    await h.op("compare");
+    assert.match(h.runs[0].args.join(" "), /--candidates \S*Q4/);
   });
 });
 

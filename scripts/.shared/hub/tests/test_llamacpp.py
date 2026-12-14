@@ -221,9 +221,10 @@ class FitTests(unittest.TestCase):
         self.assertEqual(fit.choose(MODEL, 32 * GIB, 4 * GIB).reason, "card_too_small")
         self.assertEqual(fit.choose(MODEL, 8 * GIB, 8 * GIB).reason, "ram_too_small")
 
-    def test_default_is_a_size_that_loads_now(self):
-        """27 GB PC, 6 GB free, UD-IQ4_XS on disk: it fits the PC but not now (18.3 GB free needed), so it is not
-        offered as loadable; with 9.5 GB free UD-IQ2_XXS (not on disk) is the default, the one that loads."""
+    def test_default_keeps_the_size_on_disk(self):
+        """27 GB PC, UD-IQ4_XS on disk: it fits the PC but not the free memory now (18.3 GB free needed). It stays
+        the default however much is free, instead of a smaller size that would need a download (fix: Compare
+        Models then offered a 20 GB download and refused Qwen4 as not downloaded)."""
         opts = fit.options(MODEL, int(27e9), 8 * GIB, int(6e9), int(7.3e9), {"UD-IQ4_XS"})
         by = {o.quant.quant: o for o in opts}
         self.assertTrue(by["UD-IQ4_XS"].fits)
@@ -231,8 +232,11 @@ class FitTests(unittest.TestCase):
         self.assertAlmostEqual(by["UD-IQ4_XS"].need_now_bytes / fit.GB, 18.3, delta=0.1)
         self.assertTrue(by["UD-IQ4_XS"].downloaded)
         roomier = fit.options(MODEL, int(27e9), 8 * GIB, int(9.5e9), int(7.3e9), {"UD-IQ4_XS"})
-        self.assertEqual(fit.default(roomier).quant.quant, "UD-IQ2_XXS")
+        self.assertEqual(fit.default(roomier).quant.quant, "UD-IQ4_XS")
         self.assertEqual(fit.smaller_that_fits_now(roomier, "UD-IQ4_XS").quant.quant, "UD-IQ2_XXS")
+        # Nothing on disk: the size that loads now is offered for download.
+        self.assertEqual(fit.default(fit.options(MODEL, int(27e9), 8 * GIB, int(9.5e9), int(7.3e9))).quant.quant,
+                         "UD-IQ2_XXS")
         # A size on disk that fits now wins over a better one that would need a download.
         both = fit.options(MODEL, int(27e9), 8 * GIB, int(9.5e9), int(7.3e9), {"UD-IQ1_S"})
         self.assertEqual(fit.default(both).quant.quant, "UD-IQ1_S")
@@ -438,16 +442,36 @@ class BackendTests(unittest.TestCase):
             self.backend(quant="UD-Q3_K_XL").prepare(QWEN4, 2048, "10m")
         with self.assertRaises(VramUnknown):
             self.backend(resources=FakeResources(**OWNER_PC, fail={"vram"})).prepare(QWEN4, 2048, "10m")
-        short = FakeResources(vram=OWNER_PC["vram"], ram=(int(4e9), int(29e9)))
+        short = FakeResources(vram=OWNER_PC["vram"], ram=(int(1e9), int(29e9)))
         with self.assertRaises(lb.NotEnoughRam):
             self.backend(resources=short).prepare(QWEN4, 2048, "10m")
         with self.assertRaises(lb.NoQuantFits):
             self.backend(resources=FakeResources(vram={}, ram=(int(24e9), int(29e9)))).prepare(QWEN4, 2048, "10m")
         self.assertTrue(issubclass(lb.StartRefused, LoadRefused))
 
+    def test_short_free_memory_starts_the_size_on_disk(self):
+        """The owner's PC (27 GB visible, 6 GB free, UD-IQ4_XS on disk): the check passes and the server starts.
+
+        Fix (owner: Compare Models refused Qwen4): free memory under the experts' size refused every start. The file
+        is memory-mapped, so the rest is read from disk; the shortfall is kept, not refused.
+        """
+        pc = FakeResources(vram={"Fake 8 GB": (int(7.3e9), 8 * GIB)}, ram=(int(6e9), int(27e9)))
+        b = self.backend(resources=pc)
+        b.check_fits(QWEN4)
+        need, free = b.memory_short
+        self.assertEqual(free, int(6e9))
+        self.assertAlmostEqual(need / fit.GB, 18.3, delta=0.1)
+        b.prepare(QWEN4, 2048, "10m")
+        self.assertIn("UD-IQ4_XS-00001-of-00002.gguf", " ".join(self.popen.argvs[0]))
+        b.finish()
+        # Enough free memory: nothing is short.
+        roomy = self.backend(resources=FakeResources(vram={"Fake 8 GB": (int(7.3e9), 8 * GIB)}, ram=(int(20e9), int(27e9))))
+        roomy.check_fits(QWEN4)
+        self.assertIsNone(roomy.memory_short)
+
     def test_memory_refusal_names_the_smaller_size_and_the_apps(self):
-        """Short of free memory: needed vs free, the quant, the smaller size that fits now and the apps to close."""
-        short = FakeResources(vram={"Fake 8 GB": (int(7.3e9), 8 * GIB)}, ram=(int(9.5e9), int(27e9)),
+        """A size too big for this PC's memory: needed vs free, the quant, the smaller size that fits now and the apps."""
+        short = FakeResources(vram={"Fake 8 GB": (int(7.3e9), 8 * GIB)}, ram=(int(9.5e9), int(20e9)),
                               memory_apps=[("Google Chrome", int(6e9)), ("Slack", int(4e9)), ("Notes", int(1e9))])
         b = self.backend(resources=short, quant="UD-IQ4_XS")
         with self.assertRaises(lb.NotEnoughRam) as caught:

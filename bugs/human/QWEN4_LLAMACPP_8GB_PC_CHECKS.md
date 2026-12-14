@@ -66,6 +66,9 @@ The fit rule uses estimates: desktop 1.0 GB, compute 1.5 GB, system reserve 4.0 
       and the result line gives both pass counts.
 - [ ] Compare Models: tick Qwen 4 and Qwen 3.5 (Usual settings), Small size, Run Comparison. Qwen 4
       is not skipped as "spills to CPU", and Last results shows both models.
+- [ ] (2026-12-14 fix) Do the Compare Models step above with VS Code and a browser left open. Qwen 4 can
+      be ticked and runs; it is not refused for free memory and no download is offered for it. Write how
+      long its 40 texts took, and whether the PC stayed usable during the run.
 
 - [ ] Pick the same 100 texts in German and Japanese. Translate with qwen3.5:9b, then with
       `qwen4-35b-a3b@llama.cpp` (Redo on those texts).
