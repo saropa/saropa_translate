@@ -60,6 +60,12 @@ export interface Issue {
   fix_choices?: string[];
   /** The file to edit by hand where the tool's own fix could only refuse; null otherwise. */
   fix_file?: string | null;
+  /**
+   * Setup issues (resource in an example folder, languages the list lacks): the one `projconf change` the card's
+   * button runs and the button's words, worked out by the tool from the files as they are now. Null when no button
+   * can clear the issue (a sentence says what to do); absent from an older tool.
+   */
+  setup_fix?: { op: string; value: string; label: string } | null;
   /** Open "missing texts" issues: the texts `run --level missing` would take now; null when not counted. */
   translatable?: number | null;
   severity: "broken" | "warning" | string;

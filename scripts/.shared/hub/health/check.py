@@ -42,7 +42,7 @@ from hub.settings import paths
 from hub.validate import VALIDATOR_VERSION
 from hub.write import baseline as _baseline
 
-from . import catalogs, document, fixes, labels, oldchecks, outdated, project, saved, sourcelint, store
+from . import catalogs, document, fixes, labels, oldchecks, outdated, project, saved, setupchecks, sourcelint, store
 from . import unused as _unused
 
 # Progress step ids (docs/contracts/saropa-progress.md, health row).
@@ -265,6 +265,14 @@ def _settings_session(found: project.Found, name: str) -> tuple[list[dict], list
         # A folder that cannot be walked must not hide the other notes; it is said instead.
         notes.append(_failed_note(t("health.settings.check_failed", rule=MANIFEST_NOT_LISTED, error=str(exc)),
                                   MANIFEST_NOT_LISTED))
+    try:
+        # The three setup checks (resource in a vendored folder, languages on disk the list lacks, language with
+        # no file) compare the settings with the disk; they share this session's one detection walk.
+        notes += setupchecks.notes(found.folder, found.config, files.detected(found.folder))
+    except (OSError, ValueError, KeyError) as exc:
+        # A folder that cannot be walked must not hide the other notes; it is said instead.
+        notes.append(_failed_note(t("health.settings.check_failed", rule="setup.checks", error=f"{type(exc).__name__}: {exc}"),
+                                  "setup.checks"))
     # Only real findings go into the audit file; a crash is not a finding of that rule.
     c5_items = [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
                  "audit_ref": f.audit_ref} for f in items]

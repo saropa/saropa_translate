@@ -23,6 +23,9 @@
  *   Fix All Mechanical Issues
  *                          issues fix-all <project> --preview, then --apply from the one confirm click
  *   Add to Settings        projconf change --op add-resource (inline confirm; the tool's own settings)
+ *   Point Resource at {folder}, Add {languages} to This Project
+ *                          projconf change --op point-resource | add-locales (one click, backup, Undo; the tool's own
+ *                          settings; the setup cards of the settings check; nothing is translated)
  *   Open File to Fix       opens the file a settings issue names, at its line (nothing runs)
  *   Close Fixed Reports    findings qa-close --dry-run, then for real (developer card; inline confirm)
  *
@@ -47,7 +50,7 @@ import { stepped, stoppedIn } from "../steps";
 import { UndoData, UndoOffer, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import {
   DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
-  canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
+  canUnignore, closeArgs, fieldLine, setupChangeArgs, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
   noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs,
   trendView, undoArgs, unignoreArgs,
 } from "./issuesModel";
@@ -70,6 +73,9 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "issues.fix", label: "Change Project File", gate: "write" },
   // Every tool fix of the open issues as one previewed and confirmed change.
   { fn: "issues.fix_all", label: "Fix All Mechanical Issues", gate: "write" },
+  // The setup cards' buttons (Point Resource at the right folder, Add the languages): one change of the tool's own
+  // settings copy with a backup and Undo (ops point-resource and add-locales); nothing is translated.
+  { fn: "projconf.change", label: "Fix Project Setup", gate: "write" },
   // Moved from Problems: the tool's own bug reports are a developer matter, beside the project's issues.
   { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
   { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
@@ -117,6 +123,7 @@ type Pending = { kind: "qaClose"; count: number }
   | { kind: "fix"; number: number; choice: string; project: string; digest?: string }
   | { kind: "fixAll"; project: string; choices: string[]; digest: string }
   | { kind: "manifest"; number: number; files: string[] }
+  | { kind: "setup"; number: number; op: string; value: string; label: string }
   | { kind: "approve"; name: string; allow: boolean };
 
 /** The tab's memory, made on first use; fields are filled one by one so an older memory still works. */
@@ -1011,6 +1018,62 @@ async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "mani
 }
 
 /**
+ * A setup card's button (Point Resource at {folder}, Add {languages} to This Project): the one settings change the tool
+ * named for this issue runs on this click. The op and value are read from the open list, never from the screen, so a
+ * stale or forged button cannot run another change. Nothing is translated and the project is not written.
+ */
+async function askSetup(ctx: TabContext, args: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  const d = detailOf(ctx, args);
+  if (d?.next.kind !== "setup" || !ctx.project) {
+    // The list changed between the draw and the click: say so in the card (a click is never silent).
+    mem.detailNote = { code: "gone", number: d?.number };
+    ctx.refresh();
+    return;
+  }
+  mem.detailNote = null;
+  await addSetup(ctx, { kind: "setup", number: d.number, op: d.next.op, value: d.next.value, label: d.next.label });
+}
+
+/** The setup change's one run; the issue's card says what happened and offers Undo of exactly that change. */
+async function addSetup(ctx: TabContext, data: Extract<Pending, { kind: "setup" }>): Promise<void> {
+  const mem = memoryOf(ctx);
+  mem.pending = null;
+  if (!ctx.project) {
+    ctx.refresh();
+    return;
+  }
+  const folder = ctx.project.folder;
+  startBusy(ctx, mem, "detail");
+  const out = await ctx.run({ label: ctx.t("Changing the project's settings"), script: "translate",
+    args: setupChangeArgs(folder, data.op, data.value), log: "onFailure", resultInTab: true });
+  endBusy(mem, "detail");
+  const doc = out.json as (ProjectConfigChange & { backup_run?: unknown; refused?: { reason?: string }[] }) | null;
+  if (out.reason === "cancel") {
+    // Stopped: the run bar in this card says so; nothing was changed (the tool writes the copy at the end).
+    mem.detailNote = null;
+  } else if (!out.ok) {
+    // A refusal names its reason (the folder or language is no longer there); a failure links its log.
+    mem.detailNote = doc?.refused?.[0]?.reason ? { code: "refused", text: doc.refused[0].reason, number: data.number }
+      : { ...failedNote(ctx, out), number: data.number };
+  } else {
+    // A project with its own settings file is checked from that file: the change counts only after Save to Project.
+    mem.detailNote = { code: doc?.needs_save !== false ? "unsaved" : "fixed", number: data.number };
+    const run = backupRunOf(out.json);
+    if (run) {
+      // toolCopyOnly: the change wrote only the tool's settings copy (no approval asked), so its Undo asks none.
+      offerTabUndo(ctx, mem, data.number, { run, project: approvalName(ctx) || folder, recheck: ["projconf", "project"],
+        toolCopyOnly: true,
+        text: ctx.t("The settings before this change are kept as a backup."),
+        done: ctx.t("Undone: the settings are back as they were.") });
+    }
+  }
+  ctx.requestCheck("projconf", "project setting changed");
+  ctx.requestCheck("project", "project setting changed");
+  ctx.refresh();
+}
+
+/**
  * Translate N Texts: hands over to Translate with this one language as the run's scope (plan 4.6, the same
  * as Overview's). Nothing runs and nothing is written here; Translate shows the count and asks for itself.
  * It used to start a run from this card, which was a second place to translate with its own question.
@@ -1057,6 +1120,8 @@ async function leadFix(ctx: TabContext, args: unknown): Promise<void> {
   const next = row.next;
   if (next.kind === "manifest") {
     await askManifest(ctx, { number: row.number });
+  } else if (next.kind === "setup") {
+    await askSetup(ctx, { number: row.number });
   } else if (next.kind === "settings" && next.choices.length === 1 && approvalState(ctx) === "ok_or_unknown") {
     await askFix(ctx, { number: row.number, choice: next.choices[0] });
   } else {
@@ -1149,6 +1214,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     case "manifest":
       await askManifest(ctx, args);
+      return;
+    case "setup":
+      await askSetup(ctx, args);
       return;
     case "fixAll":
       await askFixAll(ctx, args);
@@ -1259,6 +1327,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "fix":
       case "applyFix":
       case "manifest":
+      case "setup":
       case "translate":
       case "lead":
       case "approveProject":
@@ -1309,6 +1378,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       await applyFixAll(ctx, data);
     } else if (data.kind === "manifest") {
       await addManifest(ctx, data);
+    } else if (data.kind === "setup") {
+      // A setup button runs on its click (askSetup); a confirm of one is answered the same way.
+      await addSetup(ctx, data);
     } else if (data.kind === "approve") {
       await approve(ctx, data.name, data.allow);
     } else {

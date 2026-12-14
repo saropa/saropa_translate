@@ -141,6 +141,7 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `origin` | string | `auto`, `manual` |
 | `count` | integer | Rows behind the issue (exact) |
 | `fix_file` | string or null | `settings` issues whose fix button could only refuse: the project file to edit by hand (`fix` says what to change, `fix_choices` is `[]`) |
+| `setup_fix` | object or null | Open `settings` issues of the three setup rules (`setup.resource_in_vendored_folder`, `setup.languages_not_listed`, `setup.language_file_missing`): `{op, value, label}`, the one `projconf change` the card's button runs (`point-resource` with `NAME=FILE`, or `add-locales` with one tag per line) and the button's words ("Point Resource at lib/l10n", "Add Swedish to This Project"; more than three languages say the count). Worked out from the settings and files as they are now at every list. Null for `setup.language_file_missing` (a translation run creates the file; its `fix` is a sentence), when nothing is left to fix, and for every other issue. Absent from an older tool |
 | `translatable` | integer or null | Open `missing` text issues: the texts `run --level missing` takes for that language now; null for every other issue, and when it cannot be counted |
 | `samples` | list | At most 20, except `settings.manifest_not_listed`, which keeps every left-out file. `texts`, `unused`, `extra`, `manual`: `{resource, key, line}` (project-relative file, line from 1 or null); `settings`: `{evidence}`; `saved`: `[]` |
 | `opened_at` | time | |

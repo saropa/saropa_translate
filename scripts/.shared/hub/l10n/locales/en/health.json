@@ -203,5 +203,14 @@
   "health.fix.required_keys.not_in_source": "In the required-keys file named, correct each listed name to a text the English file has, or remove it. A name no text has guards nothing.",
   "health.title.required_keys.not_in_source": "The required-keys file names texts that do not exist",
   "health.fix.provenance.untracked_suspect": "Open the sample file named. A row not marked LIKELY_TRANSLATED holds a key name, a text made from the key name, or a damaged brand: translate those texts again, and have a speaker of the language check the others.",
-  "health.title.provenance.untracked_suspect": "Translations with no record show signs of damage"
+  "health.title.provenance.untracked_suspect": "Translations with no record show signs of damage",
+  "health.setup.vendored": "The settings read {resource} from a {folder} folder, but the project keeps {count} language files in {better}.",
+  "health.setup.unlisted": "{language} has a translation file for {resource}, but the project's language list does not include it, so it is never checked or translated.",
+  "health.setup.no_file": "{language} is in the project's language list but has no file for {resource}.",
+  "health.title.setup.resource_in_vendored_folder": "The translation settings point at an example or build folder",
+  "health.title.setup.languages_not_listed": "Language files on disk are not in the project's language list",
+  "health.title.setup.language_file_missing": "A language in the list has no file yet",
+  "health.fix.setup.resource_in_vendored_folder": "On Problems, open this problem and click Point Resource at the folder it names. A backup is kept, and Undo puts the old setting back. Nothing is translated.",
+  "health.fix.setup.languages_not_listed": "On Problems, open this problem and click Add to This Project. A backup is kept, and Undo takes the languages out again. Adding a language never starts a translation.",
+  "health.fix.setup.language_file_missing": "Translate this language on the Translate tab: a run creates its file. Nothing is created until you start that run."
 }

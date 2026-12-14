@@ -94,6 +94,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Stored values holding an echoed control token (`/no_think`, `<|im_end|>`, `<|endoftext|>`) get the repair `remove_control_token` with backup and Undo.
 - Review: Restore From Backup now offers Restore Dropped Singular Wording when a run dropped plural singular wording, listing the texts (now and after) and the texts with no digit that a person must write, then putting the wording back in one click with Undo in the same card
 - Problems shows one note when the checker was updated since the last check (the list may differ although no file changed; the button judges every text again with the updated checker and changes no file), with Re-check All Texts to run the read-only project check again; the note clears after the re-check
+- Problems now shows three setup checks, each with its fix in the same card: a translation folder inside an example, dependency or build folder gets **Point Resource at {folder}** (the folder holding the most language files), language files on disk that the project's list lacks get **Add {languages} to This Project**, and a listed language with no file says that translating creates it. Both buttons change only the tool's own settings copy, keep a backup, offer Undo and never start a translation.
 
 ### Fixed
 - After Translating: a step that is not allowed and whose last run failed now shows Allow Step beside its warning instead of only inside Details, a bad Python says its list is below, and comments use US spelling.

@@ -85,6 +85,7 @@ from pathlib import Path, PurePosixPath
 
 from hub.project_folder import keep_committed, project_folder
 from hub import project_config
+from hub.project_config import vendored
 from hub.engines.gate import _target_paths
 from hub.l10n import t
 from hub.locale_tags import fold, language_of
@@ -131,6 +132,9 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # UI plan 9.8: several left-out manifest files in one change (one per line), so Add All and Add to
               # Settings are one backup run that one Undo takes back.
               "add-resources",
+              # Setup checks (Problems): point a resource that sits in an example or dependency folder at the
+              # project's own folder, and add the languages found on disk to the project's list; each one change.
+              "point-resource", "add-locales",
               # What the product is and who uses it, sent in every translation request (``context``).
               "set-app-description", "set-app-audience")
 # The context ops -> the part of ``context`` each one sets.
@@ -202,7 +206,7 @@ CHANGE_RUN_PREFIX = "projconf-change"
 # tool's copy of the settings, so a whole-file backup of that copy takes them back exactly.
 # add-resource and add-resources joined them (plan 9.8): Add to Settings and Add All asked first although the
 # change is the same kind of tool-copy edit.
-UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources")
+UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources", "point-resource", "add-locales")
 # The project's level history (project-relative), which a save that marks texts outdated appends to.
 SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
@@ -827,6 +831,40 @@ def _add_locale(data: dict, value: str, found: list[detect.Detected]) -> None:
         spelled = _file_tag(resource, locale, found)
         if spelled != locale:
             resource["file_tags"] = {**resource.get("file_tags", {}), locale: spelled}
+
+
+def _point_resource(data: dict, value: str, found: list[detect.Detected]) -> None:
+    """``NAME=FILE``: move the settings resource NAME to the detected set whose English file is FILE.
+
+    Only a resource whose English file sits in a vendored, example or build folder may be moved, and only to a
+    set outside such folders, in the same format, that no other resource already uses. Anything else is refused
+    (nothing changes), so the op cannot be turned into a general "edit any path". The resource keeps its name and
+    every other setting; its language list is untouched (a later check offers the languages found there).
+    """
+    name, sep, wanted = value.partition("=")
+    name, wanted = name.strip(), wanted.strip().replace("\\", "/")
+    resource = next((r for r in data.get("resources", []) if r.get("name") == name), None)
+    # Without "=" or a known resource there is nothing to move.
+    if not sep or resource is None or not isinstance(resource.get("source"), str):
+        raise _Invalid(value)
+    # Only a resource in a vendored folder is a mistake this op corrects.
+    if vendored.vendored_part(resource["source"]) is None:
+        raise _Invalid(value)
+    target = next((d for d in found if d.source == wanted), None)
+    # The target must be a set detection found, in the same format, outside vendored folders.
+    if (target is None or target.adapter != resource.get("adapter") or target.catalogs
+            or vendored.vendored_part(target.source) is not None):
+        raise _Invalid(value)
+    # Two resources may not read one file: the schema would accept it and the check would count every text twice.
+    if any(r is not resource and r.get("source") == target.source for r in data.get("resources", [])):
+        raise _Invalid(value)
+    resource["source"], resource["pattern"] = target.source, target.pattern
+    # File spellings of the old folder do not apply to the new one; the new files' own spelling is recorded.
+    resource.pop("file_tags", None)
+    spelled = {loc: _file_tag(resource, loc, [target]) for loc in data.get("locales", [])}
+    spelled = {loc: tag for loc, tag in spelled.items() if tag != loc}
+    if spelled:
+        resource["file_tags"] = spelled
 
 
 def _remove_locale(data: dict, value: str) -> None:
@@ -1496,6 +1534,16 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
             _add_resource(data, file, found)
     elif op == "add-locale":
         _add_locale(data, value.strip(), found)
+    elif op == "add-locales":
+        tags = _resource_lines(value)
+        # An empty list is a mistake, not "already so": nothing would be added and nothing said.
+        if not tags:
+            raise _Invalid(value)
+        # All or nothing, like add-resources: one tag that is neither a known language nor on disk refuses the lot.
+        for tag in tags:
+            _add_locale(data, tag, found)
+    elif op == "point-resource":
+        _point_resource(data, value, found)
     elif op == "remove-locale":
         _remove_locale(data, value.strip())
     elif op == "set-source":

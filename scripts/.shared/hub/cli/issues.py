@@ -42,7 +42,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from hub import audit as _audit
 from hub.configcheck import notefix
+from hub.health import project as _project
+from hub.health import setupchecks as _setup
 from hub.health.store import folder_id
+from hub.project_config import detect as _detect
 from hub.issues import setting_fixes as _fixes
 from hub.issues import store as _store
 from hub.issues import sync as _sync
@@ -60,6 +63,8 @@ CHANGE_SCHEMA = "issues-change.v1"
 FIX_SCHEMA = "issues-fix.v1"
 # The one settings kind whose fix changes the tool's own settings; its health texts name Overview's card.
 MANIFEST_RULE = "settings.manifest_not_listed"
+# The setup rules whose issue card has its own about and fix sentences (they name the card's button).
+_SETUP_WORDED = (_setup.RULE_VENDORED, _setup.RULE_UNLISTED)
 # Default actor of a hand change when --by is not given (no personal name is guessed).
 DEFAULT_ACTOR = "user"
 # Reason keys of this command's own errors (catalog hub/l10n/locales/en/issues.json).
@@ -177,7 +182,7 @@ def issue_view(row: dict, events: list[dict] | None = None, folder: Path | None 
         # "" means "does not apply" in the database; the contract says null.
         out[name] = out[name] or None
     out["title"] = t(row["title_key"], **(row.get("title_params") or {}))
-    out.update(about=None, fix=None, fix_choices=[], fix_file=None, translatable=None)
+    out.update(about=None, fix=None, fix_choices=[], fix_file=None, translatable=None, setup_fix=None)
     # A settings issue is worded from its rule here, at read time, so issues stored before get it too.
     if row["title_key"] == _sync.TITLE_SETTINGS:
         out.update(_setting_words(row["rule"], out["title"]))
@@ -195,9 +200,12 @@ def _setting_words(rule: str, fallback: str) -> dict:
     return {
         # A rule this build no longer knows keeps the catalog line that names it, never a bare id.
         "title": fallback if name == rule else name,
-        "about": t("issues.about.manifest_not_listed") if manifest else notefix.about_for(rule),
+        # The setup rules (Problems' own buttons) word their card here; the notes card keeps the health sentence.
+        "about": t("issues.about.manifest_not_listed") if manifest else (
+            t(f"issues.about.{rule}") if rule in _SETUP_WORDED else notefix.about_for(rule)),
         # What to change and where, shown in the issue's own card (no warning without its fix).
-        "fix": t("issues.fix.manifest_not_listed") if manifest else notefix.fix_for(rule),
+        "fix": t("issues.fix.manifest_not_listed") if manifest else (
+            t(f"issues.fix.{rule}") if rule in _SETUP_WORDED else notefix.fix_for(rule)),
         "fix_choices": _fixes.choices(rule),
     }
 
@@ -231,6 +239,26 @@ def _add_translatable(views: list[dict], hub: Path, arg: str) -> None:
         return
     for view in wanted:
         view["translatable"] = counts.get(view["locale"], 0)
+
+
+def _add_setup_fix(views: list[dict], hub: Path, folder: Path) -> None:
+    """Set ``setup_fix`` on each open setup issue: the one change its button makes (additive to issues.v1).
+
+    The fix is worked out from the project's settings and files as they are now, so the button names exactly
+    what its click changes; it is read here and not stored with the issue, which would go stale.
+    """
+    wanted = [v for v in views if v["source"] == "settings" and v["rule"] in _setup.RULE_IDS
+              and v["status"] in _store.ACTIVE]
+    # Nothing to compute (and no folder walk) unless a setup issue is open.
+    if not wanted:
+        return
+    try:
+        config = _project.find(hub, folder, register=False).config
+        sets = _detect.detect(folder)
+    except Exception:  # noqa: BLE001 - the list must still be read; a card without its button says what to do
+        return
+    for view in wanted:
+        view["setup_fix"] = _setup.fix_for_rule(view["rule"], folder, config, sets)
 
 
 def _summary(rows: list[dict]) -> dict:
@@ -433,6 +461,7 @@ def run_list(args, hub: Path, folder: Path) -> int:
         _common.err(t("issues.summary.error", line=t(ERROR_STORE), detail=str(exc)))
         return _common.FAILED
     _add_translatable(views, hub, args.folder)
+    _add_setup_fix(views, hub, folder)
     # The summary counts every issue of the project, before the status filter.
     doc["summary"] = _summary(rows)
     doc["issues"] = [v for v in views if not args.status or v["status"] in args.status]

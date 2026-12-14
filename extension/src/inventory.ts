@@ -315,7 +315,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Review adds glossary entries with it too (settings UI plan 4.5: Add to Glossary on a reviewed text);
   // Setup > Languages sets the tone per language with it (settings UI plan 4.5, D8; moved off Translate by item 8),
   // and adds and removes languages and saves the list with them (UI plan 4.3a).
-  control("projconf.change", "languages", { also: ["problems", "review"] }),
+  control("projconf.change", "languages", { also: ["problems", "review", "issues"] }),
   control("projconf.save", "languages"),
   // The note card for literal package.json text (Setup > Languages since W9): preview the %key% fix, then write it.
   control("projconf.manifest_text", "languages"),

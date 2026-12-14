@@ -52,6 +52,8 @@
   const ALL_LEVELS = { fixed: "ok", unsaved: "attention", partial: "attention", failed: "problem", skipped: "neutral", planned: "neutral" };
   // The retry sentence of each failure: a change is retried with its button, a history read by opening again.
   const RETRY = { failed: "issues.result.failed_fix", history: "issues.result.history_fix" };
+  // The setup rule of a language that has no file yet: a translation run creates it, so its card has no where-line.
+  const NO_FILE_RULE = "setup.language_file_missing";
   // The file fixes the tool offers, by rule: the button names the act.
   const FIX_LABELS = { "packaging.l10n_tmp_not_ignored": "issues.action.fix_tmp",
     "requirements.translation_package_undeclared": "issues.action.fix_requirements", "locales.pt_without_variant": "issues.action.fix_pt" };
@@ -554,6 +556,8 @@
         return link(tp("issues.action.translate", typeof d.translatable === "number" ? d.translatable : d.count), op("translate"));
       }
       if (next.kind === "manifest") { return make(t("issues.action.add_manifest"), "add", op("lead")); }
+      // A setup card (Point Resource at {folder}, Add {languages} to This Project): the tool's own words for its button.
+      if (next.kind === "setup") { return make(next.label, "wrench", op("lead")); }
       // One choice is the tool's fix as it is; with more, the card's picker has to be seen first.
       if (next.kind === "settings" && next.choices.length === 1 && allowed) {
         return make(FIX_LABELS[d.rule] ? t(FIX_LABELS[d.rule]) : t("issues.lead.fix", { number: kit.number(d.number) }), "wrench", op("lead"));
@@ -893,9 +897,12 @@
     function explain(d) {
       if (d.next.kind === "none") { return [el("p", { class: "is-next", text: t("issues.next.none") })]; }
       if (d.next.kind === "ignored") { return [el("p", { class: "is-next", text: t("issues.next.ignored") })]; }
-      if (d.next.kind === "settings" || d.next.kind === "manifest") {
+      if (d.next.kind === "settings" || d.next.kind === "manifest" || d.next.kind === "setup") {
+        // The settings the tool keeps itself (the manifest, the setup cards) say so; a project file says that. A language
+        // with no file yet is neither: a translation run creates it, so no "where it is set" line is drawn for it.
+        const where = d.next.kind === "settings" ? (d.rule === NO_FILE_RULE ? null : "issues.where.files") : "issues.where.app";
         return [d.about ? el("p", { class: "is-next", text: d.about }) : null,
-          el("p", { class: "kit-muted is-next", text: t(d.next.kind === "manifest" ? "issues.where.app" : "issues.where.files") }),
+          where ? el("p", { class: "kit-muted is-next", text: t(where) }) : null,
           // The rule's own sentence from the tool; the general one covers a tool too old to send it.
           el("p", { class: "is-next", text: d.fix || t("issues.next.settings") }),
           d.codes ? el("p", { class: "is-next" }, [el("span", { text: t("issues.codes") }), el("code", { class: "is-line", text: d.codes })]) : null];
@@ -973,6 +980,8 @@
       }
       if (next.kind === "example") { return next.ref ? [open(next.ref, "issues.action.example", "secondary")] : []; }
       if (next.kind === "manifest") { return [act(t("issues.action.add_manifest"), "add", "manifest", function () { return { number: d.number }; })]; }
+      // The setup change the tool named for this issue; the controller reads it from the list, not from here.
+      if (next.kind === "setup") { return [act(next.label, "wrench", "setup", function () { return { number: d.number }; })]; }
       if (next.kind === "translate") {
         if (!state.translation) {
           // Fix: "Add the texts to the language file by hand" offered nothing to open.

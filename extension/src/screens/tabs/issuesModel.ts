@@ -35,6 +35,8 @@ export interface IssueRowView {
   fixChoices: string[];
   /** The file to edit by hand where the tool's own fix could only refuse; null otherwise. */
   fixFile: string | null;
+  /** Setup issues: the one settings change the card's button makes and the button's words; null when none. */
+  setupFix: { op: string; value: string; label: string } | null;
   /** Missing texts a translation run would take now, or null when the tool did not count them. */
   translatable: number | null;
   severity: "broken" | "warning";
@@ -83,6 +85,8 @@ export type NextStep =
   | { kind: "settings"; choices: string[]; ref: string | null }
   /** Manifest files left out of the tool's settings: Add to Settings, the same change Overview makes. */
   | { kind: "manifest"; files: string[] }
+  /** A setup issue the tool fixes in the tool's own settings copy: the button's words and the one `projconf change`. */
+  | { kind: "setup"; op: string; value: string; label: string }
   /** Texts only a language file has: open the first example and remove or add it by hand. */
   | { kind: "example"; ref: string | null }
   /** Fixed: nothing to do. */
@@ -279,6 +283,19 @@ const MANIFEST_RULE = "settings.manifest_not_listed";
 /** The settings rule whose card lists the project's language codes. */
 export const DISK_LIST_RULE = "locales.discovered_from_disk";
 
+/**
+ * The tool's `setup_fix` when it is whole (one of the two known ops, a value and the button's words), else null: a half-sent fix would
+ * draw a button that runs nothing, so it counts as no fix and the card keeps its sentence.
+ */
+function validSetupFix(raw: Issue["setup_fix"]): IssueRowView["setupFix"] {
+  // Only the two settings changes a setup card offers may run from its button, whatever the document says.
+  if (!raw || (raw.op !== "point-resource" && raw.op !== "add-locales") || typeof raw.value !== "string" || !raw.value
+    || typeof raw.label !== "string" || !raw.label) {
+    return null;
+  }
+  return { op: raw.op, value: raw.value, label: raw.label };
+}
+
 /** One row from one issue. */
 export function issueRow(issue: Issue, names: Map<string, string>): IssueRowView {
   return {
@@ -288,7 +305,7 @@ export function issueRow(issue: Issue, names: Map<string, string>): IssueRowView
     // An older tool sends none of the three: the card then has its general sentence and no fix button.
     about: issue.about || null, fix: issue.fix || null, fixChoices: Array.isArray(issue.fix_choices) ? issue.fix_choices : [],
     // An older tool sends neither: the Translate button then names the issue's own count.
-    fixFile: issue.fix_file || null, translatable: typeof issue.translatable === "number" ? issue.translatable : null,
+    fixFile: issue.fix_file || null, setupFix: validSetupFix(issue.setup_fix), translatable: typeof issue.translatable === "number" ? issue.translatable : null,
     severity: severityOf(issue.severity), status: statusOf(issue.status), origin: issue.origin === "manual" ? "manual" : "auto",
     count: issue.count, resource: issue.resource, key: issue.key,
     openedAt: issue.opened_at, lastSeenAt: issue.last_seen_at, closedAt: issue.closed_at, closeReason: issue.close_reason,
@@ -427,6 +444,10 @@ export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
       // Fix: every settings issue used to send the person to Overview, which only repeated the sentence.
       if (issue.rule === MANIFEST_RULE) {
         return { kind: "manifest", files: samples.map((s) => s.label) };
+      }
+      // A setup issue with a fix of its own (point the resource, add the languages): one click in the card.
+      if (issue.setupFix) {
+        return { kind: "setup", ...issue.setupFix };
       }
       return { kind: "settings", choices: issue.fixChoices, ref: samples.find((s) => s.ref)?.ref || null };
     case "extra":
@@ -592,6 +613,14 @@ export function fixAllArgs(project: string, apply: boolean, choices: string[], e
  */
 export function addResourceArgs(folder: string, files: readonly string[]): string[] {
   return ["projconf", folder, "change", "--op", "add-resources", "--value", files.join("\n"), "--json"];
+}
+
+/**
+ * `projconf <folder> change --op OP --value V --json` for a setup issue's button (`point-resource` or `add-locales`):
+ * one change of the tool's settings copy, backed up first (project-config-change.v1 `backup_run`) so one Undo takes it back.
+ */
+export function setupChangeArgs(folder: string, op: string, value: string): string[] {
+  return ["projconf", folder, "change", "--op", op, "--value", value, "--json"];
 }
 
 /** `issues sync <folder> --json`: run the project check, which updates the record (issues-change.v1). */

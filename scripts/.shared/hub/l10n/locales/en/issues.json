@@ -84,5 +84,12 @@
   "issues.summary.done": "Issue #{number}: {status}.",
   "issues.summary.fix_line": "{file}:{line}: {after}",
   "issues.summary.fixed": "Changed {count} lines. Backup: {backup}",
-  "issues.summary.error": "{line} ({detail})"
+  "issues.summary.error": "{line} ({detail})",
+  "issues.setup.point": "Point Resource at {folder}",
+  "issues.setup.add": "Add {languages} to This Project",
+  "issues.setup.add_many": "Add {count} Languages to This Project",
+  "issues.fix.setup.resource_in_vendored_folder": "Click the button to point the settings at the folder it names. A backup is kept, and Undo puts the old setting back. Nothing is translated.",
+  "issues.fix.setup.languages_not_listed": "Click the button to add these languages to the project. A backup is kept, and Undo takes them out again. Adding a language never starts a translation.",
+  "issues.about.setup.resource_in_vendored_folder": "The translation settings read an example, dependency or build folder instead of the project's own translation files.",
+  "issues.about.setup.languages_not_listed": "These languages have translation files, but the project's language list does not include them, so they are never checked or translated."
 }
