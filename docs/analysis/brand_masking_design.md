@@ -111,3 +111,10 @@ Existing behavior to keep, with the gaps found:
 5. Benchmark run. Recommended: one run of M3 on a small fixed sentence set per language, after M2. Needs the owner's "run it".
 6. The 36 rows. Recommended: leave stored values; hand them to the Brand names brief now and queue them for the next run after M4. Alternative: wait for M4 before any handover.
 7. Hebrew and NLLB. Recommended: excluded from masking work (existing owner rule).
+
+## 10. Prompt version 13 and the translation memory
+
+- Does the memory key include the prompt version? No: the reuse key is sha256 of the English text, context key `default` and locale (`hub/translate/tm_reuse.py`, `hub/memory/tm_client.py` lookup); `prompt_version` is stored on the entry and never compared. A memory hit answers without the model, so a value stored under prompt 12 (or earlier) is returned as is and never sees the version 13 wording that names the brand term.
+- Does it matter? Only for a text whose English holds a masked brand term and whose locale already has a `validated`, `reviewed` or `manual` entry: that text keeps the old value although the new prompt would name the term. Every other text has the same prompt in 12 and 13, so reuse changes nothing for it. A reused value still goes through today's validators, so a stored value that loses a brand (`dnt.count`) is held, not written.
+- Bypass for a retranslate that must reach the model: (1) set the project's translation-memory reuse (`projects[].settings.tm.share`, per locale in `tm.locales`) to `off` for the run (`tm_settings.reuse_mode` decides per locale; `off` sends every text to the model); or (2) mark the stored value bad (`mark_bad`), so an answer with that hash is parked as `known_bad` instead of reused. No per-run bypass switch exists and none was built.
+- Held texts: a park made under prompt 12 stays held while its English holds no brand term (`hub.prompts.PLAIN_TEXT_SAME_AS`, `runner.held_reason`); a park whose English holds a term is sent again once. Hold codes are plural-number, singular-kept and repeated-word only; a brand defect (`dnt.count`, a lost marker) has no hold code and is always asked again.

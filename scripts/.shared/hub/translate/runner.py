@@ -50,9 +50,9 @@ from hub.l10n import t
 from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
-from hub.prompts import PROMPT_VERSION, builder, element_notes
+from hub.prompts import PLAIN_TEXT_SAME_AS, PROMPT_VERSION, builder, element_notes
 from hub.settings import paths as hub_paths
-from hub.spans import SpanParseError, parse
+from hub.spans import SpanParseError, brand_list, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
 from hub.validate.icu import without_fixed_number
 from hub.validate.passthrough import is_grammar_fragment
@@ -391,7 +391,7 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
         # hold does not apply there; it is the way to try a held text once more on purpose.
         # The plan contacts nothing, so the model's digest is unknown here: the hold is judged by tag
         # (held_reason degrades that way); release_held checks the digest once a run has loaded the model.
-        if model and not keys and held_reason(park, row.english, model):
+        if model and not keys and held_reason(park, row.english, model, has_brand=_brand_probe(project.config, row.english)):
             plan.skipped[HELD_SHARED] = plan.skipped.get(HELD_SHARED, 0) + 1
             mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
             work = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool)
@@ -470,7 +470,20 @@ def _singular_refused(project: ProjectRef, item: WorkItem, value: str) -> bool:
         return False
 
 
-def held_reason(park: Mapping | None, english: str, model: str, digest: str | None = None) -> bool:
+def _brand_probe(config, english: str) -> Callable[[], bool]:
+    """A lazy test: does *english* hold a term of the project's effective brand list (or its own dnt terms).
+
+    A plain substring test, wider than the parser's whole-word match, so a doubtful text counts as holding a brand
+    and is sent again (the safe side). Lazy because only a park of an older prompt version needs the answer.
+    """
+    def probe() -> bool:
+        terms = (*brand_list.effective(brand_list.SCOPE_PARSER, project=config.name), *config.dnt_terms)
+        return any(term and term in english for term in terms)
+    return probe
+
+
+def held_reason(park: Mapping | None, english: str, model: str, digest: str | None = None, *,
+                has_brand: Callable[[], bool] | None = None) -> bool:
     """True when *park* says the same request already parked on ``icu.exact_form_shared`` alone.
 
     Fix (owner-approved hardening): a model that writes a fixed number into
@@ -496,11 +509,21 @@ def held_reason(park: Mapping | None, english: str, model: str, digest: str | No
     When either is unknown (an older park, a plan that contacts nothing) the
     tag alone decides, as before: holding is the safe side, since a person
     can always ask for the text again by its key.
+
+    *has_brand* answers whether the English holds a masked brand term (called only when it matters). Fix: the bump
+    to prompt version 13 changed only the prompts of texts with a brand term, but the version equality released
+    EVERY parked text of every language (model calls on the next run for nothing). A park made under a version of
+    ``PLAIN_TEXT_SAME_AS`` now stays held while the English holds no brand term; with no *has_brand* the answer is
+    unknown and the equality applies as before (the safe side: ask again).
     """
     # No park, or a park about an older English, model or prompt: the request differs now.
     if not park or park.get("source_hash") != value_hash(english) or park.get("model") != model:
         return False
-    if park.get("prompt_version") != PROMPT_VERSION or park.get("reason") != eb.REASON_FINDINGS:
+    version = park.get("prompt_version")
+    # Same prompt for this text: the current version, or an older one whose prompt is unchanged for a brand-free text.
+    same_prompt = version == PROMPT_VERSION or (
+        version in PLAIN_TEXT_SAME_AS and has_brand is not None and not has_brand())
+    if not same_prompt or park.get("reason") != eb.REASON_FINDINGS:
         return False
     # The same tag now names another build of the model: a new request in all but name.
     if digest and park.get("model_digest") and park.get("model_digest") != digest:
@@ -573,7 +596,8 @@ def count_missing(project: ProjectRef, *, locales: Iterable[str],
         if park is not None and model_for is not None:
             if row.locale not in models:
                 models[row.locale] = model_for(row.locale) or ""
-            if held_reason(park, row.english, models[row.locale]):
+            if held_reason(park, row.english, models[row.locale],
+                           has_brand=_brand_probe(project.config, row.english)):
                 continue
         out[row.locale] = out.get(row.locale, 0) + 1
     return out

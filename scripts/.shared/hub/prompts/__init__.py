@@ -51,7 +51,12 @@ from . import builder, catalog, element_notes, encode, languages, modes, units
 # 13: a masked brand term is named in the element line: '<x1/> (1 time, the product name "Saropa": keep it
 #     exactly)' instead of '<x1/> (1 time, a product name)' (wording in prompts/catalog.py; the Chinese
 #     adapter names it too). The stand-in form and the post-check are unchanged. Only prompts of a text
-#     holding a brand term differ from version 12; a text held under 12 is sent again once.
+#     holding a brand term differ from version 12; a text held under 12 is sent again once only when its English holds a brand term (PLAIN_TEXT_SAME_AS).
 PROMPT_VERSION: str = "13"
+# Earlier versions whose prompt is word for word the current one for a text that holds NO masked brand term (the
+# version 13 change names a brand term; nothing else moved). A held (parked) text of such a version stays held
+# unless its English holds a brand term; add the previous version here when a bump touches one feature only.
+# Used by hub.translate.runner.held_reason, which otherwise needs the park's version to equal PROMPT_VERSION.
+PLAIN_TEXT_SAME_AS: frozenset[str] = frozenset({"12"})
 
-__all__ = ["PROMPT_VERSION", "builder", "catalog", "element_notes", "encode", "languages", "modes", "units"]
+__all__ = ["PROMPT_VERSION", "PLAIN_TEXT_SAME_AS", "builder", "catalog", "element_notes", "encode", "languages", "modes", "units"]
