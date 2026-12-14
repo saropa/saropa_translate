@@ -336,11 +336,14 @@ def json_view(summary: dict) -> dict:
             "good_rate": s["verdicts"]["G"] / judged if judged else None,
             "wrong_rate": s["verdicts"]["W"] / judged if judged else None,
             "sample": s["rows"], "judged": judged, "date": date,
-            # The fixed size of a llama.cpp contestant (None when the run did not fix one).
-            "quant": (meta.get("quant") or {}).get(cid),
             # "incomplete" is neither pass nor fail.
             "gate_pass": {"pass": True, "fail": False}.get(verdict),
             "verdict": verdict, "reasons": reasons})
+        # The fixed size of a llama.cpp contestant. Added only when the run fixed one (`bench_run --quant`): the
+        # documented shape has no quant key otherwise, and an always-present null broke the contract test.
+        fixed = (meta.get("quant") or {}).get(cid)
+        if fixed:
+            models[-1]["quant"] = fixed
     return {"schema": REPORT_SCHEMA, "report": None, "quality": None, "date": date, "size": meta.get("size"),
             "set": Path(str(meta.get("set") or DEFAULT_SET_NAME)).name,
             "languages": list(meta.get("locales") or []), "models": models}

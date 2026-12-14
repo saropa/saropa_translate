@@ -58,6 +58,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - A new last Check tab, For Translators, holds the manual tools that need someone who reads the language (Edit, It's Fine, Allow This Difference, Add to Glossary, Check Meaning with Model, and Mark N as Fine for ticked rows); Problems keeps the rule fixes, Dismiss All, Revert to English and Retranslate, and a text with no rule fix gets an Open For Translators button. The tab has no badge and opens only by a click.
 
 ### Fixed
+- The benchmark report JSON no longer carries a null `quant` key on every model when `bench_run --quant` was not given; the key appears only for a contestant that ran at a fixed size.
 - For Translators: Select All Shown ticks only the rows drawn, every row error says what failed and what to do with a Try Again button, and the not-part-of-this-tab line has an Open Problems button.
 - A background helper that crashed or was killed while a translation ran left the run bar on "running" for good; the helper is now started again after two polls with no helper (its journal puts the job back in the line) and, if it does not return, the run ends as failed with a sentence that says what to do.
 - Every collapsible section on every screen now shows a small muted count pill in its header (the number of items inside, or one key fact where the content cannot be counted), including Overview notes, Setup sections, Activity's other programs, each issue and the unused-files lists
