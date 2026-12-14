@@ -694,8 +694,11 @@ def _name_in_text(en_text: str, inner: str) -> bool:
             and inner in en_text and _proper_name(inner))
 
 
-def bracketed(en_text: str, value_text: str) -> list[Finding]:
-    """english.bracketed (soft): English in brackets inside a non-Latin value whose English has no brackets."""
+def bracketed(en_text: str, value_text: str, project: str | None = None) -> list[Finding]:
+    """english.bracketed (soft): English in brackets inside a non-Latin value whose English has no brackets.
+
+    *project* selects the brand layers (accepted terms) that count as kept words.
+    """
     if any(c in en_text for c in "([\uff08") or _name_gloss(en_text, value_text):
         return []
     m = _LATIN_BRACKET.search(value_text)
@@ -711,7 +714,9 @@ def bracketed(en_text: str, value_text: str) -> list[Finding]:
     # user can find it. A vowel-less token that occurs in the English text, or a kept brand or term, is not a
     # left-over English word.
     inner = m.group(0)[1:-1].strip()
-    if inner in kept_terms() or (not re.search(r"[aeiouyAEIOUY]", inner) and re.search(rf"\b{re.escape(inner)}\b", en_text)):
+    # Fix: kept_terms() was called without the project, so a brand the developer accepted for it ("(Acme)") was
+    # judged as left-over English and a repair could delete it. The project now selects its brand layers.
+    if inner in kept_terms(project) or (not re.search(r"[aeiouyAEIOUY]", inner) and re.search(rf"\b{re.escape(inner)}\b", en_text)):
         return []
     rest = _top_script(value_text.replace(m.group(0), " "))
     # Latin-script values are judged by english.leftover; CJK values often carry a Latin gloss.

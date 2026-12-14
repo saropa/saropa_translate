@@ -61,6 +61,19 @@ class LabelInfinitiveTests(unittest.TestCase):
         self.assertIn("label.infinitive", ids("Check the engine", "Vérifiez le moteur", "fr"))
         self.assertIn("label.infinitive", ids("Update speed", "Vitesse mise", "fr"))
 
+    def test_verb_plus_noun_buttons_are_flagged(self):
+        """Fix: a head noun alone no longer exempts; "Show log", "View history", "Export log" are buttons."""
+        for english, value in (("Show log", "Journal affiché"), ("View history", "Historique visible"),
+                               ("Export log", "Journal exporté"), ("Show preview", "Aperçu direct")):
+            self.assertIn("label.infinitive", ids(english, value, "fr"), english)
+
+    def test_captions_and_modifier_nouns_stay_exempt(self):
+        """Real rows still cleared: a caption with data, a key name, and a noun phrase led by a modifier noun."""
+        for english, value in (("Install log: {path}", "Journal d'installation : {path}"),
+                               ("Delete Key", "Touche Suppr"), ("Change History", "Historique des modifications"),
+                               ("Import preview", "Aperçu de l'importation")):
+            self.assertNotIn("label.infinitive", ids(english, value, "fr"), english)
+
 
 class EnglishLeftoverTests(unittest.TestCase):
     """Code, flags, commands and kept terms are not English left untranslated."""

@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 
 from hub.validate import ValidateContext
+from hub.validate.format import is_participle
 
 from . import rule_common
 from .fixes import NO_SAFE_FIX, Fix, NoFix
@@ -33,7 +34,9 @@ def infinitive_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     words = english.split()
     last = words[-1].strip(".:!?…").lower() if words else ""
     # A status ("Check failed", "Update available") is a message, not an action label.
-    if last in table["status_words"] or (last.endswith("ed") and not last.endswith("eed")):
+    # Fix: the participle test is the check's own (``is_participle``); the repair had a copy without the
+    # length limit, so the two disagreed on short words.
+    if last in table["status_words"] or is_participle(last):
         raise NoFix(NO_SAFE_FIX)
     # A phrase first ("Mise à jour de l'" before "Mise à jour "), so the longer one wins.
     for old, new in table["phrases"]:

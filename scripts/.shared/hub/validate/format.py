@@ -239,20 +239,51 @@ _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
 _STATUS_END = frozenset({"since", "by", "from", "only"})
 _NOUN_HEADS = frozenset({"date", "history", "options", "log", "size", "preview", "key"})
 _PARTICIPLE_EXCEPT = frozenset({"made", "done"})
+# Fix: a head noun alone said "not a button", so "Show log", "View history" and "Export log" (real buttons, verb
+# plus object) were never judged. The head noun now exempts the label only when the FIRST word is one that also
+# works as a modifier noun ("Test date", "Search history", "Check log"); a clear action verb leads a button.
+_MODIFIER_LEADS = frozenset({"test", "check", "filter", "search", "run", "sort", "scan", "sync", "update", "change"})
+# "Import preview" is the title of a preview pane (overview.settings.preview.title), not a command; only this head
+# takes these extra leads, so "Export log" and "Show preview" stay buttons.
+_HEAD_EXTRA_LEADS = {"preview": frozenset({"import", "export"})}
+# "Delete Key" names the keyboard key, not an action; this is the only lead that makes "key" a noun phrase.
+_KEY_NAME_LEADS = frozenset({"delete"})
+
+
+def is_participle(word: str) -> bool:
+    """True when *word* (lower-cased) reads as a past participle or a status word: "failed", "made", "done".
+
+    The one test the check (``label.infinitive``) and the repair (``restore_label_infinitive``) share, so they
+    cannot disagree about which labels are statuses. "-eed" is not a participle ("need", "speed") and a word of
+    three letters or fewer ("red", "bed") is too short to be one.
+    """
+    return (word.endswith("ed") and not word.endswith("eed") and len(word) > 3) or word in _PARTICIPLE_EXCEPT
 
 
 def _is_status_or_noun_label(english: str) -> bool:
     """True when the English label ends in a participle, since/by/from/only, or a head noun: not a button."""
     # Placeholders and the punctuation around them are not the label's last word ("Run failed: {label}").
-    words = [w.strip(".,:;!?\"'()") for w in _PLACEHOLDER.sub(" ", english).split()]
+    stripped = _PLACEHOLDER.sub(" ", english)
+    words = [w.strip(".,:;!?\"'()") for w in stripped.split()]
     words = [w.lower() for w in words if w]
     if not words:
         return False
     last = words[-1]
     # "-ed" is a participle ("failed", "refused"); "-eed" is not ("need", "speed").
-    if (last.endswith("ed") and not last.endswith("eed") and len(last) > 3) or last in _PARTICIPLE_EXCEPT:
+    if is_participle(last):
         return True
-    return last in _STATUS_END or last in _NOUN_HEADS
+    if last in _STATUS_END:
+        return True
+    # A head noun counts only behind a modifier-noun lead (see _MODIFIER_LEADS); a lone noun is a label of its own.
+    if last in _NOUN_HEADS:
+        # "Install log: {path}", "Download size: {size}": a name followed by its data is a caption, never a button.
+        if stripped.rstrip().endswith(":"):
+            return True
+        lead = words[0] if len(words) > 1 else ""
+        if last == "key":
+            return lead in _KEY_NAME_LEADS
+        return lead in _MODIFIER_LEADS or lead in _HEAD_EXTRA_LEADS.get(last, ())
+    return False
 _WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
 
 

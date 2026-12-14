@@ -63,6 +63,9 @@ TOOL_WIDE_SETTING = "do_not_translate"
 # Key of the "all projects" entry in the switched-off table.
 ALL_PROJECTS = "*"
 
+# Scopes whose answer means "mask this word"; the tool-wide, project and accepted layers apply to these only.
+_MASKING_SCOPES = (SCOPE_PARSER, SCOPE_SHIELD)
+
 _P, _S, _W, _K = SCOPE_PARSER, SCOPE_SHIELD, SCOPE_WHOLE_STRING, SCOPE_KEPT
 
 # Each shipped term is written ONCE with the scopes that use it. The relative order of the ``shield`` terms is the
@@ -219,9 +222,25 @@ def tool_wide(root: Path | None = None) -> tuple[str, ...]:
     return _texts(shared.get(TOOL_WIDE_SETTING)) if isinstance(shared, dict) else ()
 
 
+def _file_stem(project: str) -> str:
+    """The project name as a safe file name (``safe_name``), so a name with a separator cannot leave the folder.
+
+    Fix: the stamp and the reader each spelled the file name themselves; one helper keeps them on the same file.
+    Imported inside the function: this module must not load the write package at import time. A name safe_name
+    refuses has no override file, so it maps to a name safe_name never yields
+    (it starts with "-"), which no override file carries.
+    """
+    from hub.write.backup import BackupError, safe_name  # noqa: PLC0415
+
+    try:
+        return safe_name(project, "project name")
+    except BackupError:
+        return "-invalid-project-name"
+
+
 def _project_override(project: str, root: Path) -> tuple[str, ...]:
     """The hub-side override list of one project: ``settings/projects/<name>.json`` ``do_not_translate``."""
-    doc = _read_object(root / "settings" / "projects" / f"{project}.json")
+    doc = _read_object(root / "settings" / "projects" / f"{_file_stem(project)}.json")
     settings = doc.get("settings")
     return _texts(settings.get(TOOL_WIDE_SETTING)) if isinstance(settings, dict) else ()
 
@@ -261,7 +280,8 @@ def _stamp(root: Path, project: str | None = None) -> tuple:
     """
     names = ["shared.json", STATE_FILE]
     if project is not None:
-        names.append(f"projects/{project}.json")
+        # Same file-name rule as _project_override, so the stamp watches the file that is actually read.
+        names.append(f"projects/{_file_stem(project)}.json")
     out = []
     for name in names:
         try:
@@ -298,6 +318,11 @@ def effective(scope: str = SCOPE_PARSER, *, project: str | None = None, project_
     if project is not None:
         extras += stored["accepted"].get(project, ())
     kept = [t for t in shipped(scope) if t not in off]
+    # Fix: the extra layers say "mask this word". Only the parser and shield scopes mean that; whole_string is
+    # exact source strings and kept is words the checks skip, so an accepted brand such as "Update" made the
+    # standalone string "Update" stay untranslated in every locale.
+    if scope not in _MASKING_SCOPES:
+        extras = []
     result = _dedupe([*kept, *extras])
     # Only the legacy shield depends on order: a longer term must be masked before a shorter one inside it, or
     # "Saropa" would shield the first half of an added "Saropa Translate". Sorted only when something was added,

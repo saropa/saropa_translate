@@ -28,6 +28,8 @@ COMMAND_WORDS = "restore_command_words"
 _CODE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._][A-Za-z0-9]+)+")
 # A value word: everything up to whitespace or a bracket or quote around it.
 _VALUE_WORD = re.compile(r"[^\s()\[\]{}\"'،,;:؛]+")
+# A character that can be glued onto a code name by damage (letters, digits, underscore; never '.', '/' or '\\').
+_GLUE = re.compile(r"\w")
 # A command line of English: optional python, a .py file, then lowercase word arguments.
 _COMMAND = re.compile(r"(?:python\s+)?[\w./\\-]+\.py(?:\s+[a-z][\w-]*)*")
 # A word of a non-Latin script (letters, none of them ASCII), and a Latin word.
@@ -40,10 +42,21 @@ def code_name_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     names = {t for t in _CODE_TOKEN.findall(english) if len(t) >= 6}
     edits: list[tuple[int, int, str]] = []
     for word in _VALUE_WORD.finditer(value):
+        text = word.group(0)
         for name in names:
-            # The word holds the English name with something glued on either side.
-            if name in word.group(0) and word.group(0) != name:
-                edits.append((word.start(), word.end(), name))
+            at = text.find(name)
+            if at < 0:
+                continue
+            # Fix: the whole word used to be replaced, and _VALUE_WORD does not stop at '.', '/' or '\\', so a
+            # correct 'scripts/model_registry.json.' (path before, sentence dot after) was cut down to the bare
+            # name. Only the run of word characters glued to the name is damage; a separator beside it is not.
+            lo, hi = at, at + len(name)
+            while lo > 0 and _GLUE.match(text[lo - 1]):
+                lo -= 1
+            while hi < len(text) and _GLUE.match(text[hi]):
+                hi += 1
+            if (lo, hi) != (at, at + len(name)):
+                edits.append((word.start() + lo, word.start() + hi, name))
                 break
     if not edits:
         raise NoFix(NO_SAFE_FIX)

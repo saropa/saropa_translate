@@ -144,6 +144,28 @@ class ProjectLayerTests(_Hub):
         order = brand_list.effective("shield")
         self.assertLess(order.index("Saropa Translate"), order.index("Saropa"))
 
+    def test_extra_layers_reach_only_the_masking_scopes(self):
+        """An accepted word ("Update") masks in parser and shield but never joins whole_string or kept."""
+        brand_list.accept("p", "Update")
+        self.shared(["Frobnicate"])
+        for scope in ("parser", "shield"):
+            self.assertIn("Update", brand_list.effective(scope, project="p"))
+            self.assertIn("Frobnicate", brand_list.effective(scope, project="p"))
+        for scope in ("whole_string", "kept"):
+            now = brand_list.effective(scope, project="p", project_terms=("Acme",))
+            self.assertEqual(now, brand_list.shipped(scope))
+        # The standalone English string stays translatable: it is not a whole-string passthrough.
+        self.assertNotIn("Update", brand_list.effective("whole_string", project="p"))
+
+    def test_override_stamp_follows_the_safe_file_name(self):
+        """The stamp and the reader name the same override file, and an unsafe name reads no file."""
+        _write(self.root / "settings" / "projects" / "p.json", {"settings": {"do_not_translate": ["Zed"]}})
+        self.assertIn("Zed", brand_list.effective("parser", project="p"))
+        self.assertEqual(brand_list._file_stem("p"), "p")
+        # A separator in the name must not climb out of the projects folder.
+        self.assertNotIn("/", brand_list._file_stem("../p"))
+        self.assertEqual(brand_list.effective("parser", project="../p"), brand_list.shipped("parser"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -202,5 +202,47 @@ class TestShouldSkip(unittest.TestCase):
             self.assertFalse(mt.should_skip_machine_translate(s), s)
 
 
+class TestLegacyRunSelectsProjectBrands(unittest.TestCase):
+    """generate_locales.main puts the project's brand layers in force for the run and always resets them."""
+
+    def test_main_selects_the_project_then_resets(self) -> None:
+        from pathlib import Path  # noqa: PLC0415
+        from unittest import mock  # noqa: PLC0415
+
+        import generate_locales as gl  # noqa: PLC0415
+
+        calls: list = []
+        seen_during_run: list = []
+
+        def body(*_args) -> int:
+            # What the shield would see in the middle of the run.
+            seen_during_run.append(list(calls))
+            return 0
+
+        with mock.patch.object(gl, "use_project_brands", side_effect=calls.append), \
+                mock.patch.object(gl, "_brand_project_name", return_value="p"), \
+                mock.patch.object(gl.target_paths, "unadapted"), \
+                mock.patch.object(gl.target_paths, "require_owner_go"), \
+                mock.patch.object(gl.target_paths, "require_target", return_value=Path(".")), \
+                mock.patch.object(gl, "parse_args", return_value=mock.Mock(show=True, set=None, unset=None)), \
+                mock.patch.object(gl, "_run_key_command", side_effect=body):
+            self.assertEqual(gl.main(), 0)
+        # Selected before the body ran, reset to None afterward.
+        self.assertEqual(seen_during_run, [["p"]])
+        self.assertEqual(calls, ["p", None])
+
+    def test_reset_happens_when_the_run_raises(self) -> None:
+        from unittest import mock  # noqa: PLC0415
+
+        import generate_locales as gl  # noqa: PLC0415
+
+        calls: list = []
+        with mock.patch.object(gl, "use_project_brands", side_effect=calls.append), \
+                mock.patch.object(gl, "_main", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                gl.main()
+        self.assertEqual(calls, [None])
+
+
 if __name__ == "__main__":
     unittest.main()

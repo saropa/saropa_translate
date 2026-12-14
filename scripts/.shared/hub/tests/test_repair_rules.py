@@ -273,6 +273,14 @@ class LabelInfinitiveTests(unittest.TestCase):
                 fix = repair(english, value, "fr")
                 self.assertEqual((fix.kind, fix.after, fix.needs_review), ("restore_label_infinitive", want, True))
 
+    def test_participle_test_is_shared_with_the_check(self):
+        """A three-letter '-ed' word ("red") is no participle in the check, so the repair fixes it too."""
+        from hub.validate.format import is_participle  # noqa: PLC0415
+        self.assertFalse(is_participle("red"))
+        self.assertTrue(is_participle("failed"))
+        fix = repair("Keep red", "Gardez rouge", "fr")
+        self.assertEqual(fix.after, "Garder rouge")
+
     def test_mise_a_jour(self):
         """'Mise à jour' at the start becomes 'Mettre à jour'; 'de l'' is dropped."""
         for english, value, want in (
@@ -332,6 +340,24 @@ class CodeTokenTests(unittest.TestCase):
         fix = repair(english, value, "fr")
         self.assertEqual((fix.kind, fix.after, fix.needs_review),
                          ("restore_code_name", "registre de modèles JSON (par défaut : le model_registry.json)", True))
+
+    def test_name_with_path_and_sentence_dot_is_left(self):
+        """Fix: 'scripts/model_registry.json.' is correct (path before, sentence dot after) and was cut to the name."""
+        english = "Edit the tracked model_registry.json file."
+        from hub.repair import code_token_fix  # noqa: PLC0415
+        from hub.validate import ValidateContext  # noqa: PLC0415
+        with self.assertRaises(fixes.NoFix):
+            code_token_fix.code_name_fix(english, "Modifiez le fichier scripts/model_registry.json.",
+                                         ValidateContext("fr", "generic"))
+
+    def test_glue_is_removed_but_the_dot_is_kept(self):
+        """Only the glued letters go; the sentence dot stays after the restored name."""
+        english = "Edit the tracked model_registry.json file."
+        from hub.repair import code_token_fix  # noqa: PLC0415
+        from hub.validate import ValidateContext  # noqa: PLC0415
+        fix = code_token_fix.code_name_fix(english, "Modifiez le modèle_model_registry.json. Merci",
+                                           ValidateContext("fr", "generic"))
+        self.assertEqual(fix.after, "Modifiez le model_registry.json. Merci")
 
     def test_correct_file_name_is_left(self):
         """The Arabic row of the same key has the name right and nothing to restore."""

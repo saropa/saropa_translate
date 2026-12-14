@@ -134,5 +134,31 @@ class LegacyShieldTests(_Hub):
         self.assertFalse(mt_fallback.should_skip_machine_translate("Zorblax"))
 
 
+class BracketedProjectTests(_Hub):
+    def test_accepted_brand_in_brackets_is_not_left_over_english(self):
+        """english.bracketed reads the project's accepted terms, so "(Acme)" is kept for that project only."""
+        english, value = "Sign in", "تسجيل الدخول (Acme)"
+        ids = lambda project: [f.check_id for f in validate(english, value, ValidateContext("ar", "generic", project=project))]
+        self.assertIn("english.bracketed", ids("p"))
+        brand_list.accept("p", "Acme")
+        self.assertNotIn("english.bracketed", ids("p"))
+        self.assertIn("english.bracketed", ids("q"))
+
+
+class BrandLayerNameTests(unittest.TestCase):
+    def test_layer_name_is_the_configs_name_and_falls_back_to_the_registry_name(self):
+        """accept/reject store under the name the readers use (config name), not the registry name."""
+        from hub import project_config  # noqa: PLC0415
+        from hub.cli import brands  # noqa: PLC0415
+
+        target = mock.Mock(root="r", hub_config="h")
+        target.name = "registry_name"
+        with mock.patch.object(project_config, "load", return_value=mock.Mock(**{"name": "config_name"})) as load:
+            load.return_value.name = "config_name"
+            self.assertEqual(brands.layer_name(target), "config_name")
+        with mock.patch.object(project_config, "load", side_effect=project_config.ConfigError(["bad"], "x")):
+            self.assertEqual(brands.layer_name(target), "registry_name")
+
+
 if __name__ == "__main__":
     unittest.main()

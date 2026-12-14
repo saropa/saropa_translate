@@ -198,7 +198,7 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
             soft += _garble.doubled(en_text, split_text, ctx.locale, english)
         soft += _garble.label_sentence(en_text, tr_text, ctx.locale)
         soft += _garble.label_alternatives(en_text, split_text, ctx.locale)
-    soft += _garble.bracketed(en_text, tr_text)
+    soft += _garble.bracketed(en_text, tr_text, ctx.project)
     soft += _garble.word_kept(en_text, tr_text, ctx.locale, ctx.dnt_terms)
     return _order(hard) + soft
 

@@ -64,6 +64,7 @@ from mt_fallback import (
     save_provenance,
     should_skip_machine_translate,
     stop_requested,
+    use_project_brands,
 )
 from term_color import c
 from tree_translate import apply_string_map, collect_unique_strings
@@ -1287,7 +1288,33 @@ def _guard_english_overwrite(locale: str, en_tree: object, path: Path, new_tree:
     return find_english_regressions(en_tree, old_tree, new_tree)
 
 
+def _brand_project_name(root: Path) -> str:
+    """The project name whose brand layers this run's shield uses: the config's ``name``, else the folder name.
+
+    The same name the parser, the validator and ``brands accept`` use (``project_config`` ``name``), so a term the
+    developer accepted reaches the legacy shield. A folder the hub cannot open (no registry entry, no config) has
+    no stored layers, so its folder name selects nothing extra.
+    """
+    try:
+        import project_mode  # noqa: PLC0415 - heavy hub imports stay out of the CLI's startup
+
+        return project_mode.open_project(str(root)).name
+    except Exception:  # noqa: BLE001 - any failure to open means "no project layers", never a failed run
+        return root.name
+
+
 def main() -> int:
+    """Run the legacy generator with this project's brand layers in force, and always release them."""
+    try:
+        return _main()
+    finally:
+        # Fix: use_project_brands was never called in a real run, so accepted and switched-off project terms never
+        # reached the shield. It is selected once in _main (sentinel numbers stay stable mid-run) and reset here
+        # so a later run in the same process starts from the tool-wide list.
+        use_project_brands(None)
+
+
+def _main() -> int:
     # saropa_translate: disabled until the hub engine API replaces the
     # lints-shaped pipeline. It writes catalogs into the target, runs MT,
     # and its curated dictionaries are saropa_lints product strings.
@@ -1298,6 +1325,8 @@ def main() -> int:
     args = parse_args()
 
     root = target_paths.require_target("generate_locales")
+    # Brand layers of this project (accepted terms, switched-off defaults) for every shield call of the run.
+    use_project_brands(_brand_project_name(root))
 
     # Key-management subcommands operate on the cache only — no translation run.
     if args.show or args.set or args.unset:
