@@ -26,7 +26,7 @@ import * as os from "os";
 import * as path from "path";
 
 import { HandoverData, LastCheck, PlanBrief, SavedBrief } from "../../checks/kinds/handover";
-import { t as plainT } from "../../errorReport";
+import { reportError, t as plainT } from "../../errorReport";
 import { RunOutcome } from "../runService";
 import { TabContext } from "../tab";
 import { traced } from "./tabTrap";
@@ -530,6 +530,12 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
     backupRun: firstRun };
   if (restarted) {
     // Neutral, not ok: Fix This Language drops its "backup made" line, and this one must stay (it changes what Undo covers).
+    // Fix: a follow-up made after the restart still belongs to the chain whose first backup is gone, so the hub offers no Undo
+    // for it at all; the line promised "Undo AI Edits will take back the edits made after this point". It now says the truth.
+    if (followup) {
+      say(ctx, key, { tone: "neutral", text: ctx.t("The first backup of this brief is no longer available, so Undo AI Edits is not offered for this follow-up. The follow-up brief was made. Paste it into your AI coding tool, then press Check Result.") });
+      return "ok";
+    }
     say(ctx, key, { tone: "neutral", text: ctx.t("The first backup of this brief is no longer available, so a new brief and a new backup were made. Undo AI Edits will take back only the edits made after this point. Paste the new brief into your AI coding tool, then press Check Result.") });
     return "ok";
   }
@@ -547,17 +553,22 @@ export async function copyBrief(ctx: TabContext, key: string): Promise<void> {
   if (text === null) {
     try {
       text = handoverHooks.readText(rec.md);
-    } catch (err) {
-      say(ctx, key, { tone: "bad", text: ctx.t("The brief could not be read: {reason} Press Open Brief File, or Brief for AI Tool to make it again.",
-        { reason: String((err as Error).message || err) }), path: rec.md, ref: ctx.ref(rec.md) });
+    } catch {
+      // Fix: the card printed the system's own error text (a code and a full path). The cause is named in plain words; the
+      // exact error is already in the log (traced), and the brief's file is clickable in the same line.
+      say(ctx, key, { tone: "bad", text: ctx.t("The brief could not be read. The file may have been moved or deleted. Press Open Brief File to look for it, or Brief for AI Tool to make it again."),
+        path: rec.md, ref: ctx.ref(rec.md) });
       return;
     }
   }
   try {
     await handoverHooks.copy(text);
   } catch (err) {
-    say(ctx, key, { tone: "bad", text: ctx.t("The brief could not be put on the clipboard: {reason} Press Open Brief File and copy it from there.",
-      { reason: String((err as Error).message || err) }), path: rec.md, ref: ctx.ref(rec.md) });
+    // Same fix as above: no raw system error in the card; the file to copy from is the clickable fix. The clipboard hook
+    // is not traced, so the exact error goes to the log here.
+    reportError("problems brief copy to clipboard", err, { what: plainT("The brief could not be put on the clipboard."), paths: [rec.md], quiet: true });
+    say(ctx, key, { tone: "bad", text: ctx.t("The brief could not be put on the clipboard. Another program may be holding it. Press Open Brief File and copy it from there."),
+      path: rec.md, ref: ctx.ref(rec.md) });
     return;
   }
   say(ctx, key, { tone: "ok", text: ctx.t("Copied the brief for {count} texts. Paste it into your AI coding tool. It edits the language files listed in the brief. Then press Check Result.",

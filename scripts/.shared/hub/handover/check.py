@@ -24,6 +24,7 @@ check can attribute to a brief of the chain (see ``_undo_chain``); a hand edit s
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from hub import problems_export as pe
@@ -31,7 +32,7 @@ from hub.audit import utc_stamp
 from hub.health import kinds as K
 from hub.l10n import t
 from hub.write import file_undo
-from hub.write.backup import BackupError, RunBackup, safe_name
+from hub.write.backup import MANIFEST, BackupError, RunBackup, safe_name
 
 from . import build
 
@@ -73,17 +74,30 @@ def is_undone(manifest: dict) -> bool:
         or (run_dir(manifest) / file_undo.UNDONE).is_file()
 
 
-def run_can_chain(backup_root: Path, project: str, run_id: str) -> bool:
+def run_can_chain(backup_root: Path, project: str, run_id: str, files: tuple[str, ...] = ()) -> bool:
     """True when *run_id* is a backup run of *project* under *backup_root* that a new brief may join as its first run.
 
     Why: ``make --root-run`` writes the id into a manifest, and every later Undo names that run. A run that
     does not exist, or was already undone, would give a card with an Undo that can never work.
+
+    *files* are the project files the new brief lists. Fix: a run that never backed one of them up cannot put it
+    back, yet the chain's Undo was offered for the whole brief and left that file's AI edit in place. Such a run
+    is refused, so the caller makes a fresh brief with its own backup instead.
     """
     try:
         folder = Path(backup_root) / safe_name(project, "project name") / safe_name(run_id, "run id")
     except BackupError:
         return False
-    return folder.is_dir() and not (folder / file_undo.UNDONE).is_file()
+    if not folder.is_dir() or (folder / file_undo.UNDONE).is_file():
+        return False
+    if not files:
+        return True
+    try:
+        saved = set(json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["saved"])
+    except (OSError, ValueError, KeyError, TypeError):
+        # A run whose own list of copies is missing or damaged proves nothing about its files.
+        return False
+    return all(Path(f).as_posix() in saved for f in files)
 
 
 def _backup_warning(warning_id: str, folder: Path, text: str) -> dict:
@@ -162,7 +176,11 @@ def _files(manifest: dict, snap: pe.Snapshot, values: build.Values, listed: set[
         if did_change:
             changed.append(file)
         removed = added = other = 0
-        for key, old in before["keys"].items():
+        # Fix: an unreadable file (an edit left invalid JSON) has no entries, so every listed key counted as removed and
+        # every other key as changed, and the card showed two false warnings beside the real one. Nothing can be said
+        # about single keys of a file that cannot be read: its own warning (file_unreadable) is the whole truth.
+        readable = file not in values.unreadable
+        for key, old in (before["keys"].items() if readable else ()):
             entry = values.texts.get((file, locale, key))
             new = _MISSING_HASH if entry is None or entry[0] is None else build.sha(entry[0])
             if new == old:

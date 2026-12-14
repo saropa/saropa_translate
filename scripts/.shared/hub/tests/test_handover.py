@@ -620,6 +620,94 @@ class CheckTests(_Base):
         # No action opens the deleted file.
         self.assertNotIn(("open_file", str(self.project / FR_FILE)), offered)
 
+    def test_unreadable_file_warns_once_not_as_removed_or_changed_keys(self):
+        """A file an edit left unreadable is one problem; it must not also claim keys were removed or changed.
+
+        Bug: the unreadable file has no entries, so every listed key counted as "removed" and every other key as
+        "changed outside the brief", and the card showed three warnings (two of them false) for one broken file.
+        """
+        (self.project / FR_FILE).write_text("{ not json", encoding="utf-8")
+        doc = self.check(self.brand)
+        self.assertEqual([w["id"] for w in doc["warnings"]], ["file_unreadable"])
+
+    def test_damaged_manifest_is_not_a_brief_and_never_a_traceback(self):
+        """A manifest a person damaged by hand (missing parts, wrong types) reads as no brief: exit 2, no crash.
+
+        Bug: any JSON object was accepted, so ``check``, ``list`` and ``make --from-brief`` raised KeyError.
+        """
+        folder = self.hub / "handovers" / "my_app" / self.brand["id"]
+        for damaged in ({"id": self.brand["id"]}, {"id": self.brand["id"], "files": [], "items": {}}):
+            (folder / "manifest.json").write_text(json.dumps(damaged), encoding="utf-8")
+            code, _out, err = self.cli("--brief", self.brand["id"], "--json", action="check")
+            self.assertEqual(code, 2, err)
+            code, _out, err = self.cli("--backup-root", str(self.backups), "--from-brief", self.brand["id"], "--json",
+                                       action="make")
+            self.assertEqual(code, 2, err)
+            # list keeps working and leaves the damaged brief out.
+            ids = [b["id"] for b in self.run_json("list")["briefs"]]
+            self.assertNotIn(self.brand["id"], ids)
+            self.assertIn(self.holder["id"], ids)
+
+    def test_root_run_must_hold_a_copy_of_every_file_of_the_brief(self):
+        """``make --root-run`` refuses a run that has no copy of a listed file: its Undo could never restore it.
+
+        Bug: only the run's existence was checked, so a brief over files the run never backed up showed an Undo that
+        left those files' AI edits in place.
+        """
+        other = file_undo.start(self.backups, "my_app", self.project, ["lib/main.dart"], "handover")
+        file_undo.finish(other)
+        code, _out, err = self.cli("--backup-root", str(self.backups), "--root-run", other.run_id, "--json",
+                                   action="make")
+        self.assertEqual(code, 2, err)
+        # A run that does hold the file is still accepted.
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        self.assertTrue(self.check(self.brand)["undo"]["available"])
+        self.assertEqual(len(self.make("--group", "brand_names", "--root-run", self.brand["backup_run"])["briefs"]), 1)
+
+    def test_unreadable_file_warns_once_not_as_removed_or_changed_keys(self):
+        """A file an edit left unreadable is one problem; it must not also claim keys were removed or changed.
+
+        Bug: the unreadable file has no entries, so every listed key counted as "removed" and every other key as
+        "changed outside the brief", and the card showed three warnings (two of them false) for one broken file.
+        """
+        (self.project / FR_FILE).write_text("{ not json", encoding="utf-8")
+        doc = self.check(self.brand)
+        self.assertEqual([w["id"] for w in doc["warnings"]], ["file_unreadable"])
+
+    def test_damaged_manifest_is_not_a_brief_and_never_a_traceback(self):
+        """A manifest a person damaged by hand (missing parts, wrong types) reads as no brief: exit 2, no crash.
+
+        Bug: any JSON object was accepted, so ``check``, ``list`` and ``make --from-brief`` raised KeyError.
+        """
+        folder = self.hub / "handovers" / "my_app" / self.brand["id"]
+        for damaged in ({"id": self.brand["id"]}, {"id": self.brand["id"], "files": [], "items": {}}):
+            (folder / "manifest.json").write_text(json.dumps(damaged), encoding="utf-8")
+            code, _out, err = self.cli("--brief", self.brand["id"], "--json", action="check")
+            self.assertEqual(code, 2, err)
+            code, _out, err = self.cli("--backup-root", str(self.backups), "--from-brief", self.brand["id"], "--json",
+                                       action="make")
+            self.assertEqual(code, 2, err)
+            # list keeps working and leaves the damaged brief out.
+            ids = [b["id"] for b in self.run_json("list")["briefs"]]
+            self.assertNotIn(self.brand["id"], ids)
+            self.assertIn(self.holder["id"], ids)
+
+    def test_root_run_must_hold_a_copy_of_every_file_of_the_brief(self):
+        """``make --root-run`` refuses a run that has no copy of a listed file: its Undo could never restore it.
+
+        Bug: only the run's existence was checked, so a brief over files the run never backed up showed an Undo that
+        left those files' AI edits in place.
+        """
+        other = file_undo.start(self.backups, "my_app", self.project, ["lib/main.dart"], "handover")
+        file_undo.finish(other)
+        code, _out, err = self.cli("--backup-root", str(self.backups), "--root-run", other.run_id, "--json",
+                                   action="make")
+        self.assertEqual(code, 2, err)
+        # A run that does hold the file is still accepted.
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        self.assertTrue(self.check(self.brand)["undo"]["available"])
+        self.assertEqual(len(self.make("--group", "brand_names", "--root-run", self.brand["backup_run"])["briefs"]), 1)
+
     def test_check_records_in_list(self):
         """After a check, list carries the verdict of the newest one."""
         self.check(self.brand)

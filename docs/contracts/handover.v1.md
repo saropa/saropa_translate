@@ -42,7 +42,7 @@ record its own run, has the `undone.json` marker): the texts are back as before 
 describe an edit that no longer exists. `--root-run RUN` makes the new brief join the Undo chain whose first run is
 `RUN` (the `backup_run` of the first brief): the manifest gets `root_run: RUN`, so `check` names `RUN` as the Undo and
 a re-made brief (Try Again, Fix This Language Again) keeps one Undo with the first one. `RUN` must be an existing,
-not undone backup run of the project under the backup root, otherwise the command exits `2` and makes nothing. It
+not undone backup run of the project under the backup root that holds a copy of every file the new brief lists, otherwise the command exits `2` and makes nothing. It
 combines with `--from-brief` (the explicit `RUN` wins as `root_run`); without `--from-brief` the manifest has
 `root_run` but no `follow_up_of`.
 

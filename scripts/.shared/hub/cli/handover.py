@@ -142,7 +142,9 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
         # An explicit chain (the extension re-making a brief against an existing first run) wins over the one
         # derived from --from-brief; the brief then has root_run (and follow_up_of only when --from-brief was given).
         # Checked against the backup root that holds the run, so a typo is a usage error, never a dead Undo.
-        if not check.run_can_chain(backup_root, snap.found.name, args.root_run):
+        # The files of every part are passed: a run that holds no copy of one of them cannot undo that brief (see run_can_chain).
+        needed = tuple(sorted({r["file"] for part in parts for r in part.rows}))
+        if not check.run_can_chain(backup_root, snap.found.name, args.root_run, needed):
             _common.err(t("handover.error.root_run", run=args.root_run))
             return _common.USAGE
         chain = {**chain, "root_run": args.root_run}

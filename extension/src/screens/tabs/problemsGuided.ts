@@ -109,6 +109,8 @@ interface Flow {
   undoId: string | null;
   /** The card keys of the briefs this flow made. */
   keys: string[];
+  /** The texts each of those briefs held when the flow made it (the card's brief is replaced by a follow-up that holds fewer). */
+  firstItems: Record<string, number>;
   /** How many briefs the plan asked this flow to make (0 until the plan is read): `keys.length < planned` means a part was never made. */
   planned: number;
   /** The flow's own line (an error or a stop, with its fix), or null. */
@@ -216,12 +218,18 @@ function countsOf(ctx: TabContext, f: Flow): { fixed: number; needAi: number; fo
     if (!card) {
       return;
     }
-    briefItems += card.items;
+    // Fix: a follow-up replaces the card's brief with one that holds only the texts left, so counting the card's items
+    // dropped the texts the first round fixed out of "handled", and they showed up as "left for a translator". The
+    // flow counts against the size of the brief it made; what the latest brief still holds is what is open.
+    const first = Math.max(f.firstItems[k] ?? card.items, card.items);
+    let open = card.items;
     if (card.result) {
       checked += 1;
-      // An undone brief fixed nothing: the verdict counts what stands now.
-      aiFixed += card.result.verdict === "undone" ? 0 : Math.min(card.result.counts.fixed, card.items);
+      // An undone brief fixed nothing: the chain's Undo put every text back as it was before the first brief.
+      open = card.result.verdict === "undone" ? first : card.items - Math.min(card.result.counts.fixed, card.items);
     }
+    briefItems += first;
+    aiFixed += first - open;
   });
   const handled = f.ruleFixed + briefItems;
   const total = Math.max(f.total, handled);
@@ -333,7 +341,7 @@ export async function guidedStart(ctx: TabContext, project: string, locale: stri
   }
   // The flow is its own marker while it reads the language's full list (that read can take a moment).
   const f: Flow = { locale, language: deps.name(locale), total: 0, complete: true, startedAt: new Date().toISOString(), segmentSince: null,
-    workMs: 0, rules: "waiting", briefs: "waiting", check: "waiting", ruleFixed: 0, undoId: null, keys: [], planned: 0, note: null };
+    workMs: 0, rules: "waiting", briefs: "waiting", check: "waiting", ruleFixed: 0, undoId: null, keys: [], firstItems: {}, planned: 0, note: null };
   // The older flow's briefs go back to the Brief for AI Tool card: this flow owns only what it makes itself.
   flows(ctx)[locale] = f;
   begin(f);
@@ -454,6 +462,7 @@ async function stepBriefs(ctx: TabContext, project: string, f: Flow): Promise<vo
     }
     if (end === "ok") {
       f.keys.push(key);
+      f.firstItems[key] = cardOf(ctx, key)?.items ?? brief.items;
       // The flow says once that the backup was made; the block's own line would repeat it for every brief. Only that plain
       // "ok" line goes: a neutral line (the first backup was gone, so Undo covers less) changes what Undo does and stays.
       if (cardNoteOf(ctx, key)?.tone !== "neutral") {

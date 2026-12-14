@@ -133,6 +133,9 @@ class ProjectLayerTests(_Hub):
         _write(self.root / "settings" / "projects" / "alpha.json", {"settings": {"do_not_translate": ["A"]}})
         brand_list._NAMES_CACHE.clear()
         folder = self.root / "settings" / "projects"
+        # A folder changed moments ago is never trusted (see the racy-clock test below), so age it first.
+        st = folder.stat()
+        os.utime(folder, ns=(st.st_atime_ns, st.st_mtime_ns - 60_000_000_000))
         real = os.listdir
         with mock.patch.object(brand_list.os, "listdir", side_effect=real) as spy:
             for _ in range(5):
@@ -144,6 +147,23 @@ class ProjectLayerTests(_Hub):
             os.utime(folder, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
             brand_list._override_file("alpha", self.root)
             self.assertEqual(spy.call_count, 2)
+
+    def test_override_folder_change_inside_one_clock_tick_is_seen(self):
+        """A rename made within the folder clock's tick leaves the mtime as it was; the guard must still see it.
+
+        Bug: the listing was cached on the mtime alone, so "Foo.json" deleted and "foo.json" made in the same tick
+        kept naming "Foo.json", and project "foo" was told another project owned its file.
+        """
+        folder = self.root / "settings" / "projects"
+        _write(folder / "Foo.json", {"settings": {"do_not_translate": ["Other"]}})
+        brand_list._NAMES_CACHE.clear()
+        self.assertNotEqual(brand_list._override_file("foo", self.root).name, "foo.json")  # noqa: SLF001
+        before = folder.stat()
+        (folder / "Foo.json").unlink()
+        _write(folder / "foo.json", {"settings": {"do_not_translate": ["Mine"]}})
+        # The same mtime as the first listing saw: what a coarse clock leaves after a quick change.
+        os.utime(folder, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(brand_list._override_file("foo", self.root).name, "foo.json")  # noqa: SLF001
 
     def test_switch_off_applies_to_one_project_or_all(self):
         """A shipped term can be switched off for a project or everywhere, and back on."""

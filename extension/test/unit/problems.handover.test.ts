@@ -184,7 +184,24 @@ describe("Brief for AI Tool buttons", () => {
       await controller.handle("copyBrief", { card: FR }, r.ctx);
       const note = r.state().handover!.cards[0].note!;
       assert.equal(note.tone, "bad");
-      assert.match(note.text, /denied.*Open Brief File/);
+      // The card says it in plain words: no system error text (it names a code and a full path).
+      assert.match(note.text, /could not be put on the clipboard.*Open Brief File/);
+      assert.doesNotMatch(note.text, /denied/);
+      assert.equal(note.path, "/h/o.md");
+      assert.ok(note.ref);
+    });
+  });
+
+  it("Copy Brief of a brief file that cannot be read names the file as the fix and prints no system error", async () => {
+    await withHooks({ readText: () => { throw new Error("ENOENT: no such file or directory, open 'C:\\hub\\o.md'"); } }, async () => {
+      const saved = { id: "old", group: "brand_names", title: "Brand names", locale: "fr", language: "French", part: 1, parts: 1, items: 12,
+        generated_at: "2026-12-13T09:00:00Z", json: "/h/o.json", md: "/h/o.md", backup_run: "run-0", last_check: null };
+      const r = rig({ checks: { handover: passed("handover", data({ saved: [saved] })) } });
+      await controller.handle("copyBrief", { card: FR }, r.ctx);
+      const note = r.state().handover!.cards[0].note!;
+      assert.equal(note.tone, "bad");
+      assert.match(note.text, /could not be read.*Open Brief File/);
+      assert.doesNotMatch(note.text, /ENOENT|C:/);
       assert.equal(note.path, "/h/o.md");
       assert.ok(note.ref);
     });
@@ -335,6 +352,26 @@ describe("Brief for AI Tool buttons", () => {
     assert.equal(card.note!.tone, "neutral");
     assert.match(card.note!.text, /first backup of this brief is no longer available/);
     assert.doesNotMatch(card.note!.text, /run-/);
+  });
+
+  it("a follow-up whose root run is refused (exit 2) is made once more and does not promise an Undo the hub will not offer", async () => {
+    let n = 0;
+    const r = hubRig({ "handover make": (args) => (args.includes("--root-run")
+      ? { ok: false, code: 2, json: null }
+      : { json: { briefs: [made({ id: `b${++n}`, backup_run: `run-new-${n}` })] } }),
+    "handover check": () => ({ json: result() }) });
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    await controller.handle("followupBrief", { card: FR }, r.ctx);
+    const makes = r.runs.filter((x) => x.args[2] === "make").map((x) => x.args);
+    assert.equal(makes.length, 3, "one refused follow-up and exactly one retry");
+    assert.ok(makes[2].includes("--from-brief") && !makes[2].includes("--root-run"));
+    const note = r.state().handover!.cards[0].note!;
+    assert.equal(note.tone, "neutral");
+    assert.match(note.text, /first backup of this brief is no longer available/);
+    // The hub offers no Undo for this follow-up (its chain root is gone), so the line must not say Undo takes edits back.
+    assert.doesNotMatch(note.text, /will take back/);
+    assert.doesNotMatch(note.text, /run-/);
   });
 
   it("a refused Undo of a brief saved before a window reload still names a clickable file to open", async () => {
@@ -562,7 +599,8 @@ describe("Brief for AI Tool screen", () => {
     const s = screen();
     s.show(r.state());
     const card = s.panel().findAll((el) => el.classList.contains("pr-brief-fold"))[0];
-    assert.match(card.textContent, /could not be put on the clipboard: denied/);
+    assert.match(card.textContent, /could not be put on the clipboard\. Another program/);
+    assert.doesNotMatch(card.textContent, /denied/);
     assert.ok(buttons(card, "Open File").length >= 1);
     assert.ok(buttons(card, "Copy Path").length >= 1);
   });

@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -242,6 +243,8 @@ def _file_stem(project: str) -> str:
 # text in a large run, and each call listed the whole settings folder. The folder's mtime changes whenever a file is
 # added, removed or renamed in it, so an unchanged mtime means the cached names are still the folder's names.
 _NAMES_CACHE: dict[str, tuple[int, list[str]]] = {}
+# How old a folder's mtime must be before its listing is trusted: longer than the coarsest file system clock tick (FAT, 2 s).
+_SETTLE_NS = 3_000_000_000
 
 
 def _folder_names(folder: Path) -> list[str]:
@@ -252,7 +255,14 @@ def _folder_names(folder: Path) -> list[str]:
     if hit is not None and hit[0] == mtime:
         return hit[1]
     names = os.listdir(folder)
-    _NAMES_CACHE[key] = (mtime, names)
+    # Fix: a file changed again within the folder clock's tick (about 16 ms on Windows, 2 s on FAT) leaves the mtime
+    # as it was, so a cached listing could name a file that is gone or miss one just made, and the case-collision
+    # guard then judged a project by the stale names. Only a listing whose mtime is clearly in the past is kept
+    # (the "racy timestamp" rule of version control tools); a younger one is read again on the next call.
+    if time.time_ns() - mtime > _SETTLE_NS:
+        _NAMES_CACHE[key] = (mtime, names)
+    else:
+        _NAMES_CACHE.pop(key, None)
     return names
 
 

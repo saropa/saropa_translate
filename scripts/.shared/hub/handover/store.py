@@ -65,12 +65,43 @@ def _read(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+# The parts of a manifest every reader indexes without a default, with the type each must have. A person may
+# damage a saved manifest by hand; a reader must see "no such brief", never a KeyError traceback.
+_MANIFEST_TEXT = ("id", "project", "group", "title", "locale", "language", "generated_at", "backup_run", "backup_root")
+
+
+def _usable(doc: dict | None) -> bool:
+    """True when *doc* has every part of a manifest the check, list and follow-up read (and of the right type)."""
+    if doc is None:
+        return False
+    if not all(isinstance(doc.get(k), str) for k in _MANIFEST_TEXT):
+        return False
+    # root_run is optional (a chain of one has none), but a present one must be a run id.
+    if doc.get("root_run") is not None and not isinstance(doc["root_run"], str):
+        return False
+    if not (isinstance(doc.get("part"), int) and isinstance(doc.get("parts"), int)):
+        return False
+    files = doc.get("files")
+    if not (isinstance(files, dict) and all(isinstance(v, dict) and isinstance(v.get("keys"), dict) and "sha256" in v
+                                            for v in files.values())):
+        return False
+    items = doc.get("items")
+    # Each listed text carries the parts the check compares (from_value may be None: a key that had no value).
+    return isinstance(items, list) and all(
+        isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("id", "key", "file", "locale", "kind", "english"))
+        and "from_value" in i for i in items)
+
+
 def manifest(hub: Path, project: str, brief_id: str) -> dict | None:
-    """The manifest of a saved brief, or None when there is no such brief (or its id is not a folder name)."""
+    """The manifest of a saved brief, or None when there is no such brief (or its id is not a folder name).
+
+    A manifest that is damaged (a part missing or of the wrong type) is no brief either.
+    """
     try:
-        return _read(folder_for(hub, project, brief_id) / MANIFEST)
+        doc = _read(folder_for(hub, project, brief_id) / MANIFEST)
     except StoreError:
         return None
+    return doc if _usable(doc) else None
 
 
 def brief(hub: Path, project: str, brief_id: str) -> dict | None:

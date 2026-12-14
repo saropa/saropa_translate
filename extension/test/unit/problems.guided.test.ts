@@ -173,6 +173,33 @@ describe("Fix This Language run", () => {
     }
   });
 
+  it("a follow-up brief inside the flow keeps what the first round fixed: the translator count does not grow", async () => {
+    const sel = captureSelect();
+    try {
+      // Round one: 5 texts, 3 fixed. The follow-up holds the 2 left; its check fixes 1 of them.
+      let checks = 0;
+      const r = flowRig({
+        "handover make": (args) => ({ json: { schema: "handover-make.v1", briefs: [args.includes("--from-brief")
+          ? made({ id: "b2", items: 2, backup_run: "run-2" }) : made()] } }),
+        "handover check": () => ({ json: ++checks === 1 ? result()
+          : result({ counts: { total: 2, fixed: 1, still_open: 1, other_problem: 0, untouched: 0, key_removed: 0 } }) }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      const one = r.state().guided!.flows[0];
+      await controller.handle("followupBrief", { card: DE }, r.ctx);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      const two = r.state().guided!.flows[0];
+      // Bug: the card's brief was replaced by the follow-up (2 texts), so the 3 texts the first round fixed fell out of
+      // "handled" and were counted as left for a translator.
+      assert.equal(two.fixed, one.fixed + 1, "the first round's 3 fixes and this round's 1 all count");
+      assert.equal(two.needAi, 1);
+      assert.equal(two.forTranslator, one.forTranslator, "the follow-up changes nothing for the translator");
+      assert.equal(two.fixed + two.needAi + two.forTranslator!, two.total);
+    } finally {
+      sel.restore();
+    }
+  });
+
   it("a language with nothing a rule fixes skips step 1 without a write or a gate", async () => {
     const sel = captureSelect();
     try {
