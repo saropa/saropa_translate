@@ -16,7 +16,7 @@ import { controller } from "../../src/screens/tabs/engines";
 import { TabContext } from "../../src/screens/tab";
 import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
-import { llamaView } from "../../src/screens/tabs/enginesLlamacpp";
+import { llamaStatusCard, llamaView } from "../../src/screens/tabs/enginesLlamacpp";
 
 const NOW = new Date(2026, 10, 30, 14, 20, 0).getTime();
 const ENGINES = path.join(FIXTURES, "screens", "engines");
@@ -1214,5 +1214,68 @@ describe("engines screen: walk fixes", () => {
     const l = showing("current", { program });
     assert.equal(button(l.screen, "Choose New Folder…").length, 0);
     assert.ok(button(l.screen, "Choose Another Folder…").length >= 1);
+  });
+});
+
+describe("engines screen: llama.cpp status card", () => {
+  /** The card as the controller builds it from a status. */
+  const card = (extra: Record<string, unknown> = {}) => {
+    const st = { model: "m@llama.cpp", name: "M (llama.cpp)", next: "ready", fit_reason: null, quant: "Q", in_use: true,
+      card: { name: "RTX", total_gb: 8, free_gb: 7 }, ram: { total_gb: 29, free_gb: 20 },
+      server: { found: true, build: 13023, min_build: 12973, new_enough: true },
+      program: { folder: "C:\\tools\\llama", target: "C:\\tools\\llama", found: true, elsewhere: false, error: null, leftover: null },
+      disk: { kind: "nvme", warning: null, free_gb: 400 }, quants: [], ...extra };
+    return llamaStatusCard({ memory: {}, check: () => ({ ok: true, data: { llamacpp: st } }) } as unknown as Parameters<typeof llamaStatusCard>[0]);
+  };
+  const drawn = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-llamastatus")[0];
+  const buttons = (n: FakeElement) => n.findAll((e) => e.tagName === "button").map((b) => b.textContent);
+
+  it("green: four plain facts with the build against the minimum, no button, green frame", () => {
+    const l = showing("download", { llamaStatus: card() });
+    const n = drawn(l);
+    assert.ok(n.textContent.includes("Build 13023 (needs 12973 or newer)."), n.textContent);
+    assert.ok(n.textContent.includes("Starts.") && n.textContent.includes("C:\\tools\\llama"));
+    assert.deepEqual(buttons(n), []);
+    assert.ok(n.classList.contains("level-ok"));
+  });
+
+  it("not installed (model in use): red, Set Up llama.cpp in the same card", () => {
+    const l = showing("download", { llamaStatus: card({ program: { folder: "C:\\tools\\llama", target: "C:\\tools\\llama", found: false, elsewhere: false, error: null, leftover: null },
+      server: { found: false, build: null, min_build: 12973, new_enough: false } }) });
+    const n = drawn(l);
+    assert.ok(n.classList.contains("level-problem"));
+    assert.deepEqual(buttons(n), ["Set Up llama.cpp"]);
+  });
+
+  it("old build: yellow with both numbers and Update llama.cpp; the click posts the card's name", () => {
+    const l = showing("download", { llamaStatus: card({ server: { found: true, build: 12969, min_build: 12973, new_enough: false } }) });
+    const n = drawn(l);
+    assert.ok(n.classList.contains("level-attention"));
+    assert.ok(n.textContent.includes("Build 12969 is older than the 12973"));
+    n.findAll((e) => e.tagName === "button" && e.textContent === "Update llama.cpp")[0].click();
+    const op = l.posted.filter((m) => m.type === "op").pop() as { op?: string; args?: { card?: string } } | undefined;
+    assert.equal(op?.op, "llamaInstall");
+    assert.equal(op?.args?.card, "llamaStatus");
+  });
+
+  it("cannot start: red with Set Up Again", () => {
+    const l = showing("download", { llamaStatus: card({ server: { found: true, build: null, min_build: 12973, new_enough: false } }) });
+    assert.deepEqual(buttons(drawn(l)), ["Set Up Again"]);
+    assert.ok(drawn(l).textContent.includes("Could not start"));
+  });
+
+  it("not needed: neutral (no frame, no badge) with Set Up offered", () => {
+    const l = showing("download", { llamaStatus: card({ in_use: false, next: "no_fit", program: { folder: "C:\\tools\\llama", target: "C:\\tools\\llama", found: false, elsewhere: false, error: null, leftover: null } }) });
+    const n = drawn(l);
+    assert.ok(!n.classList.contains("kit-framed") || !/level-/.test(n.getAttribute("class") || ""));
+    assert.ok(n.textContent.includes("Not needed"));
+    assert.deepEqual(buttons(n), ["Set Up llama.cpp"]);
+  });
+
+  it("first read: a checking badge and one plain line, no buttons", () => {
+    const none = { memory: {}, check: () => null } as unknown as Parameters<typeof llamaStatusCard>[0];
+    const l = showing("download", { llamaStatus: llamaStatusCard(none) });
+    assert.ok(drawn(l).textContent.includes("Checking"));
+    assert.deepEqual(buttons(drawn(l)), []);
   });
 });

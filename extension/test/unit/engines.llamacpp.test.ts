@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { CliLlama } from "../../src/checks/kinds/engines";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
-import { LLAMA_MOVE_ARGS, handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "../../src/screens/tabs/enginesLlamacpp";
+import { LLAMA_MOVE_ARGS, LLAMA_STATUS_ANCHOR, handleLlamaOp, isLlamaPending, llamaStatusCard, llamaView, runLlamaPending } from "../../src/screens/tabs/enginesLlamacpp";
 import { t } from "./helpers";
 
 const MODEL = "qwen4-35b-a3b@llama.cpp";
@@ -453,5 +453,101 @@ describe("Larger model through llama.cpp", () => {
     await runLlamaPending({ kind: "llamacpp", act: "install", quant: null }, h.ctx);
     assert.deepEqual(llamaView(h.ctx)!.outcome,
       { text: "llama.cpp build 13023 is installed.", ok: true, logRef: "ref:install.log", logPath: "install.log" });
+  });
+});
+
+/** A found program in its folder, as `llamacpp status` reports it. */
+const program = (extra: Record<string, unknown> = {}) => ({ folder: "C:\\tools\\llama", target: "C:\\tools\\llama", found: true, elsewhere: false,
+  error: null, leftover: null, ...extra });
+
+describe("llama.cpp status card (Setup > Engine)", () => {
+  const keys = (h: ReturnType<typeof harness>) => llamaStatusCard(h.ctx)!.facts.map((f) => f.key.replace("engines.llamastatus.", ""));
+
+  it("green: installed, build 13023 against 12973, folder, starts; no fix button anywhere", () => {
+    const h = harness(status("ready", { in_use: true, program: program(), server: { found: true, build: 13023, min_build: 12973, new_enough: true } }));
+    const c = llamaStatusCard(h.ctx)!;
+    assert.equal(c.level, "ok");
+    assert.deepEqual(keys(h), ["installed", "build_ok", "folder_ok", "start_ok"]);
+    assert.deepEqual(c.facts[1].params, { build: 13023, min: 12973 });
+    assert.deepEqual(c.facts.flatMap((f) => f.fixes), []);
+  });
+
+  it("red, model in use, not installed: Set Up llama.cpp in the card, folder missing with Choose Folder beside the path", () => {
+    const h = harness(status("install", { in_use: true, folder: "F:\\llama", folder_source: "setting",
+      program: program({ found: false, folder: "F:\\llama" }), server: { found: false, build: null, min_build: 12973, new_enough: false } }));
+    const c = llamaStatusCard(h.ctx)!;
+    assert.equal(c.level, "problem");
+    assert.deepEqual(keys(h), ["not_installed", "folder_missing"]);
+    assert.equal(c.facts[0].fixes[0].label, "engines.llamastatus.setup");
+    assert.deepEqual(c.facts[0].fixes[0].args, { card: LLAMA_STATUS_ANCHOR });
+    assert.equal(c.facts[1].params.path, "F:\\llama");
+    assert.equal(c.facts[1].fixes[0].op, "llamaFolder");
+  });
+
+  it("neutral, no model uses llama.cpp and it is missing: Not needed, Set Up stays offered, no warning", () => {
+    const h = harness(status("no_fit", { server: { found: false, build: null, min_build: 12973, new_enough: false } }));
+    const c = llamaStatusCard(h.ctx)!;
+    assert.equal(c.level, "neutral");
+    assert.equal(c.facts[0].key, "engines.llamastatus.not_needed");
+    assert.equal(c.facts[0].fixes[0].op, "llamaInstall");
+  });
+
+  it("yellow, build older than needed: names both builds with Update llama.cpp", () => {
+    const h = harness(status("upgrade", { in_use: true, program: program() }));
+    const c = llamaStatusCard(h.ctx)!;
+    assert.equal(c.level, "attention");
+    const old = c.facts.find((f) => f.key === "engines.llamastatus.build_old")!;
+    assert.deepEqual(old.params, { build: 12969, min: 12973 });
+    assert.equal(old.fixes[0].label, "engines.llamastatus.update");
+    // Start is not claimed for an old build: the build line already says what is wrong.
+    assert.ok(!keys(h).includes("start_ok") && !keys(h).includes("start_fail"));
+  });
+
+  it("red, program on disk without a readable build: Could not start with Set Up Again", () => {
+    const h = harness(status("install", { program: program(), server: { found: true, build: null, min_build: 12973, new_enough: false } }));
+    const c = llamaStatusCard(h.ctx)!;
+    assert.equal(c.level, "problem");
+    assert.equal(c.facts.find((f) => f.key === "engines.llamastatus.start_fail")!.fixes[0].label, "engines.llamastatus.setup_again");
+  });
+
+  it("every non-green fact carries a fix, in every state", () => {
+    const states = [status("install", { in_use: true, program: program({ found: false }), server: { found: false, build: null, min_build: 12973, new_enough: false } }),
+      status("upgrade", { in_use: true, program: program() }),
+      status("install", { program: program(), server: { found: true, build: null, min_build: 12973, new_enough: false } })];
+    for (const st of states) {
+      for (const f of llamaStatusCard(harness(st).ctx)!.facts) {
+        assert.ok(f.level === "ok" || f.level === "neutral" ? true : f.fixes.length > 0, f.key);
+      }
+    }
+  });
+
+  it("checking before the first engines result; nothing claimed from a tool without llama.cpp status", () => {
+    const none = { check: () => null, memory: {} } as unknown as Parameters<typeof llamaStatusCard>[0];
+    assert.equal(llamaStatusCard(none)!.level, "checking");
+    assert.equal(llamaStatusCard(harness(null).ctx), null);
+  });
+
+  it("a failed Set Up shows the tool's words and log in the card", async () => {
+    const h = harness(status("install", { in_use: true }), () => ({ ok: false, code: 1, json: { detail: "GitHub could not be reached." }, log: "i.log" }));
+    await runLlamaPending({ kind: "llamacpp", act: "install", quant: null }, h.ctx);
+    const c = llamaStatusCard(h.ctx)!;
+    assert.equal(c.failure!.text, "GitHub could not be reached.");
+    assert.equal(c.failure!.logRef, "ref:i.log");
+  });
+
+  it("Set Up asks in the status card, also when no model size fits this PC", async () => {
+    const h = harness(status("no_fit", { quants: [], server: { found: false, build: null, min_build: 12973, new_enough: false } }));
+    await handleLlamaOp("llamaInstall", { card: LLAMA_STATUS_ANCHOR }, h.ctx);
+    assert.equal(h.asked.length, 1);
+    assert.equal(h.asked[0].anchor, LLAMA_STATUS_ANCHOR);
+    // Without the card's name the larger-model card keeps the question.
+    await handleLlamaOp("llamaInstall", null, h.ctx);
+    assert.equal(h.asked[1].anchor, "llamacpp");
+  });
+
+  it("Update is refused while the program is current and the status offers no install", async () => {
+    const h = harness(status("ready", { program: program() }));
+    await handleLlamaOp("llamaInstall", { card: LLAMA_STATUS_ANCHOR }, h.ctx);
+    assert.equal(h.asked.length, 0);
   });
 });

@@ -45,6 +45,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 ### Added
 - `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
+- Setup > Engine has a llama.cpp status card that checks by itself and shows green, yellow or red for installed, build against the build needed (for example 13023, needs 12973 or newer), folder and starts, with Set Up llama.cpp, Update llama.cpp, Set Up Again or Choose Folder in the same card for each fault; with no model using it the card is neutral "Not needed".
 
 ### Fixed
 - Add Found Regional English now confirms in the card once the languages are added, naming them in plain words, instead of showing nothing after they leave the found list

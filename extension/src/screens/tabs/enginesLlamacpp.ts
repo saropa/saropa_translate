@@ -37,6 +37,8 @@ import { RunOutcome } from "../runService";
 
 /** The card's anchor: its run bar, confirmation and results render here. */
 export const LLAMA_ANCHOR = "llamacpp";
+/** The status card's anchor: its Set Up / Update run bar renders in this card, not in the larger-model card. */
+export const LLAMA_STATUS_ANCHOR = "llamaStatus";
 /** The slot of the card's Ollama way: its downloads, removals and license report under their own buttons. */
 export const LLAMA_OLLAMA_ANCHOR = "llamacppOllama";
 /** The ops this part handles. */
@@ -676,6 +678,110 @@ export function llamaView(ctx: TabContext, rows: readonly OllamaRow[] = []): Lla
   };
 }
 
+/**
+ * True when llama-server is on disk. An older tool reports no `found`: a readable build then proves it is there, so a
+ * status without the field is never read as "missing" (which would offer Set Up on a working install).
+ */
+function programFound(s: CliLlama): boolean {
+  return s.program ? s.program.found : s.server.found ?? s.server.build !== null;
+}
+
+/** True when the program is missing, gives no build, or is older than the minimum: Set Up or Update applies. */
+function setupNeeded(s: CliLlama): boolean {
+  return !programFound(s) || s.server.build === null || !s.server.new_enough;
+}
+
+/** One fact of the status card; its own fix buttons stand under it, so no warning is drawn without its fix. */
+export interface LlamaStatusFact {
+  /** String key of the plain sentence. */
+  key: string;
+  params: Record<string, string | number>;
+  /** The fact's own tone: only a fact that is not green carries fixes. */
+  level: "ok" | "attention" | "problem" | "neutral";
+  fixes: LlamaButton[];
+}
+
+/** The llama.cpp status card (plans/engine_model_screen_split.md section 3): is llama.cpp set up on this PC. */
+export interface LlamaStatusCard {
+  /** The card's one signal: green, yellow or red once read; neutral when nothing uses llama.cpp; checking before the first read. */
+  level: StatusLevel | "neutral";
+  /** String key of the badge word. */
+  word: string;
+  facts: LlamaStatusFact[];
+  /** True while a llama.cpp step runs: the fix buttons step aside. */
+  busy: boolean;
+  /** The last Set Up that failed, worded by the tool, shown in this card with its log; null otherwise. */
+  failure: LlamaOutcome | null;
+}
+
+/**
+ * The status card's view. Read-only: it reads the engines check that runs by itself, so there is no check button.
+ * Null when the check is done but the tool reports no llama.cpp status (an older tool): nothing is claimed then.
+ */
+export function llamaStatusCard(ctx: TabContext): LlamaStatusCard | null {
+  const m = mem(ctx);
+  const s = llamaStatus(ctx);
+  if (!s) {
+    // No engines result yet: the first read is under way, so the card shows its spinner badge.
+    return ctx.check<EnginesData>("engines") ? null : { level: "checking", word: "engines.llamastatus.word.checking",
+      facts: [], busy: false, failure: null };
+  }
+  // A status without its server facts (a partial or older document) is not read: nothing is claimed from it.
+  if (!(s as Partial<CliLlama>).server) {
+    return null;
+  }
+  const found = programFound(s);
+  const folder = s.program?.folder || s.folder || null;
+  const build = s.server.build;
+  const min = s.server.min_build;
+  // Only a model that uses llama.cpp makes a missing program a fault; otherwise it is an optional offer (neutral).
+  const needed = !!s.in_use;
+  const facts: LlamaStatusFact[] = [];
+  // Every fix names this card, so its run bar opens here and not in the larger-model card.
+  const fix = (op: string, label: string, params?: Record<string, string | number>): LlamaButton =>
+    ({ op, label, ...(params ? { params } : {}), args: { card: LLAMA_STATUS_ANCHOR }, ...(op === "llamaInstall" ? { gate: "download" } : {}) });
+  const setUp = fix("llamaInstall", "engines.llamastatus.setup");
+  const choose = fix("llamaFolder", "engines.llamacpp.choose_folder");
+  let level: LlamaStatusCard["level"];
+  let word: string;
+  if (!found) {
+    level = needed ? "problem" : "neutral";
+    word = needed ? "engines.llamastatus.word.problem" : "engines.llamastatus.word.not_needed";
+    // Said once: a model in use names the missing program; otherwise the plain "not needed" line. Set Up stays offered.
+    facts.push({ key: needed ? "engines.llamastatus.not_installed" : "engines.llamastatus.not_needed", params: {},
+      level: needed ? "problem" : "neutral", fixes: [setUp] });
+    if (folder) {
+      // A folder the person chose that holds no program is missing; the default one is simply where it installs.
+      const missing = needed && s.folder_source === "setting";
+      facts.push({ key: missing ? "engines.llamastatus.folder_missing" : "engines.llamastatus.folder_target",
+        params: { path: folder }, level: missing ? "problem" : "neutral", fixes: missing && s.folder ? [choose] : [] });
+    }
+  } else {
+    facts.push({ key: "engines.llamastatus.installed", params: {}, level: "ok", fixes: [] });
+    if (build !== null) {
+      // A readable build is green when new enough, yellow with Update when older (the tool refuses an older build).
+      facts.push(s.server.new_enough
+        ? { key: "engines.llamastatus.build_ok", params: { build, min }, level: "ok", fixes: [] }
+        : { key: "engines.llamastatus.build_old", params: { build, min }, level: "attention",
+          fixes: [fix("llamaInstall", "engines.llamastatus.update", { min })] });
+    }
+    if (folder) {
+      facts.push({ key: "engines.llamastatus.folder_ok", params: { path: folder }, level: "ok", fixes: [] });
+    }
+    if (build === null) {
+      // On disk but no build could be read: it cannot start, and a fresh install replaces the files.
+      facts.push({ key: "engines.llamastatus.start_fail", params: {}, level: "problem",
+        fixes: [fix("llamaInstall", "engines.llamastatus.setup_again")] });
+    } else if (s.server.new_enough) {
+      facts.push({ key: "engines.llamastatus.start_ok", params: {}, level: "ok", fixes: [] });
+    }
+    // The worst fact is the card's one signal.
+    level = facts.some((f) => f.level === "problem") ? "problem" : facts.some((f) => f.level === "attention") ? "attention" : "ok";
+    word = `engines.llamastatus.word.${level}`;
+  }
+  return { level, word, facts, busy: m.busy, failure: m.outcome && !m.outcome.ok ? m.outcome : null };
+}
+
 /** How the last llama.cpp step of this tab ended, or null; Compare Models draws a failure in the model's row. */
 export function llamaOutcome(ctx: TabContext): LlamaOutcome | null {
   return mem(ctx).outcome || null;
@@ -688,17 +794,19 @@ export function llamaOutcome(ctx: TabContext): LlamaOutcome | null {
 export function llamaConfirm(ctx: TabContext, act: "install" | "download", anchor: string = LLAMA_ANCHOR,
   quant?: string): ConfirmRequest | null {
   const s = llamaStatus(ctx);
+  // The install request names no model size, so it is made even when no size fits this PC (the status card offers
+  // Set Up llama.cpp on every PC, whether or not a model uses it yet).
+  if (act === "install") {
+    return s ? { anchor, action: ctx.t("Install llama.cpp"),
+      text: ctx.t("Download the latest llama.cpp release for this graphics card from GitHub and install it for this tool. Nothing else on this PC changes."),
+      // Owner ruling: install is cancelable (Stop in the card) and changes nothing else, so the click acts at once.
+      data: { kind: "llamacpp", act, quant: null } satisfies LlamaPending, direct: true } : null;
+  }
   // *quant* names another build a Compare Models row offers; it must be one the status lists, else the chosen one is
   // asked for. A name the status no longer lists asks nothing (null), never a different download.
   const q = quant ? s?.quants.find((r) => r.quant === quant) : s?.quants.find((r) => r.chosen);
   if (!s || !q) {
     return null;
-  }
-  if (act === "install") {
-    return { anchor, action: ctx.t("Install llama.cpp"),
-      text: ctx.t("Download the latest llama.cpp release for this graphics card from GitHub and install it for this tool. Nothing else on this PC changes."),
-      // Owner ruling: install is cancelable (Stop in the card) and changes nothing else, so the click acts at once.
-      data: { kind: "llamacpp", act, quant: null } satisfies LlamaPending, direct: true };
   }
   // The folder is under the closed Advanced section, so the question names it before anything is downloaded.
   const size = gb(q.download_gb);
@@ -883,9 +991,14 @@ export async function handleLlamaOp(op: string, args: unknown, ctx: TabContext):
     await setModel(ctx, null);
     return true;
   }
-  const wanted = op === "llamaInstall" && (s.next === "install" || s.next === "upgrade") ? "install"
+  // Fix: the status card offers Set Up / Update / Set Up Again on a PC where `next` is "no_fit" (no model size fits, so
+  // nothing asks for llama.cpp) or where a program on disk gives no build; the click was swallowed. The program's own
+  // state now allows it too, and the run bar opens in the card that asked (the status card names itself).
+  const wantsSetup = s.next === "install" || s.next === "upgrade" || setupNeeded(s);
+  const card = args && typeof args === "object" ? (args as { card?: unknown }).card : undefined;
+  const wanted = op === "llamaInstall" && wantsSetup ? "install"
     : op === "llamaDownload" && s.next === "download" && s.disk.enough !== false ? "download" : null;
-  const request = wanted ? llamaConfirm(ctx, wanted) : null;
+  const request = wanted ? llamaConfirm(ctx, wanted, card === LLAMA_STATUS_ANCHOR ? LLAMA_STATUS_ANCHOR : LLAMA_ANCHOR) : null;
   if (request) {
     ctx.askConfirm(request);
   }

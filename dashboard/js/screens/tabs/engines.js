@@ -1242,6 +1242,46 @@
    * button. Everything else (the way to run it, the size, the folder) is under the closed Advanced section.
    * *whole* is the model's Ollama row taken from the model list (null when the list has none).
    */
+  /**
+   * The llama.cpp status card: is llama.cpp set up on this PC. One card, one signal (the frame and the badge both come
+   * from the card's level); each fact is one plain line, and a fact that is not green carries its fix button right under
+   * it (style guide 7.11). The checks run by themselves, so the card has a spinner while it reads and no check button.
+   * *d*: {card, asked, rechecking}; asked is true while this card's own run bar is open (its buttons step aside).
+   */
+  function llamaStatusPart(ctx, d) {
+    const v = d.card;
+    // A recheck under way shows the spinner badge over the last facts, so the card never claims a stale color.
+    const level = d.rechecking ? "checking" : v.level;
+    // A button offered by two facts is drawn once (the first fact that needs it).
+    const drawn = {};
+    const locked = Boolean(d.asked) || v.busy;
+    const rows = v.facts.map(function (f) {
+      const fixes = locked ? [] : f.fixes.filter(function (b) {
+        const key = b.op + ":" + b.label;
+        if (drawn[key]) { return false; }
+        drawn[key] = true;
+        return true;
+      });
+      return el("div", { class: "engines-llamastatus-fact", dataset: { level: f.level } }, [
+        el("p", { role: f.level === "problem" || f.level === "attention" ? "alert" : "status", text: ctx.t(f.key, f.params) }),
+        fixes.length ? el("div", { class: "kit-actions" }, fixes.map(function (b) { return llamaButton(ctx, b); })) : null]);
+    });
+    // The first read: no facts yet, so the spinner badge is joined by one plain line saying what is being read.
+    if (!rows.length) { rows.push(el("p", { class: "kit-muted", role: "status", text: ctx.t("engines.llamastatus.checking") })); }
+    // A failed Set Up in the card where it was clicked: what failed (the tool's words), what to do, and its log.
+    const failure = v.failure ? el("div", { class: "engines-llamastatus-fact", dataset: { level: "problem" } }, [
+      el("p", { role: "alert", text: ctx.t("engines.llamastatus.failed", { why: v.failure.text }) }),
+      v.failure.logRef ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file",
+        busyOnClick: false, onClick: function () { ctx.openRef(v.failure.logRef); } })]) : null,
+      // The log's full path is linked by the kit like every other path on the screen.
+      v.failure.logPath ? el("p", { class: "kit-muted", text: ctx.t("engines.llamacpp.log", { path: v.failure.logPath }) }) : null]) : null;
+    const badge = level === "neutral" ? null : kit.status({ level: level, word: ctx.t(level === "checking" ? "engines.llamastatus.word.checking" : v.word) }).node;
+    const card = el("div", { class: "engines-llamastatus", dataset: { id: "llamaStatus" } }, [
+      el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: ctx.t("engines.llamastatus.title") }), badge]),
+      el("div", {}, rows), failure, slot("llamaStatus")]);
+    return [level === "neutral" ? card : kit.statusFrame(card, level)];
+  }
+
   function llamaPart(ctx, view, v, asked, whole) {
     const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
     // While a question of this card is open, or a step runs, the card's own buttons step aside.
@@ -1814,7 +1854,7 @@
   }
 
   /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
-  const ANCHOR_SECTION = { llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", checks: "checks", engines: "online", settings: "online", program: "folders", ollamaData: "folders", about: "folders", speed: "speed" };
+  const ANCHOR_SECTION = { llamaStatus: "models", llamacpp: "models", llamacppOllama: "models", table: "models", signin: "signin", checks: "checks", engines: "online", settings: "online", program: "folders", ollamaData: "folders", about: "folders", speed: "speed" };
 
   /**
    * The expander inside a section that holds each confirmation anchor: a question must never open inside a closed
@@ -2154,7 +2194,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "speed"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -2300,6 +2340,10 @@
       redraw("modelSettings", settingRows.length ? settingRows : null, function (rows) { return modelSettingsPart(ctx, rows, cached); });
       // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
+      // The llama.cpp status card; its run bar's anchor and the recheck state are in the key so both redraw it.
+      redraw("llamaStatus", view.llamaStatus ? { card: view.llamaStatus, asked: asked === "llamaStatus",
+        rechecking: Boolean(ctx.frame() && ctx.frame().rechecking) } : null,
+        function (d) { return llamaStatusPart(ctx, d); });
       // The larger model's card, under the model table; its confirmation anchor is in the key, as the program card's.
       const llamaAsked = asked === "llamacpp" || asked === "llamacppOllama" ? asked : null;
       redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && withSettings(wholeRow),
@@ -2403,6 +2447,8 @@
         // Density limit: the first rows, then three labeled expanders (more models, the larger model, backup models
         // and memory). Everything that stood open before is still in the section, one click deeper.
         ["tableTop", "machine", "models-list", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+        // The llama.cpp status card stands above the larger model's expander: whether llama.cpp is set up is read first.
+        sections.models.body.appendChild(part("llamaStatus"));
         sections.models.body.appendChild(mores.llama.node);
         sections.models.body.appendChild(mores.settings.node);
         mores.llama.body.appendChild(part("llamacpp"));

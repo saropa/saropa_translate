@@ -42,7 +42,7 @@ import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPen
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 import { realFiles } from "../../checks/kinds/bench";
 import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedNothingRun, speedSection } from "./benchmarkSpeed";
-import { LLAMA_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
+import { LLAMA_ANCHOR, LLAMA_STATUS_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaStatusCard, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaStatusCard, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -343,6 +343,8 @@ export interface EnginesView {
    * (enginesLlamacpp.ts); absent or null when this PC cannot run it.
    */
   llamacpp?: LlamaView | null;
+  /** The llama.cpp status card (enginesLlamacpp.ts llamaStatusCard); null with a tool that reports no llama.cpp status. */
+  llamaStatus?: LlamaStatusCard | null;
   /** The headline state. */
   status: "not_checked" | "ok" | "attention" | "problem" | "failed" | "unavailable";
   checkedAt: string | null;
@@ -1703,6 +1705,8 @@ export const controller: TabController = {
     view.ollamaData = dataView(ctx);
     // Given the model rows, so the same model listed as an Ollama tag moves into this card.
     view.llamacpp = llamaView(ctx, view.models);
+    // The status card is independent of the larger-model card: it reads the same status but shows even when no size fits.
+    view.llamaStatus = llamaStatusCard(ctx);
     // That row's buttons (its menu and the closed header's fix) are the card's: they name it, so their question and
     // run bar open there even when the model is also the default or the suggested upgrade.
     const merged = view.llamacpp?.ollama?.tag;
@@ -1759,7 +1763,8 @@ export const controller: TabController = {
     }
     // The llama.cpp card owns its confirmation, run bar and result.
     if (LLAMA_OPS.includes(op)) {
-      return LLAMA_ANCHOR;
+      // A click in the llama.cpp status card (its fixes carry the card's name) shows its run bar and result there.
+      return str(args, "card") === LLAMA_STATUS_ANCHOR ? LLAMA_STATUS_ANCHOR : LLAMA_ANCHOR;
     }
     const view = controller.state(ctx) as EnginesView;
     const tag = str(args, "tag")?.toLowerCase() || null;
