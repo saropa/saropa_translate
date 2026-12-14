@@ -113,7 +113,9 @@ describe("translate screen states", () => {
     it(`${name}: draws with every string and one primary at most`, () => {
       const l = show(name);
       assert.deepEqual(l.win.warnings.filter((w) => w.startsWith("missing-string") || w.includes("failed")), []);
-      assert.deepEqual(primaries(l.panel).map((b) => b.textContent), label ? [label] : []);
+      // The confirm state draws the question's own button beside the Translate button, which no longer steps aside
+      // (owner rule: a button never changes because another prompt is open).
+      assert.deepEqual(primaries(l.panel).map((b) => b.textContent), label ? (name === "confirm" ? [label, label] : [label]) : []);
     });
   }
 
@@ -417,12 +419,44 @@ describe("translate screen states", () => {
     assert.equal(none.panel.querySelectorAll("button").filter((b) => /See Changes/.test(b.textContent)).length, 0);
   });
 
-  it("with a confirm bar open its action is the only primary, and the click confirms by id", () => {
+  it("with a confirm bar open the Translate button stays drawn, primary and enabled; the bar's click confirms by id", () => {
     const l = show("ready", { confirm: { id: "c1", text: "Translate 114 texts?", action: "Translate 114 Texts" } });
     const all = primaries(l.panel);
-    assert.equal(all.length, 1);
-    all[0].click();
-    assert.deepEqual(l.posted[l.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "c1" });
+    // The button is neither hidden nor demoted nor disabled because a question is open: two buttons, both live.
+    assert.equal(all.length, 2);
+    assert.ok(all.every((b) => !b.disabled));
+    // Either click works: the bar's confirms by id, the button's asks again (and so replaces the question).
+    all.forEach((b) => b.click());
+    assert.ok(l.posted.some((m) => m.type === "confirm" && m.confirmId === "c1"));
+  });
+
+  it("a switch or segment the tool refused is put back and enabled by the next state (no flip-and-disable)", () => {
+    const settings = { about: "Choices for this project.", confirmId: null,
+      nearby: { id: "nearby", label: "Show nearby texts as examples", about: "Why.", on: true, off: null, outcome: null },
+      reuse: { id: "reuse", label: "Reuse", about: "Why.", value: "exact", off: null, outcome: null } };
+    const l = show("ready");
+    const win = l.win as unknown as { SaropaTranslateParts: { makeChoices(ctx: object, st: object): { content(s: object): unknown[] } };
+      SaropaKit: { append(node: FakeElement, kids: unknown[]): void; settleOptimistic(scope: FakeElement): void }; document: FakeWindow["document"] };
+    const ops: unknown[] = [];
+    const ctx = { op: (name: string, args: unknown) => ops.push({ name, args }), confirm: () => undefined, openRef: () => undefined,
+      command: () => undefined, confirmBar: () => null };
+    const host = win.document.createElement("div");
+    win.SaropaKit.append(host, win.SaropaTranslateParts.makeChoices(ctx, { settings, confirm: null }).content(settings));
+    const sw = host.querySelectorAll("button").filter((b) => b.getAttribute("role") === "switch")[0];
+    assert.ok(sw, "the switch is drawn");
+    sw.click();
+    assert.equal(sw.getAttribute("aria-checked"), "false", "flips at once");
+    assert.ok(sw.disabled, "waits for the answer");
+    const seg = host.querySelectorAll("button").filter((b) => b.classList.contains("translate-segment") && !b.classList.contains("is-on"))[0];
+    assert.ok(seg, "the other reuse segment is drawn");
+    seg.click();
+    assert.ok(seg.disabled);
+    assert.equal(ops.length, 2);
+    // The tool refused: the tab's next state runs the revert. Both controls go back and can be clicked again.
+    win.SaropaKit.settleOptimistic(host);
+    assert.equal(sw.getAttribute("aria-checked"), "true", "the switch shows what the tool holds");
+    assert.ok(!sw.disabled, "and can be clicked again");
+    assert.ok(!seg.disabled, "the segment can be clicked again");
   });
 
   it("while a run goes the current language says so and the ticks are locked", () => {

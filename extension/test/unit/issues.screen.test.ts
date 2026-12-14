@@ -246,7 +246,11 @@ describe("Issues screen", () => {
     s.show(JSON.parse(JSON.stringify(r.state())), { id: "c1", text: "Mark issue 6 as fixed?", action: "Mark Fixed", anchor: "issue-6" });
     const slotNode = s.panel().findAll((el) => el.classList.contains("run-slot") && el.getAttribute("data-anchor") === "issue-6")[0];
     assert.ok(slotNode.textContent.includes("Mark issue 6 as fixed?"));
-    assert.deepEqual(primaries(s.panel()), ["Mark Fixed"], "the question's action is the one primary while it is open");
+    // Owner rule: the card's own buttons stay while its question is open (a click replaces the question).
+    assert.ok(primaries(s.panel()).includes("Mark Fixed"), "the question's action is drawn");
+    assert.ok(buttons(s.panel(), "Mark Fixed").length >= 1);
+    assert.ok(buttons(s.panel(), "Ignore").length >= 1, "Ignore stays beside the open question");
+    assert.ok(buttons(s.panel(), "Ignore").every((b) => !b.disabled), "and is not greyed out");
   });
 
   it("the sync failure line carries its fix inside the summary card", () => {
@@ -643,7 +647,9 @@ describe("Issues screen", () => {
   it("5.7: an open question's action replaces the top block's button, and its group opens", () => {
     const s = screen();
     s.show(model({}, [6]), { id: "c1", text: "Mark issue 6 as fixed?", action: "Mark Fixed", anchor: "issue-6" }, true);
-    assert.deepEqual(primaries(s.panel()), ["Mark Fixed"]);
+    // The top block's button stays beside the question's (owner rule: nothing is hidden because a prompt is open).
+    assert.ok(primaries(s.panel()).includes("Mark Fixed"));
+    assert.ok(primaries(s.panel()).length >= 2, "the top block's own button stays: " + primaries(s.panel()).join(", "));
     assert.ok(rowNumbers(s.panel()).includes(6), "the group of the question opens, so it is seen");
   });
 

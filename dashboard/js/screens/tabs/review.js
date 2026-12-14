@@ -266,7 +266,10 @@
       p.languageOn = false;
       p.generator = el("div", { class: "review-notice review-generator", role: "status", hidden: true });
       p.loading = el("div", { class: "review-loading", role: "status", hidden: true });
-      p.stricterUnknown = el("p", { class: "kit-muted review-stricter-unknown", hidden: true, text: t("review.stricter.unknown") });
+      // Fix: the sentence told the reader to press Refresh at the top; the Try Again button beside it does that itself.
+      p.stricterUnknown = el("p", { class: "kit-muted review-stricter-unknown", hidden: true }, [
+        el("span", { text: t("review.stricter.unknown") }),
+        kit.button({ label: t("kit.failure.retry"), icon: "refresh", kind: "secondary", onClick: function () { ctx.send({ type: "refresh" }); } })]);
       buildRestore();
       buildPast();
       // Density limit: the sections that used to be five folds are plain titled parts of ONE closed
@@ -703,7 +706,8 @@
         kit.append(p.singularStatus, [kit.status({ level: "attention" }).node,
           el("span", { text: t(allow ? "review.restore.refused" : "review.restore.refused_where") }), allow]);
       }
-      p.singularButton.hidden = !sing.items.length || Boolean(r.refused) || r.loading || Boolean(state.confirm);
+      // Fix: the button was hidden while any question was open; it stays (a click replaces the open question).
+      p.singularButton.hidden = !sing.items.length || Boolean(r.refused) || r.loading;
     }
 
     /** The restore button: the ticked texts, or every one that can be put back. */
@@ -711,7 +715,8 @@
       const ticked = Object.keys(restoreTicked).length;
       const n = ticked || items.filter(restorable).length;
       // Refused (changes not allowed) or nothing to write: no button rather than one that fails.
-      p.restoreButton.hidden = !n || Boolean(r.refused) || r.loading || Boolean(state.confirm);
+      // Fix: it stayed hidden while any question was open; a click now replaces the open question instead.
+      p.restoreButton.hidden = !n || Boolean(r.refused) || r.loading;
       if (n) {
         p.restoreButton.querySelectorAll(".btn-label")[0].textContent = tp("review.restore.button", n);
       }
@@ -827,7 +832,7 @@
       // Until writes are allowed every change is refused, so its button is the tab's one primary action.
       // The switch's click sends its one-click token as a confirm.
       p.approval.replaceChildren(kit.approvalLine({ state: allowed ? "ok" : "needed", text: t("review.approval.text"),
-        primary: !state.confirm, switch: sw, onSwitch: function (token) { ctx.confirm(token); },
+        primary: true, switch: sw, onSwitch: function (token) { ctx.confirm(token); },
         onAllow: function () { ctx.op("approveProject", null); } }), p.approvalSlot);
       // Inside the headline card, so the approval does not add a fourth card above the fold. Appended only
       // once per headline: the headline is kept over redraws now, and moving the line would drop its focus.
@@ -1132,9 +1137,10 @@
     /** The primary button, the bulk buttons for ticked rows, and the links below the list. */
     function drawActions() {
       const spec = primarySpec();
-      // While a question is open its own button is the one primary action (style guide 2: one per tab).
+      // Fix: the primary was hidden while a question was open. It stays (a button never vanishes because another
+      // prompt is open); its click asks its own question, which replaces the open one.
       // The approval button takes over while writes are not allowed.
-      p.primary.hidden = !spec || Boolean(state.confirm) || (state.approved === false && !every());
+      p.primary.hidden = !spec || (state.approved === false && !every());
       // With nothing waiting, locking or unlocking is optional: the button must not look like a to-do.
       p.primary.classList.toggle("btn-primary", Boolean(state.total));
       p.primary.classList.toggle("btn-secondary", !state.total);

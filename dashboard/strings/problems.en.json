@@ -468,7 +468,7 @@
   "problems.translators.open": "Open For Translators",
   "problems.walk.note_translators": "A person who reads the language can fix this text by hand in For Translators.",
   "problems.brief.title": "Brief for AI Tool",
-  "problems.brief.list_failed": "The list of texts for an AI tool could not be made: {reason} Press Refresh to read it again.",
+  "problems.brief.list_failed": "The list of texts for an AI tool could not be made: {reason}",
   "problems.brief.refresh": "Refresh",
   "problems.brief.intro": "These texts need someone who writes the language, and no rule can fix them. Make a brief, paste it into your AI coding tool, then check the result.",
   "problems.brief.progress": "{done} of {total} briefs fixed",

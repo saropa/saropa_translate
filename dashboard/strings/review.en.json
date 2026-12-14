@@ -130,7 +130,7 @@
   "review.hint.locked": "Locked texts are never changed by a run. Unlock one to allow changes.",
   "review.chip.stricter": "Fails a newer check",
   "review.hint.stricter": "A newer check finds a fault in these. Redo them, edit them, or approve the ones that are right.",
-  "review.stricter.unknown": "The newer checks could not be read, so this group is empty. Press Refresh at the top to read them again.",
+  "review.stricter.unknown": "The newer checks could not be read, so this group is empty.",
   "review.language.label": "Language",
   "review.language.every": "Every language",
   "review.scope.label": "Show texts from",

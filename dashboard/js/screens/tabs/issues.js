@@ -524,10 +524,9 @@
     /**
      * The top block's one button: the fix of the first open issue, labeled by what it does and where it
      * goes. A blocked write offers Allow Changes instead; where no fix can run from here it opens the issue.
-     * None while a question is open, since the question's action is then the one blue button.
+     * Fix: it was left out while a question was open; it stays (a click replaces the open question).
      */
     function leadButton(d) {
-      if (state.confirm) { return null; }
       if (leadBlocked()) {
         // Number 0 is the top block's own slot, so the click's run and any refusal show here.
         return kit.allowButton({ state: state.approval, primary: true, switch: state.approvalSwitch || null,
@@ -635,7 +634,8 @@
       const lead = leadOf();
       const busy = (state.busy || []).indexOf("all") >= 0 || (state.busy || []).indexOf("detail") >= 0;
       let offer = null;
-      if (offered && !askingAll()) {
+      // Fix: the offer was left out while its own question was open; it stays now (a click re-asks).
+      if (offered) {
         if (state.approval !== "ok_or_unknown") {
           // The top block already asks to allow changes when its own fix is blocked: asked once, not twice.
           // Otherwise this line's button is gray beside the block's blue one.
@@ -899,7 +899,7 @@
       const undo = state.undo && state.undo.number === row.number ? state.undo.line : null;
       item.body.draw(d ? [d, n, state.busy, asking && state.pending, ignoring === row.number, state.approval,
         state.approvalSwitch, state.approvalError, state.approvalAt, state.translation, undo] : null,
-        function () { return d ? drawBody(d, n, asking) : null; });
+        function () { return d ? drawBody(d, n) : null; });
     }
 
     /** What is wrong, in order: the explanation, where it is set, and what to change. */
@@ -1039,13 +1039,15 @@
     }
 
     /** The body of one open issue. */
-    function drawBody(d, n, asking) {
+    function drawBody(d, n) {
       const busy = (state.busy || []).indexOf("detail") >= 0;
       // A result with its own button ("Open Overview" after an unsaved change) is the next step: the fix goes gray.
-      const fixes = asking ? null : el("div", { class: "is-fixes kit-actions" }, fixButtons(d, busy));
+      // Fix: the fix buttons, Allow Changes and the Ignore form were left out while this card's question was open; all
+      // stay now (a click replaces the question), so `asking` no longer hides anything in the body.
+      const fixes = el("div", { class: "is-fixes kit-actions" }, fixButtons(d, busy));
       // The shared Undo of this issue's newest fix (plan 6b and 9.8).
       const undo = state.undo && state.undo.number === d.number ? state.undo.line : null;
-      const allowUndo = undoApproval(d, undo, asking);
+      const allowUndo = undoApproval(d, undo, false);
       // One blue button per card: a result's own button or Undo's Allow Changes is the next step then.
       if ((n && noteAction(n)) || allowUndo) { quiet(fixes); }
       // Fix: "Change made" and the Undo line's "Changed N lines" said one result twice; the Undo line is it.
@@ -1053,15 +1055,15 @@
       const when = d.status === "closed" ? kit.relTime(d.closedAt, "issues.detail.fixed_at")
         : d.status === "ignored" ? kit.relTime(d.ignoredAt, "issues.detail.ignored_at")
           : d.status === "reopened" ? kit.relTime(d.openedAt, "issues.detail.back_since") : kit.relTime(d.openedAt, "issues.detail.since");
-      // An open question of this card takes the place of the buttons it came from.
-      const close = d.canClose && !asking ? kit.button({ label: t("issues.action.close"), icon: "pass", disabled: busy, busyOnClick: false,
+      // Fix: an open question of this card used to take the place of Close and Ignore; both stay (a click replaces it).
+      const close = d.canClose ? kit.button({ label: t("issues.action.close"), icon: "pass", disabled: busy, busyOnClick: false,
         onClick: function () { ctx.op("close", { number: d.number }); } }) : null;
       // Once the issue is ignored (or closed) the reason field and its draft are done with.
       if (!d.canIgnore) {
         if (ignoring === d.number) { ignoring = null; }
         delete reasons[d.number];
       }
-      const ignore = d.canIgnore && !asking && ignoring !== d.number ? kit.button({ label: t("issues.action.ignore"), icon: "circle-slash",
+      const ignore = d.canIgnore && ignoring !== d.number ? kit.button({ label: t("issues.action.ignore"), icon: "circle-slash",
         kind: "secondary", disabled: busy, busyOnClick: false, onClick: function () { ignoring = d.number; draw(); } }) : null;
       const unignore = d.canUnignore ? kit.button({ label: t("issues.action.unignore"), icon: "debug-restart", disabled: busy,
         onClick: function () { ctx.op("unignore", { number: d.number }); } }) : null;
@@ -1069,9 +1071,9 @@
         el("p", { class: "kit-muted is-when" }, [when, d.language ? " · " + d.language : null]),
         explain(d),
         ignoredLine(d),
-        asking ? null : approvalOf(d),
+        approvalOf(d),
         el("div", { class: "kit-actions" }, [fixes, close, unignore, ignore]),
-        ignoreForm(d, busy, asking),
+        ignoreForm(d, busy),
         // The question, progress and result of this card's buttons appear here.
         kit.runSlot("issue-" + d.number),
         said ? noteLine(ctx, said, noteWords(d.number), noteAction(said)) : null,
@@ -1097,8 +1099,8 @@
      * Ignore's inline reason field: one line and Ignore Issue (which asks first, in this card), and Cancel.
      * Shown only after Ignore is clicked, so the card stays calm; the typed reason survives redraws.
      */
-    function ignoreForm(d, busy, asking) {
-      if (ignoring !== d.number || !d.canIgnore || asking) { return null; }
+    function ignoreForm(d, busy) {
+      if (ignoring !== d.number || !d.canIgnore) { return null; }
       const input = el("input", { type: "text", class: "is-input is-reason", maxlength: "300", placeholder: t("issues.ignore.hint"),
         "aria-label": t("issues.ignore.label") });
       input.value = reasons[d.number] || "";
@@ -1245,11 +1247,9 @@
       const levelOfReport = function (r) { return REPORT_LEVELS[r.tool] || "neutral"; };
       const worst = kit.worstWarning(qa.rows.map(levelOfReport));
       const reopen = qa.rows.filter(function (r) { return r.qa === "closed" && r.tool === "detected"; }).length;
-      const asking = Boolean(state.confirm) && state.pending === "qaClose";
       let action = null;
-      if (asking) {
-        action = null;
-      } else if (qa.closable && reopen) {
+      // Fix: the update button was left out while its question was open; it stays (a click re-asks).
+      if (qa.closable && reopen) {
         // Both moves at once: named as the question names it ("Update N Reports"), not as closing alone.
         action = kit.button({ label: tp("issues.dev.update", qa.closable + reopen), icon: "sync",
           onClick: function () { ctx.op("qaClose"); } });

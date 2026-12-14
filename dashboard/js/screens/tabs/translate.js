@@ -636,7 +636,7 @@
     // W3: while the steps hold the approval, Allow Changes is one numbered step there, never a second button here.
     if (approvalInSteps()) { return null; }
     // The switch's click sends its one-click token as a confirm: one click allows or disallows.
-    const line = kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: busy(),
+    const line = kit.approvalLine({ state: state.approval, primary: true, disabled: busy(),
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject"); } });
     // Only Allow Changes is the tab's chosen button; Disallow Changes never takes the focus first.
@@ -773,10 +773,10 @@
     view.go.querySelectorAll("span.btn-label")[0].textContent = goLabel();
     // W8: the button also waits while its own one click is being acted on, so a double click starts one run.
     view.go.disabled = blocked !== null || Boolean(state.translateStart && state.translateStart.busy);
-    // The open question carries this same label; two of one button would read as two actions.
-    // Nor is it offered while the project may not be written; Preview stays.
+    // Fix: the button was hidden while an open question carried the same label; it stays now (a click re-asks, which
+    // replaces the question). It is not offered while the project may not be written; Preview stays.
     // W3: while steps block the first run they stand in the button's place, so the button is not drawn at all.
-    view.go.hidden = writeBlocked() || stepsShown() || Boolean(state.confirm && state.confirm.action === view.go.textContent);
+    view.go.hidden = writeBlocked() || stepsShown();
     // The model is named once, in the engine card; the texts are in the headline and the button.
     // Without a count the line says what the click covers instead of a language number it does not have.
     const uncountedLine = state.focus ? t("translate.go.line_uncounted_one", { language: state.focus.name })
@@ -846,7 +846,11 @@
         const box = el("input", { type: "checkbox", class: "translate-pick", disabled: busy(),
           "aria-label": t("translate.preview.pick", { text: r.english || r.text }) });
         box.checked = Boolean(r.picked);
-        kit.listen(box, "change", "translate drawPreview: box change", function () { ctx.op("pickText", { key: r.key, on: box.checked }); });
+        kit.listen(box, "change", "translate drawPreview: box change", function () {
+          // Fix: a refused pick left the box ticked or cleared against what the tool holds; the revert redraws its value.
+          kit.optimistic(box, function () { box.checked = Boolean(r.picked); });
+          ctx.op("pickText", { key: r.key, on: box.checked });
+        });
         return el("li", { class: "translate-preview-row" }, [
           box,
           el("span", { class: "translate-preview-lang", text: r.language }),
@@ -1221,7 +1225,11 @@
     const picks = r.locales.length > 1 ? el("ul", { class: "translate-checks" }, r.locales.map(function (l) {
       const box = el("input", { type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0, disabled: busy(),
         "aria-label": t("translate.regional.pick", { language: regionalNames([l]) }) });
-      kit.listen(box, "change", "translate drawRegional: box change", function () { ctx.op("regionalTick", { locale: l, on: box.checked }); });
+      kit.listen(box, "change", "translate drawRegional: box change", function () {
+        // Fix: a refused tick must not stay ticked or cleared (see drawPreview).
+        kit.optimistic(box, function () { box.checked = off.indexOf(l) < 0; });
+        ctx.op("regionalTick", { locale: l, on: box.checked });
+      });
       return el("li", {}, el("label", { class: "translate-label" }, [box, kit.flag(l, { name: regionalNames([l]) }), el("span", { text: regionalNames([l]) })]));
     })) : null;
     const changes = r.changes.map(function (c) {
@@ -1621,6 +1629,13 @@
         if (!(confirm && next)) {
           node.setAttribute("aria-checked", String(next));
           node.disabled = true;
+          // Fix: a refusal (or a change that did nothing) sent a state with this row unchanged, so no redraw undid the
+          // flip and the switch stayed flipped and disabled. The revert runs on the next state for a switch still on the
+          // page, so a refused switch is clickable again at the value the tool holds.
+          kit.optimistic(node, function () {
+            node.setAttribute("aria-checked", String(Boolean(s.on)));
+            node.disabled = Boolean(s.off);
+          });
         }
         ctx.op("projectSetting", { id: s.id, on: next });
       });
@@ -1638,6 +1653,8 @@
       kit.listen(select, "change", "translate settingPick: select change", function () {
         const args = { id: id, locale: locale };
         args[valueKey || "value"] = select.value;
+        // Fix: a refused pick left the list showing the refused value; the revert puts back the value the tool holds.
+        kit.optimistic(select, function () { select.value = value; select.disabled = Boolean(disabled); });
         ctx.op("projectSetting", args);
       });
       return el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(locale, { name: name }), el("span", { text: name })]), select]);
@@ -1652,7 +1669,11 @@
         "aria-label": t("translate.settings.tone.all") }, tones.map(function (c) { return el("option", { value: c[0], text: c[1] }); }));
       select.value = s.all || "";
       select.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
-      kit.listen(select, "change", "translate toneAll: select change", function () { ctx.op("projectSetting", { id: s.id, scope: "all", value: select.value }); });
+      kit.listen(select, "change", "translate toneAll: select change", function () {
+        // Fix: a refused pick must not leave the list on the refused value (see settingPick).
+        kit.optimistic(select, function () { select.value = s.all || ""; });
+        ctx.op("projectSetting", { id: s.id, scope: "all", value: select.value });
+      });
       return el("label", { class: "set-field" }, [el("span", { class: "set-label", text: t("translate.settings.tone.all") }), select]);
     }
 
@@ -1700,6 +1721,8 @@
           box.focus();
           return;
         }
+        // Fix: a refused pick must not leave the list on the refused value (see settingPick).
+        kit.optimistic(select, function () { select.value = i.value; custom.hidden = i.value !== "custom"; });
         ctx.op("projectSetting", { id: s.id, locale: i.locale, value: select.value });
       });
       // The tone in force when the language does not set it itself, quoted so its words are never hidden.
@@ -1736,6 +1759,8 @@
           // The pressed one is already in use: nothing to save, and nothing is sent.
           if (pressed) { return; }
           button.disabled = true;
+          // Fix: the button disabled itself with no way back when the tool refused; the revert re-enables it.
+          kit.optimistic(button, function () { button.disabled = Boolean(s.off); });
           ctx.op("projectSetting", { id: s.id, value: item[0] });
         });
         return button;
@@ -1839,7 +1864,7 @@
   }
 
   /**
-   * Exactly one primary: none while the confirm bar (it has its own) is open; else review of held back texts,
+   * Exactly one primary (an open question does not change it): review of held back texts,
    * then the first unmet step's fix (W3: Start Ollama, Use or Download a model, Allow Changes), then Translate,
    * then Translate All Languages (a handed-over language is done), then Finish (nothing left to translate),
    * then the two file updates. A button that is off is never the primary.
@@ -1865,8 +1890,9 @@
     // Fix (W3 owner brief): the headline's Allow Changes was made the primary whenever writes were not allowed, so
     // a setup act outranked the screen's work. It is blue only as the first unmet step of the steps list; the
     // headline line (drawn only without steps: nothing to translate, or translation off) stays a gray button.
-    // An open question carries its own primary, and a run has only Stop.
-    if (state.confirm || busy()) { chosen = null; }
+    // A run has only Stop. Fix: an open question no longer demotes the primary (a button never changes look because
+    // another prompt is open); its click replaces the open question with its own.
+    if (busy()) { chosen = null; }
     [view.approvalButton, view.review, view.go, view.allButton, view.finish]
       .concat(failureButtons)
       .forEach(function (node) { setPrimary(node, node === chosen, false); });

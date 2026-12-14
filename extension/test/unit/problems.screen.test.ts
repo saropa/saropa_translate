@@ -347,6 +347,23 @@ describe("Problems screen: row actions", () => {
     assert.deepEqual(s.posted.filter((x) => x.type === "confirm").pop(), { type: "confirm", tab: "problems", confirmId: "c1" });
   });
 
+  it("an open question hides, demotes and disables none of the tab's other buttons", () => {
+    const labels = (node: FakeElement): string[] => node.findAll((el) => el.tagName === "button" && shown(el)).map((b) => b.textContent);
+    const plain = screen();
+    plain.show(model());
+    const asking = screen();
+    asking.show(model(), { id: "c1", text: "Write 2 fixes to German? A backup is kept.", action: "Write 2 Fixes" });
+    const before = labels(plain.panel());
+    const during = labels(asking.panel());
+    // Every button of the plain screen is still drawn while the question is open (Fix, Hide Known Problems, Export ...).
+    for (const label of before) {
+      assert.ok(during.includes(label), `"${label}" vanished while a question was open`);
+    }
+    // And none was greyed out only because the question is open.
+    const off = (node: FakeElement) => node.findAll((el) => el.tagName === "button" && shown(el) && el.disabled).map((b) => b.textContent).sort();
+    assert.deepEqual(off(asking.panel()), off(plain.panel()));
+  });
+
   it("the notice line offers Undo after It's Fine", () => {
     const s = screen();
     s.show({ ...model(), undos: [{ id: "undo-1", tone: "ok", text: "1 text marked as fine.", subject: "a in German", anchor: "actions" }] });

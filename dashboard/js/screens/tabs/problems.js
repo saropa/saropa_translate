@@ -733,12 +733,12 @@
 
     /**
      * True when a block's or headline's own button may be the tab's blue primary. Not in an out-of-date window (Reload
-     * Window leads) and not while a confirmation bar is open: the bar's own button is then the one primary, so two
-     * blue buttons never compete (item 8).
+     * Window leads). An open question no longer demotes it: a button never changes look because another prompt is
+     * open (owner rule); its click simply replaces the open question with its own.
      */
     function mayLead() {
       // The simple top's Fix N Problems is the one blue button, so a step button inside History stays gray.
-      return !writeOff() && !state.confirm && !simpleLead;
+      return !writeOff() && !simpleLead;
     }
 
     /**
@@ -2434,7 +2434,8 @@
       const wide = !view.locale && !view.search;
       const count = wide && (view.showKnown || !state.known) ? group.count : mine.length;
       // The button covers every language, so it is not offered while the list shows a part of them.
-      const action = wide && !state.confirm ? kit.button({ label: tp("problems.labels.dismiss", group.count), icon: "check",
+      // Fix: the button was left out while any question was open; it stays now (a click replaces the question).
+      const action = wide ? kit.button({ label: tp("problems.labels.dismiss", group.count), icon: "check",
         onClick: function () { ctx.op("dismissLabels"); } }) : null;
       return { id: group.id, title: t("problems.kind.short_label"), detail: t("problems.meaning.short_label"), tone: "warn",
         count: count, action: action, rows: mine.map(toRow) };
@@ -3417,8 +3418,8 @@
     function drawActions() {
       parts.actions.replaceChildren();
       if (!state || state.status === "not_checked" || state.status === "unavailable") { return; }
-      // While a confirmation is open its button is the one primary; a second would compete with it.
-      if (state.confirm) { return; }
+      // Fix: the bar was emptied while a question was open, hiding Fix and the bulk buttons. They stay now: a click
+      // asks its own question, which replaces the open one, so nothing is lost and no button is hidden.
       // A clean result says there is no next step (style guide 4, Success).
       if (state.status === "success") {
         parts.actions.appendChild(el("p", { class: "kit-muted", text: t("kit.state.nothing") }));

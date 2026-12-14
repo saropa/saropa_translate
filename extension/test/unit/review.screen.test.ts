@@ -402,6 +402,32 @@ describe("review screen", () => {
     assert.deepEqual(s.posted.pop(), { type: "confirm", tab: "review", confirmId: "c9" });
   });
 
+  it("an open question hides, demotes and disables none of the tab's other buttons", () => {
+    const labels = (node: FakeElement): string[] => node.findAll((el) => el.tagName === "button" && shown(el)).map((b) => b.textContent);
+    const plain = load();
+    plain.tab(viewOf(READY));
+    const asking = load();
+    asking.tab(viewOf(READY), { id: "c9", text: "Redo 3 texts in German with Qwen 3, 8B?", action: "Redo 3 Texts" });
+    const before = labels(plain.screen);
+    const during = labels(asking.screen);
+    for (const label of before) {
+      assert.ok(during.includes(label), `"${label}" vanished while a question was open`);
+    }
+    assert.ok(primaries(asking.screen).length >= primaries(plain.screen).length, "no primary was demoted");
+  });
+
+  it("the unreadable newer checks carry their own Check Again button, not a sentence telling to press Refresh", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const line = byClass(s.screen, "review-stricter-unknown")[0];
+    assert.ok(line.textContent.includes("The newer checks could not be read"));
+    assert.ok(!/Press Refresh/.test(line.textContent), "no instruction a button can do");
+    const retry = line.findAll((el) => el.tagName === "button" && el.textContent === "Check Again")[0];
+    assert.ok(retry, "Check Again sits in the same line");
+    retry.click();
+    assert.deepEqual(s.posted.pop(), { type: "refresh" });
+  });
+
   it("not checked yet shows skeleton rows; not available says why and how to fix it", () => {
     const s = load();
     s.tab(viewOf({ prereq: READY.prereq }));
