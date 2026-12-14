@@ -45,7 +45,7 @@ Files: `dashboard/js/screens/tabs/engines.js`, `extension/src/screens/tabs/engin
 `extension/src/screens/tabs/benchmark.ts`, both string files.
 Tests: as W4.
 
-### W8 Style guide docs (last)
+### W8 Style guide docs (DONE)
 
 `docs/UI_STYLE_GUIDE.md` 2.1 (tab label Models, placement), 2.3 (Models uses the open project only), 2.4 (screen headers: "This PC" on
 machine-wide screens, the project name on project screens), 2.9 (scope areas). Not yet reworded because the tab rename
@@ -69,7 +69,7 @@ Leftovers (not done):
 - Section 14 rows not built: Engine "Translation files" step labeled "This project: {name}", the "This PC" label on "Allow on this PC" in After Translating, and the Languages background-runs line wording.
 - Translated copies (Arabic, French) of messages whose English changed keep the old English-keyed text until the translations are redone.
 - The new model row on Languages does not show which model a language uses now (the tool status does not expose it); it only sets and undoes.
-- `docs/UI_STYLE_GUIDE.md` is not reworded (W8).
+- `docs/UI_STYLE_GUIDE.md` 2.1, 2.3, 2.4, 2.9 reworded to the shipped structure (W8 done).
 Tests: `sidebar`, `inventory`, `settings.tab`, `projects.screen`, `projects.controller`, `languages.tab`, `screens.host`, `after.tab`, `agents`, `translators`, `benchmark.tab`, `engines.controller`, `engines.screen`, `runService.queue` (all under `extension/test/unit/`).
 
 ## Known leftovers from the finished audit (Appendix A of the original)

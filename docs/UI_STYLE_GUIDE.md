@@ -17,16 +17,23 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 ## 2. Structure rules
 
-1. **Three editor screens, translation first**: Translate (Translate, Review, Commit), Check (Problems, Reports,
-   Logs; the Issues record is Problems' History view), Setup (Engine, Models, Languages, After Translating, Settings, Projects). Translate's first
-   tab is the home: the Translate button or the steps that block it, the run's one line (4), and the language table
-   (Overview is no tab; its repair cards are on Problems, its project notes on Setup > Languages, its export
-   and Check Every Project on Reports). In its healthy default state the home shows the Translate button and closed section headers only (This run: languages, model, background runs, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
-   Languages holds the open project's own setup; After Translating holds the steps the project runs after a run (publishing, code generation): three visible lines per step, one Details toggle, at most six controls before any toggle opens; Settings is tool-wide; Projects is the tool-wide list of
-   projects (background runs on or off, priority, Open). The user meets Setup through the home's fix buttons.
+1. **Four sidebar sections, translation first**: Translate (Translate, Review, Commit), Check (Problems, Reports,
+   Logs; the Issues record is Problems' History view), Setup (Languages, After Translating, Project Settings), This PC
+   (Engine, Models, Projects, Background Helper, PC Settings). Tab ids: `projectSettings`, `helper`, `settings`;
+   Models is `benchmark`. Translate's first tab is the home: the Translate button or the steps that block it, the
+   run's one line (4), and the language table (Overview is no tab; its repair cards are on Problems, its project notes
+   on Setup > Languages, its export and Check Every Project on Reports). In its healthy default state the home shows the
+   Translate button and closed section headers only (This run: languages, model, background runs, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
+   Setup holds the open project's own setup: Languages (the project's languages and a model row per language), After
+   Translating (the steps the project runs after a run, publishing and code generation: three visible lines per step,
+   one Details toggle, at most six controls before any toggle opens) and Project Settings (the open project's
+   assistant choices and background runs). This PC holds what belongs to the machine, not the project: Engine (how
+   models run), Models (the one-line runtime status with Open Engine, and the model choice for the open project's
+   languages), Projects (the tool-wide list of projects: background runs on or off, priority, Open), Background Helper
+   and PC Settings (tool-wide). The user meets Setup through the home's fix buttons.
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
-2. **The sidebar** has three sections in the same order, Translate, Check, Setup; Setup is collapsed by
-   default. Entries are icon plus name. The only extra text is:
+2. **The sidebar** has four sections in the same order, Translate, Check, Setup, This PC; Setup and This PC are
+   collapsed by default. Entries are icon plus name. The only extra text is:
    - a count that asks for attention (Translate, Review, Commit, Problems), with its unit in the
      tooltip (Commit counts the translation files changed since the last commit; Problems has the error icon);
    - plain information, never a warning: the Projects entry's count of registered projects (tool-wide, shown with no folder open);
@@ -42,9 +49,10 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    icon shows only when nothing blocks (and hides while this window's translation runs); it starts the same run
    as the home's button and opens the home. Pause, Resume, Stop and reorder are on Activity only, not in the
    sidebar or its "..." menu.
-3. **The project is the folder open in the window.** No screen asks for or switches the project. Setup >
-   Projects is the one tool-wide list.
-4. **Every screen header** reads "Saropa Translate · Section", then the project folder, the last check time, a
+3. **The project is the folder open in the window.** No screen asks for or switches the project. Models uses the
+   open project only (its languages and their models); This PC > Projects is the one tool-wide list.
+4. **Every screen header** reads "Saropa Translate · Section", then "This PC" on machine-wide screens (the This PC
+   section) or the project name on project screens (Translate, Check, Setup), then the project folder, the last check time, a
    Refresh icon and an Expand All icon (hidden when nothing is closed). That is the only "Checked {time}" on the
    screen: no headline or card repeats it. It is the time of the check behind the tab's numbers. Only an older
    result shown under a failure carries its own "Last good check" time.
@@ -57,13 +65,15 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    is never opened by itself and never replaces Open Log on a screen.
 7. **No mockups.** Screens are built in the extension and judged from real screenshots.
 8. **Developer functions** show only with the Setup gear option "Show tool developer functions".
-9. **Settings is tool-wide**: the open project's assistant choices first, then background runs, then one
-   "Settings for all projects" section, all closed by default (a section that needs attention opens itself, so its
-   fix is on screen). A closed header says what is inside, or the worst status inside it. The healthy default is a
-   search box, the attention box and three headers (at most 6 controls). Inside the last section the groups sit
-   under plain task headings (Translating, Messages and screens, Folders and helper, AI assistants, This PC).
-   A tool term a new person does not know (translation memory) shows in plain words, with the tool's name and its
-   meaning in an (i) tooltip beside it, and the old name still finds the row in the search.
+9. **Scope areas.** Project Settings (Setup) is the open project's: its assistant choices first, then background
+   runs. PC Settings (This PC) is tool-wide: one "Settings for all projects" area plus the catalog of checked
+   projects. The This PC gear holds Developer functions and the daily online check. All sections are closed by
+   default (a section that needs attention opens itself, so its fix is on screen). A closed header says what is
+   inside, or the worst status inside it. The healthy default is a search box, the attention box and three headers
+   (at most 6 controls). Inside the tool-wide section the groups sit under plain task headings (Translating,
+   Messages and screens, Folders and helper, AI assistants, This PC). A tool term a new person does not know
+   (translation memory) shows in plain words, with the tool's name and its meaning in an (i) tooltip beside it, and
+   the old name still finds the row in the search.
 
 ## 3. Words
 
