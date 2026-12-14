@@ -271,8 +271,15 @@ describe("Compare Models: try one model against the one in use (Advanced)", () =
     assert.deepEqual(h.runs[0].args.slice(0, 4), ["engines", "trial", "--old", LLAMA]);
   });
 
-  it("says before any click that the llama.cpp model does not fit the free memory, and asks nothing", async () => {
-    const short = { ...llama("ready"), ram: { free_gb: 2.1 }, quants: [{ chosen: true, fits_now: false, need_now_gb: 20.5 }] };
+  it("tries the llama.cpp model while other apps hold memory: only a size too big for this PC stops it", async () => {
+    const busy = { ...llama("ready"), ram: { free_gb: 6 }, quants: [{ chosen: true, fits: true, fits_now: false, need_now_gb: 18.3 }] };
+    const h = harness({ engines: { ...engines(), llamacpp: busy } });
+    h.controller.focus!({ trial: LLAMA }, h.ctx);
+    assert.equal(h.state().quick.memory, null);
+  });
+
+  it("says before any click that the llama.cpp model is too big for this PC's memory, and asks nothing", async () => {
+    const short = { ...llama("ready"), ram: { free_gb: 2.1 }, quants: [{ chosen: true, fits: false, fits_now: false, need_now_gb: 20.5 }] };
     const h = harness({ engines: { ...engines(), llamacpp: short } });
     h.controller.focus!({ trial: LLAMA }, h.ctx);
     const memory = h.state().quick.memory;

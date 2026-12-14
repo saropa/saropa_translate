@@ -120,13 +120,16 @@ function trialModels(ctx: TabContext): TrialModel[] {
   return list.sort((a, b) => Number(b.inUse) - Number(a.inUse));
 }
 
-/** Too little free memory for the llama.cpp model when the trial would load it; null when it fits or is not needed. */
+/**
+ * Too little memory for the llama.cpp model when the trial would load it; null when it fits or is not needed. Only a
+ * size too big for this PC counts: less free memory now makes it slower, and the load no longer refuses it.
+ */
 function trialShort(ctx: TabContext, pick: TrialModel | null, used: TrialModel | null): { name: string; needGb: number | null; freeGb: number | null } | null {
   const llama = enginesData(ctx)?.llamacpp;
   const quant = llama?.quants.find((q) => q.chosen);
   // The trial loads both the chosen model and the one in use, so either being the llama.cpp model counts.
   const needed = [pick, used].some((m) => !!m && isLlamaTag(m.tag));
-  if (!llama || !needed || quant?.fits_now !== false) {
+  if (!llama || !needed || quant?.fits !== false) {
     return null;
   }
   return { name: modelName(llama.model), needGb: quant.need_now_gb ?? null, freeGb: llama.ram?.free_gb ?? null };

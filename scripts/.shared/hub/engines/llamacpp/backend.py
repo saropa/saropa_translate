@@ -10,12 +10,17 @@ list and its stop reasons work as for Ollama:
 3. ``llama-server`` is installed in the hub's folder and new enough for it
    (``build``);
 4. the quant: the ``llamacpp_quant`` setting, else ``fit.default`` (one
-   that fits free memory now, on disk first), and its files are all on disk;
+   on disk first, then one that fits free memory now), and its files are
+   all on disk;
 5. free card memory is read now (unknown refuses, like Ollama loads), and
    the expert split is worked out from it (``fit.live_split``), unless the
    ``llamacpp_n_cpu_moe`` setting fixes the count;
-6. free system memory covers the experts kept there (unknown refuses; the
-   refusal names the smaller quant that fits now and the apps to close);
+6. system memory can hold the experts kept there: the quant must fit this
+   PC's total memory, and at least ``MIN_FREE_RAM_GB`` must be free (unknown
+   refuses; the refusal names the smaller quant that fits now and the apps to
+   close). Less free memory than the experts need does not refuse: the model
+   file is memory-mapped, so the system reads the rest from disk, which is
+   slower (``memory_short`` keeps the numbers);
 7. the server starts. When it runs out of memory while loading, four more
    layers' experts move to system memory and it starts again, up to
    ``OOM_RETRIES`` times (the guide's tuning advice, done by the hub).
@@ -46,6 +51,9 @@ OOM_RETRIES = 3
 # larger context than the run asks for costs little and spares a restart when one string needs more.
 MIN_CONTEXT = 8192
 LOG_NAME = "llama-server.log"
+# Estimate: llama-server's own buffers in system memory (the experts there are read from the memory-mapped file).
+# Under this much free memory a start is refused; above it, a shortfall only makes the model slower.
+MIN_FREE_RAM_GB = 2.0
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -218,6 +226,8 @@ class LlamaCppBackend:
             self.server = Server(self.port, timeout=self.timeout)
         self.started: Started | None = None
         self.loaded: str | None = None
+        # (needed, free) bytes of system memory when the last check started the model short of free memory; None otherwise.
+        self.memory_short: tuple[int, int] | None = None
         # The server's words for the last 5xx answer (the run's stop reason reads it, as for Ollama).
         self.last_error = ""
         # Kept for the run summary's interface; a llama.cpp load records no measured sizes.
@@ -346,13 +356,25 @@ class LlamaCppBackend:
         return fit.live_split(entry, quant, max(r.free for r in usable))
 
     def _check_ram(self, model: str, split: fit.Split, entry: catalog.Model | None = None) -> None:
-        """Free system memory must hold the experts kept there; the reserve is other programs' and is in use already.
+        """System memory must be able to hold the experts kept there; the reserve is other programs' and is in use.
+
+        Fix (owner: "the extension is refusing to use it in the compare models tab"): a start was refused whenever
+        free memory was under the experts' size, so on a 32 GB PC with an editor and a browser open (6-10 GB free)
+        Qwen4 never ran. The model file is memory-mapped: experts that do not fit the free memory are read from
+        disk as they are used, which is slower but works. A start is refused only when the quant does not fit this
+        PC's total memory, or less than ``MIN_FREE_RAM_GB`` is free; a shortfall otherwise is kept in
+        ``memory_short`` (need, free).
 
         A refusal names the smaller quant that fits now and the apps to close, when known (NotEnoughRam doc).
         """
         reading = self.resources.free_ram()
         need = fit.free_ram_need_bytes(split)
+        self.memory_short = None
         if reading.ok and reading.free >= need:
+            return
+        fits_pc = reading.ok and bool(reading.total) and split.ram_need_gb * fit.GB <= reading.total
+        if fits_pc and reading.free >= MIN_FREE_RAM_GB * fit.GB:
+            self.memory_short = (need, reading.free)
             return
         free = reading.free if reading.ok else 0
         smaller = None
