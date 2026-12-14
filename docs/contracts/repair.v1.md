@@ -45,7 +45,7 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 | `resource`, `key`, `locale` | string | The file, text and language of the row; all absent for `repair.skip.not_found`. `resource` is additive (absent from older tools) |
 
 `reason_key`: `repair.skip.no_safe_fix`, `repair.skip.ambiguous_position`,
-`repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.plural_needs_words` (a plural form
+`repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.span_exceeded` (a rule repair that would change more than its stated span or leave a stray space, mark or word; additive), `repair.skip.plural_needs_words` (a plural form
 whose words a copy cannot supply; the text stays as it is for a person), `repair.skip.markup_tokens` (a `[[x]]` token of an `html_tm` text was lost, added or renamed; only editing or translating again fixes it), `repair.skip.not_found` (a selected id that
 no longer matches anything).
 

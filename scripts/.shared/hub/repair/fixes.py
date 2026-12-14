@@ -69,6 +69,8 @@ NO_SAFE_FIX = "repair.skip.no_safe_fix"
 AMBIGUOUS_POSITION = "repair.skip.ambiguous_position"
 AMBIGUOUS_NAME = "repair.skip.ambiguous_name"
 STILL_BROKEN = "repair.skip.still_broken"
+# A rule repair that would change more than the span its rule states, or leave a structural defect (span_guard).
+SPAN_EXCEEDED = "repair.skip.span_exceeded"
 # A plural form whose words would need another ending than any text the value already has (plural_fix).
 PLURAL_NEEDS_WORDS = "repair.skip.plural_needs_words"
 NOT_FOUND = "repair.skip.not_found"

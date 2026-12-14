@@ -43,7 +43,8 @@ from hub.write import commit as commit_mod
 from hub.write.backup import BackupError, RunBackup
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
-from . import brand_fix, code_token_fix, fixes, gloss_fix, kinds, label_tail_fix, label_verb_fix, placeholder_extra_fix
+from . import (brand_fix, code_token_fix, fixes, gloss_fix, kinds, label_tail_fix, label_verb_fix, placeholder_extra_fix,
+               span_guard)
 
 SCHEMA = "repair.v1"
 APPLY_SCHEMA = "repair-apply.v1"
@@ -359,6 +360,10 @@ def candidate(row: Row) -> fixes.Fix:
     # behind and may not create a finding the text did not have before (a soft one included).
     if fix.kind in RULE_TARGETS and not _rule_result_clean(row, fix):
         raise fixes.NoFix(fixes.STILL_BROKEN)
+    # And it may change only the span its rule states (no wider rewrite, no new stray space, punctuation, script or
+    # word): the guard compares old and new value alone, so a defect inside one rule cannot slip a rewrite through.
+    if fix.kind in RULE_TARGETS and span_guard.violation(fix.kind, english, value, fix.after, row.ctx.locale):
+        raise fixes.NoFix(fixes.SPAN_EXCEEDED)
     return fix
 
 

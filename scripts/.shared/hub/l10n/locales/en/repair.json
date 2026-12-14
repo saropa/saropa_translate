@@ -19,6 +19,7 @@
   "repair.skip.ambiguous_position": "The place for the missing part is not certain.",
   "repair.skip.ambiguous_name": "It is not certain which name belongs where.",
   "repair.skip.still_broken": "The repaired text would still fail the checks.",
+  "repair.skip.span_exceeded": "The fix would change more of the text than the problem needs, or leave a stray space, mark or word, so it is not offered. Edit the text, or translate it again.",
   "repair.skip.plural_needs_words": "A copy of another plural form would give some numbers the wrong word ending. Write this form with Edit, or translate the text again.",
   "repair.skip.markup_tokens": "The [[x]] tokens of this text were lost, added, renamed or put in an order no rule can settle, so no automatic fix is safe. Edit the text, or translate it again.",
   "repair.skip.not_found": "This problem no longer exists.",

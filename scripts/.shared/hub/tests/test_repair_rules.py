@@ -12,6 +12,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -26,7 +27,7 @@ import write_project as wp  # noqa: E402
 
 from hub.cli import repair as repair_cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
-from hub.repair import engine, fixes, kinds, rule_common  # noqa: E402
+from hub.repair import engine, fixes, kinds, placeholder_extra_fix, rule_common, span_guard  # noqa: E402
 from hub.settings import register  # noqa: E402
 from hub.validate import HARD, ValidateContext, validate  # noqa: E402
 
@@ -420,6 +421,94 @@ class PlanTests(unittest.TestCase):
                            SimpleNamespace(english="{count} contacts", value="{anzahl} Kontakte", key="a"), SimpleNamespace(),
                            ValidateContext("de", "generic"))]
         self.assertNotIn("rule", engine.plan(rows).as_dict()["repairs"][0])
+
+
+class SpanGuardTests(unittest.TestCase):
+    """``span_guard``: a rule repair may change only its stated span and leave no structural defect.
+
+    The accepted cases are real stored values the preview offers (docs/analysis/rule_repair_audit.md); the refused
+    cases are those same values with one extra change, the kind of defect a faulty rule could make.
+    """
+
+    # (kind, English, before, after, locale): one real row of each rule kind.
+    REAL = (
+        ("remove_extra_placeholder", "Found problems. The step's log lists them.",
+         "Problèmes trouvés (code de sortie {code})", "Problèmes trouvés", "fr"),
+        ("remove_extra_placeholder", "Texts are waiting to be translated",
+         "{count} textes sont en attente de traduction", "Textes sont en attente de traduction", "fr"),
+        ("remove_extra_placeholder", "{meaning}", "رمز الخروج {code}: {meaning}", "{meaning}", "ar"),
+        ("append_label_placeholder", "Download {version}, {size}", "Télécharger", "Télécharger {version}, {size}", "fr"),
+        ("restore_brand_term", "Saropa Translate's records", "Les propres enregistrements de l'outil",
+         "Les propres enregistrements de Saropa Translate", "fr"),
+        ("restore_brand_term", "Saropa Translate keeps this until it is saved to the project.",
+         "يحتفظ الأداة بهذا حتى يتم حفظه في المشروع.", "يحتفظ Saropa Translate بهذا حتى يتم حفظه في المشروع.", "ar"),
+        ("remove_extra_brand", "Something needed for checking is missing. The Translate screen shows how to fix it.",
+         "Quelque chose Saropa manque. L'aperçu montre comment le réparer.",
+         "Quelque chose manque. L'aperçu montre comment le réparer.", "fr"),
+        ("restore_label_infinitive", "Update Entry", "Mise à jour de l'entrée", "Mettre à jour l'entrée", "fr"),
+        ("restore_label_infinitive", "Keep {count} Texts", "Gardez {count}", "Garder {count}", "fr"),
+        ("remove_english_gloss", "Not undone: {files} changed after this run, and Undo never overwrites a later change.",
+         "غير مُعادِلة: تم تغيير {files} بعد هذه التشغيل، ولا تقوم عملية \"إلغاء\" (Undo) بإعادة كتابة أي تغيير لاحق.",
+         "غير مُعادِلة: تم تغيير {files} بعد هذه التشغيل، ولا تقوم عملية \"إلغاء\" بإعادة كتابة أي تغيير لاحق.", "ar"),
+        ("restore_code_name", "model registry JSON (default: the tracked model_registry.json)",
+         "registre de modèles JSON (par défaut : le modèle_tracked_model_registry.json)",
+         "registre de modèles JSON (par défaut : le model_registry.json)", "fr"),
+        ("restore_command_words", "Choose a model: python scripts/translate.py models table, then python scripts/translate.py models choose.",
+         "اختر نموذجًا: python scripts/translate.py models الجدول، ثم python scripts/translate.py models اختر.",
+         "اختر نموذجًا: python scripts/translate.py models table، ثم python scripts/translate.py models choose.", "ar"),
+    )
+
+    def test_real_rows_pass(self):
+        """Each real repair of every rule kind is exactly its stated span: nothing is refused."""
+        for kind, english, before, after, locale in self.REAL:
+            with self.subTest(kind=kind, before=before):
+                self.assertIsNone(span_guard.violation(kind, english, before, after, locale))
+
+    def test_wider_rewrite_is_refused(self):
+        """The real value with one more word changed, per rule kind, is refused."""
+        refused = (
+            # Another word rewritten beside the deleted parenthetical.
+            ("remove_extra_placeholder", "Found problems. The step's log lists them.",
+             "Problèmes trouvés (code de sortie {code})", "Problèmes détectés"),
+            # Text (not only the placeholder) appended.
+            ("append_label_placeholder", "Download {version}, {size}", "Télécharger", "Télécharger la {version}, {size}"),
+            # A word of the sentence replaced, not the generic noun.
+            ("restore_brand_term", "Saropa Translate's records", "Les propres enregistrements de l'outil",
+             "Les Saropa Translate enregistrements de l'outil"),
+            # A second edit in the middle of the label.
+            ("restore_label_infinitive", "Keep {count} Texts", "Gardez {count} textes", "Garder {count} Textes"),
+            # A word of the sentence cut with the gloss.
+            ("remove_english_gloss", "Group the findings by check id",
+             "تجميع النتائج حسب معرف التحقق (check id)", "تجميع حسب معرف التحقق"),
+            # A piece of prose replaced beside the code name.
+            ("restore_code_name", "model registry JSON (default: the tracked model_registry.json)",
+             "registre de modèles JSON (par défaut : le modèle_tracked_model_registry.json)",
+             "registre de modèle JSON (par défaut : le model_registry.json)"),
+        )
+        for kind, english, before, after in refused:
+            with self.subTest(kind=kind):
+                self.assertIsNotNone(span_guard.violation(kind, english, before, after, "fr"))
+
+    def test_structure_defects_are_refused(self):
+        """A double space, a stray mark, a truncated word and a new script are refused whatever the rule."""
+        english, before = "Download {version}, {size}", "Télécharger"
+        for after in ("Télécharger  {version}, {size}", "Télécharger {version}, {size},", "Télécharger {version}, {size} ,",
+                      "Télécharg {version}, {size}", "Télécharger {version}, {size} 下载"):
+            with self.subTest(after=after):
+                self.assertIsNotNone(span_guard.structure_violation(english, before, after))
+        self.assertIsNone(span_guard.structure_violation(english, before, "Télécharger {version}, {size}"))
+
+    def test_engine_refuses_a_rule_that_rewrites_more_than_its_span(self):
+        """A rule whose result passes every validator but also changes a second word is refused with its own reason."""
+        english, value = "Found problems. The step's log lists them.", "Problèmes trouvés (code de sortie {code})"
+        wider = rule_common.diff_fix(placeholder_extra_fix.EXTRA_PLACEHOLDER, value, "Problèmes détectés")
+        rows = [r for r in rows_for(english, value, "fr") if r.kind == kinds.PLACEHOLDER]
+        with mock.patch.object(placeholder_extra_fix, "extra_fix", return_value=wider):
+            with self.assertRaises(fixes.NoFix) as cm:
+                engine.candidate(rows[0])
+        self.assertEqual(cm.exception.reason_key, fixes.SPAN_EXCEEDED)
+        # The real rule, unpatched, still gets its repair.
+        self.assertEqual(engine.candidate(rows[0]).after, "Problèmes trouvés")
 
 
 class EndToEndTests(unittest.TestCase):
