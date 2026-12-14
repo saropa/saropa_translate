@@ -54,6 +54,11 @@ os.environ["SAROPA_TRANSLATE_SETTINGS_DIR"] = _SETTINGS.name
 _LOGS = tempfile.TemporaryDirectory(prefix="saropa_translate_test_logs_")
 atexit.register(_LOGS.cleanup)
 os.environ["SAROPA_TRANSLATE_LOG_DIR"] = _LOGS.name
+# The machine-wide GPU lock record (hub/translate/gpu_lock.py) goes to a throwaway folder, so a test run never
+# sees or blocks on a real job of the Workspace extension, and never leaves a record in the real temp folder.
+_GPU = tempfile.TemporaryDirectory(prefix="saropa_translate_test_gpu_lock_")
+atexit.register(_GPU.cleanup)
+os.environ["SAROPA_GPU_LOCK_DIR"] = _GPU.name
 # No run-it, no target, no machine translation inside tests.
 for _name in ("SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_TARGET",
               "SAROPA_I18N_MACHINE_TRANSLATE"):

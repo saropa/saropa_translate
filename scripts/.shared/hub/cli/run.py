@@ -94,7 +94,7 @@ from hub.translate.parking import (
 from hub.project_config import ConfigError
 from hub.repair import after_run
 from hub.settings import registry
-from hub.translate import holding, holding_store, loading, nearby, preview, runner
+from hub.translate import gpu_lock, holding, holding_store, loading, nearby, preview, runner
 from hub.translate.ladder import LadderEngine
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, end_run, open_runs
@@ -1232,6 +1232,26 @@ def _item_reporter(total: int, per_language: dict[str, int] | None = None, run_i
 
 def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str,
                should_pause=None, pause_at_language=None, keep: list[dict] | None = None) -> int:
+    """Take the machine-wide GPU lock, then :func:`_run_models`; another job holding it ends the run with its cause.
+
+    Why here: every model load of this tool (a run, a redo, a preview, a resume) passes through this function, so
+    one place keeps two GPU jobs from loading models at once, including a job the Saropa Workspace extension or
+    Contacts' old script started (``hub.translate.gpu_lock``). Nothing was loaded or written when it refuses, so
+    the exit is the stopped one and the cause line names who holds the GPU and what to do.
+    """
+    try:
+        with gpu_lock.holding():
+            return _run_models(plan, settings, backend, run_id, should_pause, pause_at_language, keep)
+    except gpu_lock.GpuLockHeld as exc:
+        who = exc.holder
+        # The English line is for the console; a screen words the cause from the facts.
+        _common.err(t("engine.run.gpu_lock_held", name=who.name, holder=who.label or t("engine.run.gpu_lock_other")))
+        causes.report("gpu_lock_held", name=who.name, holder=who.label, pid=who.pid or None)
+        return EXIT_STOPPED
+
+
+def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str,
+                should_pause=None, pause_at_language=None, keep: list[dict] | None = None) -> int:
     """Each model's strings in turn: load (with step-down), translate, unload. Tests pass a fake backend.
 
     *keep* (``run --preview``, UI plan 4.8) receives every answer instead of

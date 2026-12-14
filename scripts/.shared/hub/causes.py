@@ -87,6 +87,9 @@ CODES: tuple[str, ...] = (
     "disk_full", "backup_failed", "pc_memory", "python_package_missing", "tool_settings_damaged",
     "tool_records_damaged", "helper_running", "key_unreadable", "git_failed", "network",
     # How a translation run ended.
+    # Another job (the Saropa Workspace extension, Contacts' old script, a second tool window) holds the machine-wide
+    # GPU lock (hub.translate.gpu_lock), so no model was loaded and nothing was written.
+    "gpu_lock_held",
     "run_stopped", "values_restored", "writes_refused", "all_held", "canceled",
     # The owner paused the run (run --pause-file); the rest waits for a resume.
     "run_paused",

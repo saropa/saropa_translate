@@ -81,6 +81,7 @@ Meaning check: a refused connection is `ollama_not_running`. Any other failure o
 | `tool_settings_damaged` | The tool's saved settings do not read | Saropa's saved settings cannot be read: {detail} | Correct that file, or save the setting again on Setup > Settings. | Open File, else Open Settings |
 | `tool_records_damaged` | A record or journal line does not read | A record saved by Saropa cannot be read: {detail} | Remove the damaged line from that file. | Open File |
 | `helper_running` | Second background helper | Another background helper is already running. | Stop it where it was started. | none |
+| `gpu_lock_held` | Another job (the Saropa Workspace extension, Contacts' old script, a second window) holds the machine-wide GPU lock file `saropa-workspace-locks/<name>.lock` in the temp folder (`hub.translate.gpu_lock`); refused before any model loads | {holder} is using the GPU, so the run did not start. | Wait for that job to finish, then press the button again. Nothing was written. | none |
 | `key_unreadable` | Stored service key cannot be decrypted | The saved service key cannot be read. | Store the service key again on Setup > Engine. | Open Engine |
 | `git_failed` | A git command fails | Git did not finish: {detail} | Check that Git is installed and the folder is a repository. | none |
 | `network` | Online lookup unreachable | The online lookup could not be reached. | Check the internet connection. | none |
