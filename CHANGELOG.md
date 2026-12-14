@@ -30,22 +30,19 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     the open section included. Untagged older versions with no link stay as they are.
 
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
-- Error audit groups G3, G5 and G6 closed: timers, void promises, listener bodies and child processes in screens, checks, services, git and siblings now report through the one error facility, and non-JSON check output, an unreadable Python probe, bad lookup and render reply lines, a failed process list, git start failures and a failing Chats lookup are reported with their source named; tests in `extension/test/unit/errorCoverage.test.ts`.
-- Resolve Conflict now merges plural branches (the other side's "=1" singular is no longer dropped when one side is kept) and, for texts differing only in edge whitespace, keeps the side matching English (joiners ", " and "; ").
     user would notice. Sections are separated by a --- line.
 
     Published version: "version" in extension/package.json.
 -->
-- The extension's code is bundled into one `out/extension.js` with esbuild (new dev dependency) by `build.py package`, so the .vsix holds one extension JavaScript file instead of 147 and vsce's bundle warning is gone; the package check now requires `main` to be that bundle and refuses other extension code or a relative require left in it.
-- One brand and do-not-translate list: `hub/spans/brand_list.py` holds the shipped terms once (scopes parser, shield, whole_string) and returns shipped + tool-wide `do_not_translate` + project terms + accepted suggestions; the span parser, `mt_fallback`, `dictionaries`, `bad_translations`, source lint and the validate parse cache and memo key read it, so the tool-wide setting now reaches masking and `dnt.count`; decisions persist in `settings/brand_list.json`; `test_brand_list.py` covers it.
 
 ---
 
-## [0.10.0] - Unreleased
+## [0.10.0] - 2026-12-14
 
 Problems gains a Brief for AI Tool and a one-button Fix This Language for developers who do not read the language, a new For Translators tab holds the manual tools, brand words can be managed on Setup > Languages, more problems are fixed by automatic rule repairs with Undo, problem codes in the editor are readable names, and a failed action now says so where it was clicked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-0)
 
 ### Added
+
 - A guard test fails when a check kind's declared steps (ids, indexes, total) differ from the commands it runs or a multi-command kind declares none; the Steps-after-translating, Brand words, Handover and Project settings checks now name their steps in the header.
 - Translate > Activity: a running job's card has a Force Stop button (new helper action `jobs.kill`) that ends only that job's process tree at once, leaves other projects' jobs running, and leaves the job paused (reason `force_stopped`) so Resume continues from the finished texts; the card says the text in flight was lost and is translated again.
 - Setup > Projects shows a neutral Running badge (with the running job's current item) on the project row whose background job is running, updating live with Activity, and the sidebar's Projects entry carries a count pill of the registered projects.
@@ -71,13 +68,14 @@ Problems gains a Brief for AI Tool and a one-button Fix This Language for develo
 - Setup > Languages shows the model each language uses now beside its model pick (its name, or Default when it follows the default); the engine status now lists each language's own model (`locale_models`)
 
 ### Fixed
+
 - Automatic rule repairs no longer write a wrong sentence into a stale translation: the extra-placeholder, extra-brand, lost-placeholder-label and brand-restore rules now refuse a text whose sentence count differs from English, a count that opens a sentence, a label that lost a word, a name token after a preposition, and a brand swap beside a menu path; refused texts stay for retranslation, the Brief for AI Tool and the checker findings (16 of the 59 rule repairs on this project).
 - A card with several buttons waiting on a running job now shows "Waits for the current run to finish." once, beside the first waiting control, and every other waiting button in the card points at it, instead of repeating the line up to four times (Languages files card, Overview repairs card).
-- **Check Result: an unreadable language file is explained in plain words.** The warning and the text's line say the file cannot be read because its content is no longer valid, and to undo the edit or fix the file, with an Open File button on it; the parser's own message moved to a `detail` field for the log.
-- **Check Result: a follow-up brief whose own backup folder is gone says so.** It used to blame the first brief's backup record; it now names the follow-up's own backup and offers that folder to open.
-- **Projects spelled "Foo" and "foo" no longer share briefs or backup folders on Windows and macOS.** The spelling that made a briefs or backup folder owns it, and any other spelling reads and writes nothing there.
-- **Undo AI Edits from a stale window refreshes its card.** When the tool refuses because the run was already undone, the card reads the brief again, so the result says undone and the Undo button goes away.
-- **Brief card: Check Result stays beside the reason when no edit was checked yet.** The backup-folder warning no longer hides it, because a new check is what records the edits and offers Undo; the folder fix stays on its own warning.
+- Check Result: an unreadable language file is explained in plain words; the warning and the text's line say the file cannot be read because its content is no longer valid, and to undo the edit or fix the file, with an Open File button on it; the parser's own message moved to a `detail` field for the log.
+- Check Result: a follow-up brief whose own backup folder is gone says so; it used to blame the first brief's backup record; it now names the follow-up's own backup and offers that folder to open.
+- Projects spelled "Foo" and "foo" no longer share briefs or backup folders on Windows and macOS; the spelling that made a briefs or backup folder owns it, and any other spelling reads and writes nothing there.
+- Undo AI Edits from a stale window refreshes its card; when the tool refuses because the run was already undone, the card reads the brief again, so the result says undone and the Undo button goes away.
+- Brief card: Check Result stays beside the reason when no edit was checked yet; the backup-folder warning no longer hides it, because a new check is what records the edits and offers Undo; the folder fix stays on its own warning.
 - PC Settings, Project Settings and Background Helper no longer share one set of screen state: opening the second This PC tab left the first stale or drawn as the wrong view. Messages and buttons that named the old Settings place now open the right page: Allow Changes causes open Project Settings, the helper notice and a failed restart open Background Helper, and the status menu hint names Background Helper.
 - The reason shown beside a waiting button (Translate while another job runs) is sized from the 12 px small text token instead of a literal 0.92em, so it matches the type scale.
 - Buttons on Overview and Setup > Languages that wait for a running job now say so beside the button ("Waits for the current run to finish.") instead of just greying out.
@@ -230,24 +228,30 @@ Problems gains a Brief for AI Tool and a one-button Fix This Language for develo
 - Tests for the go-between under `-I` (`hub/tests/test_engines_detach_isolated.py`), the error log flood guard, fail-closed redaction and pipe handling (`hub/tests/test_crash.py`), the quiet app database (`hub/tests/test_active_store_quiet.py`), and the other fixes above in their own test files.
 - Extension l10n bundle regenerated with `node tools/l10n.js`: adds "PC Settings", "Background Helper", "Project Settings" and "Runs translations in the background while this PC is idle.", drops the unused "Settings", so `contract.test.ts` passes.
 - Tests and inventory rows for the brands and handover commands: `brand_suggest` fixtures fixed, inventory rows added in `extension/src/inventory.ts`, and the brands command listed in the entry dispatch tests and `scripts/README.md`.
-
----
+- Error audit groups G3, G5 and G6 closed: timers, void promises, listener bodies and child processes in screens, checks, services, git and siblings now report through the one error facility, and non-JSON check output, an unreadable Python probe, bad lookup and render reply lines, a failed process list, git start failures and a failing Chats lookup are reported with their source named; tests in `extension/test/unit/errorCoverage.test.ts`.
+- Resolve Conflict now merges plural branches (the other side's "=1" singular is no longer dropped when one side is kept) and, for texts differing only in edge whitespace, keeps the side matching English (joiners ", " and "; ").
+- The extension's code is bundled into one `out/extension.js` with esbuild (new dev dependency) by `build.py package`, so the .vsix holds one extension JavaScript file instead of 147 and vsce's bundle warning is gone; the package check now requires `main` to be that bundle and refuses other extension code or a relative require left in it.
+- One brand and do-not-translate list: `hub/spans/brand_list.py` holds the shipped terms once (scopes parser, shield, whole_string) and returns shipped + tool-wide `do_not_translate` + project terms + accepted suggestions; the span parser, `mt_fallback`, `dictionaries`, `bad_translations`, source lint and the validate parse cache and memo key read it, so the tool-wide setting now reaches masking and `dnt.count`; decisions persist in `settings/brand_list.json`; `test_brand_list.py` covers it.
 - Tests for the one-click paths (commit check, switches, sign-in; irreversible deletes still ask), the failed process list report, the test-count child exit record, the safe_read sites (json_io, audit_coverage, followups, manifest migration, display parse, JSON scalar), the keyscan close-failure log and the no-override llama.cpp backend.
 - Models tab hosts the Engine controller for the moved parts (`engine:` op prefix, per-variant anchors in engines.js `create("models")`), with tests for every moved confirmation anchor.
 - UI style guide 2.1, 2.3, 2.4 and 2.9 reworded to the shipped structure: sidebar sections Translate, Check, Setup, This PC, their tabs, the This PC header label and the scope areas.
 - Seven failing guard tests fixed: the translators strings file joins the hub's translation config, crash.py and brand_list.py are listed as non-catalog writers, the dashboard script guard exempts error-log context labels, the test selector ignores folders a test makes itself, the screens command reads camelCase tab ids (projectSettings), and the locale-filter check reads _main.
+
+---
 
 ## [0.9.1] - 2026-12-14
 
 A release run no longer stops on a branch behind origin or on notes in the tree, and no longer hangs on a test that reads the keyboard. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-1)
 
 ### Fixed
+
 - `publish.py`: a branch behind origin is pulled with `git pull --rebase` (uncommitted edits kept with `--autostash` when no incoming commit touches them) instead of failing; a pull that cannot be done says what failed, why and what to do, and leaves the tree as it was.
 - `publish.py`: edits to CHANGELOG.md and to the `bugs/`, `plans/`, `research/` and `reports/` folders no longer fail the clean-tree check (they are named in a note); source edits still fail, with the reason and the command.
 - `publish.py`: the tag and the GitHub release name the release commit itself, so another session committing during the run no longer skips the GitHub release with "HEAD is not the release commit".
 - `publish.py`: the build and its tests run with closed stdin, so a test that waits for the keyboard ends at once instead of hanging the release behind the progress bar.
 
 ### Internal
+
 - `docs/analysis/publish_failures.md` tabulates all 30 logged publish runs with the root cause of each failure; `tests/test_publish_robust.py` covers the four fixes.
 
 ---
@@ -257,6 +261,7 @@ A release run no longer stops on a branch behind origin or on notes in the tree,
 Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-0)
 
 ### Added
+
 - The `site` command (`translate.py site <project> status|extract|build|gate|sitemap|generate|scope|test_run`) runs a website's page texts and pages from the Website tab: it refreshes the catalogs, builds localized pages, applies the publish gate, writes the sitemap, runs the generators, sets which catalogs a translation run skips, and plans the German test run by handing over its command without ever starting it; the prepared saropa.com settings and migration plan are in `docs/migrations/saropa_com/`.
 - Setup > After Translating offers three more ready-made step sets: Flutter's `flutter gen-l10n`, Contacts' Dart commit guards (entry file shape and arb_translate overrides, run before the commit) and Contacts' static JSON bundle audit (before the commit) with its strip of rejected values (button only). A step that starts `flutter` or `dart` now checks first that the program exists on this PC (the PATH, `FLUTTER_ROOT`, `DART_SDK` and the usual install folders; a found SDK is put on the step's PATH) and, when it does not, says on its card which one is missing and how to install it.
 - A translation run now honors the machine-wide GPU lock the Saropa Workspace extension and Contacts' old script share (`saropa-workspace-locks/nllb-gpu.lock` in the temp folder, name from `SAROPA_GPU_LOCK_NAME`): while another job holds it the run is refused before any model loads, and the run card says which job holds the GPU and to wait for it.
@@ -338,6 +343,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - A Website tab on the Translate screen for projects with a website: preview and update the page texts, see which languages pass the publish gate (each held language has a Translate button), build the pages, the sitemap and the generated pages, choose which text files translation runs skip (saved to the project's settings), and plan a small German test run whose command is shown and copied (the tool never starts it; Run German Test asks first) and then check each text's result.
 
 ### Fixed
+
 - A word said twice in a row in an answer where the English does not repeat it ("Neuen Kontakt Kontakt", "idrettsdag" at the end of one line and the start of the next) is now refused at any share of the text, not only at half or more (new hard check `loop.adjacent`, validator version 18): the answer is held and asked again with each word written once, never written to the translation files; English that repeats a word ("bye bye") and languages written without spaces are unchanged, and `levels preview` lists texts already written.
 - A new `static_json` language file whose English file contains lists of objects (including a top-level list) is now created with the English file's shape, with no English text copied, and the run fills each item: it was refused with "copy the English file by hand". A list of plain texts is still refused, and the card says so.
 - A language skipped because its file still holds git merge-conflict markers now says so on the Run and Translate screen (language row, run notice and helper job status) and offers Resolve Conflict with an Open File link in the same card, instead of only "cannot be read" (new cause code merge_conflict).
