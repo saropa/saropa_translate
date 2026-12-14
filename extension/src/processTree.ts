@@ -15,6 +15,10 @@
  *   3. each pid is checked once more, with its creation time, right before it is ended (a pid reused in between is skipped);
  *   4. this process and the pid being walked from are never in the list.
  *
+ * The process table is read from the first Windows source that answers: PowerShell, then wmic (present on every
+ * supported Windows build that still ships it, and needing no PowerShell). If no source answers, only the live tree is
+ * ended and the caller is told (onDegraded) so it can say so in plain words.
+ *
  * No vscode import. Spawn and platform are injectable so every path has a test with fake process-table data.
  */
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
@@ -29,8 +33,13 @@ export interface ProcRow {
   created: number;
 }
 
-/** Longest the table query may take before the kill falls back to the plain tree kill. */
+/** Longest the PowerShell table query may take before the next source is tried. */
 export const SNAPSHOT_TIMEOUT_MS = 8000;
+/**
+ * Longest the wmic table query (and its re-check before the kill) may take. Shorter than PowerShell's: wmic starts
+ * fast when it exists, and the sources run one after the other, so the live-tree kill must not wait long for it.
+ */
+export const WMIC_TIMEOUT_MS = 4000;
 
 /** When this extension spawned each child (ms), and which children lead their own process group (POSIX). */
 const spawnedAt = new WeakMap<object, number>();
@@ -82,6 +91,41 @@ export function parseProcessTable(text: string): ProcRow[] {
 }
 
 /**
+ * Read the wmic table (`wmic process get ProcessId,ParentProcessId,CreationDate /format:csv`) into rows. The csv header
+ * names the columns (their order is not fixed), and CreationDate is the CIM text yyyymmddHHMMSS.ffffff+UUU (UUU is the
+ * UTC offset in minutes) which is converted to ms since 1970 with the same millisecond floor the PowerShell source uses.
+ * Anything unreadable is skipped; an unreadable table is empty and the caller falls back.
+ */
+export function parseWmicTable(text: string): ProcRow[] {
+  // wmic pads its piped output with NULs or stray carriage returns depending on the console code page.
+  const lines = text.replace(/\u0000/g, "").split(/\r*\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  const header = (lines.shift() ?? "").split(",").map((h) => h.trim().toLowerCase());
+  const iPid = header.indexOf("processid");
+  const iPpid = header.indexOf("parentprocessid");
+  const iCreated = header.indexOf("creationdate");
+  if (iPid < 0 || iPpid < 0 || iCreated < 0) {
+    return [];
+  }
+  const rows: ProcRow[] = [];
+  for (const line of lines) {
+    const cells = line.split(",");
+    const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\.(\d{6})([+-])(\d{3})$/.exec((cells[iCreated] ?? "").trim());
+    const pid = Number((cells[iPid] ?? "").trim());
+    const ppid = Number((cells[iPpid] ?? "").trim());
+    // A system row with no creation time cannot be ordered against its parent, so it is never a descendant.
+    if (!m || !Number.isInteger(pid) || !Number.isInteger(ppid) || (cells[iPid] ?? "").trim() === "" || (cells[iPpid] ?? "").trim() === "") {
+      continue;
+    }
+    const offsetMin = (m[8] === "-" ? -1 : 1) * Number(m[9]);
+    // The recorded time is local time at that offset; subtracting the offset gives UTC.
+    const created = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]))
+      - offsetMin * 60000 + Math.floor(Number(m[7]) / 1000);
+    rows.push({ pid, ppid, created });
+  }
+  return rows;
+}
+
+/**
  * Every process below `root` in the table, found by walking the recorded parent links downward. A dead parent's pid is
  * still the parent of its orphans, which is what a live-tree kill misses. `spawnedAtMs` is the fallback lower bound
  * when the root itself has already exited; with neither, nothing is returned (an unbounded walk could meet a recycled pid).
@@ -123,6 +167,24 @@ export function killScript(rows: readonly ProcRow[]): string {
     + "if ($q -and $q.CreationDate -and (([DateTimeOffset]$q.CreationDate).ToUnixTimeMilliseconds() -eq $x[1])) { Stop-Process -Id $x[0] -Force -ErrorAction SilentlyContinue } }";
 }
 
+/** A Windows source for the process table: the program, its fixed arguments, its time limit and its reader. */
+interface TableSource {
+  name: "powershell" | "wmic";
+  file: string;
+  args: string[];
+  timeoutMs: number;
+  parse: (text: string) => ProcRow[];
+}
+
+/** The sources in the order they are tried. Fixed text only; nothing here takes input. */
+const SOURCES: readonly TableSource[] = [
+  { name: "powershell", file: "powershell", args: ["-NoProfile", "-NonInteractive", "-Command", TABLE_SCRIPT], timeoutMs: SNAPSHOT_TIMEOUT_MS, parse: parseProcessTable },
+  { name: "wmic", file: "wmic", args: ["process", "get", "ProcessId,ParentProcessId,CreationDate", "/format:csv"], timeoutMs: WMIC_TIMEOUT_MS, parse: parseWmicTable },
+];
+
+/** Which source answered, or none when every source failed (only the live tree is then ended). */
+export type TableSourceName = TableSource["name"] | "none";
+
 /** Dependencies of the kill, replaced in tests. */
 export interface TreeDeps {
   platform?: NodeJS.Platform;
@@ -132,6 +194,11 @@ export interface TreeDeps {
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
   hostPid?: number;
+  /**
+   * Called once when no source could read the process table, so only the live tree was ended and orphans may remain.
+   * The caller words it where it already reports kill outcomes.
+   */
+  onDegraded?: (source: "none") => void;
 }
 
 /** Start a fixed program with no window and no shared pipes; never throws. Returns null when it could not start. */
@@ -185,9 +252,42 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
   const set = deps.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
   const clear = deps.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const startedMs = spawnedAt.get(child);
+  const hostPid = deps.hostPid ?? process.pid;
+
+  /**
+   * Read the table from one source. Calls back once with the rows, or null when the program could not start, failed,
+   * printed nothing readable or ran past its limit (then it is ended), so the next source can be tried.
+   */
+  const readTable = (source: TableSource, cb: (rows: ProcRow[] | null) => void): void => {
+    let done = false;
+    let out = "";
+    const reader = quiet(spawn, source.file, source.args, true);
+    if (!reader) {
+      cb(null);
+      return;
+    }
+    const settle = (text: string | null): void => {
+      if (done) {
+        return;
+      }
+      done = true;
+      clear(timer);
+      const rows = text === null ? [] : source.parse(text);
+      // An empty table is a failed read (a live table always lists this process at least).
+      cb(rows.length > 0 ? rows : null);
+    };
+    const timer = set(() => {
+      // The query hung: end the reader so Stop never depends on it.
+      plain(reader);
+      settle(null);
+    }, source.timeoutMs);
+    reader.stdout?.on("data", (d: Buffer | string) => { out += String(d); });
+    reader.on("error", () => settle(null));
+    reader.on("close", () => settle(out));
+  };
 
   /** End the tree under the root (the live parent links) and the descendants read from the table (the orphans). */
-  const finish = (descendants: ProcRow[]): void => {
+  const finish = (descendants: ProcRow[], via: TableSourceName): void => {
     // The live-tree kill first: it is what ended the tree before, and it needs no table.
     const killer = quiet(spawn, "taskkill", ["/pid", String(pid), "/T", "/F"], false);
     if (!killer) {
@@ -196,36 +296,53 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
       killer.on("error", () => plain(child));
       killer.unref?.();
     }
-    if (descendants.length > 0) {
+    if (via === "none") {
+      // No source answered: orphans may remain. Tell the caller so it can say so in plain words.
+      try {
+        deps.onDegraded?.("none");
+      } catch {
+        // A reporting failure must never stop the kill.
+      }
+      return;
+    }
+    if (descendants.length === 0) {
+      return;
+    }
+    if (via === "powershell") {
       // Each pid is verified against its creation time inside the script, so a pid reused since the read is skipped.
       const ender = quiet(spawn, "powershell", ["-NoProfile", "-NonInteractive", "-Command", killScript(descendants)], false);
       ender?.unref?.();
-    }
-  };
-
-  let done = false;
-  let out = "";
-  const reader = quiet(spawn, "powershell", ["-NoProfile", "-NonInteractive", "-Command", TABLE_SCRIPT], true);
-  if (!reader) {
-    finish([]);
-    return;
-  }
-  /** Run the kill once, with what was read (or nothing when the read failed or ran out of time). */
-  const settle = (text: string | null): void => {
-    if (done) {
       return;
     }
-    done = true;
-    clear(timer);
-    const rows = text === null ? [] : parseProcessTable(text);
-    finish(descendantsOf(pid, rows, startedMs, deps.hostPid ?? process.pid));
+    // wmic path: no PowerShell to verify inside, so the table is read again and only rows whose pid AND creation time
+    // are unchanged are ended (a pid reused since the first read has a new creation time and is skipped). A failed
+    // re-read ends nothing extra: guessing would risk an unrelated process.
+    const source = SOURCES.find((x) => x.name === "wmic") as TableSource;
+    readTable(source, (again) => {
+      const still = (again ?? []).filter((r) => descendants.some((d) => d.pid === r.pid && d.created === r.created) && r.pid !== hostPid && r.pid !== pid);
+      if (still.length === 0) {
+        return;
+      }
+      // taskkill takes repeated /pid; no /T, since the whole descendant set is already named.
+      const args = still.flatMap((r) => ["/pid", String(r.pid)]).concat(["/F"]);
+      quiet(spawn, "taskkill", args, false)?.unref?.();
+    });
   };
-  const timer = set(() => {
-    // The table query hung: end the reader and fall back to the live-tree kill so Stop never depends on it.
-    plain(reader);
-    settle(null);
-  }, SNAPSHOT_TIMEOUT_MS);
-  reader.stdout?.on("data", (d: Buffer | string) => { out += String(d); });
-  reader.on("error", () => settle(null));
-  reader.on("close", () => settle(out));
+
+  /** Try the sources in order; the first that answers decides, and none answering falls back to the live-tree kill. */
+  const attempt = (index: number): void => {
+    if (index >= SOURCES.length) {
+      finish([], "none");
+      return;
+    }
+    const source = SOURCES[index];
+    readTable(source, (rows) => {
+      if (rows === null) {
+        attempt(index + 1);
+        return;
+      }
+      finish(descendantsOf(pid, rows, startedMs, hostPid), source.name);
+    });
+  };
+  attempt(0);
 }

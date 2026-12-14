@@ -7,7 +7,7 @@ import * as assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { describe, it } from "node:test";
 
-import { ProcRow, SNAPSHOT_TIMEOUT_MS, descendantsOf, groupOptions, killScript, killTree, noteSpawned, parseProcessTable } from "../../src/processTree";
+import { ProcRow, SNAPSHOT_TIMEOUT_MS, WMIC_TIMEOUT_MS, descendantsOf, groupOptions, killScript, killTree, noteSpawned, parseProcessTable, parseWmicTable } from "../../src/processTree";
 import { FakeChild, FakeTimers } from "./fakeChild";
 
 const HOST = 100;
@@ -24,9 +24,14 @@ function child(pid: number | undefined): FakeChild & { plainKills: number } {
 }
 
 /** A spawn double: records each program and its arguments; the table query answers with `table` (or never, when null). */
-function rig(table: string | null, spawnFails = false) {
+function rig(table: string | null, spawnFails = false, wmic: string | null | "missing" | string[] = "missing") {
+  // wmic answers: a text, null (hangs), "missing" (cannot start), or a list answered one per call (read, then re-check).
+  let wmicCall = 0;
   const calls: Array<{ file: string; args: string[]; child: FakeChild }> = [];
   const spawn = ((file: string, args: string[]) => {
+    if (file === "wmic" && wmic === "missing") {
+      throw new Error("ENOENT");
+    }
     if (spawnFails) {
       throw new Error("no such program");
     }
@@ -35,6 +40,13 @@ function rig(table: string | null, spawnFails = false) {
     const isTable = file === "powershell" && args[args.length - 1].startsWith("Get-CimInstance Win32_Process | Where-Object");
     if (isTable && table !== null) {
       setImmediate(() => { c.stdout.emit("data", table); c.emit("close", 0); });
+    }
+    if (file === "wmic") {
+      const answer = Array.isArray(wmic) ? wmic[wmicCall] : wmic;
+      wmicCall += 1;
+      if (typeof answer === "string") {
+        setImmediate(() => { c.stdout.emit("data", answer); c.emit("close", 0); });
+      }
     }
     return Object.assign(c, { unref: () => undefined }) as unknown as ChildProcess;
   });
@@ -52,6 +64,24 @@ describe("parseProcessTable", () => {
   it("an unreadable table is empty", () => {
     assert.deepEqual(parseProcessTable("not json"), []);
     assert.deepEqual(parseProcessTable(""), []);
+  });
+});
+
+/** A wmic csv line with the columns in wmic's own (alphabetical) order. */
+const wmicLine = (created: string, ppid: number, pid: number) => `HOST,${created},${ppid},${pid}`;
+const WMIC_HEAD = "Node,CreationDate,ParentProcessId,ProcessId";
+
+describe("parseWmicTable", () => {
+  it("reads rows by header, converts the CIM time with its offset, and tolerates CR/NUL noise", () => {
+    // 2026-12-14 12:00:00.123456 at +060 minutes is 11:00:00.123 UTC.
+    const text = `\r\r\n${WMIC_HEAD}\r\r\n${wmicLine("20261214120000.123456+060", 1, 4)}\r\r\n\u0000\r\r\n`;
+    assert.deepEqual(parseWmicTable(text), [row(4, 1, Date.UTC(2026, 11, 14, 11, 0, 0) + 123)]);
+    assert.deepEqual(parseWmicTable(`${WMIC_HEAD}\n${wmicLine("20261214120000.000000-300", 1, 4)}`), [row(4, 1, Date.UTC(2026, 11, 14, 17, 0, 0))]);
+  });
+  it("skips rows with no creation time or a non-numeric pid; a missing column or empty text is an empty table", () => {
+    assert.deepEqual(parseWmicTable(`${WMIC_HEAD}\nH,,0,0\nH,20261214120000.000000+000,1,x`), []);
+    assert.deepEqual(parseWmicTable("ProcessId,Name\n4,a"), []);
+    assert.deepEqual(parseWmicTable(""), []);
   });
 });
 
@@ -160,6 +190,96 @@ describe("killTree on Windows", () => {
     killTree(c as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never });
     assert.equal(c.plainKills, 1);
     assert.equal(r.calls.length, 0);
+  });
+});
+
+/** wmic table text for the given rows (pid, ppid, created ms), created in UTC. */
+function wmicTable(rows: ProcRow[]): string {
+  const stamp = (ms: number) => {
+    const d = new Date(ms);
+    const p = (n: number, w = 2) => String(n).padStart(w, "0");
+    return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}.${p(d.getUTCMilliseconds(), 3)}000+000`;
+  };
+  return [WMIC_HEAD, ...rows.map((r) => wmicLine(stamp(r.created), r.ppid, r.pid))].join("\r\r\n");
+}
+
+describe("killTree source chain on Windows", () => {
+  // Creation times are real-looking ms so the wmic text round-trips exactly.
+  const T = Date.UTC(2026, 11, 14, 10, 0, 0);
+  const rows = [row(200, 1, T), row(300, 200, T + 100), row(400, 300, T + 200), row(777, 1, T + 50)];
+  const noPs = (r: ReturnType<typeof rig>) => r.calls.filter((x) => x.file === "powershell").length;
+
+  it("PowerShell missing: wmic supplies the table, the descendants are re-checked and ended with taskkill, never the unrelated pid", async () => {
+    const text = wmicTable(rows);
+    const r = rig("garbage", false, [text, text]);
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST });
+    for (let i = 0; i < 5; i += 1) { await later(); }
+    const kills = r.calls.filter((x) => x.file === "taskkill");
+    assert.deepEqual(kills[0].args, ["/pid", "200", "/T", "/F"]);
+    assert.deepEqual(kills[1].args, ["/pid", "300", "/pid", "400", "/F"]);
+    assert.equal(noPs(r), 1, "PowerShell was tried once and not used to end anything");
+  });
+
+  it("wmic is used only after PowerShell answered nothing readable, and PowerShell wins when it answers", async () => {
+    const ok = rig(JSON.stringify(rows.map((x) => ({ p: x.pid, pp: x.ppid, c: x.created }))), false, wmicTable(rows));
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: ok.spawn as never, hostPid: HOST });
+    for (let i = 0; i < 4; i += 1) { await later(); }
+    assert.equal(ok.calls.filter((x) => x.file === "wmic").length, 0);
+  });
+
+  it("a pid reused between the read and the re-check (new creation time) is not ended", async () => {
+    const reused = rows.map((x) => (x.pid === 400 ? row(400, 300, T + 9000) : x));
+    const r = rig("garbage", false, [wmicTable(rows), wmicTable(reused)]);
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST });
+    for (let i = 0; i < 5; i += 1) { await later(); }
+    assert.deepEqual(r.calls.filter((x) => x.file === "taskkill")[1].args, ["/pid", "300", "/F"]);
+  });
+
+  it("a failed re-check ends nothing beyond the live tree", async () => {
+    const r = rig("garbage", false, [wmicTable(rows), "junk"]);
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST });
+    for (let i = 0; i < 5; i += 1) { await later(); }
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 1);
+  });
+
+  it("the host pid and the spawned root are never named by the wmic path", async () => {
+    const withHost = [...rows, row(HOST, 200, T + 300)];
+    const text = wmicTable(withHost);
+    const r = rig("garbage", false, [text, text]);
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST });
+    for (let i = 0; i < 5; i += 1) { await later(); }
+    assert.doesNotMatch(r.calls.filter((x) => x.file === "taskkill")[1].args.join(" "), /\b100\b|\b200\b/);
+  });
+
+  it("both sources failing ends the live tree, tells the caller once, and ends nothing else", async () => {
+    const r = rig("garbage", false, "missing");
+    let degraded = 0;
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST, onDegraded: () => { degraded += 1; } });
+    for (let i = 0; i < 4; i += 1) { await later(); }
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 1);
+    assert.equal(degraded, 1);
+  });
+
+  it("a hung PowerShell moves on to wmic after its own limit, and a hung wmic then falls back to the live tree", () => {
+    const r = rig(null, false, null);
+    const timers = new FakeTimers();
+    let degraded = 0;
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST,
+      setTimeout: (fn, ms) => timers.setTimeout(fn, ms), clearTimeout: (h) => timers.clearTimeout(h), onDegraded: () => { degraded += 1; } });
+    assert.equal(r.calls.filter((x) => x.file === "wmic").length, 0);
+    timers.advance(SNAPSHOT_TIMEOUT_MS);
+    assert.equal(r.calls.filter((x) => x.file === "wmic").length, 1, "wmic tried after PowerShell timed out");
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 0);
+    timers.advance(WMIC_TIMEOUT_MS);
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 1);
+    assert.equal(degraded, 1);
+  });
+
+  it("a throwing onDegraded never stops the kill", async () => {
+    const r = rig("garbage", false, "missing");
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST, onDegraded: () => { throw new Error("report failed"); } });
+    for (let i = 0; i < 4; i += 1) { await later(); }
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 1);
   });
 });
 

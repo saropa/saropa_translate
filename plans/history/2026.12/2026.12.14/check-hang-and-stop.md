@@ -74,3 +74,15 @@ Warnings in the reviewed range: the watchdog failure card (what, why, "Press Ref
 - `extension/test/unit/processTree.test.ts` (19): table parsing, descendant walk including a dead launcher, unrelated process excluded, recycled-pid and cycle guards, kill script content, Windows sequence with fake spawn, unreadable table, hung table query, no pid, POSIX group kill and its fallbacks.
 - `checks.stop.test.ts`: a project switch leaves the next run's Stop working and not marked stopped.
 - `translate.readiness.test.ts`: `processTree.ts` joins the list of files that start only fixed OS programs.
+
+## Descendant discovery without PowerShell
+
+`processTree.ts` read the Windows process table only through PowerShell. When PowerShell was missing, blocked or slow, the kill fell back to the live tree alone and reparented grandchildren survived.
+
+- Sources are tried in order, each with its own limit: PowerShell (8 s), then `wmic process get ProcessId,ParentProcessId,CreationDate /format:csv` (4 s). `wmic` needs no PowerShell and no install; where a Windows build no longer ships it, that source fails like any other and the chain ends at the fallback. No third source exists: `tasklist` does not report parent pids.
+- A source counts as failed when the program cannot start, errors, runs past its limit (then it is ended), or prints nothing readable. The next source is then tried. If none answers, only the live tree is ended.
+- `parseWmicTable` reads columns by header name (their order is not fixed), tolerates NUL and doubled carriage returns, converts the CIM time with its UTC offset in minutes, and floors to milliseconds like the PowerShell source. Rows without a creation time are skipped.
+- Ending on the `wmic` path: the PowerShell kill script is unavailable, so the table is read again just before the kill and only rows whose pid and creation time both match the first read are ended with `taskkill /pid ... /F`. A failed re-read ends nothing beyond the live tree.
+- Guards unchanged on every path: descendants bounded by the spawned child's creation time (or spawn moment) and each parent's creation time, the host pid and the spawned root never named, only the spawned child's tree walked.
+- Degraded outcome: `killTree` takes an optional `onDegraded`, called once when no source answered. `killChildTree` in `checks/scheduler.ts` logs it quietly, in plain words, with the other check-child kill outcomes (Stop, timeout, output cap, watchdog all use it). No new card or warning is shown; the quiet log line names what remained possible (helper processes still running).
+- Tests (`processTree.test.ts`, 29 total): `wmic` parsing (offsets, noise, bad rows), `wmic` supplying the table when PowerShell fails, PowerShell winning when it answers, pid reuse between read and re-check, failed re-check, host and root never named, both sources failing, per-source timeouts in sequence, and a throwing `onDegraded`.

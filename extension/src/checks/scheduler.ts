@@ -62,7 +62,12 @@ const WATCHDOG_POLL_MS = 15_000;
  * are ever named: no other process is touched.
  */
 export function killChildTree(child: ChildProcess): void {
-  killTree(child);
+  killTree(child, {
+    // Logged quietly with the other kill outcomes: when no process list could be read, only the live tree was ended.
+    onDegraded: () => reportError("check child", new Error(
+      "The Windows process list could not be read, so only the check's own processes were ended; helper processes it started may still be running."),
+      { quiet: true, severity: "warning" }),
+  });
 }
 
 /**
@@ -259,7 +264,7 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
         timedOut = true;
         // The whole tree, not only the launcher: a grandchild holding the pipes is what made a hang last for an hour.
         if (child) {
-          killTree(child);
+          killChildTree(child);
         }
       }, { quiet: true, severity: "warning", what: t("A check that ran too long could not be stopped.") });
       finish(null, "timeout");
@@ -284,7 +289,7 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       out.push(chunk);
       // Past the cap the answer is unusable: stop the command now instead of reading the rest of it.
       if (out.overflowed) {
-        killTree(child);
+        killChildTree(child);
         finish(null, "exit", `The command printed more than ${max} characters and was stopped.`);
       }
     });
