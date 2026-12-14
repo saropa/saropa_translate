@@ -61,3 +61,22 @@ as contacts) in the table.
 | | |
 
 When every step passes, delete this file.
+
+## C. Problems page redesign and the run's own clean-up (PRs 43-49, 2026-12-13/14)
+
+Work: owner asks of 2026-12-13/14 ("HELP ME" on the errors and Setup pages; "too detailed for a dashboard"; reports
+handed to an AI by file path; "why doesn't translation auto fix"; "There is no person! The tool has to fix these").
+Unit tests (npm test, 2,907) and Contacts data in a cloud copy cover the logic; these steps check the real extension.
+Needs a new `.vsix` built from main (`python3 scripts/build.py package`) and installed.
+
+- [ ] Contacts, Check > Problems: the page is not blank. The headline counts problems; "Problems by cause" is folded
+      with one line ("7,354 broken texts (6 causes). 40,520 warnings (5 causes)." or the current numbers).
+- [ ] Open "Problems by cause": each cause has one gray button, "Fix N by Rule" or "Hand Over". A plural row says what
+      it found in plain words and offers Fix and Edit (no Accept or Reject).
+- [ ] Setup > Settings: the top lists only sections that need attention, one line each with Show Fix, or says Ready.
+- [ ] Translate a few texts in one language (Translate > Run with a small limit). When it finishes, the result line and
+      the finish notification say how many texts were fixed by rule after the run and name the hand-over file's full
+      path. Copy Path puts that path on the clipboard (paste it into Notepad to check).
+- [ ] Problems > Failed translations: "Hand-over file:" shows the same full path with Copy Path.
+- [ ] Problems > Hand Over on a cause: the result line names the whole path of the file written, with Copy Path.
+- [ ] Write the run's extra time at the end here: ______ (cloud copy of Contacts: about 8 minutes for all 23 languages).
