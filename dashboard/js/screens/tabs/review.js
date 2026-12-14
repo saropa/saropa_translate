@@ -688,6 +688,15 @@
           onClick: function () { restoreAsked = r.run; ctx.op("restoreOpen", { run: r.run }); } }));
         if (sing.logRef) { p.singularStatus.appendChild(logButton(sing.logRef)); }
       }
+      // Fix (code review): while the project refuses writes the button is hidden, which left this card showing texts
+      // it cannot put back with no fix of its own (rule 7.11: no warning state without its fix in the same card). The
+      // card now carries the same Allow Changes button, or a sentence saying where the control is.
+      if (sing.items.length && r.refused && !r.loading) {
+        const allow = kit.allowButton({ state: "needed", primary: false, switch: state.approvalSwitch || null,
+          onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject", null); } });
+        kit.append(p.singularStatus, [kit.status({ level: "attention" }).node,
+          el("span", { text: t(allow ? "review.restore.refused" : "review.restore.refused_where") }), allow]);
+      }
       p.singularButton.hidden = !sing.items.length || Boolean(r.refused) || r.loading || Boolean(state.confirm);
     }
 
@@ -872,7 +881,12 @@
       // The fold shows while either the filters or the Language picker is on offer.
       p.narrow.node.hidden = !narrowOn && !p.languageOn;
       // A chosen language narrows the list too, so the part opens on it as it does for the filters.
-      if (state.language) { p.narrow.reveal(); }
+      // Fix (code review): revealing on every state reopened the part each time the person closed it (also on each
+      // progress refresh of a run); it now opens only when the language or the filters change.
+      const revealKey = JSON.stringify([state.language || "", Boolean(n && n.on)]);
+      const reveal = p.revealKey !== revealKey;
+      p.revealKey = revealKey;
+      if (state.language && reveal) { p.narrow.reveal(); }
       // Without filters (every project) the filter rows are hidden and only the picker remains.
       p.narrowFilters.hidden = !narrowOn;
       if (!narrowOn) { return; }
@@ -885,7 +899,7 @@
       p.nCheck.value = n.check;
       p.nClear.hidden = !n.on;
       // A narrowed list must show itself: the part opens, so the chips below are not read as the whole list.
-      if (n.on) { p.narrow.reveal(); }
+      if (n.on && reveal) { p.narrow.reveal(); }
     }
 
     /** The picker, the old generator warning (developers) and the spinner while every project is read. */
@@ -1585,10 +1599,14 @@
         const text = madeByText(row.madeBy);
         makers[k] = makers[k] === undefined || makers[k] === text ? text : null;
       });
+      // Fix (code review): the group sizes were counted by a scan of every row per row (rows squared) on each state;
+      // they are counted once here.
+      const sizes = {};
+      rows.forEach(function (row) { sizes[groupKey(row)] = (sizes[groupKey(row)] || 0) + 1; });
       madeShared = {};
       rows.forEach(function (row) {
         // A single row has nothing to share with, so it keeps its own line.
-        const same = rows.filter(function (r) { return groupKey(r) === groupKey(row); }).length > 1;
+        const same = sizes[groupKey(row)] > 1;
         if (same && makers[groupKey(row)]) { madeShared[row.id] = true; }
       });
       rows.forEach(function (row) {

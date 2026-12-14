@@ -127,7 +127,9 @@
     const asking = step.asking && Boolean(state.confirm);
     // A step that is off and whose last run failed already shows Allow Step beside its warning (statusLine); a second
     // copy here would repeat the same button in one card (rule 7.11 wants the fix once, in plain view).
-    const allowInStatus = !step.enabled && Boolean(step.last && step.last.status !== "done");
+    // Fix (code review): a disabled step that CHANGED also gets Allow Step from statusLine, so that case counts too;
+    // otherwise the same button showed twice in one card.
+    const allowInStatus = !step.enabled && Boolean(step.changed || (step.last && step.last.status !== "done"));
     const main = allowInStatus ? null : !step.enabled
       ? kit.button({ label: t("after.allow"), kind: "secondary", disabled: asking, onClick: function () { ctx.op("afterAllow", { name: step.name }); } })
       : kit.button({ label: t("after.run"), icon: "play", kind: "secondary", disabled: asking,
@@ -167,7 +169,9 @@
     const last = step.last;
     const bad = Boolean(step.python && !step.python.ok);
     const failedLast = Boolean(last && last.status !== "done");
-    const level = step.changed || bad || failedLast ? "attention" : (last ? "ok" : null);
+    const level = step.changed || bad || failedLast ? "attention" : (last && step.enabled ? "ok" : null);
+    // Fix (code review): a step that is off hides its last result (below), so a green marker beside "Not allowed" had
+    // nothing to back it; only an enabled step with a finished last run is green.
     const words = [];
     if (step.changed) { words.push(t("after.changed")); }
     else if (!step.enabled) { words.push(t("after.not_allowed")); }

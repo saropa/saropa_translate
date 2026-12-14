@@ -372,7 +372,7 @@
   "problems.simple.line_none.other": "{count} problems. None can be fixed by a rule; each group below says what to do.",
   "problems.fixall.button.one": "Fix {count} Problem",
   "problems.fixall.button.other": "Fix {count} Problems",
-  "problems.checker.note": "The checker was updated, so every text was judged again and the list may differ from the last check although no file changed.",
+  "problems.checker.note": "The checker was updated, so the list may differ from before although no file changed. Re-check All Texts judges every text again with the updated checker; it changes no file.",
   "problems.checker.button": "Re-check All Texts",
   "problems.history.show": "History",
   "problems.link.show": "Show in Problems",

@@ -61,3 +61,12 @@ All focused, by file, one process each, isolated cache, owner-go variables unset
 - Checked and correct: the first check has `last_version` null and shows no note; equal versions clear it; a failed re-check returns no result with versions, so the note stays; an old record without the field gives "" and shows the note once.
 - Warnings on the touched card: the checker-updated note (fix: Re-check All Texts, disabled while a re-check runs). No other warning was added.
 - Run: `test_health` (63 tests) and `build.py check` pass. Extension tests were not run: `extension/node_modules` does not exist.
+
+## Hardening
+
+- A code review of Review (`review.ts`, `review.js`) and After Translating (`after.js`) found two defects and several nits; all were fixed. The nothing-written notice used the tone "warn", which the notice type does not have, and its message was missing from the string bundle. Reject Meaning had no card of its own, so its question appeared at the top of the tab.
+- The Restore Dropped Singular Wording card no longer empties while the same backup is read again, so it does not flicker. A failed or skipped backup read drops it. An older read of the same backup can no longer overwrite a newer one (a read number per call).
+- A refused-only singular card now carries Allow Changes in the card itself, or a sentence saying where the control is, as the UI warning rule requires.
+- After Translating: Allow Step shows once for a disabled step that changed, and a disabled step has no green marker beside "Not allowed". Review: the group sizes are counted once per draw, and the Filter part opens only when the language or the filters change.
+- Checker-updated note: the wording says the checker was updated, that the list may differ although no file changed, and that Re-check All Texts judges every text again with the updated checker and changes no file; it no longer claims a check ran. The note also hides once a check newer than the one it was shown on is on screen, so a check that cannot save its record cannot bring it back after every re-check.
+- Static read of the files changed this session: imports, exported names, string keys and handler names were checked by script and by reading. One missing bundle entry was found and added. Types beyond imports were not checked (no compiler run). Extension tests were written and not run: `extension/node_modules` does not exist.

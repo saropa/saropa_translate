@@ -1038,6 +1038,33 @@ describe("review tab: every project and restore", () => {
     await controller.handle("restoreOpen", {}, r.ctx);
     await controller.handle("restoreSingular", {}, r.ctx);
     assert.match(r.view().notice!.text, /Nothing was put back/);
+    // The line is a valid Notice tone with its fix named in the words (it was "warn", which the screen cannot draw).
+    assert.equal(r.view().notice!.tone, "attention");
+  });
+
+  // Code review: reading the same backup again emptied the singular card first, so it flickered away and back.
+  it("the singular card of the same backup stays while the backup is read again", async () => {
+    const data = { ...reviewData(), backups: [{ run: "r1", savedAt: AT, files: ["lib/l10n/app_de.arb"] }] };
+    const restorePreview = { schema: "restore.v1", run: "r1", refused: null, items: [] };
+    const singular = { schema: "restore.v1", kind: "singular", run: "r1", needs_words: [],
+      items: [{ resource: "lib/l10n/app_de.arb", key: "a", locale: "de", current: "x", after: "y" }] };
+    const seen: (boolean | null)[] = [];
+    let reads = 0;
+    const r = rig({ checks: { review: ok("review", data) }, answer: (run) => {
+      // The second read of the backup itself: the card of the first read must still be on screen.
+      if (!run.args.includes("--singular")) {
+        reads += 1;
+        if (reads === 2) {
+          seen.push(!!r.view().restore!.singular);
+        }
+      }
+      return { json: run.args.includes("--singular") ? singular : restorePreview };
+    } });
+    await controller.handle("restoreOpen", {}, r.ctx);
+    assert.ok(r.view().restore!.singular, "the first read shows the card");
+    await controller.handle("restoreOpen", {}, r.ctx);
+    assert.deepEqual(seen, [true]);
+    assert.ok(r.view().restore!.singular);
   });
 
   // steps.ts: no run of the action starts after Stop, the backup's re-read included; the old preview goes and

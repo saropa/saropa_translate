@@ -1301,8 +1301,12 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
   // Only a run the check listed is read: the webview cannot name any other.
   const run = runs.some((r) => r.run === wanted) ? wanted : runs[0].run;
   m.restore = { run, preview: null, loading: true, error: null };
-  // The singular-wording read belongs to the same backup; the old one is dropped so a card never shows another run's texts.
-  m.singular = { run, preview: null, error: null };
+  // The singular-wording read belongs to the same backup. Fix (code review): it was always emptied here, so the card
+  // vanished and came back on every reload (after Restore, Undo or Read Backup Again). The same run's card now stays
+  // until the new read returns; only another run's card is dropped, so a card never shows another run's texts.
+  if (m.singular.run !== run) {
+    m.singular = { run, preview: null, error: null };
+  }
   ctx.refresh();
   // `auto`: opening or changing the section (or a finished restore) reads this by itself, so it is not a
   // use of the tool. Fix: it was counted toward the rating request like a run the user asked for.
@@ -1316,11 +1320,17 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
       // The Stop itself is said on the run bar (with what was put back and what not); this line says only why
       // the list is gone and what brings it back.
       error: ctx.t("This list is from before the restore. Press Read Backup Again to see what is left.") };
+    // The kept singular card is as old as the dropped list, so it goes with it.
+    m.singular = { run, preview: null, error: null };
     ctx.refresh();
     return;
   }
   const preview = outcome.ok ? parseRestorePreview(outcome.json) : null;
   m.restore = { run, preview, loading: false, error: preview ? null : outcome.summary, log: preview ? null : outcome.log };
+  // An unreadable backup has no singular wording to offer; the kept card must not outlive the failed read.
+  if (!preview) {
+    m.singular = { run, preview: null, error: null };
+  }
   ctx.refresh();
   // Only a readable backup can have dropped singular wording to put back.
   if (preview) {
@@ -1339,11 +1349,16 @@ async function loadSingular(ctx: TabContext, run: string): Promise<void> {
   if (!folder) {
     return;
   }
+  // Fix (code review): two reads of the SAME run can overlap (Read Backup Again while one is out); the run check below
+  // cannot tell them apart, so an older answer could land after the newer one. Each read takes a number and only the
+  // newest read's answer is kept.
+  const seq = ((ctx.memory.singularSeq as number | undefined) ?? 0) + 1;
+  ctx.memory.singularSeq = seq;
   // `auto`: read by itself, not a use of the tool (as the backup read above).
   const outcome = await ctx.run({ label: ctx.t("Reading the dropped singular wording"), script: "translate",
     args: singularPreviewArgs(folder, run), log: "onFailure", auto: true });
-  // The section moved to another backup meanwhile: this answer is not for it.
-  if (m.restore.run !== run) {
+  // The section moved to another backup meanwhile, or a newer read of this one was started: this answer is not for it.
+  if (m.restore.run !== run || ctx.memory.singularSeq !== seq) {
     return;
   }
   // A read skipped because a restore was stopped (steps.ts) is no failure: the next backup read asks again.
@@ -1390,7 +1405,8 @@ async function applySingular(ctx: TabContext): Promise<void> {
   // The tool answered but wrote nothing (every text refused): without a line the click looked like it did nothing
   // (code review: silent outcome). The line names the cause and the fix: read the backup again to see what is left.
   if (applied && applied.restored === 0) {
-    notify(ctx, { tone: "warn", anchor: "restore",
+    // Fix (code review): the tone was "warn", which Notice does not have; "attention" is the level, and the line names its fix.
+    notify(ctx, { tone: "attention", anchor: "restore",
       text: t("Nothing was put back: every text was refused, usually because it changed after the backup. Press Read Backup Again to see what is left.") });
   }
   // The texts changed, so the backup is read again; what was put back leaves the list.
@@ -2242,6 +2258,8 @@ export const controller: TabController = {
       case "edit":
       case "keepAsIs":
       case "glossary":
+      // Fix (code review): Reject Meaning had no card, so its question and run bar showed at the top of the tab.
+      case "rejectMeaning":
         // The link under the list (a whole group at once) is in the more-actions section.
         if (a.from === "more") {
           return "more";

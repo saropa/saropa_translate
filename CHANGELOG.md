@@ -94,7 +94,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Echoed capital-city and landmark names (`capitalCity*`, `capitalCityLandmark*` keys) are accepted in Latin-script languages; non-Latin languages still reject an echo and an echo never replaces an existing translation.
 - Stored values holding an echoed control token (`/no_think`, `<|im_end|>`, `<|endoftext|>`) get the repair `remove_control_token` with backup and Undo.
 - Review: Restore From Backup now offers Restore Dropped Singular Wording when a run dropped plural singular wording, listing the texts (now and after) and the texts with no digit that a person must write, then putting the wording back in one click with Undo in the same card
-- Problems shows one note when the checker was updated since the last check (every text was judged again, so the list may differ although no file changed), with Re-check All Texts to run the read-only project check again; the note clears after the re-check
+- Problems shows one note when the checker was updated since the last check (the list may differ although no file changed; the button judges every text again with the updated checker and changes no file), with Re-check All Texts to run the read-only project check again; the note clears after the re-check
 
 ### Fixed
 - After Translating: a step that is not allowed and whose last run failed now shows Allow Step beside its warning instead of only inside Details, a bad Python says its list is below, and comments use US spelling.
@@ -140,6 +140,10 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - A project can set its own echo key patterns (echo_key_patterns in its settings); the capital-city defaults live in one place.
 - Review: Restore Dropped Singular Wording now says so when the tool writes nothing (every text refused), with what to do, instead of looking like a dead click.
 - Problems: a failed cache write no longer keeps the old checker version, so the "checker was updated" note clears after the next check.
+- Problems: the checker-updated note hides once any check newer than the one it was shown on is on screen, so a check that cannot save its record can no longer bring the note back after every re-check.
+- Review: the Restore Dropped Singular Wording card stays while the same backup is read again instead of flickering away, a refused-only card carries Allow Changes (or says where it is) in the card itself, and an older read of the same backup can no longer overwrite a newer one.
+- Review: the nothing-written line uses a tone the screen can draw and has its message in the string bundle; Reject Meaning answers in its own row; the Filter part no longer reopens on every refresh.
+- After Translating: a disabled step that changed shows Allow Step once, and a disabled step no longer carries a green marker beside Not allowed.
 
 ### Updated
 - Check > Problems: the list of causes is folded by default under "Problems by cause", whose heading says the totals in one line (for example "7,354 broken texts (6 causes). 40,520 warnings (5 causes)."). Anything that shows a text, such as a filter or Edit from the top, opens it.
