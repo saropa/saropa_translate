@@ -7,7 +7,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { CheckCache, LOCK_MAX_AGE_MS, cacheFile, lockFile, projectHash, sharedFile } from "../../src/checks/cache";
+import { CheckCache, LOCK_HEARTBEAT_MS, LOCK_MISSED_BEAT_MS, cacheFile, lockFile, projectHash, sharedFile } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
 import { kind as appFilesKind } from "../../src/checks/kinds/appFiles";
@@ -856,6 +856,7 @@ describe("focus gate and in-flight lock", () => {
       write: (f: string, b: string) => { files.set(f, b); },
       create: (f: string, b: string) => { if (files.has(f)) { return false; } files.set(f, b); return true; },
       remove: (f: string) => { files.delete(f); },
+      rename: (a: string, b: string) => { const v = files.get(a); if (v === undefined) { return false; } files.delete(a); files.set(b, v); return true; },
     } };
   }
   const env = (pid: number, alive: (p: number) => boolean = () => true, now = () => 0) => ({ pid, alive, now });
@@ -917,11 +918,89 @@ describe("focus gate and in-flight lock", () => {
     assert.ok(files.has(lockFile("D", "pc")));
     assert.equal(new CheckCache(fsx, () => "D", () => "f", null, env(2)).tryLock("pc"), "held");
     assert.equal(new CheckCache(fsx, () => "D", () => "f", null, env(2, (p) => p !== 1)).tryLock("pc"), "got", "dead pid");
-    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, env(3, () => true, () => LOCK_MAX_AGE_MS + 1)).tryLock("pc"), "got", "old lock");
+    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, env(3, () => true, () => LOCK_MISSED_BEAT_MS + 1)).tryLock("pc"), "got", "old lock");
     // Only the owner removes a lock.
     new CheckCache(fsx, () => "D", () => "f", null, env(9)).unlock("pc");
     assert.ok(files.has(lockFile("D", "pc")));
     new CheckCache(fsx, () => "D", () => "f", null, env(3)).unlock("pc");
     assert.equal(files.has(lockFile("D", "pc")), false);
+  });
+
+  it("two windows that see the same stale lock: exactly one takes it (atomic rename, no double removal)", () => {
+    const { files, fsx } = store();
+    new CheckCache(fsx, () => "D", () => "f", null, env(1)).tryLock("pc");
+    // Both windows run later, when the first window's lock is past its missed heartbeats.
+    const late = () => LOCK_MISSED_BEAT_MS + 1;
+    const a = new CheckCache(fsx, () => "D", () => "f", null, env(2, () => true, late));
+    const b = new CheckCache(fsx, () => "D", () => "f", null, env(3, () => true, late));
+    assert.equal(a.tryLock("pc"), "got");
+    // b read the lock as stale a moment ago, but a's fresh lock is now there: b must not remove it.
+    assert.equal(b.tryLock("pc"), "held");
+    assert.equal(JSON.parse(files.get(lockFile("D", "pc"))!).pid, 2);
+    assert.equal([...files.keys()].filter((k) => k.endsWith(".stale")).length, 0, "no stale leftovers");
+  });
+
+  it("a heartbeat keeps a long check's lock alive; a lock whose heartbeat stopped is taken over", () => {
+    const { fsx } = store();
+    let now = 0;
+    const owner = new CheckCache(fsx, () => "D", () => "f", null, { pid: 1, alive: () => true, now: () => now });
+    owner.tryLock("pc");
+    // 30 minutes of a healthy long check, beating every interval: never stale.
+    for (let i = 0; i < 120; i += 1) {
+      now += LOCK_HEARTBEAT_MS;
+      owner.touch("pc");
+    }
+    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, { pid: 2, alive: () => true, now: () => now }).tryLock("pc"), "held");
+    // The owner stops beating (hung): another window takes over after the missed beats.
+    now += LOCK_MISSED_BEAT_MS + 1;
+    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, { pid: 2, alive: () => true, now: () => now }).tryLock("pc"), "got");
+    // A window never refreshes a lock that is not its own.
+    owner.touch("pc");
+    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, { pid: 3, alive: () => true, now: () => now }).tryLock("pc"), "held");
+  });
+
+  it("an explicit Refresh that waited on another window's lock runs fresh instead of taking the shared result", async () => {
+    const { fsx } = store();
+    const open = (pid: number) => {
+      const k = new ManualKind("engines", { startup: true, maxAgeMs: 5 * MIN }, false);
+      k.def.machineWide = () => true;
+      const timers = new FakeTimers();
+      const { s } = make([k.def], { cache: new CheckCache(fsx, () => "D", () => "f", null, env(pid)), timers, now: () => new Date(timers.now) });
+      return { s, k, timers };
+    };
+    const a = open(1);
+    const b = open(2);
+    a.s.request("prereq", "t");
+    b.s.request("prereq", "t");
+    await flush();
+    a.s.request("engines", "t");
+    b.s.request("engines", "refresh");
+    await flush();
+    assert.equal(b.k.runs, 0, "held by the first window");
+    a.k.resolve({ from: "a" });
+    await flush();
+    b.timers.advance(3000);
+    await flush();
+    assert.equal(b.k.runs, 1, "the explicit refresh ran its own check");
+  });
+
+  it("the running owner's lock is refreshed on the heartbeat timer and the timer stops when the run ends", async () => {
+    const { files, fsx } = store();
+    const k = new ManualKind("engines", { startup: true, maxAgeMs: 5 * MIN }, false);
+    k.def.machineWide = () => true;
+    const timers = new FakeTimers();
+    let now = 0;
+    const cache = new CheckCache(fsx, () => "D", () => "f", null, { pid: 1, alive: () => true, now: () => now });
+    const { s } = make([k.def], { cache, timers, now: () => new Date(timers.now) });
+    s.request("prereq", "t");
+    await flush();
+    s.request("engines", "t");
+    await flush();
+    now = 5 * MIN;
+    timers.advance(LOCK_HEARTBEAT_MS);
+    assert.equal(JSON.parse(files.get(lockFile("D", "engines"))!).at, 5 * MIN);
+    k.resolve({ x: 1 });
+    await flush();
+    assert.equal(files.has(lockFile("D", "engines")), false);
   });
 });

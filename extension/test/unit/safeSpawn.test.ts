@@ -74,6 +74,27 @@ describe("safeSpawn", () => {
     assert.match(r.error?.text ?? "", /did not finish within/);
   });
 
+  it("timeout settles even when the child never closes (a grandchild holds the pipes), after the tree kill", async () => {
+    const fake = new FakeSpawn();
+    const killed: unknown[] = [];
+    // The kill double ends nothing: no close event ever follows, as with a grandchild that keeps the pipes open.
+    const r = await safeSpawn({ ...base(fake), timeoutMs: 5, kill: (c) => { killed.push(c); } });
+    assert.equal(killed.length, 1);
+    assert.equal(r.failure, "timeout");
+    assert.equal(r.code, null);
+    assert.match(r.error?.text ?? "", /did not finish within/);
+  });
+
+  it("a stdin write error (EPIPE) is reported and does not throw", async () => {
+    const fake = new FakeSpawn();
+    const p = safeSpawn({ ...base(fake), input: "text" });
+    fake.last.child.stdin.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    fake.last.child.close(0);
+    const r = await p;
+    assert.equal(r.ok, true);
+    assert.ok(entries.some((e) => /EPIPE/.test(e)), "the write error is in the channel");
+  });
+
   it("malformed JSON output: reported with the head of the output", async () => {
     const fake = new FakeSpawn();
     const p = safeSpawn({ ...base(fake), expectJson: true });

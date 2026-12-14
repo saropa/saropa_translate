@@ -227,7 +227,16 @@ export interface SizeView {
 const QUANT_SEP = "@";
 
 /** The model id inside a row id: a size's row id is `<model id>@<size code>`, a model's row id is its own id. */
-export const modelIdOf = (rowId: string): string => rowId.split(QUANT_SEP)[0];
+export function modelIdOf(rowId: string): string {
+  // Bug fix: split("@")[0] cut a model id that itself holds "@" (a digest pin such as "name@sha256:abc") at the first one.
+  // The separator is the LAST "@", and only when what follows is a size code (letters, digits, "_", ".", "-"); a
+  // digest or tag part (with ":" or "/") is not one, so such an id stays whole.
+  const at = rowId.lastIndexOf(QUANT_SEP);
+  if (at <= 0) {
+    return rowId;
+  }
+  return /^[A-Za-z0-9_.-]+$/.test(rowId.slice(at + 1)) ? rowId.slice(0, at) : rowId;
+}
 
 /**
  * The size sub-rows of a llama.cpp model: every size the model list has for this PC, with what is on disk, what the

@@ -31,10 +31,24 @@ export interface CacheFs {
   create?(file: string, body: string): boolean;
   /** Delete a file; a missing one is not an error. */
   remove?(file: string): void;
+  /**
+   * Rename a file; false when *from* is gone (another window got it first). Atomic, so of several windows renaming the
+   * same stale lock exactly one succeeds. Absent: a stale lock is removed instead (not race-safe).
+   */
+  rename?(from: string, to: string): boolean;
 }
 
-/** A lock older than this is abandoned whatever its pid says (a window that hung, or a pid reused by another program). */
-export const LOCK_MAX_AGE_MS = 10 * 60 * 1000;
+/**
+ * The owner refreshes its lock's time this often while its check runs (cache.touch, driven by the scheduler), so a long
+ * machine-wide check keeps its lock however long it takes.
+ */
+export const LOCK_HEARTBEAT_MS = 15 * 1000;
+/**
+ * A lock whose time was not refreshed for this long is abandoned whatever its pid says (a window that hung, or a pid
+ * reused by another program). Six missed heartbeats: a busy window is not mistaken for a dead one. This replaces the
+ * old fixed 10-minute age, which let a second window start a long check while the first was still healthy.
+ */
+export const LOCK_MISSED_BEAT_MS = 6 * LOCK_HEARTBEAT_MS;
 
 /** What the lock check needs from the outside, so tests need no real processes or clock. */
 export interface LockEnv {
@@ -116,7 +130,7 @@ export class CheckCache {
    * Take the in-flight lock of a machine-wide kind. "got": this window runs the check and must unlock after.
    * "held": another live window runs it now; wait for its shared result instead of running a second copy.
    * Why: windows opened together each started the same PC-wide check, tripling the work and the process load.
-   * A lock whose process is gone, or that is older than LOCK_MAX_AGE_MS, is removed so a crash never blocks
+   * A lock whose process is gone, or whose heartbeat stopped (LOCK_MISSED_BEAT_MS), is replaced so a crash never blocks
    * the check for good. Without file support (or when the file cannot be made) the answer is "got": a
    * broken lock must never stop a check from running.
    */
@@ -128,20 +142,60 @@ export class CheckCache {
     const file = lockFile(this.data(), kind);
     const body = JSON.stringify({ pid: this.env.pid, at: this.env.now() });
     try {
-      // Two tries: the second follows the removal of a stale lock.
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // Three tries: a later one follows the takeover of a stale lock (by this window or by a window that won the race).
+      for (let attempt = 0; attempt < 3; attempt++) {
         if (create(file, body)) {
           return "got";
         }
         if (!this.lockStale(file)) {
           return "held";
         }
-        this.fsx.remove?.(file);
+        // Bug fix: two windows that both saw the same stale lock both removed it, and the second removal could delete the
+        // first one's NEW lock, so both then created one and both ran the check. The stale file is now moved aside by
+        // rename, which only one window can win; the loser goes round again and finds the winner's fresh lock ("held").
+        this.takeOverStale(file);
       }
     } catch {
       return "got";
     }
     return "held";
+  }
+
+  /**
+   * Move a stale lock out of the way. With rename support the winner is single; the moved file is read once more: if it
+   * turns out fresh (its owner replaced it between this window's read and the rename), that live lock is put back.
+   */
+  private takeOverStale(file: string): void {
+    const rename = this.fsx.rename;
+    if (!rename) {
+      // No atomic move on this host: the old removal (best effort).
+      this.fsx.remove?.(file);
+      return;
+    }
+    const aside = `${file}.${this.env.pid}.${this.env.now()}.stale`;
+    if (!rename(file, aside)) {
+      // Another window moved it first; it will create the new lock.
+      return;
+    }
+    const moved = this.fsx.read(aside);
+    this.fsx.remove?.(aside);
+    // A live owner's lock was caught by mistake: restore it (exclusive, so a newer lock is never overwritten).
+    if (moved !== null && !this.lockStaleBody(moved)) {
+      this.fsx.create?.(file, moved);
+    }
+  }
+
+  /** Refresh the time of the lock this window holds (the heartbeat); a lock that is not this window's is left alone. */
+  touch(kind: CheckKind): void {
+    const file = lockFile(this.data(), kind);
+    try {
+      const held = this.readLock(file);
+      if (held && held.pid === this.env.pid) {
+        this.fsx.write(file, JSON.stringify({ pid: this.env.pid, at: this.env.now() }));
+      }
+    } catch {
+      // A missed beat only shortens the time before another window may take over; the next beat tries again.
+    }
   }
 
   /** Release a lock this window took. Only its own lock is removed, never another window's. */
@@ -159,7 +213,11 @@ export class CheckCache {
 
   /** The lock's owner and time, or null when missing or unreadable. */
   private readLock(file: string): { pid: number; at: number } | null {
-    const body = this.fsx.read(file);
+    return this.parseLock(this.fsx.read(file));
+  }
+
+  /** The owner and time in a lock's text, or null when missing or unreadable. */
+  private parseLock(body: string | null): { pid: number; at: number } | null {
     if (body === null) {
       return null;
     }
@@ -173,11 +231,16 @@ export class CheckCache {
 
   /** True when the lock's owner is gone, it is too old, or it cannot be read (a half-written file is junk). */
   private lockStale(file: string): boolean {
-    const held = this.readLock(file);
+    return this.lockStaleBody(this.fsx.read(file));
+  }
+
+  /** lockStale for a lock's text already read. */
+  private lockStaleBody(body: string | null): boolean {
+    const held = this.parseLock(body);
     if (!held) {
       return true;
     }
-    return this.env.now() - held.at > LOCK_MAX_AGE_MS || !this.env.alive(held.pid);
+    return this.env.now() - held.at > LOCK_MISSED_BEAT_MS || !this.env.alive(held.pid);
   }
 
   /** The cached result of one kind, or null when there is none or it is unreadable. */

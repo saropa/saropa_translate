@@ -820,3 +820,15 @@ describe("Compare Models: Use This Model", () => {
     assert.deepEqual(h.state().models.filter((m: { selected: boolean }) => m.selected).map((m: { id: string }) => m.id), ["A", "B"]);
   });
 });
+
+describe("modelIdOf: the model id inside a row id", () => {
+  it("cuts only a trailing size code at the LAST separator and keeps ids that hold '@' whole", async () => {
+    const { modelIdOf } = await import("../../src/screens/tabs/benchmarkModels");
+    assert.equal(modelIdOf("qwen3:8b"), "qwen3:8b");
+    assert.equal(modelIdOf("qwen3:8b@Q4_K_M"), "qwen3:8b");
+    // An id with its own "@" (a digest pin) is not cut at the first one.
+    assert.equal(modelIdOf("name@sha256:abc"), "name@sha256:abc");
+    assert.equal(modelIdOf("name@sha256:abc@Q4_K_M"), "name@sha256:abc");
+    assert.equal(modelIdOf("@x"), "@x");
+  });
+});

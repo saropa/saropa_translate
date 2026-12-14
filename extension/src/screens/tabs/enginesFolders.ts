@@ -216,8 +216,19 @@ async function runModelFolder(ctx: TabContext, args: string[], label: string,
   m.busy = true;
   m.outcome = null;
   ctx.refresh();
-  const outcome = await ctx.run({ label, script: "translate", args: ["engines", "model-folder", ...args, "--format", "json"],
-    log: "onFailure", resultInTab: true });
+  let outcome: Awaited<ReturnType<TabContext["run"]>>;
+  try {
+    outcome = await ctx.run({ label, script: "translate", args: ["engines", "model-folder", ...args, "--format", "json"],
+      log: "onFailure", resultInTab: true });
+  } catch (err) {
+    // A rejected run used to leave busy true, so every later folder click was dropped silently (handleFolderOp). Busy is
+    // always released here and the failure is said in this row, with what to do.
+    m.busy = false;
+    m.outcome = { text: ctx.t("The model folder was not changed: the step could not run ({reason}). Press the button again; if it keeps failing, restart the window.",
+      { reason: err instanceof Error ? err.message : String(err) }), ok: false, logRef: null };
+    ctx.refresh();
+    return;
+  }
   m.busy = false;
   const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as ModelFolderDoc;
   const folder = typeof doc.folder === "string" ? doc.folder : "";

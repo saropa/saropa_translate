@@ -277,8 +277,14 @@ export class ScreenHost {
   readonly confirms: ConfirmStore;
   /** Standing tokens of one-click actions (Allow Changes and its undo); redeemed like a confirm. */
   readonly oneClicks: OneClickStore;
-  /** Tabs whose op handler is running now: a direct question asked there is redeemed at once, not drawn. */
-  private readonly directOps = new Set<TabId>();
+  /**
+   * Op runs whose handler is running now (key: tab, op id and a sequence number): a direct question asked by that run is
+   * redeemed at once, not drawn. Bug fix: the set was keyed by tab, so a second op of the same tab that finished first
+   * removed the first op's entry, and the first op's direct question was then drawn as a flashing card.
+   */
+  private readonly directOps = new Set<string>();
+  /** Counts op runs, so two runs of the same op on one tab have different keys. */
+  private opSeq = 0;
   readonly refs: RefStore;
   private readonly subscriptions: { dispose(): void }[] = [];
 
@@ -658,6 +664,14 @@ export class ScreenHost {
     }
   }
 
+  /**
+   * Say one line on a tab's run bar for a click that came from outside the page (a toolbar or palette command that found
+   * nothing to open): the toast alone left a click on a card's own Open Logs button with no outcome in the card.
+   */
+  notice(tab: TabId, label: string, line: string): void {
+    this.deps.runs.report(tab, label, line);
+  }
+
   /** The sections with an open panel (for tests and the status bar). */
   openSections(): SectionId[] {
     return [...this.screens.keys()];
@@ -818,6 +832,9 @@ export class ScreenHost {
           reportError(`screen ${screen.section} script${m.context ? ` ${m.context}` : ""}`, new Error(`${m.message}${where}`),
             { what: this.deps.t("A Saropa screen hit a script error, so part of it may not respond."),
               todo: this.deps.t("Close the screen and open it again. If it keeps happening, open the log and report it."),
+              // Bug fix: the throttle keyed on the whole message, source and line included, so one error with a changing
+              // number ("row 17", a new line number after a reload) raised a toast every time. The key drops digits.
+              throttleKey: `${m.message}`.replace(/\d+/g, "#"),
               ...(m.stack ? { stack: m.stack } : {}) });
         } else if (seen === MAX_CLIENT_ERRORS + 1) {
           // Said once, so the log shows the errors went on without holding every one of them.
@@ -827,21 +844,22 @@ export class ScreenHost {
       }
       case "op": {
         // The anchor names the card that owns the control: its run bar and confirmation open there.
-        const ctx = this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args));
+        const opKey = `${m.tab}:${m.op}:${++this.opSeq}`;
+        const ctx = this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args), null, opKey);
         // While this op runs, a direct question is not drawn: it is redeemed below, so showing it would flash a card.
         const heldBefore = this.confirms.directId(m.tab);
         // The tab's state version before the op, to tell below whether the op's answer reached the page.
         const versionBefore = this.versions.get(m.tab) || 0;
-        this.directOps.add(m.tab);
+        this.directOps.add(opKey);
         try {
           await this.act(ctx, () => this.controller(m.tab).handle(m.op, m.args, ctx));
         } catch (err) {
           // The question was not drawn while the op ran; draw it now so a failed op never leaves a hidden prompt.
-          this.directOps.delete(m.tab);
+          this.directOps.delete(opKey);
           this.sendTab(m.tab);
           throw err;
         } finally {
-          this.directOps.delete(m.tab);
+          this.directOps.delete(opKey);
         }
         // Owner ruling: a reversible action's button click is the go-ahead. The op asked a direct question, so it
         // is redeemed now as the confirm click (id issued by this host, used once); the run bar shows progress and
@@ -1359,7 +1377,7 @@ export class ScreenHost {
    * render in that card.
    */
   private ctx(tab: TabId, clicked: boolean, confirmData: unknown, anchor: string | null = null,
-              redeemed: ConfirmRequest | null = null): TabContext {
+              redeemed: ConfirmRequest | null = null, opKey: string | null = null): TabContext {
     // For Run Again: only the first run of a click can be the redeemed confirmation's own run.
     let started = 0;
     const memory = this.memory.get(tab) || {};
@@ -1448,7 +1466,7 @@ export class ScreenHost {
       askConfirm: (request) => {
         const id = this.confirms.issue(tab, { ...request, anchor: request.anchor ?? anchor ?? undefined });
         // A direct question asked by an op is redeemed at once by the host (no card): drawing it would only flash.
-        if (request.direct && this.directOps.has(tab)) {
+        if (request.direct && opKey !== null && this.directOps.has(opKey)) {
           return id;
         }
         this.sendTab(tab);

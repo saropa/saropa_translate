@@ -58,16 +58,28 @@ describe("errorReport", () => {
       reportError("loop", new Error("same"));
     }
     assert.equal(h.toasts.length, 1);
-    assert.equal(h.channel.length, 4);
-    assert.match(h.channel[3], /repeat 4/);
+    // Only the first occurrence is written; the three repeats are counted, not logged.
+    assert.equal(h.channel.length, 1);
     h.clock.at += 6 * 60_000;
     const again = reportError("loop", new Error("same"));
+    // The next window starts with one summary line carrying the count, then the full entry.
+    assert.equal(h.channel.length, 2);
+    assert.match(h.channel[1], /3 identical repeats since the last entry/);
     assert.equal(h.toasts.length, 2);
     assert.match(h.toasts[1].text, /3 more times/);
     assert.equal(again.count, 5);
     // A different message is a different failure.
     reportError("loop", new Error("other"));
     assert.equal(h.toasts.length, 3);
+  });
+
+  it("throttleKey makes a message with a changing number one failure", () => {
+    const h = harness();
+    for (let i = 0; i < 5; i += 1) {
+      reportError("screen script", new Error(`row ${i} is undefined (page.js:${100 + i})`), { throttleKey: "row # is undefined (page.js:#)" });
+    }
+    assert.equal(h.toasts.length, 1, "one toast for the five");
+    assert.equal(h.channel.length, 1, "one logged entry for the five");
   });
 
   it("quiet skips the notification but still logs and returns the error", () => {

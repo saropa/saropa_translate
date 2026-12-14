@@ -10,6 +10,7 @@
  * Runs at start-up, after every project check (which registers the open folder), and when the window regains focus.
  */
 import { CheckContext, CheckDefinition, CheckFailed } from "../types";
+import { isAgentMarker } from "../../pageGate";
 import { ReadinessDoc, isReadinessDoc } from "../../screens/tabs/translateReady";
 
 /** Read the answer; anything but readiness.v1 is a failure with one plain line (the tool files may be older). */
@@ -28,7 +29,24 @@ export async function runReadiness(ctx: CheckContext): Promise<ReadinessDoc> {
   }
   const args = ["readiness", ctx.project.folder, ...(ctx.extensionVersion ? ["--extension-version", ctx.extensionVersion] : []), "--json"];
   const out = await ctx.cli(args);
-  return parseReadiness(out.json, out.stderr);
+  return withSpawnEnvProof(parseReadiness(out.json, out.stderr), ctx.env);
+}
+
+/**
+ * Bug fix: the guard proof rested only on the Python child's reading of its own environment, so it said nothing about
+ * what this window really hands to its children (a name the Python list lacks, or a spawn path that skipped the strip,
+ * could not show). The environment the check was spawned with (the one a click gets) is inspected here as well, with the
+ * same marker rule the strip uses; a marker in either reading makes the guard fail, which is what shows the Reload
+ * Window fix. The stripping policy itself is unchanged.
+ */
+export function withSpawnEnvProof(doc: ReadinessDoc, env: Record<string, string | undefined> | undefined): ReadinessDoc {
+  const left = Object.keys(env ?? {}).filter((k) => env?.[k] !== undefined && isAgentMarker(k));
+  if (!left.length) {
+    return doc;
+  }
+  // Union, in the order found, without repeats: the screen counts them.
+  const markers = [...new Set([...doc.guard.markers, ...left])];
+  return { ...doc, guard: { ok: false, markers } };
 }
 
 // A result older than a minute counts as stale when a screen opens or the window regains focus: the guard, the graphics

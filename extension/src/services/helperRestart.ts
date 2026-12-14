@@ -9,6 +9,9 @@
  *
  * No vscode import: the restart and the status are injected, so the tests start nothing.
  */
+import * as fs from "fs";
+import * as path from "path";
+
 import { StatusDoc } from "../types";
 import { HelperOutcome } from "./helper";
 
@@ -53,6 +56,16 @@ export interface HelperRestarterDeps {
   doc(): StatusDoc | null;
   /** Stop whichever helper runs and start a clean one. */
   restart(): Promise<HelperOutcome>;
+  /**
+   * The helper's status read NOW (not the poll's older copy); null when it does not answer. Another window may have
+   * restarted the helper since this window's last poll, so every kill is preceded by this read.
+   */
+  live?(): Promise<StatusDoc | null>;
+  /**
+   * Take the shared restart marker for this refusal (true: this window restarts; false: another window already did or
+   * is doing it). Absent: no cross-window guard (tests).
+   */
+  claim?(): boolean;
   log?: (line: string) => void;
 }
 
@@ -94,6 +107,12 @@ export class HelperRestarter {
       this.noteCode = "busy";
       return { result: "busy", running: decision.running };
     }
+    // Bug fix: autoDone is per window, so a window with a stale status used to kill a helper another window had already
+    // restarted clean. The live status is read right before the kill, and the shared marker lets one window win.
+    const stillRefusing = await this.stillRefusing(false);
+    if (!stillRefusing) {
+      return { result: "none", running: 0 };
+    }
     this.autoDone = true;
     const out = await this.run();
     this.noteCode = out.result === "restarted" ? "auto" : "failed";
@@ -113,11 +132,52 @@ export class HelperRestarter {
       this.noteCode = "busy";
       return { result: "busy", running: decision.running };
     }
+    // The person's press is also checked against the live helper: a helper that no longer refuses is not killed.
+    // The shared marker is not used here: the person asked for this restart explicitly.
+    if (!(await this.stillRefusing(true))) {
+      return { result: "none", running: 0 };
+    }
     const out = await this.run();
     // The person acted, so the automatic restart is spent too.
     this.autoDone = true;
     this.noteCode = out.result === "restarted" ? "" : "failed";
     return out;
+  }
+
+  /**
+   * True when the helper still refuses as an agent session right now. A helper that answers without the refusal, or
+   * with a job running that the stale status did not show, is left alone. *byPerson* skips the shared marker.
+   */
+  private async stillRefusing(byPerson: boolean): Promise<boolean> {
+    if (this.deps.live) {
+      let live: StatusDoc | null = null;
+      try {
+        live = await this.deps.live();
+      } catch (err) {
+        // A failed read counts as "not answering"; the message is kept for the log.
+        this.deps.log?.(`helper restart: live status could not be read: ${String((err as Error)?.message || err)}`);
+      }
+      if (live) {
+        // The decision is re-made on the live document (refusal gone: nothing to do; a job now running: busy).
+        const decision = restartDecision(live, byPerson);
+        if (decision.action === "none") {
+          this.noteCode = "";
+          return false;
+        }
+        if (decision.action === "busy") {
+          this.noteCode = "busy";
+          return false;
+        }
+      } else if (!byPerson) {
+        // The automatic restart never acts on a status it could not confirm; the person's press may.
+        return false;
+      }
+    }
+    // One window per refusal: the loser leaves the new helper alone.
+    if (!byPerson && this.deps.claim && !this.deps.claim()) {
+      return false;
+    }
+    return true;
   }
 
   /** One restart at a time. */
@@ -133,4 +193,58 @@ export class HelperRestarter {
     }
     return this.pending;
   }
+}
+
+/** A marker younger than this means another window is restarting (or just restarted) the helper. */
+export const RESTART_MARKER_MS = 2 * 60 * 1000;
+
+/**
+ * Take the shared "restart under way" marker in *folder*: an exclusive create, so of several windows seeing the same
+ * refusal exactly one succeeds. A marker older than RESTART_MARKER_MS is a dead window's and is replaced (the
+ * replacement is the same exclusive create, so two windows replacing it still produce one winner).
+ */
+export function claimRestartMarker(folder: string, now: () => number = Date.now, name = "helper-restart.marker"): boolean {
+  const file = path.join(folder, name);
+  const create = (): boolean => {
+    try {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ pid: process.pid, at: now() }), { flag: "wx" });
+      return true;
+    } catch {
+      // EEXIST: another window holds the marker (or the folder is unwritable, in which case no restart is the safe answer).
+      return false;
+    }
+  };
+  if (create()) {
+    return true;
+  }
+  let age = 0;
+  try {
+    // The marker's own time (written with the injected clock) when readable, else the file's modification time.
+    let at = fs.statSync(file).mtimeMs;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as { at?: unknown };
+      if (typeof parsed.at === "number") {
+        at = parsed.at;
+      }
+    } catch {
+      // A half-written marker: its modification time stands.
+    }
+    age = now() - at;
+  } catch {
+    // Removed between the two calls: the next create decides.
+    return create();
+  }
+  if (age < RESTART_MARKER_MS) {
+    return false;
+  }
+  // Stale: move it aside by rename (atomic; only one window's rename succeeds), then create again.
+  try {
+    fs.renameSync(file, `${file}.${process.pid}.old`);
+    fs.rmSync(`${file}.${process.pid}.old`, { force: true });
+  } catch {
+    // Another window moved it first: it owns the new marker.
+    return false;
+  }
+  return create();
 }

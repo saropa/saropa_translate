@@ -218,3 +218,25 @@ describe("folder rows: the llama.cpp folders sit on their rows and report there"
     assert.equal(llamaView(h.ctx, [])!.outcome, null, "the larger-model card does not repeat it");
   });
 });
+
+describe("folder rows: a rejected run never leaves the card busy", () => {
+  it("releases busy, says the failure on the row, and the next click still runs", async () => {
+    let fail = true;
+    const h = harness(() => set());
+    const inner = h.ctx.run;
+    // The first run rejects (the run service threw); later runs answer normally.
+    (h.ctx as unknown as { run: typeof inner }).run = async (r) => {
+      if (fail) { fail = false; throw new Error("pipe broke"); }
+      return inner(r);
+    };
+    await handleFolderOp("folderDefault", null, h.ctx);
+    const row = foldersView(h.ctx, null).rows[0];
+    assert.equal(row.busy, false);
+    assert.equal(row.outcome?.ok, false);
+    assert.ok(row.outcome?.text.includes("pipe broke"));
+    // A dropped click would leave outcome unchanged and no run recorded.
+    await handleFolderOp("folderDefault", null, h.ctx);
+    assert.equal(h.runs.length, 1, "the second click reached the run service");
+    assert.equal(foldersView(h.ctx, null).rows[0].outcome?.ok, true);
+  });
+});

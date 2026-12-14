@@ -21,7 +21,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { kind as readinessKind, parseReadiness, runReadiness } from "../../src/checks/kinds/readiness";
+import { kind as readinessKind, parseReadiness, runReadiness, withSpawnEnvProof } from "../../src/checks/kinds/readiness";
 import { CheckContext, CheckFailed, CliResult } from "../../src/checks/types";
 import { AGENT_MARKER_NAMES, CLICK_ENV, OWNER_GO_ENV, OWNER_GO_VALUE, childEnvFor, isAgentMarker } from "../../src/pageGate";
 import { RunInput, RunService, RunServiceDeps, projectOfArgs, queueKind } from "../../src/screens/runService";
@@ -148,7 +148,9 @@ describe("the child environment of every process this window starts", () => {
     // Files that start no Python/hub child: git, the log-file rule script, the PowerShell process list and the "open"
     // helper of the Reports screen (an OS program, not the tool). checks/scheduler.ts runs a check child with the env
     // its caller gives it: extension.ts checkContext builds that env with childEnvFor (the marker-free matrix above).
-    const allowed = new Set(["git/gitCli.ts", "logFile.ts", "services/processes.ts", "screens/tabs/reports.ts", "checks/scheduler.ts"]);
+    const allowed = new Set(["git/gitCli.ts", "logFile.ts", "services/processes.ts", "screens/tabs/reports.ts", "checks/scheduler.ts",
+      // safeSpawn runs the env its caller gives it; its only own spawn is taskkill /pid <number> /T /F, which reads no environment.
+      "safeSpawn.ts"]);
     const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
       .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
     const offenders = walk(SRC).filter((f) => {
@@ -399,5 +401,31 @@ describe("a helper that crashes mid-run", () => {
     for (let i = 0; i < 10; i += 1) {
       assert.equal(w.heard("stopped", 0), "none");
     }
+  });
+});
+
+describe("readiness guard proof reads the spawn environment too", () => {
+  const clean = (): ReadinessDoc => inputs().doc!;
+
+  it("a marker left in the environment the check was spawned with fails the guard (Reload Window), whatever the child said", () => {
+    const doc = withSpawnEnvProof(clean(), { CLAUDECODE: "1", PATH: "p" });
+    assert.deepEqual(doc.guard, { ok: false, markers: ["CLAUDECODE"] });
+    const view = readinessView({ ...inputs(), doc });
+    assert.deepEqual([view.blocking?.id, view.blocking?.fix?.act], ["guard", "reload"]);
+  });
+
+  it("the real click environment is clean, so the proof stays green and the policy is untouched", () => {
+    const env = childEnvFor({ CLAUDECODE: "1", CLAUDE_AGENT_SDK_VERSION: "1", PATH: "p" }, false, false);
+    assert.equal(withSpawnEnvProof(clean(), env).guard.ok, true);
+  });
+
+  it("markers from the child's reading and from the environment are merged without repeats", () => {
+    const doc = withSpawnEnvProof({ ...clean(), guard: { ok: false, markers: ["CLAUDECODE"] } }, { CLAUDECODE: "1", CURSOR_AGENT: "1" });
+    assert.equal(doc.guard.markers.filter((m) => m === "CLAUDECODE").length, 1);
+  });
+
+  it("the held graphics card line says what to do (wait or close the other program)", () => {
+    const strings = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "dashboard", "strings", "translate.en.json"), "utf8")) as Record<string, string>;
+    assert.match(strings["translate.ready.graphics.held"], /close that program or wait/);
   });
 });

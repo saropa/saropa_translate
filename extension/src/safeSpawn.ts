@@ -43,6 +43,8 @@ export interface SafeSpawnOptions extends Omit<ReportOptions, "command" | "exitC
   /** false: do not report (the caller reports itself); the result still says what failed. */
   report?: boolean;
   spawn?: SpawnFn;
+  /** Stops the child and what it started (default: killProcessTree); replaceable so tests kill nothing. */
+  kill?: (child: ChildProcess) => void;
 }
 
 /** How a run ended. */
@@ -78,6 +80,30 @@ export function tailOf(text: string, lines = TAIL_LINES): string {
 /** The command line for the log: file and arguments, keys removed. */
 function commandLine(file: string, args: readonly string[]): string {
   return redact([file, ...args].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" "));
+}
+
+/**
+ * Stop a child and, on Windows, everything it started. child.kill() ends only the child itself, and a grandchild that
+ * keeps the output pipes open stops "close" from ever firing, so a timeout would hang. taskkill /T /F is a fixed
+ * program with a numeric pid argument (no shell, nothing from the caller is interpolated).
+ */
+export function killProcessTree(child: ChildProcess, spawn: SpawnFn = nodeSpawn): void {
+  if (process.platform === "win32" && child.pid) {
+    try {
+      // A failure to start taskkill falls back to the plain kill.
+      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {
+        try {
+          child.kill();
+        } catch {
+          // The child is already gone.
+        }
+      });
+      return;
+    } catch {
+      // Fall through to the plain kill.
+    }
+  }
+  child.kill();
 }
 
 /** Run a child process; never rejects, reports every failure mode. */
@@ -126,15 +152,22 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
     }
 
     if (o.timeoutMs && o.timeoutMs > 0) {
-      // The timer callback is already trapped: its only call (kill) sits in a try, so nothing here can escape the timer.
+      // The timer callback is already trapped: the kill sits in a try, and the failure report is built by failWith.
       timer = setTimeout(() => {
-        // Flag first: the close event that follows the kill is then read as a timeout, not as a plain exit.
+        // Flag first: any close event that follows the kill is then ignored (the run is already settled below).
         timedOut = true;
         try {
-          child.kill();
+          (o.kill ?? killProcessTree)(child);
         } catch {
           // A child that is already gone needs no kill.
         }
+        // Bug fix: the timeout used to wait for "close" after child.kill(). On Windows a grandchild can keep the pipes
+        // open, so "close" never fired and the promise never settled. The run now ends here, whatever the pipes do
+        // (the same rule as checks/scheduler.ts), after the whole process tree was asked to stop.
+        const seconds = Math.round((o.timeoutMs ?? 0) / 1000);
+        failWith("timeout", null, new Error(`timed out after ${seconds} s`), {
+          why: t("It did not finish within {seconds} seconds and was stopped.", { seconds }),
+          todo: t("Try again; if it keeps timing out, open the log for what it printed.") }, tailOf(stderr));
       }, o.timeoutMs);
     }
 
@@ -151,11 +184,8 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
     });
 
     child.on("close", (code) => {
+      // A close after the timeout is ignored: the timer already settled the run.
       if (timedOut) {
-        const seconds = Math.round((o.timeoutMs ?? 0) / 1000);
-        failWith("timeout", code, new Error(`timed out after ${seconds} s`), {
-          why: t("It did not finish within {seconds} seconds and was stopped.", { seconds }),
-          todo: t("Try again; if it keeps timing out, open the log for what it printed.") }, tailOf(stderr));
         return;
       }
       const accepted = code === 0 || (code !== null && (o.okCodes ?? []).includes(code));
@@ -181,6 +211,14 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
         return;
       }
       finish({ ok: true, code });
+    });
+
+    // EPIPE and the like: a child that exits before reading its input makes the write fail asynchronously, as an "error"
+    // event on stdin. Unhandled, that is an uncaught exception in the extension host. It is reported (log and channel;
+    // quiet, because the child's own exit code is reported as the failure the card shows).
+    child.stdin?.on("error", (err) => {
+      reportError(o.context, err, { quiet: true, severity: "warning", command,
+        what: t("A program stopped reading before all its input was sent."), todo: t("Open the log to see what it printed.") });
     });
 
     // Input last, after the listeners: a child that exits at once is not missed.

@@ -37,6 +37,12 @@ export interface ErrorFix {
 
 /** What a call site knows about its failure, beyond the error itself. All text here is plain words, already translated. */
 export interface ReportOptions {
+  /**
+   * Text that stands in for the message in the throttle key. A failure whose message carries a changing number (a line,
+   * an index, a count) would otherwise never repeat by key and never be throttled; the caller passes the message with
+   * those parts normalized.
+   */
+  throttleKey?: string;
   /** What failed, as a sentence ("The language list could not be read."). A generic sentence stands in. */
   what?: string;
   /** Why it failed, in plain words. The error's own first line, cleaned, stands in. */
@@ -314,7 +320,7 @@ function emit(s: ErrorSinks, context: string, err: unknown, options: ReportOptio
   const raw = safeText(err);
   const message = firstLine(raw);
   // The key of "the same failure": where it happened and what it said, so a loop's thousand repeats are one.
-  const key = `${context}|${message}`;
+  const key = `${context}|${options.throttleKey ?? message}`;
   const prior = seen.get(key);
   const windowMs = s.repeatWindowMs ?? REPEAT_WINDOW_MS;
   const repeat = !!prior && now.getTime() - prior.lastToastAt < windowMs;
@@ -342,23 +348,31 @@ function emit(s: ErrorSinks, context: string, err: unknown, options: ReportOptio
   // The file first, so the notification can offer Open Log only when the entry is really there.
   const level = options.severity === "warning" ? "WARN" : "ERROR";
   const file = typeof s.logFile === "function" ? safeCall(s.logFile) : s.logFile ?? null;
-  const entry = repeat
-    // A repeat is one line: the first entry has the stack and the paths.
-    ? `[${clock12(now)}] ${level} #${id} ${context} (repeat ${count}): ${firstLine(redact(stripAnsi(message)))}\n`
-    : entryText(reported, level);
-  if (file && appendRotating(file, entry)) {
+  if (repeat) {
+    // Bug fix: only the toast used to be throttled, so a loop (a poll every 5 s) still wrote a file line and a channel
+    // line per repeat (about 720 an hour). A repeat inside the window now writes nothing; it is counted, and the count
+    // is written as one summary line when the window ends (below) with the next occurrence.
+    if (prior) {
+      prior.count = count;
+      prior.suppressed += 1;
+    }
+    // The caller's card still links the log the first entry went to.
+    reported.logFile = file;
+    return reported;
+  }
+  const entry = entryText(reported, level);
+  // The window ended with repeats counted but unwritten: one summary line says how many, before the new entry.
+  const hidden = prior?.suppressed ?? 0;
+  const summary = hidden > 0
+    ? `[${clock12(now)}] ${level} ${context}: ${hidden} identical repeat${hidden === 1 ? "" : "s"} since the last entry: ${firstLine(redact(stripAnsi(message)))}\n`
+    : "";
+  if (file && appendRotating(file, summary + entry)) {
     reported.logFile = file;
   }
-  safeCall(() => s.channel(entry.replace(/\n$/, "")));
+  safeCall(() => s.channel((summary + entry).replace(/\n$/, "")));
 
   if (prior) {
     prior.count = count;
-    if (repeat) {
-      prior.suppressed += 1;
-    }
-  }
-  if (repeat) {
-    return reported;
   }
   // First sight, or the first after the window: remember it (bounded), then notify unless the caller shows it.
   const suppressed = prior?.suppressed ?? 0;

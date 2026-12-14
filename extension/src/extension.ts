@@ -79,7 +79,7 @@ import { CancelOutcome, failureOutcome, FINAL_JOB_STATES, jobName } from "./serv
 import { plainProblems } from "./services/refusalWords";
 import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
-import { restartDecision } from "./services/helperRestart";
+import { claimRestartMarker, restartDecision } from "./services/helperRestart";
 import { HelperReport, ensureHelper, startForQueuedJobs } from "./services/helperEnsure";
 import { OrphanWatch } from "./services/orphanedJobs";
 import { HelperMonitor } from "./services/helperMonitor";
@@ -375,6 +375,16 @@ class Extension {
           throw err;
         }
       },
+      // Atomic move for a stale lock: of two windows that renamed the same file, one gets false (ENOENT).
+      rename: (from, to) => {
+        try {
+          fs.renameSync(from, to);
+          return true;
+        } catch {
+          // The file is gone (another window won) or cannot be moved; either way this window does not own the takeover.
+          return false;
+        }
+      },
       remove: (file) => {
         try {
           fs.rmSync(file, { force: true });
@@ -426,6 +436,10 @@ class Extension {
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       // The restart decision reads the helper's last status (idle_check.refused, running jobs).
       doc: () => this.lastStatus,
+      // Read right before any kill (the poll's copy can be stale when several windows share one helper), and one shared
+      // marker per refusal so only one window restarts it.
+      live: () => this.client.status().then((d) => d, () => null),
+      claim: () => claimRestartMarker(this.data()),
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined),
       // The helper's own output goes to a live log in the hub data folder (owner: "nothing for me to inspect").
       logRoot: () => this.data() });
@@ -794,6 +808,8 @@ class Extension {
     this.queueView();
     return {
       project: this.projectRef(), repo, data: this.data(), python, previous, progress, exists: fs.existsSync,
+      // The readiness check reads the very environment the children get.
+      env,
       // The readiness check compares it with the tool files' own version.
       extensionVersion: String(this.context.extension?.packageJSON?.version || "") || undefined,
       // A part of a check that fails alone still has a log to open (the screen never shows its output).
@@ -1525,7 +1541,13 @@ class Extension {
   private async openLogFolder(about: string): Promise<void> {
     const folder = this.logFolder(about);
     if (!fs.existsSync(folder)) {
-      void safe("extension openLogFolder", () => vscode.window.showInformationMessage(t("No log has been written yet.")));
+      const none = t("No log has been written yet.");
+      void safe("extension openLogFolder", () => vscode.window.showInformationMessage(none));
+      // Also in the card the click came from: the toast alone leaves the card with no visible outcome (global rule: every
+      // tap emits a visible outcome). `about` names the tab whose card holds the Open Logs button.
+      if (isTabId(about)) {
+        this.screens.notice(about, t("Open Logs"), none);
+      }
       return;
     }
     await vscode.env.openExternal(vscode.Uri.file(folder));

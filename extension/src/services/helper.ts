@@ -104,6 +104,10 @@ export interface HelperServiceDeps {
   settleMs?: number;
   /** The helper's last status document, for the restart decision; absent: no restart is ever decided. */
   doc?(): StatusDoc | null;
+  /** The helper's status read now, for the check right before a kill (helperRestart.ts); null when it does not answer. */
+  live?(): Promise<StatusDoc | null>;
+  /** The shared restart marker (claimRestartMarker), so one window per refusal restarts the helper. */
+  claim?(): boolean;
 }
 
 /** The environment variable naming the helper's log file (cmd_daemon.HELPER_LOG_ENV): the helper writes no second one. */
@@ -145,7 +149,8 @@ export class HelperService implements HelperControl {
   private readonly restarter: HelperRestarter;
 
   constructor(private readonly deps: HelperServiceDeps) {
-    this.restarter = new HelperRestarter({ doc: () => deps.doc?.() ?? null, restart: () => this.restart(), log: deps.log });
+    this.restarter = new HelperRestarter({ doc: () => deps.doc?.() ?? null, restart: () => this.restart(), log: deps.log,
+      live: deps.live, claim: deps.claim });
   }
 
   restartRefused(forced: boolean): Promise<RestartResult> {

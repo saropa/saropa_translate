@@ -672,7 +672,8 @@ describe("screen host", () => {
     const p = r.panels.of("audit");
     await p.send({ type: "ready" });
     for (let i = 0; i < 60; i += 1) {
-      await p.send({ type: "clientError", message: `e${i}`, source: "", line: null });
+      // Distinct letters, not digits: the throttle key drops digits, so e1 and e2 would count as one failure.
+      await p.send({ type: "clientError", message: `e${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`, source: "", line: null });
     }
     assert.equal(errors.filter((e) => e.includes("screen audit script")).length, 50);
     assert.equal(lines.filter((l) => l.includes("more script errors")).length, 1);
@@ -680,6 +681,18 @@ describe("screen host", () => {
     await p.send({ type: "ready" });
     await p.send({ type: "clientError", message: "again", source: "", line: null });
     assert.ok(errors.some((e) => e.includes("screen audit script") && e.includes("again")));
+  });
+
+  it("a script error that differs only by a number is throttled as one failure", async () => {
+    const errors = captureErrors();
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    for (let i = 0; i < 6; i += 1) {
+      await p.send({ type: "clientError", message: `row ${i} is undefined`, source: "page.js", line: 100 + i });
+    }
+    assert.equal(errors.filter((e) => e.includes("screen audit script")).length, 1);
   });
 
   it("refresh forces the tab's checks; a check result redraws the frame", async () => {

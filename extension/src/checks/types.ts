@@ -112,6 +112,11 @@ export interface CheckContext {
    * and hosts that cannot read it (the comparison is then skipped).
    */
   extensionVersion?: string;
+  /**
+   * The environment this check's children are spawned with (the one a Translate click spawns with, minus the
+   * go-ahead). The readiness check inspects it directly, so its guard proof does not rest on the child's word alone.
+   */
+  env?: Record<string, string | undefined>;
 }
 
 /** When a kind runs by itself, besides its tabs opening (each tab controller lists its kinds). */

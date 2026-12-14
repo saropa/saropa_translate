@@ -25,7 +25,7 @@ import { pickCause } from "../causes";
 import { redact, stripAnsi } from "../logFile";
 import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
-import { CheckCache } from "./cache";
+import { CheckCache, LOCK_HEARTBEAT_MS } from "./cache";
 import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
 import { PROJECT_FOLDER, SHARED_FOLDER } from "../projectFolder";
@@ -254,6 +254,8 @@ export class Scheduler {
   private readonly deferredStart = new Set<CheckKind>();
   /** Machine-wide kinds another window is running now, each with the timer that looks again. */
   private readonly lockWaits = new Map<CheckKind, unknown>();
+  /** Kinds whose lock wait began with an explicit Refresh (they run fresh when the lock frees). */
+  private readonly forcedWaits = new Set<CheckKind>();
   /**
    * Time of the newest file change (ms) per kind, counting only files that match that kind's
    * patterns (plan 4A.1 staleness). Fix: one time for every kind made any change stale for all of
@@ -385,6 +387,8 @@ export class Scheduler {
       this.waitForLock(def, reason);
       return;
     }
+    // The lock holder's heartbeat: a long check keeps its lock fresh, so no other window mistakes it for a dead one.
+    const stopBeat = locked ? this.startHeartbeat(kind) : null;
     // Any run of the kind answers a start-up check that was waiting.
     this.deferredStart.delete(kind);
     this.deps.mark?.(`check ${kind} started`);
@@ -393,7 +397,25 @@ export class Scheduler {
     // A run that throws (a bug in a check kind) must not become an unhandled rejection with no word: it is reported, and
     // the lock is still released.
     void this.run(def).catch((err) => reportError(`check ${kind}`, err, { severity: "warning" }))
-      .finally(() => { if (locked) { cache!.unlock(kind); } });
+      .finally(() => { stopBeat?.(); if (locked) { cache!.unlock(kind); } });
+  }
+
+  /** Refresh this window's lock for *kind* every LOCK_HEARTBEAT_MS until the returned stop function is called. */
+  private startHeartbeat(kind: CheckKind): () => void {
+    let handle: unknown;
+    let stopped = false;
+    const beat = (): void => {
+      if (stopped) {
+        return;
+      }
+      this.deps.cache?.touch(kind);
+      handle = this.deps.timers.setTimeout(safeHandler(`check ${kind} lock heartbeat`, beat), LOCK_HEARTBEAT_MS);
+    };
+    handle = this.deps.timers.setTimeout(safeHandler(`check ${kind} lock heartbeat`, beat), LOCK_HEARTBEAT_MS);
+    return () => {
+      stopped = true;
+      this.deps.timers.clearTimeout(handle);
+    };
   }
 
   /**
@@ -403,14 +425,22 @@ export class Scheduler {
   private waitForLock(def: CheckDefinition, reason: string): void {
     const kind = def.kind;
     // One look-again timer per kind, however many triggers arrive meanwhile.
+    // An explicit Refresh must end in a fresh run, even when a plain trigger started this wait.
+    if (reason === "refresh") {
+      this.forcedWaits.add(kind);
+    }
     if (this.lockWaits.has(kind)) {
       return;
     }
     this.deps.log?.(`check ${kind}: another window is running it, waiting for its result`);
     this.lockWaits.set(kind, this.deps.timers.setTimeout(safeHandler(`check ${kind} lock poll`, () => {
       this.lockWaits.delete(kind);
-      if (!this.useShared(def)) {
-        this.request(kind, reason);
+      // Bug fix: an explicit Refresh that waited on another window's lock took that window's shared result, so a press
+      // meant to check again returned the old answer. A forced wait skips the shared result and runs a fresh check
+      // (request takes the lock itself, and waits again if another window still holds it).
+      const forced = this.forcedWaits.delete(kind);
+      if (forced || !this.useShared(def)) {
+        this.request(kind, forced ? "refresh" : reason);
       }
     }), LOCK_POLL_MS));
   }
@@ -551,6 +581,7 @@ export class Scheduler {
   dispose(): void {
     this.lockWaits.forEach((handle) => this.deps.timers.clearTimeout(handle));
     this.lockWaits.clear();
+    this.forcedWaits.clear();
     this.setVisible([]);
     this.watch.dispose();
     this.progressCbs.clear();

@@ -2120,11 +2120,8 @@ export class RunService {
     if (request.ownFix) {
       state.ownFix = true;
     }
-    // Fix: a run put in the helper's line had no anchor, so a refusal of it (and the job's end) showed as a bar at the
-    // top of the screen. The card that owns the clicked button shows the bar, as it does for a run of this window.
-    if (request.anchor) {
-      state.anchor = request.anchor;
-    }
+    // (The anchor was assigned a second time here; the assignment above is the one place, so the card that owns the
+    // clicked button shows the bar and a refusal does not land at the top of the screen.)
     // Only a translation or redo stops cleanly at a pause; Activity offers Pause for the other kinds as the helper allows.
     if (isPausable(request)) {
       state.pausable = true;

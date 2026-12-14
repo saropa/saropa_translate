@@ -4,11 +4,13 @@
  * No process is started.
  */
 import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { HelperService } from "../../src/services/helper";
-import { HelperRestarter, REFUSED_AGENT_SESSION, restartDecision } from "../../src/services/helperRestart";
+import { HelperRestarter, REFUSED_AGENT_SESSION, claimRestartMarker, restartDecision } from "../../src/services/helperRestart";
 import { StatusDoc } from "../../src/types";
 import { FakeSpawn, flush } from "./fakeChild";
 
@@ -107,5 +109,71 @@ describe("HelperService.restart", () => {
     spawn.last.child.emit("spawn");
     assert.deepEqual(await restarted, { ok: true, why: "" });
     assert.equal((spawn.last.options.env as Record<string, string>).CLAUDE_AGENT_SDK_VERSION, undefined);
+  });
+});
+
+describe("HelperRestarter: several windows, one refusal", () => {
+  it("aborts the kill when the live status no longer refuses (another window restarted it clean)", async () => {
+    let calls = 0;
+    const r = new HelperRestarter({ doc: () => doc(REFUSED_AGENT_SESSION), live: async () => doc(null),
+      restart: async () => { calls += 1; return { ok: true, why: "" }; } });
+    assert.equal((await r.auto()).result, "none");
+    assert.equal((await r.byClick(false)).result, "none");
+    assert.equal(calls, 0);
+  });
+
+  it("the automatic restart never acts on a status it could not confirm; the person's press may", async () => {
+    let calls = 0;
+    const r = new HelperRestarter({ doc: () => doc(REFUSED_AGENT_SESSION), live: async () => null,
+      restart: async () => { calls += 1; return { ok: true, why: "" }; } });
+    assert.equal((await r.auto()).result, "none");
+    assert.equal(calls, 0);
+    assert.equal((await r.byClick(false)).result, "restarted");
+  });
+
+  it("a job that started since the stale poll makes the automatic restart wait", async () => {
+    let calls = 0;
+    const r = new HelperRestarter({ doc: () => doc(REFUSED_AGENT_SESSION), live: async () => doc(REFUSED_AGENT_SESSION, "running"),
+      restart: async () => { calls += 1; return { ok: true, why: "" }; } });
+    assert.equal((await r.auto()).result, "none");
+    assert.equal(r.note(), "busy");
+    assert.equal(calls, 0);
+  });
+
+  it("only the window that takes the shared marker restarts", async () => {
+    let calls = 0;
+    const lost = new HelperRestarter({ doc: () => doc(REFUSED_AGENT_SESSION), live: async () => doc(REFUSED_AGENT_SESSION),
+      claim: () => false, restart: async () => { calls += 1; return { ok: true, why: "" }; } });
+    assert.equal((await lost.auto()).result, "none");
+    assert.equal(calls, 0);
+  });
+
+  it("claimRestartMarker: exclusive create, a fresh marker blocks, a stale one is replaced once", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marker-"));
+    try {
+      assert.equal(claimRestartMarker(dir), true);
+      assert.equal(claimRestartMarker(dir), false, "second window loses");
+      const later = () => Date.now() + 10 * 60 * 1000;
+      assert.equal(claimRestartMarker(dir, later), true, "a stale marker is replaced");
+      assert.equal(claimRestartMarker(dir, later), false, "and only once");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("HelperService.restart when no helper runs elsewhere", () => {
+  it("`daemon stop` answers exit 0 (not running), then a helper is started", async () => {
+    const spawn = new FakeSpawn();
+    const service = new HelperService({ repo: () => path.resolve("T"), python: () => ["py", "-3"], spawn: spawn.spawn, settleMs: 0,
+      env: () => ({ PATH: "p" }) });
+    const restarted = service.restart();
+    await flush();
+    spawn.last.child.stdout?.emit("data", "No helper is running.");
+    spawn.last.child.emit("exit", 0);
+    await flush();
+    assert.deepEqual(spawn.last.args.slice(-3), ["daemon", "serve", "--no-browser"]);
+    spawn.last.child.emit("spawn");
+    assert.deepEqual(await restarted, { ok: true, why: "" });
   });
 });
