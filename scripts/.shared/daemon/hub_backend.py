@@ -68,6 +68,12 @@ class HubBackend:
         self.clock = clock
         self.key_store = key_store
         self.agent_env = agent_env
+        # The version of the tool files this helper loaded, read once at start: the extension's Translation readiness
+        # check compares it with the files it would start now, so a helper left running from an older tool folder is
+        # named and restarted instead of failing jobs in a way no screen explains. Read here, not per status, because
+        # a per-status read would show the files on disk now (already updated), never what this process runs.
+        from hub.tool_info import tool_version  # noqa: PLC0415 - loaded on use
+        self.hub_version = tool_version()
         # The service's conditional cancel; it alone holds the readings the condition needs.
         self.cancel_stuck = cancel_stuck
         # Two windows may ask for idle jobs at once (the server is threaded); one check at a time, and an ask
@@ -155,7 +161,7 @@ class HubBackend:
         """The daemon status document, plus ``idle_check`` (``idle_jobs.CheckState``)."""
         # Read without the idle lock: the status must answer while a check holds it.
         refused = idle_jobs.REFUSED_AGENT_SESSION if self.agent_env() else None
-        return {**self._status(), "idle_check": self.idle_check.doc(refused)}
+        return {**self._status(), "idle_check": self.idle_check.doc(refused), "hub_version": self.hub_version}
 
     # ---- logs (owner: "those logs should be surfaced in the web views") ----
 

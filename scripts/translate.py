@@ -95,6 +95,12 @@ COMMANDS: tuple[Command, ...] = (
             "Catalog audit of a target (stdlib, no network)", "target", "checks"),
     Command("check_locale_garbage", "i18n", "check_locale_garbage",
             "Garbage-value scan of a target's catalogs", "target", "checks"),
+    # Translation readiness (the Translate screen's status line): proves each link of the Translate path (agent-session
+    # gate, project scope, GPU lock, versions) without translating anything.
+    Command("readiness", "hub", "readiness",
+            "Check each link of the Translate path without translating: the agent-session gate, the project's queue name, "
+            "the graphics card lock and the tool and extension versions",
+            "read only: starts no model, opens no connection, writes nothing", "checks"),
     Command("bad_translations", "i18n", "bad_translations",
             "Mechanically wrong translations; --check, --purge", "target", "checks"),
     Command("coverage_report", "i18n", "coverage_report",

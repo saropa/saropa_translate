@@ -153,6 +153,7 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 |---|---|---|
 | `verify_locales` | Catalog audit of a target | target |
 | `check_locale_garbage` | Garbage-value scan of a target | target |
+| `readiness` | Check each link of the Translate path without translating: `readiness PROJECT [--extension-version X] --json` reports the agent-session gate, the project resolved to its queue name, the graphics card lock and the tool and extension versions | checks |
 | `bad_translations` | Mechanically wrong translations; `--check`, `--purge` | target |
 | `coverage_report` | Per-locale coverage; `--readme` writes the target's README | target |
 | `semantic_check` | Embedding-based meaning drift (Ollama bge-m3) | owner go-ahead + target |
