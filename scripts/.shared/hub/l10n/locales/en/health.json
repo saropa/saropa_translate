@@ -214,5 +214,10 @@
   "health.title.setup.language_file_missing": "A language in the list has no file yet",
   "health.fix.setup.resource_in_vendored_folder": "On Problems, open this problem and click Point Resource at the folder it names. A backup is kept, and Undo puts the old setting back. Nothing is translated.",
   "health.fix.setup.languages_not_listed": "On Problems, open this problem and click Add to This Project. A backup is kept, and Undo takes the languages out again. Adding a language never starts a translation.",
-  "health.fix.setup.language_file_missing": "Translate this language on the Translate tab: a run creates its file. Nothing is created until you start that run."
+  "health.fix.setup.language_file_missing": "Translate this language on the Translate tab: a run creates its file. Nothing is created until you start that run.",
+  "health.title.setup.language_lists_unclear": "The tool cannot tell which file lists the project's languages",
+  "health.fix.setup.language_lists_unclear": "Open the file named here and add each new language to its list yourself. When every list names the language, this problem closes.",
+  "health.lists.found": "New languages are added to your language lists automatically ({files}).",
+  "health.lists.none": "The project keeps no language list the tool knows, so there is nothing to add new languages to.",
+  "health.lists.unclear": "New languages cannot be added to your language lists automatically ({file}: {why}). Add them there yourself."
 }

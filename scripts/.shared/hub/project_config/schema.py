@@ -151,7 +151,8 @@ VARIETY_KEYS = ("base", "adapt", "enabled", "keep_base_keys", "protected_phrases
 LOCALE_LIST_FORMATS = ("py_dict", "dart_locale_list", "android_locale_config", "ios_localizations", "quoted_list")
 # Keys of one ``locale_lists`` entry; others are refused as typos.
 LOCALE_LIST_KEYS = ("file", "format", "name", "tier")
-# The tiers a language may have (the hub setting ``locale_tier``); an entry with a tier takes only that tier's languages.
+# The tiers a list entry may have. Not a setting and not advertised: hub.write.locale_detect sets it when a project
+# keeps a PRIMARY and a SECONDARY table; an entry whose tier is primary never takes a language the tool adds.
 LOCALE_TIERS = ("primary", "secondary")
 # Keys of one ``after_run`` step (UI plan 9.6; ``when`` .. ``requires_python`` are the project scripts of
 # work item 18b); others are refused as typos.
@@ -453,8 +454,11 @@ class LocaleListFile:
     registers a new language there before it writes any translation file for it).
 
     *format* names how the list is written (``LOCALE_LIST_FORMATS``). *name* is the variable or list the entry
-    is in, for the formats that have several (``PRIMARY_LANGUAGES``). *tier* limits the entry to the languages
-    of that tier (``primary``/``secondary``); empty takes every language.
+    is in, for the formats that have several (``PRIMARY_LANGUAGES``). *tier* is ``primary`` for a table the tool
+    never adds to (the project keeps a separate secondary table); empty or ``secondary`` takes every new language.
+
+    Normally the hub finds these entries itself (``hub.write.locale_detect``); an explicit ``locale_lists`` block
+    in the project's settings overrides that. It is optional and not something users are asked to write.
     """
 
     file: str
@@ -492,7 +496,8 @@ class ProjectConfig:
     # ``echo_key_patterns``: full-match key patterns whose English echo is correct in a Latin-script language;
     # None means the hub default (``hub.validate.passthrough.ECHO_KEY_PATTERNS``, the one place it is written).
     echo_key_patterns: tuple[str, ...] | None = None
-    # ``locale_lists``: the project's own files that list its languages, kept in step by ``hub.write.locale_register``.
+    # ``locale_lists``: optional explicit override of the project's language list files (normally detected from the
+    # project's own files); kept in step by ``hub.write.locale_register``.
     locale_lists: tuple[LocaleListFile, ...] = ()
     # ``gates``: block name -> key -> the project's own lists (see ``GATE_SETTINGS``); absent blocks use the gate's defaults.
     gates: Mapping[str, Mapping[str, tuple[str, ...]]] = field(default_factory=dict)

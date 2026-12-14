@@ -236,17 +236,14 @@ class JobRunner:
 
         The same ``locale_register.settle`` as ``hub.cli.run.register_locales``: one backup, one Undo. What it added
         is kept for the job's status (``registered``); a language the lists refuse comes back as a skipped row with
-        the cause ``locale_not_registered`` so the job runs the rest. A project with no lists, or a project whose
+        the cause ``locale_not_registered`` so the job runs the rest. A project with no lists it can find, or a project whose
         changes are not allowed (nothing is written then), has nothing to register.
         """
         from hub.l10n import t  # noqa: PLC0415 - the hub's words, loaded on use
         from hub.write import locale_register  # noqa: PLC0415 - the write layer, loaded on use
         self._registered[job["job_id"]] = []
-        if not project.config.locale_lists:
-            return []
-        tiers = locale_register.tier_lookup(runner.project_settings(self.hub_root, project.name))
         result = locale_register.settle(project, duplicate_keys.Policy(self._allowed(job), True, project.backup_root),
-                                        wanted, tiers)
+                                        wanted)
         if result is None:
             return []
         if result.files:

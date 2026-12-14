@@ -1,6 +1,6 @@
 # BUG: Hub generates ARBs for locales the consumer project never registers
 
-**Status: Partly resolved (hub registers locales for CLI runs and background jobs, with an Undo button; the tier and list pickers remain)**
+**Status: Resolved for projects whose files show their lists (hub finds the lists itself, registers locales for CLI runs and background jobs, with an Undo button; no tier setting and no hand-written config). A project whose files do not show which list is right is refused with the file to edit.**
 
 Created: 2026-12-14
 Area: Tooling (project config to consumer locale lists)
@@ -67,7 +67,7 @@ Ownership decision (owner ruling): the hub owns the whole l10n workflow end to e
 ## Suggested Fix
 
 1. Decide ownership: the hub registers new locales in the consumer, or the hub refuses to generate a locale the consumer does not list and says which file to edit.
-2. If the hub registers: write the code, name, tier (primary or secondary) into the consumer lists and keep `saropa_supported_locales.dart` and the native declarations in step. The tier needs a hub setting; the consumer currently decides it.
+2. If the hub registers: write the code and name into the consumer lists and keep `saropa_supported_locales.dart` and the native declarations in step. Owner ruling: no per-language tier; a new language goes into the secondary list (or the only list).
 3. Run `strip_unknown_placeholders.py` (consumer `scripts/l10n/tools/`) as an after-generate step, or fix the placeholder carry-over at its source.
 4. Block a write of any output that fails the repeat-loop check instead of saving it to `lib/l10n/`.
 
@@ -78,10 +78,9 @@ Ownership decision (owner ruling): the hub owns the whole l10n workflow end to e
 Item 1 and 2 (registration), done for CLI runs:
 
 - `scripts/.shared/hub/write/locale_register.py` (new): reads and writes five list formats (`py_dict`, `dart_locale_list`, `android_locale_config`, `ios_localizations`, `quoted_list`); idempotent; one backup run and one Undo (`restore --run`); a language that cannot be written into every list that applies to it is refused whole with the file and the reason (a Dart list cannot take a region tag).
-- `scripts/.shared/hub/project_config/schema.py`: new project-config key `locale_lists` (file, format, name, tier), validated strictly (paths stay inside the project).
+- `scripts/.shared/hub/project_config/schema.py`: project-config key `locale_lists` (file, format, name, tier), validated strictly (paths stay inside the project); now an optional override, not required and not advertised.
 - `scripts/.shared/hub/cli/run.py` `register_locales`: runs before the placeholder cleanup of a writing run; refused languages are removed from the run, said in the project's own output and sent as the `languages_skipped` notice (reason `locale_not_registered`, Open File on the file to edit); added languages are sent as the new `locales_registered` notice.
 - `scripts/.shared/hub/causes.py`, `scripts/.shared/daemon/runner.py`, `extension/src/causes.ts`, `docs/analysis/run_failure_causes.md`: the new notice and the new skip reason, in words.
-- `scripts/.shared/hub/settings/fields.py`, `catalog.py`, `l10n/locales/en/settings.json`: project setting `locale_tiers` (tag to `primary` or `secondary`, default secondary), catalog row C13.
 - Strings: `write.locale_register.*` in `l10n/locales/en/write.json`.
 - Test: `scripts/.shared/hub/tests/test_locale_register.py` (12 tests, pass); `test_causes`, `test_settings_catalog`, `test_golden_schema`, `test_project_config_describe`, `test_run_placeholder_cleanup` pass.
 
@@ -89,27 +88,16 @@ Item 3 (placeholder `name` in `fixTidyActionHideContact`): not a hub carry-over 
 
 Item 4 (repeat loops): already handled where the hub can block: `loop.echo` is a hard finding and `hub/translate/holding.py` holds a failing answer instead of writing it. `loop.repeat` and `loop.doubled` are soft and the hub's `loop.echo` needs the repeat to be half the text, while the consumer's check is stricter; the full gap is the open QA reports `bugs/qa_queue/contacts_mt_all_adjacent_word_repeat_loops.md` and `bugs/qa_queue/contacts_mt_nb_taiiku_no_hi_name_repeat_loop.md`, which the tool resolves. No new report filed.
 
-Contacts opt-in (owner action, the hub does not edit contacts): add to `D:\src\contacts\.saropa-translate\config.yaml`:
+Owner ruling (tier and hand-written lists removed): the per-language tier setting `locale_tiers`, catalog row C13 (`language_tiers`), its strings and test pin are gone; every new language goes into the project's secondary list, or the only list. Nobody writes `locale_lists` any more:
 
-```yaml
-locale_lists:
-  - {file: scripts/.shared/l10n/setup/config.py, format: py_dict, name: PRIMARY_LANGUAGES, tier: primary}
-  - {file: scripts/.shared/l10n/setup/config.py, format: py_dict, name: SECONDARY_LANGUAGES, tier: secondary}
-  - {file: lib/l10n/saropa_supported_locales.dart, format: dart_locale_list, name: saropaSupportedLocales}
-  - {file: android/app/src/main/res/xml/locales_config.xml, format: android_locale_config}
-  - {file: ios/Runner/Info.plist, format: ios_localizations}
-  - {file: android/app/build.gradle, format: quoted_list, name: localeFilters}
-```
-
-The existing 28 locales then register as secondary unless `locale_tiers` says primary.
-
-Closed since:
-
-- Background (daemon) jobs (`translate/jobs.py`) now register the job's languages in the project's lists before counting, as `translate run` does: one backup run per pass, refused languages become skipped rows (`locale_not_registered`) and are left out of the job, the pass is journaled on the job row (`registered`) and logged. Test: `daemon/tests/test_daemon_register_locales.py`.
-- The `locales_registered` notice has an Undo button: the Translate screen puts the result and Undo on the first added language's row (same restore as the printed `restore --run`), for manual runs and for finished background jobs. Tests: `extension/test/unit/translate.controller.test.ts`.
+- `scripts/.shared/hub/write/locale_detect.py` (new): finds the lists from the project's own files by where its current languages are listed (Python `NAME = {"de": "German"}` tables, Dart `List<Locale>`, Android `<locale-config>`, iOS `CFBundleLocalizations`, Gradle `localeFilters`). Conservative: found only when every list is in a known format and unambiguous (one Python table or one PRIMARY/SECONDARY pair in one file, one hand-kept Dart list, generated Dart skipped, build/test/vendored folders not walked); two competing Python or Dart lists, a table built from others, or a filter the tool cannot read give state `unclear` and the refusal names the file to edit (Open File), and a language already in every list found is not refused. An explicit `locale_lists` block still overrides detection.
+- `locale_register.py`: no `tier_of`; an entry whose tier is `primary` (a PRIMARY table beside a SECONDARY one) never takes a new language; new refusal code `ambiguous_lists`; `cli/run.py` and `translate/jobs.py` no longer need `locale_lists` to run the step.
+- Project check: `health/setupchecks.py` rule `setup.language_lists_unclear` (settings note naming the file, with its fix sentence) and the additive check field `language_lists` (`state`, `text`, `file`, `files`, contract `docs/contracts/project-check.v1.md`); the console summary prints its sentence.
+- Removed: `settings/fields.py` (`locale_tiers`, `DEFAULT_LOCALE_TIER`), `settings/catalog.py` row C13, `settings.row.c13.*` strings, the C13 pin and the `language_tiers` joint in `test_settings_catalog.py` (rows 147 to 146).
+- Tests: `hub/tests/test_locale_detect.py` (contacts-shaped fixture, no-list project, ambiguous projects, hand edit ends refusal, explicit override, project check sentence and note), `test_locale_register.py`, `daemon/tests/test_daemon_register_locales.py`, `test_settings_catalog.py`, `test_setupchecks.py`, `test_health.py`.
 
 Remaining (why this stays in bugs/):
 
-1. No screen picks the tier per language yet: the setting `locale_tiers` is settable (`settings set project:NAME settings.locale_tiers.<tag> primary`) but Setup > Languages has no picker. Same for the `locale_lists` block, which is edited in the project config file. Owner decision pending on both.
-2. Native-name: only English names (hub language registry) are written; the contacts tables hold English names.
-3. Not run against contacts (owner ruling: build only).
+1. Probed read-only against the real contacts folder: detection finds `config.py`, the Dart list, Android, both plists and Gradle, but also about ten other Python files with full-language tables of their own (NLLB code map, script maps, a second PRIMARY/SECONDARY copy in `scripts/static_data/translate_json_bundle.py`), so contacts reads as `unclear` and a run names a file to edit. Which of those tables is the one to keep in step is an owner decision; an explicit `locale_lists` block in the contacts settings (the six entries of the first version of this fix) resolves it today.
+2. The project check's plain "new languages are added automatically" sentence is in the check document and the console summary; the extension's Overview card does not show it yet.
+3. Native-name: only English names (hub language registry) are written; the contacts tables hold English names.

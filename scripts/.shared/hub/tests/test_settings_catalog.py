@@ -36,9 +36,9 @@ NOW = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc)
 PACKAGE = _hub_env.REPO / "extension" / "package.json"
 # Rows per store, plan section 1: A 22, B 59, C 11, D 12, E 3, F 1, G 28, H 1 (137 in all).
 # B60 (protected folders) was added by plan step 9 (ruling O-S5); B61 is the Ollama model folder; C12 the nearby
-# texts switch (issue 4 of the prompt review); C13 the tier of each language the tool registers. B62 is "Always remove broken translations" (C12 points 1-2).
+# texts switch (issue 4 of the prompt review). B62 is "Always remove broken translations" (C12 points 1-2).
 # D13 and D14 are the product description and audience every translation request carries.
-EXPECTED = {"A": 25, "B": 62, "C": 13, "D": 14, "E": 3, "F": 1, "G": 28, "H": 1}
+EXPECTED = {"A": 25, "B": 62, "C": 12, "D": 14, "E": 3, "F": 1, "G": 28, "H": 1}
 # Style guide 3.3 words banned on everyone's screens. "key" is left out: it names the service access
 # codes the Engines screen already calls keys. Developer-only rows are allowed these words (guide 3.3).
 BANNED = ("audit", "scan", "doctor", "hub", "registry", "register", "registered", "locale", "catalog",
@@ -165,7 +165,7 @@ class CatalogShapeTests(unittest.TestCase):
             # Free choices, per-language maps and preset controls are not fixed lists of the default value.
             # Unattended caps default to null, shown as "not allowed until set", never as a choice.
             if (not row.choices or row.control not in ("pick", "segments")
-                    or row.joint in ("auto_pause", "reuse", "unattended", "language_tiers")):
+                    or row.joint in ("auto_pause", "reuse", "unattended")):
                 continue
             with self.subTest(row=row.id):
                 self.assertIn(row.default, row.choices)
@@ -296,7 +296,7 @@ class EffectiveTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertIn("effective", data)
         rows = {r["id"]: r for r in data["catalog"]["rows"]}
-        self.assertEqual(len(rows), 147)
+        self.assertEqual(len(rows), 146)
         self.assertEqual(rows["B10"]["label"], "Graphics card hours per night")
         self.assertTrue(rows["B10"]["about"].startswith("The most hours"))
         # Developer status is inherited from the group, and read-only rows carry their reason text.

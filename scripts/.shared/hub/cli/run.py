@@ -616,8 +616,8 @@ def register_locales(args, root: Path) -> bool:
     """Add the run's languages to the project's own language lists (``hub.write.locale_register``); False stops the run.
 
     Why (contacts bug): the run wrote translation files for languages the project's own lists did not name, so the
-    project's commit check rejected them. Only a project whose settings list ``locale_lists`` is touched. The pass
-    runs before any file is written, with a backup and one Undo. A language that cannot be registered (a list in a
+    project's commit check rejected them. The project's lists are found from its own files (``hub.write.locale_detect``);
+    a project with none the tool knows is left alone. The pass runs before any file is written, with a backup and one Undo. A language that cannot be registered (a list in a
     format the tool cannot read, a file missing) is taken out of this run and said in plain words with the file to
     edit; the others go on. False only when every language of the run was refused. Never raises: a registration
     that fails says what to do and stops the run, since translating then would repeat the bug.
@@ -627,13 +627,10 @@ def register_locales(args, root: Path) -> bool:
     try:
         target = _common.resolve_project(args.project, root)
         project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
-        # A project with no lists to keep has nothing to register: the run is unchanged.
-        if not project.config.locale_lists:
-            return True
+        # A project with no lists to keep has nothing to register: settle() returns None and the run is unchanged.
         wanted = list(getattr(args, "locale", None) or project.config.locales)
         policy = duplicates_policy(args, target, root, project)
-        tiers = locale_register.tier_lookup(runner.project_settings(root, project.name))
-        result = locale_register.settle(project, policy, wanted, tiers)
+        result = locale_register.settle(project, policy, wanted)
     except (LookupError, registry.RegistryError, ConfigError, ValueError):
         # The run's own plan names this problem with its own words; saying it twice would be noise.
         return True

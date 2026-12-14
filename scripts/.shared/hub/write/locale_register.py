@@ -4,12 +4,13 @@ Why (contacts bug "locales not registered in consumer locale lists"): the hub's 
 languages and a run generated their ARB files, but the project's own lists (the Python language tables, the Dart
 supported-locales list, the Android and iOS declarations, the Gradle filters) did not name them, so the project's
 pre-commit check rejected the files. Owner ruling: the hub owns the whole l10n workflow, so the hub keeps those
-lists in step itself. This is a hook of the existing project-config mechanism: the project says WHICH files hold a
-list and in WHICH format (``locale_lists`` in its ``.saropa-translate/config.yaml``); the hub knows the formats.
+lists in step itself. The hub finds WHICH files hold a list and in WHICH format from the project's own files
+(``hub.write.locale_detect``); an explicit ``locale_lists`` block in the project's settings overrides that, but
+nobody has to write one. The hub knows the formats.
 
 Rules:
 
-* Only a project that lists ``locale_lists`` (an owner-migrated project) is touched, and only the files it names.
+* Only the lists found (or named) are touched. A project with no list the tool knows is left alone.
 * A language already in a list is left alone: running twice changes nothing (idempotent), and a pass with nothing
   to add writes no file and keeps no backup.
 * One pass writes every changed file under ONE backup run (``file_undo``), so one Undo (``restore --run``) takes
@@ -17,8 +18,11 @@ Rules:
 * A language that cannot be registered in EVERY list that applies to it (file missing, format not recognized, the
   list not found in the file) is refused as a whole: none of its edits are made, and the run leaves that language
   out and says which file to edit and why (``Refusal``). Nothing is guessed.
-* Primary versus secondary: an entry with a ``tier`` takes only the languages of that tier. The tier of a language
-  is a hub setting (``locale_tier``, default secondary), passed in as ``tier_of``.
+* Every new language goes into the project's secondary list, or the only list when there is one: an entry whose
+  tier is ``primary`` (a PRIMARY table next to a SECONDARY one) never takes a language the tool adds. There is no
+  per-language choice; nobody picks a tier.
+* Detection that is ambiguous or unreadable (``Detection.state == unclear``) writes nothing: a language is
+  refused with the file to edit, unless it is already in every list that was found.
 
 Names come from the hub's language registry (``hub.prompts.languages``), the same English names the prompts use.
 """
@@ -26,7 +30,7 @@ from __future__ import annotations
 
 import re
 import shutil
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,6 +42,7 @@ from .atomic import atomic_write_bytes
 from .backup import BackupError, default_root
 from .commit import ProjectRef
 from .duplicate_keys import Policy
+from .locale_detect import UNCLEAR, lists_of
 
 # Prefix of the backup run id, so a person can tell this run apart in the backup folder.
 RUN_PREFIX = "locale-register"
@@ -47,6 +52,7 @@ NO_FILE = "file_missing"          # the named file is not in the project
 NOT_RECOGNIZED = "not_recognized"  # the file has no list in the format the project said
 UNNAMED = "unnamed"               # the hub has no name for the language (a table entry needs one)
 UNSUPPORTED_TAG = "unsupported_tag"  # the format cannot write this tag (a Dart Locale with a region)
+AMBIGUOUS = "ambiguous_lists"     # the project's files do not show which list is THE list (or one cannot be read)
 
 
 @dataclass(frozen=True)
@@ -370,25 +376,40 @@ def _is_english(tag: str) -> bool:
     return _norm(tag) == "en" or _norm(tag).startswith("en-")
 
 
-def plan(project: ProjectRef, locales: Collection[str], tier_of: Callable[[str], str]) -> tuple[list[FileEdit], list[Refusal]]:
+def plan(project: ProjectRef, locales: Collection[str]) -> tuple[list[FileEdit], list[Refusal]]:
     """The edits that register *locales* in the project's lists, and the languages that cannot be; reads only.
 
     Language by language, so a language that cannot be written into one of its lists changes none of them: the
     working text of every file is copied before a language's edits and put back when one of them fails.
     """
-    entries = project.config.locale_lists
-    if not entries:
-        return [], []
+    found = lists_of(project)
+    entries = found.entries
     root = Path(project.root)
     originals: dict[str, bytes] = {}
     texts: dict[str, str] = {}
     refused: list[Refusal] = []
     added: dict[str, list[str]] = {}
+    if found.state == UNCLEAR:
+        # Detection could not tell the lists apart (or cannot read one): nothing is written. A language that every
+        # list found already names needs no write, so a person's hand edit ends the refusal for that language.
+        for tag in dict.fromkeys(locales):
+            if _is_english(tag):
+                continue
+            try:
+                done = bool(entries) and all(
+                    _norm(tag) in _HANDLERS[e.format][0](_load(root, e.file, originals, texts), e) for e in entries)
+            except _Unrecognized:
+                done = False
+            if not done:
+                refused.append(Refusal(tag, found.file, AMBIGUOUS, found.detail))
+        return [], refused
+    if not entries:
+        return [], []
     for tag in dict.fromkeys(locales):
         if _is_english(tag):
             continue
-        tier = tier_of(tag)
-        applying = [e for e in entries if not e.tier or e.tier == tier]
+        # A language the tool adds never goes into a PRIMARY table: it joins the secondary list, or the only list.
+        applying = [e for e in entries if e.tier != "primary"]
         snapshot = dict(texts)
         try:
             for entry in applying:
@@ -442,15 +463,14 @@ def _siblings_present(texts: dict[str, str], entries: tuple[LocaleListFile, ...]
 
 # --- applying ------------------------------------------------------------------------------------------------
 
-def apply(project: ProjectRef, backup_root: Path, locales: Collection[str],
-          tier_of: Callable[[str], str]) -> Registration | None:
+def apply(project: ProjectRef, backup_root: Path, locales: Collection[str]) -> Registration | None:
     """Register *locales*: ONE backup of every file first, then the writes, then the Undo record.
 
     None when the project keeps no lists, or every language is registered already (nothing written, no backup).
     Refused languages are returned even when nothing was written. BackupError and OSError propagate with nothing
     written: the backup of every file comes before the first write.
     """
-    edits, refused = plan(project, locales, tier_of)
+    edits, refused = plan(project, locales)
     if not edits:
         return Registration((), tuple(refused)) if refused else None
     root = Path(project.root)
@@ -474,8 +494,7 @@ def apply(project: ProjectRef, backup_root: Path, locales: Collection[str],
     return Registration(tuple(edits), tuple(refused), str(run.backup.folder.resolve()), backup_run, notes)
 
 
-def settle(project: ProjectRef, policy: Policy, locales: Collection[str],
-           tier_of: Callable[[str], str]) -> Registration | None:
+def settle(project: ProjectRef, policy: Policy, locales: Collection[str]) -> Registration | None:
     """The run-start registration under *policy*; None when nothing was written or refused.
 
     *policy.allowed* False or *policy.write* False (changes not allowed, a count or a preview) writes nothing:
@@ -484,9 +503,9 @@ def settle(project: ProjectRef, policy: Policy, locales: Collection[str],
     root = Path(policy.backup_root) if policy.backup_root is not None else default_root()
     if not policy.allowed or not policy.write:
         # Read only: what a real run would register is reported as refused-by-not-allowed by the caller.
-        edits, refused = plan(project, locales, tier_of)
+        edits, refused = plan(project, locales)
         return Registration((), tuple(refused)) if refused else None
-    return apply(project, root, locales, tier_of)
+    return apply(project, root, locales)
 
 
 def row(result: Registration) -> dict:
@@ -497,12 +516,11 @@ def row(result: Registration) -> dict:
                         for r in result.refused]}
 
 
-def tier_lookup(settings: Mapping, default_tier: str = "secondary") -> Callable[[str], str]:
-    """The tier of a language from the project's ``locale_tiers`` setting (tag -> tier); *default_tier* when unset.
-
-    Tags compare without regard to case or ``_``/``-``, as the lists do.
-    """
-    raw = settings.get("locale_tiers") if isinstance(settings, Mapping) else None
-    chosen = {_norm(tag): tier for tag, tier in (raw or {}).items() if tier in ("primary", "secondary")} \
-        if isinstance(raw, Mapping) else {}
-    return lambda tag: chosen.get(_norm(tag), default_tier)
+# Public names of the readers, for ``hub.write.locale_detect`` (one parser per format, here and nowhere else).
+Unrecognized = _Unrecognized
+py_dict_span = _py_dict_span
+py_dict_read = _py_dict_read
+dart_read = _dart_read
+android_read = _android_read
+ios_read = _ios_read
+quoted_read = _quoted_read

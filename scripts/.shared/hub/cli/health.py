@@ -55,6 +55,11 @@ def _settings_summary(doc: dict) -> None:
     # None means the check was skipped (the hub's own repo); saying "no notes" would claim a pass.
     if notes is None:
         return
+    # What the tool does with the project's own language lists; the "cannot tell" case is also a note below,
+    # with its fix, so only the good and the neutral sentences are printed here.
+    lists = doc.get("language_lists")
+    if lists and lists.get("state") != "unclear":
+        print(lists["text"])
     # A clean result says so, so "no lines" is never mistaken for "not checked".
     if not notes:
         print(t("health.summary.settings_none"))

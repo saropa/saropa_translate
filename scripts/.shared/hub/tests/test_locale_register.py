@@ -1,7 +1,7 @@
 """Registering new languages in a project's own locale lists (contacts bug: locales not registered in the lists).
 
 Pins: each list format gets the language in the right place with the file's own layout; a second pass changes
-nothing (idempotent, no backup); tiers pick the dictionary; a format the tool cannot read refuses that language
+nothing (idempotent, no backup); a new language joins the secondary table, never the primary one; a format the tool cannot read refuses that language
 whole (no file touched) and names the file; one Undo puts every file back byte for byte. Temp folders only: no
 model, no engine, no owner go-ahead.
 """
@@ -109,7 +109,7 @@ class Register(unittest.TestCase):
 
     def test_every_format_gets_the_language(self):
         """bg lands in the secondary table, the Dart list (sorted), the XML, the plist and the Gradle list."""
-        result = lr.apply(self.project, self.tmp / "backups", ["bg"], lambda _t: "secondary")
+        result = lr.apply(self.project, self.tmp / "backups", ["bg"])
         self.assertEqual(result.added, ("bg",))
         self.assertIn('    "bg": "Bulgarian",\n}', self.read("cfg.py"))
         # Primary table untouched by a secondary language.
@@ -119,29 +119,29 @@ class Register(unittest.TestCase):
         self.assertIn("\t\t<string>bg</string>\n\t</array>", self.read("Info.plist"))
         self.assertIn("'bg',\n  ]", self.read("build.gradle"))
 
-    def test_primary_tier_uses_the_primary_table(self):
-        """A primary language is written into PRIMARY_LANGUAGES, not the secondary table."""
-        lr.apply(self.project, self.tmp / "backups", ["fi"], lambda _t: "primary")
+    def test_new_language_never_goes_into_the_primary_table(self):
+        """Owner ruling: no per-language tier; every new language joins the secondary table, never the primary one."""
+        lr.apply(self.project, self.tmp / "backups", ["fi"])
         head, tail = self.read("cfg.py").split("SECONDARY_LANGUAGES")
-        self.assertIn('"fi": "Finnish"', head)
-        self.assertNotIn('"fi"', tail)
+        self.assertNotIn('"fi"', head)
+        self.assertIn('"fi": "Finnish"', tail)
 
     def test_second_pass_changes_nothing(self):
         """Idempotent: nothing to add writes no file and keeps no backup."""
-        lr.apply(self.project, self.tmp / "backups", ["bg", "fi"], lambda _t: "secondary")
+        lr.apply(self.project, self.tmp / "backups", ["bg", "fi"])
         before = {n: self.read(n) for n in FILES}
-        again = lr.apply(self.project, self.tmp / "backups", ["bg", "fi"], lambda _t: "secondary")
+        again = lr.apply(self.project, self.tmp / "backups", ["bg", "fi"])
         self.assertIsNone(again)
         self.assertEqual(before, {n: self.read(n) for n in FILES})
 
     def test_english_is_never_registered(self):
         """The source language and its variants are not targets."""
-        self.assertIsNone(lr.apply(self.project, self.tmp / "backups", ["en", "en-GB"], lambda _t: "secondary"))
+        self.assertIsNone(lr.apply(self.project, self.tmp / "backups", ["en", "en-GB"]))
 
     def test_undo_restores_every_file(self):
         """One Undo of the one backup run puts every list back byte for byte."""
         before = {n: (self.root / n).read_bytes() for n in FILES}
-        result = lr.apply(self.project, self.tmp / "backups", ["bg", "fi"], lambda _t: "secondary")
+        result = lr.apply(self.project, self.tmp / "backups", ["bg", "fi"])
         self.assertTrue(result.backup_run)
         done = file_undo.undo(self.tmp / "backups", "proj", self.root, result.backup_run, apply=True)
         self.assertFalse(done.refused if hasattr(done, "refused") else False)
@@ -151,7 +151,7 @@ class Register(unittest.TestCase):
         """An added line uses the file's own ending."""
         crlf = {**FILES, "l.dart": DART.replace("\n", "\r\n")}
         project = make(self.tmp / "crlf", files=crlf) if (self.tmp / "crlf").mkdir() is None else None
-        lr.apply(project, self.tmp / "backups", ["bg"], lambda _t: "secondary")
+        lr.apply(project, self.tmp / "backups", ["bg"])
         text = (Path(project.root) / "l.dart").read_bytes().decode("utf-8")
         self.assertNotIn("\n", text.replace("\r\n", ""))
         self.assertIn("Locale('bg'),\r\n", text)
@@ -167,7 +167,7 @@ class Refuse(unittest.TestCase):
             entries = [ENTRIES[2], {"file": "cfg.py", "format": "py_dict", "name": "NOPE"}]
             project = make(tmp, entries=entries)
             before = (Path(project.root) / "l.dart").read_bytes()
-            result = lr.apply(project, tmp / "backups", ["bg"], lambda _t: "secondary")
+            result = lr.apply(project, tmp / "backups", ["bg"])
             self.assertEqual([(r.locale, r.file, r.code) for r in result.refused], [("bg", "cfg.py", lr.NOT_RECOGNIZED)])
             self.assertEqual(result.files, ())
             self.assertEqual((Path(project.root) / "l.dart").read_bytes(), before)
@@ -177,7 +177,7 @@ class Refuse(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
             project = make(tmp, entries=[{"file": "gone.xml", "format": "android_locale_config"}])
-            result = lr.apply(project, tmp / "backups", ["bg"], lambda _t: "secondary")
+            result = lr.apply(project, tmp / "backups", ["bg"])
             self.assertEqual(result.refused[0].code, lr.NO_FILE)
 
     def test_dart_region_tag_refused(self):
@@ -185,7 +185,7 @@ class Refuse(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
             project = make(tmp, entries=[ENTRIES[2]])
-            result = lr.apply(project, tmp / "backups", ["pt-BR"], lambda _t: "secondary")
+            result = lr.apply(project, tmp / "backups", ["pt-BR"])
             self.assertEqual(result.refused[0].code, lr.UNSUPPORTED_TAG)
 
     def test_read_only_policy_writes_nothing(self):
@@ -194,7 +194,7 @@ class Refuse(unittest.TestCase):
             tmp = Path(raw)
             project = make(tmp)
             before = (Path(project.root) / "l.dart").read_bytes()
-            lr.settle(project, Policy(False, True, project.backup_root), ["bg"], lambda _t: "secondary")
+            lr.settle(project, Policy(False, True, project.backup_root), ["bg"])
             self.assertEqual((Path(project.root) / "l.dart").read_bytes(), before)
 
 
@@ -214,7 +214,7 @@ class Schema(unittest.TestCase):
             self.assertIn(part, text)
 
     def test_valid_entry_kept(self):
-        """A valid entry is kept with its tier."""
+        """A valid explicit entry is kept with its tier (an optional override; detection normally supplies the entries)."""
         config = parse({**self.BASE, "locale_lists": [{"file": "c.py", "format": "py_dict", "name": "P", "tier": "primary"}]}, "p")
         self.assertEqual(config.locale_lists[0].tier, "primary")
 

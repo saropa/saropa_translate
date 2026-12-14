@@ -63,26 +63,6 @@ def _locale_list(value: object, where: str) -> list[str]:
     return problems
 
 
-# The tiers a language registered in the project's own lists may have (primary pays for better quality,
-# secondary favors reach); one place: the project-config schema.
-LOCALE_TIERS = _config_schema.LOCALE_TIERS
-# The tier of a language the tool registers when the project says nothing about it.
-DEFAULT_LOCALE_TIER = "secondary"
-
-
-def _locale_tiers(value: object, where: str) -> list[str]:
-    """A map of locale tag to tier (``primary`` or ``secondary``) for the languages the tool registers."""
-    if not isinstance(value, dict):
-        return [f"{where}: must be a map of locale tag to tier"]
-    problems: list[str] = []
-    for tag, tier in value.items():
-        if not isinstance(tag, str) or not LOCALE_TAG.match(tag):
-            problems.append(f"{where}: {tag!r} is not a locale tag such as 'de' or 'pt-BR'")
-        elif tier not in LOCALE_TIERS:
-            problems.append(f"{where}.{tag}: one of {', '.join(LOCALE_TIERS)}")
-    return problems
-
-
 def _ui_locale(value: object, where: str) -> list[str]:
     """Null (follow the OS) or one locale tag."""
     # Null is the documented default: OS locale, then English.
@@ -355,9 +335,6 @@ PROJECT: dict[str, tuple[object, Validator]] = {
     # Issue 4 of the prompt review (owner choice): send each text with a few finished translations of its
     # screen as reference only; default on. Name and default live in hub.translate.nearby.
     _nearby.SETTING: (_nearby.DEFAULT, _flag),
-    # Owner ruling: the tool registers a new language in the project's own lists (hub.write.locale_register);
-    # this says, per language, whether it is a primary or a secondary one. Missing means DEFAULT_LOCALE_TIER.
-    "locale_tiers": ({}, _locale_tiers),
 }
 
 

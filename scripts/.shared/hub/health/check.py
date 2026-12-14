@@ -412,6 +412,14 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         doc["settings_notes"] += _with_fixes(_english_only_notes(judged))
         # English-source, required-key and untracked-text notes read the same files through the adapters.
         doc["settings_notes"] += _with_fixes(_quality_notes(found, hub, config, judged))
+        # What the tool will do with the project's own language lists (additive field): add new languages by
+        # itself, or why not. The "why not" case is also a settings note with its fix; this field carries the
+        # plain "added automatically" sentence a screen can show when there is nothing to fix.
+        try:
+            doc["language_lists"] = setupchecks.language_lists(found.folder, config)
+        except OSError:
+            # A folder that cannot be walked has already been said by the notes above; the field stays absent.
+            pass
     progress(STEP_UNUSED, None, None, None, None)
     try:
         scanned = _unused.scan(found.folder, config)

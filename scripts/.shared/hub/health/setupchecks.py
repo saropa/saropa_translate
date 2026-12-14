@@ -1,6 +1,6 @@
 """Setup checks: a project's translation settings that point at the wrong place, or disagree with the disk.
 
-Three checks, each a settings note of the project check (``--doctor``) so it reaches the Problems screen
+Four checks, each a settings note of the project check (``--doctor``) so it reaches the Problems screen
 through the existing issue list, and each with its fix in the same card (owner rule: no warning without
 its fix):
 
@@ -14,6 +14,10 @@ its fix):
   translation.
 * ``setup.language_file_missing``: a configured language with no file on disk. No hub action creates a
   single language file (a translation run creates it), so the card says so in a plain sentence.
+* ``setup.language_lists_unclear``: the project's own language lists (Python tables, Dart, Android, iOS, Gradle)
+  cannot be told apart or read, so new languages are not added to them automatically (``hub.write.locale_detect``).
+  The card names the file and says to add the language there by hand. When the lists are clear, no note is made:
+  the check's ``language_lists`` field says plainly that new languages are added automatically.
 
 This module only reads: it lists folders and file names through the shared detection and never runs a
 model. The same functions give the ``projconf`` ops their plan, so what the button promises and what the
@@ -32,14 +36,18 @@ from hub.project_config.vendored import VENDORED_PARTS, vendored_part  # noqa: F
 RULE_VENDORED = "setup.resource_in_vendored_folder"
 RULE_UNLISTED = "setup.languages_not_listed"
 RULE_NO_FILE = "setup.language_file_missing"
-# Every rule id this module can emit (the notefix test checks each has its own fix and title).
-RULE_IDS = (RULE_VENDORED, RULE_UNLISTED, RULE_NO_FILE)
+RULE_LISTS_UNCLEAR = "setup.language_lists_unclear"
+# Every rule id this module can emit (the notefix test checks each has its own fix and title). The first two
+# have a button and issue words of their own (hub.cli.issues._SETUP_WORDED); keep them first.
+RULE_IDS = (RULE_VENDORED, RULE_UNLISTED, RULE_NO_FILE, RULE_LISTS_UNCLEAR)
 
 # A resource in the wrong folder reads the wrong files for the whole project: broken. Languages left out of
 # the list and a language file a run will create are warnings.
 SEVERITY_VENDORED = "high"
 SEVERITY_UNLISTED = "medium"
 SEVERITY_NO_FILE = "medium"
+# Languages the tool cannot add to the project's lists by itself: a run leaves them out, so a warning.
+SEVERITY_LISTS_UNCLEAR = "medium"
 
 
 @dataclass(frozen=True)
@@ -219,7 +227,33 @@ def notes(folder: Path, config: object, found: Sequence[detect.Detected]) -> lis
     for name, locale, relative in missing_files(folder, listed, resources, found):
         out.append({"rule_id": RULE_NO_FILE, "severity": SEVERITY_NO_FILE, "evidence": relative,
                     "detail": t("health.setup.no_file", language=locale, resource=name)})
+    # 4. The project's own language lists cannot be found or read: new languages would not be added to them.
+    unclear = language_lists(folder, config)
+    if unclear["state"] == "unclear":
+        out.append({"rule_id": RULE_LISTS_UNCLEAR, "severity": SEVERITY_LISTS_UNCLEAR, "evidence": unclear["file"],
+                    "detail": unclear["text"]})
     return out
+
+
+def language_lists(folder: Path, config: object) -> dict:
+    """What the check says about the project's own language lists: ``{state, text, file, files}``.
+
+    ``state`` is ``found`` (new languages are added to them automatically), ``none`` (the project names its
+    languages in no list the tool knows, so there is nothing to add) or ``unclear`` (a person edits ``file``).
+    The text is the plain sentence the card shows; for ``unclear`` it names the file and why, and the fix
+    sentence (``health.fix.setup.language_lists_unclear``) says what to do about it. Reads files only.
+    """
+    from hub.l10n import t  # noqa: PLC0415 - see notes()
+    from hub.write import locale_detect  # noqa: PLC0415 - the write layer's reader, loaded on use
+
+    found = locale_detect.lists_for(folder, config)
+    files = sorted({entry.file for entry in found.entries})
+    if found.state == locale_detect.FOUND:
+        return {"state": found.state, "text": t("health.lists.found", files=", ".join(files)), "file": "", "files": files}
+    if found.state == locale_detect.NONE:
+        return {"state": found.state, "text": t("health.lists.none"), "file": "", "files": []}
+    return {"state": found.state, "text": t("health.lists.unclear", file=found.file, why=found.detail),
+            "file": found.file, "files": files}
 
 
 def _language_label(config: object, tags: Sequence[str]) -> str:
