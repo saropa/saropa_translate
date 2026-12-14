@@ -1,6 +1,6 @@
 # `handover.v1`
 
-`translate.py handover <project> plan|make|check|list [--locale TAG ...] [--group G ...] [--part N] [--from-brief ID] [--brief ID] [--backup-root DIR] [--json]`
+`translate.py handover <project> plan|make|check|list [--locale TAG ...] [--group G ...] [--part N] [--from-brief ID] [--root-run RUN] [--brief ID] [--backup-root DIR] [--json]`
 
 The backend of "Brief for AI Tool". For the texts a developer cannot fix without reading the language, the
 hub makes a brief (one language, one group, at most 40 texts) that the developer hands to an AI coding tool.
@@ -37,6 +37,15 @@ Options: `--locale`, `--group`, `--part N` select briefs from the plan (none giv
 one new brief of the texts of brief `ID` that still have a problem now, with the value the AI tool left. `--backup-root DIR`
 names the backup folder (default: the tool's own).
 
+`--from-brief ID` exits `2` with a plain sentence when brief `ID` was undone (its chain's first run, or for an older
+record its own run, has the `undone.json` marker): the texts are back as before the brief and a follow-up would
+describe an edit that no longer exists. `--root-run RUN` makes the new brief join the Undo chain whose first run is
+`RUN` (the `backup_run` of the first brief): the manifest gets `root_run: RUN`, so `check` names `RUN` as the Undo and
+a re-made brief (Try Again, Fix This Language Again) keeps one Undo with the first one. `RUN` must be an existing,
+not undone backup run of the project under the backup root, otherwise the command exits `2` and makes nothing. It
+combines with `--from-brief` (the explicit `RUN` wins as `root_run`); without `--from-brief` the manifest has
+`root_run` but no `follow_up_of`.
+
 Before a brief is returned, every file it lists is copied into the backup folder through
 `hub.write.file_undo.start` (one backup run per brief). If that fails, the command stops, exits `1`, and
 no brief exists for that part; briefs made before the failure stay valid.
@@ -56,7 +65,9 @@ and `brand_terms` (brand and untranslated groups).
 `manifest.json` (`handover-manifest.v1`) holds what the files had: per file the `sha256` and a hash per key,
 per item `id`, `key`, `locale`, `file`, `kind`, `checks`, `english`, `from_value`, and `backup_run`, `backup_root`.
 A follow-up brief (`make --from-brief`) also has `follow_up_of` (the id of the brief it follows) and `root_run` (the
-backup run of the FIRST brief of the chain); a first brief has neither. The chain has one Undo: `root_run`.
+backup run of the FIRST brief of the chain); a first brief has neither (`make --root-run` writes `root_run` alone).
+The chain has one Undo: `root_run`. Fallback for a manifest without `root_run` (made before chains existed): the hub
+treats it as a chain of one and its Undo is its own `backup_run`; it is never guessed to belong to another brief.
 
 ## `check --brief ID` -> `handover-result.v1`
 
@@ -69,13 +80,18 @@ withheld if any later edit follows (including the AI's own).
 Follow-up chain (a manifest with `root_run`): the chain shares ONE Undo record, the first brief's run, and
 `undo.run_id` and `undo.command` always name it (never the follow-up's own run, which holds only the state after
 round one). A follow-up's own check records its files' hashes once, at its first check that finds a change (as for
-a first brief). At each check the first run's recorded hashes advance for a file whose current hash equals the
-hash that brief's own check recorded (a round-two edit attributed to the chain), so `restore --run <root_run>
+a first brief). At each check the first run's recorded hashes advance for a file only when ALL hold: the file changed since this
+brief was made, its hash in this brief's manifest equals the first run's recorded hash (it was at the attributed
+state when the brief was made), and its current hash equals the hash that brief's own check recorded (a round-two
+edit attributed to the chain). A hand edit made before the follow-up was made fails the second condition, so `restore --run <root_run>
 --apply` accepts it and puts back the state before any AI edit. A file whose hash matches neither state is a hand
 edit (or an AI edit after the brief's check): Undo is withheld (`available` false) with a plain `reason`, an
-`edited_after_check` warning names the file, and the edit is never overwritten. When the first run's record is
-missing or damaged nothing can be attributed: `available` is false with that reason, never a button `restore`
-would refuse. `undone` is true when the first run (or this brief's own run) was undone. A follow-up made before
+`edited_after_check` warning names the file, and the edit is never overwritten. When the first run's record cannot be used nothing can be attributed: `available` is false with a plain
+`reason` that says which case it is (the first brief was never checked; its backup folder is gone; its record is
+unreadable), never a button `restore` would refuse. The reasons carry no raw exception text and no path. Each
+such case and each `edited_after_check` set adds a warning with id `undo_record` (record cases) or `undo_backup`
+(drift case), empty `file`, `fix` `open_folder` and `path` the backup run folder (the nearest existing folder when it
+is gone); the backup folder is therefore always a clickable action. `undone` is true when the first run (or this brief's own run) was undone. A follow-up made before
 this rule has no `root_run` and is treated as a chain of one.
 
 | Field | Meaning |
@@ -98,7 +114,7 @@ reported), `other_problem` (a different kind is reported now, or the file cannot
 Warning ids: `stale` (the English of a listed key changed after the brief was made; fix `followup_brief` while texts are still open, otherwise `open_file`),
 `key_removed`, `other_keys_changed` (a text the brief did not list changed or went away), `file_missing`,
 `file_unreadable` (each fixed by `undo`, or by `open_file` when Undo is withheld), `edited_after_check`
-(`open_file`). A warning whose file no longer exists never names `open_file` (opening it cannot work): its fix is
+(`open_file`), `undo_record` and `undo_backup` (`open_folder`, the backup run folder; `file` is empty). A warning whose file no longer exists never names `open_file` (opening it cannot work): its fix is
 `open_folder` and the warning's `path` is then the nearest existing folder that held the file. Every warning's `fix`
 is an id present in `next_actions`; an `open_file` or `open_folder` fix has an action with the same `path` as the
 warning. The screen must draw a button for every `next_actions` id, `open_folder` included (rule 7.11). "Other keys" covers every text the file's adapter reads for the

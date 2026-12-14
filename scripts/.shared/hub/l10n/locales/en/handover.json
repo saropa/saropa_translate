@@ -107,8 +107,14 @@
   "handover.check.done": "{summary}",
   "handover.check.line": "{state}: {count}",
   "handover.check.warn.file_unreadable": "The file {file} cannot be read any more: {error}. Undo the edit to bring it back.",
-  "handover.check.undo.edited_since": "A file was edited again after the first check, so Undo is off: it would overwrite that later edit. Review the file; to go back, restore it by hand.",
+  "handover.check.undo.edited_since": "Undo AI Edits is off because it would overwrite a later edit. Review the files named below. To go back to before the brief, copy the files from the backup folder.",
   "handover.check.warn.edited_after_check": "{file} was edited after the first check of this brief. Undo is off so that edit is not overwritten. Open the file and review it.",
-  "handover.check.undo.record": "The Undo could not be prepared: {error}",
-  "handover.check.undo.chain_record": "Undo is off for this follow-up brief: the first brief's backup record is missing or damaged, so the files cannot be put back safely. Restore them by hand from the backup folder. ({error})"
+  "handover.check.undo.record": "Undo AI Edits is off: the tool could not save its record of what the edit left. Check that the disk has free space, then check this brief again. The original files are in the backup folder.",
+  "handover.check.undo.chain_record": "Undo AI Edits is off for this follow-up brief: the first brief's backup record cannot be read, so the files cannot be put back safely. Copy the original files from the backup folder.",
+  "handover.check.undo.chain_unchecked": "Undo AI Edits is off for this follow-up brief: the first brief was never checked, so nothing recorded what its edit left and the AI tool's edits cannot be told from yours. Review the files, or copy the originals from the backup folder.",
+  "handover.check.undo.chain_gone": "Undo AI Edits is off for this follow-up brief: the first brief's backup is gone, so there is nothing to put back. Open the folder where it was to look for the copies.",
+  "handover.check.warn.backup_folder": "The copies of the files from before the brief are kept in this folder.",
+  "handover.error.undone_brief": "The brief {brief} was undone, so its texts are back as before the brief and no follow-up was made. Make a new brief from the plan instead.",
+  "handover.error.root_run": "No follow-up was made: {run} is not a backup run of this project that can be undone. Use the run shown on the first brief.",
+  "handover.opt.root_run": "join the Undo chain of this backup run (the first brief's run) instead of starting a new one"
 }

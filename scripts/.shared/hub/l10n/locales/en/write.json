@@ -199,6 +199,7 @@
   "write.restore.kept_file": "Kept {path}: the run created it, but it holds values written since.",
   "write.undo.preview": "Run {run} replaced whole files; Undo puts back: {files}",
   "write.undo.done": "Undone: {count} files are back as they were before run {run}.",
+  "write.undo.done_one": "Undone: 1 file is back as it was before run {run}.",
   "write.undo.changed": "Not undone: {files} changed after this run, and Undo never overwrites a later change. To change it now, run the action again or edit the file.",
   "write.undo.already": "Not undone: run {run} was already undone. Nothing changed.",
   "write.undo.bad_backup": "Not undone: the backup of run {run} cannot be read, so nothing was changed. The file stays as it is now.",

@@ -368,8 +368,10 @@ class CheckTests(_Base):
         self.assertEqual({"key_removed", "other_keys_changed", "edited_after_check"} - ids, set())
         offered = {(a["id"], a.get("path")) for a in doc["next_actions"]}
         for warning in doc["warnings"]:
-            self.assertEqual(warning["fix"], "open_file")
-            self.assertIn(("open_file", warning["path"]), offered)
+            # The backup-folder warning is fixed by opening that folder; every file warning by opening the file.
+            fix = "open_folder" if warning["id"] == "undo_backup" else "open_file"
+            self.assertEqual(warning["fix"], fix)
+            self.assertIn((fix, warning["path"]), offered)
 
     def test_stale_with_every_text_fixed_offers_open_file(self):
         """All texts fixed and the English changed: no follow-up brief exists, so the stale fix is open_file."""
@@ -457,8 +459,77 @@ class CheckTests(_Base):
         self.edit_french(brandLine="Saropa Lints est prêt")
         doc = self.check(follow)
         self.assertFalse(doc["undo"]["available"])
-        self.assertIn("backup record is missing or damaged", doc["undo"]["reason"])
+        # Never-checked first brief reads differently from a damaged record, with no raw exception text.
+        self.assertIn("never checked", doc["undo"]["reason"])
         self.assertNotIn("undo", [a["id"] for a in doc["next_actions"]])
+        # The backup folder is a clickable action with the same path as its warning.
+        folder = str(self.backups / "my_app" / self.brand["backup_run"])
+        self.assertIn(("open_folder", folder), {(a["id"], a.get("path")) for a in doc["next_actions"]})
+        self.assertEqual([(w["fix"], w["path"]) for w in doc["warnings"] if w["id"] == "undo_record"],
+                         [("open_folder", folder)])
+
+    def test_follow_up_chain_with_a_damaged_first_record_says_damaged_without_raw_text(self):
+        """A record that exists but cannot be read is "damaged"; the card never shows the exception or a path."""
+        follow, _original = self._follow_up()
+        record = self.backups / "my_app" / self.brand["backup_run"] / file_undo.WRITTEN
+        record.write_text("{not json", encoding="utf-8")
+        doc = self.check(follow)
+        self.assertFalse(doc["undo"]["available"])
+        self.assertIn("cannot be read", doc["undo"]["reason"])
+        self.assertNotIn(str(self.backups), doc["undo"]["reason"])
+        self.assertNotIn("Expecting", doc["undo"]["reason"])
+
+    def test_follow_up_chain_hand_edit_before_the_follow_up_is_never_attributed_to_the_chain(self):
+        """A hand edit made BEFORE the follow-up was made must keep Undo off after a round-two AI edit.
+
+        Bug: the follow-up's own record covers every file of the brief, so the hand-edited file equalled it and
+        was "moved": the first run's record advanced onto the hand edit and Undo overwrote it.
+        """
+        original = (self.project / FR_FILE).read_bytes()
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        self.assertTrue(self.check(self.brand)["undo"]["available"])
+        # Hand edit of another key, then the follow-up is made (its manifest holds the hand-edited hash).
+        self.edit_french(bye="Salut")
+        follow = self.make("--from-brief", self.brand["id"])["briefs"][0]
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(follow)
+        self.assertFalse(doc["undo"]["available"])
+        self.assertEqual([w["file"] for w in doc["warnings"] if w["id"] == "edited_after_check"], [FR_FILE])
+        edited = (self.project / FR_FILE).read_bytes()
+        self.assertNotEqual(edited, original)
+        refused = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertEqual(refused.refused, file_undo.CHANGED)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), edited)
+
+    def test_from_brief_refuses_an_undone_brief(self):
+        """A brief whose edit was undone gets no follow-up: exit 2 and a plain sentence, nothing made."""
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        self.assertTrue(self.check(self.brand)["undo"]["available"])
+        file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        code, _out, err = self.cli("--backup-root", str(self.backups), "--from-brief", self.brand["id"], "--json",
+                                   action="make")
+        self.assertEqual(code, 2)
+        self.assertIn("was undone", err)
+
+    def test_root_run_joins_an_existing_first_run(self):
+        """``make --root-run`` writes the first run into the manifest, so Undo names it, and rejects an unknown run."""
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        self.assertTrue(self.check(self.brand)["undo"]["available"])
+        again = self.make("--root-run", self.brand["backup_run"])["briefs"][0]
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(again)
+        self.assertTrue(doc["undo"]["available"])
+        self.assertEqual(doc["undo"]["run_id"], self.brand["backup_run"])
+        code, _out, err = self.cli("--backup-root", str(self.backups), "--root-run", "no-such-run", "--json",
+                                   action="make")
+        self.assertEqual(code, 2)
+        self.assertIn("no-such-run", err)
+
+    def test_manifest_without_root_run_is_a_chain_of_one(self):
+        """A manifest made before chains existed (no root_run) names its own run as the Undo."""
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(self.brand)
+        self.assertEqual(doc["undo"]["run_id"], self.brand["backup_run"])
 
     def test_warning_about_a_deleted_file_offers_its_folder_not_the_file(self):
         """A deleted file cannot be opened: with Undo withheld the fix is open_folder, naming the folder it was in.

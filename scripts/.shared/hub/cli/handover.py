@@ -3,7 +3,7 @@
 Commands (``scripts/translate.py handover ...``)::
 
     handover <project> plan  [--json]
-    handover <project> make  [--locale TAG] [--group G] [--part N] [--from-brief ID] [--backup-root DIR] [--json]
+    handover <project> make  [--locale TAG] [--group G] [--part N] [--from-brief ID] [--root-run RUN] [--backup-root DIR] [--json]
     handover <project> check --brief ID [--json]
     handover <project> list  [--json]
 
@@ -49,6 +49,7 @@ def configure(parser) -> None:
     parser.add_argument("--part", type=int, default=None, metavar="N", help=t("handover.opt.part"))
     parser.add_argument("--from-brief", dest="from_brief", metavar="ID", default=None,
                         help=t("handover.opt.from_brief"))
+    parser.add_argument("--root-run", dest="root_run", metavar="RUN", default=None, help=t("handover.opt.root_run"))
     parser.add_argument("--brief", metavar="ID", default=None, help=t("handover.opt.brief"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("handover.opt.backup_root"))
@@ -115,6 +116,11 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
         if old is None:
             _common.err(t("handover.error.not_brief", brief=args.from_brief, project=snap.found.name))
             return _common.USAGE
+        # A brief whose edit was undone is not followed up: its texts are back as before the brief, so a
+        # follow-up would describe an AI edit that no longer exists.
+        if check.is_undone(old):
+            _common.err(t("handover.error.undone_brief", brief=args.from_brief))
+            return _common.USAGE
         parts = _from_brief(plan, old)
     else:
         parts = build.select_parts(plan, args.locale, args.group, args.part)
@@ -127,6 +133,14 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
         backup_root = Path(args.backup_root) if args.backup_root else default_root()
     except BackupError as exc:
         backup_root, failure = None, t("handover.error.backup", error=str(exc))
+    if args.root_run and not failure:
+        # An explicit chain (the extension re-making a brief against an existing first run) wins over the one
+        # derived from --from-brief; the brief then has root_run (and follow_up_of only when --from-brief was given).
+        # Checked against the backup root that holds the run, so a typo is a usage error, never a dead Undo.
+        if not check.run_can_chain(backup_root, snap.found.name, args.root_run):
+            _common.err(t("handover.error.root_run", run=args.root_run))
+            return _common.USAGE
+        chain = {**chain, "root_run": args.root_run}
     for part in parts:
         if failure:
             break

@@ -144,7 +144,9 @@ def _file_run(args, target: _common.Target, hub: Path, backup_root: Path) -> int
     elif result.refused:
         summary = t(f"write.undo.{result.refused}", run=args.run_id)
     elif args.apply:
-        summary = t("write.undo.done", count=len(result.files), run=args.run_id)
+        # Singular-correct: "1 files are back" read as a bug, so one file has its own sentence.
+        summary = t("write.undo.done_one" if len(result.files) == 1 else "write.undo.done",
+                    count=len(result.files), run=args.run_id)
     else:
         summary = t("write.undo.preview", files=files, run=args.run_id)
     if args.json:

@@ -66,6 +66,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - A running check now has a Stop button in the screen header beside its activity line. It ends only the processes that check started and shows "Stopped" with Check Again; nothing is changed, the last result stays and no failure is raised.
 - Brand words on Setup > Languages (in the Tone and wording fold): the words kept as written in every language, a Suggested words list read from the project's English texts with Accept and Not a Brand applied at once with Undo in the same row, Add Word, and Switch Off for a built-in word in this project only; new `brands list`, `switch-off`, `switch-on` and `forget` commands with `--json` back it.
 - A check that runs several commands (Progress over time, Texts to review in all projects) now shows the current one in the screen header and the status bar, in plain words with its own elapsed time after the total ("Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45"), so a slow check shows which command is slow.
+- `handover <project> make --root-run RUN` joins a new brief to the Undo chain of an existing first run, so a re-made brief keeps one Undo (documented in `docs/contracts/handover.v1.md`, with the fallback for manifests made before chains existed).
 
 ### Fixed
 - Buttons on Overview and Setup > Languages that wait for a running job now say so beside the button ("Waits for the current run to finish.") instead of just greying out.
@@ -160,6 +161,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Setup > Models offers the project's texts only while a project is open, labeled with its name ("Texts of my_app") and with no project picker; with no project only the sample texts are offered and a project question is never asked.
 - Fix This Language, Try Again and Brief for AI Tool again keep the first brief's backup: a re-make passes the first run to the hub (`make --root-run`), so Undo AI Edits stays offered, and the Undo line that cannot be offered now carries a Check Result button.
 - Fix This Language no longer says "at least" or hides the translator count on a fully loaded language, and a flow halted by a stop or a failed brief shows its verdict once every brief it made is checked.
+- Follow-up Undo no longer overwrites a hand edit made before the follow-up brief was made: a round-two edit is attributed to the chain only when the file was at the recorded state when the brief was made; the withheld-Undo messages carry no raw error text, split a never-checked first brief from a damaged record, and offer the backup folder as an Open Folder button; `make --from-brief` refuses an undone brief; the restore summary reads "1 file is back".
 
 ### Updated
 

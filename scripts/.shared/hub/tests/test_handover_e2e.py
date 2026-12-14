@@ -235,6 +235,9 @@ class HandoverEndToEnd(unittest.TestCase):
         done = self.restore(first["backup_run"])
         self.assertEqual((done["kind"], done["refused_reason"]), ("files", None))
         self.assertEqual((self.project / RU).read_bytes(), original)
+        # One restored file is a singular sentence ("1 file is back"), not "1 files are back".
+        self.assertEqual(len(done["files"]), 1)
+        self.assertIn("1 file is back", done["summary"])
 
     def test_undo_refused_for_unapproved_project_writes_nothing(self):
         """The write gate: an unapproved project is never restored, even with a recorded brief run."""

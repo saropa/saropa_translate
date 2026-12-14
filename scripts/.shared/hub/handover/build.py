@@ -255,7 +255,7 @@ def manifest_doc(brief: dict, p: Plan, values: Values, backup_run: str, backup_r
     """The ``handover-manifest.v1`` document: the state the files had when the brief was made.
 
     *follow_up_of* is the id of the brief this one follows and *root_run* the backup run of the FIRST brief of the
-    chain (the one Undo restores); both are absent for a first brief. Why recorded: the check of a follow-up
+    chain (the one Undo restores); both are absent for a first brief (``root_run`` alone is allowed: ``make --root-run``). Why recorded: the check of a follow-up
     must find the chain's single Undo record, and a manifest without them is a chain of one.
     """
     root = p.snap.found.folder
@@ -265,7 +265,9 @@ def manifest_doc(brief: dict, p: Plan, values: Values, backup_run: str, backup_r
         keys = {key: sha(value if value is not None else "\x00missing")
                 for (f, _loc, key), (value, _en, _pr) in values.texts.items() if f == entry["file"]}
         files[entry["file"]] = {"sha256": sha(path.read_bytes()) if path.is_file() else None, "keys": keys}
-    chain = {"follow_up_of": follow_up_of, "root_run": root_run} if follow_up_of and root_run else {}
+    # root_run alone is a valid chain (a re-make against an existing first run has no brief to follow);
+    # follow_up_of without root_run never happens (the CLI always derives root_run), so it is not written.
+    chain = {k: v for k, v in (("follow_up_of", follow_up_of), ("root_run", root_run)) if v and root_run}
     return {"schema": SCHEMA_MANIFEST, "id": brief["id"], **chain, "generated_at": brief["generated_at"],
             "project": brief["project"], "project_folder": str(root), "group": brief["group"],
             "title": brief["title"], "locale": brief["locale"], "language": brief["language"],

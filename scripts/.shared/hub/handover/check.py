@@ -63,6 +63,40 @@ def chain_run(manifest: dict) -> str:
     return manifest.get("root_run") or manifest["backup_run"]
 
 
+def is_undone(manifest: dict) -> bool:
+    """True when the Undo of this brief's chain (or, for an older record, of its own run) already ran.
+
+    Why one helper: the check verdict and ``make --from-brief`` must agree, so a brief whose edit was put back
+    is never followed up (the follow-up would be made against files the brief no longer describes).
+    """
+    return (run_dir(manifest, chain_run(manifest)) / file_undo.UNDONE).is_file() \
+        or (run_dir(manifest) / file_undo.UNDONE).is_file()
+
+
+def run_can_chain(backup_root: Path, project: str, run_id: str) -> bool:
+    """True when *run_id* is a backup run of *project* under *backup_root* that a new brief may join as its first run.
+
+    Why: ``make --root-run`` writes the id into a manifest, and every later Undo names that run. A run that
+    does not exist, or was already undone, would give a card with an Undo that can never work.
+    """
+    try:
+        folder = Path(backup_root) / safe_name(project, "project name") / safe_name(run_id, "run id")
+    except BackupError:
+        return False
+    return folder.is_dir() and not (folder / file_undo.UNDONE).is_file()
+
+
+def _backup_warning(warning_id: str, folder: Path, text: str) -> dict:
+    """A warning whose fix is opening the backup folder: the one place the original files can be copied back from.
+
+    Why: the withheld-Undo reasons used to tell the person to restore "from the backup folder" with nothing to
+    click (rule 7.11). ``file`` is empty because the warning is about the folder, not a project file.
+    """
+    # A folder that is gone cannot be opened; the nearest existing parent can (as for a deleted file).
+    target = folder if folder.is_dir() else folder_of(folder / "_")
+    return _warning(warning_id, "", target, "open_folder", text)
+
+
 def folder_of(path: Path) -> Path:
     """The nearest existing folder that holds *path* (its parent, or the first parent that still exists)."""
     parent = path.parent
@@ -187,8 +221,7 @@ def run(snap: pe.Snapshot, manifest: dict, *, hub: Path) -> dict:
     warnings += _stale(manifest, values, snap)
     # Was this brief's edit undone? The marker is the one file_undo writes after a finished Undo, on the chain's
     # first run (restore of a follow-up brief names that run) or, for an older record, on the brief's own run.
-    undone = (run_dir(manifest, chain_run(manifest)) / file_undo.UNDONE).is_file() \
-        or (run_dir(manifest) / file_undo.UNDONE).is_file()
+    undone = is_undone(manifest)
     undo, undo_warnings = _undo(manifest, changed, undone, snap, files_set, snap.found.folder)
     warnings += undo_warnings
     opened = counts["total"] - counts[FIXED]
@@ -253,19 +286,31 @@ def _undo(manifest: dict, changed: list[str], undone: bool, snap: pe.Snapshot, f
             recorded, _outside = file_undo._written(folder)  # noqa: SLF001 - same package; one reader of the format
             drifted = [f for f in sorted(files) if file_undo._digest(root / f) != recorded.get(f)]  # noqa: SLF001
             if drifted:
-                block["reason"] = t("handover.check.undo.edited_since")
-                # Open the file is the fix: the person reviews the hand edit; Undo stays off so it cannot overwrite it.
-                return block, [_warning("edited_after_check", f, root / f, "open_file",
-                                        t("handover.check.warn.edited_after_check", file=f)) for f in drifted]
+                return _edited_since(block, drifted, root, folder)
         else:
             run = file_undo.FileRun(RunBackup(Path(manifest["backup_root"]), name, run_id), root,
                                     tuple(sorted(files)))
             file_undo.finish(run)
-    except (BackupError, OSError) as exc:
-        block["reason"] = t("handover.check.undo.record", error=str(exc))
-        return block, []
+    except (BackupError, OSError):
+        # No raw exception text in the card (it names paths and library messages): the cause is that the record
+        # of what the edit left could not be saved, and the fix is the backup folder the person can open.
+        block["reason"] = t("handover.check.undo.record")
+        return block, [_backup_warning("undo_record", folder, t("handover.check.warn.backup_folder"))]
     block.update(available=True, command=command)
     return block, []
+
+
+def _edited_since(block: dict, drifted: list[str], root: Path, backup: Path) -> tuple[dict, list[dict]]:
+    """The withheld-Undo result when files differ from the record: each file to review, plus the backup folder.
+
+    Why: Undo would overwrite the later edit, so it stays off. The fix for each file is opening it; the way back
+    to before the brief is copying from the backup folder, which is therefore offered as a clickable action.
+    """
+    block["reason"] = t("handover.check.undo.edited_since")
+    warnings = [_warning("edited_after_check", f, root / f, "open_file",
+                         t("handover.check.warn.edited_after_check", file=f)) for f in drifted]
+    warnings.append(_backup_warning("undo_backup", backup, t("handover.check.warn.backup_folder")))
+    return block, warnings
 
 
 def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, files: set[str],
@@ -291,30 +336,44 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
             # This brief's own record, made once at the first check that finds a change (as for a first brief).
             file_undo.finish(file_undo.FileRun(RunBackup(Path(manifest["backup_root"]), manifest["project"],
                                                          manifest["backup_run"]), root, tuple(sorted(files))))
+        if not first.is_dir():
+            # The first brief's backup folder is gone: nothing can be attributed or restored from it.
+            block["reason"] = t("handover.check.undo.chain_gone")
+            return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
+        if not (first / file_undo.WRITTEN).is_file():
+            # Split from "damaged": the first brief was simply never checked, so no record of what its edit left
+            # exists and the AI tool's edits cannot be told from hand edits.
+            block["reason"] = t("handover.check.undo.chain_unchecked")
+            return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
         recorded, _outside = file_undo._written(first)  # noqa: SLF001 - same package; one reader of the format
         mine = file_undo._written(own)[0] if (own / file_undo.WRITTEN).is_file() else {}  # noqa: SLF001
-    except (BackupError, OSError) as exc:
-        block["reason"] = t("handover.check.undo.chain_record", error=str(exc))
-        return block, []
+    except (BackupError, OSError):
+        # The record exists but cannot be read or written; no raw exception text in the card.
+        block["reason"] = t("handover.check.undo.chain_record")
+        return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
     drifted, moved = [], {}
     for f in sorted(recorded):
         now = file_undo._digest(root / f)  # noqa: SLF001
         if now == recorded[f]:
             continue
-        if f in mine and now == mine[f]:
+        # Fix: a file is the chain's own round-two edit only when (a) it changed since this brief was made,
+        # (b) it was at the recorded (attributed) state when this brief was made, and (c) it now equals what
+        # this brief's own check recorded. Before, any file equal to this brief's record counted as "moved", so
+        # a hand edit made BEFORE the follow-up was made (manifest sha != recorded) was attributed to the chain
+        # and Undo would have overwritten it. Anything else is drifted and never overwritten.
+        made_at = (manifest["files"].get(f) or {}).get("sha256")
+        if f in changed and f in mine and now == mine[f] and made_at == recorded[f]:
             moved[f] = now
         else:
             drifted.append(f)
     if drifted:
-        block["reason"] = t("handover.check.undo.edited_since")
-        return block, [_warning("edited_after_check", f, root / f, "open_file",
-                                t("handover.check.warn.edited_after_check", file=f)) for f in drifted]
+        return _edited_since(block, drifted, root, first)
     try:
         if moved:
             file_undo.advance(first, moved)
-    except (BackupError, OSError) as exc:
-        block["reason"] = t("handover.check.undo.chain_record", error=str(exc))
-        return block, []
+    except (BackupError, OSError):
+        block["reason"] = t("handover.check.undo.chain_record")
+        return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
     block.update(available=True, command=command)
     return block, []
 
