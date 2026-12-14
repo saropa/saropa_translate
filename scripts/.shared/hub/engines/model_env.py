@@ -10,13 +10,14 @@ remover are here. Tests pass a fake ``UserEnv``: they never touch the real varia
 
 Result shape (``set_folder`` / ``clear`` / ``undo``): ``{"ok": bool, "code": str | None, "folder": str | None,
 "previous": str | None, "changed": bool}``. ``code`` names a refusal: ``not_absolute``, ``not_supported``,
-``write_failed``, ``changed`` (Undo refused: a later choice replaced the value).
+``not_found`` (the folder does not exist), ``write_failed``, ``changed`` (Undo refused: a later choice replaced the value).
 """
 from __future__ import annotations
 
 import os
 import sys
 from pathlib import Path
+from collections.abc import Callable
 from typing import Protocol
 
 VARIABLE = "OLLAMA_MODELS"
@@ -72,18 +73,30 @@ def _result(ok: bool, code: str | None, folder: str | None, previous: str | None
 
 
 def _same(a: str | None, b: str | None) -> bool:
-    """Equal folders ignoring case and a trailing separator (Windows paths)."""
-    norm = lambda s: (s or "").rstrip("\\/").lower()  # noqa: E731
+    """Equal folders ignoring case, a trailing separator and ``%VAR%`` spelling (Windows paths).
+
+    Fix: a REG_EXPAND_SZ value (``%USERPROFILE%\\models``) was compared raw against the expanded folder the
+    person picked, so the same folder read as a change and offered a pointless Undo (and Undo refused it).
+    """
+    from hub.pc_profile import model_store  # noqa: PLC0415 - loaded on use
+
+    norm = lambda s: (model_store.expand_folder(s) or "").rstrip("\\/").lower()  # noqa: E731
     return norm(a) == norm(b)
 
 
-def set_folder(env: UserEnv, folder: str, windows: bool) -> dict:
-    """Make *folder* Ollama's model folder (user variable). The folder must be an absolute path."""
+def set_folder(env: UserEnv, folder: str, windows: bool, exists: Callable[[str], bool] = os.path.isdir) -> dict:
+    """Make *folder* Ollama's model folder (user variable). The folder must be an absolute path that exists.
+
+    *exists* is the folder test (a parameter so tests need no real folder).
+    """
     if not windows:
         return _result(False, "not_supported", None, None, False)
     # A relative value would resolve against whatever folder Ollama starts in.
     if not Path(folder).is_absolute():
         return _result(False, "not_absolute", folder, None, False)
+    # A path that is not there would leave Ollama with no models folder at its next start, silently.
+    if not exists(folder):
+        return _result(False, "not_found", folder, None, False)
     previous = env.get()
     if _same(previous, folder):
         # Nothing to take back: the caller offers no Undo for an unchanged value.

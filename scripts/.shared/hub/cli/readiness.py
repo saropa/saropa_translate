@@ -93,7 +93,11 @@ def locks_block() -> dict:
         return {"gpu": {"state": "free", "label": "", "pid": 0}}
     holder = gpu_lock.holder_of(path, name)
     if holder is None:
-        # A record whose process is gone (or this process's own): the next acquire replaces it.
+        # Fix: this process's own lock (a nested use) read as "stale, pid 0", which told the caller its live lock
+        # would be replaced. It is held, by this process, and says so with this process's id.
+        if record.get("pid") == os.getpid():
+            return {"gpu": {"state": "held", "label": str(record.get("label") or ""), "pid": os.getpid()}}
+        # A record whose process is gone: the next acquire replaces it.
         return {"gpu": {"state": "stale", "label": str(record.get("label") or ""), "pid": 0}}
     return {"gpu": {"state": "held", "label": holder.label, "pid": holder.pid}}
 

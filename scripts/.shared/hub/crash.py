@@ -41,6 +41,23 @@ ERRORS_LOG = "errors.log"
 # Several threads (the helper's workers) may note at once; one lock keeps entries whole.
 _LOCK = threading.Lock()
 
+# Written instead of any text the scrubber could not clean: failing closed keeps a key out of the file.
+SCRUB_FAILED = "[redacted: scrub failed]"
+# Largest redacted body one entry keeps; a longer one is cut with a marker so one entry cannot fill the disk.
+MAX_ENTRY_CHARS = 20000
+# Largest context header (the "where" line) one entry keeps.
+MAX_CONTEXT_CHARS = 500
+# Size at which errors.log is rotated to errors.log.1 (replacing the older copy): the whole history is bounded.
+MAX_LOG_BYTES = 2_000_000
+# A repeated error (same call site, same error line) is written once, then summarized at most this often.
+REPEAT_SUMMARY_S = 300.0
+# The most distinct call sites tracked; past it the table is cleared so a stream of unique errors stays bounded.
+MAX_TRACKED_SITES = 500
+# Clock for the repeat window; a test replaces it instead of waiting.
+_now: Callable[[], float] = time.monotonic
+# key -> [time of the last written line, repeats held back since it]; guarded by _LOCK.
+_SEEN: dict[str, list] = {}
+
 # Plain "why" per cause code the dispatcher can name. Anything else gets the generic sentence plus the
 # error's own one-line detail, so no code is left without words.
 _WHY: dict[str, str] = {
@@ -65,24 +82,87 @@ def errors_log_path() -> Path:
 
 
 def _redact(text: str) -> str:
-    """*text* with keys and tokens removed; a traceback can carry a key in a message or a local path."""
+    """*text* with keys and tokens removed; a traceback can carry a key in a message or a local path.
+
+    Fails closed: when the scrubber itself raises, the fixed ``SCRUB_FAILED`` marker is written instead of the
+    raw text (it used to keep the first 20000 characters unredacted, which could put a key in the file).
+    """
     try:
         import log_layout  # noqa: PLC0415
 
         return log_layout.clean(text)
-    except Exception:  # noqa: BLE001 - redaction trouble must not stop the record; the text is then kept bounded
-        return text[:20000]
+    except Exception:  # noqa: BLE001 - redaction trouble must not stop the record, and must not leak the text
+        return SCRUB_FAILED
+
+
+def _cap(text: str, limit: int) -> str:
+    """*text* cut to *limit* characters with a visible marker, so a cut entry never reads as a whole one."""
+    return text if len(text) <= limit else text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
+
+
+def _site_key(context: str, body: str) -> str:
+    """Identity of one call site's error: the context plus the body's last non-empty line (the exception line)."""
+    lines = [ln for ln in body.splitlines() if ln.strip()]
+    return f"{context}|{lines[-1] if lines else ''}"
+
+
+def _throttle(key: str) -> tuple[bool, int]:
+    """(write it?, repeats held back) for *key*; the first sight writes, repeats inside the window are counted.
+
+    Why: a reader polled on every request (the helper's signal readers, the GPU sample, the Ollama request log)
+    wrote the same traceback thousands of times and the log grew without limit. After the window one summary
+    line (with the count) is written and the window restarts. Caller holds ``_LOCK``.
+    """
+    now = _now()
+    seen = _SEEN.get(key)
+    if seen is None:
+        if len(_SEEN) >= MAX_TRACKED_SITES:
+            _SEEN.clear()
+        _SEEN[key] = [now, 0]
+        return True, 0
+    if now - seen[0] < REPEAT_SUMMARY_S:
+        seen[1] += 1
+        return False, 0
+    held = seen[1]
+    seen[0], seen[1] = now, 0
+    return True, held
+
+
+def _rotate_if_big(path: Path) -> None:
+    """Move a log past ``MAX_LOG_BYTES`` to ``<name>.1`` (replacing the older copy) so the history stays bounded."""
+    try:
+        if path.stat().st_size >= MAX_LOG_BYTES:
+            os.replace(path, path.with_name(path.name + ".1"))
+    except OSError:
+        # Missing (nothing to rotate) or locked (try again next time): never a reason to lose the entry.
+        pass
 
 
 def _append_entry(context: str, body: str) -> str | None:
-    """Append one redacted entry (*context* header, then *body*) to the errors log; the path, or None on failure."""
+    """Append one redacted entry (*context* header, then *body*) to the errors log; the path, or None on failure.
+
+    A repeat of the same call site and error inside ``REPEAT_SUMMARY_S`` is counted, not written (the path is
+    still returned: the earlier entry is the record). The header is redacted and capped like the body.
+    """
     try:
         path = errors_log_path()
+        with _LOCK:
+            # The log's own path is part of the key: a different log folder is a different record to keep.
+            write, held = _throttle(f"{path}|{_site_key(context, body)}")
+        if not write:
+            return str(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        entry = f"=== {stamp} pid {os.getpid()} | {context}\n{_redact(body)}\n"
-        with _LOCK, path.open("a", encoding="utf-8") as handle:
-            handle.write(entry)
+        head = _cap(_redact(context), MAX_CONTEXT_CHARS)
+        if held:
+            # The summary of what was held back; the body is the same error, so it is not repeated in full.
+            entry = f"=== {stamp} pid {os.getpid()} | {head}\n(repeated {held} more times in the last {int(REPEAT_SUMMARY_S)} s)\n"
+        else:
+            entry = f"=== {stamp} pid {os.getpid()} | {head}\n{_cap(_redact(body), MAX_ENTRY_CHARS)}\n"
+        with _LOCK:
+            _rotate_if_big(path)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(entry)
         return str(path)
     except Exception:  # noqa: BLE001 - see below: never let the log's own failure replace the real one
         return None
@@ -166,9 +246,53 @@ def envelope(words: dict, log: str | None) -> dict:
 
 def _emit_cause(words: dict, log: str | None) -> None:
     """The ``saropa-cause:`` line, carrying the plain words and the log path next to the classified code."""
-    facts = {k: v for k, v in words["facts"].items() if k != "detail"}
+    # Facts must not collide with the named arguments (code, detail, what, why, todo, log): a classified
+    # error carrying one of those keys made report() raise "multiple values" inside the crash handler.
+    reserved = {"code", "detail", "what", "why", "todo", "log"}
+    facts = {k: v for k, v in words["facts"].items() if k not in reserved}
     causes.report(words["code"], detail=words["detail"], what=words["what"], why=words["why"],
                   todo=words["todo"], log=log, **facts)
+
+
+# Exit code of a command whose reader closed the pipe (``translate.py list | head``): 128 + SIGPIPE, the shell convention.
+EXIT_BROKEN_PIPE = 141
+
+
+class _Tracking:
+    """A stdout stand-in that notes whether anything was written, so a crash never adds a second JSON document."""
+
+    def __init__(self, stream, flag: list):
+        """Wrap *stream*; *flag* is a one-item list set True on the first non-empty write."""
+        self._stream, self._flag = stream, flag
+
+    def write(self, text):
+        """Write through and note it."""
+        if text:
+            self._flag[0] = True
+        return self._stream.write(text)
+
+    def writelines(self, lines):
+        """Write each line through ``write`` so each is noted."""
+        for line in lines:
+            self.write(line)
+
+    @property
+    def buffer(self):
+        """The binary side, tracked the same way (``sys.stdout.buffer.write`` is also output)."""
+        return _Tracking(self._stream.buffer, self._flag)
+
+    def __getattr__(self, name):
+        """Everything else (flush, isatty, encoding, fileno) is the real stream's."""
+        return getattr(self._stream, name)
+
+
+def _quiet_after_broken_pipe() -> None:
+    """Point stdout at the null device so the interpreter's exit flush does not print "Exception ignored ..."."""
+    try:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except (OSError, ValueError, AttributeError):
+        # No real descriptor to redirect (a test stream): nothing is left to flush into a dead pipe.
+        pass
 
 
 def run_guarded(action: Callable[[], int], argv: Sequence[str], command: str = "") -> int:
@@ -176,7 +300,13 @@ def run_guarded(action: Callable[[], int], argv: Sequence[str], command: str = "
 
     ``SystemExit`` passes through untouched (argparse prints its own usage line and picks the code).
     ``KeyboardInterrupt`` is a stop, not a crash: it keeps the ``canceled`` cause and the interrupt exit code.
+    ``BrokenPipeError`` (the reader of ``... | head`` left) is neither: it exits quietly with 141, with no log
+    entry and no document, because nobody is listening.
     """
+    wrote = [False]
+    real_stdout = sys.stdout
+    tracker = _Tracking(real_stdout, wrote)
+    sys.stdout = tracker
     try:
         return action()
     except SystemExit:
@@ -186,7 +316,13 @@ def run_guarded(action: Callable[[], int], argv: Sequence[str], command: str = "
         # The person stopped it: say so with the cause the screens already word, and do not log it as an error.
         causes.report_cause(causes.classify(exc))
         return 130
+    except BrokenPipeError:
+        # Expected when the reader closes early; not a defect, so no errors.log entry, no envelope, no sentence.
+        sys.stdout = real_stdout
+        _quiet_after_broken_pipe()
+        return EXIT_BROKEN_PIPE
     except Exception as exc:  # noqa: BLE001 - this is the top-level net: everything is recorded and reported here
+        sys.stdout = real_stdout
         name = command or (argv[0] if argv else "translate")
         log = append_log(f"uncaught in command '{name}' (argv: {len(list(argv))} items)", exc)
         words = plain_words(exc, name, log)
@@ -198,10 +334,16 @@ def run_guarded(action: Callable[[], int], argv: Sequence[str], command: str = "
         if log:
             sentence += f" Log: {log}"
         _write(sys.stderr, sentence + "\n")
-        # A --json caller reads stdout, so it gets the document there, never a half-written one.
-        if wants_json(argv):
+        # A --json caller reads stdout, so it gets the document there, never a half-written one. When the
+        # command already printed its own output, a second document would make stdout unparseable: the cause
+        # line, the sentence and the exit code carry the failure instead.
+        if wants_json(argv) and not wrote[0]:
             _write(sys.stdout, json.dumps(envelope(words, log), ensure_ascii=False) + "\n")
         return EXIT_CRASH
+    finally:
+        # Hand the real stream back (the handler above may already have).
+        if sys.stdout is tracker:
+            sys.stdout = real_stdout
 
 
 def _write(stream, text: str) -> None:

@@ -149,6 +149,50 @@ class QuantOptionTest(unittest.TestCase):
                 self.plan("--quant", bad)
 
 
+class QuantSeveralSplitTest(unittest.TestCase):
+    """One client-wide size override must never be reported for a candidate that did not use it."""
+
+    def test_several_llamacpp_candidates_with_a_quant_are_refused(self):
+        """Two split candidates plus --quant: a plain error before anything runs (no size reported unused)."""
+        from types import SimpleNamespace
+        q4 = CANDIDATES["Q4"]
+        twins = [SimpleNamespace(id="Q4", split=True, model=q4.model), SimpleNamespace(id="Q4b", split=True, model=q4.model)]
+        with self.assertRaises(ValueError) as caught:
+            bench_run.parse_quants(["Q4=UD-IQ1_S"], twins)
+        self.assertIn("one size would apply to all", str(caught.exception))
+        # Without --quant the same pair is fine, and one split candidate with --quant still works.
+        self.assertEqual(bench_run.parse_quants([], twins), {})
+        self.assertIn("Q4", bench_run.parse_quants(["Q4=UD-IQ1_S"], twins[:1]))
+
+
+class ReportPortableSyntaxTest(unittest.TestCase):
+    """report.py must load on interpreters older than 3.12, which reject an f-string nested in an f-string."""
+
+    def test_no_nested_fstring(self):
+        """On 3.12+ the tokenizer exposes f-string starts; none may begin inside another's replacement field."""
+        import tokenize
+        start = getattr(tokenize, "FSTRING_START", None)
+        if start is None:
+            self.skipTest("this interpreter already rejects nested f-strings at import")
+        depth, nested = 0, []
+        with open(report.__file__, "rb") as handle:
+            for tok in tokenize.tokenize(handle.readline):
+                if tok.type == start:
+                    depth += 1
+                    if depth > 1:
+                        nested.append(tok.start[0])
+                elif tok.type == tokenize.FSTRING_END:
+                    depth -= 1
+        self.assertEqual(nested, [], f"nested f-string at line(s) {nested}")
+
+    def test_quant_section_renders_the_size(self):
+        """The rewritten quant lines still show model, size and download figure."""
+        meta = {"quant": {"Q4": {"model": "m", "quant": "UD-IQ1_S", "download_gb": 7.04}}}
+        text = report.render({"meta": meta, "systems": {}, "loads": {}, "timing": [], "errors": {}, "models": {}})
+        self.assertIn("UD-IQ1_S", text)
+        self.assertIn("7.0 GB", text)
+
+
 class GateTest(unittest.TestCase):
     """A real run needs no agent variables, --i-said-run-it and the owner variable."""
 

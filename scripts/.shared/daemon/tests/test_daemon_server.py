@@ -271,6 +271,20 @@ class RequestBodyTests(unittest.TestCase):
         self.assertEqual(self.backend.actions, [])
 
 
+class ContentLengthTests(unittest.TestCase):
+    """read_body refuses a framing it cannot honor."""
+
+    def test_negative_content_length_is_a_400(self):
+        """A negative length would make read(-1) wait for the peer to close; it is refused as malformed."""
+        with self.assertRaises(server.BodyError) as caught:
+            server.read_body({"Content-Length": "-5"}, io.BytesIO(b"abc"))
+        self.assertEqual(caught.exception.status, 400)
+
+    def test_plain_length_still_reads(self):
+        """A normal length reads exactly that many bytes."""
+        self.assertEqual(server.read_body({"Content-Length": "3"}, io.BytesIO(b"abcdef")), b"abc")
+
+
 class LoopbackTests(unittest.TestCase):
     """Task 8 acceptance: binding anything but loopback is impossible by construction."""
 

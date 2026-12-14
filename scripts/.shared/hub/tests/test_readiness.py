@@ -221,6 +221,16 @@ class LocksAndVersionsTests(unittest.TestCase):
                 self.assertEqual(readiness.locks_block()["gpu"]["state"], "stale")
             self.assertTrue(path.exists())
 
+    def test_the_callers_own_lock_is_held_not_stale(self):
+        """This process's own record (a nested use) reads held with its own pid, never stale pid 0."""
+        import socket
+        from hub.translate import gpu_lock
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"SAROPA_GPU_LOCK_DIR": folder}):
+            gpu_lock.lock_path().write_text(
+                json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "label": "mine"}), encoding="utf-8")
+            block = readiness.locks_block()["gpu"]
+        self.assertEqual((block["state"], block["label"], block["pid"]), ("held", "mine", os.getpid()))
+
     def test_a_live_foreign_holder_is_held(self):
         """A record of a running process of another job is held, with its label."""
         import socket

@@ -5,10 +5,12 @@ read or written (the cache isolation import comes first, per the repo rule).
 """
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -60,10 +62,15 @@ class FolderRowTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
 
 
+def _there(_folder: str) -> bool:
+    """A folder test that says every folder exists (the setter's seam; no real folder is needed)."""
+    return True
+
+
 class ModelEnvTests(unittest.TestCase):
     def test_set_returns_previous_and_undo_restores(self):
         env = FakeEnv(r"C:\old")
-        done = model_env.set_folder(env, r"D:\new", True)
+        done = model_env.set_folder(env, r"D:\new", True, exists=_there)
         self.assertEqual((done["ok"], done["changed"], done["previous"]), (True, True, r"C:\old"))
         self.assertEqual(env.value, r"D:\new")
         back = model_env.undo(env, r"D:\new", r"C:\old", True)
@@ -72,7 +79,7 @@ class ModelEnvTests(unittest.TestCase):
 
     def test_undo_to_unset(self):
         env = FakeEnv()
-        model_env.set_folder(env, r"D:\new", True)
+        model_env.set_folder(env, r"D:\new", True, exists=_there)
         self.assertTrue(model_env.undo(env, r"D:\new", "", True)["ok"])
         self.assertIsNone(env.value)
 
@@ -84,7 +91,7 @@ class ModelEnvTests(unittest.TestCase):
 
     def test_default_clears_and_same_value_is_unchanged(self):
         env = FakeEnv(r"D:\new")
-        self.assertFalse(model_env.set_folder(env, r"d:\NEW\\", True)["changed"])
+        self.assertFalse(model_env.set_folder(env, r"d:\NEW\\", True, exists=_there)["changed"])
         cleared = model_env.clear(env, True)
         self.assertEqual((cleared["changed"], cleared["previous"]), (True, r"D:\new"))
         self.assertIsNone(env.value)
@@ -93,7 +100,29 @@ class ModelEnvTests(unittest.TestCase):
     def test_refusals(self):
         self.assertEqual(model_env.set_folder(FakeEnv(), "rel", True)["code"], "not_absolute")
         self.assertEqual(model_env.set_folder(FakeEnv(), r"D:\x", False)["code"], "not_supported")
-        self.assertEqual(model_env.set_folder(FakeEnv(fail=True), r"D:\x", True)["code"], "write_failed")
+        self.assertEqual(model_env.set_folder(FakeEnv(fail=True), r"D:\x", True, exists=_there)["code"], "write_failed")
+
+    def test_missing_folder_is_refused_before_anything_is_saved(self):
+        """A path that does not exist is refused with not_found and the variable is left alone."""
+        env = FakeEnv(r"C:\old")
+        done = model_env.set_folder(env, r"D:\nowhere", True, exists=lambda _p: False)
+        self.assertEqual((done["ok"], done["code"]), (False, "not_found"))
+        self.assertEqual(env.value, r"C:\old")
+
+    def test_a_real_folder_passes_the_default_test(self):
+        """The default folder test is the real one: an existing temp folder is accepted."""
+        with tempfile.TemporaryDirectory() as tmp:
+            done = model_env.set_folder(FakeEnv(), tmp, True)
+        self.assertTrue(done["ok"], done)
+
+    def test_expand_spelling_is_the_same_folder(self):
+        """A %VAR% value (REG_EXPAND_SZ) and the expanded folder are the same, so nothing changes."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SAROPA_TEST_MODELS": tmp}):
+            env = FakeEnv("%SAROPA_TEST_MODELS%")
+            # os.path.expandvars reads %VAR% on Windows only; elsewhere the $VAR spelling is the equivalent.
+            env.value = "%SAROPA_TEST_MODELS%" if os.name == "nt" else "$SAROPA_TEST_MODELS"
+            done = model_env.set_folder(env, tmp, True)
+        self.assertEqual((done["ok"], done["changed"]), (True, False))
 
 
 if __name__ == "__main__":

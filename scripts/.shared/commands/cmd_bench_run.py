@@ -123,6 +123,11 @@ def parse_quants(raw: list[str] | None, candidates: list) -> dict[str, dict]:
             raise ValueError(t("bench.quant.unknown", cid=cid, quant=quant, known=known))
         # The list's own spelling and size, so the report names the size the run really used.
         out[cid] = {"quant": found.quant, "download_gb": found.download_gb, "model": entry.name}
+    # The size reaches the run as ONE client-wide override, so with several llama.cpp candidates it would apply
+    # to all of them and the report would name a size some of them never used. Refused before anything runs.
+    split_ids = [c.id for c in candidates if c.split]
+    if out and len(split_ids) > 1:
+        raise ValueError(t("bench.quant.several_split", ids=", ".join(split_ids)))
     return out
 
 

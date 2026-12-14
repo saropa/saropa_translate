@@ -25,7 +25,6 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Windows creation flags, as numbers so this module and its tests load on every system.
 DETACHED_PROCESS = 0x00000008
@@ -154,7 +153,13 @@ def _first(stdin, popen: Callable) -> None:
 
 def _second(parent: int, stdin, popen: Callable, wait: Callable[[int], bool]) -> None:
     """The second go-between: wait for the first to be gone, then start the program."""
-    data = safe_read.loads(stdin.read(), "detach._second")
+    # Plain json here, not safe_read: this module runs as ``python -I detach.py`` on Windows, and -I leaves
+    # scripts/.shared off sys.path, so any import from there kills the go-between before Ollama starts. The
+    # failure still names what was being read, so the caller's error pipe says why.
+    try:
+        data = json.loads(stdin.read())
+    except ValueError as exc:
+        raise ValueError(f"the command handed to the second go-between (standard input) is not valid JSON: {exc}") from exc
     # A bare list is the command (no log); an object carries the command and the log file for its output.
     argv, log = (data.get("argv"), data.get("log")) if isinstance(data, dict) else (data, None)
     # Starting while the first one lives would leave the program inside the tree Stop ends.

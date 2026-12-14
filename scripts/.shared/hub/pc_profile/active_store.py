@@ -127,11 +127,13 @@ def resolve(env: dict | None = None, home: Path | None = None,
     try:
         value = model_store.expand_folder((read_app_settings(db).get("app") or {}).get("models"))
     except (OSError, sqlite3.Error, ValueError) as exc:
-        # The app database is optional (absent or locked is normal); the cause is kept in errors.log.
+        # The app database is optional: absent (OSError) or locked (OperationalError) is normal and, being read on
+        # every call, flooded errors.log, so those two are not logged. A damaged file or bad value still is.
         # Narrowed from Exception so a programming error surfaces instead of reading as "no folder".
-        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+        if not isinstance(exc, (OSError, sqlite3.OperationalError)):
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
 
-        crash.note(f"active_store models folder from the app database ({db})", exc)
+            crash.note(f"active_store models folder from the app database ({db})", exc)
         value = None
     if value:
         return Path(value), SOURCE_APP

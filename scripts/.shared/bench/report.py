@@ -222,8 +222,11 @@ def render(summary: dict) -> str:
         quants = meta.get("quant") or {}
         if quants:
             lines.append(f"- {_text('bench.quant.report_heading')}:")
-            lines += [f"  - {_text('bench.quant.run_line', cid=cid, model=q.get('model'), quant=q.get('quant'), gb=f'{float(q.get('download_gb') or 0):.1f}')}"
-                      for cid, q in sorted(quants.items())]
+            # The size is formatted in its own statement: the same quote inside a nested f-string is a syntax
+            # error before Python 3.12, and this file must load on every supported interpreter.
+            for cid, q in sorted(quants.items()):
+                gb_text = "{:.1f}".format(float(q.get("download_gb") or 0))
+                lines.append("  - " + _text("bench.quant.run_line", cid=cid, model=q.get("model"), quant=q.get("quant"), gb=gb_text))
         lines.append("")
     lines += ["## Hard checks per system", "",
               "| System | Rows | Fail 1st attempt | Fail after retry | ICU breaks | Prompt leaks | Median s | p90 s | Tokens/s | Top findings |",
@@ -234,9 +237,11 @@ def render(summary: dict) -> str:
         p90 = _p90(s["walls"])
         tps = f"{statistics.median(s['tps']):.1f}" if s["tps"] else "n/a"
         top = ", ".join(f"{k} {v}" for k, v in s["finding_ids"].most_common(4)) or "none"
+        # Formatted first: an f-string inside an f-string is a syntax error before Python 3.12.
+        p90_text = "{:.2f}".format(p90) if p90 is not None else "n/a"
         lines.append(f"| {'/'.join(system)} | {s['rows']} | {_pct(s['first_fail'], s['rows'])} | "
                      f"{_pct(s['final_fail'], s['rows'])} | {s['icu_breaks']} | {s['leaks']} | {med} | "
-                     f"{f'{p90:.2f}' if p90 is not None else 'n/a'} | {tps} | {top} |")
+                     f"{p90_text} | {tps} | {top} |")
     lines += ["", "## Memory per candidate", "",
               "| Candidate | Model | size | size_vram | Fits GPU | Load s | Peak used MiB | Spare MiB | Unloaded | Note |",
               "|---|---|---|---|---|---|---|---|---|---|"]

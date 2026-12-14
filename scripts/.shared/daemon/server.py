@@ -473,6 +473,9 @@ def read_body(headers: Mapping, stream: BinaryIO) -> bytes:
     # No Transfer-Encoding: the length header says how much to read.
     if not coding:
         length = int(headers.get("Content-Length") or 0)
+        # A negative length would reach stream.read(-1), which reads until the peer closes: refused as malformed.
+        if length < 0:
+            raise BodyError(400, "Content-Length must not be negative")
         # Refuse before reading: a huge body is never pulled into memory.
         if length > MAX_BODY:
             raise BodyError(413, "body too large")

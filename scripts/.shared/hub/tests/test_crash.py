@@ -25,6 +25,10 @@ import log_layout  # noqa: E402
 from hub import causes, crash  # noqa: E402
 
 
+# The key prefix is built at run time so no key-shaped literal sits in the repository (the commit guard).
+FAKE_KEY = "sk-" + "ant-api03-"
+
+
 def _boom() -> int:
     """An action that crashes the way an unguarded command would."""
     raise TypeError("boom 'x'")
@@ -188,6 +192,143 @@ class SwallowedRegressionTests(unittest.TestCase):
         # The hub's own folders are still listed, and the registry failure is on record.
         self.assertIn(log_layout.hub_reports(), found)
         self.assertIn("registry locked", (Path(self.tmp.name) / crash.ERRORS_LOG).read_text("utf-8"))
+
+
+class FloodGuardTests(unittest.TestCase):
+    """errors.log stays small: repeats are counted, entries and the file are capped, redaction fails closed."""
+
+    def setUp(self):
+        """A private log folder, a controllable clock and a clean repeat table per test."""
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(os.environ, {log_layout.LOG_DIR_ENV: self.tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.clock = [1000.0]
+        clock = mock.patch.object(crash, "_now", lambda: self.clock[0])
+        clock.start()
+        self.addCleanup(clock.stop)
+        crash._SEEN.clear()
+        self.addCleanup(crash._SEEN.clear)
+        self.log = Path(self.tmp.name) / crash.ERRORS_LOG
+
+    def note_once(self, where="reader x", message="locked"):
+        """Note one swallowed OSError at *where*."""
+        try:
+            raise OSError(message)
+        except OSError as exc:
+            crash.note(where, exc)
+
+    def test_repeats_are_counted_not_written_then_summarized(self):
+        """First sight is written; repeats inside the window are not; after it one summary line carries the count."""
+        for _ in range(50):
+            self.note_once()
+        self.assertEqual(self.log.read_text("utf-8").count("=== "), 1)
+        self.clock[0] += crash.REPEAT_SUMMARY_S + 1
+        self.note_once()
+        text = self.log.read_text("utf-8")
+        self.assertEqual(text.count("=== "), 2)
+        self.assertIn("repeated 49 more times", text)
+
+    def test_a_different_site_or_error_is_not_suppressed(self):
+        """De-duplication is per call site and per error line."""
+        self.note_once("reader a")
+        self.note_once("reader b")
+        self.note_once("reader a", "another message")
+        self.assertEqual(self.log.read_text("utf-8").count("=== "), 3)
+
+    def test_an_entry_is_capped(self):
+        """A huge body is cut with a visible marker."""
+        try:
+            raise OSError("x" * (crash.MAX_ENTRY_CHARS * 3))
+        except OSError as exc:
+            crash.note("huge", exc)
+        text = self.log.read_text("utf-8")
+        self.assertIn("[cut:", text)
+        self.assertLess(len(text), crash.MAX_ENTRY_CHARS * 2)
+
+    def test_the_file_rotates_past_the_size_limit(self):
+        """A log past the limit moves to errors.log.1 and a new one starts."""
+        self.log.write_bytes(b"a" * crash.MAX_LOG_BYTES)
+        self.note_once()
+        self.assertTrue((Path(self.tmp.name) / (crash.ERRORS_LOG + ".1")).is_file())
+        self.assertLess(self.log.stat().st_size, 5000)
+
+    def test_scrub_failure_fails_closed(self):
+        """When the scrubber raises, the marker is written and the raw text (a key) is not."""
+        with mock.patch.object(log_layout, "clean", side_effect=RuntimeError("scrub broke")):
+            self.note_once("site", FAKE_KEY + "SECRETSECRETSECRET")
+        text = self.log.read_text("utf-8")
+        self.assertIn(crash.SCRUB_FAILED, text)
+        self.assertNotIn("SECRETSECRET", text)
+
+    def test_context_is_redacted_too(self):
+        """A key in the context header is removed like one in the body."""
+        try:
+            raise OSError("plain")
+        except OSError as exc:
+            crash.note("reader " + FAKE_KEY + "SECRETSECRETSECRETSECRET", exc)
+        self.assertNotIn("SECRETSECRET", self.log.read_text("utf-8"))
+
+    def test_expected_exit_codes_are_not_recorded(self):
+        """note_exit with ok_codes (taskkill 128: no such process) leaves nothing; another code is recorded."""
+        done = mock.Mock(returncode=128, stderr=b"not found")
+        self.assertFalse(crash.note_exit("kill", done, ok_codes=(0, 128)))
+        self.assertTrue(crash.note_exit("kill", mock.Mock(returncode=5, stderr=b"denied"), ok_codes=(0, 128)))
+
+    def test_reserved_fact_keys_do_not_break_the_cause_line(self):
+        """Facts named what/why/todo/code/log no longer collide with the named arguments."""
+        words = {"code": "x", "what": "w", "why": "y", "todo": "t", "detail": "d",
+                 "facts": {"what": "a", "why": "b", "todo": "c", "code": "z", "log": "l", "file": "f.arb"}}
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}), contextlib.redirect_stderr(err):
+            crash._emit_cause(words, "log.txt")
+        record = json.loads(err.getvalue()[len(causes.CAUSE_PREFIX):])
+        self.assertEqual((record["what"], record["file"]), ("w", "f.arb"))
+
+
+class PipeAndStdoutTests(unittest.TestCase):
+    """A closed pipe exits quietly; a --json command that printed never gets a second document."""
+
+    def setUp(self):
+        """A private log folder."""
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(os.environ, {log_layout.LOG_DIR_ENV: self.tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_broken_pipe_exits_141_with_no_log_and_no_document(self):
+        """``translate.py list | head``: no errors.log entry, no envelope, no sentence."""
+        def piped() -> int:
+            raise BrokenPipeError(32, "Broken pipe")
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = crash.run_guarded(piped, ["list", "--json"], command="list")
+        self.assertEqual(code, crash.EXIT_BROKEN_PIPE)
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+        self.assertFalse((Path(self.tmp.name) / crash.ERRORS_LOG).exists())
+
+    def test_json_command_that_printed_gets_no_second_document(self):
+        """Output already on stdout: the crash still exits 70 and logs, but stdout stays one document."""
+        def half() -> int:
+            print('{"ok": true}')
+            raise TypeError("late")
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = crash.run_guarded(half, ["x", "--json"], command="x")
+        self.assertEqual(code, crash.EXIT_CRASH)
+        self.assertEqual(out.getvalue(), '{"ok": true}\n')
+        self.assertIn("stopped before it finished", err.getvalue())
+        self.assertTrue((Path(self.tmp.name) / crash.ERRORS_LOG).exists())
+
+    def test_stdout_is_handed_back(self):
+        """run_guarded leaves sys.stdout as it found it."""
+        before = sys.stdout
+        crash.run_guarded(lambda: 0, [])
+        self.assertIs(sys.stdout, before)
 
 
 class DaemonEnvelopeTests(unittest.TestCase):

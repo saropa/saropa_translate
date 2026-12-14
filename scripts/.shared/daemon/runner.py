@@ -224,7 +224,8 @@ def kill_tree(process) -> None:
         # check=False hid a refusal ("Access is denied"): a non-zero exit is now left in errors.log with its stderr.
         from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
 
-        crash.note_exit(f"daemon runner kill_tree pid {process.pid}", done)
+        # 128 is taskkill's "no such process": the child had already gone, which is the goal, not a failure.
+        crash.note_exit(f"daemon runner kill_tree pid {process.pid}", done, ok_codes=(0, 128))
     else:
         import signal  # noqa: PLC0415 - only off Windows
         try:

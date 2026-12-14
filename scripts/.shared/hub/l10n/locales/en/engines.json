@@ -9,6 +9,7 @@
   "engines.model_folder.done": "Ollama's model folder is set to {folder}. Ollama reads it at its next start. Models already downloaded stay in the old folder.",
   "engines.model_folder.not_supported": "The model folder variable can be set from here on Windows only.",
   "engines.model_folder.not_absolute": "{folder} is not a full path. Choose a folder by its full path.",
+  "engines.model_folder.not_found": "{folder} does not exist. Create the folder or choose one that exists, then try again.",
   "engines.model_folder.write_failed": "Windows refused to save the variable. Close other programs that edit environment settings and try again.",
   "engines.model_folder.changed": "The saved model folder was changed after this. Nothing was undone; the current value stays.",
   "engines.opt.model_folder_set": "Folder to save as the user's OLLAMA_MODELS",

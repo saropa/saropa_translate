@@ -374,5 +374,31 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(events, [jn.JOB_ADDED, jn.JOB_STATE, jn.JOB_STATE])
 
 
+class KillTreeExitTests(unittest.TestCase):
+    """taskkill's "no such process" (128) is not a failure worth an errors.log entry; a refusal still is."""
+
+    def run_kill(self, code: int) -> bool:
+        """Run kill_tree on a fake live child with taskkill answering *code*; True when errors.log got an entry."""
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+        import log_layout
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {log_layout.LOG_DIR_ENV: tmp}):
+            child = SimpleNamespace(pid=4242, poll=lambda: None)
+            with mock.patch.object(runner.sys, "platform", "win32"), \
+                    mock.patch.object(runner.subprocess, "run", return_value=SimpleNamespace(returncode=code, stderr=b"x")):
+                runner.kill_tree(child)
+            return (Path(tmp) / "errors.log").exists()
+
+    def test_already_gone_is_not_recorded(self):
+        """Exit 128 (no such process) and 0 leave no entry."""
+        self.assertFalse(self.run_kill(128))
+        self.assertFalse(self.run_kill(0))
+
+    def test_a_refusal_is_recorded(self):
+        """Exit 1 (access denied) is still evidence."""
+        self.assertTrue(self.run_kill(1))
+
+
 if __name__ == "__main__":
     unittest.main()
