@@ -48,13 +48,14 @@ def _conflict(ours: str, theirs: str) -> str:
 class MergeTests(unittest.TestCase):
     """Plan of a synthetic contacts-style German file."""
 
-    def plan(self, text: str):
-        """The plan the engine makes for German written as *text* (profile arb: ICU plurals are parsed)."""
+    def plan(self, text: str, locale: str = "de"):
+        """The plan the engine makes for *locale* (German by default) written as *text* (profile arb: ICU parsed)."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        project = wp.make_project(Path(tmp.name), ENGLISH, {"de": {}}, profile="arb")
-        (Path(project.root) / DE).write_bytes(text.encode("utf-8"))
-        return engine.preview(project, DE).plan
+        project = wp.make_project(Path(tmp.name), ENGLISH, {locale: {}}, profile="arb")
+        path = DE.replace(".de.", f".{locale}.")
+        (Path(project.root) / path).write_bytes(text.encode("utf-8"))
+        return engine.preview(project, path).plan
 
     def test_split_plural_reads_branches_in_order(self):
         """The helper keeps prefix, head, branch order (nested braces intact) and suffix."""
@@ -91,6 +92,29 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(merged.count("=1{"), 1)
         self.assertEqual(merged.count("other{"), 1)
         self.assertIn("morgen", merged)
+
+    def test_exact_singular_replaces_keyword_twin_of_the_kept_side(self):
+        """Real shape (contacts app_bn.arb, 13 keys): ours has one/other, theirs =1/one/other; "=1" must survive.
+
+        Flutter reads "=1" and "one" as one form, so the merged block may hold only one of them: the explicit "=1"
+        replaces the kept side's "one" (the validator fails a block with both). Pins both orientations and a second
+        key whose kept side has the "=1" already (its "one" twin from the other side is not added back).
+        """
+        ours = ('  "familyCount": "{count, plural, one{{count} সদস্য} other{{count} সদস্যরা}}",\n'
+                '  "dayLabel": "{count, plural, =1{{count} দিন} other{{count} দিনে}}",\n')
+        theirs = ('  "familyCount": "{count, plural, =1{{count} সদস্য} one{{count} সদস্য} other{{count} সদস্যরা}}",\n'
+                  '  "dayLabel": "{count, plural, =1{{count} দিন} one{{count} দিন} other{{count} দিনে}}",\n')
+        for a, b in ((ours, theirs), (theirs, ours)):
+            plan = self.plan(_arb(_conflict(a, b)), "bn")
+            data = json.loads(plan.updated)
+            for key in ("familyCount", "dayLabel"):
+                value = data[key]
+                self.assertEqual(value.count("=1{"), 1, value)
+                # No "one" beside "=1": that pair is one form in Flutter and fails the validator.
+                self.assertNotIn(" one{", value, value)
+                self.assertIn("other{", value, value)
+            # The explicit singular is first, as English writes it.
+            self.assertTrue(data["familyCount"].startswith("{count, plural, =1{"), data["familyCount"])
 
     def test_joiners_prefer_the_side_matching_english_whitespace(self):
         """Ours "," / ";" lose to theirs ", " / "; " (English has the trailing space); no person needed."""

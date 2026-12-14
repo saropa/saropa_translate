@@ -177,6 +177,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - `build.py package` refusing every package: the drive-path scan now accepts the documented example paths in compiled extension code, as `test_no_drive_paths.py` already did, and that test now judges each file under its packaged name so the two cannot drift apart again.
 - Packaging on a PC without the Dart SDK now makes the package without the translation memory service and prints a warning, instead of failing. Translating works without it; the memory shows as not installed.
 - Translate and Redo now run in the editor window when the background helper cannot be started or reached, with one plain notice per window, instead of failing every click.
+- Resolve Conflict: an "=1" branch only the other side has now replaces the kept side's "one" branch (Flutter reads the two as one form, so keeping both failed the check and dropped the singular); the merge is still refused when the validators reject the result, which they do for an "=1" text that names a fixed number in a language where "one" also covers 0 (Bengali).
 
 ### Updated
 

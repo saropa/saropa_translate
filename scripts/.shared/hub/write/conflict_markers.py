@@ -31,7 +31,7 @@ from pathlib import Path, PurePosixPath
 from hub import adapters
 from hub.adapters import base as adapter_base
 from hub.adapters._jsontext import BOM, JsonDoc, _Parser
-from hub.validate import HARD, ValidateContext, validate
+from hub.validate import HARD, ValidateContext, cldr_plurals, validate
 
 from . import file_undo
 from .approval import is_read_only
@@ -354,10 +354,19 @@ def _merge_plural(key: str, chosen: _Group, other: _Group, judge: _Judge) -> _Gr
     if c_split is None or o_split is None or c_split[1].split(",")[:2] != o_split[1].split(",")[:2]:
         return chosen
     c_sel = {s for s, _ in c_split[2]}
-    extras = [(s, b) for s, b in o_split[2] if s not in c_sel]
+    # Flutter gen-l10n reads "=1" and "one" (likewise "=0"/"zero", "=2"/"two") as ONE form, and the validator fails a
+    # block holding both (icu.selector_overlap). Bug (contacts app_bn.arb, 13 keys): the kept side had "one" only,
+    # the other side "=1" + "one"; adding "=1" beside "one" was rejected and the singular was dropped. A selector
+    # whose twin the kept side already has is therefore not an extra when it is the keyword (the kept "=N" stands),
+    # and an "=N" extra replaces the kept side's keyword twin (the explicit singular is the text Flutter must show).
+    twin_of = {**cldr_plurals.FLUTTER_TWINS, **{v: k for k, v in cldr_plurals.FLUTTER_TWINS.items()}}
+    extras = [(s, b) for s, b in o_split[2]
+              if s not in c_sel and not (s in cldr_plurals.FLUTTER_TWINS.values() and twin_of[s] in c_sel)]
     if not extras:
         return chosen
-    merged = list(c_split[2])
+    # Keyword twins the incoming "=N" branches take over.
+    replaced = {twin_of[s] for s, _ in extras if s in cldr_plurals.FLUTTER_TWINS and twin_of[s] in c_sel}
+    merged = [(s, b) for s, b in c_split[2] if s not in replaced]
     o_order = [s for s, _ in o_split[2]]
     for sel, body in extras:
         # Keep the other side's order: insert before the first kept branch that follows it there, else append.
