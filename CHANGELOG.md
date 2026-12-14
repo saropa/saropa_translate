@@ -29,10 +29,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     [log](https://saropa.com/developers/saropa-translate/changelog/<major>.x/#vX-Y-Z),
     the open section included. Untagged older versions with no link stay as they are.
 
-    Groups, in this order: ### Added, ### Fixed, ### Updated, then
-- This PC > Engine labels the Translation files step "This project: {name}" while a project is open; the Allow Step controls in After Translating are labeled "This PC"; the read-only Checked projects list in PC Settings shows only with developer functions on.
-
-### Internal for changes no
+    Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
 - Error audit groups G3, G5 and G6 closed: timers, void promises, listener bodies and child processes in screens, checks, services, git and siblings now report through the one error facility, and non-JSON check output, an unreadable Python probe, bad lookup and render reply lines, a failed process list, git start failures and a failing Chats lookup are reported with their source named; tests in `extension/test/unit/errorCoverage.test.ts`.
 - Resolve Conflict now merges plural branches (the other side's "=1" singular is no longer dropped when one side is kept) and, for texts differing only in edge whitespace, keeps the side matching English (joiners ", " and "; ").
     user would notice. Sections are separated by a --- line.
@@ -189,6 +186,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Links that ask for a model (Choose a Model, Other Models, Change Model, Choose a Size, download and no-model fixes) now open Models instead of Engine.
 - A queued row in Translate > Activity now reads "Queued behind <project>, N ahead." (the run bar's count, now one shared source) instead of "Runs next" or "Runs after the jobs above it".
 - Messages that pointed to Setup > Settings, Engine, Models or Projects now name the new place (This PC > PC Settings, Background Helper, Engine, Models, Projects, or Setup > Project Settings); the Developer functions and daily online check options moved to the This PC gear.
+- This PC > Engine labels the Translation files step "This project: {name}" while a project is open; the Allow Step controls in After Translating are labeled "This PC"; the read-only Checked projects list in PC Settings shows only with developer functions on.
 
 ### Internal
 - A prompt version bump now fails a test until the brand-free parked-text set is reviewed, and the brand list lists the project settings folder once per change instead of once per text.
