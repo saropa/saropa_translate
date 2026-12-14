@@ -51,9 +51,18 @@
     sw.disabled = Boolean(state.busy);
     const words = el("span", { class: "kit-muted", role: "status", text: busy ? t("projects.row.saving") : t(on ? "projects.row.on" : "projects.row.off") });
     kit.listen(sw, "click", "projects switchOf: sw click", function () {
+      const wasWords = words.textContent;
       sw.setAttribute("aria-checked", String(!row.on));
       sw.disabled = true;
       words.textContent = t("projects.row.saving");
+      // Fix: when the tool refused the change or changed nothing, no state redrew this row, so the switch stayed flipped
+      // and disabled with "Saving" beside it. The revert restores the saved value, the words and the enabled look, and
+      // the row's card says nothing was changed (Try Again is the same click).
+      kit.optimisticUnchanged(sw, function () {
+        sw.setAttribute("aria-checked", String(Boolean(row.on)));
+        sw.disabled = Boolean(state.busy);
+        words.textContent = wasWords;
+      });
       ctx.op("include", { name: row.name, on: !row.on });
     });
     return el("span", { class: "projects-switch" }, [el("span", { text: t("projects.row.switch") }), sw, words]);

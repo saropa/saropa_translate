@@ -331,7 +331,9 @@ function screen(state: unknown) {
   const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
   const primaries = (): FakeElement[] => blueButtons(root);
   // The host's warnings (a failed update, two primaries) land in the fake window's console.
-  return { root, posted, buttons, primaries, errors: win.warnings };
+  // A later state for the same mounted tab (the host's answer to a click), with its deferred work run.
+  const update = (next: unknown) => { send({ type: "tab", tab: "after", version: 2, state: next }); win.advance(1); };
+  return { root, posted, buttons, primaries, update, errors: win.warnings };
 }
 
 describe("after translating screen", () => {
@@ -360,6 +362,19 @@ describe("after translating screen", () => {
     s.buttons("Add Steps")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "after", op: "afterAddPreset", args: { id: "other" } });
     assert.ok(!/\bafter\.[a-z_]{3,}/.test(s.root.textContent), "no raw string key is shown");
+  });
+
+  // Fix: the "Run by itself" switch disabled itself on click and stayed disabled when the host refused or changed nothing.
+  it("a switch the tool left unchanged is enabled again and the card says nothing changed", () => {
+    const base = afterState(fakeCtx(withSteps()).ctx);
+    const st = stateFor({ afterRun: base.afterRun });
+    const s = screen(st);
+    const sw = s.root.findAll((e) => e.getAttribute("aria-label") === "Run regen by itself after translating")[0];
+    sw.click();
+    assert.equal(sw.disabled, true);
+    s.update(st);
+    assert.equal(sw.disabled, false, "enabled for a retry");
+    assert.ok(s.root.textContent.includes("Nothing was changed"));
   });
 
   /**

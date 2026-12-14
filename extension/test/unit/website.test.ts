@@ -607,12 +607,33 @@ function screen(state: unknown) {
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
   send({ type: "tab", tab: "website", version: 1, state });
   const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
-  return { root, posted, buttons, errors: win.warnings };
+  // A later state for the same mounted tab (the host's answer to a click), with its deferred work run.
+  const update = (next: unknown) => { send({ type: "tab", tab: "website", version: 2, state: next }); win.advance(1); };
+  return { root, posted, buttons, update, errors: win.warnings };
 }
 
 describe("website screen", () => {
   const stateFor = (checks = results(), memory: Record<string, unknown> = {}, over: Partial<WebsiteState> = {}) =>
     ({ ...websiteState(fakeCtx(checks, { memory }).ctx), ...over, confirm: null });
+
+  // Fix: the scope switch disabled itself on click and the build's tick flipped and disabled itself; a refusal sent no
+  // state that redrew them, so they stayed that way.
+  it("a scope switch and the update-source tick the tool left unchanged are restored and enabled, with a line saying so", () => {
+    const st = stateFor();
+    const s = screen(st);
+    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch")[0];
+    sw.click();
+    assert.equal(sw.disabled, true);
+    const box = s.root.findAll((e) => e.getAttribute("id") === "website-update-source")[0];
+    box.checked = !st.updateSource;
+    box.dispatch("change");
+    assert.equal(box.disabled, true);
+    s.update(st);
+    assert.equal(sw.disabled, false, "the switch is enabled for a retry");
+    assert.equal(box.disabled, false, "the tick is enabled for a retry");
+    assert.equal(box.checked, Boolean(st.updateSource), "the tick is back to the saved value");
+    assert.ok(s.root.textContent.includes("Nothing was changed"));
+  });
 
   it("draws the cards with their headers and never a raw string key", () => {
     const s = screen(stateFor());

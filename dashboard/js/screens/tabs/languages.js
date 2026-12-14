@@ -292,6 +292,10 @@
     node.disabled = readOnly || Boolean(state.busy) || Boolean(sw && sw.busy);
     kit.listen(node, "click", "languages changesPart: node click", function () {
       node.disabled = true;
+      // Fix: a click the host refused (or answered with a question that is then declined) sent no state that redrew
+      // the switch, so it stayed disabled for good. The revert enables it again for a retry; the switch has no
+      // optimistic flip (the saved state decides the thumb), so only the disabled look is undone.
+      kit.optimisticUnchanged(node, function () { node.disabled = readOnly || Boolean(state.busy) || Boolean(sw && sw.busy); });
       if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); }
     });
     // Not allowed is a warning whose fix is this switch (the fold around it shows the warning and opens by itself);
@@ -507,6 +511,13 @@
       sw.setAttribute("aria-checked", String(!on));
       sw.disabled = true;
       words.textContent = t("languages.git.saving");
+      // Fix: a refused or unchanged save left the switch flipped and disabled with "Saving" stuck beside it; the
+      // revert restores the saved value, the enabled look and the empty status, and says in the card that nothing changed.
+      kit.optimisticUnchanged(sw, function () {
+        sw.setAttribute("aria-checked", String(Boolean(on)));
+        sw.disabled = Boolean(disabled);
+        words.textContent = "";
+      });
       ctx.op("gitSetting", { key: key, on: !on });
     });
     return el("div", { class: "set-setting-head lang-git-row" }, [

@@ -76,6 +76,9 @@
     kit.listen(sw, "click", "after autoSwitch: sw click", function () {
       // The pressed state is the 100 ms answer; the redraw after the op shows the real value.
       sw.disabled = true;
+      // Fix: a refusal, a declined question or an unchanged answer redrew nothing, so the switch stayed disabled for
+      // good. The revert enables it again for a retry and says in the card that nothing changed.
+      kit.optimisticUnchanged(sw, function () { sw.disabled = Boolean(state.busy); });
       if (step.auto) { ctx.op("afterAuto", { name: step.name, on: false }); }
       else if (step.autoToken) { ctx.confirm(step.autoToken); }
       else { ctx.op("afterAuto", { name: step.name, on: true }); }
@@ -100,6 +103,11 @@
     kit.listen(pick, "change", "after pythonRow: pick change", function () {
       const value = pick.value;
       pick.disabled = true;
+      // Fix: a refused choice left the list on the new Python and disabled; the revert shows the saved one again.
+      kit.optimisticUnchanged(pick, function () {
+        pick.value = chosen ? chosen.value : "default";
+        pick.disabled = Boolean(state.busy) || (step.asking && Boolean(state.confirm));
+      });
       ctx.op("afterPython", { name: step.name, choice: value });
     });
     const p = step.python;
@@ -372,6 +380,11 @@
       kit.listen(pick, "change", "after appFilesPart: pick change", function () {
         const value = pick.value;
         pick.disabled = true;
+        // Fix: a refused choice left the list on the new folder and disabled; the revert shows the saved one again.
+        kit.optimisticUnchanged(pick, function () {
+          pick.value = c.app === null ? "none" : (c.options[0] ? c.options[0].value : "none");
+          pick.disabled = Boolean(state.busy);
+        });
         ctx.op("afterAppFiles", { resource: c.resource, value: value });
       });
       // With several folders found, the one shown could not be confirmed: picking the already selected entry sends no

@@ -151,4 +151,21 @@ describe("projects screen", () => {
     d.buttons("Open Folder")[0].click();
     assert.deepEqual(d.last(), { type: "command", command: "vscode.openFolder" });
   });
+
+  // Fix: the switch flipped and disabled itself on click; a refusal (or an unchanged answer) sent a state that redrew
+  // nothing, so it stayed flipped and disabled with "Saving" beside it.
+  it("a switch the tool left unchanged flips back to its saved value, is enabled again and says nothing changed", () => {
+    const d = show(view());
+    const sw = d.byLabel("Background runs for a")[0];
+    sw.click();
+    assert.equal(sw.getAttribute("aria-checked"), "true");
+    assert.equal(sw.disabled, true);
+    d.update(view());
+    assert.equal(sw.getAttribute("aria-checked"), "false", "back to the saved value");
+    assert.equal(sw.disabled, false, "enabled for a retry");
+    assert.match(d.screen.textContent, /Nothing was changed/);
+    // The retry is one click away and sends the same op again.
+    sw.click();
+    assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "include", args: { name: "a", on: true } });
+  });
 });

@@ -556,6 +556,20 @@
     node.classList.add("is-optimistic");
   }
 
+  /**
+   * optimistic() plus the words. Fix: a control still on the page when the next state arrives means the host refused
+   * the change or changed nothing (a changed state redraws and replaces it). Putting it back silently left the person
+   * with a switch that snapped back and no reason, so the revert is followed by a line in the control's own card
+   * saying what happened, why and what to do (style guide 7.11); the button or switch is enabled again, so a retry is
+   * one click away. A refusal that carries its own outcome note redraws the section and never reaches this line.
+   */
+  function optimisticUnchanged(node, revert) {
+    optimistic(node, function () {
+      revert();
+      showError(node, { message: "" }, { line: t("kit.unchanged.line") });
+    });
+  }
+
   /** Put every optimistic control under scope back to the state it was drawn from (host.js, after a tab redraw). */
   function settleOptimistic(scope) {
     scope.querySelectorAll(".is-optimistic").forEach(function (node) {
@@ -2786,7 +2800,7 @@
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,
     icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton, explain: explain,
-    setBusy: setBusy, clearBusy: clearBusy, optimistic: optimistic, settleOptimistic: settleOptimistic,
+    setBusy: setBusy, clearBusy: clearBusy, optimistic: optimistic, optimisticUnchanged: optimisticUnchanged, settleOptimistic: settleOptimistic,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
     groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections,
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.

@@ -1169,3 +1169,40 @@ describe("overview files", () => {
     assert.ok(!/@media \(max-width: 940px\)/.test(css));
   });
 });
+
+describe("project choices: a refused change puts the control back", () => {
+  /** The switch, tick or list with this accessible name inside the drawn choices. */
+  const named = (l: ReturnType<typeof load>, label: string) =>
+    l.panel.findAll((el) => el.getAttribute("aria-label") === label)[0];
+
+  it("a switch the tool left unchanged flips back, is enabled for a retry and says nothing changed in the card", () => {
+    const l = load();
+    const view = settingsView({ variants: { id: "D8", label: "Variants", about: "a", outcome: null, on: false } });
+    choices(l, state({}, {}, { projectSettings: view }));
+    const sw = named(l, "Variants");
+    sw.click();
+    // The click shows the new value at once and waits for the answer.
+    assert.equal(sw.getAttribute("aria-checked"), "true");
+    assert.equal(sw.disabled, true);
+    assert.deepEqual(lastSetting(l.posted), { id: "D8", on: true });
+    // The host answers with the same state (a refusal changes nothing).
+    l.tab(state({}, {}, { projectSettings: view }));
+    assert.equal(sw.getAttribute("aria-checked"), "false", "back to the saved value");
+    assert.equal(sw.disabled, false, "enabled for a retry");
+    assert.ok(l.panel.textContent.includes("Nothing was changed"), "the card says so");
+  });
+
+  it("a tick the tool left unchanged is unticked again and can be ticked again", () => {
+    const l = load();
+    const view = settingsView();
+    choices(l, state({}, {}, { projectSettings: view }));
+    const tick = l.panel.findAll((el) => el.tagName === "input" && el.getAttribute("type") === "checkbox")[0];
+    tick.checked = true;
+    tick.dispatch("change");
+    assert.deepEqual(lastSetting(l.posted), { id: "D9", locale: "fr", value: "French (France)", on: true });
+    l.tab(state({}, {}, { projectSettings: view }));
+    assert.equal(tick.checked, false, "back to the saved tick");
+    assert.equal(tick.disabled, false);
+    assert.ok(l.panel.textContent.includes("Nothing was changed"));
+  });
+});

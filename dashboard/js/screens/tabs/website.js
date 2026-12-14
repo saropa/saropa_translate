@@ -284,7 +284,13 @@
     const box = el("input", { type: "checkbox", id: "website-update-source" });
     box.checked = Boolean(state.updateSource);
     box.disabled = asking(state, "build");
-    kit.listen(box, "change", "website buildCard: box change", function () { box.disabled = true; ctx.op("updateSource", { on: box.checked }); });
+    kit.listen(box, "change", "website buildCard: box change", function () {
+      box.disabled = true;
+      // Fix: the tick had flipped and disabled itself; a refusal or unchanged answer redrew nothing, so it stayed
+      // against the saved value and disabled. The revert restores both for a retry and says nothing changed.
+      kit.optimisticUnchanged(box, function () { box.checked = Boolean(state.updateSource); box.disabled = asking(state, "build"); });
+      ctx.op("updateSource", { on: box.checked });
+    });
     // The checkbox's explanation is the tooltip and the muted sentence under it: nothing is hidden, nothing is repeated.
     const option = el("label", { class: "lang-tick web-option", title: t("website.build.update_tip") }, [box, el("span", { text: t("website.build.update") })]);
     const open = Boolean(r) || (state.confirm && state.confirm.anchor === anchor("build"));
@@ -338,6 +344,9 @@
     kit.listen(sw, "click", "website scopeSwitch: sw click", function () {
       // The pressed state is the 100 ms answer; the redraw after the saved choice shows the real value.
       sw.disabled = true;
+      // Fix: a refusal (or an unchanged answer) redrew nothing, so the switch stayed disabled for good; the revert
+      // enables it again and says in the card that nothing changed.
+      kit.optimisticUnchanged(sw, function () { sw.disabled = blocked; });
       ctx.op("scopeSet", { stem: file.stem, skip: !file.skipped });
     });
     return sw;

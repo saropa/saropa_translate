@@ -263,3 +263,22 @@ describe("languages density: nothing is removed, it moved", () => {
     assert.ok(visible(s.root).page.some((e) => e.textContent === "Keep This List"));
   });
 });
+
+describe("languages: a refused switch is put back", () => {
+  // Fix: the Git switches flipped and disabled themselves on click; a refusal sent a state that redrew nothing, so they
+  // stayed flipped and disabled with "Saving" beside them.
+  it("a Git switch the tool left unchanged flips back, is enabled again and the card says nothing changed", () => {
+    const st = rich();
+    const s = screen(st);
+    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "After review, commit the translation files")[0];
+    assert.ok(sw, "the Git switch is drawn");
+    const was = sw.getAttribute("aria-checked");
+    sw.click();
+    assert.notEqual(sw.getAttribute("aria-checked"), was);
+    assert.equal(sw.disabled, true);
+    s.update(st);
+    assert.equal(sw.getAttribute("aria-checked"), was, "back to the saved value");
+    assert.equal(sw.disabled, false, "enabled for a retry");
+    assert.ok(s.root.textContent.includes("Nothing was changed"));
+  });
+});

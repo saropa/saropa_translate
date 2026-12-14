@@ -1244,6 +1244,13 @@
       const next = !s.on;
       node.setAttribute("aria-checked", String(next));
       node.disabled = true;
+      // Fix: a refusal (or a change that did nothing) sends a state whose section is unchanged, so nothing redrew this
+      // switch and it stayed flipped and disabled. The revert puts the saved value back, enables it for a retry and
+      // says in the card that nothing changed.
+      kit.optimisticUnchanged(node, function () {
+        node.setAttribute("aria-checked", String(Boolean(s.on)));
+        node.disabled = false;
+      });
       ctx.op("projectSetting", { id: s.id, on: next });
     });
     return node;
@@ -1488,7 +1495,12 @@
           tick.checked = item.chosen.indexOf(name) >= 0;
           // Disabled while saving (no race) and while a hand-edited name stands (a tick would overwrite it).
           tick.disabled = saving || Boolean(item.custom);
-          kit.listen(tick, "change", "overview varietyPicks: tick change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, value: name, on: tick.checked }); });
+          kit.listen(tick, "change", "overview varietyPicks: tick change", function () {
+            // Fix: the browser had already flipped the tick; a refusal sent no redraw, so it stayed ticked against the saved value.
+            const saved = item.chosen.indexOf(name) >= 0;
+            kit.optimisticUnchanged(tick, function () { tick.checked = saved; });
+            ctx.op("projectSetting", { id: s.id, locale: item.locale, value: name, on: tick.checked });
+          });
           return el("label", { class: "ov-setting-tick" }, [tick, el("span", { text: name })]);
         });
         // A hand-edited name the ticks cannot show: it is shown as it is, read-only, with its one fix
@@ -1524,6 +1536,11 @@
       kit.listen(node, "click", "overview regionalRow: node click", function () {
         node.setAttribute("aria-checked", String(!on));
         node.disabled = true;
+        // Fix: a refused or unchanged answer left the switch flipped and disabled; the revert restores it for a retry.
+        kit.optimisticUnchanged(node, function () {
+          node.setAttribute("aria-checked", String(Boolean(on)));
+          node.disabled = false;
+        });
         send({ act: act, locale: item.locale, on: !on });
       });
       return el("label", { class: "ov-setting-tick" }, [node, el("span", { text: label })]);
@@ -1560,12 +1577,20 @@
       // The base pick: one radio per allowed base, the tool's default labeled.
       if (item.bases.length > 1) {
         const group = "ov-base-" + item.locale;
+        // Every radio of this language, so a revert can move the dot back whichever one was clicked.
+        const radios = [];
         parts.push(el("div", { class: "ov-setting-ticks", role: "radiogroup", "aria-label": t("overview.regional.base") },
           [el("span", { class: "kit-muted", text: t("overview.regional.base") })].concat(item.bases.map(function (b) {
             const radio = el("input", { type: "radio", name: group, value: b.tag, dataset: { focus: "ov-base-" + item.locale + "-" + b.tag } });
             radio.checked = b.tag === item.base;
             radio.disabled = saving || locked;
-            kit.listen(radio, "change", "overview regionalRow: radio change", function () { if (radio.checked) { send({ act: "base", locale: item.locale, tag: b.tag }); } });
+            radios.push(radio);
+            kit.listen(radio, "change", "overview regionalRow: radio change", function () {
+              if (!radio.checked) { return; }
+              // Fix: the browser moved the dot to the new base; a refusal sent no redraw, so the dot stayed on the wrong base.
+              kit.optimisticUnchanged(radio, function () { radios.forEach(function (r) { r.checked = r.value === item.base; }); });
+              send({ act: "base", locale: item.locale, tag: b.tag });
+            });
             return el("label", { class: "ov-setting-tick" }, [radio, el("span", { text: b.isDefault ? t("overview.regional.default_name", { name: b.name }) : b.name })]);
           }))));
       }
@@ -1583,7 +1608,11 @@
             const box = el("input", { type: "checkbox", dataset: { focus: "ov-region-" + r.tag } });
             box.checked = Boolean(r.on);
             box.disabled = saving;
-            kit.listen(box, "change", "overview regionalRow: box change", function () { send({ act: "region", locale: item.locale, tag: r.tag, on: box.checked }); });
+            kit.listen(box, "change", "overview regionalRow: box change", function () {
+              // Fix: a refusal left the region ticked or unticked against the saved value; the revert restores it.
+              kit.optimisticUnchanged(box, function () { box.checked = Boolean(r.on); });
+              send({ act: "region", locale: item.locale, tag: r.tag, on: box.checked });
+            });
             return el("label", { class: "ov-setting-tick" }, [box, kit.flag(r.tag, { name: r.name }), el("span", { text: r.name })]);
           }))));
       }
@@ -1614,7 +1643,11 @@
             })));
           select.value = w.value || "";
           select.disabled = saving || locked;
-          kit.listen(select, "change", "overview regionalRow: select change", function () { send({ act: "writtenIn", locale: item.locale, tag: select.value }); });
+          kit.listen(select, "change", "overview regionalRow: select change", function () {
+            // Fix: a refusal kept the list on the new choice; the revert selects the saved one again.
+            kit.optimisticUnchanged(select, function () { select.value = w.value || ""; });
+            send({ act: "writtenIn", locale: item.locale, tag: select.value });
+          });
           parts.push(el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("overview.regional.written_label") }), select,
             el("span", { class: "kit-muted", text: evidence })]));
         }
@@ -1640,7 +1673,11 @@
         ["full", "base"].map(function (v) { return el("option", { value: v, text: label(v) }); }));
       select.value = f.value;
       select.disabled = saving;
-      kit.listen(select, "change", "overview regionalRow: select change", function () { send({ act: "fallback", resource: f.resource, value: select.value }); });
+      kit.listen(select, "change", "overview regionalRow: select change", function () {
+        // Fix: same as the written-in list: a refusal must not leave the list on a value the project does not hold.
+        kit.optimisticUnchanged(select, function () { select.value = f.value; });
+        send({ act: "fallback", resource: f.resource, value: select.value });
+      });
       return el("div", { class: "set-row" }, [el("span", { text: f.resource }), select]);
     }))) : null;
     return el("div", { class: "ov-setting-body" }, [
@@ -1657,7 +1694,11 @@
         const box = el("input", { type: "checkbox", dataset: { focus: "ov-run-" + item.locale } });
         box.checked = Boolean(item.on);
         box.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
-        kit.listen(box, "change", "overview runTicks: box change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, on: box.checked }); });
+        kit.listen(box, "change", "overview runTicks: box change", function () {
+          // Fix: a refusal left the tick against the saved value; the revert restores it.
+          kit.optimisticUnchanged(box, function () { box.checked = Boolean(item.on); });
+          ctx.op("projectSetting", { id: s.id, locale: item.locale, on: box.checked });
+        });
         return el("label", { class: "ov-setting-tick" }, [box, kit.flag(item.locale, { name: item.name }), el("span", { text: item.name })]);
       })),
       // The rule in plain words, so no ticks never reads as no languages.

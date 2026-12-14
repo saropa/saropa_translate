@@ -115,5 +115,7 @@ export function screen(state: unknown, folds: Record<string, boolean> = {}) {
   const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
   const primaries = (): FakeElement[] => blueButtons(root);
   // The host's warnings (a failed update, two primaries) land in the fake window's console.
-  return { root, posted, buttons, primaries, errors: win.warnings };
+  // A later state for the same mounted tab (the host's answer to a click), with its deferred work run.
+  const update = (next: unknown) => { send({ type: "tab", tab: "languages", version: 2, state: next }); win.advance(1); };
+  return { root, posted, buttons, primaries, update, errors: win.warnings };
 }
