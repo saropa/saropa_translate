@@ -774,6 +774,9 @@ export class ScreenHost {
       case "refresh":
         this.forceChecks(screen.active);
         return;
+      case "stopCheck":
+        this.stopChecks(screen.active);
+        return;
       case "stop":
         this.deps.runs.stop(m.runId);
         return;
@@ -1011,6 +1014,11 @@ export class ScreenHost {
     }
     if (shown.includes("project")) {
       frame.checkingProject = true;
+    }
+    // A stopped check says so until it runs again; absent while one runs, so the header never shows both.
+    const stoppedKind = rechecking ? undefined : shown.find((k) => this.deps.scheduler.stopped(k));
+    if (stoppedKind) {
+      frame.stopped = { name: checkName(stoppedKind, this.deps.t), at: this.deps.scheduler.stopped(stoppedKind)! };
     }
     const old = this.deps.outdated?.(false);
     // Added only while it holds, so the frame of a current window stays exactly as before.
@@ -1568,6 +1576,17 @@ export class ScreenHost {
       this.deps.scheduler.requestIfStale(kind, `open ${tab}`);
     }
     this.updateVisible();
+  }
+
+  /**
+   * The header's Stop: end every check of the shown tab that runs now. The scheduler ends only the children this
+   * window spawned for each kind, settles the run without a result and tells the screens (progress null), so the
+   * header changes to "stopped" at once and no further click is needed.
+   */
+  private stopChecks(tab: TabId): void {
+    for (const kind of this.shownKinds(tab)) {
+      this.deps.scheduler.cancel(kind);
+    }
   }
 
   private forceChecks(tab: TabId): void {

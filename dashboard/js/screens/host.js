@@ -37,7 +37,7 @@
   const SECTION_IDS = ["setup", "audit", "run"];
   // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only). "clientError"
   // carries a script error of this page to the extension log (never shown on the screen).
-  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "pause", "keepGoing", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold",
+  const OUT_TYPES = ["ready", "switchTab", "refresh", "stopCheck", "stop", "pause", "keepGoing", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold",
     "clientError"];
   // Script errors sent per page load; a loop that throws on every frame must not flood the extension log.
   const MAX_CLIENT_ERRORS = 20;
@@ -398,6 +398,7 @@
         if (byUser) { send({ type: "switchTab", tab: tab }); }
       },
       onRefresh: function () { send({ type: "refresh" }); },
+      onStopCheck: function () { send({ type: "stopCheck" }); },
       onStop: function (runId) { send({ type: "stop", runId: runId }); },
       // A translation run's Pause and a paused run's Resume (the run service checks the run is one). `at`
       // "language" is Pause After This Language; the plain Pause sends no `at`.

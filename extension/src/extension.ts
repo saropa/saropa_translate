@@ -56,7 +56,7 @@ import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
 import { SettingsData } from "./checks/kinds/settings";
 import { SettingsMarks } from "./settingsMarks";
-import { Scheduler, runCheckChild } from "./checks/scheduler";
+import { CHECK_TIMEOUT_MS, ChildRegistry, Scheduler, runCheckChild } from "./checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
 import { CAPTURE_EXTENSIONS } from "./siblings/capture";
@@ -108,14 +108,6 @@ interface GitApiLite {
   toGitUri(uri: vscode.Uri, ref: string): vscode.Uri;
 }
 
-/**
- * Longest a read-only check child may run before it is stopped (a hang must not block its kind forever).
- * Fix (owner report 2026-12-08): 30 minutes per child let one six-step Review check spin for over an hour
- * with nothing on screen. Ten minutes is about three times the slowest child seen on the largest project
- * (contacts, the first run that fills the kept findings record); a child past it ends as a timeout, which
- * stops the spinner and shows the failure card.
- */
-const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 /** Wait after activation before the start-up checks, so VS Code start-up settles first (plan 4A.1). */
 const STARTUP_DELAY_MS = 3000;
 
@@ -240,6 +232,8 @@ class Extension {
   private readonly repoNotice = new OncePerSession();
   /** The read-only checks that run by themselves (plan 4A). */
   private readonly scheduler: Scheduler;
+  /** The check children this window spawned, so Stop ends those and no other process. */
+  private readonly checkChildren = new ChildRegistry();
   /** User-started runs from the screens (contract C-C). */
   private readonly runs: RunService;
   /** The last value given to MULTI_LANGUAGE_RUN_CONTEXT, so the context is set only when it changes. */
@@ -344,6 +338,7 @@ class Extension {
     // Fixture mode (screenshots): files feed the screens and nothing runs.
     const fixtures = loadFixtures(process.env, readOrNull, new Date());
     this.scheduler = new Scheduler({
+      children: this.checkChildren,
       definitions: KINDS,
       context: (kind, progress, previous) => this.checkContext(kind, progress, previous),
       cache: new CheckCache({ read: readOrNull, write: (file, body) => {
@@ -801,7 +796,9 @@ class Extension {
     const cwd = repo || this.projectFolder() || os.homedir();
     // A kind running several commands at once passes its own progress sink, which merges their lines into one count.
     const child = (args: string[], onProgress?: (event: ProgressEvent) => void) => runCheckChild(spawn, python[0],
-      [...python.slice(1), ...args], { cwd, env, timeoutMs: CHECK_TIMEOUT_MS, progress: onProgress ?? progress });
+      [...python.slice(1), ...args], { cwd, env, timeoutMs: CHECK_TIMEOUT_MS, progress: onProgress ?? progress,
+      // Registered by kind so Stop ends exactly the children this check spawned.
+      track: (c) => this.checkChildren.track(kind, c) });
     this.log.appendLine(`check ${kind}: context for ${this.projectFolder() || "no folder"}`);
     // The scheduler has no "started" event; it asks for this context as a check starts, so the
     // sidebar's spinner begins here.

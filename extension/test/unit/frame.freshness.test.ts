@@ -58,7 +58,8 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     assert.ok(l.spinner(), "spinner drawn");
     // Owner report: "Checked 1 hour ago" stood beside a running check.
     assert.ok(!l.time(), "no last check time while checking");
-    assert.equal(l.fresh().textContent, "Reading German (1 of 8)");
+    // The header's Stop button sits after the words (its label is part of the node's text).
+    assert.equal(l.fresh().textContent, "Reading German (1 of 8)Stop");
   });
 
   it("the same state again keeps the nodes (same identity, spinner not restarted)", () => {
@@ -74,7 +75,7 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     const l = load(busy(1));
     const spinner = l.spinner();
     l.send({ type: "frame", frame: busy(5) });
-    assert.equal(l.fresh().textContent, "Reading German (5 of 8)");
+    assert.equal(l.fresh().textContent, "Reading German (5 of 8)Stop");
     assert.equal(l.spinner(), spinner);
   });
 
@@ -106,7 +107,7 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     const l = load(idle());
     l.send({ type: "frame", frame: busy(2) });
     assert.ok(l.spinner());
-    assert.equal(l.fresh().textContent, "Reading German (2 of 8)");
+    assert.equal(l.fresh().textContent, "Reading German (2 of 8)Stop");
   });
 
   it("a missing frame or an empty one does not throw and says not checked", () => {
@@ -116,7 +117,7 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     assert.doesNotThrow(() => l.send({ type: "frame", frame: {} }));
     assert.equal(l.fresh().textContent, "Not checked yet");
     assert.doesNotThrow(() => l.send({ type: "frame", frame: busy(1, null) }));
-    assert.equal(l.fresh().textContent, "Reading German (1 of 8)");
+    assert.equal(l.fresh().textContent, "Reading German (1 of 8)Stop");
   });
 
   it("a new init (what a language or option change sends) rebuilds the frame, so idle text follows the new strings", () => {

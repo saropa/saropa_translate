@@ -144,12 +144,12 @@ describe("header", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, rechecking: { label: "Reading German", done: 3, total: 8 } } });
     const fresh = one(l.screen, "screen-fresh").textContent;
-    assert.equal(fresh, "Reading German (3 of 8)");
+    assert.equal(fresh, "Reading German (3 of 8)Stop");
   });
 
   it("shows the step on a first check, and says when nothing was checked yet", () => {
     const l = audit({ frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading files" } } });
-    assert.equal(one(l.screen, "screen-fresh").textContent, "Reading files");
+    assert.equal(one(l.screen, "screen-fresh").textContent, "Reading filesStop");
     l.send({ type: "frame", frame: { ...FRAME, checkedAt: null } });
     assert.equal(one(l.screen, "screen-fresh").textContent, "Not checked yet");
   });

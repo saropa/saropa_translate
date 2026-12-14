@@ -14,7 +14,7 @@
  * ended, its verdict with its fix, Open Log and a dismiss. A run that names no card keeps the line under the header.
  *
  *   const frame = SaropaFrame.create(node, {section, tabs, active, frame,
- *     onSwitch(tab), onRefresh(), onStop(runId), onPause(runId, at), onKeepGoing(runId), onResume(runId), onOpenLog(runId), onFix(fix),
+ *     onSwitch(tab), onRefresh(), onStopCheck(), onStop(runId), onPause(runId, at), onKeepGoing(runId), onResume(runId), onOpenLog(runId), onFix(fix),
  *     onFixToken(tab, token)});
  *   frame.panel(tab)     the panel node a tab mounts into
  *   frame.activate(tab)  show a tab (also on its click and arrow keys)
@@ -330,8 +330,10 @@
       const words = busy ? activityWords(f) : "";
       // Fix: every progress tick rebuilt the header (spinner restarted, time node replaced), which flickered
       // the screen. The same shape of header now only has its changed text rewritten in place.
+      // A check the person stopped says so in place of the failure line and the checked time (one signal).
+      const stopped = !busy && f && f.stopped ? f.stopped : null;
       const shape = (busy ? "busy" : "idle") + "|" + (first ? "first" : "again") + "|" + (f && f.checkedAt || "")
-        + "|" + (failed ? JSON.stringify(failed) : "");
+        + "|" + (failed && !stopped ? JSON.stringify(failed) : "") + "|" + (stopped ? JSON.stringify(stopped) : "");
       if (freshShape === shape && freshWords !== null) {
         if (busy && freshWords !== words) {
           freshWordsNode.textContent = words;
@@ -346,10 +348,22 @@
         freshWordsNode = el("span", { text: words });
         freshWords = words;
         freshness.appendChild(el("span", { class: "screen-checking" }, [kit.spinner(), freshWordsNode]));
+        // Stop: ends the check at once, no confirm (a stopped check is harmless and Check Again reruns it). The
+        // header then says it was stopped, so the click always has a visible outcome.
+        freshness.appendChild(kit.button({ label: t("kit.header.stop"), icon: "debug-stop", kind: "link", busyOnClick: false,
+          onClick: function () { if (o.onStopCheck) { o.onStopCheck(); } } }));
       } else {
         freshWords = "";
       }
-      if (failed) {
+      if (stopped) {
+        // Neutral info with its fix in the same line (style guide 7.11): what happened, when, and the button that runs it again.
+        freshness.appendChild(el("span", { class: "screen-stopped" }, [kit.icon("debug-stop"),
+          el("span", { text: t("kit.header.stopped", { name: stopped.name || "" }) })]));
+        freshness.appendChild(kit.relTime(stopped.at, "kit.header.stopped_at"));
+        freshness.appendChild(el("span", { class: "screen-muted", text: t("kit.header.stopped_help") }));
+        freshness.appendChild(kit.button({ label: t("kit.header.check_again"), icon: "refresh", busyOnClick: false,
+          onClick: function () { if (o.onRefresh) { o.onRefresh(); } } }));
+      } else if (failed) {
         // The failure takes the place of "Checked": when the headline's own check failed, the last good
         // result's time is on its card below. When another check failed, the tab's numbers are as fresh as
         // before and the header is the only place that says so.

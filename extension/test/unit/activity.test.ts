@@ -100,7 +100,8 @@ describe("the header's activity line (frame.js)", () => {
     const l = load(frame({ rechecking: { label: "Looking for unused text", done: 3, total: 7, since: AGO(134000) } }));
     const line = activityLine({ label: "Looking for unused text", done: 3, total: 7 }, 134000, t, String);
     // Only the activity: the last check's time is not shown beside a running check.
-    assert.equal(l.fresh().textContent, line);
+    // Plus the header's Stop button after the words.
+    assert.equal(l.fresh().textContent, line + "Stop");
     l.pass(1000);
     assert.ok(l.fresh().textContent.includes("· 2:15"));
   });

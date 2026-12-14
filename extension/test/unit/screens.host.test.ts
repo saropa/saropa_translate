@@ -1270,3 +1270,42 @@ describe("Run Again declarations", () => {
     assert.ok(logged.some((l) => l.includes("needs its own question")));
   });
 });
+
+describe("Stop a running check from the header", () => {
+  /** A kind that never answers, so it stays running until stopped. */
+  const hang = (): CheckDefinition => ({ kind: "flutter", triggers: {}, run: () => new Promise(() => undefined) });
+
+  it("stopCheck ends the shown tab's running checks; the frame then says stopped, not failed", async () => {
+    const r = rig({ kinds: [hang()] });
+    r.host.open("run");
+    const p = r.panels.of("run");
+    await p.send({ type: "ready" });
+    r.scheduler.request("flutter", "test");
+    await flush();
+    assert.ok(r.host.frame("run").rechecking, "running: the header shows the activity line");
+    await p.send({ type: "stopCheck" });
+    await flush();
+    const frame = r.host.frame("run");
+    assert.equal(frame.rechecking, null);
+    assert.equal(frame.failed, null, "a stop is not a failure");
+    assert.ok(frame.stopped && frame.stopped.name, "the header can say which check was stopped");
+    assert.equal(r.scheduler.get("flutter"), null, "no result was written");
+    // The redraw reached the page without another click.
+    assert.ok(of(p.posted, "frame").pop()!.frame.stopped);
+  });
+
+  it("running the check again clears the stopped note", async () => {
+    const r = rig({ kinds: [hang()] });
+    r.host.open("run");
+    const p = r.panels.of("run");
+    await p.send({ type: "ready" });
+    r.scheduler.request("flutter", "test");
+    await flush();
+    await p.send({ type: "stopCheck" });
+    await flush();
+    await p.send({ type: "refresh" });
+    await flush();
+    assert.equal(r.host.frame("run").stopped, undefined);
+    assert.ok(r.host.frame("run").rechecking);
+  });
+});

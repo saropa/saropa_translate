@@ -351,6 +351,11 @@ export interface Frame {
    * (Scheduler.deferred). First-check cards then say "Will check when this window is in front" as neutral info.
    */
   waitingForFocus?: boolean;
+  /**
+   * Additive: the person stopped a check this tab shows and it has not run again. The header says which one was
+   * stopped and when, and offers Check Again (the same as Refresh). Neutral info, not an error. Absent otherwise.
+   */
+  stopped?: { name: string; at: string };
   /** Additive: the tab shows the project check, so its first-time card says "Checking this project for the first time." */
   checkingProject?: boolean;
   /**
@@ -449,6 +454,8 @@ export type FromScreen =
   | { type: "ready" }
   | { type: "switchTab"; tab: TabId }
   | { type: "refresh" }
+  /** The header's Stop: end the checks of the shown tab that run now. No run id (a check has none); harmless, no confirm. */
+  | { type: "stopCheck" }
   | { type: "stop"; runId: string }
   /**
    * The run bar's Pause and Resume (translation runs only; the run service checks the run is one). `at`
@@ -599,6 +606,7 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
   switch (m.type) {
     case "ready":
     case "refresh":
+    case "stopCheck":
       return { type: m.type };
     case "switchTab":
       return isTabId(m.tab) ? { type: "switchTab", tab: m.tab } : null;

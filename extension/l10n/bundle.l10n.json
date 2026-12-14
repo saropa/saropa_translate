@@ -1826,6 +1826,7 @@
   "{model} was not started: too little free memory.": "{model} was not started: too little free memory.",
   "{names} and {count} more": "{names} and {count} more",
   "{name} ({code})": "{name} ({code})",
+  "{name} did not finish and was ended after {minutes} minutes. The PC may have gone to sleep or a step stopped answering. Press Refresh to try again.": "{name} did not finish and was ended after {minutes} minutes. The PC may have gone to sleep or a step stopped answering. Press Refresh to try again.",
   "{name} does not allow changes yet. Press Allow Changes at the top of this section first.": "{name} does not allow changes yet. Press Allow Changes at the top of this section first.",
   "{name} is not in the tool's project list yet. Open Translate to check it first.": "{name} is not in the tool's project list yet. Open Translate to check it first.",
   "{name} is translated again. Save to the project to keep it.": "{name} is translated again. Save to the project to keep it.",

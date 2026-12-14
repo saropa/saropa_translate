@@ -19,8 +19,9 @@
  *
  * No vscode import: the extension injects the context, cache, timers and file watcher.
  */
-import { ChildProcess, SpawnOptions } from "child_process";
+import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 
+import { checkName } from "../activity";
 import { pickCause } from "../causes";
 import { redact, stripAnsi } from "../logFile";
 import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
@@ -37,6 +38,102 @@ import { reportError, safe, safeHandler, t } from "../errorReport";
  * something this large would block the extension host anyway.
  */
 export const MAX_CHECK_OUTPUT = 50_000_000;
+/**
+ * Longest a read-only check child may run before it is stopped (a hang must not block its kind forever).
+ * Fix (owner report 2026-12-08): 30 minutes per child let one six-step Review check spin for over an hour
+ * with nothing on screen. Ten minutes is about three times the slowest child seen on the largest project
+ * (contacts, the first run that fills the kept findings record); a child past it ends as a timeout, which
+ * stops the spinner and shows the failure card. One home for the number: the extension and the watchdog read it here.
+ */
+export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
+/**
+ * The wall-clock limit of a whole check run (all its steps), counted from the moment it began. Twice the child limit:
+ * a run is several steps in a row, so the child timer alone cannot bound it, and a timer does not count the time a
+ * suspended PC slept, so only the wall clock can say "this has run for an hour".
+ */
+export const WATCHDOG_MS = 2 * CHECK_TIMEOUT_MS;
+/** How often the watchdog compares the wall clock with the limit; a wake from sleep is noticed at the next look. */
+const WATCHDOG_POLL_MS = 15_000;
+
+/**
+ * Ends a child and everything it started. On Windows a plain kill ends only the launcher, and the Python it started
+ * keeps running, so the tree under that one process id is ended with taskkill; elsewhere the signal is enough.
+ * Only the process id this extension spawned is ever named: no other process is touched.
+ */
+export function killChildTree(child: ChildProcess): void {
+  const pid = child.pid;
+  if (process.platform === "win32" && typeof pid === "number") {
+    try {
+      // /T the tree under that pid, /F force; unreferenced so the host never waits on it.
+      const killer = nodeSpawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      killer.on("error", () => child.kill());
+      killer.unref();
+      return;
+    } catch {
+      // taskkill could not start: fall through to the plain kill below.
+    }
+  }
+  child.kill();
+}
+
+/**
+ * The check children this extension spawned, by kind, so Stop ends exactly those and nothing else. A kind that was
+ * stopped refuses further children until its next run, so a check with several steps cannot start the next step
+ * after Stop.
+ */
+export class ChildRegistry {
+  private readonly byKind = new Map<CheckKind, Set<ChildProcess>>();
+  private readonly cancelled = new WeakSet<ChildProcess>();
+  private readonly blocked = new Set<CheckKind>();
+
+  constructor(private readonly kill: (child: ChildProcess) => void = killChildTree) {}
+
+  /** A new run of the kind may spawn again. */
+  reset(kind: CheckKind): void {
+    this.blocked.delete(kind);
+  }
+
+  /** Remember a spawned child; the returned handle forgets it and says whether it was stopped on purpose. */
+  track(kind: CheckKind, child: ChildProcess): { done(): void; cancelled(): boolean } {
+    let set = this.byKind.get(kind);
+    if (!set) {
+      set = new Set();
+      this.byKind.set(kind, set);
+    }
+    const mine = set;
+    mine.add(child);
+    // A step started after Stop is ended at once.
+    if (this.blocked.has(kind)) {
+      this.stop(child);
+    }
+    return { done: () => { mine.delete(child); }, cancelled: () => this.cancelled.has(child) };
+  }
+
+  /** End every child of the kind; returns how many were running. */
+  killKind(kind: CheckKind): number {
+    this.blocked.add(kind);
+    const list = [...(this.byKind.get(kind) ?? [])];
+    list.forEach((child) => this.stop(child));
+    return list.length;
+  }
+
+  private stop(child: ChildProcess): void {
+    this.cancelled.add(child);
+    try {
+      this.kill(child);
+    } catch {
+      // A child that is already gone cannot be ended twice; the run settles on its close event anyway.
+    }
+  }
+}
+
+/** Why a run was ended from outside: the person pressed Stop, or the watchdog's wall-clock limit passed. */
+class Aborted extends Error {
+  constructor(readonly why: "cancelled" | "watchdog") {
+    super(why);
+  }
+}
+
 /**
  * How long a failed result stands before opening a tab tries the check again. Long enough that tab
  * switching does not repeat a failure (and its log); short enough that a passing cause clears itself.
@@ -111,7 +208,9 @@ export function cliTroubleLines(kind: CheckKind, args: readonly string[], r: Cli
  */
 export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOptions) => ChildProcess, file: string, args: string[],
                               o: { cwd: string; env: Record<string, string>; timeoutMs: number; progress(event: ProgressEvent): void;
-                                   maxOutput?: number }): Promise<CliResult> {
+                                   maxOutput?: number;
+                                   /** Called with the spawned child; the handle lets Stop find it and tells a Stop from a crash. */
+                                   track?(child: ChildProcess): { done(): void; cancelled(): boolean } }): Promise<CliResult> {
   return new Promise((resolve) => {
     const max = o.maxOutput ?? MAX_CHECK_OUTPUT;
     // Chunks are only collected here and joined once at the end (see TailBuffer for the freeze this fixes).
@@ -120,6 +219,7 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     let timedOut = false;
     const stream = new ProgressStream(o.progress);
     let child: ChildProcess;
+    let handle: { done(): void; cancelled(): boolean } | undefined;
     const finish = (code: number | null, reason: CliResult["reason"], error = "") => {
       // close and error can both arrive; only the first end counts.
       if (settled) {
@@ -127,6 +227,17 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       }
       settled = true;
       clearTimeout(timer);
+      // Fix (owner report: "Progress over time" ran 1:02:34 with no way out): everything after this point can throw
+      // (the stream, the buffer, the cause picker, the error report), and then resolve was never called, so the caller
+      // waited for ever. Whatever happens below, the promise is settled with the reason the child ended for.
+      try {
+        finishChecked(code, reason, error);
+      } catch (err) {
+        resolve({ code, stdout: "", stderr: String((err as Error)?.message || err), json: null, reason });
+      }
+    };
+    const finishChecked = (code: number | null, reason: CliResult["reason"], error: string) => {
+      handle?.done();
       stream.end();
       const stderr = stream.otherLines().concat(error ? [error] : []).join("\n");
       // An over-long answer has lost its start, so none of it is handed on (nor written to a failure log).
@@ -163,6 +274,7 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     }, o.timeoutMs);
     try {
       child = spawn(file, args, { cwd: o.cwd, env: o.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      handle = o.track?.(child);
     } catch (err) {
       finish(null, "spawn", String((err as Error)?.message || err));
       return;
@@ -183,7 +295,9 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     });
     child.stderr?.on("data", (chunk: string) => stream.push(String(chunk)));
     child.on("error", (err) => finish(null, "spawn", err.message));
-    child.on("close", (code) => finish(typeof code === "number" ? code : null, timedOut ? "timeout" : "exit"));
+    // A child ended by Stop closes with no code; it is named a cancel, not a crash, so nothing reports it as a failure.
+    child.on("close", (code) => finish(typeof code === "number" ? code : null,
+      handle?.cancelled() ? "cancel" : timedOut ? "timeout" : "exit"));
   });
 }
 
@@ -220,6 +334,10 @@ export interface SchedulerDeps {
   focused?(): boolean;
   /** The debounce delay; the default is plan 4A.4's 2 seconds. */
   debounceMs?: number;
+  /** The children this host spawned for checks; Stop and the watchdog end exactly those. Absent: nothing to end. */
+  children?: ChildRegistry;
+  /** The wall-clock limit of one run; the default is WATCHDOG_MS. Tests shorten it. */
+  watchdogMs?: number;
 }
 
 type ProgressCallback = (kind: CheckKind, event: ProgressEvent | null) => void;
@@ -244,6 +362,10 @@ export class Scheduler {
   private readonly current = new Map<CheckKind, ProgressEvent>();
   /** When each running kind began (ISO), for the activity line's elapsed time. */
   private readonly began = new Map<CheckKind, string>();
+  /** The way out of each running kind's wait: Stop and the watchdog end the run through it. */
+  private readonly aborters = new Map<CheckKind, (why: "cancelled" | "watchdog") => void>();
+  /** Kinds the person stopped, with the time (ISO); the header says so until the kind runs again. */
+  private readonly stoppedAt = new Map<CheckKind, string>();
   private readonly progressCbs = new Set<ProgressCallback>();
   private readonly resultCbs = new Set<ResultCallback>();
   /** Repeating timers of kinds with everyMs, while a screen shows them. */
@@ -327,6 +449,27 @@ export class Scheduler {
   /** ISO time the kind's current run began, or null when it is not running. */
   runningSince(kind: CheckKind): string | null {
     return this.running.has(kind) ? this.began.get(kind) || null : null;
+  }
+
+  /** ISO time the person stopped the kind's last run, or null (it ran again since, or was never stopped). */
+  stopped(kind: CheckKind): string | null {
+    return this.running.has(kind) ? null : this.stoppedAt.get(kind) || null;
+  }
+
+  /**
+   * Stop a running kind: end the children this host spawned for it (on Windows the whole tree under each one), end the
+   * run without a result and say so (stopped()). A stopped check is harmless: the last result stays and the next
+   * Refresh runs it again, so nothing asks first. Returns false when the kind was not running.
+   */
+  cancel(kind: CheckKind): boolean {
+    const abort = this.aborters.get(kind);
+    if (!this.running.has(kind) || !abort) {
+      return false;
+    }
+    this.deps.log?.(`check ${kind}: stopped by the person`);
+    this.deps.children?.killKind(kind);
+    abort("cancelled");
+    return true;
   }
 
   /** Listen for progress; null means the kind stopped running. */
@@ -572,6 +715,12 @@ export class Scheduler {
     this.current.clear();
     this.running.clear();
     this.began.clear();
+    this.stoppedAt.clear();
+    // Runs of the old project are ended: their children must not keep running for a folder that is closed.
+    for (const [kind, abort] of [...this.aborters]) {
+      this.deps.children?.killKind(kind);
+      abort("cancelled");
+    }
     this.changedAt.clear();
     this.watch.reset();
     // The prerequisite check covers the open folder, so it runs again for the new one.
@@ -722,6 +871,35 @@ export class Scheduler {
     const startedAt = this.deps.now().toISOString();
     // Kept while it runs: the activity line counts the time spent from here.
     this.began.set(kind, startedAt);
+    // A new run clears an earlier Stop, and the kind may spawn children again.
+    this.stoppedAt.delete(kind);
+    this.deps.children?.reset(kind);
+    // The wall clock, not a timer, decides when a run is too old: a timer does not count the time a suspended PC slept
+    // (owner report: a check showed 1:02:34 against a 10-minute limit).
+    const limit = this.deps.watchdogMs ?? WATCHDOG_MS;
+    const startMs = Date.parse(startedAt);
+    let watchTimer: unknown;
+    let ended = false;
+    const aborted = new Promise<never>((_resolve, reject) => {
+      this.aborters.set(kind, (why) => reject(new Aborted(why)));
+    });
+    // The run's own wait must never leave an unhandled rejection when the run ends first.
+    aborted.catch(() => undefined);
+    const overdue = () => this.deps.now().getTime() - startMs > limit;
+    const watch = () => {
+      if (ended) {
+        return;
+      }
+      if (overdue()) {
+        this.deps.log?.(`Error: check ${kind}: past the ${Math.round(limit / 60000)} minute limit, ended by the watchdog`);
+        this.deps.children?.killKind(kind);
+        this.aborters.get(kind)?.("watchdog");
+        return;
+      }
+      // Looked at again soon: after a wake from sleep the first look finds the wall clock far past the limit.
+      watchTimer = this.deps.timers.setTimeout(watch, WATCHDOG_POLL_MS);
+    };
+    watchTimer = this.deps.timers.setTimeout(watch, WATCHDOG_POLL_MS);
     const previous = this.get(kind);
     let result: CheckResult | null = null;
     // Why the last failing command of this run failed, kept for the failure card.
@@ -732,10 +910,14 @@ export class Scheduler {
         if (generation === this.generation) {
           this.emitProgress(kind, event);
         }
+        // A progress line is also a look at the clock, so a run that woke from sleep ends at its next line.
+        if (!ended && overdue()) {
+          watch();
+        }
       }, previous);
       const cli = ctx.cli;
       // The kind's own progress sink (review's merged count) is handed on unchanged.
-      const data = await def.run({ ...ctx, cli: async (args, onProgress) => {
+      const data = await Promise.race([aborted, def.run({ ...ctx, cli: async (args, onProgress) => {
         const began = this.deps.now().getTime();
         // Said before it runs: while a command hangs, the log names the one being waited for.
         this.deps.log?.(`check ${kind}: ${commandName(args)} started`);
@@ -750,11 +932,28 @@ export class Scheduler {
           cause = checkCause(answer) ?? cause;
         }
         return answer;
-      } });
+      } })]);
       result = { kind, at: this.deps.now().toISOString(), ok: true, data, lastGood: null };
     } catch (err) {
-      // A kind not built yet stores nothing, so the screen says "not checked yet", not "failed".
-      if (!(err instanceof NotBuiltError)) {
+      if (err instanceof Aborted && err.why === "cancelled") {
+        // Stopped on purpose: no result is stored (the last one stays) and no failure is raised; the header says it
+        // was stopped and how to run it again.
+        this.stoppedAt.set(kind, this.deps.now().toISOString());
+        // A trigger that arrived during the run queued one more run; the person said stop, so it is dropped
+        // (without this the check restarted at once, and Stop looked like it did nothing).
+        this.rerun.delete(kind);
+        this.deps.log?.(`check ${kind}: ended by Stop`);
+        this.deps.mark?.(`check ${kind} stopped`);
+      } else if (err instanceof Aborted) {
+        // The watchdog: the run outlived its limit (a hang, or the PC slept). The failure card says what, why and what to do.
+        const line = t("{name} did not finish and was ended after {minutes} minutes. The PC may have gone to sleep or a step stopped answering. Press Refresh to try again.",
+          { name: checkName(kind, t), minutes: String(Math.round(limit / 60000)) });
+        const log = this.deps.failureLog?.(kind, `${line}\n\nEnded by the watchdog at ${this.deps.now().toISOString()}.`);
+        const good = previous?.ok ? { at: previous.at, startedAt: previous.startedAt, data: previous.data } : previous?.lastGood || null;
+        result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
+          error: { line, ...(log ? { log } : {}), cause: { code: "timeout", facts: {} } } };
+        this.deps.mark?.(`check ${kind} failed`);
+      } else if (!(err instanceof NotBuiltError)) {
         const raw = String((err as Error)?.message || err).split("\n")[0];
         // Only a CheckFailed message is written for people; any other error is code wording, which
         // goes to the failure log (inside `output`) and the developer console, not the screen.
@@ -774,6 +973,10 @@ export class Scheduler {
         this.deps.mark?.(`check ${kind} failed`);
       }
     }
+    // The run is over, however it ended: the watchdog and Stop have nothing left to end.
+    ended = true;
+    this.deps.timers.clearTimeout(watchTimer);
+    this.aborters.delete(kind);
     // The whole check's end, with its time; a failure was said above.
     if (result?.ok) {
       const seconds = ((this.deps.now().getTime() - Date.parse(startedAt)) / 1000).toFixed(1);

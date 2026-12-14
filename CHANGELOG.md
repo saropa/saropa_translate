@@ -56,6 +56,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Each folder in the Regional English card's Set Up This Folder state now has a closed Preview change section: the settings lines the button would add (the new file set and the languages) and which existing file sets stay on their current languages, read from a dry run (`projconf change --dry-run`) that writes nothing; without a preview the section says why and what to do
 - A command that fails now says so in plain words in a notification (what failed, why, what to do) with Show Output, Open Log and a fix button when one exists; every failure is also written to the Saropa Translate Output channel and to a log file that rotates by size in the data folder (reports/errors.log), and a screen script error leaves the same entry
 - A new last Check tab, For Translators, holds the manual tools that need someone who reads the language (Edit, It's Fine, Allow This Difference, Add to Glossary, Check Meaning with Model, and Mark N as Fine for ticked rows); Problems keeps the rule fixes, Dismiss All, Revert to English and Retranslate, and a text with no rule fix gets an Open For Translators button. The tab has no badge and opens only by a click.
+- A running check now has a Stop button in the screen header beside its activity line. It ends only the processes that check started and shows "Stopped" with Check Again; nothing is changed, the last result stays and no failure is raised.
 
 ### Fixed
 - The benchmark report JSON no longer carries a null `quant` key on every model when `bench_run --quant` was not given; the key appears only for a contestant that ran at a fixed size.
@@ -108,6 +109,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Setting Ollama's model folder refuses a folder that does not exist, and a `%VAR%` registry value is compared in its expanded form so an unchanged folder is not offered an Undo.
 - The helper answers a negative `Content-Length` with 400, and a stopped child that is already gone (taskkill 128) is no longer logged as a failure.
 - A cause fact named `what`, `why`, `todo`, `code` or `log` no longer makes the crash handler raise while reporting.
+- A check could stay on "Checking" for over an hour with no way out (Progress over time ran 1:02:34 against a 10-minute limit): an error while a check command ended left the run waiting for ever, and a PC that slept made the clock run on. The end of a command is now always settled, and a whole check run is ended after 20 minutes of wall-clock time with a failure card that says what happened and to press Refresh.
 
 - Translate: the Restart Background Helper buttons in the readiness line switch off while a run goes and on again when it ends, Check Again shows its busy look at once, and every problem without a fix button gives its reason in the closed header.
 - Engine: while a llama.cpp card is locked its fix buttons stay, disabled, with the reason beside them, and a fix shared by two facts is pointed at instead of leaving the second fact bare; gigabyte figures the host leaves out show a question mark instead of breaking the card.
