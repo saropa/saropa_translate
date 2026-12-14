@@ -5,7 +5,7 @@
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, explain, clearBusy, chips, filterChips,
  *     groupedList (summary rows, paging, compact rows), skeleton, firstCheck, headline, failure, unavailable, approvalLine, allowButton, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, duration, runWorkMs, runPace, refreshTimes, tp,
- *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning }
+ *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning, reportError, setErrorSink }
  *
  * Rules every helper keeps:
  *   - Text goes in with textContent only. Values come from translation files and can hold markup.
@@ -2574,6 +2574,38 @@
     };
   }
 
+  // ---- caught failures -------------------------------------------------------------
+
+  // Where caught failures go; host.js points it at the extension (its clientError message) at start.
+  let errorSink = null;
+
+  /** host.js: the function that carries a report to the extension. */
+  function setErrorSink(fn) {
+    errorSink = typeof fn === "function" ? fn : null;
+  }
+
+  /**
+   * The page's twin of the extension's reportError: a tab script that catches a failure calls this so the failure
+   * reaches the extension's log, Output channel and notification instead of being swallowed. It never throws and
+   * returns the plain object the tab draws in its own card ({ context, message, text }); `text` is the failure's first
+   * line only (the stack goes to the extension). options.what is the tab's own plain sentence for the card.
+   */
+  function reportError(context, err, options) {
+    const opts = options || {};
+    let message = "";
+    let stack = "";
+    try {
+      message = String((err && err.message) || err || "").split("\n")[0].slice(0, 300);
+      stack = err && typeof err.stack === "string" ? err.stack : "";
+      if (errorSink) {
+        errorSink({ context: String(context || ""), message: message || "unknown error", stack: stack });
+      }
+    } catch (inner) {
+      // Reporting must never throw a second error; the original is still in the console.
+    }
+    return { context: String(context || ""), message: message, text: opts.what ? opts.what : message };
+  }
+
   root.SaropaKit = {
     setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
@@ -2587,7 +2619,7 @@
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,
     fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, empty: empty, stateView: stateView, stubTab: stubTab,
-    confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
+    confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
     number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now

@@ -20,6 +20,16 @@ import { ServiceRouter } from "../../src/screens/services";
 import { ServiceNotBuilt } from "../../src/services/render";
 import { TabController, TabContext, TabRunRequest, stubTab } from "../../src/screens/tab";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
+import { configureErrorReporting, resetErrorReporting } from "../../src/errorReport";
+
+/** Collect the entries the central error facility writes (script errors of a screen go there, not to deps.log). */
+function captureErrors(): string[] {
+  const entries: string[] = [];
+  resetErrorReporting();
+  configureErrorReporting({ t: (m) => m, channel: (e) => entries.push(e), toast: () => new Promise(() => undefined),
+    showOutput: () => undefined, openLog: () => undefined });
+  return entries;
+}
 import { t } from "./helpers";
 
 const FOLDER = path.resolve("proj");
@@ -603,6 +613,7 @@ describe("screen host", () => {
   // leave a log line, and a click that found nothing to open says so on the run bar with its fix.
   it("logs dropped messages and script errors; Open Log of a gone run and a stale link say so on the run bar", async () => {
     const lines: string[] = [];
+    const errors = captureErrors();
     const r = rig({ log: (line) => lines.push(line) });
     r.host.open("problems");
     const p = r.panels.of("audit");
@@ -612,7 +623,7 @@ describe("screen host", () => {
     await p.send({ type: "op", tab: "translate", op: "x", args: null });
     assert.ok(lines.some((l) => l.includes("op for tab translate of another screen dropped")));
     await p.send({ type: "clientError", message: "x is not defined", source: "logs.js", line: 4 });
-    assert.ok(lines.includes("screen audit script error: x is not defined (logs.js:4)"));
+    assert.ok(errors.some((e) => e.includes("screen audit script") && e.includes("x is not defined (logs.js:4)")), errors.join("\n"));
     await p.send({ type: "openLog", runId: "gone" });
     const bar = of(p.posted, "frame").pop()!.frame.run!;
     // The line is said in place: no "Open the Logs tab" pointer, no fix that switches screen, and not a job.
@@ -643,6 +654,7 @@ describe("screen host", () => {
 
   it("caps script error lines per page load and says once that it stopped", async () => {
     const lines: string[] = [];
+    const errors = captureErrors();
     const r = rig({ log: (line) => lines.push(line) });
     r.host.open("problems");
     const p = r.panels.of("audit");
@@ -650,12 +662,12 @@ describe("screen host", () => {
     for (let i = 0; i < 60; i += 1) {
       await p.send({ type: "clientError", message: `e${i}`, source: "", line: null });
     }
-    assert.equal(lines.filter((l) => l.includes("script error:")).length, 50);
+    assert.equal(errors.filter((e) => e.includes("screen audit script")).length, 50);
     assert.equal(lines.filter((l) => l.includes("more script errors")).length, 1);
     // A new page load starts a new allowance.
     await p.send({ type: "ready" });
     await p.send({ type: "clientError", message: "again", source: "", line: null });
-    assert.ok(lines.includes("screen audit script error: again"));
+    assert.ok(errors.some((e) => e.includes("screen audit script") && e.includes("again")));
   });
 
   it("refresh forces the tab's checks; a check result redraws the frame", async () => {

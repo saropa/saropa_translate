@@ -43,6 +43,7 @@ import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, ex
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { causeText } from "./causes";
+import { configureErrorReporting, errorLogFile, installGlobalSafetyNet, safeCommand } from "./errorReport";
 import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
@@ -269,6 +270,18 @@ class Extension {
     // Lines from modules without this object (hover, lookup client) reach the same channel and session log.
     setDiagnosticSink((line) => this.diag("info", line));
     this.exportDataFolder();
+    // The one error facility (errorReport.ts): every caught failure reaches the Output channel, the rotating errors.log in
+    // the hub data folder and a notification in plain words. Set up before anything else can fail.
+    this.context.subscriptions.push({ dispose: configureErrorReporting({
+      t,
+      channel: (entry) => this.channel.error(entry),
+      // Resolved on each report: the data folder is a setting the person can change while the window runs.
+      logFile: () => errorLogFile(this.data()),
+      toast: (severity, text, labels) => (severity === "warning" ? vscode.window.showWarningMessage(text, ...labels)
+        : vscode.window.showErrorMessage(text, ...labels)),
+      showOutput: () => this.channel.show(true),
+      openLog: (file) => void this.openFile(file),
+    }) });
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
     this.limiter = new ToastLimiter(this.limits(), () => Date.now(), t);
     // Shown only while something runs or needs attention (updateBar); hidden otherwise.
@@ -1880,8 +1893,14 @@ class Extension {
   // ---- start ---------------------------------------------------------------
 
   start(): void {
-    const register = (id: string, fn: () => unknown) =>
-      this.context.subscriptions.push(vscode.commands.registerCommand(id, fn));
+    // What nothing wrapped: a rejected promise or a throw in a timer. The extension host is shared, so only failures
+    // whose stack names this extension's own folder are ours to report.
+    const own = this.context.extensionPath.replace(/\\/g, "/").toLowerCase();
+    this.context.subscriptions.push({ dispose: installGlobalSafetyNet(process, (err) =>
+      String((err as { stack?: unknown } | null | undefined)?.stack ?? "").replace(/\\/g, "/").toLowerCase().includes(own)) });
+    // Every command is trapped: a failing one reports itself in plain words instead of VS Code's generic "command failed".
+    const register = (id: string, fn: (...args: never[]) => unknown) =>
+      this.context.subscriptions.push(vscode.commands.registerCommand(id, safeCommand(id, fn as (...args: unknown[]) => unknown)));
     // Public ids from before the screens (other Saropa extensions call openDashboard): each now opens
     // the screen tab that holds what the old dashboard page showed.
     // W9: the dashboard's place is the Translate home, which holds Overview's language table now.
@@ -1899,11 +1918,11 @@ class Extension {
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
     // The link inside a notification that names a file or folder (pathLinks.linkNotification).
     this.context.subscriptions.push(vscode.commands.registerCommand(OPEN_PATH_COMMAND,
-      (file: unknown) => (typeof file === "string" ? this.openFile(file) : undefined)));
+      safeCommand(OPEN_PATH_COMMAND, (file: unknown) => (typeof file === "string" ? this.openFile(file) : undefined))));
     // Each section's gear and its overflow actions.
     // openPage is a public deep link (WS26): {page, project?, locale?} from a sibling, or a plain page id.
     register("saropaTranslate.openPage", (id?: unknown) => this.suite.openPage(id));
-    this.suite.registerCommands((id, fn) => this.context.subscriptions.push(vscode.commands.registerCommand(id, fn)));
+    this.suite.registerCommands((id, fn) => this.context.subscriptions.push(vscode.commands.registerCommand(id, safeCommand(id, fn))));
     register("saropaTranslate.setupOptions", () => this.sectionOptions("setup"));
     register("saropaTranslate.auditOptions", () => this.sectionOptions("audit"));
     register("saropaTranslate.runOptions", () => this.sectionOptions("run"));

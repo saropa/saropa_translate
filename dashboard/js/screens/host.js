@@ -42,6 +42,8 @@
   const MAX_CLIENT_ERRORS = 20;
   // Longest message and source sent (protocol.ts MAX_CLIENT_ERROR cuts there too).
   const MAX_ERROR_TEXT = 500;
+  // A page stack keeps its line breaks and is cut here (the extension cuts it again).
+  const MAX_STACK_TEXT = 2000;
   let clientErrors = 0;
   // Messages that name a tab must name an allowed one.
   const TABBED = ["switchTab", "op", "confirm", "cancelConfirm"];
@@ -488,16 +490,25 @@
    * broken screen used to fail with nothing outside the webview developer tools). Capped per page load and cut to
    * MAX_ERROR_TEXT; a failure to send is ignored, since reporting must never throw a second error.
    */
-  function reportError(message, source, line) {
+  function reportError(message, source, line, context, stack) {
     // Past the cap the rest of this page load is not sent; the extension logs that it stopped.
     if (clientErrors >= MAX_CLIENT_ERRORS) { return; }
     clientErrors += 1;
     try {
       send({ type: "clientError", message: String(message || "unknown error").slice(0, MAX_ERROR_TEXT),
-        source: String(source || "").slice(0, MAX_ERROR_TEXT), line: typeof line === "number" ? line : null });
+        source: String(source || "").slice(0, MAX_ERROR_TEXT), line: typeof line === "number" ? line : null,
+        context: String(context || "").slice(0, MAX_ERROR_TEXT), stack: String(stack || "").slice(0, MAX_STACK_TEXT) });
     } catch (err) {
       // Nothing more can be done here; the console still shows the original error.
     }
+  }
+
+  // Every caught failure of a tab script (kit.reportError) goes to the extension through the same message, so a
+  // handler that catches its own error still leaves an entry in the log, the Output channel and a notification.
+  if (kit && typeof kit.setErrorSink === "function") {
+    kit.setErrorSink(function (report) {
+      reportError(report.message, "", null, report.context, report.stack);
+    });
   }
 
   /** Listen for uncaught script errors and unhandled promise rejections of this page, and report each. */
@@ -505,12 +516,14 @@
     root.addEventListener("error", function (event) {
       // An ErrorEvent names its message, file and line; a failed resource load has none of them and is skipped.
       if (!event || (!event.message && !event.error)) { return; }
-      reportError(event.message || (event.error && event.error.message), event.filename, event.lineno);
+      reportError(event.message || (event.error && event.error.message), event.filename, event.lineno, "window error",
+        event.error && event.error.stack);
     });
     root.addEventListener("unhandledrejection", function (event) {
       const reason = event && event.reason;
       // A rejection may carry an Error or any value; its message or its text is what the log needs.
-      reportError("unhandled rejection: " + (reason && reason.message ? reason.message : String(reason)), "", null);
+      reportError("unhandled rejection: " + (reason && reason.message ? reason.message : String(reason)), "", null,
+        "unhandled rejection", reason && reason.stack);
     });
   }
 

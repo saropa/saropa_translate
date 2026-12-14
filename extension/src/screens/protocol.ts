@@ -469,9 +469,10 @@ export type FromScreen =
   | { type: "fold"; id: string; open: boolean }
   /**
    * Additive to C-B: a script error in the screen itself (window "error" or an unhandled promise rejection), sent so
-   * a broken screen leaves a line in the extension log instead of failing silently. Never shown on the screen.
+   * a broken screen leaves an entry in the extension log and the Output channel (errorReport.ts) instead of failing
+   * silently. `context` names the caught place (kit.reportError), `stack` is the page's own stack; both are optional text.
    */
-  | { type: "clientError"; message: string; source: string; line: number | null };
+  | { type: "clientError"; message: string; source: string; line: number | null; context: string; stack: string };
 
 /**
  * What Is Running (running.ts), a read-only list a screen may open. Not the target of Show It: a model run refused
@@ -560,6 +561,8 @@ const MAX_FOLD_ID = 200;
 
 /** Longest script error message and source kept: enough to find the line, never a page of text in the log. */
 export const MAX_CLIENT_ERROR = 500;
+/** Longest page stack kept from a clientError. */
+export const MAX_CLIENT_STACK = 2000;
 
 /** A screen-sent text cut to the cap and to one line (a log line must not be split by a sent line end). */
 function oneLine(value: unknown, most: number): string {
@@ -647,7 +650,10 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
       }
       // Only a real, sane line number is kept; anything else is "unknown".
       const line = typeof m.line === "number" && Number.isInteger(m.line) && m.line >= 0 ? m.line : null;
-      return { type: "clientError", message, source: oneLine(m.source, MAX_CLIENT_ERROR), line };
+      // The stack keeps its line breaks (the log prints it as a block); it is only cut, never trusted as markup.
+      const stack = typeof m.stack === "string" ? m.stack.slice(0, MAX_CLIENT_STACK) : "";
+      return { type: "clientError", message, source: oneLine(m.source, MAX_CLIENT_ERROR), line,
+        context: oneLine(m.context, MAX_CLIENT_ERROR), stack };
     }
     default:
       return null;

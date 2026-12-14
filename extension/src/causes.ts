@@ -217,7 +217,7 @@ export function ended(text: string): string {
  * The words a thrown value carries; empty when it carries none. Anything can be thrown, so an object is
  * read field by field and never turned into text itself: that gave "[object Object]" on screen.
  */
-function thrownText(err: unknown): string {
+export function thrownText(err: unknown): string {
   // A thrown string or number is its own message; null, undefined and the like say nothing.
   if (!err || typeof err !== "object") {
     return String(err || "");

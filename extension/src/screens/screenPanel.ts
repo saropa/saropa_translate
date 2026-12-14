@@ -38,6 +38,7 @@ import { HelperControl } from "../services/helper";
 import { HelperStatus } from "../services/helperMonitor";
 import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
+import { reportError } from "../errorReport";
 import { ConfirmRequest, FinishGit, JobFailure, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
 
 /** One open webview panel, as the host sees it. */
@@ -798,7 +799,12 @@ export class ScreenHost {
         this.clientErrors.set(screen.section, seen);
         if (seen <= MAX_CLIENT_ERRORS) {
           const where = m.source ? ` (${m.source}${m.line !== null ? `:${m.line}` : ""})` : "";
-          this.deps.log(`screen ${screen.section} script error: ${m.message}${where}`);
+          // Through the one facility: Output channel, errors.log and a plain-words notification (identical repeats are
+          // counted there). The screen itself shows nothing: a page script that failed has no card of its own to draw in.
+          reportError(`screen ${screen.section} script${m.context ? ` ${m.context}` : ""}`, new Error(`${m.message}${where}`),
+            { what: this.deps.t("A Saropa screen hit a script error, so part of it may not respond."),
+              todo: this.deps.t("Close the screen and open it again. If it keeps happening, open the log and report it."),
+              ...(m.stack ? { stack: m.stack } : {}) });
         } else if (seen === MAX_CLIENT_ERRORS + 1) {
           // Said once, so the log shows the errors went on without holding every one of them.
           this.deps.log(`screen ${screen.section}: more script errors; the rest of this page load is not logged`);
