@@ -427,4 +427,30 @@ describe("languages: the model for each language (W11)", () => {
     assert.ok(text.includes("Model for each language"), "the card is drawn");
     assert.ok(text.includes("The downloaded models have not been read yet."));
   });
+
+  /** An engine check holding two downloaded models and the languages that have their own choice. */
+  const engineCheck = (own: Record<string, string> | undefined): CheckResult => ({ kind: "engines", at: "2026-12-14T10:00:00Z", ok: true, lastGood: null,
+    data: { cli: { models: [
+      { tag: "qwen3:8b", model_id: "qwen3", version: "Qwen 3, 8B", installed: true, is_default: true },
+      { tag: "gemma3:12b", model_id: "gemma3", version: "Gemma 3, 12B", installed: true, is_default: false }],
+    ...(own ? { locale_models: own } : {}) } } as never });
+
+  it("reads each language's current model from the status, by the model's version name", () => {
+    const withOwn = languagesState(fakeCtx({ ...results(), engines: engineCheck({ DE: "gemma3:12b", fr: "gone:1b" }) }).ctx);
+    // Codes are matched in lowercase; a tag the list no longer knows keeps its tag as the name.
+    assert.deepEqual(withOwn.localeModels!.current, { de: "Gemma 3, 12B", fr: "gone:1b" });
+    // An older tool sends no locale_models: every language follows the default.
+    const older = languagesState(fakeCtx({ ...results(), engines: engineCheck(undefined) }).ctx);
+    assert.deepEqual(older.localeModels!.current, {});
+  });
+
+  it("shows the model beside each language's pick, and Default when none is set", () => {
+    const base = languagesState(fakeCtx({ ...results(), engines: engineCheck({ de: "gemma3:12b" }) }).ctx);
+    const rows = screen({ ...base, confirm: null }).root.findAll((e) => e.getAttribute("class") === "lang-row");
+    // The languages list uses the same row class, so the model rows are those that hold the "now" line.
+    const now = (locale: string) => rows.filter((r) => r.dataset.locale === locale)
+      .flatMap((r) => r.findAll((e) => (e.getAttribute("class") || "").includes("lang-model-now")))[0]?.textContent;
+    assert.equal(now("de"), "Uses Gemma 3, 12B");
+    assert.equal(now("fr"), "Default");
+  });
 });

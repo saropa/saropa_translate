@@ -435,5 +435,36 @@ class StoppedOllamaCauseTests(unittest.TestCase):
         self.assertEqual(json.loads(out.strip())["summary"], "otherwise")
 
 
+class LocaleModelsTests(unittest.TestCase):
+    """The status names each language's own model so Setup > Languages can show it."""
+
+    def test_empty_when_no_language_has_its_own_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(engines_cli.locale_models(Path(tmp)), {})
+
+    def test_names_the_tag_of_each_language_choice(self):
+        from hub.models import model_settings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            model_settings.save_locale_selection(folder, "de", "qwen3", "qwen3:8b", None, "2026-01-01", "good")
+            self.assertEqual(engines_cli.locale_models(folder), {"de": "qwen3:8b"})
+            # Clearing the choice sends the language back to the default, so it leaves the list.
+            model_settings.clear_locale_selection(folder, "de")
+            self.assertEqual(engines_cli.locale_models(folder), {})
+
+    def test_damaged_settings_file_reads_as_none_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / model_settings_file()).write_text("{not json", encoding="utf-8")
+            self.assertEqual(engines_cli.locale_models(folder), {})
+
+
+def model_settings_file() -> str:
+    from hub.models import model_settings
+
+    return model_settings.SELECTION_FILE
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,8 @@
   "languages.model.pick": "Model for {language}",
   "languages.model.choose": "Choose a model",
   "languages.model.default_tag": "{version} (default)",
+  "languages.model.now": "Uses {version}",
+  "languages.model.now_default": "Default",
   "languages.model.use": "Use Model",
   "languages.model.default": "Use the Default",
   "languages.list.title": "Languages",

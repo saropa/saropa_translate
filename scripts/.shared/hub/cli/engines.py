@@ -470,9 +470,24 @@ def gather_status(args, root: Path) -> dict:
     status["signin"] = signin.read_state(_signin_entries(_platform()), _signin_launch(root))
     # The install checks' kept results (Setup > Engine > Model checks); read only, one small file.
     _engines_checks.attach_to_status(status, root)
+    # Each language's own model (Setup > Languages shows it beside the pick; a language missing here uses the default).
+    status["locale_models"] = locale_models(folder)
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status
+
+
+def locale_models(folder: Path) -> dict[str, str]:
+    """Language code -> model tag for every language with its own choice; empty when none is set.
+
+    Why: the Languages page could set and undo a language's model but not show it, because the status carried only
+    the global default. A damaged settings file reads as "none set" so the status check never fails on it.
+    """
+    try:
+        chosen = model_settings.load_locale_selections(folder)
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {str(k): str(v["version"]) for k, v in chosen.items() if isinstance(v, dict) and v.get("version")}
 
 
 def _quality(model_id: str, tag: str) -> dict | None:

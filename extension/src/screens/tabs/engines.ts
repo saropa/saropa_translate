@@ -1449,6 +1449,8 @@ export async function applyLocaleChoice(ctx: TabContext, op: "useForLanguage" | 
  */
 export interface LocaleModelsView {
   models: { tag: string; version: string; isDefault: boolean }[];
+  /** Language code (lowercase) to the model that language uses now; a language not listed follows the default. */
+  current: Record<string, string>;
   undo: UndoLine | null;
 }
 
@@ -1460,6 +1462,10 @@ export function localeModelsView(ctx: TabContext): LocaleModelsView | null {
   return {
     models: data.cli.models.filter((m) => m.installed && !m.model_id.startsWith("local:"))
       .map((m) => ({ tag: m.tag, version: m.version, isDefault: m.is_default === true })),
+    // The version name of each language's own model. A tag the model list no longer knows keeps the tag as its name,
+    // so a language never shows "Default" while it really has its own choice.
+    current: Object.fromEntries(Object.entries(data.cli.locale_models || {})
+      .map(([locale, tag]) => [locale.toLowerCase(), data.cli.models.find((m) => m.tag === tag)?.version || tag])),
     undo: undoLine(ctx, LOCALE_UNDO_CARD),
   };
 }

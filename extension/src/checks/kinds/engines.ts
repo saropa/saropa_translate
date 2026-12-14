@@ -114,6 +114,8 @@ export interface CliStatus {
   };
   hub_runner: { engine_setting: string | null; selection: string | null; model: string | null };
   models: CliModelRow[];
+  /** Language code to the tag of the model that language uses; a language not listed uses the default. Absent from an older tool. */
+  locale_models?: Record<string, string>;
   /**
    * Every Ollama version of the model list with its download state and size, listed in `models` or not (Setup >
    * Compare Models reads it). `installed` is null when it could not be read. Absent from an older tool.

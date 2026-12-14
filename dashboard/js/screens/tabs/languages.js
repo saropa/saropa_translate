@@ -303,7 +303,11 @@
         kit.listen(select, "change", "languages model pick", function () { use.disabled = !select.value; });
         const back = kit.button({ label: t("languages.model.default"), kind: "secondary",
           onClick: function () { ctx.op("defaultModel", { locale: r.locale }); } });
-        return el("li", { class: "lang-row", dataset: { locale: r.locale } }, [el("strong", { text: r.name }), select, use, back]);
+        // The model this language uses now, beside its pick: its name, or "Default" when the language follows the default.
+        const own = m.current && m.current[String(r.locale).toLowerCase()];
+        const now = el("span", { class: "kit-muted lang-model-now", dataset: { current: own ? "own" : "default" },
+          text: own ? t("languages.model.now", { version: own }) : t("languages.model.now_default") });
+        return el("li", { class: "lang-row", dataset: { locale: r.locale } }, [el("strong", { text: r.name }), now, select, use, back]);
       })));
     }
     // The newest change and its Undo, right under the rows it changed (the run bar and failures open here too).
