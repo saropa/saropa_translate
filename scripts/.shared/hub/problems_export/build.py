@@ -31,6 +31,7 @@ from hub.l10n import t
 from hub.locale_tags import fold
 from hub.memory import StoreReadError
 from hub.repair import fixes as repair_fixes
+from hub.repair.engine import RULE_SOFT_CHECKS
 from hub.validate import VALIDATOR_VERSION
 from hub.write import baseline as _baseline
 # The tool's version lives in one module, shared with the saropa.com made-by records.
@@ -195,7 +196,12 @@ def suggestions(snap: Snapshot, rows: list[dict], hub: Path) -> tuple[dict[str, 
     the engine then names its own reason (no safe fix) for the others, so
     each broken row without a suggestion has a reason that came from it.
     """
-    markers = {(r["resource"], r["locale"], r["key"]) for r in rows if r["severity"] == K.BROKEN}
+    # Fix: a warning row whose checks include a rule-repairable soft check (RULE_SOFT_CHECKS, the single list in
+    # the repair engine) is also asked of the engine. Before, only broken rows were, so a text a rule can fix
+    # (label.infinitive and the like) missed fixable_by_rule and landed in an AI brief.
+    markers = {(r["resource"], r["locale"], r["key"]) for r in rows
+               if r["severity"] == K.BROKEN
+               or (r["severity"] == K.WARNING and RULE_SOFT_CHECKS.intersection(r["checks"]))}
     # Nothing broken: the engine is not even asked.
     if not markers or snap.judged is None:
         return {}, {}

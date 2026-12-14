@@ -106,5 +106,7 @@
   "handover.check.done": "{summary}",
   "handover.check.line": "{state}: {count}",
   "handover.check.warn.file_unreadable": "The file {file} cannot be read any more: {error}. Undo the edit to bring it back.",
+  "handover.check.undo.edited_since": "A file was edited again after the first check, so Undo is off: it would overwrite that later edit. Review the file; to go back, restore it by hand.",
+  "handover.check.warn.edited_after_check": "{file} was edited after the first check of this brief. Undo is off so that edit is not overwritten. Open the file and review it.",
   "handover.check.undo.record": "The Undo could not be prepared: {error}"
 }

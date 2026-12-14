@@ -71,7 +71,7 @@ def title_of(group: str) -> str:
 def plan(snap: pe.Snapshot, hub: Path) -> Plan:
     """The briefs of *snap*; rows a rule can fix and known rows are left out (the first is counted)."""
     rows = [r for r in snap.rows if not r["known"]]
-    # Only broken rows are asked of the repair engine (as the export does); a warning has no rule fix.
+    # Broken rows, and warning rows a soft-check rule repairs (RULE_SOFT_CHECKS), are asked of the repair engine.
     repairs, _skipped = pe.suggestions(snap, rows, hub)
     grouped, fixable = groups.select(rows, set(repairs))
     return Plan(snap, groups.split(grouped), fixable)

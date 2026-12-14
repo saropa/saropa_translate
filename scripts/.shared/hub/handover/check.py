@@ -169,7 +169,8 @@ def run(snap: pe.Snapshot, manifest: dict, *, hub: Path) -> dict:
     warnings += _stale(manifest, values, snap)
     # Was this brief's edit undone? The marker is the one file_undo writes after a finished Undo.
     undone = (run_dir(manifest) / file_undo.UNDONE).is_file()
-    undo = _undo(manifest, changed, undone, snap, files_set)
+    undo, undo_warnings = _undo(manifest, changed, undone, snap, files_set, snap.found.folder)
+    warnings += undo_warnings
     if undone:
         verdict = UNDONE
     elif counts[UNTOUCHED] == counts["total"]:
@@ -189,28 +190,44 @@ def run(snap: pe.Snapshot, manifest: dict, *, hub: Path) -> dict:
             "meaning_note": t("handover.check.meaning")}
 
 
-def _undo(manifest: dict, changed: list[str], undone: bool, snap: pe.Snapshot, files: set[str]) -> dict:
-    """The ``undo`` block; records the files' hashes first when a file changed, which is what arms the Undo."""
+def _undo(manifest: dict, changed: list[str], undone: bool, snap: pe.Snapshot, files: set[str],
+          root: Path) -> tuple[dict, list[dict]]:
+    """``(undo block, warnings)``; the files' hashes are recorded at the FIRST check that finds a change.
+
+    Fix: ``file_undo.finish`` used to run on every check, so a hand edit made after the first check was
+    recorded as "what the run left" and ``restore --apply`` then put the pre-brief backup over it. The record
+    is now written once; a later check keeps it and, when a file differs from it, withholds the Undo button
+    (restore would refuse anyway) and warns, so the hand edit is never overwritten and never hidden.
+    """
     run_id, name = manifest["backup_run"], manifest["project"]
     command = f"restore {name} --run {run_id} --apply"
     block = {"available": False, "run_id": run_id, "undone": undone, "reason": None, "command": None}
     if undone:
         block["reason"] = t("handover.check.undo.done")
-        return block
+        return block, []
     if not changed:
         block["reason"] = t("handover.check.undo.nothing")
-        return block
+        return block, []
+    folder = run_dir(manifest)
     try:
-        # finish() overwrites the record with the files as they are now, so a second check after a second
-        # edit keeps the Undo valid (Undo refuses only when a file differs from the newest record).
-        run = file_undo.FileRun(RunBackup(Path(manifest["backup_root"]), name, run_id), snap.found.folder,
-                                tuple(sorted(files)))
-        file_undo.finish(run)
+        if (folder / file_undo.WRITTEN).is_file():
+            # Keep the first record: compare the files with it instead of re-recording them.
+            recorded, _outside = file_undo._written(folder)  # noqa: SLF001 - same package; one reader of the format
+            drifted = [f for f in sorted(files) if file_undo._digest(root / f) != recorded.get(f)]  # noqa: SLF001
+            if drifted:
+                block["reason"] = t("handover.check.undo.edited_since")
+                # Open the file is the fix: the person reviews the hand edit; Undo stays off so it cannot overwrite it.
+                return block, [_warning("edited_after_check", f, root / f, "open_file",
+                                        t("handover.check.warn.edited_after_check", file=f)) for f in drifted]
+        else:
+            run = file_undo.FileRun(RunBackup(Path(manifest["backup_root"]), name, run_id), root,
+                                    tuple(sorted(files)))
+            file_undo.finish(run)
     except (BackupError, OSError) as exc:
         block["reason"] = t("handover.check.undo.record", error=str(exc))
-        return block
+        return block, []
     block.update(available=True, command=command)
-    return block
+    return block, []
 
 
 def _actions(project: str, brief_id: str, counts: dict, undo: dict, files: list[dict], verdict: str) -> list[dict]:

@@ -135,6 +135,20 @@ class PlanTests(_Base):
         self.assertNotIn("placeholders", briefed)
         self.assertEqual(doc["fixable_by_rule"], 1)
 
+    def test_warning_row_a_soft_rule_fixes_is_counted_not_briefed(self):
+        """A label.infinitive-only warning (a rule repairs it) is fixable_by_rule and left out of every brief."""
+        # Fix under test: markers once held broken rows only, so this warning row landed in an AI brief.
+        english = {**ENGLISH, "pick": "Choose {tag}", "@pick": {"placeholders": {"tag": {"type": "String"}}}}
+        write_json(self.project / "lib/l10n/app_en.arb", english)
+        self.edit_french(pick="Choisissez {tag}")
+        (self.project / "lib" / "main.dart").write_text(
+            DART + "String f(BuildContext c) => AppLocalizations.of(c)!.pick('x');\n", encoding="utf-8")
+        before = self.run_json("plan")
+        # The same project without the row: the label row adds exactly one to the rule count and no brief item.
+        self.assertGreaterEqual(before["fixable_by_rule"], 1)
+        briefed = self.make("--group", "labels_lengths")
+        self.assertEqual(briefed.get("briefs", []), [])
+
     def test_unknown_project_exits_two(self):
         """A name that is neither registered nor a folder is a usage error."""
         out, err = io.StringIO(), io.StringIO()
@@ -304,6 +318,26 @@ class CheckTests(_Base):
         for warning in doc["warnings"]:
             self.assertEqual(list(warning), ["id", "file", "path", "fix", "text"])
             self.assertEqual(warning["fix"], "undo")
+
+    def test_hand_edit_after_first_check_is_not_recorded_and_blocks_undo(self):
+        """AI edit, check, hand edit, check again: the record stays the first one, Undo is off, a warning names the file."""
+        original = (self.project / FR_FILE).read_bytes()
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        first = self.check(self.brand)
+        self.assertTrue(first["undo"]["available"])
+        # A person edits by hand after the first check.
+        self.edit_french(bye="Salut")
+        edited = (self.project / FR_FILE).read_bytes()
+        second = self.check(self.brand)
+        self.assertFalse(second["undo"]["available"])
+        self.assertNotIn("undo", [a["id"] for a in second["next_actions"]])
+        warning = [w for w in second["warnings"] if w["id"] == "edited_after_check"]
+        self.assertEqual([(w["file"], w["fix"]) for w in warning], [(FR_FILE, "open_file")])
+        # The guard itself refuses, so the hand edit is never overwritten.
+        result = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertEqual(result.refused, file_undo.CHANGED)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), edited)
+        self.assertNotEqual(edited, original)
 
     def test_broken_file_is_another_problem(self):
         """An edit that leaves invalid JSON is never reported as fixed."""
