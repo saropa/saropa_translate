@@ -252,6 +252,8 @@
     let brokenShown = null;
     // The Failed translations card's last drawn data (JSON), so it is rebuilt only when that changes (drawFailed).
     let failedShown = null;
+    // The Brief for AI Tool card's last drawn data (JSON), so it is rebuilt only when that changes (drawHandover).
+    let handoverShown = null;
     // The kind the top block states ("broken", "warning", "missing", "unused"), so the totals under it do not say
     // the same fact again; null without a block.
     let blockKind = null;
@@ -373,6 +375,9 @@
       // The Failed translations card (owner, 2026-12-13): the report for an AI, made after every check.
       parts.failed = el("div", { class: "pr-failed-slot" });
       failedShown = null;
+      // The Brief for AI Tool card: the texts for the developer's AI coding tool, their briefs and checked results.
+      parts.handover = el("div", { class: "pr-handover-slot" });
+      handoverShown = null;
       parts.plurals = el("div", { class: "pr-plurals-slot" });
       // The Long texts card: translations over the length limit, each with Accept This Text.
       parts.long = el("div", { class: "pr-long-slot" });
@@ -435,7 +440,7 @@
         // What is inside, in plain words, so nothing behind the toggle is a surprise.
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.checker, parts.notice, parts.confirm, parts.broken, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.checker, parts.notice, parts.confirm, parts.broken, parts.handover, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
         parts.causes.node]);
       kit.append(parts.causes.body, [parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
@@ -634,6 +639,7 @@
       // The broken-file cards first: nothing below them can be trusted while a language file cannot be read.
       drawBrokenFiles();
       // Before the notice: an import or paste line names this card's slot, which must exist when the line is placed.
+      drawHandover();
       drawFailed();
       drawNotice();
       drawPlurals();
@@ -1863,6 +1869,197 @@
         level: f.state === "failed" ? "problem" : f.items ? "attention" : null, open: f.items > 0, class: "pr-failed",
         children: children });
       parts.failed.appendChild(card.node);
+    }
+
+    /**
+     * Brief for AI Tool (plans/non_native_fix_flow.md Decisions 5 and 6): the texts no rule can fix, for a developer who
+     * does not read the language. One block per brief of the hub's plan (one language, one group, at most 40 texts):
+     * what it is in plain words, Brief for AI Tool (backup first, then the brief), the brief with Copy Brief, Open Brief
+     * File and its clickable path, and one sentence saying to paste it into the AI coding tool. Check Result then reads
+     * the project again: the verdict, fixed and still open, the reasons, a next step per text, the warnings each with its
+     * button, and the buttons the hub names (a brief for the texts left, Queue for Next Run, Undo AI Edits, Open File,
+     * Check Meaning with Model). Every error and refusal appears in the block of the click, with its path and fix.
+     * Information is never hidden: each list sits in a closed section with its count. The outer section carries the
+     * one status signal (the worst block); the blocks themselves are plain. Redrawn only when its data changes, so a
+     * button keeps the focus (style guide 7.16).
+     */
+    function drawHandover() {
+      const h = state.handover;
+      const show = Boolean(h) && (h.state === "failed" || h.cards.length > 0);
+      const key = show ? JSON.stringify(h) : "";
+      if (key === handoverShown) { return; }
+      handoverShown = key;
+      parts.handover.replaceChildren();
+      if (!show) { return; }
+      const children = [];
+      if (h.state === "failed" || h.error) {
+        children.push(el("div", { class: "pr-line", role: "status" }, [
+          el("span", { class: "pr-text", text: t("problems.brief.list_failed", { reason: h.error || "" }) }),
+          h.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+            onClick: function () { ctx.openRef(h.logRef); } }) : null,
+          kit.button({ label: t("problems.brief.refresh"), kind: "secondary", onClick: function () { ctx.send({ type: "refresh" }); } })]));
+      }
+      if (h.cards.length) {
+        children.push(el("p", { text: t("problems.brief.intro") }));
+        // Progress: briefs whose texts are all fixed, of all briefs listed.
+        children.push(el("p", { class: "kit-muted", text: t("problems.brief.progress", { done: kit.number(h.done), total: kit.number(h.total) }) }));
+        if (h.fixable) {
+          children.push(el("p", { class: "kit-muted", text: tp("problems.brief.fixable", h.fixable) }));
+        }
+      }
+      let worst = null;
+      h.cards.forEach(function (card) {
+        children.push(briefCard(card));
+        const level = cardLevel(card);
+        if (level === "attention" || (level === "ok" && !worst)) { worst = level; }
+      });
+      parts.handover.appendChild(kit.fold({ id: "fold.problems.brief", title: t("problems.brief.title"), count: h.cards.length,
+        level: h.state === "failed" ? "problem" : worst === "attention" ? "attention" : null, open: true, class: "pr-brief-fold",
+        children: children }).node);
+    }
+
+    /** The status level of one brief block: only a checked brief with texts left needs attention. */
+    function cardLevel(card) {
+      if (!card.result) { return null; }
+      return card.result.verdict === "all_fixed" ? "ok" : card.result.verdict === "undone" ? null : "attention";
+    }
+
+    /** One line of the block: text, optional path and button; the run bar and results of the click open in the block's slot. */
+    function briefNote(card) {
+      const n = card.note;
+      if (!n) { return null; }
+      const kids = [kit.status({ level: kit.level(n.tone), compact: true }).node,
+        el("span", { class: "pr-notice-text", text: n.text })];
+      if (n.path) {
+        kids.push(el("code", { class: "kit-path", text: n.path }));
+        if (n.ref) {
+          kids.push(kit.button({ label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            ariaLabel: t("problems.brief.open_file_aria", { file: n.path }), onClick: function () { ctx.openRef(n.ref); } }));
+        }
+        kids.push(kit.fixButton({ label: t("problems.copy_path"), copy: n.path }, {}));
+      }
+      if (n.logRef) {
+        kids.push(kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(n.logRef); } }));
+      }
+      // Every warning and error has its fix in the same line (style guide 7.11).
+      if (n.fix) {
+        kids.push(kit.button({ label: n.fix.label, kind: "secondary", onClick: function () { ctx.op(n.fix.op, { card: card.key }); } }));
+      }
+      kids.push(kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismissBrief", { card: card.key }); }));
+      return kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, kids), n.tone);
+    }
+
+    /** The brief's own lines: its path (clickable, with Copy Path), its files, and the sentence to paste it. */
+    function briefMade(card) {
+      const b = card.brief;
+      const out = [];
+      out.push(el("p", { class: "kit-muted" }, [kit.relTime(b.madeAt, "problems.brief.made")]));
+      out.push(el("div", { class: "kit-actions" }, [
+        kit.button({ label: t("problems.brief.copy"), icon: "copy", onClick: function () { ctx.op("copyBrief", { card: card.key }); } }),
+        kit.button({ label: t("problems.brief.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(b.mdRef); } }),
+        kit.button({ label: t("problems.brief.check"), icon: "checklist", title: t("problems.brief.check_tip"),
+          onClick: function () { ctx.op("checkBrief", { card: card.key }); } })]));
+      // One plain sentence: where the brief goes and what happens next.
+      out.push(el("p", { class: "kit-muted", text: t("problems.brief.how") }));
+      out.push(el("div", { class: "pr-line pr-path" }, [el("span", { class: "kit-muted", text: t("problems.brief.file") }),
+        el("code", { class: "kit-path", text: b.mdPath }), kit.fixButton({ label: t("problems.copy_path"), copy: b.mdPath }, {})]));
+      if (b.files.length) {
+        const rows = b.files.map(function (f) {
+          return el("div", { class: "pr-line pr-path" }, [el("code", { class: "kit-path", text: f.path }),
+            el("span", { class: "kit-muted", text: tp("problems.brief.files_row", f.items) }),
+            kit.button({ label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+              ariaLabel: t("problems.brief.open_file_aria", { file: f.file }), onClick: function () { ctx.openRef(f.ref); } })]);
+        });
+        out.push(kit.fold({ id: "fold.problems.brief.files." + card.key, title: t("problems.brief.files"), count: b.files.length,
+          class: "engines-more", children: rows }).node);
+      }
+      if (card.earlier && !card.result) {
+        out.push(el("p", { class: "kit-muted" }, [t("problems.brief.earlier", { summary: card.earlier.summary }), " ",
+          kit.relTime(card.earlier.at)]));
+      }
+      return out;
+    }
+
+    /** The button of a hub action (next_actions id) for a block, or null for one that has no button here. */
+    function briefAction(card, action, left) {
+      const r = card.result;
+      if (action.id === "followup_brief") {
+        return kit.button({ label: tp("problems.brief.followup", left), icon: "copy", onClick: function () { ctx.op("followupBrief", { card: card.key }); } });
+      }
+      if (action.id === "queue_for_next_run") {
+        return kit.button({ label: t("problems.brief.queue"), title: t("problems.brief.queue_tip"), onClick: function () { ctx.op("queueBrief", { card: card.key }); } });
+      }
+      if (action.id === "undo") {
+        return kit.button({ label: t("problems.brief.undo"), icon: "discard", title: t("problems.brief.undo_tip"), onClick: function () { ctx.op("undoBrief", { card: card.key }); } });
+      }
+      if (action.id === "open_file" && action.ref) {
+        return kit.button({ label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          ariaLabel: t("problems.brief.open_file_aria", { file: action.path || "" }), onClick: function () { ctx.openRef(action.ref); } });
+      }
+      if (action.id === "check_meaning" && r && r.counts.fixed) {
+        return kit.button({ label: t("problems.brief.meaning"), title: t("problems.brief.meaning_tip"), onClick: function () { ctx.op("meaningBrief", { card: card.key }); } });
+      }
+      return null;
+    }
+
+    /** The checked result: verdict, counts, reasons, warnings with their fixes, per-text next steps and the hub's buttons. */
+    function briefResult(card) {
+      const r = card.result;
+      const out = [];
+      const left = r.counts.total - r.counts.fixed;
+      out.push(el("p", { class: "pr-brief-verdict", text: r.summary }));
+      out.push(el("p", { class: "kit-muted", text: t("problems.brief.counts", { fixed: kit.number(r.counts.fixed), total: kit.number(r.counts.total), open: kit.number(left) }) }));
+      r.reasons.forEach(function (reason) {
+        out.push(el("p", { class: "kit-muted", text: tp("problems.brief.reason", reason.count, { text: reason.text }) }));
+      });
+      // Each warning is its sentence and the button that clears it, in this block (style guide 7.11).
+      r.warnings.forEach(function (w) {
+        const fix = r.actions.filter(function (a) { return a.id === w.fix && (a.id !== "open_file" || a.path === w.path); })[0]
+          || (w.fix === "open_file" && w.ref ? { id: "open_file", ref: w.ref, path: w.path } : null);
+        const kids = [el("span", { class: "pr-text", text: w.text })];
+        if (w.path) { kids.push(el("code", { class: "kit-path", text: w.path })); }
+        const b = fix ? briefAction(card, fix, left) : null;
+        if (b) { kids.push(b); }
+        out.push(el("div", { class: "pr-line", role: "status" }, kids));
+      });
+      if (r.items.length) {
+        const rows = r.items.map(function (i) {
+          return el("div", { class: "pr-line pr-failed-row" }, [
+            el("span", { class: "pr-text", text: t("problems.brief.item", { key: i.key, language: i.locale, state: t("problems.brief.state." + i.state) }) }),
+            el("span", { class: "kit-muted pr-text", text: [i.whyNow, i.next].filter(Boolean).join(" ") })]);
+        });
+        out.push(kit.fold({ id: "fold.problems.brief.items." + card.key, title: t("problems.brief.items"), count: r.items.length,
+          class: "engines-more", children: rows }).node);
+      }
+      const buttons = r.actions.filter(function (a) { return !(a.id === "open_file" && r.warnings.some(function (w) { return w.path === a.path && w.fix === "open_file"; })); })
+        .map(function (a) { return briefAction(card, a, left); }).filter(Boolean);
+      if (buttons.length) { out.push(el("div", { class: "kit-actions" }, buttons)); }
+      // Hide nothing: why Undo is not offered, and what the checks cannot tell.
+      if (!r.undo.available && !r.undo.undone && r.undo.reason) {
+        out.push(el("p", { class: "kit-muted", text: r.undo.reason }));
+      }
+      if (r.meaningNote) { out.push(el("p", { class: "kit-muted", text: r.meaningNote })); }
+      return out;
+    }
+
+    /** One brief's block. */
+    function briefCard(card) {
+      const kids = [el("p", { class: "pr-brief-head" }, [el("strong", { text: card.title }), " ",
+        el("span", { class: "kit-muted", text: tp("problems.brief.head", card.items, { language: card.language }) +
+          (card.parts > 1 ? " " + t("problems.brief.part", { part: kit.number(card.part), parts: kit.number(card.parts) }) : "") })])];
+      if (card.stage === "plan") {
+        kids.push(el("p", { class: "kit-muted", text: t("problems.brief.what", { language: card.language }) }));
+        kids.push(el("div", { class: "kit-actions" }, [
+          kit.button({ label: t("problems.brief.make"), icon: "sparkle", title: t("problems.brief.make_tip"), onClick: function () { ctx.op("makeBrief", { card: card.key }); } })]));
+      } else {
+        briefMade(card).forEach(function (node) { kids.push(node); });
+        if (card.result) { briefResult(card).forEach(function (node) { kids.push(node); }); }
+      }
+      const note = briefNote(card);
+      if (note) { kids.push(note); }
+      // The run bar, the question and the result of this block's clicks open here, under its buttons (style guide 7.14).
+      kids.push(kit.runSlot("handover:" + card.key));
+      return el("div", { class: "pr-brief" }, kids);
     }
 
     /**

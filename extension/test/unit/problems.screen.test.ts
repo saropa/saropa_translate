@@ -435,13 +435,13 @@ describe("Problems screen: export for AI", () => {
   it("exports all problems, or the shown ones by default while a filter is on", () => {
     const s = screen();
     s.show(model());
-    const exp = buttons(s.panel(), "Export for AI")[0];
+    const exp = buttons(s.panel(), "Brief for AI Tool")[0];
     assert.ok(exp && exp.classList.contains("btn-secondary"));
     exp.click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "export", args: {} });
     s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0].click();
     assert.ok(s.panel().textContent.includes("Shown problems") && s.panel().textContent.includes("All problems"));
-    buttons(s.panel(), "Export for AI")[0].click();
+    buttons(s.panel(), "Brief for AI Tool")[0].click();
     assert.deepEqual(s.ops().pop()!.args, { filters: { severity: "warning", locale: null, kind: null, search: null, includeKnown: false } });
   });
 
@@ -1487,7 +1487,7 @@ describe("Problems screen: the Failed translations card", () => {
     assert.ok(card, "the card is drawn");
     assert.match(card.textContent, /3 translations failed, in 2 languages/);
     assert.match(card.textContent, /German: hello/);
-    buttons(card, "Copy for AI")[0].click();
+    buttons(card, "Brief for AI Tool")[0].click();
     buttons(card, "Paste Fixes")[0].click();
     buttons(card, "Import Fixes...")[0].click();
     assert.deepEqual(s.ops().map((m) => m.op), ["copyFailed", "pasteFixes", "importCorrections"]);

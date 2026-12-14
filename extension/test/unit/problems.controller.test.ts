@@ -2081,7 +2081,7 @@ describe("Problems walk fixes", () => {
       reviewHooks.readText = () => JSON.stringify({ problems: [] });
       const r = rig();
       await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
-      assert.match(r.state().notice!.text, /Use Export for AI, fill its overrides list/);
+      assert.match(r.state().notice!.text, /Use Brief for AI Tool, fill its overrides list/);
       assert.doesNotMatch(r.state().notice!.text, /Translator|Corrected translation column/);
       // A file whose every row is refused: nothing is written, and each left-out row is listed by ID with its reason.
       reviewHooks.readText = () => JSON.stringify({ overrides: [{ locale: "de", key: "greetingName", from_value: "x", new_value: "y" }] });
