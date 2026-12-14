@@ -1306,7 +1306,7 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     const language = name(r.locale);
     if (r.code === "duplicate_keys_not_allowed") {
       // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
-      parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Settings.", { language }));
+      parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Project Settings.", { language }));
     } else if (r.code === "merge_conflict") {
       // Git conflict markers in the file: Resolve Conflict on the language's row fixes it in place.
       parts.push(ctx.t("Skipped {language}: its translation file still holds git merge-conflict markers. Press Resolve Conflict on the {language} row of the language table.", { language }));

@@ -119,7 +119,7 @@
   "reports.include.language": "Report language",
   "reports.include.language.default": "Same as the tool",
   "reports.export.part_failed.levels": "The report was not written: the review states could not be read. Untick Review state of each text, then export.",
-  "reports.export.part_failed.profile": "The report was not written: no PC details are saved. Untick Details of this PC, or check this PC on Setup > Settings.",
+  "reports.export.part_failed.profile": "The report was not written: no PC details are saved. Untick Details of this PC, or check this PC on This PC > PC Settings.",
   "reports.export.part_failed.setup": "The report was not written: the setup status could not be read. Untick Setup status, then export.",
   "reports.gate.title": "Release check rules",
   "reports.gate.body": "Tick what a release check stops on. The commit check always uses the standard rules.",

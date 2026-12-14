@@ -96,7 +96,7 @@ export function withoutAgentMarkers(env: Record<string, string | undefined>): Re
  * Background Helper in Setup > Settings) is a button the notice draws, never only an instruction.
  */
 export const AGENT_REFUSAL_HELPER = "The background helper cannot run this job: it was started from an AI agent session, "
-  + "which may not run translation. Press Stop Background Helper in Setup > Settings, then start the job again.";
+  + "which may not run translation. Press Stop Background Helper in This PC > Background Helper, then start the job again.";
 export const AGENT_REFUSAL_TERMINAL = "The job was not queued: it came from an AI agent session, which may not queue "
   + "translation. Queue it from VS Code or from your own terminal instead.";
 

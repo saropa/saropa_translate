@@ -46,8 +46,8 @@
   "projects.failed.fix": "Try again. If it fails again, open the log.",
   "projects.failed.fix_no_log": "Try again. If it fails again, reload the window.",
   "projects.unavailable.title": "Projects are not available yet",
-  "projects.unavailable.no_python": "Python is not installed, so the list cannot be read. Setup > Engine shows how to install it.",
-  "projects.unavailable.old_python": "This Python is too old, so the list cannot be read. Setup > Engine shows how to update it.",
-  "projects.unavailable.no_tool": "The Saropa Translate tool files are not on this PC. Setup > Engine shows how to fix it.",
+  "projects.unavailable.no_python": "Python is not installed, so the list cannot be read. This PC > Engine shows how to install it.",
+  "projects.unavailable.old_python": "This Python is too old, so the list cannot be read. This PC > Engine shows how to update it.",
+  "projects.unavailable.no_tool": "The Saropa Translate tool files are not on this PC. This PC > Engine shows how to fix it.",
   "projects.unavailable.open_engine": "Open Engine"
 }

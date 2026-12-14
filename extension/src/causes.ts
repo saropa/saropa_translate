@@ -298,7 +298,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   const then = (fix: string) => `${fix} ${again}`;
   switch (cause.code) {
     case "ollama_not_installed":
-      return made(t("Ollama is not installed on this PC."), then(t("Install it on Setup > Engine.")), engines());
+      return made(t("Ollama is not installed on this PC."), then(t("Install it on This PC > Engine.")), engines());
     case "ollama_not_running":
       // Fix (owner bug report): the card said "Start it on Setup > Engine" and offered Open Engine, so a
       // blocked run made the person navigate away to press Start. The button now starts Ollama in place;
@@ -319,7 +319,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Ollama failed while it was working."), then(t("Quit Ollama and start it again.")), engines());
     case "ollama_error":
       return made(withDetail(t("Ollama refused the request."), t("Ollama refused the request: {detail}", { detail })),
-        then(t("Check the model on Setup > Models.")), models());
+        then(t("Check the model on This PC > Models.")), models());
     case "ollama_too_old":
       // Ollama refused a model that needs a newer Ollama (hub causes.is_version_refusal). Ollama's own words
       // carry the versions, so they are kept. On Setup > Engine the error's card looks up the newest Ollama by
@@ -344,7 +344,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("{model} was not loaded: free graphics memory could not be read.", { model }),
         then(t("Restart the PC, or reinstall the NVIDIA driver.")));
     case "not_pulled":
-      return made(t("{model} is not downloaded.", { model }), then(t("Download it on Setup > Models.")), models());
+      return made(t("{model} is not downloaded.", { model }), then(t("Download it on This PC > Models.")), models());
     case "not_resident": {
       // Needed against free, when the tool measured them (Compare Models and a run both can).
       const need = typeof f.need_bytes === "number" ? f.need_bytes : null;
@@ -383,19 +383,19 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const close = short ? (apps ? t("Free {short} GB: close {apps}.", { short, apps }) : t("Free {short} GB by closing other apps.", { short }))
         : t("Close other apps.");
       const fix = smallerSize && smallerNeed
-        ? `${close} ${t("Or choose the {size} GB size on Setup > Models, which needs {need} GB.", { size: smallerSize, need: smallerNeed })}`
+        ? `${close} ${t("Or choose the {size} GB size on This PC > Models, which needs {need} GB.", { size: smallerSize, need: smallerNeed })}`
         : close;
       return made(line, then(fix), open("benchmark", t("Choose a Size")));
     }
     case "llamacpp_missing":
       return made(t("{model} needs llama.cpp build {min} or newer.", { model, min: String(f.min_build ?? "") }),
-        then(t("Install or update llama.cpp on Setup > Engine.")), engines());
+        then(t("Install or update llama.cpp on This PC > Engine.")), engines());
     case "llamacpp_no_fit":
-      return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on Setup > Models."), models());
+      return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on This PC > Models."), models());
     case "load_failed":
       return made(t("Ollama could not load {model}.", { model }), then(t("Quit Ollama and start it again.")), engines());
     case "no_model":
-      return made(t("No model is chosen for a language."), then(t("Choose one on Setup > Models.")), models());
+      return made(t("No model is chosen for a language."), then(t("Choose one on This PC > Models.")), models());
     case "owner_go_missing":
       return made(t("The run had no go-ahead, so no model started."), t("Press the button again and answer the question."));
     case "agent_session":
@@ -403,10 +403,10 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Close the editor and open it from the Start menu.")));
     case "changes_not_allowed":
       return made(t("Changes to this project are not allowed yet."),
-        then(t("Press Allow Changes on Setup > Settings.")), settings());
+        then(t("Press Allow Changes on Setup > Project Settings.")), settings());
     case "project_not_registered":
       return made(t("This project is not set up for changes yet."),
-        then(t("Press Allow Changes on Setup > Settings.")), settings());
+        then(t("Press Allow Changes on Setup > Project Settings.")), settings());
     case "project_protected":
       return made(t("This project is protected and is never changed."), t("Open a different project folder to make changes."),
         { label: t("Open Folder"), command: "vscode.openFolder" });
@@ -419,7 +419,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "project_settings_invalid":
       return made(withDetail(t("The project's translation settings cannot be read."),
         t("The project's translation settings cannot be read: {detail}", { detail })),
-      then(file ? t("Correct the settings file.") : t("Correct the settings on Setup > Settings.")), openFile() || settings());
+      then(file ? t("Correct the settings file.") : t("Correct the settings on This PC > PC Settings.")), openFile() || settings());
     case "file_unreadable":
       return made(file ? t("{file} cannot be read: {detail}", { file, detail })
         : withDetail(t("A translation file cannot be read."), t("A translation file cannot be read: {detail}", { detail })),
@@ -453,7 +453,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const name = word("key");
       return made(file ? (name ? t("{file} lists the text {name} more than once.", { file, name }) : t("{file} lists a text more than once.", { file }))
         : t("A translation file lists a text more than once."),
-      t("Changes to this project are not allowed, so that language is skipped. Press Allow Changes on Setup > Settings, then translate again."),
+      t("Changes to this project are not allowed, so that language is skipped. Press Allow Changes on Setup > Project Settings, then translate again."),
       settings());
     }
     case "duplicates_fixed": {
@@ -538,7 +538,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "pc_memory":
       return made(t("This PC ran out of memory."), then(t("Close other apps.")));
     case "python_missing":
-      return made(t("Python could not be started."), then(t("Check Python on Setup > Settings.")), settings());
+      return made(t("Python could not be started."), then(t("Check Python on This PC > PC Settings.")), settings());
     case "python_package_missing": {
       const name = word("module");
       const line = name || raw ? t("A Python package is missing: {module}.", { module: name || raw })
@@ -546,7 +546,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // Only a plain package name goes into a command a person will run; anything else (or no name, which
       // used to give "pip install " with nothing after it) points at the Python in use instead.
       if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name)) {
-        return made(line, then(t("Install it for the Python shown on Setup > Settings.")), settings());
+        return made(line, then(t("Install it for the Python shown on This PC > PC Settings.")), settings());
       }
       // Fix (guide 7.15): the pip command sat inside the sentence; it is now on the button.
       return made(line, then(t("Press Copy Command and run it in a terminal.")),
@@ -556,12 +556,12 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("The Saropa Translate tool files are not on this PC."), then(t("Reinstall the Saropa Translate extension.")));
     case "tool_settings_damaged":
       return made(withDetail(t("Saropa's saved settings cannot be read."), t("Saropa's saved settings cannot be read: {detail}", { detail })),
-        then(file ? t("Correct that file.") : t("Save the setting again on Setup > Settings.")), openFile() || settings());
+        then(file ? t("Correct that file.") : t("Save the setting again on This PC > PC Settings.")), openFile() || settings());
     case "tool_records_damaged":
       return made(withDetail(t("A record saved by Saropa cannot be read."), t("A record saved by Saropa cannot be read: {detail}", { detail })),
         then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in the log.")), openFile());
     case "helper_running":
-      return made(t("Another background helper is already running."), then(t("In Setup > Settings, turn off Translate when the PC is idle, then press Stop Background Helper.")));
+      return made(t("Another background helper is already running."), then(t("In This PC > Background Helper, turn off Translate when the PC is idle, then press Stop Background Helper.")));
     case "gpu_lock_held": {
       // Another GPU job (a Saropa Workspace pin, an old Contacts script, a second tool window) holds the machine-wide lock
       // file, so the run was refused before any model loaded. The fix is to wait: no button can end another program's job.
@@ -570,7 +570,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Wait for that job to finish, then press the button again. Nothing was written.")));
     }
     case "key_unreadable":
-      return made(t("The saved service key cannot be read."), then(t("Store the service key again on Setup > Engine.")), engines());
+      return made(t("The saved service key cannot be read."), then(t("Store the service key again on This PC > Engine.")), engines());
     case "git_failed":
       return made(withDetail(t("Git did not finish."), t("Git did not finish: {detail}", { detail })),
         then(t("Check that Git is installed and the folder is a repository.")));
@@ -605,7 +605,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // A duplicate the run may not fix (changes not allowed): Allow Changes lets the next run fix and translate it.
       if (reason === "duplicate_keys_not_allowed") {
         return made(t("Not translated: {languages}. Its translation file lists a text more than once, and changes to this project are not allowed.", { languages }),
-          t("Press Allow Changes on Setup > Settings, then translate again."), settings());
+          t("Press Allow Changes on Setup > Project Settings, then translate again."), settings());
       }
       // A duplicate still skipped after a writing run is one whose fix failed (no backup, a held file): the button
       // tries the same fix again on its own.
@@ -657,12 +657,12 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "none_included":
       // The one place a project is included in "every project" is its Background runs switch.
       return made(t("Nothing was checked: every project has Background runs set to Off."),
-        then(t("Set Background runs to On for a project on Setup > Projects.")), open("projects", t("Open Projects")));
+        then(t("Set Background runs to On for a project on This PC > Projects.")), open("projects", t("Open Projects")));
     case "none_registered":
       // An empty list has no switch to turn on: allowing changes in an open project is what registers it.
       // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.
       return made(t("Nothing was checked: there are no projects yet."),
-        then(t("Open a project folder and press Allow Changes on Setup > Settings.")), settings());
+        then(t("Open a project folder and press Allow Changes on Setup > Project Settings.")), settings());
     case "run_cleanup": {
       // Owner decision (2026-12-13): every run that ended well fixes by rule what it can by itself (hub cli.run
       // clean_up_after) and writes what still fails to the hand-over file. The file's full path is in the line and

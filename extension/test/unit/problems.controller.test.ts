@@ -456,7 +456,7 @@ describe("Problems actions", () => {
     const noModel = dry({ schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: null }] });
     await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, noModel.ctx);
     assert.equal(noModel.confirms.length, 0);
-    assert.match(noModel.state().notice!.text, /Choose one on Setup > Models, then use Translate Again\.$/);
+    assert.match(noModel.state().notice!.text, /Choose one on This PC > Models, then use Translate Again\.$/);
     // Sent: the question names the model the dry run will use.
     const send = dry({ schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: "qwen3.5:9b" }] });
     await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, send.ctx);

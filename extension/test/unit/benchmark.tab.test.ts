@@ -637,7 +637,7 @@ describe("benchmark tab: result tools", () => {
   });
 });
 
-describe("speed test (Setup > Models since W4)", () => {
+describe("speed test (This PC > Models since W4)", () => {
   /** The shared harness's context with the speed test's own functions, as the Engine controller calls them. */
   function speed(options: Parameters<typeof harness>[0] = {}) {
     const h = harness(options);
@@ -666,7 +666,7 @@ describe("speed test (Setup > Models since W4)", () => {
     assert.equal(models.anchor!("engine:speedRun", null, h.ctx), "speed");
     assert.equal(enginesController.anchor!("speedRun", null, h.ctx), "speed");
     assert.ok(models.controls.some((c) => c.fn === "bench_speed.real"));
-    assert.ok(!enginesController.controls.some((c) => c.fn === "bench_speed.real"), "Setup > Engine no longer declares it");
+    assert.ok(!enginesController.controls.some((c) => c.fn === "bench_speed.real"), "This PC > Engine no longer declares it");
     assert.ok(models.checks.includes("bench"));
   });
 

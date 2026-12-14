@@ -1004,7 +1004,7 @@ describe("overview actions", () => {
     assert.equal(overviewState(dev.ctx).devResult?.line, "Every project was checked.");
   });
 
-  it("Check Every Project with every project excluded says nothing was checked, with the way to Setup > Projects", async () => {
+  it("Check Every Project with every project excluded says nothing was checked, with the way to This PC > Projects", async () => {
     // The run as the run service words it: exit 0 with the tool's notice.
     const cause = causeText(t, { code: "none_included", facts: {} }, "reports");
     const { ctx, rec } = fakeCtx(results(), { dev: true, outcomes: [{ cause, summary: `${cause.line} ${cause.fix}` }] });

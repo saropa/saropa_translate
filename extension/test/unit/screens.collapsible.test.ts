@@ -114,7 +114,7 @@ describe("collapsible sections: source scan", () => {
   });
 });
 
-describe("collapsible sections: mounted Setup > Engine", () => {
+describe("collapsible sections: mounted This PC > Engine", () => {
   const ENGINES = path.join(FIXTURES, "screens", "engines");
   const NOW = new Date(2026, 10, 30, 14, 20, 0).getTime();
 

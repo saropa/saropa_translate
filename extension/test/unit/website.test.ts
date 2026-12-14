@@ -495,9 +495,9 @@ describe("website: the German test run", () => {
     const asked = fakeCtx(results(), { memory });
     await controller.handle("runTest", null, asked.ctx);
     const failed = fakeCtx(results(), { memory, clicked: true, confirmData: asked.rec.confirms[0].data,
-      answers: [{ ok: false, code: 1, message: "Ollama is not running. Start it on Setup > Engine, then run the test again.", log: "D:\\logs\\t.log" }] });
+      answers: [{ ok: false, code: 1, message: "Ollama is not running. Start it on This PC > Engine, then run the test again.", log: "D:\\logs\\t.log" }] });
     await controller.confirm!("c1", failed.ctx);
-    assert.deepEqual(websiteState(failed.ctx).test.ended, { ok: false, line: "Ollama is not running. Start it on Setup > Engine, then run the test again.",
+    assert.deepEqual(websiteState(failed.ctx).test.ended, { ok: false, line: "Ollama is not running. Start it on This PC > Engine, then run the test again.",
       logRef: "ref:D:\\logs\\t.log", paused: false });
     const paused = fakeCtx(results(), { memory, clicked: true, confirmData: asked.rec.confirms[0].data, answers: [{ ok: false, reason: "paused" }] });
     await controller.confirm!("c1", paused.ctx);

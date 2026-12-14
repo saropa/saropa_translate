@@ -481,7 +481,7 @@ describe("engines screen: collapsed sections", () => {
     assert.equal(group(l, "other"), null);
     assert.ok(!/Other models/.test(l.screen.textContent));
     // W4: the model list is the point of Setup > Models, so its section starts open there.
-    assert.equal(isOpen(l, "models"), true, "the Models section starts open on Setup > Models");
+    assert.equal(isOpen(l, "models"), true, "the Models section starts open on This PC > Models");
   });
 });
 
@@ -597,8 +597,8 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.deepEqual(byClass(how, "engines-way").map((w) => w.dataset.way), ["split", "ollama"]);
     assert.equal(how.textContent.split("Recommended for this PC").length - 1, 1);
     assert.ok(how.textContent.includes("This graphics card cannot hold the whole model."));
-    assert.equal(byClass(e.screen, "engines-size").length, 0, "the size list is on Setup > Models");
-    assert.equal(byClass(e.screen, "engines-model").length, 0, "no model row on Setup > Engine");
+    assert.equal(byClass(e.screen, "engines-size").length, 0, "the size list is on This PC > Models");
+    assert.equal(byClass(e.screen, "engines-model").length, 0, "no model row on This PC > Engine");
     // The pill names its unit: two ways.
     const pill = byClass(byClass(how, "kit-fold-head")[0], "kit-fold-count")[0];
     assert.equal(pill.getAttribute("aria-label"), "2 ways");

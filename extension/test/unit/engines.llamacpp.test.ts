@@ -460,7 +460,7 @@ describe("Larger model through llama.cpp", () => {
 const program = (extra: Record<string, unknown> = {}) => ({ folder: "C:\\tools\\llama", target: "C:\\tools\\llama", found: true, elsewhere: false,
   error: null, leftover: null, ...extra });
 
-describe("llama.cpp status card (Setup > Engine)", () => {
+describe("llama.cpp status card (This PC > Engine)", () => {
   const keys = (h: ReturnType<typeof harness>) => llamaStatusCard(h.ctx)!.facts.map((f) => f.key.replace("engines.llamastatus.", ""));
 
   it("green: installed, build 13023 against 12973, folder, starts; no fix button anywhere", () => {

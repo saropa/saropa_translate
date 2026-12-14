@@ -705,10 +705,10 @@ describe("translate screen: every warning has its fix", () => {
 
   it("a failed run says its cause and fix in the result card, with one button that clears it", () => {
     const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
-    const cause = { line: "Ollama is not running.", fix: "Start it on Setup > Engine. Then try again.",
+    const cause = { line: "Ollama is not running.", fix: "Start it on This PC > Engine. Then try again.",
       action: { label: "Open Engine", tab: "engines" } };
     const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x", cause } });
-    assert.match(l.panel.textContent, /Ollama is not running\.Start it on Setup > Engine\. Then try again\./);
+    assert.match(l.panel.textContent, /Ollama is not running\.Start it on This PC > Engine\. Then try again\./);
     assert.doesNotMatch(l.panel.textContent, /Read the log, then press the button again|Press the button again to finish/);
     button(l.panel, "Open Engine").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });

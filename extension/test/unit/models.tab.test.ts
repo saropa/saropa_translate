@@ -102,7 +102,7 @@ describe("models tab: hosts the Engine controller", () => {
     assert.equal(h.asked.length, 2, "Run Again asks the same question");
   });
 
-  it("declares each moved control once, and Setup > Engine no longer declares them", () => {
+  it("declares each moved control once, and This PC > Engine no longer declares them", () => {
     const own = models.controls.map((c) => c.fn);
     for (const c of MODEL_CONTROLS) {
       assert.equal(own.filter((fn) => fn === c.fn).length, 1, c.fn + " declared once on Models");

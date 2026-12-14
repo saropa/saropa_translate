@@ -1064,7 +1064,7 @@ describe("run service (contract C-C)", () => {
     const broken = service({ spawn: () => { throw new Error("spawn py ENOENT"); } });
     const out = await broken.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });
     assert.equal(out.reason, "spawn");
-    assert.equal(out.summary, "Python could not be started. Check Python on Setup > Settings. Then try again.");
+    assert.equal(out.summary, "Python could not be started. Check Python on This PC > PC Settings. Then try again.");
     assert.ok(broken.logs[0].includes("spawn py ENOENT"));
   });
 

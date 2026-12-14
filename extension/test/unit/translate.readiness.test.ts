@@ -298,7 +298,7 @@ describe("the readiness line", () => {
     assert.deepEqual([view.level, view.blocking?.id, view.blocking?.fix?.act], ["problem", "guard", "reload"]);
   });
 
-  it("an unregistered project asks for Check Again; a damaged project list blocks and opens Setup > Projects", () => {
+  it("an unregistered project asks for Check Again; a damaged project list blocks and opens This PC > Projects", () => {
     const base = inputs();
     const scope = (state: ReadinessDoc["scope"]["state"]) => ({ ...base, doc: { ...base.doc!, scope: { ...base.doc!.scope, state, registered: false, name: null } } });
     assert.deepEqual([item(readinessView(scope("not_registered")), "project").fix?.act, readinessView(scope("not_registered")).blocking], ["recheck", null]);
@@ -313,7 +313,7 @@ describe("the readiness line", () => {
     assert.deepEqual([item(view, "project").level, item(view, "project").state, view.level], ["neutral", "tool_wide", "ok"]);
   });
 
-  it("an engine that is not ready names the line and opens Setup > Engine", () => {
+  it("an engine that is not ready names the line and opens This PC > Engine", () => {
     const view = readinessView(inputs({ engineBlock: { id: "model_missing", model: "Qwen3 8B" } }));
     const engine = item(view, "engine");
     assert.deepEqual([engine.level, engine.state, engine.params, engine.fix?.act], ["attention", "model_missing", { model: "Qwen3 8B" }, "engine"]);

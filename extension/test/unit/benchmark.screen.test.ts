@@ -220,7 +220,7 @@ describe("benchmark screen", () => {
     assert.equal(inResults("results"), 1);
   });
 
-  it("without Python the one button opens Setup > Engine", () => {
+  it("without Python the one button opens This PC > Engine", () => {
     const s = show({ status: "unavailable", prereq: "no_python" });
     s.buttons("Open Engine")[0].click();
     assert.deepEqual(s.last(), { type: "switchTab", tab: "engines" });

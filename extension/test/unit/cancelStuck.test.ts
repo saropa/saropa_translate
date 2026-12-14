@@ -167,7 +167,7 @@ describe("a click on Cancel This Job", () => {
     // The terminal wording is recognized the same way.
     assert.equal(isAgentRefusal(AGENT_REFUSAL_TERMINAL), true);
     // The twin of schema.agent_refusal: the exact sentences the Python test pins.
-    assert.equal(AGENT_REFUSAL_HELPER, "The background helper cannot run this job: it was started from an AI agent session, which may not run translation. Press Stop Background Helper in Setup > Settings, then start the job again.");
+    assert.equal(AGENT_REFUSAL_HELPER, "The background helper cannot run this job: it was started from an AI agent session, which may not run translation. Press Stop Background Helper in This PC > Background Helper, then start the job again.");
     assert.equal(AGENT_REFUSAL_TERMINAL, "The job was not queued: it came from an AI agent session, which may not queue translation. Queue it from VS Code or from your own terminal instead.");
   });
 

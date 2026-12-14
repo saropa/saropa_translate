@@ -2538,7 +2538,7 @@ function retryRefusal(ctx: TabContext, row: RowView, why: "level" | "no_model" |
   const words = { id: row.key, language: languageList(ctx, [row]) };
   // A language with no model: the run would refuse; choosing one clears it, and Translate Again then sends the text.
   if (why === "no_model") {
-    return ctx.t("No model is chosen for {language}. Choose one on Setup > Models, then use Translate Again.", words);
+    return ctx.t("No model is chosen for {language}. Choose one on This PC > Models, then use Translate Again.", words);
   }
   // A text already written and recorded as fine: a run never sends it again, so writing it by hand is the way.
   if (why === "level") {

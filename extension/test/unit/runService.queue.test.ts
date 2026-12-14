@@ -325,7 +325,7 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(spawn.calls.length, 0);
     assert.deepEqual(line.submitted[0], { kind: "compare", script: "translate", args: ["bench_run", "--size", "s"],
       label: "Comparing models", project: null, locales: [] });
-    assert.equal(s.state("setup")!.pausable, undefined, "only a translation stops cleanly at a pause");
+    assert.equal(s.state("pc")!.pausable, undefined, "only a translation stops cleanly at a pause");
     line.move("j1", { state: "failed", result: { code: 2, json: { summary: "No candidate model is installed." } } });
     const outcome = await pending;
     assert.deepEqual(outcome.json, { summary: "No candidate model is installed." });

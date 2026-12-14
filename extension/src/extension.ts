@@ -2517,7 +2517,7 @@ class Extension {
       } else {
         // The words name the switch in Setup > Settings, so the notice carries the button that opens it.
         this.showFailure({ severity: "info", fix: { label: t("Open Settings"), tab: "settings" },
-          text: t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings.") });
+          text: t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in This PC > Background Helper.") });
       }
     }
   }
@@ -3158,7 +3158,7 @@ class Extension {
       return;
     }
     if (result.result === "failed") {
-      void safe("extension restartHelperByClick", () => vscode.window.showErrorMessage(t("The background helper could not be restarted. Press Stop Background Helper in Setup > Settings, then start the job again.")));
+      void safe("extension restartHelperByClick", () => vscode.window.showErrorMessage(t("The background helper could not be restarted. Press Stop Background Helper in This PC > Background Helper, then start the job again.")));
       return;
     }
     if (result.result === "restarted") {

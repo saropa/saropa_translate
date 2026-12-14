@@ -1690,7 +1690,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   it("no project can run: each project's reason names where its fix is, with Open Projects and Check Again", () => {
     const l = draw({ phase: "blocked", why: "no_projects", skipped: [{ project: "app_one", why: "not_included" }] }, "running");
     // The fix of a project that is off is on Setup > Projects (UI plan 4.3b), the one place it is turned on.
-    assert.ok(l.root.textContent.includes("app_one: off in background runs. Turn it on in Setup > Projects."));
+    assert.ok(l.root.textContent.includes("app_one: off in background runs. Turn it on in This PC > Projects."));
     assert.deepEqual([buttons(l, "Open Projects"), buttons(l, "Check Again")], [1, 1]);
   });
 });
@@ -2756,7 +2756,7 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
   });
 
   // Owner ruling: a locked project, usually not the one being worked on, never leaves a standing warning.
-  it("another project that does not allow changes is neutral, with a link to Setup > Projects", () => {
+  it("another project that does not allow changes is neutral, with a link to This PC > Projects", () => {
     const state = rig({ dev: true, project: MY_APP, results: { pc: noSetup() } }).state();
     const group = state.settings.catalog.find((g: Any) => g.id === "checked_projects");
     assert.deepEqual([group.level, group.reasons], ["ok", []]);

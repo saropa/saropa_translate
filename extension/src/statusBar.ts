@@ -98,9 +98,9 @@ function waitAdvice(doc: StatusDoc, t: Translate, reason: ReasonText): WaitAdvic
     case "cancel_job":
       return stuck(t("This job cannot start."));
     case "agent_access":
-      return stuck(t("This job needs agent access. Restore it on Setup > Settings."), true);
+      return stuck(t("This job needs agent access. Restore it on This PC > PC Settings."), true);
     case "set_up_engine": {
-      const setUp = t("Set up an engine on Setup > Engine, then restart the helper.");
+      const setUp = t("Set up an engine on This PC > Engine, then restart the helper.");
       return { lines: [...also, setUp, restartLine(t)], heading: setUp, quiet: false };
     }
     case "fix_reading":
@@ -153,8 +153,8 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
     return {
       state: "offline",
       text: `${ICONS.offline} ${t("Saropa: not running")}`,
-      tooltip: tokenRefused ? t("The background helper refused this window. Press Stop Background Helper in Setup > Settings.")
-        : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings."),
+      tooltip: tokenRefused ? t("The background helper refused this window. Press Stop Background Helper in This PC > Background Helper.")
+        : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in This PC > Background Helper."),
       alert: tokenRefused ? "warning" : null,
     };
   }
