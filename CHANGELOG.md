@@ -139,6 +139,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Markup spacing no longer demands a space beside punctuation or a quote (for example a guillemet before a token), and Tibetan, Dzongkha and Cantonese join the unspaced-language list, kept in one place.
 - A project can set its own echo key patterns (echo_key_patterns in its settings); the capital-city defaults live in one place.
 - Review: Restore Dropped Singular Wording now says so when the tool writes nothing (every text refused), with what to do, instead of looking like a dead click.
+- Problems: a failed cache write no longer keeps the old checker version, so the "checker was updated" note clears after the next check.
 
 ### Updated
 - Check > Problems: the list of causes is folded by default under "Problems by cause", whose heading says the totals in one line (for example "7,354 broken texts (6 causes). 40,520 warnings (5 causes)."). Anything that shows a text, such as a filter or Edit from the top, opens it.

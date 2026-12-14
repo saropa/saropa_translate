@@ -53,3 +53,11 @@ All focused, by file, one process each, isolated cache, owner-go variables unset
 - `build.py test --changed-since <ref>` (2f1fb866): selects covering test files by path since a chosen ref, lists the files not run, and exits 2 on an unknown ref. Code in `test_select.py` and `commands/cmd_test.py`; tests in `test_test_select.py`.
 - Restore Dropped Singular Wording (28652dff): Review's Restore From Backup reads the singular preview by itself and draws a card only when the tool found texts. Apply runs on one click with a backup and Undo in the same card. After Undo the backup is now read again, so the card refreshes. Extension tests were not run: `extension/node_modules` does not exist.
 - The history of origin/main differed from local main, so the local work was ported onto origin/main. The pre-port local history is kept on `origin/backup/local-main-2026-12-13`.
+
+## Checker-updated note
+
+- The Problems card shows one note, with its fix button Re-check All Texts, when the project check reports a checker version that differs from the one that judged the check before (3844c334, 3973dc80). The hub stores its validator version in the last-check record; the extension only compares the two values.
+- Review found one correctness bug: the last-check record was written in the same `try` as the cache write, so a failed cache write kept the old version and the note came back after every check. The record now has its own `try`; `test_failed_cache_write_still_records_the_checker` pins it.
+- Checked and correct: the first check has `last_version` null and shows no note; equal versions clear it; a failed re-check returns no result with versions, so the note stays; an old record without the field gives "" and shows the note once.
+- Warnings on the touched card: the checker-updated note (fix: Re-check All Texts, disabled while a re-check runs). No other warning was added.
+- Run: `test_health` (63 tests) and `build.py check` pass. Extension tests were not run: `extension/node_modules` does not exist.

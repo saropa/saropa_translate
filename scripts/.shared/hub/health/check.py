@@ -436,12 +436,19 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         # Rewriting an unchanged cache was a good part of a repeat check's time.
         if not incremental or judged.cache != previous:
             store.save_files(hub, found.folder, cache_stamp, judged.cache)
+    except OSError as exc:
+        # The result is right; only the next check is slower.
+        outcome.notes.append(f"cache: {exc}")
+    # The last-check record is written even when the cache write failed: it carries the checker version, and a
+    # skipped write left the old version in place, so the "checker was updated" note (and its Re-check All Texts
+    # button) came back after every check and never cleared.
+    try:
         store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
                         audit_file=doc["audit_file"], validator_version=VALIDATOR_VERSION)
         # The record the next check compares with: this check's translations and their anchors.
         outdated.save(hub, found.folder, outdated.collect(judged.pairs))
     except OSError as exc:
-        # The result is right; only the next check is slower and has no change note.
+        # The result is right; the next check has no change note.
         outcome.notes.append(f"cache: {exc}")
     progress(STEP_SAVE, 1, 1, None, None)
     return outcome

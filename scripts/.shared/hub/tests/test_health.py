@@ -411,6 +411,17 @@ class RepeatTests(_Base):
         # The re-check wrote the current version: the note's cause is gone.
         self.assertEqual(self.check("--incremental")["checker"]["last_version"], VALIDATOR_VERSION)
 
+    def test_failed_cache_write_still_records_the_checker(self):
+        """A cache write that fails must not leave the old checker version: the note would never clear."""
+        record = store.project_folder(self.hub, self.project) / store.LAST
+        data = json.loads(record.read_text(encoding="utf-8"))
+        data["validator_version"] = "0"
+        record.write_text(json.dumps(data), encoding="utf-8")
+        with mock.patch("hub.health.store.save_files", side_effect=OSError("disk full")):
+            self.assertEqual(self.check()["checker"]["last_version"], "0")
+        # The failed cache write did not block the version record: the next check sees equal versions.
+        self.assertEqual(self.check("--incremental")["checker"]["last_version"], VALIDATOR_VERSION)
+
     def test_record_without_the_field_counts_as_an_older_checker(self):
         """A record from before the field existed gives last_version "" (judged by an older checker)."""
         record = store.project_folder(self.hub, self.project) / store.LAST
