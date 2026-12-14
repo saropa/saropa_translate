@@ -257,6 +257,24 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(rig.process.killed)
         self.assertEqual((outcome.state, outcome.result["verdict"]), (st.STOPPED, "stopped"))
 
+    def test_force_stop_ends_the_tree_at_once_and_leaves_the_job_paused(self):
+        # A translation (it has a pause file) is still killed without waiting for a clean point, and the job ends
+        # paused with reason force_stopped so Resume works; a plain pause would have waited for the child.
+        rig = Rig(self, forever=True)
+        entry = rig.add()
+        rig.on_poll = lambda: entry.state == st.RUNNING and rig.queue.force_stop(entry.job_id)
+        outcome = rig.run(entry)
+        self.assertTrue(rig.process.killed)
+        self.assertEqual((outcome.state, outcome.reason, outcome.result["verdict"]),
+                         (st.JOB_PAUSED, q.FORCE_STOPPED, "force_stopped"))
+
+    def test_force_stop_refuses_a_job_that_is_not_running(self):
+        rig = Rig(self)
+        entry = rig.add()
+        rig.queue.pause(entry.job_id)
+        with self.assertRaises(q.QueueError):
+            rig.queue.force_stop(entry.job_id)
+
     def test_a_child_that_cannot_start_fails_its_job(self):
         rig = Rig(self)
 

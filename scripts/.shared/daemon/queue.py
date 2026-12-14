@@ -48,6 +48,8 @@ EXPIRED = "expired"
 HELPER_CLOSED = "helper_closed"
 # Activity plan 5.4: Pause After {language} on a running translation.
 REASON_AFTER_LANGUAGE = "after_language"
+# Force Stop on a running job: its process tree is ended at once and the job waits paused, resumable.
+FORCE_STOPPED = "force_stopped"
 # Allowed state changes; anything else is a QueueError.
 _MOVES: dict[str, frozenset[str]] = {
     st.QUEUED: frozenset({st.RUNNING, st.JOB_PAUSED, st.STOPPED}),
@@ -355,6 +357,20 @@ class JobQueue:
         way first (the runner writes ``after-language`` to its pause file).
         """
         return self.set_state(job_id, st.JOB_PAUSED, REASON_AFTER_LANGUAGE if after_language else "owner")
+
+    def force_stop(self, job_id: str) -> JobEntry:
+        """Force Stop: hold a RUNNING job as paused (reason ``force_stopped``) so the runner ends its tree now.
+
+        Paused, not stopped: a stopped job is final (no move leaves it), while a force stop only loses the string in
+        flight; every finished string stays finished, so Resume carries on from what was written. Refused for a job
+        that is not running, so a click on a stale card cannot pause a waiting job under another name.
+        """
+        # Checked and recorded under one lock, so the job cannot finish between the check and the move.
+        with self._lock:
+            entry = self.get(job_id)
+            if entry.state != st.RUNNING:
+                raise QueueError("refused", f"job {job_id} is {entry.state}; only a running job can be force stopped")
+            return self.set_state(job_id, st.JOB_PAUSED, FORCE_STOPPED)
 
     # ---- the held line (Activity plan 5.5) -------------------------------
 

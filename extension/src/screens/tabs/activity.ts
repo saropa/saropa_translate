@@ -283,6 +283,8 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
       actions.push("pauseAfter");
     }
     actions.push("cancel");
+    // Force Stop: the abrupt, per-job end for a job that does not respond to Pause or Cancel in time.
+    actions.push("forceStop");
   } else if (state === "queued") {
     actions.push("runNext", "up", "down", "pause", "cancel");
   } else if (state === "paused") {
@@ -292,7 +294,8 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
     actions.push("openLog");
   }
   // Why it waits: the helper's line held, the go-ahead missing, paused by the person, next, or a background job.
-  const why = state === "paused" ? (job.reason === "helper_closed" ? "held" : "paused")
+  // A force-stopped job says what was ended and what happens to the string in flight (why.forced), in the card.
+  const why = state === "paused" ? (job.reason === "helper_closed" ? "held" : job.reason === "force_stopped" ? "forced" : "paused")
     : state !== "queued" ? null
       : job.consent === null ? "consent"
         : startedByOf(job) === "background" ? "background"
@@ -478,6 +481,9 @@ function jobControl(op: string, item: ActivityItem): { kind: string; extra?: Rec
       return { kind: "jobs.resume" };
     case "cancel":
       return { kind: "jobs.cancel" };
+    case "forceStop":
+      // Abrupt and per job: only this job's processes end; it waits paused and Resume carries on.
+      return { kind: "jobs.kill" };
     default:
       return null;
   }

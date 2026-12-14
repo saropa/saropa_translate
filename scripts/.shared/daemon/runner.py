@@ -335,7 +335,16 @@ class ChildRunner:
             self.sleep(self.poll_seconds)
             state, reason = self._state_of(entry)
             # A pause or a cancel from the server thread (Activity's buttons) acts on the child.
-            if state == st.JOB_PAUSED and asked is None:
+            if state == st.JOB_PAUSED and reason == q.FORCE_STOPPED and asked != "force":
+                # Force Stop: no clean point is waited for, even when a pause was asked first and is still pending.
+                # Only this job's own process tree is ended (kill takes this child), so other jobs keep running.
+                asked = "force"
+                log_line("force stop asked; the job's processes are ended now and the string in flight is lost")
+                self.kill(process)
+            elif asked == "force":
+                # Already killed; wait for the child to exit without a second kill or a pause-file write.
+                continue
+            elif state == st.JOB_PAUSED and asked is None:
                 asked = "pause"
                 asked_at = 0.0
                 if pause_file is not None:
@@ -416,6 +425,9 @@ class ChildRunner:
                   "json": json_document(reading)}
         if asked == "stop":
             return ChildOutcome(st.STOPPED, q.CANCELED, dict(result, verdict="stopped"))
+        if asked == "force":
+            # Resumable: the reason stays force_stopped so the card can say what was lost; finished strings are kept.
+            return ChildOutcome(st.JOB_PAUSED, q.FORCE_STOPPED, dict(result, verdict="force_stopped"))
         if asked == "pause" or cause_code == CAUSE_PAUSED:
             # Paused (by the queue, or the child's own pause file): it stays in its place and resumes from what it wrote.
             return ChildOutcome(st.JOB_PAUSED, "owner", dict(result, verdict="paused"))

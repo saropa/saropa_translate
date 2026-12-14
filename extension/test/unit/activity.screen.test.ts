@@ -154,6 +154,27 @@ describe("activity: the lists", () => {
   });
 });
 
+describe("activity: force stop", () => {
+  // Force Stop is offered on a running helper job only, sends jobs.kill for that job alone, and a force-stopped
+  // job waits paused with its own explanation (why "forced") and Resume.
+  it("offers Force Stop on a running job only and sends jobs.kill for that job", async () => {
+    const r = rig({ jobs: [job({ job_id: "a", position: 0 }), job({ job_id: "c", state: "running", position: 0 })] });
+    const v = r.view();
+    assert.ok(v.now[0].actions.includes("forceStop"));
+    assert.ok(!v.waiting[0].actions.includes("forceStop"));
+    await r.op("job", { id: "job:c", control: "forceStop" });
+    await r.op("job", { id: "job:a", control: "forceStop" });
+    assert.deepEqual(r.actions, [["jobs.kill", "c", undefined]]);
+    assert.equal(r.view().note, "gone");
+  });
+
+  it("words a force-stopped job as paused with its own reason and a Resume", () => {
+    const v = rig({ jobs: [job({ job_id: "p", state: "paused", reason: "force_stopped", position: 0 })] }).view();
+    assert.equal(v.waiting[0].why, "forced");
+    assert.ok(v.waiting[0].actions.includes("resume"));
+  });
+});
+
 describe("activity: controls", () => {
   it("sends a helper row's controls with their extra fields; a row that left changes nothing and says so", async () => {
     const r = rig({ jobs: [job({ job_id: "a", position: 0 }), job({ job_id: "b", position: 1 }),

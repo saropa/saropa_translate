@@ -172,7 +172,10 @@
           actions.replaceChildren();
           kit.append(actions, next.actions.map(function (control) {
             // Pause and Stop look pressed at once (7.9); the next state ends it.
+            // Force Stop runs at once (it is reversible: the job waits paused and Resume goes on), so no confirm; its
+            // tooltip says beforehand what it ends and what happens to the text in flight.
             return kit.button({ label: controlLabel(control), kind: "secondary", busyOnClick: control !== "openLog",
+              title: control === "forceStop" ? t("activity.tab.control.forceStop.hint") : undefined,
               onClick: function () { act(item, control, ctx); } });
           }));
         }

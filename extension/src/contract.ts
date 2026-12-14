@@ -30,6 +30,8 @@ export const ACTIONS: Record<string, readonly string[]> = {
   "jobs.pause": ["job_id"],
   "jobs.resume": ["job_id"],
   "jobs.cancel": ["job_id"],
+  // Force Stop: ends one running job's process tree at once; the job waits paused. An older helper refuses the kind.
+  "jobs.kill": ["job_id"],
   // Canceled only while the helper still finds the job cannot start; an older helper refuses the kind.
   "jobs.cancel_stuck": ["job_id"],
   "jobs.priority": ["job_id", "priority"],

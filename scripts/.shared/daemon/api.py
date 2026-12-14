@@ -69,6 +69,9 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "jobs.pause": ("job_id",),
     "jobs.resume": ("job_id",),
     "jobs.cancel": ("job_id",),
+    # Force Stop: end a running job's process tree at once; the job waits paused (resumable). Its own kind, so an
+    # older helper refuses it as unknown instead of treating it as a graceful pause.
+    "jobs.kill": ("job_id",),
     # Cancel only while the helper still finds that the job cannot start (waits.cannot_start). Its own
     # kind, so an older helper refuses it as unknown instead of canceling without the condition.
     "jobs.cancel_stuck": ("job_id",),

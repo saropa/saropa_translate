@@ -525,7 +525,8 @@ class HubBackend:
                 ids = [e.job_id for e in idle_jobs.switch_jobs(list(self.queue.entries.values()))]
                 return {"canceled": idle_jobs.cancel(self.queue, ids)}
         controls = {"jobs.run_now": self.queue.run_now, "jobs.pause": self.queue.pause,
-                    "jobs.resume": self.queue.resume, "jobs.cancel": self.queue.cancel}
+                    "jobs.resume": self.queue.resume, "jobs.cancel": self.queue.cancel,
+                    "jobs.kill": self.queue.force_stop}
         if kind == "jobs.cancel_stuck":
             # Never falls back to a plain cancel: without the condition nothing is canceled.
             if self.cancel_stuck is None:

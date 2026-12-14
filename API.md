@@ -124,6 +124,7 @@ after the token check, and refuses a body that carries one.
 | `jobs.cancel_idle` | none | Cancels the unfinished jobs the idle switch queued (job `origin` `idle_switch`; one the person pressed Run now on is kept). Answer: `canceled` (job ids). Sent when the switch is turned off. The helper also cancels such a job when its project is left out, loses Allow Changes or its language limit narrows, and drops waiting ones when it starts |
 | `jobs.queue_idle` | none | One idle job per registered project that is included in background runs, allows changes, has no unfinished job and has missing texts. Answer: `queued` (`project`, `locales`, `job_id`) and `skipped` (`project`, `why`: `not_included`, `changes_not_allowed`, `already_queued`, `unreadable`, `nothing_missing`). One check runs at a time: an ask made during one is refused at once (`refused`, "already checking"). The check reads every project and can outlast a request: `GET /api/status` carries `idle_check` (`instance`, `running`, `finished`: checks ended, `result`: the last answer or null, `refused`: `agent_session` or null) |
 | `jobs.run_now`, `jobs.pause`, `jobs.resume`, `jobs.cancel` | `job_id` | |
+| `jobs.kill` | `job_id` | Force Stop a running job: its process tree ends at once and the job waits paused (reason `force_stopped`); resumable |
 | `jobs.priority` | `job_id`, `priority` (whole number, 0 or more) | |
 | `jobs.reorder` | `job_id`, `position` (whole number, 0 or more) | |
 | `proposals.list` | | |

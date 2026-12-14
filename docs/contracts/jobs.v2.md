@@ -51,6 +51,7 @@ Each job row keeps every `jobs.v1` field and adds:
 |---|---|---|
 | `jobs.queue_job` | `job_kind`, `command`; optional `project`, `locales`, `label`, `chain`, `priority` | Queues a `job.v2` job of a kind that runs a child. The request's click is its go-ahead (`consent.by` `click`); a request never carries its own owner record or consent. Answer: `{job_id, state, position}` |
 | `jobs.pause` | `job_id`; optional `after_language` (boolean) | Pause; with `after_language` a running translation finishes the language under way first (reason `after_language`) |
+| `jobs.kill` | `job_id` | Force Stop: only for a running job (anything else is refused). Ends that job's process tree at once (no clean point is waited for; other jobs are untouched) and leaves the job paused with reason `force_stopped`, so `jobs.resume` continues it. Finished texts stay finished; the text in flight is lost and done again on resume. Answer: `{job_id, state}`. An older helper refuses the kind as unknown |
 | `jobs.resume_line` | none | Resume Line: every job paused because the helper stopped under it (reason `helper_closed`) waits in its place again. Answer: `{resumed: [job_id]}` |
 
 ## Waiting reasons added
