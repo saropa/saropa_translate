@@ -549,8 +549,9 @@
   }
 
   /** A small closed list inside a section (the shared collapsible part). */
-  function more(id, title, count, lines) {
-    return kit.fold({ id: id, title: title, count: count, class: "set-more", children: el("ul", { class: "set-lines" }, lines) }).node;
+  function more(id, title, count, lines, countLabel) {
+    // The count is always drawn as the header's pill (style guide 7.17); countLabel names its unit when the caller has one.
+    return kit.fold({ id: id, title: title, count: count, countLabel: countLabel, class: "set-more", children: el("ul", { class: "set-lines" }, lines) }).node;
   }
 
   /** A setup item in plain words: the tool sends a message id and values, the words are the screen's own. */
@@ -602,6 +603,9 @@
   }
 
   // ------------------------------------------------------------ the sections' content
+
+  // The build steps the Developer section offers, one button each; the one place the list lives (draw.dev and its pill both read it).
+  const DEV_MODES = ["full", "check", "test", "package", "screens"];
 
   const draw = {
     languages: function (g) {
@@ -845,8 +849,8 @@
         return tag(el("div", { class: "set-note" }, [el("p", { class: "kit-muted", text: sentence(i) })].concat(factLines(i))), false);
       });
       // The items that are fine are exactly what the "Needs attention" view leaves out.
-      const fine = s.fine.length ? tag(more("settings.setup.fine", kit.tp("settings.setup.fine", s.fine.length), null,
-        s.fine.map(function (i) { return el("li", { text: sentence(i) }); })), false) : null;
+      const fine = s.fine.length ? tag(more("settings.setup.fine", t("settings.setup.fine_title"), s.fine.length,
+        s.fine.map(function (i) { return el("li", { text: sentence(i) }); }), kit.tp("settings.setup.fine", s.fine.length)), false) : null;
       // A fixed item leaves the open list, so its outcome then stands above the list.
       const listed = function (id) { return s.open.some(function (i) { return i.id === id; }); };
       const gone = fix.result && !listed(fix.result.id) ? fixLine(fix.result) : null;
@@ -926,7 +930,7 @@
     dev: function () {
       // The buttons say what they do but not to what, so one line says it is the tool itself.
       return [el("p", { class: "kit-muted", text: t("settings.dev.build_about") }),
-        el("div", { class: "set-row" }, ["full", "check", "test", "package", "screens"].map(function (mode) {
+        el("div", { class: "set-row" }, DEV_MODES.map(function (mode) {
         return kit.button({ label: t("settings.dev." + mode), onClick: function () { context.op("build", { mode: mode }); } });
         // The release preview stands beside the build steps; the real release stays in a terminal.
       }).concat(kit.button({ label: t("settings.dev.release"), onClick: function () { context.op("release"); } })))];
@@ -1310,7 +1314,10 @@
     // Also the home of the run bar of a button in this section (a build step, Re-check).
     const confirm = kit.runSlot("section:" + id);
     confirm.classList.add("set-confirm");
+    // Style guide 7.17: every section header carries its count pill from the start (0 until paintSummaries counts the rows),
+    // so a section never exists for a moment without one.
     const part = kit.fold({ id: "settings." + id, title: title, class: "set-section", titleClass: "set-title",
+      count: 0, countLabel: kit.tp("settings.count.settings", 0),
       // The person's own close is noted, so the filter does not reopen the section on the next redraw.
       onToggle: function (open) { closedHere[id] = !open; },
       children: [confirm, body] });
@@ -1393,7 +1400,8 @@
   function paintSummaries(state, groups) {
     const settings = state.settings || {};
     const pc = state.pc || {};
-    const put = function (id, count, level, note) {
+    // `count` is what the section holds, always a number (0 is shown as "0 ..."); `unit` is the plural string base naming it.
+    const put = function (id, count, level, note, unit) {
       if (!sections[id]) { return; }
       const before = sections[id].level;
       const wasWarning = before === "problem" || before === "attention";
@@ -1417,7 +1425,8 @@
       }
       // A closed section with nothing wrong still says what is inside (density audit), so a person finds the
       // setting without opening every fold; a reason to act always replaces that line.
-      sections[id].fold.update({ count: count, level: level, note: note || inside(id, groups) });
+      const counted = Number(count) || 0;
+      sections[id].fold.update({ count: counted, countLabel: kit.tp(unit || "settings.count.settings", counted), level: level, note: note || inside(id, groups) });
     };
     // What a part's check says before its own content can: failed is red, still reading is neutral.
     const checkLevel = function (part, hasData) {
@@ -1428,17 +1437,20 @@
     const failedNote = function (part) { return part.phase === "failed" ? t("settings.failed_note") : null; };
     groups.forEach(function (g) {
       const reason = g.reasons[0];
-      put(g.id, null, bad || g.level, failedNote(settings) || (reason ? reasonNote(reason, g.rows) : null));
+      // The pill counts the group's settings rows.
+      put(g.id, (g.rows || []).length, bad || g.level, failedNote(settings) || (reason ? reasonNote(reason, g.rows) : null));
     });
     // The placeholder section only says the tool sent no catalog (nothing on screen clears that), so it is
     // information, never a warning color.
-    put("catalog", null, bad || null, failedNote(settings));
+    put("catalog", 0, bad || null, failedNote(settings));
     const facts = pc.facts;
     const missing = facts && facts.ollama && !facts.ollama.installed;
     // Fix (7.11): a missing Ollama or Python used to mark this section yellow, but this section holds only
     // facts and no control that clears them; the Setup section below carries the warning with its Fix button.
     // So here it stays green (or neutral while reading), never a warning without its fix.
-    put("pc", null, checkLevel(pc, Boolean(facts)) || "ok", failedNote(pc));
+    // The pill counts the fact lines the section draws (graphics, its memory, memory, Python, Ollama, one per drive).
+    const factCount = facts ? 3 + (facts.graphics ? 1 : 0) + (facts.ollama ? 1 : 0) + (facts.drives || []).length : 0;
+    put("pc", factCount, checkLevel(pc, Boolean(facts)) || "ok", failedNote(pc), "settings.count.facts");
     const setup = pc.setup;
     const open = setup ? setup.open : [];
     // The worst open item sets the header: red only when an item itself is red.
@@ -1447,16 +1459,17 @@
     // said "Checking" for good. That is an unreadable list, with its fix (Re-check) inside.
     const unread = !setup && pc.phase === "ready";
     // A closed setup list with open items still says what to do on its header (UI guide 7.11).
-    put("setup", setup ? open.length : null,
+    put("setup", setup ? open.length : 0,
       pc.phase === "failed" ? "problem" : setup ? worst : unread ? "attention" : "checking",
-      failedNote(pc) || (unread ? t("settings.setup.unreadable_note") : open.length ? setupNote(open[0]) : null));
+      failedNote(pc) || (unread ? t("settings.setup.unreadable_note") : open.length ? setupNote(open[0]) : null), "settings.count.todo");
     // The setup list is the tab's next step only while something in it is open.
     // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
     sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
     // Fix (7.11): an unreadable history was a yellow warning, but nothing in this section can clear it (the
     // history is read with the settings check), so it is plain information: the section says it, no warning.
-    put("history", settings.history ? settings.history.length : null, null);
-    put("dev", null, null);
+    put("history", settings.history ? settings.history.length : 0, null, null, "settings.count.records");
+    // One button per build mode plus the release preview.
+    put("dev", DEV_MODES.length + 1, null, null, "settings.count.steps");
     // The open project's section: the level the controller worked out (approval, refusals, assistants acting
     // alone there) and its first reason. With no folder open it is neutral: nothing there is a warning.
     const project = settings.project;
@@ -1468,8 +1481,9 @@
     const bgReason = sw && sw.reasons[0];
     // The header names the problem and the act of the same line the card shows.
     const bgNote = !bgReason ? null : bgReason === "idle_blocked" ? t("settings.helper_head." + bg.code) : reasonNote(bgReason, sw.rows);
-    put(BACKGROUND, null, (sw && sw.level) || (bg ? bg.level : null), bgNote);
-    put(PROJECT, null, bad || (project && project.name ? project.level : null),
+    // The pill counts the card's settings rows plus the helper's line.
+    put(BACKGROUND, (sw ? sw.rows.length : 0) + (bg ? 1 : 0), (sw && sw.level) || (bg ? bg.level : null), bgNote);
+    put(PROJECT, project && project.rows ? project.rows.length : 0, bad || (project && project.name ? project.level : null),
       failedNote(settings) || (projectReason ? reasonNote(projectReason, project.rows, project.approval) : null));
     // Density limit: the project's assistant choices and the background card start closed, so the healthy
     // default state is a search box and a few headers. A section that needs attention opens itself, so its
@@ -1508,10 +1522,11 @@
     // fine ones kept green badges, and it could not be found. An open fold hands its marker to the sections.
     // With a failed check the header keeps it: every section would otherwise repeat that one failure in red.
     if (bad && !failed && appwide.isOpen()) {
-      appwide.update({ level: null, note: null });
+      appwide.update({ level: null, note: null, count: inner.length, countLabel: kit.tp("settings.count.sections", inner.length) });
       return;
     }
-    appwide.update({ level: level,
+    // The pill counts the sections inside (not the warnings: those are the note's count), so an open or closed fold says what it holds.
+    appwide.update({ level: level, count: inner.length, countLabel: kit.tp("settings.count.sections", inner.length),
       // The sections are named, so one far down the list is known before the fold is opened.
       // With nothing to fix, the closed fold says what is inside (the headings under it name each task).
       // Fix (owner: the Setup page was a wall of text): the note named every section's problem in one long line. The
@@ -2033,6 +2048,8 @@
       // Every app-wide section goes inside this one fold, closed until the person opens it (the choice is
       // remembered by its id like every section's).
       appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title",
+        // Pill from the start (style guide 7.17); paintAppwide sets the real number of sections.
+        count: 0, countLabel: kit.tp("settings.count.sections", 0),
         // Moves the marker and opens the sections that need attention.
         onToggle: appwideToggled });
       placed = null;

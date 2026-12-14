@@ -116,5 +116,15 @@
   "website.test.passed.one": "{language} test passed: the text is translated and keeps its fields and links.",
   "website.test.passed.other": "{language} test passed: all {count} texts are translated and keep their fields and links.",
   "website.test.failed.one": "{language} test failed: {count} of {total} texts needs work.",
-  "website.test.failed.other": "{language} test failed: {count} of {total} texts need work."
+  "website.test.failed.other": "{language} test failed: {count} of {total} texts need work.",
+  "website.fact.not_run": "Not run yet",
+  "website.fact.asking": "Waiting for your answer",
+  "website.fact.failed": "Last run not done",
+  "website.fact.preview": "Previewed",
+  "website.fact.written": "Written",
+  "website.fact.plan_ready": "Plan ready",
+  "website.fact.plan_failed": "Plan failed",
+  "website.fact.finished": "Finished",
+  "website.gen.count.one": "{count} generator",
+  "website.gen.count.other": "{count} generators"
 }

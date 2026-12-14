@@ -95,6 +95,7 @@
   "settings.pc.none": "None found",
   "settings.setup.title": "Setup check",
   "settings.setup.unavailable": "The setup list could not be read.",
+  "settings.setup.fine_title": "Already fine",
   "settings.setup.fine.one": "{count} thing is fine",
   "settings.setup.fine.other": "{count} things are fine",
   "settings.setup.admin": "Needs administrator rights. Follow these steps.",
@@ -352,5 +353,17 @@
   "settings.ready.head.one": "1 thing needs attention",
   "settings.ready.head.other": "{count} things need attention",
   "settings.ready.show": "Show Fix",
-  "settings.ready.open_to_see": "Open the section to see what needs attention."
+  "settings.ready.open_to_see": "Open the section to see what needs attention.",
+  "settings.count.settings.one": "{count} setting",
+  "settings.count.settings.other": "{count} settings",
+  "settings.count.sections.one": "{count} section",
+  "settings.count.sections.other": "{count} sections",
+  "settings.count.facts.one": "{count} fact",
+  "settings.count.facts.other": "{count} facts",
+  "settings.count.todo.one": "{count} item to do",
+  "settings.count.todo.other": "{count} items to do",
+  "settings.count.records.one": "{count} change",
+  "settings.count.records.other": "{count} changes",
+  "settings.count.steps.one": "{count} step",
+  "settings.count.steps.other": "{count} steps"
 }

@@ -101,8 +101,9 @@
     const rated = result.rows.some(function (r) { return r.wrong !== null; });
     // Density limit: the table and the judging-sheet and report buttons sit in one labeled expander, so a finished
     // test shows its date, verdict and next step, and everything else is one click away. Nothing was removed.
+    // Style guide 7.17: the pill counts the table's rows (one per model measured), 0 included.
     const details = kit.fold({ id: "engines.speed.details", title: t("benchmark.speed.details"), note: t("benchmark.speed.details_note"),
-      class: "bench-details", children: [speedTable(result, ctx),
+      count: result.rows.length, countLabel: kit.tp("benchmark.count.rows", result.rows.length), class: "bench-details", children: [speedTable(result, ctx),
         el("div", { class: "kit-actions bench-tools" }, [act("speedSheets"), open(result.sheetRef, "benchmark.open.sheet"),
           act("speedReport"), open(result.reportRef, "benchmark.open.report")])] });
     return [
@@ -166,8 +167,10 @@
     // Density limit: the five choices are one labeled expander. It opens by itself while nothing is chosen
     // (view.ready is false), since the note under the buttons then asks for a choice inside it; otherwise it is
     // closed and the Run and Preview buttons stand beside the intro.
+    // The pill counts the choices inside: the slots and batches groups plus the language, size and repeats pickers (5).
+    const choiceCount = 5;
     const choices = kit.fold({ id: "engines.speed.choices", title: t("benchmark.speed.choices"), note: t("benchmark.speed.choices_note"),
-      class: "bench-choices", open: !view.ready, children: [group("slots"), group("batches"),
+      count: choiceCount, countLabel: kit.tp("benchmark.count.choices", choiceCount), class: "bench-choices", open: !view.ready, children: [group("slots"), group("batches"),
         el("div", { class: "bench-picks" }, [
           select("locale", "benchmark.speed.locale", view.languages, languageName),
           select("size", "benchmark.speed.size", view.picks.size, function (v) { return t("benchmark.speed.size." + v); }),

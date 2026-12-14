@@ -258,5 +258,9 @@
   "benchmark.sizes_verdict.next.use_size": "{name} scored best. Use it to translate at this size.",
   "benchmark.sizes_verdict.next.keep_other": "{name} scored best, so the size tested is not worth switching to. Use it, or keep the current model.",
   "benchmark.sizes_verdict.incomplete.stopped": "The comparison did not finish, so there is no verdict. Press Compare to run it again.",
-  "benchmark.sizes_verdict.incomplete.unscored": "The scores could not be read for every model, so there is no verdict. Press Compare to run it again."
+  "benchmark.sizes_verdict.incomplete.unscored": "The scores could not be read for every model, so there is no verdict. Press Compare to run it again.",
+  "benchmark.count.rows.one": "{count} row",
+  "benchmark.count.rows.other": "{count} rows",
+  "benchmark.count.choices.one": "{count} choice",
+  "benchmark.count.choices.other": "{count} choices"
 }
