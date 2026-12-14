@@ -109,6 +109,28 @@
     return m.older ? ctx.t("benchmark.model.older", { name: m.name }) : m.name;
   }
 
+  /**
+   * The exact model tag, small and gray beside the name, so a row never says only "Qwen 3 (older)" without which
+   * version it is. Its tooltip says what the word "older" means for an earlier model.
+   */
+  function modelTag(m, ctx) {
+    if (!m.tag) { return null; }
+    return el("span", { class: "kit-muted bench-model-tag", text: m.tag,
+      title: m.quant ? ctx.t("benchmark.model.quant_why") : m.older ? ctx.t("benchmark.model.older_why") : ctx.t("benchmark.model.tag_why") });
+  }
+
+  /** What the kind word means, shown as the word's tooltip (the word alone is vague). */
+  function kindWord(m, ctx) {
+    return el("span", { class: "kit-muted", text: ctx.t("benchmark.kind." + m.kind), title: ctx.t("benchmark.kind." + m.kind + "_why") });
+  }
+
+  /** True while this row's own download runs: its bar (progress and Stop) is in the row, so the button steps aside. */
+  function downloading(m, ctx) {
+    const frame = ctx.frame();
+    const run = frame && frame.run;
+    return Boolean(run && run.phase === "running" && run.anchor === "model-" + m.id);
+  }
+
   /** A model's size; always shown, and says so when the tool gave none. */
   function modelSize(m, ctx) {
     return m.bytes ? ctx.t("benchmark.model.size", { size: (m.bytes / 1e9).toFixed(1) }) : ctx.t("benchmark.model.size_unknown");
@@ -117,7 +139,10 @@
   /** The Install or Update llama.cpp button of a model the llama.cpp program runs. */
   function programButton(m, ctx, locked) {
     const update = m.blocked && m.blocked.update;
-    return act("get-" + m.id, ctx.t(update ? "benchmark.action.update_llama" : "benchmark.action.install_llama"), locked,
+    // Owner ruling: never greyed by an open prompt or another job. A click while another job runs is refused in this
+    // row with a plain sentence (the run service says why), so the button is never dead without a reason.
+    if (downloading(m, ctx)) { return null; }
+    return act("get-" + m.id, ctx.t(update ? "benchmark.action.update_llama" : "benchmark.action.install_llama"), false,
       function () { ctx.op("download", { id: m.id }); });
   }
 
@@ -145,7 +170,11 @@
   /** What a model that is not downloaded offers: its download, or why this PC cannot get it yet. */
   function getControls(m, ctx, locked) {
     if (m.get === "download") {
-      return act("get-" + m.id, ctx.t("benchmark.action.download"), locked, function () { ctx.op("download", { id: m.id }); });
+      // The click starts the download at once (no second card); its progress and Stop show in this row. Never greyed
+      // by a prompt or by another job: a click that cannot start says why in this row. While this row downloads,
+      // the button steps aside for the bar.
+      return downloading(m, ctx) ? null
+        : act("get-" + m.id, ctx.t("benchmark.action.download"), false, function () { ctx.op("download", { id: m.id }); });
     }
     if (m.get === "program") {
       // Not a warning: nothing is wrong, installing the program is simply the first of two steps.
@@ -168,18 +197,20 @@
     const size = el("span", { class: "bench-model-size", text: modelSize(m, ctx) });
     let head;
     if (downloaded) {
-      const label = el("span", { class: "bench-model-cells" }, [name, size,
+      const label = el("span", { class: "bench-model-cells" }, [name, modelTag(m, ctx), size,
         m.inUse ? el("span", { class: "kit-muted", text: ctx.t("benchmark.model.in_use") }) : null]);
       head = choice("checkbox", "bench-model", "model-" + m.id, m.selected, locked || Boolean(m.blocked), label,
         function (on) { ctx.op("model", { id: m.id, on: on }); });
     } else {
-      head = el("div", { class: "bench-model-cells bench-model-missing" }, [name, size,
-        m.state === "not_downloaded"
-          ? el("span", { class: "kit-muted", text: ctx.t("benchmark.kind." + m.kind) }) : null,
+      head = el("div", { class: "bench-model-cells bench-model-missing" }, [name, modelTag(m, ctx), size,
+        m.state === "not_downloaded" ? kindWord(m, ctx) : null,
         getControls(m, ctx, locked)]);
     }
-    return el("li", { class: "bench-model", title: m.tag }, [head,
+    // A build row (a smaller or larger size of a model) says in its tooltip what the size trades off.
+    return el("li", { class: "bench-model", title: m.quant ? ctx.t("benchmark.model.quant_why") : m.tag }, [head,
       downloaded ? blockedLine(m, ctx, locked) : null,
+      // What a click left in this row: a download that could not start, in plain words, beside its Download button.
+      noteIn("model-" + m.id, last, ctx),
       // A failed llama.cpp step of this row: what it said, its log, and the button above to try again.
       m.failed ? kit.failure({ line: m.failed.text, fix: ctx.t("benchmark.model.failed_fix"),
         onOpenLog: m.failed.logRef ? function () { ctx.openRef(m.failed.logRef); } : null }) : null,
@@ -282,7 +313,8 @@
   /** The texts, the language, the models and Compare. */
   function drawSetup(state, ctx, locked) {
     const t = ctx.t;
-    const note = state.note && state.note.card === "setup" ? state.note : null;
+    // A model row's note (a download that could not start) is drawn in the list, so a change of it redraws here.
+    const note = state.note && (state.note.card === "setup" || String(state.note.card).indexOf("model-") === 0) ? state.note : null;
     redraw("setup", [state.textsFrom, state.languages, state.engines, state.listed, state.models, state.why, locked,
       Boolean(state.confirm), note], function () {
       const texts = el("fieldset", { class: "bench-set bench-set-row" }, [el("legend", { text: t("benchmark.texts.title") }),
@@ -590,7 +622,8 @@
   /** The one closed section with everything else. */
   function drawAdvanced(state, ctx, locked) {
     advanced.update({ title: ctx.t("benchmark.advanced.title") });
-    const note = state.note && ["count", "quick", "tools"].indexOf(state.note.card) >= 0 ? state.note : null;
+    const note = state.note && (["count", "quick", "tools"].indexOf(state.note.card) >= 0
+      || String(state.note.card).indexOf("model-") === 0) ? state.note : null;
     redraw("advanced", [state.models, state.variants, state.textsFrom, state.full, state.selected, state.requests, state.quick,
       state.translation, state.runs, state.result, state.dev, locked, note], function () {
       return [

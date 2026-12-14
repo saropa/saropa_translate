@@ -685,9 +685,12 @@ export function llamaOutcome(ctx: TabContext): LlamaOutcome | null {
  * The confirmation of Install or Download, naming what will be downloaded and where (style guide 7.3 and 7.4).
  * *anchor* is the card it is asked in (Compare Models asks in the model's row).
  */
-export function llamaConfirm(ctx: TabContext, act: "install" | "download", anchor: string = LLAMA_ANCHOR): ConfirmRequest | null {
+export function llamaConfirm(ctx: TabContext, act: "install" | "download", anchor: string = LLAMA_ANCHOR,
+  quant?: string): ConfirmRequest | null {
   const s = llamaStatus(ctx);
-  const q = s?.quants.find((r) => r.chosen);
+  // *quant* names another build a Compare Models row offers; it must be one the status lists, else the chosen one is
+  // asked for. A name the status no longer lists asks nothing (null), never a different download.
+  const q = quant ? s?.quants.find((r) => r.quant === quant) : s?.quants.find((r) => r.chosen);
   if (!s || !q) {
     return null;
   }
@@ -893,8 +896,11 @@ export async function runLlamaPending(p: LlamaPending, ctx: TabContext): Promise
   const m = mem(ctx);
   const s = llamaStatus(ctx);
   const chosen = s?.quants.find((r) => r.chosen)?.quant || null;
-  // The confirmed quant must still be the one the status offers: a token can never fetch another download.
-  if (m.busy || !s || (p.act === "download" && (!p.quant || p.quant !== chosen))) {
+  // The confirmed quant must still be one the status offers now: the chosen one, or another build that is listed as
+  // not downloaded and fitting this PC (a Compare Models row). A token never fetches a name the status does not list.
+  const offered = !!p.quant && (p.quant === chosen
+    || !!s?.quants.some((r) => r.quant === p.quant && !r.downloaded && r.fits !== false));
+  if (m.busy || !s || (p.act === "download" && !offered)) {
     ctx.refresh();
     return;
   }

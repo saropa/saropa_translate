@@ -306,11 +306,13 @@ describe("benchmark tab: the model list", () => {
     assert.equal(harness().state().why, null);
   });
 
-  it("a row's Download asks in that row, and only its click pulls the model", async () => {
+  it("a row's Download is a direct request in that row (the host redeems the click; no second card)", async () => {
     const h = harness({ engines: status(["qwen3.5:9b"]) });
     await h.op("download", { id: "B" });
     assert.equal(h.runs.length, 0);
     assert.equal(h.asked[0].anchor, "model-B");
+    // Owner ruling: the first click is the go-ahead, so the request is marked direct and the host redeems it at once.
+    assert.equal(h.asked[0].direct, true);
     assert.match(h.asked[0].text, /Download Index-Translate, 5.8 GB/);
     await h.confirm();
     assert.deepEqual(h.runs[0].args, ["engines", "pull", INDEX, "--format", "jsonl"]);
@@ -342,6 +344,59 @@ describe("benchmark tab: the model list", () => {
     assert.deepEqual([model.state, model.selected, model.blocked], ["downloaded", true, null]);
     await h.op("compare");
     assert.match(h.runs[0].args.join(" "), /--candidates \S*Q4/);
+  });
+
+  describe("other builds of Qwen 4", () => {
+    const q4 = "qwen4-35b-a3b@llama.cpp";
+    const plan = { counts: { A: 40, Q4: 40 }, tags: { A: "qwen3.5:9b", Q4: q4 }, languages: ["de"] };
+    // The owner's PC: the 32 GB build is on disk and chosen; four smaller ones are listed, one too big for this PC.
+    const quant = (name: string, gb: number, extra: Record<string, unknown> = {}) =>
+      ({ quant: name, download_gb: gb, downloaded: false, chosen: false, fits: true, ...extra });
+    const llamacpp = { model: q4, next: "ready", in_use: false, ram: { free_gb: 20 }, disk: { enough: true }, quants: [
+      quant("UD-IQ4_XS", 32.04, { downloaded: true, chosen: true }), quant("UD-Q3_K_XL", 30.88), quant("UD-Q2_K_XL", 27.68),
+      quant("UD-IQ2_XXS", 23.39), quant("UD-IQ1_S", 21.27), quant("UD-Q8_0", 60, { fits: false })] };
+    const make = () => harness({ data: data({ plans: { small: plan, full: plan } }), engines: { ...status(["qwen3.5:9b"]), llamacpp } });
+
+    it("lists each fitting build that is not on disk and not chosen, as its own not-downloaded row", () => {
+      const rows = make().state().models.filter((m: { quant?: string }) => m.quant);
+      assert.deepEqual(rows.map((m: { quant: string }) => m.quant), ["UD-Q3_K_XL", "UD-Q2_K_XL", "UD-IQ2_XXS", "UD-IQ1_S"]);
+      const first = rows[0];
+      assert.equal(first.name, "Qwen 4 UD-Q3_K_XL");
+      assert.equal((first.bytes / 1e9).toFixed(1), "30.9");
+      // Display only: not on disk, never ticked, nothing blocks or compares it.
+      assert.deepEqual([first.state, first.get, first.selected, first.variant], ["not_downloaded", "download", false, false]);
+    });
+
+    it("one Download click asks directly for exactly that build, and the run downloads it", async () => {
+      const h = make();
+      await h.op("download", { id: "Q4@UD-Q2_K_XL" });
+      assert.equal(h.asked[0].direct, true);
+      assert.equal(h.asked[0].anchor, "model-Q4@UD-Q2_K_XL");
+      assert.match(h.asked[0].text, /27\.7 GB/);
+      assert.deepEqual(h.asked[0].data, { kind: "llamacpp", act: "download", quant: "UD-Q2_K_XL" });
+      await h.confirm();
+      assert.deepEqual(h.runs[0].args, ["llamacpp", "download", "--quant", "UD-Q2_K_XL", "--format", "jsonl"]);
+      assert.equal(h.runs[0].ownerGo, true);
+      assert.ok(h.checks.includes("engines"));
+    });
+
+    it("offers nothing for a build that is on disk, too big, or not listed", async () => {
+      const h = make();
+      await h.op("download", { id: "Q4@UD-IQ4_XS" });
+      await h.op("download", { id: "Q4@UD-Q8_0" });
+      await h.op("download", { id: "Q4@invented" });
+      assert.equal(h.asked.length, 0);
+      assert.equal(h.runs.length, 0);
+    });
+
+    it("adds no rows while the program is too big for this PC or the model is not the status's", () => {
+      const none = harness({ data: data({ plans: { small: plan, full: plan } }),
+        engines: { ...status(["qwen3.5:9b"]), llamacpp: { ...llamacpp, next: "no_fit" } } });
+      assert.equal(none.state().models.filter((m: { quant?: string }) => m.quant).length, 0);
+      const other = harness({ data: data({ plans: { small: plan, full: plan } }),
+        engines: { ...status(["qwen3.5:9b"]), llamacpp: { ...llamacpp, model: "other@llama.cpp" } } });
+      assert.equal(other.state().models.filter((m: { quant?: string }) => m.quant).length, 0);
+    });
   });
 });
 

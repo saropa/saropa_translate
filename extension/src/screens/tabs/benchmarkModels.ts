@@ -179,12 +179,59 @@ export interface ModelView extends Facts {
   selected: boolean;
   /** What the last llama.cpp step of this row said when it failed, with its log. */
   failed: { text: string; logRef: string | null } | null;
+  /**
+   * Set only on a row for one smaller or larger build (quant) of a llama.cpp model that is not on this PC. The row is
+   * display-only for ticking and comparing; its Download fetches exactly this build.
+   */
+  quant?: string;
+}
+
+/** The separator between a model's id and a quant name in a quant row's id (a quant name never contains it). */
+const QUANT_SEP = "@";
+
+/**
+ * One row per other build of a llama.cpp model: not on disk, not the chosen one, and fitting this PC. Lets a person
+ * find a smaller build (lower quality, faster, less memory) of a model whose chosen build is too big or too slow.
+ */
+function quantRows(ctx: TabContext, base: ModelView): ModelView[] {
+  const status = enginesData(ctx)?.llamacpp;
+  // Only the model the llama.cpp status describes has these builds; a status for another model says nothing here.
+  if (!status || status.model !== base.tag || status.next === "no_fit") {
+    return [];
+  }
+  return status.quants
+    // fits === false means the build is too big for this PC; an older tool leaves it unset, which is not a refusal.
+    .filter((q) => !q.downloaded && !q.chosen && q.fits !== false)
+    .map((q): ModelView => ({
+      ...base, id: `${base.id}${QUANT_SEP}${q.quant}`, name: `${base.name} ${q.quant}`, quant: q.quant,
+      state: "not_downloaded", bytes: q.download_gb * 1e9, inUse: false, blocked: null, selected: false, variant: false,
+      ownFiles: false, older: base.older,
+      // The program may still be missing: then the row offers its install first, exactly as the model's own row does.
+      get: status.next === "install" || status.next === "upgrade" ? "program" : status.disk?.enough === false ? "no_disk" : "download",
+      // The last step's failure is said once, on the model's own row, not under every build.
+      failed: null,
+    }));
 }
 
 /** The listed models and their variants, each with its facts. */
 export function modelViews(ctx: TabContext, data: BenchData, size: BenchSize, chosen: readonly string[]): ModelView[] {
   const tags = tagsOf(data, size);
   const llama = llamaOutcome(ctx);
+  const rows = modelViewsBase(ctx, tags, llama, chosen);
+  const out: ModelView[] = [];
+  for (const row of rows) {
+    out.push(row);
+    // Other builds sit after their model's own row, only for a model's main row, never for a setting variant.
+    if (!row.variant && isLlamaTag(row.tag)) {
+      out.push(...quantRows(ctx, row));
+    }
+  }
+  return out;
+}
+
+/** The listed models and their variants, without the other builds. */
+function modelViewsBase(ctx: TabContext, tags: Record<string, string>, llama: ReturnType<typeof llamaOutcome>,
+  chosen: readonly string[]): ModelView[] {
   return CANDIDATE_IDS.filter((id) => tags[id] && listedModel(id)).map((id) => {
     const model = listedModel(id)!;
     const facts = factsNow(ctx, tags[id]);
@@ -205,6 +252,8 @@ export interface DownloadPending {
   kind: "modelDownload";
   tag: string;
   name: string;
+  /** The row's id, so a refusal is said in that row's card. */
+  id: string;
 }
 
 /** The card id of a model's row: its question and progress open there. */
@@ -224,7 +273,10 @@ export function downloadRequest(ctx: TabContext, data: BenchData, size: BenchSiz
   if (isLlamaTag(view.tag)) {
     const program = view.get === "program" || view.blocked?.why === "program";
     const act = program ? "install" : view.get === "download" ? "download" : null;
-    return act ? llamaConfirm(ctx, act, anchor) : null;
+    // A quant row downloads exactly its own build; a model's own row downloads the chosen one (quant undefined).
+    const request = act ? llamaConfirm(ctx, act, anchor, view.quant) : null;
+    // Owner ruling: the row's button is the go-ahead; no second card (progress and Stop show in the row).
+    return request ? { ...request, direct: true } : null;
   }
   if (view.get !== "download") {
     return null;
@@ -235,15 +287,25 @@ export function downloadRequest(ctx: TabContext, data: BenchData, size: BenchSiz
     text: gb ? ctx.t("Download {model}, {size} GB, to this PC so it can be compared?", { model: view.name, size: gb })
       : ctx.t("Download {model} to this PC so it can be compared?", { model: view.name }),
     action: ctx.t("Download"),
-    data: { kind: "modelDownload", tag: view.tag, name: view.name } satisfies DownloadPending,
+    data: { kind: "modelDownload", tag: view.tag, name: view.name, id: view.id } satisfies DownloadPending,
+    // Owner ruling: a download is cancelable, so the row's button starts it at once (host redeems it as the click).
+    direct: true,
   };
 }
 
 /** The confirmed download of an Ollama model; its progress and any failure show in the model's row. */
 export async function runDownload(pending: DownloadPending, ctx: TabContext): Promise<void> {
   say(ctx, null);
-  await ctx.run({ label: ctx.t("Downloading {version}", { version: pending.name }), script: "translate",
+  const outcome = await ctx.run({ label: ctx.t("Downloading {version}", { version: pending.name }), script: "translate",
     args: ["engines", "pull", pending.tag, "--format", "jsonl"], ownerGo: true, repeat: "confirm", log: "always" });
+  // Fix (owner bug: the click did nothing visible): a start refused before any child ran (another run under way on
+  // this screen, tool files missing, screens in sample mode) never reaches the run bar, and this outcome was
+  // dropped, so the click ended silently. A run that started (runId set) shows its own progress and failure on the
+  // bar in the row; only a refused start is said here, in the same row, with what to do.
+  if (!outcome.ok && !outcome.runId) {
+    say(ctx, { level: "problem", key: "benchmark.note.download_refused", params: { model: pending.name, reason: outcome.summary },
+      card: modelCard(pending.id) });
+  }
   // The row moves under Downloaded once the status is read again; a failure stays on the run bar in the row.
   ctx.requestCheck("engines", "download");
   ctx.refresh();

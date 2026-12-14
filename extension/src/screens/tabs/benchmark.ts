@@ -307,7 +307,7 @@ function view(ctx: TabContext): object {
   const run = shownRun(ctx, data);
   const chosen = chosenNow(ctx, data);
   const engines = enginesState(ctx);
-  const models = modelViews(ctx, data, sel.size, chosen).map((m) => ({ ...m, name: nameOf(ctx, m.id, m.tag) }));
+  const models = modelViews(ctx, data, sel.size, chosen).map((m) => ({ ...m, name: m.quant ? m.name : nameOf(ctx, m.id, m.tag) }));
   const offered = languagesFor(ctx, data, sel);
   const lang = language(ctx, data, sel);
   const hasProject = !!projectName(ctx);
@@ -468,6 +468,8 @@ async function compare(ctx: TabContext, files: BenchFiles, data: BenchData): Pro
       { count: total, models: names }),
     action: ctx.t("Send {count} Requests", { count: total }),
     data: { kind: "compare", args: exact } satisfies Pending,
+    // Owner ruling: Compare's own click is the go-ahead; progress and Stop show in its card (nothing is written).
+    direct: true,
   });
 }
 
