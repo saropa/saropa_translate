@@ -151,3 +151,16 @@ Review of `03ab1226` (medium) and an inspection of how the per-folder dry runs r
 ### Localization inventory
 
 `contract.test.js` requires every `t()` text to be in `extension/l10n/bundle.l10n.json` and no stale entry. Five preview sentences were missing and three replaced entries were stale; the bundle was regenerated with `node tools/l10n.js` (English only, other locales untouched).
+
+## Same language in two uncovered folders
+
+Defect: `ondisk.found_regional` kept one entry per locale tag, so a regional locale present in two folders no resource reads (for example `en-GB` in both) was reported for the first folder only, and the card offered Set Up This Folder for that folder alone. A configured tag was also dropped whatever its folder, so after the first folder was set up the second folder of the same language disappeared from the scan.
+
+Change:
+
+- The scan keys findings by (language, folder). The same language in two folders is two `found_on_disk` rows; the JSON shape is unchanged (additive, existing consumers read the same fields).
+- A language already in the settings is a finding only for a folder that no resource reads (no resource pattern folder, no resource English file). A configured language in a folder a resource reads is not reported.
+- `add-folder-set` is unchanged in validation: it accepts a folder the scan reports as uncovered, and the project's language list takes a tag only when it is not already present (case and separator folded), so setting up a second folder for a listed language leaves one entry.
+- The Translate card builds one block per uncovered folder with its own Set Up This Folder button and preview, in the found card and, when the language is already in the settings, in the normal regional card (which then raises attention, the button being its fix). Languages in a block are listed once; Add Found Regional English sends each covered language once.
+
+Tests: `test_variants_ondisk` 14 of 14, `test_projconf_folder_set` 13 of 13, `test_projconf` 49 of 49, `test_cli_json_flags` 25 of 25, `translate.screen` 100 of 100, `translate.controller` 142 of 142, `scripts/build.py check` PASS.

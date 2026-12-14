@@ -1978,7 +1978,8 @@ function regionalOpLine(ctx: TabContext): void {
 async function addFoundRegional(ctx: TabContext): Promise<void> {
   const folder = ctx.project?.folder;
   const found = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional?.found || [];
-  const locales = found.filter((f) => f.covered).map((f) => f.locale);
+  // One tag per language: the same language read through two folders is one entry in the settings, never two.
+  const locales = [...new Set(found.filter((f) => f.covered).map((f) => f.locale))];
   const note = (level: "ok" | "problem", line: string, logRef?: string | null): void => {
     ctx.memory.regionalFoundNote = { level, line, ...(logRef ? { logRef } : {}) };
   };

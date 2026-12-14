@@ -402,6 +402,25 @@ describe("translate check kind", () => {
     assert.equal(none.regional!.found, undefined);
   });
 
+  it("keeps the same language found in two folders as two rows, with one preview per folder", async () => {
+    const found = [{ locale: "en-GB", folder: "a/msgs", covered: false }, { locale: "en-GB", folder: "b/msgs", covered: false }];
+    const calls: string[][] = [];
+    const ctx = {
+      project: { name: "proj", folder: FOLDER }, data: "D", exists: () => false,
+      cli: async (args: string[]) => {
+        calls.push(args);
+        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit",
+          ...(args[0] === "projconf" ? { json: { schema: "project-config-change.v1", applied: false, dry_run: true, refused: [],
+            preview: { lines: ["+ resources:"], resources_pinned: [] } } }
+            : { variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: found } } }[args[0]]) } as CliResult;
+      },
+    } as unknown as CheckContext;
+    const data = await runTranslateFacts(ctx, () => null);
+    assert.deepEqual(data.regional!.found, found);
+    assert.deepEqual(calls.filter((c) => c[0] === "projconf").map((c) => c[6]).sort(), ["a/msgs", "b/msgs"]);
+    assert.deepEqual(Object.keys(data.regional!.previews!).sort(), ["a/msgs", "b/msgs"]);
+  });
+
   it("previews Set Up This Folder per uncovered folder with a read-only dry run, and says why when it cannot", async () => {
     const found = [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "assets/words", covered: false },
       { locale: "en-CA", folder: "bad", covered: false }, { locale: "en-NZ", folder: "lib/l10n", covered: true }];

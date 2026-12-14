@@ -1146,32 +1146,33 @@
     // WS27: with regional versions of other languages the card is Create Regional Varieties.
     const other = Boolean(r.otherLanguages);
     const varietyNotes = varietyBlocks();
+    // The uncovered folders (a language may be in several): one block each, built once for both branches of the card.
+    const looseFound = (r.found || []).filter(function (f) { return !f.covered; });
+    const names = function (list) { return regionalNames(Array.from(new Set(list.map(function (f) { return f.locale; })))); };
+    // One block per folder no file set covers: its languages, the folder (a link), and its own fix button, so a
+    // click names exactly the folder it sets up. A failed set-up also offers Open Languages, where the file set can
+    // be added by hand (the failure line says why the automatic way could not).
+    const looseBlocks = Array.from(new Set(looseFound.map(function (f) { return f.folder || "."; }))).map(function (folder) {
+      const here = looseFound.filter(function (f) { return (f.folder || ".") === folder; });
+      return el("div", { class: "kit-stack" }, [
+        el("p", { text: t("translate.regional.found_loose", { languages: names(here) }) }),
+        // The folder opens in the file manager (a link) when the host issued a token for it; plain path otherwise.
+        el("p", { class: "kit-log" }, (r.folderRefs && r.folderRefs[folder])
+          ? kit.button({ label: folder, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
+          : el("code", { class: "kit-path", text: folder })),
+        // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
+        folderPreview(r, folder),
+        el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.set_up"), kind: "secondary",
+          busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); } }))
+      ]);
+    });
     if (!r.locales.length && r.found && r.found.length) {
       // Regional English files exist on disk but the settings do not list them. The card says so and carries the fix:
-      // Add Found Regional English for files a settings resource already reads, and a plain sentence plus Open
-      // Languages for a folder no resource covers (a file set must be added first, which only Setup > Languages does).
+      // Add Found Regional English for files a settings resource already reads, and Set Up This Folder, one per
+      // folder, for a folder no resource covers (the same language in two folders gets a button for each).
       const covered = r.found.filter(function (f) { return f.covered; });
-      const loose = r.found.filter(function (f) { return !f.covered; });
-      const names = function (list) { return regionalNames(list.map(function (f) { return f.locale; })); };
-      const folders = Array.from(new Set(loose.map(function (f) { return f.folder || "."; })));
+      const loose = looseFound;
       const note = r.foundNote || null;
-      // One block per folder no file set covers: its languages, the folder (a link), and its own fix button, so a
-      // click names exactly the folder it sets up. A failed set-up also offers Open Languages, where the file set can
-      // be added by hand (the failure line says why the automatic way could not).
-      const looseBlocks = folders.map(function (folder) {
-        const here = loose.filter(function (f) { return (f.folder || ".") === folder; });
-        return el("div", { class: "kit-stack" }, [
-          el("p", { text: t("translate.regional.found_loose", { languages: names(here) }) }),
-          // The folder opens in the file manager (a link) when the host issued a token for it; plain path otherwise.
-          el("p", { class: "kit-log" }, (r.folderRefs && r.folderRefs[folder])
-            ? kit.button({ label: folder, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
-            : el("code", { class: "kit-path", text: folder })),
-          // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
-          folderPreview(r, folder),
-          el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.set_up"), kind: "secondary",
-            busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); } }))
-        ]);
-      });
       view.regional.appendChild(card("regional", t("translate.regional.title"), "attention", t("translate.regional.word_found"), [
         el("p", { class: "kit-muted", text: t("translate.regional.about") }),
         covered.length ? el("p", { text: t("translate.regional.found_covered", { languages: names(covered) }) }) : null,
@@ -1235,7 +1236,9 @@
     // Texts the rules cannot make never raise it: no button changes that, so they are a plain note below.
     // WS27: a regional note with its fix in this card raises it too (each note carries its button or sentence).
     const noteWaits = varietyNotes.attention && state.approval !== "read_only";
-    const level = !waiting && !noteWaits ? "ok" : state.approval === "read_only" ? "neutral" : "attention";
+    // A folder no file set covers (a second folder of a language already set up) raises it too: its own Set Up This
+    // Folder button below is the fix, so the warning always has one in the same card.
+    const level = !waiting && !noteWaits && !looseBlocks.length ? "ok" : state.approval === "read_only" ? "neutral" : "attention";
     // Adapt with the Model: offered only when a language has its adapt switch on; its click asks first.
     // Fix: when a note already offered Adapt with the Model, the card showed the same button a second time.
     const adapt = state.varieties && state.varieties.adapt && !writeBlocked() && state.translation && !varietyNotes.adapt
@@ -1258,6 +1261,9 @@
       varietyNotes.node,
       varietyRefusal(),
       view.regionalButton || adapt ? el("div", { class: "kit-actions" }, [view.regionalButton, adapt]) : null,
+      // Folders of regional English no file set reads, each with its own Set Up This Folder (also when the language
+      // is already in the settings through another folder).
+      looseBlocks.length ? el("div", { class: "kit-stack" }, looseBlocks.concat([el("p", { class: "kit-muted", text: t("translate.regional.found_loose_fix") })])) : null,
       // The outcome of Add Found Regional English: its languages are listed now, so this branch must say they were added.
       foundNoteNodes(r.foundNote || null),
       // Undo of the last rules run (Create, Remake, Replace With Rules), or how the Undo ended (shared kit.undoLine).

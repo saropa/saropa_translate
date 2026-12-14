@@ -127,6 +127,21 @@ class FolderSetTests(_Case):
         code, doc = self.change("add-folder-set", EXTRA)
         self.assertEqual((code, doc["refused"][0]["reason_key"]), (1, "projconf.refused.invalid_value"))
 
+    def test_same_language_in_two_folders_sets_up_each_without_duplicating_it(self):
+        """A second folder holding a language the first set-up already added is set up too; the tag is listed once."""
+        _write(self.project / "more/pages" / "app_en_GB.arb", {"@@locale": "en_GB", "hello": "Hello"})
+        code, doc = self.change("add-folder-set", EXTRA)
+        self.assertEqual((code, doc["applied"]), (0, True))
+        code, doc = self.change("add-folder-set", "more/pages")
+        self.assertEqual((code, doc["applied"], doc["refused"]), (0, True, []))
+        copy = json.loads(self.copy_file().read_text(encoding="utf-8"))
+        # The language is listed once even though two sets read it.
+        self.assertEqual([t for t in copy["locales"] if t.lower().replace("_", "-") == "en-gb"], ["en-GB"])
+        self.assertEqual([r["pattern"] for r in copy["resources"][1:]],
+                         [f"{EXTRA}/app_{{file_tag}}.arb", "more/pages/app_{file_tag}.arb"])
+        self.assertEqual(copy["resources"][2]["locales"], ["en-GB"])
+
+
 class FolderSetPreviewTests(_Case):
     """``change --dry-run``: the same op on an in-memory copy, shown and never written."""
 

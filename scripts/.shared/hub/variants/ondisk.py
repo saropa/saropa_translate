@@ -140,7 +140,7 @@ def folder_set(root: Path, config, folder: str) -> FolderSet | None:
 
 
 def found_regional(root: Path, config) -> tuple[FoundRegional, ...]:
-    """Rule-made English locales on disk that ``config.locales`` does not list, in walk order.
+    """Rule-made English (language, folder) pairs on disk that no settings resource reads, in walk order.
 
     Two generic passes, both driven by the project's own files and settings:
 
@@ -158,19 +158,30 @@ def found_regional(root: Path, config) -> tuple[FoundRegional, ...]:
     # The English files and folders the settings already read, to tell a covered set from an uncovered one.
     covered_sources = {str(res.cfg.get("source", "")).replace("\\", "/") for res in config.resources}
     patterns = _patterns(config)
-    found: dict[str, FoundRegional] = {}
+    # Folders a settings resource reads language files from: a configured language whose files sit anywhere else is
+    # a second, unread folder of that language (see ``keep``).
+    covered_folders = {pfolder for pfolder, _, _ in patterns}
+    # One entry per (language, folder): the same language in two folders is two findings, one per folder, so each
+    # folder gets its own Set Up This Folder. Keyed by the folded tag and the folder.
+    found: dict[tuple[str, str], FoundRegional] = {}
 
     def keep(tag: str, source: str, folder: str, covered: bool) -> None:
-        """Record *tag* once, unless it is not a rule locale, is configured, or an earlier set already named it."""
+        """Record *tag* once per folder, unless it is not a rule locale or its folder is already read."""
         canonical = english.rule_locale(tag)
-        if canonical is None or fold(tag) in configured:
+        if canonical is None:
             return
-        # An earlier set named it: keep that one, unless this one is covered and the earlier was not (a covered
-        # set is the one the Add button can act on, so it must win over an uncovered duplicate).
-        earlier = found.get(fold(tag))
+        # A configured language is a finding only for a folder no resource reads (a second folder of the same
+        # language). Fix: a configured tag was dropped whatever its folder, so after the first folder was set up the
+        # second folder of the same language vanished and could never be set up.
+        if fold(tag) in configured and (covered or folder in covered_folders or (source and source in covered_sources)):
+            return
+        key = (fold(tag), folder)
+        # An earlier set named it for this folder: keep that one, unless this one is covered and the earlier was not
+        # (a covered set is the one the Add button can act on, so it must win over an uncovered duplicate).
+        earlier = found.get(key)
         if earlier is not None and (earlier.covered or not covered):
             return
-        found[fold(tag)] = FoundRegional(canonical, source, folder, covered)
+        found[key] = FoundRegional(canonical, source, folder, covered)
 
     root = Path(root)
     for folder, files in detect._walk(root):  # noqa: SLF001 - the one folder walk, shared so skips stay identical

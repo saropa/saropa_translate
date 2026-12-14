@@ -64,6 +64,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 ### Fixed
 - Agent-session markers are removed from a child process only when the owner started it (a click, the saved opt-in such as idle runs or steps set to run by themselves, the helper started by either); read-only checks, status polls and preview servers keep the environment they inherited, so the hub can tell an agent-driven start from the owner's click and the guard is unchanged.
+- Regional English found in two unread folders now offers Set Up This Folder for each folder, not only the first: the scan reports every language and folder pair, a language already in the settings is still found in a folder no file set reads, and setting up the second folder never lists the language twice.
 - The benchmark report JSON no longer carries a null `quant` key on every model when `bench_run --quant` was not given; the key appears only for a contestant that ran at a fixed size.
 - The brief check no longer draws a warning without its button: when Undo is withheld, or the English changed with every text already fixed, the warning names Open File as its fix and the result offers that button; the contract notes Undo is armed at the first check that finds a change.
 - For Translators: Select All Shown ticks only the rows drawn, every row error says what failed and what to do with a Try Again button, and the not-part-of-this-tab line has an Open Problems button.

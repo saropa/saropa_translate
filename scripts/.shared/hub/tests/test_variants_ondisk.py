@@ -103,6 +103,29 @@ class OnDiskTests(unittest.TestCase):
         config = _config([self.resource], ["de"], english_variants={"enabled": False})
         self.assertEqual(ondisk.found_regional(self.root, config), ())
 
+    def test_same_locale_in_two_uncovered_folders_is_reported_for_each(self):
+        """One regional language in two unread folders is two findings, so each folder can be set up."""
+        for folder in ("alpha/msgs", "beta/msgs"):
+            _touch(self.root, f"{folder}/words_en_AU.arb")
+        config = _config([self.resource], ["de", "en-GB"])
+        found = ondisk.found_regional(self.root, config)
+        self.assertEqual(sorted((f.locale, f.folder, f.covered) for f in found),
+                         [("en-AU", "alpha/msgs", False), ("en-AU", "beta/msgs", False)])
+
+    def test_configured_locale_in_a_second_unread_folder_is_still_reported(self):
+        """A language already in the settings is a finding in a folder no resource reads, not in the read folder."""
+        _touch(self.root, "second/words_en_GB.arb")
+        config = _config([self.resource], ["de", "en-GB"])
+        found = ondisk.found_regional(self.root, config)
+        self.assertEqual([(f.locale, f.folder, f.covered) for f in found], [("en-GB", "second", False)])
+
+    def test_set_up_of_the_second_folder_does_not_duplicate_the_language(self):
+        """folder_set offers the configured tag for the second folder; the settings list stays free of duplicates."""
+        _touch(self.root, "second/words_en_GB.arb")
+        config = _config([self.resource], ["de", "en-GB"])
+        spec = ondisk.folder_set(self.root, config, "second")
+        self.assertEqual((spec.folder, spec.locales), ("second", ("en-GB",)))
+
     def test_folder_set_borrows_the_shape_and_english_file_of_the_matching_resource(self):
         """A folder with only regional files becomes a set with the resource's adapter, English file and name shape."""
         for tag in ("en_NZ", "en_IE"):

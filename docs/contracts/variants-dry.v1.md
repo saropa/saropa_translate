@@ -19,7 +19,7 @@ Exit `0`; `2` usage or settings error (nothing on stdout).
 | `stale` | list | `{resource, key, locale}`: holds a value the rules no longer make |
 | `errors` | list | `{resource, key, locale, detail}` |
 | `varieties` | object | WS27 (additive): the region varieties of languages whose settings have an explicit `varieties.<lang>.base`. Empty lists and `{}` when none |
-| `found_on_disk` | list | Additive: `{locale, source, folder, covered}` per rule-made English locale whose file exists in the project but is not in the settings' `locales`. `covered` is true when a settings resource already reads that set (adding the language is enough), false when no resource covers the folder. `[]` when none, or when regional English is turned off |
+| `found_on_disk` | list | Additive: `{locale, source, folder, covered}` per (rule-made English locale, folder) pair whose file exists in the project and is not read by a settings resource: the same locale in two folders is two rows. A locale that is not in the settings' `locales` is listed for every folder; a locale already in `locales` is listed only for a folder no resource reads (a second folder of it). `covered` is true when a settings resource already reads that set (adding the language is enough), false when no resource covers the folder. `[]` when none, or when regional English is turned off |
 
 `varieties`:
 

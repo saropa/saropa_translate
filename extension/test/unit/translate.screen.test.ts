@@ -508,6 +508,21 @@ describe("translate screen states", () => {
     assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 
+  it("the same language in two uncovered folders gets a Set Up This Folder for each, also when it is already in the settings", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const found = [{ locale: "en-AU", folder: "one/msgs", covered: false }, { locale: "en-AU", folder: "two/msgs", covered: false }];
+    // Nothing set up yet: the found card lists both folders, one button each, each naming its own folder.
+    const empty = { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 };
+    const fresh = show("ready", { regional: { ...empty, found } });
+    assert.equal(fresh.panel.querySelectorAll("button").filter((b) => b.textContent === "Set Up This Folder").length, 2);
+    // The language is already in the settings (first folder set up): the normal card still offers the second folder.
+    const later = show("ready", { regional: { ...base.regional, found: [found[1]] } });
+    assert.match(later.panel.textContent, /two\/msgs/);
+    button(later.panel, "Set Up This Folder").click();
+    const sent = later.posted[later.posted.length - 1];
+    assert.deepEqual([sent.op, sent.args], ["regionalSetUpFolder", { folder: "two/msgs" }]);
+  });
+
   it("each uncovered folder has a closed Preview change section with the lines, or the reason there is none", () => {
     const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
     const empty = { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 };
