@@ -16,7 +16,7 @@ import { describe, it } from "node:test";
 import { EnginesData, LLAMA_ARGS, ONLINE_ARGS, REFRESH_ARGS, STATUS_ARGS, legacyView, runEngines } from "../../src/checks/kinds/engines";
 import { KEYS_ARGS, runKeys } from "../../src/checks/kinds/keys";
 import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
-import { EnginesView, buildView, controller } from "../../src/screens/tabs/engines";
+import { EnginesView, applyLocaleChoice, buildView, controller } from "../../src/screens/tabs/engines";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -662,7 +662,8 @@ describe("engines actions", () => {
   it("use for one language runs on its click with the model's id and offers Undo of that change", async () => {
     const c = context("current", { outcome: { json: { ok: true, locale: "de", model: "qwen3", version: "qwen3:8b", undo_id: "abc123" } } });
     const lang = (c.checks.get("project")!.data as { languages: { locale: string }[] }).languages[0].locale;
-    await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: lang }, c.ctx);
+    // W11: the choice is applied from Setup > Languages (languages.ts calls applyLocaleChoice); the row menu only opens that page.
+    await applyLocaleChoice(c.ctx, "useForLanguage", { tag: "qwen3:8b", locale: lang });
     assert.equal(c.asked.length, 0, "no question first");
     assert.deepEqual(c.runs[0].args, ["models", "choose", "qwen3", "--version", "qwen3:8b", "--locale", lang, "--json"]);
     assert.notEqual(c.runs[0].ownerGo, true, "no model is loaded or downloaded");
@@ -678,14 +679,23 @@ describe("engines actions", () => {
     assert.deepEqual([after.tone, after.token], ["ok", null]);
     // A language the project does not have is refused: nothing runs.
     const e = context("current");
-    await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: "xx-nowhere" }, e.ctx);
+    await applyLocaleChoice(e.ctx, "useForLanguage", { tag: "qwen3:8b", locale: "xx-nowhere" });
     assert.equal(e.runs.length + e.asked.length, 0);
+  });
+
+  it("W11: the row menu's Use for One Language runs nothing; it opens Setup > Languages", async () => {
+    const c = context("current");
+    const opened: unknown[] = [];
+    (c.ctx as unknown as { open: (tab: unknown) => void }).open = (tab) => { opened.push(tab); };
+    await controller.handle("useForLanguage", { tag: "qwen3:8b" }, c.ctx);
+    assert.deepEqual(opened, ["languages"]);
+    assert.equal(c.runs.length + c.asked.length, 0);
   });
 
   it("use the default for a language runs clear-locale on its click; nothing set means no Undo", async () => {
     const c = context("current", { outcome: { json: { ok: true, locale: "de", removed: false, undo_id: null } } });
     const lang = (c.checks.get("project")!.data as { languages: { locale: string }[] }).languages[0].locale;
-    await controller.handle("defaultForLanguage", { locale: lang }, c.ctx);
+    await applyLocaleChoice(c.ctx, "defaultForLanguage", { locale: lang });
     assert.deepEqual(c.runs[0].args, ["models", "clear-locale", lang, "--json"]);
     assert.equal((controller.state(c.ctx) as EnginesView).localeUndo, null);
   });

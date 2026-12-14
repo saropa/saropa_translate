@@ -390,3 +390,24 @@ describe("languages screen", () => {
       args: { id: "E3", locale: "de", on: false } });
   });
 });
+
+// W11: the model each language uses moved here from the Models row menu (language first, Undo in the card).
+describe("languages: the model for each language (W11)", () => {
+  it("declares the per-language model controls and anchors their clicks and Undo in the model card", () => {
+    const fns = controller.controls.map((c) => c.fn);
+    for (const fn of ["models.choose", "models.clear_locale", "models.locale_undo"]) {
+      assert.ok(fns.includes(fn), fn);
+    }
+    assert.equal(controller.anchor!("useModel", { locale: "de", tag: "x" }, fakeCtx(results()).ctx), "models");
+    assert.equal(controller.anchor!("oneClick", "undo:table", fakeCtx(results()).ctx), "models");
+  });
+
+  it("says the model list is not read before the engine check answers, and draws a row per language", () => {
+    const state = languagesState(fakeCtx(results()).ctx);
+    assert.equal(state.localeModels, null);
+    const l = screen(state);
+    const text = l.root.textContent;
+    assert.ok(text.includes("Model for each language"), "the card is drawn");
+    assert.ok(text.includes("The downloaded models have not been read yet."));
+  });
+});

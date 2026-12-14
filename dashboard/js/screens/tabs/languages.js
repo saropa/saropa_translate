@@ -276,6 +276,42 @@
   }
 
   /**
+   * W11: the model each language uses (moved from the Models row menu, language first): one row per project language with
+   * a pick of the downloaded models, Use Model, and Use the Default. A change is applied on the click and shows an Undo
+   * line in this card. With no model downloaded the card says so and links to Models; before the engine check was read it
+   * says the list is not read yet (plain information, no warning).
+   */
+  function modelCard(state, ctx) {
+    const m = state.localeModels;
+    if (!state.languages.length) { return null; }
+    const body = [el("p", { class: "kit-muted", text: t("languages.model.about") })];
+    if (!m) {
+      body.push(el("p", { class: "kit-muted", text: t("languages.model.unread") }));
+    } else if (!m.models.length) {
+      body.push(el("p", { class: "kit-muted", text: t("languages.model.none") }),
+        el("div", { class: "kit-actions" }, [kit.button({ label: t("languages.model.open_models"), kind: "secondary", icon: "pulse",
+          busyOnClick: false, onClick: function () { ctx.op("openModels"); } })]));
+    } else {
+      body.push(el("ul", { class: "lang-list" }, state.languages.map(function (r) {
+        const select = el("select", { class: "lang-model-select", "aria-label": t("languages.model.pick", { language: r.name }),
+          dataset: { focus: "model-" + r.locale } }, [el("option", { value: "", text: t("languages.model.choose") })].concat(
+          m.models.map(function (x) { return el("option", { value: x.tag, text: x.isDefault ? t("languages.model.default_tag", { version: x.version }) : x.version }); })));
+        const use = kit.button({ label: t("languages.model.use"), kind: "secondary", disabled: true, onClick: function () {
+          if (select.value) { ctx.op("useModel", { locale: r.locale, tag: select.value }); }
+        } });
+        // Use Model waits for a pick, so a click is never a silent no-op.
+        kit.listen(select, "change", "languages model pick", function () { use.disabled = !select.value; });
+        const back = kit.button({ label: t("languages.model.default"), kind: "secondary",
+          onClick: function () { ctx.op("defaultModel", { locale: r.locale }); } });
+        return el("li", { class: "lang-row", dataset: { locale: r.locale } }, [el("strong", { text: r.name }), select, use, back]);
+      })));
+    }
+    // The newest change and its Undo, right under the rows it changed (the run bar and failures open here too).
+    body.push(m && m.undo ? kit.undoLine(m.undo, ctx) : null, kit.runSlot("models"));
+    return card(t("languages.model.title"), null, body);
+  }
+
+  /**
    * Changes to this project's files: a native switch, one click each way (the one-click token; without
    * one the op makes the extension say why nothing changed). Read-only projects show a plain sentence.
    * A section of the "Files, changes, commits and old project data" fold; "Every change keeps a backup." is its (i) tooltip.
@@ -818,6 +854,8 @@
       // A failed check keeps the last good list under its card, which says the list may be old.
       failed ? failedCard(state, ctx, !unread) : null,
       unread ? null : languagesPart(state, ctx),
+      // W11: the model each language uses.
+      unread ? null : modelCard(state, ctx),
       // Two closed folds hold everything else (old project data is a section of the first) (density limit); each says on its own header when a fix waits inside.
       filesFold(state, ctx),
       wordingFold(state, ctx)

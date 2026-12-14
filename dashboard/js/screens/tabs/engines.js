@@ -2037,7 +2037,6 @@
     const menus = {};
     const drawn = {};
     // Whether the person opened the change-folder help (it is always open while the disk is low).
-    let picker = null;
     // The open confirmation's bar and the data it was drawn from (see placeConfirm).
     let confirmNode = null;
     let confirmKey = null;
@@ -2135,8 +2134,7 @@
           if (id === "copy") { copyWithNote(ctx, menu.route.note, m.command); return; }
           const action = m.actions[Number(id)];
           if (!action) { return; }
-          // The one-language item opens the inline language picker instead of asking a question.
-          if (action.op === "useForLanguage") { openPicker(ctx, m); return; }
+          // W11: "Use for One Language" opens Setup > Languages, where each language has its model row (the op only opens it).
           ctx.op(action.op, action.args || null);
         };
         return menu;
@@ -2185,38 +2183,6 @@
             onClick: function () { ctx.openRef(out.logRef); } }) : null]) : null,
         r.undo && !r.busy ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t(r.undo.label), kind: "secondary",
           onClick: function () { ctx.op(r.undo.op, r.undo.args || null); } })]) : null].filter(Boolean));
-    }
-
-    /** The inline language picker of "Use for One Language" (a list, never a typed field). */
-    function openPicker(ctx, m) {
-      picker = { tag: m.tag, version: m.version };
-      drawPicker(ctx);
-    }
-
-    /** Draw or hide the picker from the current languages. */
-    function drawPicker(ctx) {
-      const node = part("picker");
-      node.replaceChildren();
-      const langs = (lastView && lastView.languages) || [];
-      if (!picker) { node.hidden = true; return; }
-      node.hidden = false;
-      if (!langs.length) {
-        kit.append(node, el("p", { class: "kit-muted", text: ctx.t("engines.picker.no_languages") }));
-        return;
-      }
-      const select = el("select", { class: "engines-select", "aria-label": ctx.t("engines.picker.label") },
-        langs.map(function (l) { return el("option", { value: l.locale, text: l.name + " (" + l.locale + ")" }); }));
-      const use = kit.button({ label: ctx.t("engines.picker.use", { version: picker.version }), onClick: function () {
-        ctx.op("useForLanguage", { tag: picker.tag, locale: select.value });
-      } });
-      const back = kit.button({ label: ctx.t("engines.picker.default"), kind: "secondary", busyOnClick: false, onClick: function () {
-        ctx.op("defaultForLanguage", { locale: select.value });
-      } });
-      const close = kit.iconButton("close", ctx.t("engines.picker.close"), function () { picker = null; drawPicker(ctx); });
-      kit.append(node, el("div", { class: "kit-card engines-picker-card", role: "group", "aria-label": ctx.t("engines.picker.title", { version: picker.version }) }, [
-        el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: ctx.t("engines.picker.title", { version: picker.version }) }), close]),
-        select, el("div", { class: "kit-actions" }, [use, back])]));
-      kit.nextFrame(function () { select.focus(); });
     }
 
     /**
@@ -2419,7 +2385,7 @@
         redraw("unavailable", MODELS ? null : view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "engineLine", "ways", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "folderRows", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
+        ["error", "flow", "engineLine", "ways", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "folderRows", "aboutHead", "licenses", "list", "online", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -2617,7 +2583,6 @@
           o.state === "checked" ? kit.relTime(o.at, "engines.online.checked") : el("span", { text: words[o.state] || "" }),
           o.lookNow ? kit.button({ label: ctx.t(o.lookNow.label), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op(o.lookNow.op, null); } }) : null]);
       });
-      if (picker) { drawPicker(ctx); }
       updateSections(ctx, view, shownEngines);
       updateMores(ctx, view, laterEngines, settingRows);
       // The expanders' default states are set just above, so the Models header's lines are checked once more against them.
@@ -2652,7 +2617,6 @@
       mount: function (node, ctx) {
         // A new init mounts this same object again: start from nothing, so no old signature skips a draw.
         [parts, drawn, contents, menus].forEach(function (store) { Object.keys(store).forEach(function (k) { delete store[k]; }); });
-        picker = null;
         confirmNode = null;
         confirmKey = null;
         shownFolders = 0;
@@ -2693,7 +2657,7 @@
           holder.appendChild(between);
           ["models", "checks", "speed", "about"].forEach(function (name) { holder.appendChild(sections[name].node); });
           // The usable models, then the larger model under its own title, then the closed groups.
-          ["tableTop", "machine", "models-list", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+          ["tableTop", "machine", "models-list", "models-folded"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
           sections.models.body.appendChild(mores.llama.node);
           mores.llama.body.appendChild(part("llamacpp"));
           parts["models-list"].appendChild(models.node);

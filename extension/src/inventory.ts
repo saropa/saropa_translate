@@ -410,10 +410,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("models.quality", "engines", { by: "engines.status" }),
   control("models.learn", "benchmark"),
   control("models.fetch_license", "benchmark"),
-  control("models.choose", "benchmark"),
-  control("models.clear_locale", "benchmark"),
+  control("models.choose", "languages"),
+  control("models.clear_locale", "languages"),
   // Undo on the line of a per-language model choice: puts the language's earlier choice back.
-  control("models.locale_undo", "benchmark"),
+  control("models.locale_undo", "languages"),
   auto("keys.list", "engines", { by: "checks/kinds/keys.ts" }),
   control("keys.set", "engines"),
   control("keys.delete", "engines"),

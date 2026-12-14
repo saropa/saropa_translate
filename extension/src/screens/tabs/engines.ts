@@ -1411,7 +1411,7 @@ const LOCALE_UNDO_CARD = "table";
  * loaded or downloaded). The tool now journals the choice each change replaces (`--json` names its undo_id), so
  * the model table offers Undo through `models locale-undo`, which refuses when the language changed since.
  */
-async function applyLocaleChoice(ctx: TabContext, op: "useForLanguage" | "defaultForLanguage", args: unknown): Promise<void> {
+export async function applyLocaleChoice(ctx: TabContext, op: "useForLanguage" | "defaultForLanguage", args: unknown): Promise<void> {
   const locale = str(args, "locale");
   const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
   const row = op === "useForLanguage" ? rowOf(ctx, str(args, "tag")) : null;
@@ -1440,6 +1440,28 @@ async function applyLocaleChoice(ctx: TabContext, op: "useForLanguage" | "defaul
   }
   ctx.requestCheck("engines", op);
   ctx.refresh();
+}
+
+/**
+ * W11: what Setup > Languages needs to choose a model for one language: the downloaded models a language can use
+ * (a larger-model "local:" entry is not a per-language choice) and the Undo line of the newest per-language change.
+ * Null until the engine check has been read, so the page says the list is not read yet rather than "no model".
+ */
+export interface LocaleModelsView {
+  models: { tag: string; version: string; isDefault: boolean }[];
+  undo: UndoLine | null;
+}
+
+export function localeModelsView(ctx: TabContext): LocaleModelsView | null {
+  const data = engineData(ctx);
+  if (!data) {
+    return null;
+  }
+  return {
+    models: data.cli.models.filter((m) => m.installed && !m.model_id.startsWith("local:"))
+      .map((m) => ({ tag: m.tag, version: m.version, isDefault: m.is_default === true })),
+    undo: undoLine(ctx, LOCALE_UNDO_CARD),
+  };
 }
 
 /** The notice view of the remembered Make Default or Go Back, or null. */
@@ -1584,10 +1606,8 @@ export const MODEL_CONTROLS: ControlSpec[] = [
   // each behind its own confirmation or Undo. The size picker stores the size (or the automatic choice); no model run.
   { fn: "llamacpp.download", label: "Download Larger Model Files", gate: "download" },
   { fn: "llamacpp.quant", label: "Use This Size", gate: "write" },
-  { fn: "models.choose", label: "Use for One Language", gate: "write" },
-  { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
-  // Undo on the line of a per-language choice (refused once the language holds another choice).
-  { fn: "models.locale_undo", label: "Undo", gate: "write" },
+  // W11: models.choose, models.clear_locale and models.locale_undo (the per-language choice and its Undo) are Setup >
+  // Languages' controls now (tabs/languages.ts); the row menu's "Use for One Language" opens that page.
   { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
   { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
 ];
@@ -1944,9 +1964,11 @@ export const controller: TabController = {
       ctx.refresh();
       return;
     }
-    // The per-language model choices apply on this click, with Undo under the model table (plan 6b and 9.8).
+    // W11: the per-language model choice lives on Setup > Languages (language first, one row per language), so the
+    // row menu's item opens that page; the choice itself is applied there (applyLocaleChoice).
     if (op === "useForLanguage" || op === "defaultForLanguage") {
-      await applyLocaleChoice(ctx, op, args);
+      ctx.open?.("languages");
+      ctx.refresh();
       return;
     }
     // Go Back applies on this click too, with the same Undo (plan 6b and 9.8).

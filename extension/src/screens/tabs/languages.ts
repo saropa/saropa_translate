@@ -37,7 +37,8 @@ import { AfterRunData } from "../../checks/kinds/afterRun";
 import { LEGACY_APPROVAL_KEY, LegacyConfirm, LegacyView, applyLegacy, approveForLegacy, askLegacyApply, askLegacyCorrections,
   forgetLegacyQuestion, importLegacyCorrections, isLegacyConfirm, legacyApprovalByOp, legacyView, pickLegacySource, previewLegacy,
   relist } from "./legacyImport";
-import { isUndoData } from "../undo";
+import { isUndoData, undoKey } from "../undo";
+import { LocaleModelsView, applyLocaleChoice, localeModelsView } from "./engines";
 import { BrandWordsView, addWord, brandWordsView, closeLine, decideSuggestion, recheck, removeWord, switchWord, undoChange } from "./brandWords";
 
 /** The tab id, used for its own anchors and by tests. */
@@ -94,6 +95,8 @@ export interface PlaceView {
 export interface LanguagesState {
   /** Overview's view: first_check, unavailable, no_files, only_english, failed or result. */
   view: OverviewState["view"];
+  /** W11: the downloaded models one language may use, and the Undo line of the newest change; null until the engine check was read. */
+  localeModels: LocaleModelsView | null;
   checkedAt: string | null;
   prereq: OverviewState["prereq"];
   error: OverviewState["error"];
@@ -213,6 +216,10 @@ export const CONTROLS: ControlSpec[] = [
   // E1 (in background runs or not) is shown read-only: it is set on the tool-wide Projects page (owner ruling).
   { fn: "settings.set", label: "How this project is translated", gate: "write" },
   { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
+  // W11: the model one language uses (moved from the Models row menu): one row per language, one click each way, with Undo.
+  { fn: "models.choose", label: "Use for One Language", gate: "write" },
+  { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
+  { fn: "models.locale_undo", label: "Undo", gate: "write" },
   // W9: Overview's parts drawn on this page: the list itself, the settings notes and their literal-text fix.
   { fn: "projconf.show", label: "Project languages", gate: "auto" },
   // Owner decision 3 (saropa.com support): the names kept in English are edited here, by projconf.change with the
@@ -402,6 +409,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     pageTexts: pageTextsOf(config), dnt: dntOf(ctx, config),
     legacy: legacyView(ctx),
     brands: brandWordsView(ctx),
+    // W11: the model each language may use, from the engine check; null until it has been read.
+    localeModels: localeModelsView(ctx),
   };
 }
 
@@ -453,7 +462,8 @@ export const controller: TabController = {
   // The project check for the rows and their share; projconf for the list, the files and the save bar;
   // settings for the catalog text and the project choices; prereq first, as on every tab.
   // brands: the Brand words fold reads the list and the suggested words by itself when the page opens.
-  checks: ["prereq", "project", "projconf", "settings", "brands"],
+  // engines: the downloaded models the per-language model choice offers (W11).
+  checks: ["prereq", "project", "projconf", "settings", "brands", "engines"],
   // The count of steps after translation (its own tab reads them): drawn when known, never run for this page.
   // review: the project's write approval, which the old project's import may need Allow Changes for.
   watches: ["after_run", "review"],
@@ -513,6 +523,10 @@ export const controller: TabController = {
       case "brandRecheck":
         // The Brand words fold holds every button; each result line sits in its own row.
         return "brands";
+      case "useModel":
+      case "defaultModel":
+        // The model card holds the rows, the result and the Undo line.
+        return "models";
       case "save":
         return "save";
       case "approveProject":
@@ -525,6 +539,10 @@ export const controller: TabController = {
       case "gitSetting":
         return "git";
       case "oneClick":
+        // The Undo of a per-language model change sits in the model card, where the change ran.
+        if (args === undoKey("table")) {
+          return "models";
+        }
         // `args` is the one-click key; the approval switch's key starts with "approval".
         // The old project import's Allow Changes and Undo buttons open their run bar in their own fold.
         if (args === LEGACY_APPROVAL_KEY || (typeof args === "string" && args.startsWith("undo:legacy:"))) {
@@ -607,6 +625,16 @@ export const controller: TabController = {
       case "manifestReset":
         resetManifestPlace(ctx);
         ctx.memory.placeNote = ctx.t("The tool finds the folder and the English file itself again.");
+        ctx.refresh();
+        return;
+      case "useModel":
+      case "defaultModel":
+        // W11: one language's model, applied on this click with an Undo line (the Models row menu opens this page).
+        await applyLocaleChoice(ctx, op === "useModel" ? "useForLanguage" : "defaultForLanguage", args);
+        return;
+      case "openModels":
+        // The link of the empty list: the page where a model is downloaded.
+        ctx.open?.("benchmark");
         ctx.refresh();
         return;
       case "openProjects":

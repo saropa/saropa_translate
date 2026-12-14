@@ -387,7 +387,7 @@ describe("settings inventory (plan step 10)", () => {
     // W4: the default model and the per-language model are chosen on Setup > Models now (tab id benchmark); the catalog
     // rows keep the place "engines", so the action names its tab.
     B3: { kind: "action", fns: ["engines.make_default", "engines.go_back"], tab: "benchmark" },
-    B4: { kind: "action", fns: ["models.choose", "models.clear_locale"], tab: "benchmark" },
+    B4: { kind: "action", fns: ["models.choose", "models.clear_locale"], tab: "languages" },
     B37: { kind: "row", source: ENGINES_ROWS },
     B51: { kind: "row", source: ENGINES_ROWS },
     B52: { kind: "row", source: ENGINES_ROWS },
@@ -438,7 +438,7 @@ describe("settings inventory (plan step 10)", () => {
     assert.ok(rows.every((r) => place.has(r.group)), "every row's group is a catalog group");
   });
 
-  it("every catalog row is drawn by Setup > Settings or has a pinned way to reach it elsewhere", () => {
+  it("every catalog row is drawn by This PC > PC Settings or has a pinned way to reach it elsewhere", () => {
     const unreached = rows.filter((r) => !SETTINGS_PLACES.includes(place.get(r.group) || "") && !REACH[r.id]).map((r) => r.id);
     assert.deepEqual(unreached, MISSING_SETTINGS);
     // The table names only rows of the other places, so a row moved to Settings is not claimed twice.
