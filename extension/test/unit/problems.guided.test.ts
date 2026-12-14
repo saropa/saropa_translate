@@ -340,7 +340,7 @@ describe("Fix This Language with a cut project list", () => {
     }
   });
 
-  it("raises the total to what the flow handled instead of clamping the translator count to zero", async () => {
+  it("raises the total to what the flow handled instead of clamping the translator count to zero (rows cut: still a floor)", async () => {
     const sel = captureSelect();
     try {
       // The plan lists 17 texts for German but the rows hold fewer: the briefs exceed the rows.
@@ -349,10 +349,67 @@ describe("Fix This Language with a cut project list", () => {
       "handover make": () => ({ json: { schema: "handover-make.v1", briefs: [made({ items: 500 })] } }) });
       await controller.handle("guidedStart", { locale: "de" }, r.ctx);
       const flow = r.state().guided!.flows[0];
-      assert.equal(flow.atLeast, true);
-      assert.ok(flow.total >= 500 + flow.fixed - 500, "the total covers the briefed texts");
-      assert.equal(flow.forTranslator, null);
-      assert.match(flow.verdict!, /of at least/);
+      // Fix: the rows are fully loaded here, so the plan holding more texts than the rows is a different counting basis, not
+      // a cut list: the total is raised to the floor but the verdict stays exact (no "at least", translator count 0).
+      assert.equal(flow.atLeast, false);
+      assert.ok(flow.total >= 500, "the total covers the briefed texts");
+      assert.equal(flow.forTranslator, 0);
+      assert.doesNotMatch(flow.verdict!, /at least/);
+    } finally {
+      sel.restore();
+    }
+  });
+});
+
+describe("Fix This Language halted flow and re-make arguments", () => {
+  it("Check Result of every brief a halted flow made clears the halt and shows the verdict", async () => {
+    const sel = captureSelect();
+    try {
+      // Part 1 is made, part 2 fails: the flow halts with one brief claimed.
+      const r = flowRig({ "handover plan": () => ({ json: twoPlan() }),
+        "handover make": (args) => args[args.indexOf("--part") + 1] === "1"
+          ? { json: { schema: "handover-make.v1", briefs: [made({ id: "b1", part: 1, parts: 2, backup_run: "run-1" })] } }
+          : { ok: false, code: 1, json: { schema: "handover-make.v1", briefs: [], error: "disk full." } } });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      const halted = r.state().guided!.flows[0];
+      assert.equal(halted.stage, "halted");
+      assert.equal(halted.verdict, null);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      const flow = r.state().guided!.flows[0];
+      assert.equal(flow.stage, "done", "every brief the flow made is checked, so the halt is over");
+      assert.ok(flow.verdict, "the verdict shows");
+      assert.equal(flow.note, null);
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("a stopped Check Result keeps the halt", async () => {
+    const sel = captureSelect();
+    try {
+      const r = flowRig({ "handover plan": () => ({ json: twoPlan() }),
+        "handover make": (args) => args[args.indexOf("--part") + 1] === "1"
+          ? { json: { schema: "handover-make.v1", briefs: [made({ id: "b1", part: 1, parts: 2 })] } }
+          : { ok: false, code: 1, json: { schema: "handover-make.v1", briefs: [], error: "disk full." } },
+        "handover check": () => ({ ok: false, reason: "cancel", code: null, json: null }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      assert.equal(r.state().guided!.flows[0].stage, "halted");
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("a re-make passes the first run as --root-run; a first make and a follow-up do not", async () => {
+    const sel = captureSelect();
+    try {
+      let makes = 0;
+      const r = flowRig({ "handover make": () => ({ json: { schema: "handover-make.v1", briefs: [made({ id: `b${++makes}`, backup_run: `run-${makes}` })] } }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      const mk = r.runs.filter((x) => x.args[2] === "make").map((x) => x.args);
+      assert.ok(!mk[0].includes("--root-run"), "a first make names no root run");
+      assert.deepEqual(mk[1].slice(mk[1].indexOf("--root-run"), mk[1].indexOf("--root-run") + 2), ["--root-run", "run-1"]);
     } finally {
       sel.restore();
     }

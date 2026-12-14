@@ -1675,7 +1675,7 @@
   "Type the text's name as the translation file has it, on one line.": "Type the text's name as the translation file has it, on one line.",
   "Type the translation file as a path inside the project folder, for example lib/l10n/app_de.arb.": "Type the translation file as a path inside the project folder, for example lib/l10n/app_de.arb.",
   "Type the translation first, or use Remove This Translation to show English.": "Type the translation first, or use Remove This Translation to show English.",
-  "Undo AI Edits is not offered here: these edits belong to a later brief, whose backup is not the one this card restores.": "Undo AI Edits is not offered here: these edits belong to a later brief, whose backup is not the one this card restores.",
+  "Undo AI Edits is not offered here: these edits belong to a later brief, whose backup is not the one this card restores. Press Check Result to read the edits again.": "Undo AI Edits is not offered here: these edits belong to a later brief, whose backup is not the one this card restores. Press Check Result to read the edits again.",
   "Undo Move": "Undo Move",
   "Undo This Run": "Undo This Run",
   "Undo was not done: the saved model folder was changed after this. The current folder stays; press Change Folder to choose another.": "Undo was not done: the saved model folder was changed after this. The current folder stays; press Change Folder to choose another.",

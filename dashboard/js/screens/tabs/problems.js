@@ -2237,8 +2237,12 @@
         .map(function (a) { return briefAction(card, a, left); }).filter(Boolean);
       if (buttons.length) { out.push(el("div", { class: "kit-actions" }, buttons)); }
       // Hide nothing: why Undo is not offered, and what the checks cannot tell.
+      // Fix (style guide 7.11): the reason is a sentence about a state the person cannot change by reading, so it carries the
+      // button that reads the edits again (Check Result), in the same line.
       if (!r.undo.available && !r.undo.undone && r.undo.reason) {
-        out.push(el("p", { class: "kit-muted", text: r.undo.reason }));
+        out.push(el("div", { class: "pr-line" }, [el("span", { class: "kit-muted pr-text", text: r.undo.reason }),
+          kit.button({ label: t("problems.brief.check"), icon: "checklist", kind: "secondary", title: t("problems.brief.check_tip"),
+            onClick: function () { ctx.op("checkBrief", { card: card.key }); } })]));
       }
       if (r.meaningNote) { out.push(el("p", { class: "kit-muted", text: r.meaningNote })); }
       return out;

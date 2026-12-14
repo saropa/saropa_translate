@@ -46,7 +46,7 @@ export interface FixSummary {
   /** True when the tool answered at all (false: it failed or was stopped before). */
   answered: boolean;
   /** True when the developer pressed Stop. */
-  cancelled: boolean;
+  canceled: boolean;
 }
 
 /** What problems.ts hands to the flow: the write it already has, its gates and its lists. */
@@ -222,9 +222,12 @@ function countsOf(ctx: TabContext, f: Flow): { fixed: number; needAi: number; fo
     }
   });
   const handled = f.ruleFixed + briefItems;
-  const undercounted = f.total < handled;
   const total = Math.max(f.total, handled);
-  const atLeast = !f.complete || undercounted;
+  // Fix: `f.total` counts texts of rows that pass isProblem, while `handled` adds the plan's item counts, which also hold
+  // texts no problem row lists (the plan reads the files, the rows come from the check). Comparing the two flagged a fully
+  // loaded language as "at least" and blanked its translator count. The two numbers are not like for like, so a plan that
+  // holds more than the rows only raises the floor of `total`; "at least" is true only when the rows were cut (`complete`).
+  const atLeast = !f.complete;
   // The translator count is a real number only when the whole list was counted; else it cannot be told (null).
   return { fixed: f.ruleFixed + aiFixed, needAi: briefItems - aiFixed, forTranslator: atLeast ? null : total - handled, checked, briefItems, total, atLeast };
 }
@@ -383,8 +386,8 @@ async function stepRules(ctx: TabContext, f: Flow, rows: RowView[], deps: Guided
   f.ruleFixed = countTexts(byRule.filter((r) => written.has(r.id)));
   if (!done.answered) {
     // Stopped: what was written stays undoable in the line above; failed: that line says why, with the log.
-    f.rules = done.cancelled ? "stopped" : "failed";
-    f.note = done.cancelled
+    f.rules = done.canceled ? "stopped" : "failed";
+    f.note = done.canceled
       ? { tone: "neutral", text: ctx.t("Stopped during step 1. Texts already fixed stay fixed, and Undo is in the line above. Press Try Again to continue."),
         path: null, ref: null, logRef: null, fix: tryAgain(ctx) }
       : { tone: "bad", text: ctx.t("Step 1 did not finish, so no brief was made. Nothing else was changed. The line above says why."),
@@ -435,7 +438,7 @@ async function stepBriefs(ctx: TabContext, project: string, f: Flow): Promise<vo
     // Fix: success was judged by the card's stage, which an older unchecked record already has, so a failed re-make was
     // counted as made and its failure line was erased. The outcome of this very make decides.
     const end: StepEnd = await makeBrief(ctx, project, key, false, brief);
-    if (end === "cancelled") {
+    if (end === "canceled") {
       // Stop ends the loop: the next brief's run must not start. Briefs already made stay made and claimed.
       f.briefs = "stopped";
       f.note = { tone: "neutral", text: ctx.t("Stopped while the briefs were made. Briefs already made stay. Press Try Again to make the rest."),
@@ -478,13 +481,25 @@ export async function guidedCheck(ctx: TabContext, project: string, locale: stri
   try {
     for (const key of f.keys) {
       // Stop ends the loop: the next brief's check must not start (the card's own line says the check was stopped).
-      if (await checkBrief(ctx, project, key) === "cancelled") {
+      if (await checkBrief(ctx, project, key) === "canceled") {
         if (!endedEarly(f)) {
           f.note = { tone: "neutral", text: ctx.t("Stopped while the briefs were checked. Press Check Result to check them again."),
             path: null, ref: null, logRef: null, fix: null };
         }
         break;
       }
+    }
+    // Fix: a halted flow (a stop or a failed brief) kept its halted stage for good, so it never showed a verdict even after
+    // every brief it made was checked. A Check Result that ran through every brief is the developer finishing the flow by
+    // hand, so the halt and its Try Again note are cleared and the verdict shows.
+    if (f.keys.length && f.keys.every((k) => !!cardOf(ctx, k)?.result)) {
+      if (f.rules === "stopped" || f.rules === "failed") {
+        f.rules = "done";
+      }
+      if (f.briefs === "stopped" || f.briefs === "failed") {
+        f.briefs = "done";
+      }
+      f.note = null;
     }
   } finally {
     end(f);
@@ -504,7 +519,7 @@ export async function guidedUndoAi(ctx: TabContext, project: string, locale: str
   for (const key of f.keys) {
     if (cardOf(ctx, key)?.result?.undo.available) {
       // Stop ends the loop: the card's own line says the undo was stopped, and the next brief is left as it is.
-      if (await undoBrief(ctx, project, key) === "cancelled") {
+      if (await undoBrief(ctx, project, key) === "canceled") {
         return;
       }
     }

@@ -2046,7 +2046,7 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<FixSummary> {
   }
   // What the run did, for Fix This Language (it counts the texts written and tells a stop from a failure); the button
   // callers ignore it.
-  return { written, refused: Object.keys(refused).length, answered: !!result, cancelled: outcome.reason === "cancel" };
+  return { written, refused: Object.keys(refused).length, answered: !!result, canceled: outcome.reason === "cancel" };
 }
 
 /**

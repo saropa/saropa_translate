@@ -320,12 +320,16 @@ function recOfMade(doc: Record<string, unknown>, at: string): Rec | null {
  * line (else a plain sentence) is shown instead (style guide 7.11, never a button that will be refused).
  */
 function undoMatched(ctx: TabContext, r: ResultView, backupRun: string): ResultView {
+  // Agreed rule (extension and hub): the run Undo restores is the FIRST brief's run, `rec.backupRun`. The hub reports it as
+  // undo.run_id: the brief's `root_run` when it has one (follow-ups, and re-makes passed `--root-run`, see makeArgs), else
+  // its own run (briefs made before root_run existed). For an old brief the two runs are equal whenever it was never
+  // re-made, so the button is offered; when they differ the hub would refuse the restore, so it is not offered.
   if (!r.undo.available || !r.undo.runId || !backupRun || r.undo.runId === backupRun) {
     return r;
   }
   return { ...r, actions: r.actions.filter((a) => a.id !== "undo"),
     undo: { ...r.undo, available: false, reason: r.undo.reason
-      || ctx.t("Undo AI Edits is not offered here: these edits belong to a later brief, whose backup is not the one this card restores.") } };
+      || ctx.t("Undo AI Edits is not offered here: these edits belong to a later brief, whose backup is not the one this card restores. Press Check Result to read the edits again.") } };
 }
 
 /** The card's view from the "handover" check and the card's memory. */
@@ -436,11 +440,25 @@ function recOf(ctx: TabContext, key: string): Rec | null {
 // ---- the buttons ----------------------------------------------------------------------------------
 
 /**
- * How a button's run ended, for Fix This Language: "ok" (it did its job), "cancelled" (the developer pressed Stop: the
+ * How a button's run ended, for Fix This Language: "ok" (it did its job), "canceled" (the developer pressed Stop: the
  * flow must not start its next run) or "failed" (the card's own line says why). Judged from the run's outcome, never from
  * the card's stage, which an older record can already have.
  */
-export type StepEnd = "ok" | "cancelled" | "failed";
+export type StepEnd = "ok" | "canceled" | "failed";
+
+/**
+ * The one place that builds the `handover make` arguments. A follow-up passes `--from-brief` (the hub chains it to the
+ * first run itself); a re-make of a card that already holds a live first brief passes `--root-run <first run id>`; a first
+ * make passes neither. Adjust the flag names here only.
+ */
+function makeArgs(project: string, how: { fromBrief: string } | { plan: PlanBrief; rootRun: string | null }): string[] {
+  if ("fromBrief" in how) {
+    return ["handover", project, "make", "--from-brief", how.fromBrief, "--json"];
+  }
+  const { plan, rootRun } = how;
+  return ["handover", project, "make", "--group", plan.group, "--locale", plan.locale, "--part", String(plan.part),
+    ...(rootRun ? ["--root-run", rootRun] : []), "--json"];
+}
 
 /**
  * Brief for AI Tool: `handover make` for one plan brief, or (`followup`) for the texts of the made brief that still
@@ -460,9 +478,11 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
     ctx.requestCheck("handover", "brief gone");
     return "failed";
   }
-  const args = followup
-    ? ["handover", project, "make", "--from-brief", from!.id, "--json"]
-    : ["handover", project, "make", "--group", plan!.group, "--locale", plan!.locale, "--part", String(plan!.part), "--json"];
+  // A re-make (not a follow-up) of a card whose first brief is still live must tell the hub which run is the first one,
+  // else the hub treats it as a fresh brief and reports its own run as the Undo run (Undo hidden every time).
+  const earlier = recs(ctx)[key];
+  const keepFirst = !!earlier && earlier.result?.verdict !== "undone" && !!earlier.backupRun;
+  const args = makeArgs(project, followup ? { fromBrief: from!.id } : { plan: plan!, rootRun: keepFirst ? earlier!.backupRun : null });
   const outcome = await ctx.run({ label: ctx.t("Making the brief and a backup"), script: "translate", args, log: "onFailure", resultInTab: true });
   const doc = obj(outcome.json);
   const brief = list(doc.briefs)[0];
@@ -470,7 +490,7 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
   if (!outcome.ok || !rec) {
     if (outcome.reason === "cancel") {
       say(ctx, key, { tone: "neutral", text: ctx.t("Making the brief was stopped. No brief was made. Press Brief for AI Tool to start again.") });
-      return "cancelled";
+      return "canceled";
     }
     fail(ctx, key, ctx.t("The brief could not be made."), outcome, followup ? "followupBrief" : "makeBrief", { error: brief?.error ?? doc.error });
     return "failed";
@@ -479,8 +499,7 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
   // replaced the record's backup run with it, so Undo AI Edits restored the AI's edits while its tooltip said "before the
   // briefs". A brief already made for this card and not undone keeps its FIRST backup run (the files as they were before
   // any edit); an undone brief starts over, since its files are back as they were.
-  const earlier = recs(ctx)[key];
-  const keepFirst = !!earlier && earlier.result?.verdict !== "undone" && !!earlier.backupRun;
+  // (`earlier` and `keepFirst` were read before the run, above: the run must not see a record this click is about to replace.)
   const firstRun = followup && from ? from.backupRun : keepFirst ? earlier!.backupRun : rec.backupRun;
   // A follow-up keeps the address of the brief it follows, so the card stays one card. It also keeps the FIRST brief's
   // backup run: the follow-up's own backup holds the state after round one, so Undo AI Edits restoring it would leave
@@ -530,7 +549,7 @@ export async function checkBrief(ctx: TabContext, project: string, key: string):
   if (!outcome.ok || !result) {
     if (outcome.reason === "cancel") {
       say(ctx, key, { tone: "neutral", text: ctx.t("The check was stopped. Nothing was changed. Press Check Result to check again.") });
-      return "cancelled";
+      return "canceled";
     }
     fail(ctx, key, ctx.t("The result could not be checked."), outcome, "checkBrief");
     return "failed";
@@ -560,7 +579,7 @@ export async function undoBrief(ctx: TabContext, project: string, key: string): 
     writesProject: true, writesLocales: [rec.locale], log: "always", resultInTab: true });
   if (outcome.reason === "cancel") {
     say(ctx, key, { tone: "neutral", text: ctx.t("Undo was stopped. The files are as they were when it started. Press Undo AI Edits to try again.") });
-    return "cancelled";
+    return "canceled";
   }
   const reply = obj(outcome.json);
   // A refusal is final (restore.v1 refused_reason): "changed" means a file differs from what the check recorded, so the
@@ -588,8 +607,8 @@ export async function undoBrief(ctx: TabContext, project: string, key: string): 
   ctx.requestCheck("project", "brief edits undone");
   // Read the result again so the card says the brief was undone, and keeps no stale "fixed" count.
   const again = await checkBrief(ctx, project, key);
-  if (again === "cancelled") {
-    return "cancelled";
+  if (again === "canceled") {
+    return "canceled";
   }
   if (!notes(ctx)[key]) {
     say(ctx, key, { tone: "ok", text: ctx.t("The language files are back as they were before the edits.") });
