@@ -58,5 +58,11 @@ PROMPT_VERSION: str = "13"
 # unless its English holds a brand term; add the previous version here when a bump touches one feature only.
 # Used by hub.translate.runner.held_reason, which otherwise needs the park's version to equal PROMPT_VERSION.
 PLAIN_TEXT_SAME_AS: frozenset[str] = frozenset({"12"})
+# The PROMPT_VERSION the set above was last reviewed for. MAINTENANCE STEP on every PROMPT_VERSION bump: decide
+# whether the new prompt is word for word the old one for a brand-free text. If yes, add the previous version to
+# PLAIN_TEXT_SAME_AS; if not (the bump touches every prompt), leave the set out of it so parked texts are sent
+# again. Either way set this to the new PROMPT_VERSION. test_held_prompt_revision fails until you do, because a
+# forgotten set would keep brand-free parked texts held forever (or release them for nothing).
+PLAIN_TEXT_SAME_AS_REVIEWED_AT: str = "13"
 
 __all__ = ["PROMPT_VERSION", "PLAIN_TEXT_SAME_AS", "builder", "catalog", "element_notes", "encode", "languages", "modes", "units"]

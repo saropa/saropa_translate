@@ -60,7 +60,7 @@ Checks not listed did not change in any sampled row of any project (all other ch
 
 ## Newly cleared rows (up to 10 per project and check)
 
-"Guards flag again" says whether the guards below raise a finding on that row. A cleared row marked no was judged by me as a correct translation, with the exceptions listed under hidden defects.
+"Guards flag again" says whether the guards below raise a finding on that row. A cleared row marked no was judged by the audit review as a correct translation, with the exceptions listed under hidden defects.
 
 #### contacts / english.bracketed: 1 cleared (first 1 shown)
 

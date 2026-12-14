@@ -19,7 +19,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 
 from hub.engines import base as eb  # noqa: E402
 from hub.memory._common import value_hash  # noqa: E402
-from hub.prompts import PLAIN_TEXT_SAME_AS, PROMPT_VERSION  # noqa: E402
+from hub.prompts import PLAIN_TEXT_SAME_AS, PLAIN_TEXT_SAME_AS_REVIEWED_AT, PROMPT_VERSION  # noqa: E402
 from hub.translate import runner  # noqa: E402
 from hub.translate.parking import HOLD_REPEAT  # noqa: E402
 
@@ -75,3 +75,19 @@ class HeldAcrossPromptBumpTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlainTextSetMaintainedTests(unittest.TestCase):
+    """A PROMPT_VERSION bump must come with a review of PLAIN_TEXT_SAME_AS (fails until the reviewer says so)."""
+
+    def test_set_was_reviewed_for_this_prompt_version(self):
+        # The recorded review version trails PROMPT_VERSION only when someone bumped the prompt and skipped the step.
+        self.assertEqual(
+            PLAIN_TEXT_SAME_AS_REVIEWED_AT, PROMPT_VERSION,
+            "PROMPT_VERSION changed without reviewing PLAIN_TEXT_SAME_AS: in hub/prompts/__init__.py add the previous "
+            "version to PLAIN_TEXT_SAME_AS if the new prompt is unchanged for brand-free text, then set "
+            "PLAIN_TEXT_SAME_AS_REVIEWED_AT to the new PROMPT_VERSION.")
+
+    def test_current_version_is_never_listed_as_older(self):
+        # The current version listed as "older" would release nothing and hide a wrong edit of the set.
+        self.assertNotIn(PROMPT_VERSION, PLAIN_TEXT_SAME_AS)

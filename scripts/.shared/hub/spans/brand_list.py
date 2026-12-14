@@ -238,6 +238,24 @@ def _file_stem(project: str) -> str:
         return "-invalid-project-name"
 
 
+# Directory listing cache for _override_file: folder -> (folder mtime in ns, file names). effective() runs once per
+# text in a large run, and each call listed the whole settings folder. The folder's mtime changes whenever a file is
+# added, removed or renamed in it, so an unchanged mtime means the cached names are still the folder's names.
+_NAMES_CACHE: dict[str, tuple[int, list[str]]] = {}
+
+
+def _folder_names(folder: Path) -> list[str]:
+    """The file names in *folder*, listed again only when the folder's mtime changed since the last listing."""
+    key = str(folder)
+    mtime = folder.stat().st_mtime_ns  # raises OSError for a missing folder; the caller handles it
+    hit = _NAMES_CACHE.get(key)
+    if hit is not None and hit[0] == mtime:
+        return hit[1]
+    names = os.listdir(folder)
+    _NAMES_CACHE[key] = (mtime, names)
+    return names
+
+
 def _override_file(project: str, root: Path) -> Path:
     """The override file of *project*, or a path that does not exist when the file on disk belongs to another name.
 
@@ -254,7 +272,7 @@ def _override_file(project: str, root: Path) -> Path:
         # on-disk case on macOS, so the guard did nothing there. The folder's own name list is compared instead,
         # case-insensitively, so it holds on every OS: when the exact name is absent and only a case-variant is
         # present, the variant belongs to another project and this one has no override.
-        names = os.listdir(path.parent)
+        names = _folder_names(path.parent)
         if path.name not in names and any(n.lower() == path.name.lower() for n in names):
             return path.with_name("-other-project-owns-this-file.json")
     except OSError:

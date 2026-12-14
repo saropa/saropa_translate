@@ -163,6 +163,8 @@ A failed action now says so where it was clicked, and the steps before translati
 - Links that ask for a model (Choose a Model, Other Models, Change Model, Choose a Size, download and no-model fixes) now open Models instead of Engine.
 
 ### Internal
+
+- A prompt version bump now fails a test until the brand-free parked-text set is reviewed, and the brand list lists the project settings folder once per change instead of once per text.
 - Spawn policy in one place (`pageGate.ts` OwnerSignal and SPAWN_PATHS): the readiness proof now fails only when an owner-signaled spawn would leak a marker; new tests for the policy, the click-to-helper path with a fake helper (`translate.click.e2e.test.ts`), the machine-wide check lock across four windows (`checks.lock.windows.test.ts`) and the Python owner guard with and without markers (`hub/tests/test_owner_guard_markers.py`).
 - Text-style row actions use a new button kind `text-action` (class `btn-text-action`) instead of the link kind; the style guard fails a constant holding the link kind used as a button kind, and genuine navigation keeps the link kind with the arrow.
 - Error-handling audit long tail closed in `extension/src`: every event-listener body, floating promise and child process is trapped or reports itself; `plans/error_handling_audit.md` has the re-scan totals (391 sites, 68 flagged before, 50 flagged now, each with its disposition); new `hubCrash.ts` reader with fixture-envelope tests in `hubCrash.test.ts`.

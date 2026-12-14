@@ -128,6 +128,23 @@ class ProjectLayerTests(_Hub):
         self.assertNotEqual(brand_list._override_file("Foo", self.root).name, "Foo.json")  # noqa: SLF001
         self.assertEqual(brand_list._override_file("foo", self.root).name, "foo.json")  # noqa: SLF001
 
+    def test_override_folder_is_listed_once_until_it_changes(self):
+        # The case-collision guard lists the settings folder; per text in a big run that listing must be cached.
+        _write(self.root / "settings" / "projects" / "alpha.json", {"settings": {"do_not_translate": ["A"]}})
+        brand_list._NAMES_CACHE.clear()
+        folder = self.root / "settings" / "projects"
+        real = os.listdir
+        with mock.patch.object(brand_list.os, "listdir", side_effect=real) as spy:
+            for _ in range(5):
+                brand_list._override_file("alpha", self.root)
+            self.assertEqual(spy.call_count, 1)
+            # A new file changes the folder; force a distinct mtime so a coarse clock cannot hide the change.
+            _write(folder / "beta.json", {})
+            st = folder.stat()
+            os.utime(folder, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+            brand_list._override_file("alpha", self.root)
+            self.assertEqual(spy.call_count, 2)
+
     def test_switch_off_applies_to_one_project_or_all(self):
         """A shipped term can be switched off for a project or everywhere, and back on."""
         self.assertTrue(brand_list.set_default_off("Google", True, project="p"))
