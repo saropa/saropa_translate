@@ -91,7 +91,7 @@ export function siteResults(): Partial<Record<CheckKind, CheckResult>> {
 }
 
 /** Draw the Languages screen for a state in a fake window. */
-export function screen(state: unknown) {
+export function screen(state: unknown, folds: Record<string, boolean> = {}) {
   const win = new FakeWindow();
   win.useFakeTimers();
   const doc = win.document;
@@ -108,7 +108,7 @@ export function screen(state: unknown) {
   const strings = Object.assign({}, ...["kit", "languages", "overview", "translate", "problems"].map((a) =>
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
-  send({ type: "init", section: "setup", active: "languages", strings, features: {}, dev: false, folds: {},
+  send({ type: "init", section: "setup", active: "languages", strings, features: {}, dev: false, folds,
     tabs: [{ id: "engines", label: "Engines", count: null }, { id: "languages", label: "Languages", count: null }],
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
   send({ type: "tab", tab: "languages", version: 1, state });

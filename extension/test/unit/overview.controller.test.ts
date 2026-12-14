@@ -370,7 +370,9 @@ describe("overview state from the checks", () => {
     assert.equal(ar.listed, "disk_only");
     assert.deepEqual(ar.menu, ["add_to_list"]);
     assert.deepEqual(s.config?.candidates.map((c) => c.likely), [true, false]);
-    assert.deepEqual(s.config?.save, { changes: 1, fields: ["locales"], refused: [] });
+    // The bar names the change, not only its count (owner report: "1 change" with nothing said).
+    assert.deepEqual(s.config?.save, { changes: 1, fields: ["locales"], refused: [],
+      items: [{ field: "locales", added: ["Korean (South Korea)"], removed: [] }] });
   });
 });
 

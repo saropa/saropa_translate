@@ -117,7 +117,7 @@ describe("languages density: the default state", () => {
     assert.deepEqual(page.map(tag), ["button", "select", "button", "summary", "summary"]);
     assert.equal(page[0].textContent, "Translate 48 Texts");
     assert.equal(page[2].textContent, "Add Arabic");
-    assert.deepEqual(page.slice(3).map((e) => e.textContent.replace(/Problem|Open this section for the fix\./g, "")), ["Files, changes, commits and old project data", "Tone and wording"]);
+    assert.deepEqual(page.slice(3).map((e) => e.textContent.replace(/Problem|\d+/g, "")), ["Files, changes, commits and old project data", "Tone and wording"]);
     // One remove x per language is a list row, counted apart.
     assert.equal(rows.length, 8);
   });
@@ -158,10 +158,29 @@ describe("languages density: states with a warning keep the fix in the same sect
     assert.ok(visible(s.root).page.length <= 12);
   });
 
-  it("a settings note puts its level on the closed header with a line saying to open it", () => {
+  it("notes about the project's scripts never color this page: a neutral line and Open Issues instead", () => {
     const s = screen(stateFor({}, true));
-    const header = foldNamed(s.root, "Files, changes, commits and old project data").children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement;
-    assert.ok(header.textContent.includes("Open this section for the fix."));
+    const fold = foldNamed(s.root, "Files, changes, commits and old project data");
+    const header = fold.children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement;
+    // No level on the header and never the old "open it for the fix" line.
+    assert.ok(!header.textContent.includes("Open this section for the fix."));
+    assert.equal(fold.findAll((e) => cls(e).includes("level-problem")).length, 0);
+    assert.ok(fold.textContent.includes("are listed on Check > Issues"));
+  });
+
+  it("a closed fold with a warning shows its reason and fix button on the header, an open one does not", () => {
+    const warn = { approval: "needed", approvalSwitch: { allowed: false, token: "tok:approval" } };
+    const fixesOf = (root: FakeElement) => foldNamed(root, "Files, changes, commits and old project data")
+      .findAll((e) => cls(e).includes("kit-fold-fixes") && !e.hidden);
+    // Closed by the user: the header says why and holds Allow Changes (never "Open this section for the fix").
+    const closed = screen(stateFor(warn), { "languages.files": false });
+    const shown = fixesOf(closed.root);
+    assert.equal(shown.length, 1);
+    assert.ok(shown[0].textContent.includes("Turn on the switch so translations can be written to this project."));
+    assert.ok(shown[0].findAll((e) => tag(e) === "button" && e.textContent === "Allow Changes").length === 1);
+    assert.ok(!foldNamed(closed.root, "Files, changes, commits and old project data").textContent.includes("Open this section for the fix."));
+    // Open (the default for this warning): the fix is inside, so the header carries none.
+    assert.equal(fixesOf(screen(stateFor(warn)).root).length, 0);
   });
 });
 
@@ -175,12 +194,12 @@ describe("languages density: nothing is removed, it moved", () => {
     const text = fold.textContent;
     for (const word of ["Translation files", "Page texts: 42 pages, 19,535 texts", "i18n/catalogs", "Flutter app texts", "Translation files folder:",
       "English file:", "Changes to this project's files", "Allowed", "Git", "After review, commit the translation files", "Push after committing",
-      "After translating", "2 steps after translating, 1 run by themselves.", "Project settings: 2 notes"]) {
+      "After translating", "2 steps after translating, 1 run by themselves.", "Notes about the project's scripts and files"]) {
       assert.ok(text.includes(word), `"${word}" is inside the files fold`);
     }
     const labels = fold.findAll((e) => isControl(e)).map((e) => e.textContent || e.getAttribute("aria-label") || "");
     for (const control of ["Choose English File…", "Change Folder…", "Change File…", "Open After Translating", "Changes to this project's files",
-      "After review, commit the translation files", "Push after committing", "Show in Problems"]) {
+      "After review, commit the translation files", "Push after committing", "Open Issues"]) {
       assert.ok(labels.includes(control), `the control "${control}" is inside the files fold`);
     }
   });

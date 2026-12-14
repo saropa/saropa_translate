@@ -652,6 +652,11 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
 .kit-fold[open] > .kit-fold-head > .kit-fold-chevron { transform: rotate(90deg); }
 /* The short note on the header reads as secondary to the title and status. */
 .kit-fold-note { color: var(--screen-muted); }
+/* The header's fixes (reason and its button) take their own line under the title row and are shown only while the
+   section is closed: open, the same fixes are in the section itself. */
+.kit-fold-fixes { flex-basis: 100%; display: grid; gap: 4px; padding-left: 20px; cursor: default; }
+.kit-fold-fixes[hidden], .kit-fold[open] > .kit-fold-head > .kit-fold-fixes { display: none; }
+.kit-fold-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 
 /* The approval line: one line with its own button (never a pop-up), inside a headline card. */
 .kit-approval {

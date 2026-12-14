@@ -411,8 +411,10 @@
    * fold; inside this page's fold they are flattened to a titled section (every note, fix and status icon kept).
    */
   function notesSection(state, ctx) {
-    // Nothing to draw without notes and off the tool's own folder (the builder would draw nothing either).
-    if (!state.notes && !state.hubRepo) { return null; }
+    // Nothing to draw without notes and off the tool's own folder (the builder would draw nothing either). Only the
+    // notes whose fix button is on this page are sent (the controller keeps the rest for Check > Issues), so an empty
+    // list is nothing to draw too: an empty "no notes" section here would only be noise.
+    if (!(state.notes && state.notes.length) && !state.hubRepo) { return null; }
     const holder = el("div", { class: "lang-notes" });
     parts().notesPart(state, holder, ctx);
     flattenFolds(holder);
@@ -476,6 +478,8 @@
     const parts3 = [runSection(state, ctx), regionalSection(state, ctx), dntPart(state, ctx)].filter(Boolean);
     if (!parts3.length) { return null; }
     const fold = kit.fold({ id: "languages.wording", title: t("languages.wording.title"), class: "kit-card lang-fold",
+      // The count pill beside the title, named by its unit for a screen reader ("3 groups of choices").
+      count: parts3.length, countLabel: tp("languages.wording.count", parts3.length, { count: kit.number(parts3.length) }),
       children: parts3.map(function (x) { return x.node; }) });
     // A question or an outcome inside must not sit in a closed fold.
     if (parts3.some(function (x) { return x.reveal; })) { fold.reveal(); }
@@ -544,6 +548,60 @@
    * on the closed header with a line saying to open it, and the fold opens by itself when its fix is a button here
    * (style guide 7.11: the fix is in the same section as the warning, never hidden behind a click the user must guess).
    */
+  function elsewhereSection(state, ctx) {
+    const n = state.notesElsewhere;
+    if (!n) { return null; }
+    // Neutral information (7.11): nothing on this page clears these notes, so no warning mark and no count in badges.
+    // The one button goes to the page that lists them, each with its file and line.
+    return section("languages.more.elsewhere_title", null, [
+      el("p", { class: "kit-muted", text: tp("languages.more.elsewhere", n, { count: kit.number(n) }) }),
+      el("div", { class: "kit-actions" }, kit.button({ label: t("languages.more.elsewhere_open"), kind: "link", icon: "arrow-right",
+        busyOnClick: false, onClick: function () { ctx.command("saropaTranslate.openScreen", "issues"); } }))
+    ]);
+  }
+
+  /**
+   * The warnings of the files fold with the button that clears each, for its closed header (owner report: the closed
+   * header said "Open this section for the fix", which hid the fix). Each is {text, label, onClick}; a warning that no
+   * button can clear says what to do and where in its text.
+   */
+  function foldFixes(state, ctx, files, needsAllow, legacy) {
+    const out = [];
+    const pick = function () { ctx.op("pickSource"); };
+    if (state.view === "no_files") {
+      out.push({ text: t("languages.files.none"), label: t("languages.files.pick"), onClick: pick });
+    }
+    const left = (state.config && state.config.unlisted) || [];
+    if (left.length && left.length <= 3) {
+      left.forEach(function (file) {
+        out.push({ text: t("languages.more.unlisted", { file: file }), label: t("overview.unlisted.add"),
+          onClick: function () { ctx.op("addResource", { file: file }); } });
+      });
+    } else if (left.length) {
+      out.push({ text: t("languages.more.unlisted_many", { count: kit.number(left.length) }) });
+    }
+    if (state.config && state.config.candidates && state.config.candidates.length > 1) {
+      out.push({ text: t("languages.more.source"), label: t("languages.files.pick"), onClick: pick });
+    }
+    if (needsAllow) {
+      const sw = state.approvalSwitch;
+      out.push({ text: t("languages.changes.turn_on"), label: t("kit.approval.button"),
+        onClick: function () { if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); } } });
+    }
+    // Literal text in package.json: its one-click fix is the same Fix Literal Text button as in its card inside; the
+    // preview and the write then open in that card (the fold opens by itself once a preview or an outcome exists).
+    const literal = (state.notes || []).filter(function (n) { return n.ruleId === "manifest.literal_string"; })[0];
+    if (literal) {
+      out.push({ text: literal.title || literal.detail, label: t("overview.manifest_text.fix"),
+        onClick: function () { ctx.op("previewManifestText", null); } });
+    }
+    if (legacy && legacy.level) {
+      out.push({ text: t("languages.more.legacy"), label: t("languages.legacy.pick"),
+        onClick: function () { ctx.op("legacyPick"); } });
+    }
+    return out;
+  }
+
   function filesFold(state, ctx) {
     const files = filesSection(state, ctx);
     const notes = notesSection(state, ctx);
@@ -553,14 +611,24 @@
     const legacy = legacySection(state, ctx, Boolean(files.level || needsAllow));
     const levels = [files.level, notes ? notes.level : null, needsAllow ? "attention" : null, legacy ? legacy.level : null];
     const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention" : null;
+    // Opens by itself while a fix button here is waiting for a click (notes keep their own closed default).
+    const wantOpen = Boolean(files.level || needsAllow);
+    // Fix (owner report): a closed header said "Open this section for the fix", which hid the fix. A closed section now
+    // shows each warning's reason and its button on the header; an open one has them inside (the CSS hides these).
+    const chosen = kit.foldChoice("languages.files");
+    const fixes = level ? foldFixes(state, ctx, files, needsAllow, legacy) : [];
+    const todo = fixes.length;
     const fold = kit.fold({ id: "languages.files", title: t("languages.more.title"), class: "kit-card lang-fold",
-      level: level, note: level ? t("languages.more.warn") : "",
-      // Open by itself while a fix button here is waiting for a click (notes keep their own closed default).
-      open: Boolean(files.level || needsAllow),
-      children: [files.node, notes ? notes.node : null, changesPart(state, ctx), gitSection(state, ctx), afterSection(state, ctx),
-        legacy ? legacy.node : null] });
+      level: level, fixes: (chosen === undefined ? wantOpen : chosen) ? [] : fixes,
+      // The count pill: how many things the section holds to fix (nothing to count is no pill).
+      count: todo || null, countLabel: todo ? tp("languages.more.count", todo, { count: kit.number(todo) }) : null,
+      open: wantOpen,
+      children: [files.node, notes ? notes.node : null, elsewhereSection(state, ctx), changesPart(state, ctx), gitSection(state, ctx),
+        afterSection(state, ctx), legacy ? legacy.node : null] });
     // A result or a question inside must not sit in a closed part.
-    if (files.reveal || (legacy && legacy.reveal)) { fold.reveal(); }
+    // A preview or an outcome of Fix Literal Text sits in its card inside, so the fold opens for it.
+    const mt = state.manifestText;
+    if (files.reveal || (legacy && legacy.reveal) || (mt && (mt.plan || mt.result))) { fold.reveal(); }
     return fold.node;
   }
 

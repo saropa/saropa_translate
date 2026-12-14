@@ -172,7 +172,9 @@ _MAX_STEP_NOTE = 2000
 # ``context`` left this list once the app description and audience were read (it is in KNOWN_KEYS).
 # ``site``: a website's page build; hub.site.config validates it, the schema only carries it in ``extra``.
 RESERVED_KEYS = ("corruption", "engines", "placeholder_modes", "plural_rules", "stability",
-                 "coverage", "glossary", "site")
+                 "coverage", "glossary", "site",
+                 # The tool's copy only: the removable parts the person removed (projconf ``_mark_removals``).
+                 "removed_keys")
 # Keys of the ``context`` object (app description and audience); others are refused as typos.
 CONTEXT_KEYS = ("description", "audience")
 # Longest description and audience: each goes into every request, so a long one costs tokens on every text.

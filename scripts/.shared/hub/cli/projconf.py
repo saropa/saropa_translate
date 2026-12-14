@@ -328,11 +328,52 @@ def _load(hub: Path, folder: Path) -> _State:
         if state.entry is not None:
             copy_read = paths.hub_config_file(hub, state.entry.name)
             state.held = _read_config(copy_read, state.name, copy_read.name)
+            _refresh_stale_copy(state)
     except (JsonFileError, project_config.ConfigError) as exc:
         state.unreadable = True
         state.damaged_copy = copy_read
         state.problem = _problem(exc)
     return state
+
+
+def _refresh_stale_copy(state: _State) -> None:
+    """Fill the tool's copy with the parts of the project's file it does not mention and never removed.
+
+    Bug fixed: a copy made before the project's file existed (from the detected files) lacked the tones and
+    language names the file holds. A removable part absent from the copy used to mean "the person removed it",
+    so Save to Project listed the tones as removed and the Languages screen offered "1 change is not saved yet"
+    although nobody changed anything. A removal is now recorded by name (``_mark_removals``), so every other
+    absent part is the file's own and is copied in memory here (nothing is written to disk).
+    """
+    if state.saved is None or state.held is None:
+        return
+    removed = _removed(state.held)
+    for key in MANAGED:
+        if key not in state.held and key in state.saved and key not in removed:
+            state.held[key] = copy.deepcopy(state.saved[key])
+
+
+# The copy's own record of the removable parts the person removed (never written to the project's file).
+REMOVED_KEY = "removed_keys"
+
+
+def _removed(data: Mapping) -> list[str]:
+    """The removable parts the copy records as removed by the person."""
+    raw = data.get(REMOVED_KEY)
+    return [k for k in raw if k in _REMOVABLE] if isinstance(raw, list) else []
+
+
+def _mark_removals(data: dict, saved: dict | None) -> None:
+    """Record, by name, each removable part an op removed from a project that has the part in its file.
+
+    A part merely absent from a copy is not a removal (an older copy never held it), so the removal must be
+    told apart: it is listed under ``removed_keys`` and a part that is back is taken off the list again.
+    """
+    removed = [k for k in _REMOVABLE if k not in data and (k in _removed(data) or (saved is not None and k in saved))]
+    if removed:
+        data[REMOVED_KEY] = removed
+    else:
+        data.pop(REMOVED_KEY, None)
 
 
 def _problem(exc: JsonFileError | project_config.ConfigError) -> dict:
@@ -1669,6 +1710,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
         _seeded(state, found, data)
         try:
             counts = _apply_op(data, op, value, state.folder, found)
+            # A part the op removed is kept as its empty value, so Save to Project removes it from the file
+            # while a part the copy never held (an older copy) is not mistaken for a removal.
+            _mark_removals(data, state.saved)
             if data != before:
                 # Checked before it is kept, so the copy is never one the audit refuses.
                 project_config.parse(data, state.name, label=NAME)
@@ -1740,11 +1784,11 @@ def _merged(state: _State) -> dict | None:
     merged = copy.deepcopy(state.saved)
     # A part the copy does not mention is kept as the project wrote it.
     merged.update({key: working[key] for key in MANAGED if key in working})
-    # A key an op removed (the last tone rule) is removed from the file too: the copy was made from the
-    # file, so its absence there is the person's change, not a part the copy never knew about.
+    # A key an op removed (the last tone rule) is held as its empty value (``_mark_removals``): it is removed
+    # from the file too. A key merely absent from the copy is the project's own and stays (no phantom removal).
     if state.held is not None:
         for key in _REMOVABLE:
-            if key not in working:
+            if key not in working and key in _removed(working):
                 merged.pop(key, None)
     return merged
 

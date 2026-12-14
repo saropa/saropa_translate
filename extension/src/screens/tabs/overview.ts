@@ -254,7 +254,9 @@ export interface OverviewState {
     /** Manifest files the settings leave out; each row offers Add to Settings. */
     unlisted: string[];
     source: string | null;
-    save: { changes: number; fields: string[]; refused: string[] } | null;
+    save: { changes: number; fields: string[]; refused: string[];
+      /** What each change is, so the bar can say it in plain words ("Arabic will be added"); language tags already named. */
+      items: { field: string; added: string[]; removed: string[] }[] } | null;
     approved: boolean;
   } | null;
   /** Which part of the tab the open confirm bar belongs to ("card:finish", "lang:de", "save"). */
@@ -670,7 +672,15 @@ function configView(config: ProjectConfig | null, check: ProjectCheck | null): O
   const listed = new Set(config.config.locales);
   const save = config.save_preview && config.save_preview.diff.length
     ? { changes: config.save_preview.diff.length, fields: config.save_preview.diff.map((d) => d.field),
-      refused: config.save_preview.refused.map((r) => r.reason) }
+      refused: config.save_preview.refused.map((r) => r.reason),
+      // Fix (owner report): the bar only counted ("1 change"), so a change nobody made could not be told from a
+      // real one. Each diff is reduced to what was added and what was removed; languages are named, not tagged.
+      items: config.save_preview.diff.map((d) => {
+        const named = (v: string) => (d.field === "locales"
+          ? (config.names?.[v] || config.available.find((a) => a.locale === v)?.name || v) : v);
+        return { field: d.field, added: d.after.filter((v) => !d.before.includes(v)).map(named),
+          removed: d.before.filter((v) => !d.after.includes(v)).map(named) };
+      }) }
     : null;
   return {
     // Only languages not already listed can be added.

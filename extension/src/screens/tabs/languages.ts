@@ -146,6 +146,11 @@ export interface LanguagesState {
    * those cards' results, drawn on this page beside the list and the files they are about.
    */
   notes: OverviewState["notes"];
+  /**
+   * How many settings notes are not drawn here because they are about the project's own scripts and files (not its
+   * languages): they are listed on Audit > Issues, and this page says how many and where (null: none to say).
+   */
+  notesElsewhere: number | null;
   hubRepo: OverviewState["hubRepo"];
   notesResult: OverviewState["notesResult"];
   manifestText: OverviewState["manifestText"];
@@ -367,12 +372,24 @@ export function languagesState(ctx: TabContext): LanguagesState {
     // Only a count: the steps themselves are drawn by Setup > After Translating.
     afterSteps: afterSteps(ctx),
     // W9: Overview's notes, built with this tab's context, so their results are this tab's.
-    notes: o.notes, hubRepo: o.hubRepo, notesResult: o.notesResult, manifestText: o.manifestText,
+    // Fix (owner report): the notes about the project's own scripts (a dry run that writes, a failed run reported as
+    // success, ...) were drawn here and turned the "Files, changes, commits" section red, although nothing on this page can
+    // clear them. Only the notes whose one-click fix is in these cards stay; the rest are listed on Audit > Issues.
+    notes: o.notes ? o.notes.filter((n) => NOTES_HERE.includes(n.ruleId)) : o.notes,
+    notesElsewhere: o.notes ? o.notes.filter((n) => !NOTES_HERE.includes(n.ruleId)).length || null : null,
+    hubRepo: o.hubRepo, notesResult: o.notesResult, manifestText: o.manifestText,
     // saropa.com support: the page texts line in the files part and the names kept in English.
     pageTexts: pageTextsOf(config), dnt: dntOf(ctx, config),
     legacy: legacyView(ctx),
   };
 }
+
+/**
+ * The settings-note kinds drawn on this page, because their card holds its own button: a manifest file left out of the
+ * settings (Add to Settings, Add All) and literal text in package.json (Fix Literal Text). Every other kind is about the
+ * project's scripts, workflows or files and is listed on Audit > Issues.
+ */
+const NOTES_HERE = ["settings.manifest_not_listed", "manifest.literal_string"];
 
 /**
  * The sidebar level: attention while the project has no language to translate into (the page's Add a

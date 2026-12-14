@@ -905,8 +905,22 @@
     // Fix (owner report): Save to Project stayed beside its own open confirmation bar, offering the
     // same action twice; while the save question is open only the bar's button is shown.
     const asking = Boolean(state.confirm) && state.confirmFor === "save";
+    // Fix (owner report): the bar only counted changes, so a change nobody made could not be told from a real
+    // one. Each change is said in plain words: languages by name ("Arabic will be added."), other settings by
+    // the part that changes. An older state without items keeps the count alone.
+    const changeLines = [];
+    (save.items || []).forEach(function (item) {
+      if (item.field === "locales") {
+        if (item.added.length) { changeLines.push(t("overview.save.added", { names: item.added.join(", ") })); }
+        if (item.removed.length) { changeLines.push(t("overview.save.removed", { names: item.removed.join(", ") })); }
+        return;
+      }
+      const known = ["source", "register", "language_names", "dnt_terms", "after_run", "context", "file"];
+      changeLines.push(t("overview.save.field." + (known.indexOf(item.field) >= 0 ? item.field : "other")));
+    });
     return kit.statusFrame(el("div", { class: "ov-save", role: "region", "aria-label": t("overview.save.button") }, [
       el("p", { class: "ov-save-text" }, [kit.icon("save"), el("span", { text: tp("overview.save.text", save.changes) })]),
+      changeLines.length ? el("ul", { class: "ov-save-changes" }, changeLines.map(function (line) { return el("li", { text: line }); })) : null,
       save.refused && save.refused.length ? el("p", { class: "kit-muted", text: t("overview.save.refused", { reason: save.refused[0] }) }) : null,
       blocked || asking ? null
         : el("div", { class: "kit-actions" }, kit.button({ label: t("overview.save.button"), icon: "save", onClick: function () { ctx.op("save"); } })),

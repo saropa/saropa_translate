@@ -661,7 +661,7 @@
   /**
    * A collapsible section on the native <details>, so Tab, Enter and Space work without extra code.
    * spec: {id (remembered by it), title, count (drawn as a pill), countLabel (its unit, "4 models"), level and word (the header's status, so a closed part
-   * never hides a warning), note (a short line on the header), open (default when the user never
+   * never hides a warning), note (a short line on the header), fixes (the header's warnings with their buttons, shown while closed), open (default when the user never
    * chose; closed otherwise), class, titleClass, children, onToggle(open)}.
    * Returns {node, body, update(next), isOpen(), setOpen(open), reveal(), defaultOpen(open), restore()}.
    */
@@ -672,8 +672,13 @@
     const counter = el("span", { class: "kit-count kit-fold-count", hidden: true });
     const badge = status({});
     const note = el("span", { class: "kit-fold-note", hidden: true });
+    // The header's own fixes (spec.fixes): each warning inside the section as its reason and the button that clears it,
+    // so a closed section never says "open me for the fix". Hidden by CSS while the section is open (the fix is inside).
+    const fixesNode = el("span", { class: "kit-fold-fixes", hidden: true });
+    // A click on a fix is the fix's own, never the header's open or close.
+    fixesNode.addEventListener("click", function (event) { if (event && event.stopPropagation) { event.stopPropagation(); } });
     const summary = el("summary", { class: "kit-fold-head" },
-      [icon("chevron-right", { class: "kit-fold-chevron" }), title, counter, badge.node, note]);
+      [icon("chevron-right", { class: "kit-fold-chevron" }), title, counter, badge.node, note, fixesNode]);
     const body = el("div", { class: "kit-fold-body" }, s.children);
     const node = el("details", { class: names("kit-fold", s.class), dataset: { fold: s.id } }, [summary, body]);
 
@@ -717,6 +722,15 @@
         note.hidden = !n.note;
         note.textContent = n.note || "";
       }
+      // fixes: [{text (why), label and onClick (the button that clears it; none: the text says what to do and where)}].
+      if ("fixes" in n) {
+        const list = Array.isArray(n.fixes) ? n.fixes : [];
+        fixesNode.hidden = !list.length;
+        fixesNode.replaceChildren.apply(fixesNode, list.map(function (f) {
+          return el("span", { class: "kit-fold-fix" }, [el("span", { text: f.text }),
+            f.label ? button({ label: f.label, onClick: f.onClick }) : null]);
+        }));
+      }
     }
 
     /** The user's own open or close: applied, remembered and told to the tab. */
@@ -735,7 +749,7 @@
     // For the header's Expand All button (closedSections): the same act as a click, so a
     // later redraw cannot close the section again, and where the keyboard goes afterwards.
     node.saropaSection = { head: summary, closed: function () { return !isOpen(); }, open: function () { choose(true); } };
-    update({ title: s.title, count: s.count, countLabel: s.countLabel, level: s.level, word: s.word, note: s.note });
+    update({ title: s.title, count: s.count, countLabel: s.countLabel, level: s.level, word: s.word, note: s.note, fixes: s.fixes });
     restore();
     return { node: node, body: body, update: update, isOpen: isOpen, setOpen: setOpen,
       reveal: function () { setOpen(true); }, defaultOpen: defaultOpen, restore: restore };

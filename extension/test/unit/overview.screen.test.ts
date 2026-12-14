@@ -918,7 +918,9 @@ describe("overview screen", () => {
     l.tab(state({ projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
       save_preview: { diff: [{ field: "locales", before: [], after: ["ko-KR"] }], refused: [] } }) }));
     const bar = one(l.panel, "ov-save");
-    assert.ok(bar.textContent.includes("1 change to the project's languages is not saved yet."));
+    assert.ok(bar.textContent.includes("1 change to the project's settings is not saved yet."));
+    // The bar names the change in plain words, never only a count.
+    assert.ok(/will be added\./.test(bar.textContent));
     bar.findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "save", args: null });
     // The choice between two English file sets is on Setup > Languages now.

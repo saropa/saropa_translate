@@ -809,6 +809,35 @@ class AppContextTests(_Case):
         self.assertEqual(self.save()[0], 0)
         self.assertNotIn("context", self.settings())
 
+    def test_copy_without_the_files_tones_is_no_unsaved_change(self):
+        """A copy made before the project's file gained its tones holds no change: no diff, tones still shown.
+
+        Bug (owner report): the copy lacked the tones, so the save preview listed them as removed and the
+        screen offered "1 change is not saved yet" with nothing changed.
+        """
+        self.approve()
+        original = {"schema": "project-config.v1", "name": "my_app", "locales": ["de"],
+                    "register": [{"value": "informal", "locales": ["de"]}],
+                    "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                                   "pattern": "lib/l10n/app_{file_tag}.arb"}]}
+        _write(self.project / SETTINGS, original)
+        stale = {k: v for k, v in original.items() if k != "register"}
+        _write(self.copy_file(), stale)
+        self.assertEqual(self.save("--preview")[1]["diff"], [])
+        self.assertEqual(self.show()["config"]["register"], {"de": "informal"})
+
+    def test_removing_the_last_tone_is_still_a_change(self):
+        """A removal the person made is kept as such and saved: the tones leave the file."""
+        self.approve()
+        self.change("set-register", "de=formal")
+        self.assertEqual(self.save()[0], 0)
+        self.assertIn("register", self.settings())
+        code, doc = self.change("set-register", "de=")
+        self.assertEqual((code, doc["refused"]), (0, []))
+        self.assertIn("register", {row["field"] for row in self.save("--preview")[1]["diff"]})
+        self.assertEqual(self.save()[0], 0)
+        self.assertNotIn("register", self.settings())
+
 
 if __name__ == "__main__":
     unittest.main()
