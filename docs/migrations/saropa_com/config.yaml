@@ -1,0 +1,642 @@
+{
+  "schema": "project-config.v1",
+  "name": "saropa.com",
+  "locales": [
+    "ar",
+    "bn",
+    "de",
+    "en-GB",
+    "es",
+    "fa",
+    "fil",
+    "fr",
+    "he",
+    "hi",
+    "id",
+    "it",
+    "ja",
+    "ko",
+    "pl",
+    "pt-BR",
+    "ru",
+    "sw",
+    "th",
+    "tr",
+    "uk",
+    "ur",
+    "vi",
+    "zh-Hans"
+  ],
+  "resources": [
+    {
+      "name": "site",
+      "adapter": "html_tm",
+      "catalogs": [
+        "scripts/modules/i18n/i18n_data/catalogs/*.en.json"
+      ],
+      "pattern": "scripts/modules/i18n/i18n_data/tm/{file_tag}.json",
+      "exclude_catalogs": [
+        "articles-generated"
+      ]
+    }
+  ],
+  "dnt_terms": [
+    "The Intelligent Address Book",
+    "Intelligent Address Book",
+    "Saropa Contacts",
+    "Saropa Lints",
+    "Saropa",
+    "Google Play Store",
+    "Google Play",
+    "App Store",
+    "Google",
+    "YouTube",
+    "WhatsApp",
+    "Instagram",
+    "Facebook",
+    "LinkedIn",
+    "Telegram",
+    "Twitter",
+    "Android",
+    "Apple",
+    "Gmail",
+    "TikTok",
+    "Signal",
+    "iOS",
+    "Flutter",
+    "Medium",
+    "Isar",
+    "Dart",
+    "Supabase",
+    "Mac",
+    "vCard",
+    "Windows",
+    "iPhone",
+    "Bluesky",
+    "pub.dev",
+    "GitHub",
+    "Microsoft",
+    "VS Code"
+  ],
+  "site": {
+    "wwwroot": "wwwroot",
+    "site_base": "https://saropa.com",
+    "source_locale": "en-US",
+    "source_og_locale": "en_US",
+    "uk_locale": "en-GB",
+    "catalog_dir": "scripts/modules/i18n/i18n_data/catalogs",
+    "tm_dir": "scripts/modules/i18n/i18n_data/tm",
+    "pages": {
+      "index": "",
+      "about": "about",
+      "contact": "contact",
+      "faq": "faq",
+      "news": "news",
+      "articles": "articles",
+      "legal": "legal",
+      "features": "features/",
+      "emergency": "features/emergency/",
+      "privacy-security": "features/privacy-security/",
+      "data-quality": "features/data-quality/",
+      "merge-dedup": "features/merge-dedup/",
+      "profiles-details": "features/profiles-details/",
+      "groups-families": "features/groups-families/",
+      "import-sync": "features/import-sync/",
+      "today-daily": "features/today-daily/",
+      "notifications-reminders": "features/notifications-reminders/",
+      "communication": "features/communication/",
+      "search-discovery": "features/search-discovery/",
+      "culture-personality": "features/culture-personality/",
+      "world-data": "features/world-data/",
+      "notes-timelines": "features/notes-timelines/",
+      "avatars-photos": "features/avatars-photos/",
+      "content-discovery": "features/content-discovery/",
+      "screens-layouts": "features/screens-layouts/",
+      "tabs-menus": "features/tabs-menus/",
+      "gestures-shortcuts": "features/gestures-shortcuts/",
+      "personalization": "features/personalization/",
+      "integrations": "features/integrations/"
+    },
+    "generated_stems": [
+      "emergency-generated",
+      "articles-generated",
+      "articles-preview"
+    ],
+    "extra_catalogs": [
+      "features-carousel"
+    ],
+    "scope": {
+      "default_exclude": [
+        "articles-generated"
+      ]
+    },
+    "hard_excluded": [
+      "copyright",
+      "gdpr",
+      "privacy",
+      "terms"
+    ],
+    "switcher_only": {
+      "pages": [
+        "404.html",
+        "app/connect/index.html",
+        "app/contact/index.html",
+        "app/game/index.html",
+        "app/group/index.html",
+        "compare/best-contacts-apps-2026/index.html",
+        "compare/index.html",
+        "compare/saropa-vs-google-contacts/index.html",
+        "compare/saropa-vs-iphone-contacts/index.html",
+        "compare/saropa-vs-samsung-contacts/index.html",
+        "conduct.html",
+        "dashboard.html",
+        "developers/index.html",
+        "developers/saropa-lints/index.html",
+        "developers/saropa-utils/index.html",
+        "engineering/index.html",
+        "features/iphone-duo-support/index.html",
+        "features/mac-support/index.html",
+        "features/tablet-support/index.html",
+        "organizations/index.html",
+        "press.html",
+        "pro/index.html",
+        "release-notes.html",
+        "transparency/index.html",
+        "updated/index.html"
+      ],
+      "prefixes": [
+        "developers/*/changelog/"
+      ]
+    },
+    "rtl": [
+      "ar",
+      "fa",
+      "he",
+      "ur"
+    ],
+    "path_segments": {
+      "pt-BR": "pt-br",
+      "zh-Hans": "zh-hans"
+    },
+    "og_locales": {
+      "en-GB": "en_GB",
+      "de": "de_DE",
+      "es": "es_ES",
+      "pt-BR": "pt_BR",
+      "fr": "fr_FR",
+      "hi": "hi_IN",
+      "id": "id_ID",
+      "ja": "ja_JP",
+      "tr": "tr_TR",
+      "it": "it_IT",
+      "ko": "ko_KR",
+      "zh-Hans": "zh_CN",
+      "ru": "ru_RU",
+      "vi": "vi_VN",
+      "ar": "ar_SA",
+      "fa": "fa_IR",
+      "he": "he_IL",
+      "ur": "ur_PK",
+      "pl": "pl_PL",
+      "th": "th_TH",
+      "bn": "bn_BD",
+      "uk": "uk_UA",
+      "fil": "fil_PH",
+      "sw": "sw_KE"
+    },
+    "endonyms": {
+      "en-US": "English",
+      "en-GB": "English (UK)",
+      "de": "Deutsch",
+      "es": "Español",
+      "pt-BR": "Português",
+      "fr": "Français",
+      "hi": "हिन्दी",
+      "id": "Bahasa Indonesia",
+      "ja": "日本語",
+      "tr": "Türkçe",
+      "it": "Italiano",
+      "ko": "한국어",
+      "zh-Hans": "中文",
+      "ru": "Русский",
+      "vi": "Tiếng Việt",
+      "ar": "العربية",
+      "fa": "فارسی",
+      "he": "עברית",
+      "ur": "اردو",
+      "pl": "Polski",
+      "th": "ไทย",
+      "bn": "বাংলা",
+      "uk": "Українська",
+      "fil": "Filipino",
+      "sw": "Kiswahili"
+    },
+    "switcher_labels": {
+      "ar": {
+        "nav": "اللغة",
+        "change": "تغيير اللغة",
+        "fab": "ترجمة"
+      },
+      "bn": {
+        "nav": "ভাষা",
+        "change": "ভাষা পরিবর্তন করুন",
+        "fab": "অনুবাদ"
+      },
+      "de": {
+        "nav": "Sprache",
+        "change": "Sprache ändern",
+        "fab": "Übersetzen"
+      },
+      "es": {
+        "nav": "Idioma",
+        "change": "Cambiar idioma",
+        "fab": "Traducir"
+      },
+      "fa": {
+        "nav": "زبان",
+        "change": "تغییر زبان",
+        "fab": "ترجمه"
+      },
+      "fil": {
+        "nav": "Wika",
+        "change": "Baguhin ang wika",
+        "fab": "Isalin"
+      },
+      "fr": {
+        "nav": "Langue",
+        "change": "Changer de langue",
+        "fab": "Traduire"
+      },
+      "he": {
+        "nav": "שפה",
+        "change": "שינוי שפה",
+        "fab": "תרגום"
+      },
+      "hi": {
+        "nav": "भाषा",
+        "change": "भाषा बदलें",
+        "fab": "अनुवाद"
+      },
+      "id": {
+        "nav": "Bahasa",
+        "change": "Ubah bahasa",
+        "fab": "Terjemahkan"
+      },
+      "it": {
+        "nav": "Lingua",
+        "change": "Cambia lingua",
+        "fab": "Traduci"
+      },
+      "ja": {
+        "nav": "言語",
+        "change": "言語を変更",
+        "fab": "翻訳"
+      },
+      "ko": {
+        "nav": "언어",
+        "change": "언어 변경",
+        "fab": "번역"
+      },
+      "pl": {
+        "nav": "Język",
+        "change": "Zmień język",
+        "fab": "Tłumacz"
+      },
+      "pt-BR": {
+        "nav": "Idioma",
+        "change": "Mudar idioma",
+        "fab": "Traduzir"
+      },
+      "ru": {
+        "nav": "Язык",
+        "change": "Изменить язык",
+        "fab": "Перевод"
+      },
+      "sw": {
+        "nav": "Lugha",
+        "change": "Badilisha lugha",
+        "fab": "Tafsiri"
+      },
+      "th": {
+        "nav": "ภาษา",
+        "change": "เปลี่ยนภาษา",
+        "fab": "แปล"
+      },
+      "tr": {
+        "nav": "Dil",
+        "change": "Dili değiştir",
+        "fab": "Çevir"
+      },
+      "uk": {
+        "nav": "Мова",
+        "change": "Змінити мову",
+        "fab": "Переклад"
+      },
+      "ur": {
+        "nav": "زبان",
+        "change": "زبان تبدیل کریں",
+        "fab": "ترجمہ"
+      },
+      "vi": {
+        "nav": "Ngôn ngữ",
+        "change": "Thay đổi ngôn ngữ",
+        "fab": "Dịch"
+      },
+      "zh-Hans": {
+        "nav": "语言",
+        "change": "切换语言",
+        "fab": "翻译"
+      }
+    },
+    "switcher_labels_en": {
+      "nav": "Language",
+      "change": "Change language",
+      "fab": "Translate"
+    },
+    "min_publish_coverage": 0.9,
+    "generators": {
+      "emergency": {
+        "stem": "emergency-generated",
+        "template_strings": {
+          "file": "scripts/modules/i18n/i18n_extract_emergency.py",
+          "name": "TEMPLATE_STRINGS"
+        },
+        "type_meta": {
+          "file": "scripts/modules/emergency_pages/slugs.py",
+          "name": "TYPE_META"
+        },
+        "callouts": {
+          "file": "scripts/modules/emergency_pages/page_extras.py",
+          "name": "SECTION_CALLOUTS"
+        },
+        "reader_strings": {
+          "file": "scripts/modules/reader/reader_config.py",
+          "names": [
+            "LABEL_UPDATED",
+            "LABEL_VIEW_MD",
+            "LABEL_COPY_MD"
+          ],
+          "maps": [
+            "CLIENT_STRINGS"
+          ]
+        }
+      },
+      "articles": {
+        "stem": "articles-generated",
+        "articles_dir": "wwwroot/articles"
+      },
+      "previews": {
+        "stem": "articles-preview",
+        "scraped": "wwwroot/data/articles-scraped.json",
+        "listing": "wwwroot/data/articles.json",
+        "fields": [
+          "title",
+          "subtitle"
+        ],
+        "english_content_note": "English content"
+      },
+      "carousel": {
+        "stem": "features-carousel",
+        "features": "wwwroot/data/features.json",
+        "page_stem": "index"
+      },
+      "emergency_pages": {
+        "folder_pattern": "emergency(-[a-z]{2})?",
+        "min_translated_share": 0.6,
+        "count_placeholder": "248",
+        "hreflang_aliases": {
+          "en-US": "en",
+          "pt-BR": "pt"
+        }
+      },
+      "article_pages": {
+        "url_segment": "articles",
+        "switcher_anchor_id": "dyslexiaToggle",
+        "hreflang_aliases": {
+          "en-US": "en",
+          "pt-BR": "pt"
+        }
+      },
+      "carousel_output": {
+        "output": "data/features.json"
+      },
+      "feed": {
+        "source": "wwwroot/data/feed.json",
+        "output": "data/feed.json",
+        "article_fields": [
+          "title",
+          "subtitle",
+          "intro"
+        ],
+        "post_fields": [
+          "title",
+          "postText"
+        ]
+      },
+      "page_build": {
+        "hreflang_aliases": {
+          "en-US": "en",
+          "pt-BR": "pt"
+        },
+        "language_names": {
+          "de": "German",
+          "es": "Spanish",
+          "pt-BR": "Portuguese (Brazil)",
+          "fr": "French",
+          "hi": "Hindi",
+          "id": "Indonesian",
+          "ja": "Japanese",
+          "tr": "Turkish",
+          "it": "Italian",
+          "ko": "Korean",
+          "zh-Hans": "Chinese (Simplified)",
+          "ru": "Russian",
+          "vi": "Vietnamese",
+          "ar": "Arabic",
+          "fa": "Persian (Farsi)",
+          "he": "Hebrew",
+          "ur": "Urdu",
+          "pl": "Polish",
+          "th": "Thai",
+          "bn": "Bengali",
+          "uk": "Ukrainian",
+          "fil": "Filipino",
+          "sw": "Swahili"
+        },
+        "brand_terms": [
+          "The Intelligent Address Book",
+          "Intelligent Address Book",
+          "Saropa Contacts",
+          "Saropa Lints",
+          "Saropa",
+          "Google Play Store",
+          "Google Play",
+          "App Store",
+          "Google",
+          "YouTube",
+          "WhatsApp",
+          "Instagram",
+          "Facebook",
+          "LinkedIn",
+          "Telegram",
+          "Twitter",
+          "Android",
+          "Apple",
+          "Gmail",
+          "TikTok",
+          "Signal",
+          "iOS",
+          "Flutter",
+          "Medium",
+          "Isar",
+          "Dart",
+          "Supabase",
+          "Mac",
+          "vCard",
+          "Windows",
+          "iPhone",
+          "Bluesky",
+          "pub.dev",
+          "GitHub",
+          "Microsoft",
+          "VS Code"
+        ],
+        "legal_disclaimer": {
+          "stem": "legal",
+          "message": "Saropa Pty Ltd is domiciled in Australia and this page is machine translated into {language}. While it is a viable representation of your and Saropa's legal rights under various legislations, only the {english_link} is binding. For more information please contact {contact_link}.",
+          "english_link_text": "English-language version",
+          "contact_email": "legal@saropa.com",
+          "insert_before_class": "legal-policy-tabs__bar",
+          "container_id": "legal-policy-tabs"
+        },
+        "features_note": {
+          "stem": "features",
+          "text": "English content",
+          "link_prefix": "/articles/"
+        },
+        "sitemap": {
+          "output": "wwwroot/sitemap-pages.xml",
+          "localized_stems": [
+            "index",
+            "about",
+            "contact",
+            "faq",
+            "legal",
+            "news",
+            "features",
+            "emergency",
+            "privacy-security",
+            "data-quality",
+            "merge-dedup",
+            "profiles-details",
+            "groups-families",
+            "import-sync",
+            "today-daily",
+            "notifications-reminders",
+            "communication",
+            "search-discovery",
+            "culture-personality",
+            "world-data",
+            "notes-timelines",
+            "avatars-photos",
+            "content-discovery",
+            "screens-layouts",
+            "tabs-menus",
+            "gestures-shortcuts",
+            "personalization",
+            "integrations"
+          ],
+          "news_stem": "news",
+          "english_only": [
+            [
+              "/compare/",
+              "2026-10-15"
+            ],
+            [
+              "/compare/best-contacts-apps-2026/",
+              "2026-08-06"
+            ],
+            [
+              "/compare/saropa-vs-google-contacts/",
+              "2026-08-06"
+            ],
+            [
+              "/compare/saropa-vs-iphone-contacts/",
+              "2026-08-06"
+            ],
+            [
+              "/compare/saropa-vs-samsung-contacts/",
+              "2026-08-06"
+            ],
+            [
+              "/conduct",
+              "2026-03-20"
+            ],
+            [
+              "/developers/",
+              "2026-08-05"
+            ],
+            [
+              "/developers/saropa-lints/",
+              "2026-12-01"
+            ],
+            [
+              "/developers/saropa-utils/",
+              "2026-12-01"
+            ],
+            [
+              "/engineering/",
+              "2026-08-05"
+            ],
+            [
+              "/features/iphone-duo-support/",
+              "2026-11-14"
+            ],
+            [
+              "/features/mac-support/",
+              "2026-11-16"
+            ],
+            [
+              "/features/tablet-support/",
+              "2026-11-16"
+            ],
+            [
+              "/organizations/",
+              "2026-11-24"
+            ],
+            [
+              "/press",
+              "2026-08-05"
+            ],
+            [
+              "/pro/",
+              "2026-09-16"
+            ],
+            [
+              "/release-notes",
+              "2026-10-15"
+            ],
+            [
+              "/transparency/",
+              "2026-04-19"
+            ],
+            [
+              "/transparency/2026-q1.html",
+              "2026-04-19"
+            ],
+            [
+              "/updated/",
+              "2026-11-25"
+            ]
+          ],
+          "page_globs": [
+            {
+              "glob": "developers/*/changelog/**/index.html",
+              "skip_marker": "dev-changelog__fallback"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

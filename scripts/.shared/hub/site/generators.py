@@ -319,7 +319,7 @@ def _load_tm(run: _Run, tag: str) -> dict[str, str] | None:
     """
     path = _p(run.root, run.cfg.tm_dir) / f"{tag}.json"
     if not path.is_file():
-        run.warn("site_generators.no_tm", path, locale=tag)
+        run.warn("site_generators.no_tm", path, locale=tag)  # l10n-ignore: a message key, rendered by t() later
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -955,7 +955,7 @@ def _emergency_catalog(run: _Run, mem_args: dict) -> None:
     try:
         catalog = sources.extract_emergency(run.root, run.cfg)
     except sources.SiteExtractError as exc:
-        run.warn("site_generators.no_templates", "", reason=str(exc))
+        run.warn("site_generators.no_templates", "", reason=str(exc))  # l10n-ignore: a message key, rendered by t() later
         return
     values = list(catalog.values())
     mem_args["templates"] = [v for v in values if _fields(v)]
@@ -1052,7 +1052,7 @@ def generate_emergency(root: Path, cfg: SiteConfig, locales: list[str], *, dry_r
     entry = cfg.generator(EMERGENCY_PAGES)
     pages = _emergency_pages(run, entry)
     if not pages:
-        run.warn("site_generators.no_pages", _p(root, cfg.wwwroot), what="emergency")
+        run.warn("site_generators.no_pages", _p(root, cfg.wwwroot), what="emergency")  # l10n-ignore: a message key, rendered by t() later
         return run.result
     mem_args: dict = {"count_placeholder": entry.get("count_placeholder")}
     _emergency_catalog(run, mem_args)
@@ -1103,10 +1103,10 @@ def generate_emergency(root: Path, cfg: SiteConfig, locales: list[str], *, dry_r
             broken.setdefault(loc, []).extend(done.broken)
     for loc in usable:
         if broken.get(loc):
-            run.warn("site_generators.broken_tokens", "", locale=loc, count=len(broken[loc]),
+            run.warn("site_generators.broken_tokens", "", locale=loc, count=len(broken[loc]),  # l10n-ignore: a message key, rendered by t() later
                      keys=", ".join(dict.fromkeys(broken[loc][:5])))
         if run.result.hidden.get(loc):
-            run.warn("site_generators.hidden_pages", "", locale=loc, count=run.result.hidden[loc],
+            run.warn("site_generators.hidden_pages", "", locale=loc, count=run.result.hidden[loc],  # l10n-ignore: a message key, rendered by t() later
                      share=f"{int(min_share * 100)}%")
     return run.result
 
@@ -1266,7 +1266,7 @@ def generate_articles(root: Path, cfg: SiteConfig, locales: list[str], *, update
             _update_english_article(run, entry, index, raw, slug, usable, aliases)
     for loc in usable:
         if broken.get(loc):
-            run.warn("site_generators.broken_tokens", "", locale=loc, count=len(broken[loc]),
+            run.warn("site_generators.broken_tokens", "", locale=loc, count=len(broken[loc]),  # l10n-ignore: a message key, rendered by t() later
                      keys=", ".join(dict.fromkeys(broken[loc][:5])))
     return run.result
 
@@ -1334,7 +1334,7 @@ def _json_bytes(data: object) -> bytes:
 def _read_json_file(run: _Run, path: Path, what: str) -> object | None:
     """A JSON file's data, or None with a problem recorded (unreadable) / a warning (absent)."""
     if not path.is_file():
-        run.warn("site_generators.source_absent", path, what=what)
+        run.warn("site_generators.source_absent", path, what=what)  # l10n-ignore: a message key, rendered by t() later
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -1405,7 +1405,7 @@ def generate_carousel(root: Path, cfg: SiteConfig, locales: list[str], *, dry_ru
         run.result.count(run.result.per_locale, loc)
         run.result.count(run.result.kept_english, loc, kept[0])
         if broken:
-            run.warn("site_generators.broken_tokens", path, locale=loc, count=len(broken),
+            run.warn("site_generators.broken_tokens", path, locale=loc, count=len(broken),  # l10n-ignore: a message key, rendered by t() later
                      keys=", ".join(dict.fromkeys(broken[:5])))
     return run.result
 
@@ -1512,8 +1512,8 @@ def generate_feed(root: Path, cfg: SiteConfig, locales: list[str], *, dry_run: b
         run.result.count(run.result.per_locale, loc)
         run.result.count(run.result.kept_english, loc, kept[0])
         if broken:
-            run.warn("site_generators.broken_tokens", path, locale=loc, count=len(broken),
+            run.warn("site_generators.broken_tokens", path, locale=loc, count=len(broken),  # l10n-ignore: a message key, rendered by t() later
                      keys=", ".join(dict.fromkeys(broken[:5])))
         if unknown:
-            run.warn("site_generators.feed_unknown_type", path, count=len(unknown), types=", ".join(sorted(set(unknown))))
+            run.warn("site_generators.feed_unknown_type", path, count=len(unknown), types=", ".join(sorted(set(unknown))))  # l10n-ignore: a message key, rendered by t() later
     return run.result

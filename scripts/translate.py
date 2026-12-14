@@ -215,6 +215,11 @@ COMMANDS: tuple[Command, ...] = (
     Command("failed_report", "hub", "failed_report",
             "The failed translations of a project as a report for an AI or a translator",
             "none; no model; writes only the report in the tool's data folder, never the project", "projects"),
+    # A website's page texts and pages (saropa.com migration): extract catalogs, build localized pages, gate, sitemap,
+    # generators, scope and the German test run (hands over its command; never starts a translation).
+    Command("site", "hub", "site",
+            "Website pages: extract page texts, build localized pages, publish gate, sitemap, generators, scope, test run",
+            "none; no model; --apply writes the site's own pages and catalogs in an approved project", "projects"),
     Command("keyscan", "hub", "keyscan",
             "Two-way key scan of a project; remove unused keys after a preview",
             "remove writes through C6 after a typed yes", "projects"),

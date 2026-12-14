@@ -1,0 +1,13 @@
+{
+  "site_test.bad_count": "A test covers 1 to {maximum} texts, not {count}. Pick a number in that range; larger runs are real runs.",
+  "site_test.unknown_stem": "\"{stem}\" is not a catalog of this site. The catalogs are: {valid}. Pick one of them.",
+  "site_test.no_catalog": "The catalog \"{stem}\" has not been extracted yet, so there is nothing to test ({path}). Run Extract Page Texts first, then plan the test again.",
+  "site_test.nothing_missing": "{locale} already has every text of \"{stem}\", so a test would translate nothing. Pick another page, or another language.",
+  "site_test.reason_unknown_key": "The text is no longer in the catalog because the English page changed. Plan the test again.",
+  "site_test.reason_stale_key": "The catalog entry does not match its key, so the catalog is out of date. Run Extract Page Texts, then plan the test again.",
+  "site_test.reason_missing": "The run wrote no translation for this text. Open the run's log, fix what it names, and run the test again.",
+  "site_test.reason_kept_english": "The text was kept in English. Open Review, redo this text, and check it again.",
+  "site_test.reason_fields": "The translation changed a {name} field. Redo this text in Review, then check again.",
+  "site_test.reason_tokens": "The translation lost or moved a link or styling mark. Redo this text in Review, then check again.",
+  "site_test.reason_identical": "The translation is the English text unchanged. Redo this text in Review, then check again."
+}

@@ -136,7 +136,9 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # project's own folder, and add the languages found on disk to the project's list; each one change.
               "point-resource", "add-locales",
               # What the product is and who uses it, sent in every translation request (``context``).
-              "set-app-description", "set-app-audience")
+              "set-app-description", "set-app-audience",
+              # A website project: the catalogs a translation run skips (resource ``exclude_catalogs``).
+              "set-catalog-scope")
 # The context ops -> the part of ``context`` each one sets.
 CONTEXT_OPS = {"set-app-description": "description", "set-app-audience": "audience"}
 # Variety ops that change which bare texts count as written in the base: they need Allow Changes and
@@ -1463,6 +1465,31 @@ def _add_after_step(data: dict, value: str) -> None:
     data["after_run"] = rows
 
 
+def _set_catalog_scope(data: dict, value: str) -> None:
+    """``{"resource": NAME, "exclude": [STEM, ...]}``: set the catalogs that resource's runs skip.
+
+    Why: the website's article texts (12,823 segments) are left out of a normal run; the person turns them on or
+    off from the Website screen. An empty list removes the key, so "include everything" leaves the settings as if
+    the choice had never been made.
+    """
+    entry = _json_object(value)
+    name = entry.get("resource")
+    stems = entry.get("exclude")
+    if (set(entry) - {"resource", "exclude"} or not isinstance(name, str)
+            or not isinstance(stems, list) or not all(isinstance(x, str) and x.strip() for x in stems)):
+        raise _Invalid(value)
+    rows = data.get("resources", [])
+    row = next((r for r in rows if isinstance(r, dict) and r.get("name") == name), None)
+    # A resource that does not exist is a mistake, not "already so".
+    if row is None:
+        raise _Invalid(value)
+    wanted = sorted(dict.fromkeys(x.strip() for x in stems))
+    if wanted:
+        row["exclude_catalogs"] = wanted
+    else:
+        row.pop("exclude_catalogs", None)
+
+
 def _remove_after_step(data: dict, value: str) -> None:
     """Remove the step called *value* (case does not matter); absent already is "already so"."""
     wanted = value.strip().casefold()
@@ -1481,6 +1508,9 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         return None
     if op == "remove-after-step":
         _remove_after_step(data, value)
+        return None
+    if op == "set-catalog-scope":
+        _set_catalog_scope(data, value)
         return None
     # WS27 task 11: the regional variety ops (Design 8).
     if op == "set-variety-base":
@@ -1767,6 +1797,10 @@ _CHOICE_DIFFS = (
     ("varieties", lambda d: _variety_lines(d)),
     ("variety_fallback", lambda d: [f"{r.get('name')}: {r['variety_fallback']}" for r in d.get("resources", [])
                                     if r.get("variety_fallback")]),
+    # A website's catalog scope: without this entry a save of only the scope would find nothing to write
+    # (the diff reads only the listed parts), so the choice would never reach the project's own file.
+    ("catalog_scope", lambda d: [f"{r.get('name')}: {', '.join(r['exclude_catalogs'])}" for r in d.get("resources", [])
+                                 if isinstance(r, Mapping) and r.get("exclude_catalogs")]),
     # UI plan 9.6: each after-run step as "name: command", so the save preview shows what would run.
     # A project script (18b) shows its script and arguments, since it has no command; when, if not after.
     ("after_run", lambda d: [f"{r.get('name')}: {r.get('command') or [r.get('script'), *r.get('args', [])]}"
