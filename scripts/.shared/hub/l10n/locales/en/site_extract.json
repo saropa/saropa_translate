@@ -1,0 +1,16 @@
+{
+  "site_extract.section_invalid": "The \"{section}\" settings of the site cannot be used: {problems}. Fix them in the project's config under site > generators > {section}, then run again.",
+  "site_extract.unknown_stem": "\"{stem}\" is not a catalog of this site. The catalogs are: {valid}. Pick one of them.",
+  "site_extract.hard_excluded": "\"{stem}\" is a placeholder page the site never translates (it only redirects), so it cannot be part of a run. Leave it out.",
+  "site_extract.scope_empty": "No catalog is left to process after the include and exclude choices were applied. Include at least one catalog, or remove an exclusion.",
+  "site_extract.no_generator": "The catalog \"{stem}\" is built from data files, but the site config has no entry for it under site > generators. Add one (see the site settings guide), then run again.",
+  "site_extract.page_missing": "The English page for \"{stem}\" was not found at {path}, so its catalog cannot be built. Check site > pages and wwwroot in the project config, or restore the page.",
+  "site_extract.source_missing": "{path} was not found, so the catalog \"{stem}\" cannot be built. Create the file or fix its path under site > generators in the project config.",
+  "site_extract.source_unreadable": "{path} cannot be read as JSON ({reason}), so the catalog \"{stem}\" cannot be built. Fix or regenerate the file, then run again.",
+  "site_extract.source_shape": "{path} does not have the expected shape for the catalog \"{stem}\": {reason}. Fix or regenerate the file, then run again.",
+  "site_extract.curly_quotes": "{path} holds curly quotes instead of straight quotes, usually from a merge or an editor, so it cannot be read. Regenerate the file or restore a good version from git, then run again.",
+  "site_extract.literal_missing": "The value {name} was not found in {path}, so the catalog \"{stem}\" cannot be built. Check the names under site > generators in the project config.",
+  "site_extract.literal_unreadable": "{name} in {path} is not plain data ({reason}), so the catalog \"{stem}\" cannot be built. Point the setting at a list or object written out in full, or at a JSON file.",
+  "site_extract.catalog_unreadable": "The catalog file {path} cannot be read ({reason}). Fix or delete the file (it is rebuilt from the pages), then run again.",
+  "site_extract.catalog_write_failed": "The catalog file {path} could not be written ({reason}). Close any program that uses it and check that the folder can be written to, then run again."
+}

@@ -35,7 +35,10 @@ skips any key whose record has ``by == "saropa_translate"``.
 
 Config: ``catalogs`` (glob or list of globs of English catalog files,
 ``scripts/modules/i18n/i18n_data/catalogs/*.en.json``), ``pattern``
-(``scripts/modules/i18n/i18n_data/tm/{file_tag}.json``), ``locales``.
+(``scripts/modules/i18n/i18n_data/tm/{file_tag}.json``), ``locales``, and the optional
+``exclude_catalogs`` (list of catalog stems, e.g. ``["articles-generated"]``): a catalog file named
+``<stem>.en.json`` is left out of discovery, so a normal run does not translate it (the site's default scope
+leaves out its 12,000-segment article catalog). The TM files are untouched; only that catalog's English is not read.
 """
 from __future__ import annotations
 
@@ -193,6 +196,17 @@ def made_by_edit(root: Path, tm_path: str, changes: Mapping[str, object]) -> tup
     return rel, original, render_made_by(original, changes)
 
 
+def _excluded_names(cfg: Mapping) -> frozenset[str]:
+    """File names (``<stem>.en.json``) of the catalogs the config leaves out; empty when it names none."""
+    raw = cfg.get("exclude_catalogs")
+    if raw is None:
+        return frozenset()
+    # A typo such as a bare string would exclude single letters; require a real list of stems.
+    if not isinstance(raw, list) or not all(isinstance(x, str) and x.strip() for x in raw):
+        raise base.AdapterConfigError("exclude_catalogs must be a list of catalog names")
+    return frozenset(f"{stem}.en.json" for stem in raw)
+
+
 class _Adapter(JsonCatalog):
     """Hash-keyed catalog and TM reader; flat TM renderer."""
 
@@ -201,7 +215,15 @@ class _Adapter(JsonCatalog):
 
     def discover(self, root: Path, cfg: Mapping) -> list[base.ResourceRef]:
         """One English ref per catalog file, one TM ref per configured locale."""
-        return base.standard_refs(self.name, cfg, base.glob_sources(root, cfg, "catalogs"))
+        sources = base.glob_sources(root, cfg, "catalogs")
+        skip = _excluded_names(cfg)
+        # Scope (d): a skipped catalog is not read at all, so a default run never reaches its segments.
+        if skip:
+            sources = [p for p in sources if Path(p).name not in skip]
+            # Never read as "no English": a config that skips every catalog is a mistake.
+            if not sources:
+                raise base.MissingResourceError("exclude_catalogs: every catalog is excluded, nothing is left to translate")
+        return base.standard_refs(self.name, cfg, sources)
 
     def _flat(self, doc: JsonDoc, ref: base.ResourceRef) -> dict[str, str]:
         """``hash -> string``; any other value type stops the read."""
