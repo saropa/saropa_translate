@@ -54,6 +54,14 @@
     ctx.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   }
 
+  /**
+   * Open Setup > Models, where the model is chosen, sized, downloaded and compared. Engine keeps only the runtime
+   * (Ollama, llama.cpp, keys), so every "choose / other / change model" link lands here and not on Engine.
+   */
+  function openModels() {
+    ctx.send({ type: "command", command: "saropaTranslate.openScreen", args: "benchmark" });
+  }
+
   /** Open Setup > Languages, where the project's languages are chosen (no detour to a Check page, UI plan 4.4c). */
   function openLanguages() {
     ctx.command("saropaTranslate.openScreen", "languages");
@@ -278,7 +286,7 @@
     // The rest open a place or check again; none of them changes anything, so none waits for an answer.
     const open = {
       allow: function () { ctx.op("approveProject"); },
-      engine: openEngines, choose: openEngines, others: openEngines, languages: openLanguages,
+      engine: openEngines, choose: openModels, others: openModels, languages: openLanguages,
       recheck: function () { ctx.send({ type: "refresh" }); }
     }[fix.act] || openEngines;
     // Check Again (recheck) shows the busy look until its result arrives in this card (style guide 7.9); the rest
@@ -543,7 +551,7 @@
       lines.push(el("p", { class: "translate-summary-line" }, [
         el("span", { class: "translate-summary-label", text: t("translate.summary.model") }),
         el("span", { class: "translate-grow", text: modelText(state.modelLine) }),
-        kit.button({ label: t("translate.summary.change_model"), kind: "secondary", busyOnClick: false, onClick: openEngines })]));
+        kit.button({ label: t("translate.summary.change_model"), kind: "secondary", busyOnClick: false, onClick: openModels })]));
     }
     // Background runs: read-only here; the switch is on Setup > Projects (work item 35).
     if (state.background !== null && state.background !== undefined) {

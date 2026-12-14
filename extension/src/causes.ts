@@ -282,6 +282,8 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   const model = word("model");
   const open = (tab: TabId, label: string): Fix => ({ label, tab });
   const engines = () => open("engines", t("Open Engine"));
+  // Model choice, sizes and downloads live on Setup > Models; Engine keeps only the runtime (Ollama, llama.cpp, keys).
+  const models = () => open("benchmark", t("Open Models"));
   const settings = () => open("settings", t("Open Settings"));
   const review = () => open("review", t("Open Review"));
   const problems = () => open("problems", t("Open Problems"));
@@ -317,7 +319,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Ollama failed while it was working."), then(t("Quit Ollama and start it again.")), engines());
     case "ollama_error":
       return made(withDetail(t("Ollama refused the request."), t("Ollama refused the request: {detail}", { detail })),
-        then(t("Check the model on Setup > Engine.")), engines());
+        then(t("Check the model on Setup > Models.")), models());
     case "ollama_too_old":
       // Ollama refused a model that needs a newer Ollama (hub causes.is_version_refusal). Ollama's own words
       // carry the versions, so they are kept. On Setup > Engine the error's card looks up the newest Ollama by
@@ -342,7 +344,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("{model} was not loaded: free graphics memory could not be read.", { model }),
         then(t("Restart the PC, or reinstall the NVIDIA driver.")));
     case "not_pulled":
-      return made(t("{model} is not downloaded.", { model }), then(t("Download it on Setup > Engine.")), engines());
+      return made(t("{model} is not downloaded.", { model }), then(t("Download it on Setup > Models.")), models());
     case "not_resident": {
       // Needed against free, when the tool measured them (Compare Models and a run both can).
       const need = typeof f.need_bytes === "number" ? f.need_bytes : null;
@@ -360,7 +362,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "ram": {
       // A llama.cpp model refused for too little free system memory (hub NotEnoughRam). Fix (owner: "again not
       // useful errors"): it read as load_failed, which blamed Ollama. Now: needed vs free, the apps to close when
-      // known, and the smaller size that fits now; the size is chosen on Setup > Engine, so that is the button.
+      // known, and the smaller size that fits now; the size is chosen on Setup > Models, so that is the button.
       const gbOf = (n: unknown) => (typeof n === "number" ? (n / 1e9).toFixed(1) : "");
       const need = gbOf(f.need_bytes);
       const free = gbOf(f.free_bytes);
@@ -381,19 +383,19 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const close = short ? (apps ? t("Free {short} GB: close {apps}.", { short, apps }) : t("Free {short} GB by closing other apps.", { short }))
         : t("Close other apps.");
       const fix = smallerSize && smallerNeed
-        ? `${close} ${t("Or choose the {size} GB size on Setup > Engine, which needs {need} GB.", { size: smallerSize, need: smallerNeed })}`
+        ? `${close} ${t("Or choose the {size} GB size on Setup > Models, which needs {need} GB.", { size: smallerSize, need: smallerNeed })}`
         : close;
-      return made(line, then(fix), open("engines", t("Choose a Size")));
+      return made(line, then(fix), open("benchmark", t("Choose a Size")));
     }
     case "llamacpp_missing":
       return made(t("{model} needs llama.cpp build {min} or newer.", { model, min: String(f.min_build ?? "") }),
         then(t("Install or update llama.cpp on Setup > Engine.")), engines());
     case "llamacpp_no_fit":
-      return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on Setup > Engine."), engines());
+      return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on Setup > Models."), models());
     case "load_failed":
       return made(t("Ollama could not load {model}.", { model }), then(t("Quit Ollama and start it again.")), engines());
     case "no_model":
-      return made(t("No model is chosen for a language."), then(t("Choose one on Setup > Engine.")), engines());
+      return made(t("No model is chosen for a language."), then(t("Choose one on Setup > Models.")), models());
     case "owner_go_missing":
       return made(t("The run had no go-ahead, so no model started."), t("Press the button again and answer the question."));
     case "agent_session":

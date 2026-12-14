@@ -43,10 +43,12 @@ describe("failure causes: words and fixes", () => {
     const text = causeText(t, cause, "benchmark");
     assert.match(text.line, /Qwen4 needs 18\.3 GB of free memory; 6\.1 GB is free\./);
     assert.match(text.fix, /Free 12\.2 GB: close Google Chrome, Slack\./);
-    assert.match(text.fix, /21\.3 GB size on Setup > Engine, which needs 6\.2 GB/);
+    assert.match(text.fix, /21\.3 GB size on Setup > Models, which needs 6\.2 GB/);
     // Style guide 3.3: the file code of a size is never shown.
     assert.doesNotMatch(`${text.line} ${text.fix}`, /UD-|IQ\d/);
-    assert.equal(text.action?.tab, "engines");
+    // Choose a Size is on Models itself, so no button is offered there; elsewhere it opens Models.
+    assert.equal(text.action, undefined);
+    assert.equal(causeText(t, cause, "translate").action?.tab, "benchmark");
   });
 
   it("a model that did not fit on the card says needed against room, and how much to free", () => {
@@ -68,8 +70,8 @@ describe("failure causes: words and fixes", () => {
 
   it("a button that would only open the tab it is on is left out", () => {
     const cause: Cause = { code: "not_pulled", facts: { model: "m:1b" } };
-    assert.equal(causeText(t, cause, "translate").action?.tab, "engines");
-    assert.equal(causeText(t, cause, "engines").action, undefined);
+    assert.equal(causeText(t, cause, "translate").action?.tab, "benchmark");
+    assert.equal(causeText(t, cause, "benchmark").action, undefined);
   });
 
   it("Ollama too old for a model keeps Ollama's own words and says to update", () => {

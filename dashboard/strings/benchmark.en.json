@@ -13,7 +13,7 @@
   "benchmark.note.sheets": "Judging sheets are ready. Fill them in, then write the report.",
   "benchmark.note.report": "The report is written.",
   "benchmark.note.rescored": "The new scores are shown. The original results are unchanged.",
-  "benchmark.note.sent": "Setup > Engine now shows these measured scores.",
+  "benchmark.note.sent": "Setup > Models now shows these measured scores.",
   "benchmark.results.unavailable_line": "The comparison results could not be read.",
   "benchmark.results.from": "Results from",
   "benchmark.results.unreadable": "These results could not be read.",

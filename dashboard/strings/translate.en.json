@@ -178,7 +178,7 @@
   "translate.fix.vram_fits": "Enough graphics memory is free now. Press {button}.",
   "translate.fix.vram": "Free {short} MB or more: close apps that use the graphics card, such as browsers. Then press {button}.",
   "translate.fix.vram_unknown": "Restart the PC, or reinstall the NVIDIA driver. Then press {button}.",
-  "translate.fix.not_pulled": "Download it on Setup > Engine. Then press {button}.",
+  "translate.fix.not_pulled": "Download it on Setup > Models. Then press {button}.",
   "translate.fix.not_resident": "Close apps that use the graphics card, such as browsers. Then press {button}.",
   "translate.fix.load_failed": "Quit Ollama and start it again. Then press {button}.",
   "translate.cause.measured_dropped": "The measured memory size did not hold, so the memory check no longer uses it.",

@@ -18,7 +18,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 ## 2. Structure rules
 
 1. **Three editor screens, translation first**: Translate (Translate, Review, Commit), Check (Problems, Reports,
-   Logs; the Issues record is Problems' History view), Setup (Engine, Languages, After Translating, Settings, Projects, then the optional Compare Models). Translate's first
+   Logs; the Issues record is Problems' History view), Setup (Engine, Models, Languages, After Translating, Settings, Projects). Translate's first
    tab is the home: the Translate button or the steps that block it, the run's one line (4), and the language table
    (Overview is no tab; its repair cards are on Problems, its project notes on Setup > Languages, its export
    and Check Every Project on Reports). In its healthy default state the home shows the Translate button and closed section headers only (This run: languages, model, background runs, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
@@ -336,7 +336,7 @@ except a spinner. Under reduce motion nothing moves.
     "allowed"), no result box follows; only a refusal gets a line. The button says what is happening
     ("Allowing...") at the click.
 13. **One model run at a time, through the one line.** A model run a person clicks (a translation or model preview,
-    a Redo, Compare Models, the speed test, a trial, the meaning check) is added to the background helper's line,
+    a Redo, Models, the speed test, a trial, the meaning check) is added to the background helper's line,
     never refused: the card says "{label}: added to the line." with **Show in Activity** until the helper starts it,
     then "{label}: running.", and its result when it ends. Only regional English adapted by the model still runs
     in the window, and is refused while another model run goes, on the clicked card's own line: "A translation is

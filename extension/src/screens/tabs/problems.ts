@@ -2532,13 +2532,13 @@ function retryModel(ctx: TabContext, row: RowView): string | null {
 
 /**
  * Why Translate Again would send nothing for a row, with the fix in the same sentence (style guide 7.11): Edit on the
- * row for a text a run leaves out, or Setup > Engine for a language with no model.
+ * row for a text a run leaves out, or Setup > Models for a language with no model.
  */
 function retryRefusal(ctx: TabContext, row: RowView, why: "level" | "no_model" | "other"): string {
   const words = { id: row.key, language: languageList(ctx, [row]) };
   // A language with no model: the run would refuse; choosing one clears it, and Translate Again then sends the text.
   if (why === "no_model") {
-    return ctx.t("No model is chosen for {language}. Choose one on Setup > Engine, then use Translate Again.", words);
+    return ctx.t("No model is chosen for {language}. Choose one on Setup > Models, then use Translate Again.", words);
   }
   // A text already written and recorded as fine: a run never sends it again, so writing it by hand is the way.
   if (why === "level") {

@@ -20,7 +20,7 @@ import { StatusLevel } from "./status";
  * D3): Overview is no longer a tab. Its language table and Progress over time are the Translate home's, its repair
  * card is on Problems, its project notes are on Setup > Languages, and Check Every Project is on Reports.
  */
-// W10: Compare Models ("benchmark") moved to the end of Setup, so it follows Projects here too.
+// W4: Models ("benchmark", formerly Compare Models) sits right after Engine; see the setup list below.
 // "after" (labeled "After Translating"): the project's own steps after a run (publish, code generation). It sat as the last, closed
 // part of Languages, where nobody found it; it is its own Setup step now, right after the languages it follows.
 // "logs" (owner request: failed work must leave something to inspect) is the last Check tab: every dated run log.

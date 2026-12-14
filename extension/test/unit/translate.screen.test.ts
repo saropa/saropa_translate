@@ -339,12 +339,12 @@ describe("translate screen states", () => {
     button(l.panel, "Use Qwen 3.5 9B").click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "use" });
     button(l.panel, "Other Models…").click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
-    // No model known to fit: Choose a Model opens Engine.
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "benchmark" });
+    // No model known to fit: Choose a Model opens Models.
     const none = show("engine_missing", { steps: [{ id: "model_chosen", state: "blocked", fix: { act: "choose" } }] });
     assert.match(none.panel.textContent, /No model is chosen\./);
     button(none.panel, "Choose a Model").click();
-    assert.deepEqual(none.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+    assert.deepEqual(none.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "benchmark" });
     // Too big: Use {model} Instead.
     const big = show("engine_missing", { steps: [{ id: "model_fits", state: "blocked", model: "Big 14B",
       fix: { act: "smaller", token: "small", model: "Mid 9B" } }] });
@@ -379,7 +379,7 @@ describe("translate screen states", () => {
     button(l.panel, "Change Languages").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
     button(l.panel, "Change Model").click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "benchmark" });
     button(l.panel, "Change Background Runs").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "projects" });
     // None of them is the tab's primary: Translate stays the one primary.

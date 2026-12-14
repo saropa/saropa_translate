@@ -144,6 +144,12 @@ A failed action now says so where it was clicked, and the steps before translati
 - A check that is stopped or times out on Windows now finds and ends helper processes it started even when PowerShell is missing or blocked, by reading the process list through `wmic` as a second source, and logs in plain words when neither could be read.
 - A stopped or timed-out check on Windows now also reads the process list through a Windows Script Host query (cscript) when PowerShell fails, so helper processes are still found on Windows builds where wmic has been removed.
 - Rule repairs now pass a changed-only-the-targeted-span guard (hub/repair/span_guard.py): a repair that edits more than its rule states, or leaves a new double space, stray mark, new script or truncated word, is skipped with its reason (repair.skip.span_exceeded); the 59 repairs the preview offers were audited in docs/analysis/rule_repair_audit.md and all pass.
+
+### Updated
+
+- Compare Models is now Models, placed right after Engine in Setup, and holds the model choice, sizes, download, upgrade, checks, speed test and the model list notes; Engine keeps Ollama, llama.cpp, how models run, backup models, sign-in, keys and disk, with a one-line Models status and an Open Models link (and the reverse on Models).
+- Links that ask for a model (Choose a Model, Other Models, Change Model, Choose a Size, download and no-model fixes) now open Models instead of Engine.
+
 ### Internal
 - Spawn policy in one place (`pageGate.ts` OwnerSignal and SPAWN_PATHS): the readiness proof now fails only when an owner-signaled spawn would leak a marker; new tests for the policy, the click-to-helper path with a fake helper (`translate.click.e2e.test.ts`), the machine-wide check lock across four windows (`checks.lock.windows.test.ts`) and the Python owner guard with and without markers (`hub/tests/test_owner_guard_markers.py`).
 - Text-style row actions use a new button kind `text-action` (class `btn-text-action`) instead of the link kind; the style guard fails a constant holding the link kind used as a button kind, and genuine navigation keeps the link kind with the arrow.
@@ -181,6 +187,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 ---
 - Tests for the one-click paths (commit check, switches, sign-in; irreversible deletes still ask), the failed process list report, the test-count child exit record, the safe_read sites (json_io, audit_coverage, followups, manifest migration, display parse, JSON scalar), the keyscan close-failure log and the no-override llama.cpp backend.
+- Models tab hosts the Engine controller for the moved parts (`engine:` op prefix, per-variant anchors in engines.js `create("models")`), with tests for every moved confirmation anchor.
 
 ## [0.9.1] - 2026-12-14
 
