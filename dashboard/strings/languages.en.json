@@ -1,6 +1,6 @@
 {
   "languages.aria": "Languages",
-  "languages.more.title": "Files, changes and commits",
+  "languages.more.title": "Files, changes, commits and old project data",
   "languages.more.warn": "Open this section for the fix.",
   "languages.wording.title": "Tone and wording",
   "languages.project_unknown": "This project",
@@ -82,6 +82,7 @@
   "languages.after_line.count.other": "{count} steps after translating, {auto} run by themselves.",
   "languages.after_line.open": "Open After Translating",
   "languages.legacy.title": "Bring In Old Project Data",
+  "languages.legacy.wait": "Fix the item above first. Then Choose Old Project Folder appears here to bring in an old project's data.",
   "languages.legacy.about": "One-time import of an old project's own data: its known problems list, manual corrections, allowed identical texts, cognate patterns, English variant lists, glossary and brand names. The old folder is only read, never changed.",
   "languages.legacy.pick": "Choose Old Project Folder",
   "languages.legacy.source": "Old project:",

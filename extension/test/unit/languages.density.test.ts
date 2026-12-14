@@ -1,7 +1,7 @@
 /*
  * Setup > Languages density limit (owner: the screens are too dense and confusing): in the default state the page
- * shows one main button and at most six controls (seven since the third fold, Bring In Old Project Data, whose closed
- * header is one more control; it is the one-time import of an old project and holds its own buttons inside), folds never nest, and nothing the page used to show is gone:
+ * shows one main button and at most six controls (Bring In Old Project Data is a section of the Files, changes, commits
+ * and old project data fold, so it adds no control of its own), folds never nest, and nothing the page used to show is gone:
  * every item that left the surface is inside a labelled fold or the tooltip of an (i) icon.
  *
  * "Visible control" means what a person can click without opening anything: a button, link, input, drop-down,
@@ -103,21 +103,21 @@ describe("languages density: the default state", () => {
   ];
 
   for (const [name, state] of defaults) {
-    it(`${name}: one main button and at most seven controls (six plus the Bring In Old Project Data header)`, () => {
+    it(`${name}: one main button and at most six controls`, () => {
       const s = screen(state);
       assert.deepEqual(s.errors, []);
       const { page } = visible(s.root);
-      assert.ok(page.length <= 7, `${page.length} controls: ${page.map((e) => e.textContent || tag(e)).join(" | ")}`);
+      assert.ok(page.length <= 6, `${page.length} controls: ${page.map((e) => e.textContent || tag(e)).join(" | ")}`);
       assert.equal(blueButtons(s.root).length, 1, "exactly one blue button");
     });
   }
 
-  it("a healthy project shows six: Translate, the Add pick list and button, and the three fold headers", () => {
+  it("a healthy project shows six: Translate, the Add pick list and button, and the two fold headers", () => {
     const { page, rows } = visible(screen(stateFor()).root);
-    assert.deepEqual(page.map(tag), ["button", "select", "button", "summary", "summary", "summary"]);
+    assert.deepEqual(page.map(tag), ["button", "select", "button", "summary", "summary"]);
     assert.equal(page[0].textContent, "Translate 48 Texts");
     assert.equal(page[2].textContent, "Add Arabic");
-    assert.deepEqual(page.slice(3).map((e) => e.textContent.replace(/Problem|Open this section for the fix\./g, "")), ["Files, changes and commits", "Tone and wording", "Bring In Old Project Data"]);
+    assert.deepEqual(page.slice(3).map((e) => e.textContent.replace(/Problem|Open this section for the fix\./g, "")), ["Files, changes, commits and old project data", "Tone and wording"]);
     // One remove x per language is a list row, counted apart.
     assert.equal(rows.length, 8);
   });
@@ -140,33 +140,33 @@ describe("languages density: the default state", () => {
 describe("languages density: states with a warning keep the fix in the same section", () => {
   it("no translation file: the fold opens by itself and Choose English File is visible in it", () => {
     const s = screen(stateFor({ view: "no_files" }));
-    const fold = foldNamed(s.root, "Files, changes and commits");
+    const fold = foldNamed(s.root, "Files, changes, commits and old project data");
     assert.ok(fold.hasAttribute("open"));
     assert.ok(visible(s.root).page.some((e) => e.textContent === "Choose English File…"));
     assert.ok(fold.textContent.includes("No translation file was found. Choose the English file to start."));
-    // The blocked state may show more than the default, but never more than the budget's 13 (12 and the new fold's header).
-    assert.ok(visible(s.root).page.length <= 13);
+    // The blocked state may show more than the default, but never more than the budget's 12.
+    assert.ok(visible(s.root).page.length <= 12);
   });
 
   it("changes not allowed: the fold opens, shows the switch and says to turn it on, and its header carries the warning", () => {
     const s = screen(stateFor({ approval: "needed", approvalSwitch: { allowed: false, token: "tok:approval" } }));
-    const fold = foldNamed(s.root, "Files, changes and commits");
+    const fold = foldNamed(s.root, "Files, changes, commits and old project data");
     assert.ok(fold.hasAttribute("open"));
     assert.ok(visible(s.root).page.some((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "Changes to this project's files"));
     assert.ok(fold.textContent.includes("Turn on the switch so translations can be written to this project."));
     assert.ok(fold.findAll((e) => cls(e).includes("kit-status")).length >= 1, "one status icon on the header");
-    assert.ok(visible(s.root).page.length <= 13);
+    assert.ok(visible(s.root).page.length <= 12);
   });
 
   it("a settings note puts its level on the closed header with a line saying to open it", () => {
     const s = screen(stateFor({}, true));
-    const header = foldNamed(s.root, "Files, changes and commits").children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement;
+    const header = foldNamed(s.root, "Files, changes, commits and old project data").children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement;
     assert.ok(header.textContent.includes("Open this section for the fix."));
   });
 });
 
 describe("languages density: nothing is removed, it moved", () => {
-  const files = "Files, changes and commits";
+  const files = "Files, changes, commits and old project data";
   const wording = "Tone and wording";
 
   it("translation files, notes, the changes switch, Git and the After Translating line are in the files fold", () => {

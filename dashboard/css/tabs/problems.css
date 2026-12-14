@@ -275,4 +275,4 @@
 
 /* The broken-file cards (Resolve Conflict): one card per file, gaps from the scale, nothing boxed (style guide 5.3). */
 .pr-broken + .pr-broken { margin-top: var(--space-4); }
-.pr-broken-person { padding: var(--space-1) 0; overflow-wrap: anywhere; border-top: 1px solid var(--vscode-widget-border); }
+.pr-broken-person { padding: var(--space-1) 0; overflow-wrap: anywhere; border-top: 1px solid var(--color-border); }

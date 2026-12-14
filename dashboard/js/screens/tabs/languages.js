@@ -10,7 +10,7 @@
  *   1. Headline: "{project}: translated into {k} languages", with Translate {n} Texts (opens Translate).
  *   2. Languages: one row per language (flag, name, code, share translated, plural checks as one icon, remove x),
  *      Add a Language, and the Save to Project bar. Removing runs on its click and the row offers Undo (plan 9.8).
- *   3. Fold "Files, changes and commits" (closed; opens by itself while a warning inside needs a click). Sections:
+ *   3. Fold "Files, changes, commits and old project data" (closed; opens by itself while a warning inside needs a click). Sections:
  *      - Translation files: Choose File, the found candidates, the files left out of the settings, and (Flutter)
  *        the text list's folder and English file with Change. For saropa.com, "Page texts: N pages, N texts".
  *      - Notes about this project's settings, with their fixes (Add to Settings, Add All, Fix Literal Text).
@@ -274,7 +274,7 @@
   /**
    * Changes to this project's files: a native switch, one click each way (the one-click token; without
    * one the op makes the extension say why nothing changed). Read-only projects show a plain sentence.
-   * A section of the "Files, changes and commits" fold; "Every change keeps a backup." is its (i) tooltip.
+   * A section of the "Files, changes, commits and old project data" fold; "Every change keeps a backup." is its (i) tooltip.
    */
   function changesPart(state, ctx) {
     const p = parts();
@@ -537,8 +537,8 @@
   }
 
   /**
-   * The Files, changes and commits fold: translation files, the notes about the project's settings, the switch for
-   * changes to the project's files, Git and the line to After Translating. It is closed in a healthy project. A warning
+   * The Files, changes, commits and old project data fold: translation files, the notes about the project's settings, the
+   * switch for changes to the project's files, Git, the line to After Translating and Bring In Old Project Data. It is closed in a healthy project. A warning
    * inside (no file found, a file left out, two English file sets, changes not allowed, a settings note) puts its level
    * on the closed header with a line saying to open it, and the fold opens by itself when its fix is a button here
    * (style guide 7.11: the fix is in the same section as the warning, never hidden behind a click the user must guess).
@@ -548,15 +548,18 @@
     const notes = notesSection(state, ctx);
     // Not allowed (and not read-only) is a warning; its fix is the switch in the changes section.
     const needsAllow = state.approval === "needed" && !approvalAllowed(state);
-    const levels = [files.level, notes ? notes.level : null, needsAllow ? "attention" : null];
+    // Old project data is a section here, so its warning rides this fold's header like every other section's.
+    const legacy = legacySection(state, ctx, Boolean(files.level || needsAllow));
+    const levels = [files.level, notes ? notes.level : null, needsAllow ? "attention" : null, legacy ? legacy.level : null];
     const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention" : null;
     const fold = kit.fold({ id: "languages.files", title: t("languages.more.title"), class: "kit-card lang-fold",
       level: level, note: level ? t("languages.more.warn") : "",
       // Open by itself while a fix button here is waiting for a click (notes keep their own closed default).
       open: Boolean(files.level || needsAllow),
-      children: [files.node, notes ? notes.node : null, changesPart(state, ctx), gitSection(state, ctx), afterSection(state, ctx)] });
-    // A result inside must not sit in a closed part.
-    if (files.reveal) { fold.reveal(); }
+      children: [files.node, notes ? notes.node : null, changesPart(state, ctx), gitSection(state, ctx), afterSection(state, ctx),
+        legacy ? legacy.node : null] });
+    // A result or a question inside must not sit in a closed part.
+    if (files.reveal || (legacy && legacy.reveal)) { fold.reveal(); }
     return fold.node;
   }
 
@@ -658,13 +661,24 @@
   }
 
   /**
-   * Bring In Old Project Data (legacy-import.v1): a closed fold. Choose the old project's folder, read what each kind of
-   * its data would bring in, preview, then bring it in after an inline question, with an Undo per backup run. The header
-   * carries a warning's level while closed; every warning inside has its fix in the same row or line (style guide 7.11).
+   * Bring In Old Project Data (legacy-import.v1): a flat section of the "Files, changes, commits and old project data"
+   * fold (it was a fold of its own; one more closed header broke the page's control budget). Choose the old project's
+   * folder, read what each kind of its data would bring in, preview, then bring it in after an inline question, with an
+   * Undo per backup run. Returns the node with the level of its warning (the fold around it shows that level while
+   * closed) and whether a question or result inside must open the fold. Every warning has its fix in the same row or
+   * line (style guide 7.11). Null when the project has no legacy state.
    */
-  function legacyFold(state, ctx) {
+  function legacySection(state, ctx, defer) {
     const L = state.legacy;
     if (!L) { return null; }
+    // The fold is open on its own for a fix (no file, changes not allowed, a note): the page's control budget has no room
+    // for one more button beside that fix, so the import waits as one plain line (no warning) until the fix is done.
+    // Nothing is lost: once the fix clears, the fold is closed again and the full section is back. A picked folder, a
+    // question, a note or an Undo line in progress always shows in full, so work already started is never hidden.
+    if (defer && !L.source && !L.undos.length && !L.note && !(state.confirm && L.pending !== null)) {
+      return { node: section("languages.legacy.title", null, [el("p", { class: "kit-muted", text: t("languages.legacy.wait") })]),
+        level: null, reveal: false };
+    }
     const busy = Boolean(L.busy);
     const asking = Boolean(state.confirm) && L.pending !== null;
     const pick = kit.button({ label: t("languages.legacy.pick"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
@@ -675,9 +689,7 @@
       disabled: busy, onClick: function () { ctx.op("legacyApply"); } }) : null;
     const n = L.note;
     const level = L.busy ? "checking" : L.attention ? "attention" : null;
-    const fold = kit.fold({ id: "languages.legacy", title: t("languages.legacy.title"), class: "kit-card lang-fold",
-      level: level, note: L.attention && !L.busy ? t("languages.more.warn") : "",
-      children: [
+    const node = section("languages.legacy.title", null, [
         el("p", { class: "kit-muted", text: t("languages.legacy.about") }),
         L.source ? el("p", {}, [el("span", { class: "kit-muted", text: t("languages.legacy.source") + " " }), el("span", { text: L.source })]) : null,
         L.kinds.length ? el("ul", { class: "lang-legacy-list" }, L.kinds.map(function (k) { return legacyRow(k, L, ctx); })) : null,
@@ -696,10 +708,10 @@
         el("div", { class: "kit-actions" }, [pick, previewAll, applyAll]),
         L.undos.map(function (u) { return kit.undoLine(u.line, ctx); }),
         kit.runSlot("legacy")
-      ] });
-    // A question, a result or a warning inside must not sit in a closed fold.
-    if (asking || n || L.undos.length || L.needsApproval) { fold.reveal(); }
-    return fold.node;
+    ]);
+    // A question, a result or a warning inside must not sit in a closed fold (the caller opens the fold around it).
+    return { node: node, level: L.attention && !L.busy ? "attention" : null,
+      reveal: Boolean(asking || n || L.undos.length || L.needsApproval) };
   }
 
   /** The whole page for one state. */
@@ -718,10 +730,9 @@
       // A failed check keeps the last good list under its card, which says the list may be old.
       failed ? failedCard(state, ctx, !unread) : null,
       unread ? null : languagesPart(state, ctx),
-      // Two closed folds hold everything else (density limit); each says on its own header when a fix waits inside.
+      // Two closed folds hold everything else (old project data is a section of the first) (density limit); each says on its own header when a fix waits inside.
       filesFold(state, ctx),
-      wordingFold(state, ctx),
-      legacyFold(state, ctx)
+      wordingFold(state, ctx)
     ];
   }
 

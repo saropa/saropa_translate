@@ -219,7 +219,7 @@ const foldOf = (root: FakeElement): FakeElement => {
 };
 
 describe("languages screen: Bring In Old Project Data", () => {
-  it("is a closed fold with Choose Old Project Folder, and the pick sends its op", () => {
+  it("sits in the closed Files fold with Choose Old Project Folder, and the pick sends its op", () => {
     const r = rig({});
     const s = drawn(languagesState(r.ctx));
     const fold = foldOf(s.root);
