@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -52,6 +53,33 @@ _DRAIN_WAIT = 10
 # MAX_PARTS, so one slow file does not set the length of the whole run.
 SPLIT_SECONDS = 6.0
 MAX_PARTS = 4
+
+
+def find_dart() -> str | None:
+    """Full path of the Dart SDK entry point, with its real on-disk spelling, or None.
+
+    Bug fixed: ``shutil.which`` on Windows appends the extension exactly as PATHEXT
+    spells it (``dart.EXE``). Dart's native-assets hook runner then sees an
+    executable that does not end in lower-case ``.exe`` and appends one, so the
+    sqlite3 build hook was launched as ``dart.EXE.exe`` and the tm suite failed.
+    Resolving the path through the file system returns the actual name (``dart.exe``).
+    """
+    found = shutil.which("dart")
+    if found is None:
+        return None
+    # Only Windows spells the extension from PATHEXT; elsewhere the path is already exact.
+    if os.name != "nt":
+        return found
+    path = Path(found)
+    try:
+        # os.path.realpath on Windows returns the on-disk casing of the final name.
+        real = Path(os.path.realpath(path))
+        if real.name.lower() == path.name.lower():
+            return str(path.with_name(real.name))
+    except OSError:
+        pass
+    # Fallback when the file system cannot be asked: force the canonical lower-case extension.
+    return str(path.with_suffix(path.suffix.lower()))
 
 
 def parts_for(seconds: float | None) -> int:

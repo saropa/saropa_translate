@@ -51,6 +51,7 @@ if str(REPO / "scripts" / ".shared") not in sys.path:
 
 import data_paths  # noqa: E402 - needs the path entry above
 import publish_log  # noqa: E402 - the publish's quiet test mode
+import test_parallel  # noqa: E402 - find_dart, the canonical SDK path
 import test_select  # noqa: E402 - which test files cover what changed
 
 EXTENSION = REPO / "extension"
@@ -612,7 +613,8 @@ def build_service(repo: Path, tool: Path, env: dict[str, str]) -> str | None:
     as sqlite3) writes ``<tool>/tm/build/bundle/bin/saropa_tm[.exe]`` and the libraries it needs
     beside it in ``lib/``. The packages come from ``tm/pubspec.lock`` as committed.
     """
-    dart = shutil.which("dart")
+    # Canonical dart.exe spelling: the build hooks re-launch this path (see test_parallel.find_dart).
+    dart = test_parallel.find_dart()
     # main() skips this step with a warning when the SDK is missing; this answer covers a direct call.
     if not dart:
         return "the Dart SDK (dart) must be on PATH to build the translation memory service"

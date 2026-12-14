@@ -615,7 +615,9 @@ def _dart_unit(name: str, start: Path, env: dict[str, str], skipped: list[str] |
         _record_skip(name, "dart pub get has not run", skipped, events)
         return None
     # The full path: on Windows the SDK's entry point is dart.exe (or a .bat shim).
-    dart = shutil.which("dart")
+    # find_dart returns the canonical dart.exe spelling: a PATHEXT-cased dart.EXE made Dart's own
+    # build hooks launch "dart.EXE.exe".
+    dart = test_parallel.find_dart()
     if dart is None:
         print(paint("yellow", f"[test] {name}: SKIPPED, dart was not found on PATH"), flush=True)
         _record_skip(name, "dart not on PATH", skipped, events)
