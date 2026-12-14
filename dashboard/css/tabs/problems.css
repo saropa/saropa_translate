@@ -268,3 +268,7 @@
 /* A compact row (item 31): flag, language, ID and a short problem on one line, cut with an ellipsis. */
 .pr-compact { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
 .pr-compact-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The hand-over file of the failed report: the whole path wraps instead of running off the card. */
+.pr-path { flex-wrap: wrap; }
+.pr-path .kit-path { overflow-wrap: anywhere; }

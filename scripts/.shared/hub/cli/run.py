@@ -92,6 +92,7 @@ from hub.translate.parking import (
     newest_parks,
 )
 from hub.project_config import ConfigError
+from hub.repair import after_run
 from hub.settings import registry
 from hub.translate import holding, holding_store, loading, nearby, preview, runner
 from hub.translate.ladder import LadderEngine
@@ -1300,6 +1301,9 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         # cause line. Only a run that finished well: a failed run's own cause already says how far it got.
         _report_tally(by_language)
         _report_held(plan)
+        # Owner decision: the tool fixes what it can by itself. Every run that finished well ends with the safe
+        # rule fixes and writes what is still failing to the hand-over file, whose path the screens show.
+        clean_up_after(plan)
     _report_nothing_written(totals, refused_why)
     # The skipped languages are the run's last word on a run that finished: the other languages were translated (or
     # said why not), these were not touched and each needs its fix. A failed run keeps its own cause instead; its log
@@ -1307,6 +1311,25 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     if code == EXIT_OK:
         _report_skipped_languages(plan)
     return code
+
+
+def clean_up_after(plan: runner.RunPlan, hub: Path | None = None) -> after_run.CleanUp:
+    """Safe rule fixes in the run's languages, then the hand-over file; said on the console and as a cause line.
+
+    The cause line ``run_cleanup`` (facts ``fixed``, ``left``, ``file``, ``backup``, ``error``) is a notice of a
+    run that ended well: the screens word it and show the hand-over file's full path with Copy Path.
+    """
+    locales = {item.locale for item in plan.items}
+    result = after_run.clean_up(plan.project, locales, hub_settings.paths.hub_root(hub))
+    if result.fixed:
+        _say(t("engine.run.cleanup_fixed", count=result.fixed, backup=result.backup or ""))
+    _say(t("engine.run.cleanup_left", count=result.left, file=result.file) if result.file
+         else t("engine.run.cleanup_none") if not result.error else t("engine.run.cleanup_error", error=result.error))
+    if result.file and result.error:
+        _say(t("engine.run.cleanup_error", error=result.error))
+    causes.report("run_cleanup", fixed=result.fixed, left=result.left, file=result.file, backup=result.backup,
+                  detail=causes.one_line(result.error) if result.error else None)
+    return result
 
 
 def _room(plan: runner.RunPlan, released: int) -> int | None:

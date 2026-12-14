@@ -518,8 +518,11 @@ export interface ProblemsState {
    * sentence with Reload Window, and every repair write is off with this as its reason.
    */
   outdated?: { text: string } | null;
-  /** The last Export for AI's result line (R-P3): its sentence and the file's token for Open File. */
-  exported?: { text: string; ref: string } | null;
+  /**
+   * The last Export for AI's result line (R-P3): its sentence, the file's token for Open File and its full path for
+   * Copy Path (owner rule: a report is handed to an AI by its path).
+   */
+  exported?: { text: string; ref: string; path?: string } | null;
   /**
    * The rows the last import (or its check, when nothing could be written) left out, each with the tool's reason, and
    * the id of the problem row of the same text and language when one is listed, so the row offers Edit (R-P10).

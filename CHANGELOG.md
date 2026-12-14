@@ -42,6 +42,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-0)
 
 ### Added
+- Every translation run that finishes now cleans up by itself. It writes the safe fixes by rule in the languages it translated (a backup is kept, and a person's or an approved text is never changed). Then it saves what still fails to a hand-over file for an AI or a person. The run's result line and the finish notification name that file's full path, with Copy Path.
+- Reports are handed over by their path: the Failed translations card on Check > Problems shows the full path of the newest report with Copy Path, and Export for AI names the whole path of the file it wrote, with Copy Path.
 - Setup > Settings opens with a short list of what needs attention: one line per section with what is wrong, and Show Fix, which opens the section that holds the fix. When nothing needs attention, one line says Ready. Before, the closed "Settings for all projects" heading carried every problem in one long sentence.
 - Check > Problems: each cause of a problem has one button on its line. Fix N by Rule writes the safe fixes for every text of that cause, also texts not listed yet. A cause with no safe fix has Hand Over, which saves all of its texts in one file for an AI or a person; the answers come back with Import Fixes. Each cause now says what is wrong in one plain sentence.
 

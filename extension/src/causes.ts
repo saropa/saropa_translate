@@ -113,7 +113,7 @@ export interface ScreenFix {
 // languages_skipped (owner bug report, contacts): a run that left out a language whose file cannot be read ended well
 // for the others; the notice names the skipped languages and the fix, so the error is never hidden behind "done".
 export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held", "repeated_words_held",
-  "none_included", "none_registered", "languages_skipped"]);
+  "none_included", "none_registered", "languages_skipped", "run_cleanup"]);
 
 /**
  * Notices of a run that ended well and did none of its work (`scan` with no project chosen). Why: the exit code
@@ -131,7 +131,7 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
 // run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
 // clean run never shows it as a notice either.
 export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "none_included", "none_registered",
-  "languages_skipped", "duplicates_fixed", "run_tally"]);
+  "languages_skipped", "duplicates_fixed", "run_tally", "run_cleanup"]);
 
 /**
  * The cause line of one language's counts in a translation run or redo that finished or paused (hub cli.run
@@ -562,6 +562,26 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.
       return made(t("Nothing was checked: there are no projects yet."),
         then(t("Open a project folder and press Allow Changes on Setup > Settings.")), settings());
+    case "run_cleanup": {
+      // Owner decision (2026-12-13): every run that ended well fixes by rule what it can by itself (hub cli.run
+      // clean_up_after) and writes what still fails to the hand-over file. The file's full path is in the line and
+      // the button copies it, so the file can be handed to an AI or a person by its path.
+      const count = (name: string) => (typeof f[name] === "number" ? f[name] as number : 0);
+      const fixed = count("fixed");
+      const left = count("left");
+      const fixedLine = fixed === 1 ? t("1 broken text was fixed by rule after the run.")
+        : fixed ? t("{count} broken texts were fixed by rule after the run.", { count: fixed }) : "";
+      const both = (rest: string) => (fixedLine ? `${fixedLine} ${rest}` : rest);
+      if (file && left) {
+        return made(both(left === 1 ? t("1 text still fails. It is listed in the hand-over file: {file}", { file })
+          : t("{count} texts still fail. They are listed in the hand-over file: {file}", { count: left, file })),
+          t("Give that file to an AI or a person to fix."), { label: t("Copy Path"), copy: file });
+      }
+      if (raw) {
+        return made(both(t("The clean-up after the run did not finish: {detail}", { detail })), t("Run the check again on Problems."), problems());
+      }
+      return made(both(t("Nothing is left failing.")), t("No hand-over is needed."));
+    }
     case "canceled":
       return made(t("Stopped."), t("Press the button again to continue. Texts already written are kept."));
     case "run_paused":

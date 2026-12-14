@@ -1436,10 +1436,11 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
   const count = typeof json.problems === "number" ? json.problems : 0;
   const words: Record<string, string> = { all: ctx.t("all problems"), shown: ctx.t("shown problems"), selected: ctx.t("selected problems") };
   // Item 18: one problem reads in the singular ("Exported 1 problem"), not "1 problems".
-  const exportParams = { count, scope: words[scope], file: fileName(json.file) };
+  // Owner rule: every report is handed over by its full path, so the line names the whole path and Copy Path copies it.
+  const exportParams = { count, scope: words[scope], file: json.file };
   mem.exported = { text: count === 1 ? ctx.t("Exported 1 problem ({scope}) to {file}.", exportParams)
     : ctx.t("Exported {count} problems ({scope}) to {file}.", exportParams),
-    ref: ctx.ref(json.file) };
+    ref: ctx.ref(json.file), path: json.file };
   clearNotice(mem);
   ctx.refresh();
 }

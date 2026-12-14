@@ -1762,6 +1762,13 @@
           kit.button({ label: t("problems.failed.import"), icon: "cloud-download", title: t("problems.failed.import_tip"),
             onClick: function () { ctx.op("importCorrections", { origin: "ai", from: "failed" }); } })]));
         children.push(el("p", { class: "kit-muted", text: t("problems.failed.how") }));
+        // Owner rule: a report is handed to an AI by its file path, so the whole path is shown with Copy Path.
+        if (f.latest.mdPath) {
+          children.push(el("div", { class: "pr-line pr-path" }, [
+            el("span", { class: "kit-muted", text: t("problems.failed.file") }),
+            el("code", { class: "kit-path", text: f.latest.mdPath }),
+            kit.fixButton({ label: t("problems.copy_path"), copy: f.latest.mdPath }, {})]));
+        }
       }
       if (f.note) {
         children.push(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
@@ -3209,6 +3216,7 @@
         out.push(el("div", { class: "pr-export-result", role: "status" }, [
           el("span", { class: "pr-notice-text", text: done.text }),
           kit.button({ label: t("problems.export.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(done.ref); } }),
+          done.path ? kit.fixButton({ label: t("problems.copy_path"), copy: done.path }, {}) : null,
           origins,
           kit.button({ label: t("problems.export.import"), icon: "cloud-download", onClick: function () { ctx.op("importCorrections", { origin: exportOrigin }); } }),
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismissExport"); })]));
