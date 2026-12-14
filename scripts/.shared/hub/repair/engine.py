@@ -38,11 +38,12 @@ from hub.memory.provenance import Provenance
 from hub.memory.provenance import latest as prov_latest
 from hub.project_config import Resource
 from hub.validate import HARD, HARD_IDS, VALIDATOR_VERSION, Finding, ValidateContext, validate
+from hub.validate.format import has_words
 from hub.write import commit as commit_mod
 from hub.write.backup import BackupError, RunBackup
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
-from . import fixes, kinds
+from . import brand_fix, code_token_fix, fixes, gloss_fix, kinds, label_tail_fix, label_verb_fix, placeholder_extra_fix
 
 SCHEMA = "repair.v1"
 APPLY_SCHEMA = "repair-apply.v1"
@@ -116,7 +117,15 @@ class Repair:
                 "before": before, "after": after,
                 "highlight": {"before": [utf16_range(before, r) for r in self.fix.before_marks],
                               "after": [utf16_range(after, r) for r in self.fix.after_marks]},
-                "needs_review": self.fix.needs_review, "revalidated": True}
+                "needs_review": self.fix.needs_review, "revalidated": True,
+                # repair.v1 (additive): present for the rule repairs, so a screen can name the rule and say whether
+                # its wording came from a per-language table. Absent for the older repair kinds.
+                **({"rule": rule_info(self.fix.kind)} if self.fix.kind in RULE_TARGETS else {})}
+
+
+def rule_info(kind: str) -> dict:
+    """The ``rule`` object of a repair.v1 row: the rule id, its plain sentence and whether it is table-based."""
+    return {"id": kind, "summary": t(f"repair.rule.{kind}"), "table_based": kind in TABLE_RULES}
 
 
 @dataclass
@@ -251,8 +260,10 @@ def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, ent
     identical_ok = project.config.identical_ok(res.name, entry.key, ref.locale, entry.english)
     rows = []
     for kind, found in grouped.items():
-        # Warnings only: the text is not broken, so there is nothing to repair.
-        if not any(f.severity == HARD for f in found):
+        # Warnings only: the text is not broken, so there is nothing to repair. The one exception is a soft check
+        # a rule repair acts on (RULE_SOFT_CHECKS): that row is kept so the rule can be tried; when no rule fits,
+        # ``plan`` drops it silently, so the lists of skipped rows keep holding only broken texts.
+        if not any(f.severity == HARD for f in found) and not any(f.check_id in RULE_SOFT_CHECKS for f in found):
             continue
         rows.append(Row(kinds.problem_id(ref.path, entry.key, ref.locale, kind), kind,
                         frozenset(f.check_id for f in found), ref, entry, res, ctx, identical_ok, keep_shared))
@@ -276,6 +287,29 @@ _HARD_CHECKS = frozenset(HARD_IDS)
 _MARKUP_TOKEN_CHECKS = frozenset({"parity.count", "parity.pair_order", "markup.spacing"})
 # The checks of a repeated-word or runaway answer: a garbage row with only these has nothing else wrong, so it is
 # either collapsed (repeat_fix) or reverted to English (revert.revertable_repeats), never left listed only.
+# Soft checks the rule repairs of the fixability analysis act on: a French label with no infinitive, English kept in
+# brackets, English words kept (a damaged file name) and a wrong-script share (a translated subcommand).
+RULE_SOFT_CHECKS = frozenset({"label.infinitive", "english.bracketed", "english.leftover", "script.wrong"})
+# The checks a row may carry for each soft rule: any other check there means more is wrong than the rule fixes.
+_LABEL_CHECKS = frozenset({"label.infinitive", "length.ratio"})
+_ENGLISH_CHECKS = frozenset({"english.bracketed", "english.leftover", "english.word_kept"})
+_SCRIPT_CHECKS = frozenset({"script.wrong"})
+_BRAND_CHECKS = frozenset({"dnt.count"})
+# The check each rule repair exists to clear (None: the rule fixes damage the check does not measure, so only
+# "no new finding" is required). A repair whose target is still reported afterwards is refused.
+RULE_TARGETS: dict[str, str | None] = {
+    placeholder_extra_fix.EXTRA_PLACEHOLDER: "parity.count",
+    label_tail_fix.LABEL_TAIL: "parity.count",
+    brand_fix.BRAND_RESTORE: "dnt.count",
+    brand_fix.BRAND_REMOVE: "dnt.count",
+    label_verb_fix.LABEL_INFINITIVE: "label.infinitive",
+    gloss_fix.REMOVE_GLOSS: "english.bracketed",
+    code_token_fix.CODE_NAME: None,
+    code_token_fix.COMMAND_WORDS: None,
+}
+# The rule repairs whose wording comes from the data file (rule_tables.json): reported so a screen can say so.
+TABLE_RULES = frozenset({brand_fix.BRAND_RESTORE, label_verb_fix.LABEL_INFINITIVE, label_tail_fix.LABEL_TAIL,
+                         placeholder_extra_fix.EXTRA_PLACEHOLDER})
 LOOP_CHECKS = frozenset({"loop.echo", "loop.run", "loop.adjacent", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"})
 
 
@@ -283,7 +317,11 @@ def candidate(row: Row) -> fixes.Fix:
     """The repair of *row*, re-validated; raises fixes.NoFix with the skip reason."""
     english, value = row.entry.english, row.entry.value or ""
     if row.kind == kinds.PLACEHOLDER and row.checks <= _PLACEHOLDER_CHECKS:
-        fix = fixes.placeholder_fix(english, value, row.ctx)
+        try:
+            fix = fixes.placeholder_fix(english, value, row.ctx)
+        except fixes.NoFix as why:
+            # The general repair left it: a stale extra placeholder or a short label's lost one has a rule of its own.
+            fix = _placeholder_rule(english, value, row.ctx, why)
     elif row.kind == kinds.PLURAL and row.checks & _PLURAL_FIXED and row.checks <= _PLURAL_CHECKS:
         # Accepted forms are left as they are; revalidate still refuses a new value that needs a new "It's Fine".
         fix = fixes.plural_fix(english, value, row.ctx, keep_shared=row.keep_shared)
@@ -301,11 +339,59 @@ def candidate(row: Row) -> fixes.Fix:
     # otherwise repeat_fix says why (repair.skip.repeat_incomplete) and the row offers Revert This Text to English.
     elif row.kind == kinds.GARBAGE and row.checks <= LOOP_CHECKS:
         fix = fixes.repeat_fix(english, value, row.ctx)
+    # A brand swapped for the generic "the tool" noun, or a brand English never had (dnt.count alone on the row).
+    elif row.kind == kinds.BRAND and row.checks <= _BRAND_CHECKS:
+        fix = brand_fix.brand_fix(english, value, row.ctx)
+    # A French button label with no infinitive; a length note beside it does not matter, a hard finding does.
+    elif "label.infinitive" in row.checks and row.checks <= _LABEL_CHECKS:
+        fix = label_verb_fix.infinitive_fix(english, value, row.ctx)
+    # English words kept: a bracketed gloss after a non-Latin phrase, else a code name written with extra letters.
+    elif row.kind == kinds.ENGLISH_LEFT and row.checks & RULE_SOFT_CHECKS and row.checks <= _ENGLISH_CHECKS:
+        fix = _english_rule(english, value, row)
+    # Wrong-script share caused by a translated command word: the English command words go back.
+    elif row.kind == kinds.SCRIPT and row.checks <= _SCRIPT_CHECKS:
+        fix = code_token_fix.command_words_fix(english, value, row.ctx)
     else:
         raise fixes.NoFix(fixes.NO_SAFE_FIX)
     if not revalidate(row, fix.after):
         raise fixes.NoFix(fixes.STILL_BROKEN)
+    # A rule repair is held to a stricter test than a hard-finding-free value: it may not leave its own problem
+    # behind and may not create a finding the text did not have before (a soft one included).
+    if fix.kind in RULE_TARGETS and not _rule_result_clean(row, fix):
+        raise fixes.NoFix(fixes.STILL_BROKEN)
     return fix
+
+
+def _placeholder_rule(english: str, value: str, ctx: ValidateContext, original: fixes.NoFix) -> fixes.Fix:
+    """The rule repair of a placeholder row the general repair refused; the original refusal when no rule fits."""
+    for rule in (placeholder_extra_fix.extra_fix, label_tail_fix.tail_fix):
+        try:
+            return rule(english, value, ctx)
+        except fixes.NoFix:
+            # This rule's shape does not fit; the next one may.
+            continue
+    # Nothing fits: the row keeps the reason the general repair gave (ambiguous position, no safe fix).
+    raise original
+
+
+def _english_rule(english: str, value: str, row: Row) -> fixes.Fix:
+    """The repair of an English-words-kept row: the gloss rule when brackets are flagged, else the code-name rule."""
+    if "english.bracketed" in row.checks:
+        return gloss_fix.gloss_fix(english, value, row.ctx)
+    return code_token_fix.code_name_fix(english, value, row.ctx)
+
+
+def _rule_result_clean(row: Row, fix: fixes.Fix) -> bool:
+    """True when a rule repair left no finding it did not start with and cleared the check it targets.
+
+    Why: ``revalidate`` only refuses hard findings and a copy of English. A rule that writes new text (a noun for a
+    brand, an infinitive, an appended token) must also not introduce a soft finding, and must remove the very
+    finding it was written for, so a row never ends up changed and still listed for the same reason.
+    """
+    before = {f.check_id for f in validate(row.entry.english, row.entry.value or "", row.ctx)}
+    after = {f.check_id for f in validate(row.entry.english, fix.after, row.ctx)}
+    target = RULE_TARGETS[fix.kind]
+    return after <= before and (target is None or target not in after)
 
 
 def revalidate(row: Row, after: str) -> bool:
@@ -318,7 +404,10 @@ def revalidate(row: Row, after: str) -> bool:
         return False
     # English is not a translation, unless the config allows this key to equal it.
     if after.strip() and after.strip() == row.entry.english.strip():
-        return row.identical_ok
+        # Fix: a text with nothing to translate ("{meaning}") is rightly the same in every language, and the write
+        # path (commit._check_value) lets it through; this check refused it, so a repair the write would take was
+        # never offered.
+        return row.identical_ok or not has_words(row.entry.english, row.ctx.profile)
     return True
 
 
@@ -345,6 +434,10 @@ def plan(rows: Sequence[Row], select: Sequence[str] | None = None) -> Plan:
         try:
             fix = candidate(row)
         except fixes.NoFix as why:
+            # A row kept only for a rule that did not fit (soft findings, no broken text) is not "a problem without a
+            # safe repair": it is left out, unless the selection names it.
+            if not row.checks & _HARD_CHECKS and (chosen is None or row.problem_id not in chosen):
+                continue
             # Only rows the selection names, when there is one.
             if chosen is None or row.problem_id in chosen:
                 matched.add(row.problem_id)
@@ -458,7 +551,10 @@ def apply(project: ProjectRef, rows: Sequence[Row], select: Sequence[str], backu
         written, undone = _still_on_disk(project, written)
         refused += [refusal(r.id, REFUSED_WRITE) for r in undone]
     backup = str(RunBackup(backup_root, project.name, run_id).folder.resolve()) if written else None
-    return {"schema": APPLY_SCHEMA, "written": [r.id for r in written], "refused": refused, "backup": backup}
+    # repair-apply.v1 (additive): the kind of each written rule repair, so a screen can say which rule changed a text.
+    rules = {r.id: r.fix.kind for r in written if r.fix.kind in RULE_TARGETS}
+    return {"schema": APPLY_SCHEMA, "written": [r.id for r in written], "refused": refused, "backup": backup,
+            **({"rules": rules} if rules else {})}
 
 
 def _unmatched_reason(sel: str, skipped_problems: set[str]) -> str:

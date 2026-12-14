@@ -39,5 +39,13 @@
   "repair.error.select_shape": "the file must hold a JSON list of ids",
   "repair.error.config": "Cannot use this project: {error}",
   "repair.error.read": "A translation file cannot be read: {error}",
-  "repair.error.backup": "No backup is possible, so nothing was written: {error}"
+  "repair.error.backup": "No backup is possible, so nothing was written: {error}",
+  "repair.rule.remove_extra_placeholder": "Removes a leftover placeholder the English text no longer has, with the words that only held it.",
+  "repair.rule.append_label_placeholder": "Adds the placeholder this short label lost to the end of the label.",
+  "repair.rule.restore_brand_term": "Puts the brand name back where the translation wrote a generic word for the tool.",
+  "repair.rule.remove_extra_brand": "Removes a brand name the English text does not have.",
+  "repair.rule.restore_label_infinitive": "Writes the button label with the infinitive form of its verb.",
+  "repair.rule.remove_english_gloss": "Removes an English word repeated in brackets after its translation.",
+  "repair.rule.restore_code_name": "Puts a file name or code word back as the English text writes it.",
+  "repair.rule.restore_command_words": "Puts the English words of a command line back where they were translated."
 }

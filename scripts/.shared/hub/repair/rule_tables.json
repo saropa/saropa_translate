@@ -1,0 +1,53 @@
+{
+  "_about": "Per-language tables of the table-based rule repairs (hub/repair). One home for every wording the rules need; code holds no language text. A language not listed here gets no table-based repair. Add an entry for a language, never a literal in code.",
+
+  "brand_nouns": {
+    "_about": "The generic wording a machine translation put where English has the brand (\"Saropa Translate\" became \"the tool\"). Matched as a whole word, case-insensitive; the brand itself comes from the effective brand list, never from here.",
+    "fr": ["l'outil", "l’outil"],
+    "ar": ["الأداة"]
+  },
+
+  "label_infinitive": {
+    "_about": "Button labels: a second-person-plural imperative at the start becomes the infinitive. Explicit words only, so an irregular verb is never turned into a word that does not exist. Phrases are tried first, in order.",
+    "fr": {
+      "phrases": [
+        ["Mise à jour de l'", "Mettre à jour l'"],
+        ["Mise à jour de la ", "Mettre à jour la "],
+        ["Mise à jour du ", "Mettre à jour le "],
+        ["Mise à jour des ", "Mettre à jour les "],
+        ["Mise à jour ", "Mettre à jour "]
+      ],
+      "words": {
+        "gardez": "garder", "filtrez": "filtrer", "choisissez": "choisir", "débloquez": "débloquer",
+        "vérifiez": "vérifier", "essayez": "essayer", "ouvrez": "ouvrir", "fermez": "fermer",
+        "copiez": "copier", "collez": "coller", "supprimez": "supprimer", "ajoutez": "ajouter",
+        "retirez": "retirer", "enregistrez": "enregistrer", "annulez": "annuler", "actualisez": "actualiser",
+        "rafraîchissez": "rafraîchir", "lancez": "lancer", "démarrez": "démarrer",
+        "arrêtez": "arrêter", "installez": "installer", "téléchargez": "télécharger",
+        "importez": "importer", "exportez": "exporter", "activez": "activer", "désactivez": "désactiver",
+        "sélectionnez": "sélectionner", "modifiez": "modifier", "renommez": "renommer",
+        "affichez": "afficher", "masquez": "masquer", "créez": "créer", "traduisez": "traduire",
+        "testez": "tester", "réessayez": "réessayer", "recherchez": "rechercher",
+        "relancez": "relancer", "rechargez": "recharger", "exécutez": "exécuter",
+        "mettez": "mettre", "prenez": "prendre", "envoyez": "envoyer", "acceptez": "accepter",
+        "refusez": "refuser", "confirmez": "confirmer", "appliquez": "appliquer", "réparez": "réparer",
+        "corrigez": "corriger", "gérez": "gérer", "utilisez": "utiliser", "comparez": "comparer",
+        "fusionnez": "fusionner", "trouvez": "trouver", "regardez": "regarder", "consultez": "consulter",
+        "joignez": "joindre", "reprenez": "reprendre", "continuez": "continuer", "terminez": "terminer"
+      },
+      "status_words": ["available", "enabled", "disabled", "failed", "done", "made", "needed"]
+    }
+  },
+
+  "label_tail": {
+    "_about": "A short label whose English ends with a placeholder gets the lost placeholder appended. Languages whose labels put the object before the verb are off: appending would be the wrong place there. Name-like tokens may be appended from a mid-label position.",
+    "max_words": 6,
+    "off_languages": ["ja", "ko", "tr", "hi", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa", "ur", "fa", "ps", "ku", "uz", "kk", "az", "hy", "ka", "mn", "my", "ne", "si", "ug"],
+    "name_like_tokens": ["language", "locale"]
+  },
+
+  "placeholder_extra": {
+    "_about": "Placeholder names that are a bare count; an extra one of these is deleted with the space beside it.",
+    "bare_count_tokens": ["count", "n", "num", "number", "total"]
+  }
+}

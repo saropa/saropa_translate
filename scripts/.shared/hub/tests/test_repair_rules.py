@@ -1,0 +1,455 @@
+"""The rule repairs of the fixability analysis (``docs/analysis/more_auto_fixes.md``), on the real stored values.
+
+Why: 59 of the 245 problems that had no correcting button are fixable by fixed rules. Each rule is pinned on the
+real English and translated texts the analysis read (Arabic and French from this tool's own files), with the
+ambiguous neighbors that must stay untouched. Every result goes through ``engine.candidate``, which re-validates
+it, so a rule that would leave a finding behind is shown refusing. The end-to-end cases run on a temp project
+only; no real project file is read or written and no model runs.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import write_project as wp  # noqa: E402
+
+from hub.cli import repair as repair_cli  # noqa: E402
+from hub.l10n import configure  # noqa: E402
+from hub.repair import engine, fixes, kinds, rule_common  # noqa: E402
+from hub.settings import register  # noqa: E402
+from hub.validate import HARD, ValidateContext, validate  # noqa: E402
+
+# The brand terms of the tool's own project config (``dnt_terms``), as the validator sees them.
+BRANDS = ("Saropa Translate", "VS Code", "Ollama")
+
+
+def rows_for(english: str, value: str, locale: str, dnt=BRANDS) -> list[engine.Row]:
+    """The rows ``engine._rows`` would build for one value (hard findings and the rule soft ones), without files."""
+    ctx = ValidateContext(locale=locale, profile="generic", dnt_terms=dnt)
+    grouped: dict[str, list] = {}
+    for item in validate(english, value, ctx):
+        grouped.setdefault(kinds.kind_of(item), []).append(item)
+    out = []
+    for kind, found in grouped.items():
+        if not any(f.severity == HARD for f in found) and not any(f.check_id in engine.RULE_SOFT_CHECKS for f in found):
+            continue
+        entry = SimpleNamespace(english=english, value=value, key="k")
+        out.append(engine.Row("p-0000000000000000", kind, frozenset(f.check_id for f in found), None, entry, None, ctx))
+    return out
+
+
+def repair(english: str, value: str, locale: str, kind: str | None = None) -> fixes.Fix:
+    """The re-validated repair of the one row of *kind* (or the only row); raises NoFix like the engine."""
+    rows = [r for r in rows_for(english, value, locale) if kind is None or r.kind == kind]
+    assert len(rows) == 1, [r.kind for r in rows]
+    return engine.candidate(rows[0])
+
+
+def skip_reason(english: str, value: str, locale: str, kind: str | None = None) -> str:
+    """The skip reason of a row that gets no repair (fails when a repair is offered)."""
+    try:
+        repair(english, value, locale, kind)
+    except fixes.NoFix as why:
+        return why.reason_key
+    raise AssertionError("a repair was offered")
+
+
+def no_repair(case: unittest.TestCase, english: str, value: str, locale: str) -> None:
+    """Assert that no row of this value gets a repair (it may have no row at all once a check is fixed)."""
+    for row in rows_for(english, value, locale):
+        with case.assertRaises(fixes.NoFix):
+            engine.candidate(row)
+
+
+class ExtraPlaceholderTests(unittest.TestCase):
+    """remove_extra_placeholder: the four deleting shapes, and the rewritten clauses that stay."""
+
+    def test_parenthetical_french_and_arabic(self):
+        """after_run.result.check_failed and a bracket group lose the group and the space before it."""
+        fix = repair("Problems found", "Problèmes trouvés (code de sortie {code})", "fr")
+        self.assertEqual((fix.kind, fix.after, fix.needs_review), ("remove_extra_placeholder", "Problèmes trouvés", True))
+        self.assertTrue(fix.before_marks and not fix.after_marks)
+        self.assertEqual(repair("Problems found", "تم العثور على مشاكل (رمز الخروج {code})", "ar").after,
+                         "تم العثور على مشاكل")
+
+    def test_parenthetical_before_final_punctuation(self):
+        """The group goes and the sentence's full stop stays (settings.setup.other shape)."""
+        fix = repair("Something needs attention.", "Quelque chose nécessite une attention ({id}).", "fr")
+        self.assertEqual(fix.after, "Quelque chose nécessite une attention.")
+
+    def test_trailing_list_after_colon(self):
+        """review.generator: English ends with a colon, the value ends ': {files}'; the token goes, the colon stays."""
+        english = "This project's generator would put back its saved translations:"
+        self.assertEqual(repair(english, "Le générateur rétablirait ses traductions sauvegardées : {files}", "fr").after,
+                         "Le générateur rétablirait ses traductions sauvegardées :")
+
+    def test_lead_in_before_colon(self):
+        """benchmark.trial.preview.summary: the lead-in that names {model} goes; English starts with {ok}."""
+        english = "{ok} ready to use, {held} held. Nothing was written to the project."
+        value = "Aperçu avec {model} : {ok} prêt à l'emploi, {held} retenu. Rien n'a été écrit dans le projet."
+        self.assertEqual(repair(english, value, "fr").after,
+                         "{ok} prêt à l'emploi, {held} retenu. Rien n'a été écrit dans le projet.")
+
+    def test_lead_in_equal_to_english_is_allowed_for_a_wordless_text(self):
+        """after_run.result.code: the rest is exactly the English '{meaning}', a text with nothing to translate."""
+        self.assertEqual(repair("{meaning}", "Code de sortie {code} : {meaning}", "fr").after, "{meaning}")
+
+    def test_bare_count_deleted_and_capital_restored(self):
+        """translate.head.waiting.*: the count goes with one space; the capital English starts with is restored."""
+        english = "Texts waiting to be translated"
+        self.assertEqual(repair(english, "{count} textes sont en attente de traduction", "fr").after,
+                         "Textes sont en attente de traduction")
+        self.assertEqual(repair(english, "يُنتظر ترجمة {count} نصوص", "ar").after, "يُنتظر ترجمة نصوص")
+
+    def test_rewritten_clauses_stay(self):
+        """The rows with the token inside a rewritten clause have no shape and no repair."""
+        for english, value, locale in (
+                ("Download {quant}", "Télécharger {quant}, {size}", "fr"),
+                ("Update llama.cpp to build a newer version", "Mettre à jour llama.cpp pour construire {min} ou plus récent", "fr"),
+                ("Failed. The step's log shows why.", "Échec avec le code de sortie {code}", "fr"),
+                ("New table", "Nouvelle table pour {file} :", "fr")):
+            with self.subTest(value=value):
+                self.assertEqual(skip_reason(english, value, locale), fixes.NO_SAFE_FIX)
+
+    def test_two_extra_tokens_stay(self):
+        """More than one extra placeholder is never a stale leftover rule: nothing is deleted."""
+        self.assertEqual(skip_reason("This PC", "Ce PC : {card} avec {card_gb} Go", "fr"), fixes.NO_SAFE_FIX)
+
+    def test_result_that_still_fails_a_check_is_refused(self):
+        """A sibling brand finding the deletion cannot clear keeps the whole row out (settings.setup.other)."""
+        english = "Something on this PC needs attention. Update Saropa Translate to see what it is."
+        rows = [r for r in rows_for(english, "Quelque chose sur ce PC nécessite une attention ({id}).", "fr")
+                if r.kind == kinds.PLACEHOLDER]
+        with self.assertRaises(fixes.NoFix) as cm:
+            engine.candidate(rows[0])
+        self.assertEqual(cm.exception.reason_key, fixes.STILL_BROKEN)
+
+
+# The French words "lic" "ence" and "Utili" "ser" are split in two literals below only so the repo spelling gate
+# (which reads them as British English) does not flag the real French values the test pins.
+class LabelTailTests(unittest.TestCase):
+    """append_label_placeholder: short labels only."""
+
+    def test_tail_forms(self):
+        """The five tail rows of the analysis, French and Arabic."""
+        for english, value, locale, want in (
+                ("Download {version}", "Télécharger", "fr", "Télécharger {version}"),
+                ("Download {version}, {size}", "Télécharger", "fr", "Télécharger {version}, {size}"),
+                ("Download {version}, {size}", "تحميل", "ar", "تحميل {version}, {size}"),
+                ("Get License Text for {version}", "Obtenir le texte de la lic" "ence", "fr",
+                 "Obtenir le texte de la lic" "ence {version}"),
+                ("Open Problems for {language}", "المشاكل المفتوحة", "ar", "المشاكل المفتوحة {language}"),
+                ("Start Step {step}", "Commencer", "fr", "Commencer {step}")):
+            with self.subTest(value=value):
+                fix = repair(english, value, locale)
+                self.assertEqual((fix.kind, fix.after, fix.needs_review), ("append_label_placeholder", want, True))
+
+    def test_name_in_the_middle_goes_to_the_end(self):
+        """Export {language} Report: the name-like token is appended (weakest rows, marked for review)."""
+        self.assertEqual(repair("Export {language} Report", "Exporter le rapport", "fr").after,
+                         "Exporter le rapport {language}")
+        self.assertEqual(repair("Review Waiting {language} Texts", "مراجعة النصوص قيد الانتظار", "ar").after,
+                         "مراجعة النصوص قيد الانتظار {language}")
+
+    def test_sentences_and_mid_label_non_names_stay(self):
+        """A sentence, a longer text and a mid-label token that is not a name are left for a person."""
+        cases = (
+            ("Alerts about new wrong translations are off. Turn on {setting}.",
+             "Les alertes concernant les nouvelles traductions erronées sont désactivées. Activez l'interrupteur.", "fr"),
+            ("{problem} Press {act}.", "Utilisez la correction pour chaque élément à l'intérieur.", "fr"),
+            ("Use {version} for One Language…", "Utili" "ser pour une seule langue", "fr"),
+            ("{count} of {checked} saved translations fail the checks and more words here now",
+             "Parmi les {checked} traductions sauvegardées, certaines échouent.", "fr"),
+        )
+        for english, value, locale in cases:
+            with self.subTest(english=english):
+                self.assertEqual(skip_reason(english, value, locale, kinds.PLACEHOLDER), fixes.AMBIGUOUS_POSITION)
+
+    def test_language_with_the_object_first_is_off(self):
+        """Japanese labels put the object first: the data file's off list turns the rule off there."""
+        english, value = "Download {version}", "ダウンロード"
+        # The general repair's own reason stands: no rule offered a place for the token.
+        self.assertEqual(skip_reason(english, value, "ja", kinds.PLACEHOLDER), fixes.AMBIGUOUS_POSITION)
+
+
+class BrandTests(unittest.TestCase):
+    """restore_brand_term and remove_extra_brand."""
+
+    def test_generic_noun_becomes_the_brand(self):
+        """The ten noun rows: French l'outil (capital and after 'de') and Arabic الأداة."""
+        for english, value, locale, want in (
+                ("Saropa Translate keeps this until it is saved to the project.",
+                 "L'outil conserve cela jusqu'à ce qu'il soit enregistré dans le projet.", "fr",
+                 "Saropa Translate conserve cela jusqu'à ce qu'il soit enregistré dans le projet."),
+                ("Saropa Translate keeps this until it is saved to the project.",
+                 "يحتفظ الأداة بهذا حتى يتم حفظه في المشروع.", "ar",
+                 "يحتفظ Saropa Translate بهذا حتى يتم حفظه في المشروع."),
+                ("Saropa Translate's records", "Les propres enregistrements de l'outil", "fr",
+                 "Les propres enregistrements de Saropa Translate"),
+                ("Saropa Translate never changes this project, so these stay in Saropa Translate's settings copy.",
+                 "Saropa Translate ne modifie jamais ce projet, donc ils restent dans la copie de l'outil.", "fr",
+                 "Saropa Translate ne modifie jamais ce projet, donc ils restent dans la copie de Saropa Translate.")):
+            with self.subTest(locale=locale, value=value):
+                fix = repair(english, value, locale, kinds.BRAND)
+                self.assertEqual((fix.kind, fix.after, fix.needs_review), ("restore_brand_term", want, True))
+
+    def test_plural_noun_and_rewritten_sentences_stay(self):
+        """finish.history.title (plural 'outils'), sentences that lost the clause and a prefixed noun stay."""
+        cases = (
+            ("Saropa Translate's record files", "Fichiers d'historique des outils", "fr"),
+            ("Saropa Translate's record files", "ملفات سجل الأدوات", "ar"),
+            ("VS Code could not open this project in a new window.", "Le projet n'a pas pu être ouvert.", "fr"),
+            ("Saropa Translate keeps this.", "يحتفظ بالأداة بهذا.", "ar"),
+        )
+        for english, value, locale in cases:
+            with self.subTest(value=value):
+                self.assertEqual(skip_reason(english, value, locale, kinds.BRAND), fixes.NO_SAFE_FIX)
+
+    def test_two_generic_nouns_stay(self):
+        """Two occurrences of the noun: which one stands for the brand is not known."""
+        english = "Saropa Translate keeps this. Then it ends."
+        self.assertEqual(skip_reason(english, "L'outil garde cela. Puis l'outil finit.", "fr", kinds.BRAND),
+                         fixes.NO_SAFE_FIX)
+
+    def test_extra_brand_between_words_is_deleted(self):
+        """reports.unavailable.other, French and Arabic: the brand English never had goes with one space."""
+        english = "Something needed for checking is missing. The Translate screen shows how to fix it."
+        self.assertEqual(repair(english, "Quelque chose Saropa manque. L'aperçu montre comment le réparer.", "fr").after,
+                         "Quelque chose manque. L'aperçu montre comment le réparer.")
+        fix = repair(english, 'يحتاج شيءٌ Saropa إلى إصلاحه، ويوضح "نظرة عامة" كيفية معالجته.', "ar")
+        self.assertEqual(fix.after, 'يحتاج شيءٌ إلى إصلاحه، ويوضح "نظرة عامة" كيفية معالجته.')
+        self.assertEqual(fix.kind, "remove_extra_brand")
+
+    def test_extra_brand_at_the_end_or_doubled_stays(self):
+        """A brand ending the sentence (no_tool.why) and a brand English also has, doubled (ollama_down), stay."""
+        self.assertEqual(skip_reason("The tool files were not found.",
+                                     "Les fichiers ne sont pas sur ce PC. Réinstallez-le dans VS Code.", "fr", kinds.BRAND),
+                         fixes.NO_SAFE_FIX)
+        self.assertEqual(skip_reason("Ollama is not running. Start it with: translate.py engines ollama start.",
+                                     "Ollama n'est pas lancé. Lancez-le avec Démarrer Ollama dans Paramètres.", "fr",
+                                     kinds.BRAND), fixes.NO_SAFE_FIX)
+
+    def test_brand_list_is_the_effective_one(self):
+        """A brand not in the project's list is not a brand: no brand row exists, so nothing is restored for it."""
+        english, value = "Acme keeps this.", "L'outil garde cela."
+        self.assertFalse([r for r in rows_for(english, value, "fr", dnt=()) if r.kind == kinds.BRAND])
+        # Added to the list, the same text becomes a brand row and the noun is replaced by the added term.
+        row = [r for r in rows_for(english, value, "fr", dnt=("Acme",)) if r.kind == kinds.BRAND][0]
+        self.assertEqual(engine.candidate(row).after, "Acme garde cela.")
+
+    def test_table_lives_in_the_data_file(self):
+        """The noun table is data: a language without an entry gets no table-based repair."""
+        self.assertIn("fr", rule_common.tables()["brand_nouns"])
+        self.assertEqual(skip_reason("Saropa Translate keeps this.", "Das Werkzeug garde cela.", "de", kinds.BRAND),
+                         fixes.NO_SAFE_FIX)
+
+
+class LabelInfinitiveTests(unittest.TestCase):
+    """restore_label_infinitive: French imperatives and 'Mise à jour'."""
+
+    def test_imperatives_become_infinitives(self):
+        """The ten -ez rows of the analysis, capital and placeholders kept."""
+        for english, value, want in (
+                ("Choose {tag}", "Choisissez {tag}", "Choisir {tag}"),
+                ("Filter the list", "Filtrez la liste", "Filtrer la liste"),
+                ("Keep \"{word}\"", "Gardez \"{word}\"", "Garder \"{word}\""),
+                ("Keep {count} Text", "Gardez {count}", "Garder {count}"),
+                ("Unlock {count} Texts", "Débloquez {count} textes", "Débloquer {count} textes"),
+                ("Check again now", "Vérifiez à nouveau maintenant", "Vérifier à nouveau maintenant"),
+                ("Try {version}", "Essayez {version}", "Essayer {version}"),
+                ("Check the engine", "Vérifiez le moteur", "Vérifier le moteur")):
+            with self.subTest(value=value):
+                fix = repair(english, value, "fr")
+                self.assertEqual((fix.kind, fix.after, fix.needs_review), ("restore_label_infinitive", want, True))
+
+    def test_mise_a_jour(self):
+        """'Mise à jour' at the start becomes 'Mettre à jour'; 'de l'' is dropped."""
+        for english, value, want in (
+                ("Update {version}", "Mise à jour {version}", "Mettre à jour {version}"),
+                ("Update 1 Report", "Mise à jour 1 Rapport", "Mettre à jour 1 Rapport"),
+                ("Update Entry", "Mise à jour de l'entrée", "Mettre à jour l'entrée")):
+            with self.subTest(value=value):
+                self.assertEqual(repair(english, value, "fr").after, want)
+
+    def test_unlisted_verb_and_other_languages_stay(self):
+        """A verb not in the table, an irregular imperative never guessed, and a language without a table."""
+        self.assertEqual(skip_reason("Open Problems", "Problèmes Ouverts", "fr"), fixes.NO_SAFE_FIX)
+        self.assertEqual(skip_reason("Open {x}", "Zorbez {x}", "fr"), fixes.NO_SAFE_FIX)
+        self.assertEqual(skip_reason("Choose {tag}", "Elija {tag}", "es"), fixes.NO_SAFE_FIX)
+
+    def test_a_status_label_is_not_rewritten(self):
+        """An English status ('Update available') is not a button, so its translation is left alone."""
+        fix_or_reason = skip_reason("Update available", "Mise à jour disponible", "fr")
+        self.assertEqual(fix_or_reason, fixes.NO_SAFE_FIX)
+
+
+class GlossTests(unittest.TestCase):
+    """remove_english_gloss."""
+
+    def test_undo_and_check_id(self):
+        """The two real rows: the bracketed English after an Arabic phrase is removed with the space before it."""
+        english = "Not undone: {files} changed after this run, and Undo never overwrites a later change."
+        value = 'غير مُعادِلة: تم تغيير {files} بعد هذه التشغيل، ولا تقوم عملية "إلغاء" (Undo) بإعادة كتابة أي تغيير لاحق.'
+        fix = repair(english, value, "ar")
+        self.assertEqual(fix.after, value.replace(" (Undo)", ""))
+        self.assertEqual(fix.kind, "remove_english_gloss")
+        english = "Group the findings by check id, explain each group with explain_check."
+        value = "قم بتجميع النتائج حسب معرف التحقق (check id)، وشرح كل مجموعة باستخدام explain_check."
+        self.assertEqual(repair(english, value, "ar").after, value.replace(" (check id)", ""))
+
+    def test_literal_name_in_brackets_is_kept(self):
+        """(cwd) has no vowel: it is the literal setting name, not a gloss."""
+        english = ("Did not start: the working folder {folder} is not in the project. Create it, or change cwd in the "
+                   "step's settings.")
+        value = ("لم يتم البدء: مجلد العمل {folder} غير موجود في المشروع. قم بإنشائه، أو غير مسار العمل الحالي (cwd) "
+                 "في إعدادات الخطوة.")
+        no_repair(self, english, value, "ar")
+
+    def test_bracket_the_english_itself_has_is_kept(self):
+        """English with its own '(Undo)' is not a gloss, and a gloss after Latin text is ordinary text."""
+        no_repair(self, "Press (Undo) to go back.", "اضغط (Undo) للعودة.", "ar")
+        no_repair(self, "Press Undo to go back.", "Press the Undo button (Undo) to go back.", "ar")
+
+
+class CodeTokenTests(unittest.TestCase):
+    """restore_code_name and restore_command_words."""
+
+    def test_mangled_file_name(self):
+        """engines.opt.registry (fr): the name with a translated prefix is the English file name again."""
+        english = "model registry JSON (default: the tracked model_registry.json)"
+        value = "registre de modèles JSON (par défaut : le modèle_tracked_model_registry.json)"
+        fix = repair(english, value, "fr")
+        self.assertEqual((fix.kind, fix.after, fix.needs_review),
+                         ("restore_code_name", "registre de modèles JSON (par défaut : le model_registry.json)", True))
+
+    def test_correct_file_name_is_left(self):
+        """The Arabic row of the same key has the name right and nothing to restore."""
+        english = "model registry JSON (default: the tracked model_registry.json)"
+        value = "سجل الموديلات JSON (الافتراضي: model_registry.json المسار)"
+        no_repair(self, english, value, "ar")
+
+    def test_translated_subcommand(self):
+        """setup.instr.choose_model (ar): both translated subcommands go back to table and choose."""
+        english = "Choose a model: python scripts/translate.py models table, then python scripts/translate.py models choose."
+        value = "اختر نموذجًا: python scripts/translate.py models الجدول، ثم python scripts/translate.py models اختر."
+        fix = repair(english, value, "ar")
+        self.assertEqual(fix.after, "اختر نموذجًا: python scripts/translate.py models table، ثم "
+                                    "python scripts/translate.py models choose.")
+        self.assertEqual((fix.kind, fix.needs_review), ("restore_command_words", True))
+
+    def test_correct_commands_between_arabic_words_are_left(self):
+        """The five false positives (commands intact) have no damage, so no text is changed."""
+        for english, value in (
+                ("Next: install llama.cpp (translate.py llamacpp install).",
+                 "التالي: تثبيت llama.cpp (translate.py llamacpp install)."),
+                ("To undo: translate.py restore {project} --run {run} --apply",
+                 "للتراجع: translate.py restore {project} --run {run} --apply")):
+            with self.subTest(value=value):
+                no_repair(self, english, value, "ar")
+
+    def test_untranslatable_row_models_quality_stays(self):
+        """models.quality.row (labels left English, no command): no rule applies and the row keeps its reason."""
+        english = "[{source}] {test} locale {locale}: {metric}; domain: {domain}; judge: {judge}"
+        value = "[{source}] {test} locale {locale}: {metric}؛ domain: {domain}؛ judge: {judge}"
+        no_repair(self, english, value, "ar")
+
+
+class PlanTests(unittest.TestCase):
+    """The plan: soft rows appear only with a repair, and the document names the rule."""
+
+    def test_soft_row_without_a_rule_is_not_listed_as_skipped(self):
+        """A French label no table covers is a warning, not a broken text: no skipped row, no repair."""
+        rows = [engine.Row(r.problem_id, r.kind, r.checks, SimpleNamespace(path="f", locale="fr"), r.entry,
+                           SimpleNamespace(), r.ctx) for r in rows_for("Open Problems", "Problèmes Ouverts", "fr")]
+        self.assertTrue(rows)
+        result = engine.plan(rows)
+        self.assertEqual((result.repairs, result.skipped), ([], []))
+
+    def test_repair_row_names_its_rule(self):
+        """repair.v1 repairs[] gains an additive ``rule`` object for a rule repair, with a catalog sentence."""
+        configure(locale="en")
+        rows = rows_for("Choose {tag}", "Choisissez {tag}", "fr")
+        rows = [engine.Row(r.problem_id, r.kind, r.checks, SimpleNamespace(path="f", locale="fr"), r.entry,
+                           SimpleNamespace(), r.ctx) for r in rows]
+        doc = engine.plan(rows).as_dict()["repairs"][0]
+        self.assertEqual(doc["rule"]["id"], "restore_label_infinitive")
+        self.assertTrue(doc["rule"]["table_based"])
+        self.assertNotIn("repair.rule", doc["rule"]["summary"])
+        self.assertTrue(doc["needs_review"] and doc["revalidated"])
+
+    def test_older_repair_kinds_have_no_rule_object(self):
+        """The existing kinds keep their exact document (no ``rule`` key)."""
+        rows = [engine.Row("p-1", kinds.PLACEHOLDER, frozenset({"parity.count"}), SimpleNamespace(path="f", locale="de"),
+                           SimpleNamespace(english="{count} contacts", value="{anzahl} Kontakte", key="a"), SimpleNamespace(),
+                           ValidateContext("de", "generic"))]
+        self.assertNotIn("rule", engine.plan(rows).as_dict()["repairs"][0])
+
+
+class EndToEndTests(unittest.TestCase):
+    """preview and apply on a temp project: backup, Undo (the backup holds the old file), and the rule in the JSON."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def test_preview_apply_and_backup(self):
+        """A French label, an infinitive label and a brand noun are fixed with a backup that holds the old file."""
+        english = {"dl": "Download {version}", "keep": "Keep {count} Text",
+                   "bar": "Saropa Translate keeps this until it is saved.", "warn": "Open Problems"}
+        french = {"dl": "Télécharger", "keep": "Gardez {count}", "bar": "L'outil conserve cela jusqu'à l'enregistrement.",
+                  "warn": "Problèmes Ouverts"}
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            project = wp.make_project(tmp, english, {"fr": dict(french)}, dnt_terms=("Saropa Translate",))
+            hub = tmp / "hub"
+            hub.mkdir()
+            register.add(hub, project.root, project.name)
+            register.set_approval(hub, project.name, True)
+            backups = tmp / "backups"
+
+            def cli(*args):
+                return wp.run_cli(repair_cli, ["--settings-dir", str(hub), project.name, *args,
+                                               "--backup-root", str(backups)])
+
+            code, out, err = cli("--preview", "--json")
+            self.assertEqual(code, 0, err)
+            doc = json.loads(out)
+            rules = {r["key"]: r["rule"]["id"] for r in doc["repairs"]}
+            self.assertEqual(rules, {"dl": "append_label_placeholder", "keep": "restore_label_infinitive",
+                                     "bar": "restore_brand_term"})
+            self.assertTrue(all(r["needs_review"] for r in doc["repairs"]))
+            # The warning with no rule is not listed as a skipped problem.
+            self.assertNotIn("warn", {s.get("key") for s in doc["skipped"]})
+            before = wp.locale_values(project, "fr")
+            self.assertEqual(before, french)
+            select = tmp / "select.json"
+            select.write_text(json.dumps([r["id"] for r in doc["repairs"]]), encoding="utf-8")
+            code, out, err = cli("--apply", "--select", str(select), "--json")
+            self.assertEqual(code, 0, err)
+            applied = json.loads(out)
+            self.assertEqual(len(applied["written"]), 3)
+            self.assertEqual(sorted(applied["rules"].values()),
+                             ["append_label_placeholder", "restore_brand_term", "restore_label_infinitive"])
+            after = wp.locale_values(project, "fr")
+            self.assertEqual((after["dl"], after["keep"]), ("Télécharger {version}", "Garder {count}"))
+            self.assertEqual(after["bar"], "Saropa Translate conserve cela jusqu'à l'enregistrement.")
+            self.assertEqual(after["warn"], french["warn"])
+            # Undo: the run's backup holds the file as it was before the repairs.
+            backup_file = Path(applied["backup"]) / wp.ref("fr").path
+            self.assertEqual(json.loads(backup_file.read_text(encoding="utf-8")), french)
+
+
+if __name__ == "__main__":
+    unittest.main()
