@@ -525,7 +525,7 @@ export interface ProblemsState {
   /** A row to select and a filter to apply, from another screen or the hover in code. */
   focus: FocusView | null;
   dev: boolean;
-  /** Model runs are allowed (owner ruling O2); Check Meaning also needs developer functions. */
+  /** Model runs are allowed (owner ruling O2); Check Meaning needs them. */
   translation: boolean;
   /** Names and (i) texts of Allow This Difference and Add to Glossary from the settings catalog (plain words when null). */
   settings: ActionSettings;
@@ -728,7 +728,7 @@ export function repeatRevertable(p: Pick<Problem, "kind" | "severity" | "checks"
 }
 
 /** The actions a problem row offers, worst-fit last; the screen shows the first ones as buttons. */
-export function problemActions(p: Problem, repair: Repair | null, dev: boolean): RowAction[] {
+export function problemActions(p: Problem, repair: Repair | null, models: boolean): RowAction[] {
   const actions: RowAction[] = [];
   if (repair) {
     actions.push("fix");
@@ -763,8 +763,9 @@ export function problemActions(p: Problem, repair: Repair | null, dev: boolean):
   if (placesOf(p).length) {
     actions.push("where");
   }
-  // Check Meaning runs a model, so it is a developer function only (plan 7.5).
-  if (dev && p.severity !== "missing") {
+  // Check Meaning runs a model, so it is offered only where model runs are allowed (`models`); it is no longer a
+  // developer function (gap 18). A missing text has no translation to compare.
+  if (models && p.severity !== "missing") {
     actions.push("meaning");
   }
   return actions;
@@ -804,9 +805,9 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     const repair = byProblem.get(p.id) || null;
     // A row with a fix never carries a reason for having none.
     const skip = repair ? null : skipped.get(p.id) || null;
-    // Check Meaning runs a model: offered only with developer functions on and in a build that runs models. Fix
-    // (item 17): with model runs off the menu still offered it and the click only said it could not run.
-    const actions = problemActions(p, repair, dev && translation);
+    // Check Meaning runs a model: offered only in a build that runs models, for everyone (gap 18). Fix (item 17):
+    // with model runs off the menu still offered it and the click only said it could not run.
+    const actions = problemActions(p, repair, translation);
     // A repeated or runaway text with no rule fix: the way back to English, placed before Remove like the script one.
     if (repeatRevertable(p, skip?.reason_key) && !actions.includes("revertEnglish")) {
       const at = actions.indexOf("remove");

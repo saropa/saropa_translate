@@ -214,8 +214,10 @@ describe("reports: export and browser", () => {
     await r.op("browse", { id: "report.html" });
     assert.deepEqual(r.opened, [path.join(PROJECT, "reports", "report.html")]);
     await r.op("browse", { id: path.resolve("secret.html") });
+    // The all-projects report is for everyone now (gap 18): it opens from the tool's folder, never from a path sent.
     await r.op("browse", { id: "all" });
-    assert.equal(r.opened.length, 1);
+    assert.deepEqual(r.opened.at(-1), path.join(TOOL_REPORTS, "report.html"));
+    assert.equal(r.opened.length, 2);
   });
 
   it("uses an opener without a shell on every system", () => {
@@ -228,17 +230,14 @@ describe("reports: export and browser", () => {
     // Exit 0 with the tool's notice: no check file was written, so a report would read the one before it.
     const cause = { code: "none_included", line: "Nothing was checked.", fix: "Set one to On." };
     const r = rig({}, [{ ok: true, code: 0, cause }]);
-    (r.ctx as { dev: boolean }).dev = true;
     await r.op("exportAll");
     assert.deepEqual(r.runs.map((x) => x.args[0]), ["scan"]);
     assert.equal(r.view().export.allNote, null);
   });
 
-  it("writes the all-projects report only for a developer, into the tool's folder", async () => {
+  it("writes the all-projects report for everyone, into the tool's folder", async () => {
     const r = rig();
-    await r.op("exportAll");
-    assert.equal(r.runs.length, 0);
-    (r.ctx as { dev: boolean }).dev = true;
+    assert.equal(r.view().export.dev, true);
     await r.op("exportAll");
     assert.deepEqual(r.runs[0].args, ["scan"]);
     assert.deepEqual(r.runs[1].args, ["report", "--projects", "all", "--format", "html", "--out", TOOL_REPORTS]);
@@ -331,13 +330,10 @@ const STATES = ["not-checked", "rechecking", "running", "ready", "blocked", "fai
   "refused"];
 
 // W9: Check Every Project moved here from Overview's developer part (UX redesign section 8).
-describe("reports: Check Every Project (developer card)", () => {
-  it("runs the scan only in a developer build and keeps its outcome line in its own memory part", async () => {
+describe("reports: Check Every Project (card for everyone)", () => {
+  it("runs the scan without developer functions and keeps its outcome line in its own memory part", async () => {
     const r = rig();
-    await r.op("checkAll");
-    assert.equal(r.runs.length, 0, "not a developer build: nothing runs");
-    assert.equal(r.view().checkAll.dev, false);
-    (r.ctx as unknown as { dev: boolean }).dev = true;
+    assert.equal(r.view().checkAll.dev, true);
     await r.op("checkAll");
     assert.deepEqual(r.runs.at(-1)!.args, ["scan"]);
     assert.equal(r.view().checkAll.result?.line, "Every project was checked.");
@@ -347,10 +343,10 @@ describe("reports: Check Every Project (developer card)", () => {
     assert.equal(r.ctx.memory.exportNote, undefined);
   });
 
-  it("draws the card only in a developer build; its button sends checkAll and its line shows the outcome", () => {
+  it("draws the card for everyone; its button sends checkAll and its line shows the outcome", () => {
     const base = rig().view();
     const user = screen({ ...base, confirm: null });
-    assert.equal(user.button("Check Every Project"), undefined);
+    assert.ok(user.button("Check Every Project"));
     const dev = screen({ ...base, confirm: null, checkAll: { dev: true, result: { level: "attention", line: "Nothing was checked." } } });
     dev.button("Check Every Project")!.click();
     assert.deepEqual(dev.posted.at(-1), { type: "op", tab: "reports", op: "checkAll", args: null });

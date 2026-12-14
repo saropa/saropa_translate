@@ -1989,6 +1989,17 @@ function developer(ctx: TabContext) {
   };
 }
 
+/**
+ * The checked projects, for everyone (inventory `projects.list`): each project's name, folder and whether the tool
+ * may change it. Read only; it used to live in the developer part, which hid it from everyone else. Null before the
+ * settings check has answered, so the section says so instead of showing an empty list as fact.
+ */
+function checkedProjects(ctx: TabContext) {
+  const projects = shown(ctx.check<SettingsData>("settings"))?.projects ?? null;
+  return projects ? projects.map((p) => ({ name: p.name, path: p.path, approved: p.migration_approved,
+    protected: p.protected === true })) : null;
+}
+
 /** The card shown when nothing on this tab can work (no Python, or the tool's files are missing). */
 function unavailable(ctx: TabContext): { why: string; copy: string | null; settings: boolean } | null {
   const pre = ctx.check<PrereqData>("prereq");
@@ -2050,6 +2061,8 @@ function state(ctx: TabContext) {
     // buttons, for everyone. Its own section, above the app-wide fold.
     background: backgroundView(ctx),
     dev: developer(ctx),
+    // Not a developer function: the read-only list of checked projects is drawn for everyone.
+    checkedProjects: checkedProjects(ctx),
   };
 }
 

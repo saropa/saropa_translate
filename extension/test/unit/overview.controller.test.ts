@@ -992,10 +992,10 @@ describe("overview actions", () => {
     assert.ok(cancelled.rec.refreshes > 0, "a cancelled picker still ends the busy look");
   });
 
-  it("Check Every Project is developer only", async () => {
+  it("Check Every Project runs for everyone, developer functions or not (gap 18)", async () => {
     const user = fakeCtx(results());
     await controllerWith(user.rec).handle("checkAll", null, user.ctx);
-    assert.equal(user.rec.runs.length, 0);
+    assert.deepEqual(user.rec.runs[0].args, ["scan"]);
     const dev = fakeCtx(results(), { dev: true });
     await controllerWith(dev.rec).handle("checkAll", null, dev.ctx);
     assert.deepEqual(dev.rec.runs[0].args, ["scan"]);

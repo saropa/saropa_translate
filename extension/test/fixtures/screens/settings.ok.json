@@ -219,6 +219,13 @@
         "about": "These values come from the PC's environment variables, outside the tool. A value here can replace a choice made on screen, and the row says which one."
       },
       {
+        "id": "checked_projects",
+        "place": "settings",
+        "developer": false,
+        "label": "Checked projects",
+        "about": "Every project the tool knows about. Background runs and their order are set on Setup > Projects; changes are allowed on each project's own Languages page."
+      },
+      {
         "id": "engine_tuning",
         "place": "settings_developer",
         "developer": true,
@@ -245,13 +252,6 @@
         "developer": true,
         "label": "Engine address",
         "about": "The engine always runs on this PC. The port number is shown so a conflict with another program can be found."
-      },
-      {
-        "id": "checked_projects",
-        "place": "settings_developer",
-        "developer": true,
-        "label": "Checked projects",
-        "about": "Every project the tool knows about. Background runs and their order are set on Setup > Projects; changes are allowed on each project's own Languages page."
       },
       {
         "id": "old_nllb",
@@ -2582,7 +2582,7 @@
         "control": "button",
         "choices": [],
         "joint": null,
-        "developer": true,
+        "developer": false,
         "default": false,
         "read_only": false,
         "confirm": null,

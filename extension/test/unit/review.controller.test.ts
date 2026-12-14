@@ -890,12 +890,15 @@ describe("review tab: every project and restore", () => {
   const EVERY = ok("review_all", { stricter: [], levels: { counts: {}, strings: [level("a", "blocked", "k"), level("b", "blocked", "j")] } });
 
   // UI plan 4.3b P7: one project's screen does not change others unless the developer option is on.
-  it("without the developer option there is no picker and every project is refused", async () => {
+  it("the picker is offered to everyone, not only with the developer option (gap 18)", async () => {
     const r = rig({ checks: { review_all: EVERY } });
-    assert.equal(r.view().scopePicker, false);
+    assert.equal(r.view().scopePicker, true);
     await controller.handle("scope", { scope: "every" }, r.ctx);
+    assert.equal(r.view().scope, "every");
+    assert.ok(r.requested.includes("review_all"));
+    // A scope the screen invents stays on this project.
+    await controller.handle("scope", { scope: "nowhere" }, r.ctx);
     assert.equal(r.view().scope, "this");
-    assert.ok(!r.requested.includes("review_all"));
     assert.equal(rig({ dev: true }).view().scopePicker, true);
   });
 

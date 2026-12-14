@@ -381,7 +381,7 @@
         } });
       p.moreFold.node.hidden = true;
       kit.append(p.body, [p.chipRow, p.narrow.node, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
-      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body]);
+      kit.append(p.holder, [p.top, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body]);
       node.appendChild(p.holder);
     }
 
@@ -859,10 +859,10 @@
           el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.check") }), p.nCheck])]),
         p.nClear]);
       p.narrowFilters = filters;
-      // Density limit: "Filter the list" also holds the Language picker (a filter too), so the default state
-      // shows one header instead of a picker and a fold. The note says what is inside while it is closed.
+      // Density limit: "Filter the list" also holds the Projects picker (every project, shown to everyone) and the
+      // Language picker (a filter too), so the default state shows one header instead of pickers and a fold. The note says what is inside while it is closed.
       p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), note: t("review.narrow.note"), class: "review-narrow",
-        children: [p.languageBox, filters] });
+        children: [p.scopeBox, p.languageBox, filters] });
       p.narrow.node.hidden = true;
     }
 
@@ -879,15 +879,17 @@
     function drawNarrow() {
       const n = state.narrow;
       const narrowOn = Boolean(state.status === "ready" && n && state.scope !== "every");
-      // The fold shows while either the filters or the Language picker is on offer.
-      p.narrow.node.hidden = !narrowOn && !p.languageOn;
+      // The fold shows while the filters, the Language picker or the Projects picker is on offer; the Projects
+      // picker must stay reachable in the every-project view, where the filters themselves are hidden.
+      p.narrow.node.hidden = !narrowOn && !p.languageOn && p.scopeBox.hidden;
       // A chosen language narrows the list too, so the part opens on it as it does for the filters.
       // Fix (code review): revealing on every state reopened the part each time the person closed it (also on each
       // progress refresh of a run); it now opens only when the language or the filters change.
-      const revealKey = JSON.stringify([state.language || "", Boolean(n && n.on)]);
+      const revealKey = JSON.stringify([state.language || "", Boolean(n && n.on), state.scope === "every"]);
       const reveal = p.revealKey !== revealKey;
       p.revealKey = revealKey;
-      if (state.language && reveal) { p.narrow.reveal(); }
+      // The every-project view opens the part too, so the choice that made the list is not hidden behind a header.
+      if ((state.language || state.scope === "every") && reveal) { p.narrow.reveal(); }
       // Without filters (every project) the filter rows are hidden and only the picker remains.
       p.narrowFilters.hidden = !narrowOn;
       if (!narrowOn) { return; }
@@ -903,10 +905,10 @@
       if (n.on && reveal) { p.narrow.reveal(); }
     }
 
-    /** The picker, the old generator warning (developers) and the spinner while every project is read. */
+    /** The picker, the old generator warning and the spinner while every project is read. */
     function drawScope() {
       const ready = state.status === "ready";
-      // Every project is a developer tool (UI plan 4.3b P7): without the option there is no picker at all.
+      // The picker is on offer to everyone once the tab is ready (gap 18); it sits inside the Filter fold.
       p.scopeBox.hidden = !ready || !state.scopePicker;
       p.scope.value = state.scope || "this";
       drawLanguage(ready);

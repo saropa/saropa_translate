@@ -221,11 +221,13 @@ GROUPS: tuple[Group, ...] = (
     # Contract C12 points 1-2: what happens to a translation that fails a hard check (B62).
     Group("broken_texts", PLACE_SETTINGS),
     Group("this_pc", PLACE_SETTINGS),
+    # Every project the tool knows and whether it may change each: a read-only list that anyone can read, so it
+    # is not a developer group (it was, which left `projects list` reachable only with the developer option).
+    Group("checked_projects", PLACE_SETTINGS),
     Group("engine_tuning", PLACE_DEVELOPER, developer=True),
     Group("helper", PLACE_DEVELOPER, developer=True),
     Group("tool_location", PLACE_DEVELOPER, developer=True),
     Group("engine_address", PLACE_DEVELOPER, developer=True),
-    Group("checked_projects", PLACE_DEVELOPER, developer=True),
     Group("old_nllb", PLACE_DEVELOPER, developer=True),
     Group("reset_prompts", PLACE_DEVELOPER, developer=True),
     Group("engines", "engines"),
@@ -493,7 +495,7 @@ def _project_rows() -> list[Row]:
         Row("D14", d, "context.audience", "project_run", "text", "", schema_src, joint="app_context"),
         # E1 defaults off: projects join background and idle runs only when the owner includes them.
         Row("E1", e, "active", "project_run", CONTROL_TOGGLE, False, registry_src),
-        Row("E2", e, "migration_approved", "checked_projects", "button", False, registry_src, developer=True),
+        Row("E2", e, "migration_approved", "checked_projects", "button", False, registry_src),
         Row("E3", e, "locales", "project_overview", "checklist", [], registry_src),
     ]
 

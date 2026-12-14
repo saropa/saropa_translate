@@ -320,9 +320,9 @@ function mem(ctx: TabContext): Memory {
   m.errors = m.errors || {};
   m.notice = m.notice === undefined ? null : m.notice;
   // This project is the default every time another folder is opened (memory is cleared then). Every project
-  // writes into other projects, so it exists only with the developer option (UI plan 4.3b P7): turning the
-  // option off drops a choice made earlier.
-  m.scope = ctx.dev ? m.scope || "this" : "this";
+  // writes only through each project's own Allow Changes gate and always asks first (gap 18: it was developer
+  // only, which hid the whole-estate view from everyone else).
+  m.scope = m.scope || "this";
   m.restore = m.restore || { run: "", preview: null, loading: false, error: null };
   m.singular = m.singular || { run: "", preview: null, error: null };
   m.past = m.past || { run: "", decision: "", entries: null, loading: false, error: null, runs: [] };
@@ -572,13 +572,14 @@ function state(ctx: TabContext): ReviewView {
     models: modelPicker(enginesData(ctx)), oldModels: oldModelsOf(rows), past: pastView(ctx), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
     // A click with an outdated approval token changed nothing: the notice says so (no dead click).
     busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: sw.allowed ? "neutral" : "attention", text: approvalStaleFor(ctx, sw.allowed) } : m.notice,
-    // The Projects picker is drawn only for developers (UI plan 4.3b P7).
-    scope: m.scope, language: m.language, languages, scopePicker: ctx.dev, everyLoading: every && !all && !everyResult,
+    // The Projects picker is drawn for everyone (gap 18).
+    scope: m.scope, language: m.language, languages, scopePicker: true, everyLoading: every && !all && !everyResult,
     stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,
     restore: restoreView(ctx, data),
-    oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
+    // The old generator warning (`redo check`, read only, runs by itself) is shown to everyone (gap 18).
+    oldGenerator: !every && data?.oldGenerator?.length ? data.oldGenerator : null,
     // The tool names these files relative to the project folder.
-    ...(ctx.dev && !every && data?.oldGenerator?.length
+    ...(!every && data?.oldGenerator?.length
       ? { oldGeneratorRefs: data.oldGenerator.map((f) => ctx.ref(path.resolve(ctx.project?.folder || "", f))) } : {}),
     glossary: actionSettings(settingsData(ctx)).glossary,
     narrow: narrowView(ctx),
@@ -1105,19 +1106,9 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       return;
     }
     case "every":
-      // A question asked before the developer option was turned off must not write into other projects.
-      if (!ctx.dev) {
-        ctx.refresh();
-        return;
-      }
       await performEvery(ctx, a);
       return;
     case "everyDetect":
-      // The same rule for marking changed English in every project.
-      if (!ctx.dev) {
-        ctx.refresh();
-        return;
-      }
       await runFor(ctx, [], t("Marking texts whose English changed in every project"), detectAllArgs(),
         // Review marks only, in every project: no translation file is written.
         { writes: [] });
@@ -1971,8 +1962,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "scope": {
-      // The screen is untrusted: without the developer option a sent "every" stays on this project.
-      const scope: Scope = ctx.dev && a.scope === "every" ? "every" : "this";
+      // The screen is untrusted: only the two known scopes are kept.
+      const scope: Scope = a.scope === "every" ? "every" : "this";
       mem(ctx).scope = scope;
       mem(ctx).notice = null;
       if (scope === "every") {
@@ -2217,7 +2208,7 @@ const controls: ControlSpec[] = [
   { fn: "levels.check", label: "Only this check", gate: "read" },
   { fn: "levels.has_finding", label: "Only texts with a problem", gate: "read" },
   { fn: "levels.source_changed", label: "Only texts whose English changed", gate: "read" },
-  { fn: "levels.all_projects", label: "Projects: Every project", gate: "dev" },
+  { fn: "levels.all_projects", label: "Projects: Every project", gate: "write" },
   { fn: "restore", label: "Restore From Backup", gate: "write" },
   { fn: "redo.check", label: "Old generator warning", gate: "auto" },
   // Settings UI plan 4.5: a fixed translation from the reviewed row (tool's copy; Save to Project writes it).

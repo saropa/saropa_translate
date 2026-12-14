@@ -1094,9 +1094,12 @@ export function partCtx(ctx: TabContext, key: string): TabContext {
   return inner;
 }
 
-/** W9: Check Every Project on Reports' developer card: whether to draw it, and its outcome line. */
+/**
+ * W9: Check Every Project on Reports' card: whether to draw it, and its outcome line. Drawn for everyone (gap 18):
+ * the check only reads, so it is no longer a developer function. The field keeps its name for the screen.
+ */
 export function checkAllView(ctx: TabContext): { dev: boolean; result: ResultLine | null } {
-  return { dev: ctx.dev, result: shownResult(ctx, "dev") };
+  return { dev: true, result: shownResult(ctx, "dev") };
 }
 
 /** Ask the inline confirmation for a pending action, remembering which part of the tab asked. */
@@ -1612,15 +1615,11 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   }
 
   /**
-   * Developer only: check every project this PC has checked (slow, so it stays a click). The result is said in
-   * the Developer section beside the button. Fix: `scan` also exits 0 when it chose no project, and the screen
+   * Check every project this PC has checked (slow, so it stays a click; read only). The result is said in
+   * the card beside the button. Fix: `scan` also exits 0 when it chose no project, and the screen
    * said "Every project was checked."; the tool's notice now gives the true line and the button that clears it.
    */
   async function checkAll(ctx: TabContext): Promise<void> {
-    if (!ctx.dev) {
-      ctx.refresh();
-      return;
-    }
     // The line below says the outcome and draws the cause's button, so the run bar steps aside when it ends.
     const outcome = await runFor(ctx, "dev", { label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "always",
       resultInTab: true, ownFix: true });

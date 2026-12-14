@@ -88,9 +88,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("status.progress", "translate"),
   // The project settings notes are drawn on Setup > Languages, beside the list and the files they are about.
   auto("doctor", "languages"),
-  // Check Every Project is Reports' developer card.
+  // Check Every Project is a card on Reports, for everyone.
   auto("scan", "reports", { by: "scan.all" }),
-  control("scan.all", "reports", { dev: true }),
+  control("scan.all", "reports"),
   auto("coverage_report.show", "translate", { by: "health" }),
   auto("catalog_check.check", "translate", { by: "health" }),
   without("projects.add", "translate", "none", "runs by itself on the first check; writes the tool's data folder only"),
@@ -105,7 +105,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("check_locale_garbage", "problems", { by: "health" }),
   auto("bad_translations.check", "problems"),
   control("bad_translations.purge", "problems"),
-  control("semantic_check", "problems", { dev: true }),
+  control("semantic_check", "problems"),
   control("catalog_check.init_baseline", "problems"),
   // Runs after a fix, so the known list drops what was fixed.
   auto("catalog_check.shrink_baseline", "problems", { by: "screens/tabs/problemsModel.ts" }),
@@ -166,7 +166,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Audit > Reports ----
   // W9: a language row of the Translate home exports that one language (Overview's row action).
   control("report", "reports", { also: ["translate"] }),
-  control("report.all", "reports", { dev: true }),
+  control("report.all", "reports"),
   // The optional pages and the page language of Export Report (flags pinned one row each).
   control("report.levels", "reports"),
   control("report.profile", "reports"),
@@ -256,13 +256,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("levels.check", "review"),
   control("levels.has_finding", "review"),
   control("levels.source_changed", "review"),
-  // The Projects picker: the list, preview and level changes then run with --all-projects. Developer only:
-  // it writes into other projects from one project's screen (UI plan 4.3b P7).
-  control("levels.all_projects", "review", { dev: true }),
+  // The Projects picker: the list, preview and level changes then run with --all-projects. Shown to
+  // everyone; its writes still ask first and go through each project's own Allow Changes gate.
+  control("levels.all_projects", "review"),
   auto("redo.find", "review", { by: "redo.attention" }),
   auto("redo.attention", "review"),
-  // Read only, so it runs by itself and warns developers when the old generator would undo texts.
-  auto("redo.check", "review", { dev: true }),
+  // Read only, so it runs by itself and warns when the old generator would undo texts.
+  auto("redo.check", "review"),
   // "Made by" (the old model) and "Old text found in" (the source) narrow the chosen texts. The redo's model is
   // the one setting of Setup > Engine (UI plan 4.8, item 16), so Review no longer passes --model.
   control("redo.preview", "review", { flags: [
@@ -329,7 +329,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("projects.move", "projects"),
 
   // ---- Setup > Settings, developer only ----
-  control("projects.list", "settings", { dev: true }),
+  control("projects.list", "settings"),
   // Setup > Languages holds the switch both ways (UI plan 4.3a), for the open project only; Settings allows
   // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Translate, Problems, Review and Reports show an Allow Changes button where a write is
   // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.

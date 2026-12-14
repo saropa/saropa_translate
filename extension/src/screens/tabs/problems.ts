@@ -30,7 +30,7 @@
  *   Hide Known Problems    catalog_check --init-baseline            (inline confirm)
  *   Remove Bad ...         bad_translations --purge                 (inline confirm)
  *   Fix Plural Texts       plural_forms --apply                     (inline confirm, backup)
- *   Check Meaning with Model semantic_check                         (developer only; model run, inline confirm)
+ *   Check Meaning with Model semantic_check                         (model run, inline confirm each time)
  *   Issue N                opens Audit > Issues at the row's issue (nothing runs)
  *   Allow Changes          projects approve --yes                   (the notice's button when changes to the
  *                                                                    project are not allowed yet; inline confirm)
@@ -3705,14 +3705,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "meaning": {
-      // Developer only, and a model run: refused without both, with a line saying why.
-      if (!ctx.dev || !ctx.translation) {
-        // No button on this tab can turn those on, so this is neutral info rather than a warning with no fix. Fix
-        // (item 17): the line named no place; it names the Setup gear option now. A build without model runs never
-        // offers the action (problemsModel buildRows), so a forged click there gets the second line.
-        setNotice(ctx, "neutral", !ctx.dev
-          ? t("Check Meaning with Model is a developer function. Turn on Show tool developer functions in the Setup gear menu.")
-          : t("This build of Saropa Translate runs no models, so Check Meaning with Model is not offered."));
+      // A model run: refused in a build without model runs, with a line saying why. No button on this tab can turn
+      // model runs on, so this is neutral info rather than a warning with no fix. A build without model runs never
+      // offers the action (problemsModel buildRows), so only a forged click gets this line. No longer developer only
+      // (gap 18): the go-ahead is the confirm below, asked on every run.
+      if (!ctx.translation) {
+        setNotice(ctx, "neutral", t("This build of Saropa Translate runs no models, so Check Meaning with Model is not offered."));
         return;
       }
       const rows = rowsOf(ctx, args);
@@ -3723,7 +3721,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       // The button says that a model runs (style guide 7.4), as the row menu's entry does.
-      ask(ctx, t("Compare the meaning of {languages} with English? This runs a model on this PC.", { languages: languageList(ctx, rows) }),
+      ask(ctx, t("Compare the meaning of {languages} with English? This runs a model on this PC and needs your go-ahead each time. Nothing is changed in the project.", { languages: languageList(ctx, rows) }),
         t("Check Meaning with Model"), { kind: "meaning", locales });
       return;
     }

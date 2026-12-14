@@ -267,8 +267,8 @@ describe("Problems view model", () => {
     assert.deepEqual(missing.actions.filter((a) => a !== "where"), ["edit", "keepText", "glossary"]);
   });
 
-  it("offers Check Meaning only with developer functions", () => {
-    assert.ok(!rig().state().rows[0].actions.includes("meaning"));
+  it("offers Check Meaning to everyone where model runs are allowed (gap 18: no longer developer only)", () => {
+    assert.ok(rig().state().rows[0].actions.includes("meaning"));
     assert.ok(rig({ dev: true }).state().rows[0].actions.includes("meaning"));
   });
 
@@ -753,12 +753,11 @@ describe("Problems actions", () => {
     assert.equal(r.state().undos.length, 0);
   });
 
-  it("Check Meaning is developer only, and the owner go-ahead goes only with its confirm click", async () => {
-    const plain = rig();
-    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, plain.ctx);
-    assert.equal(plain.confirms.length, 0);
-    const r = rig({ dev: true });
+  it("Check Meaning asks first, and the owner go-ahead goes only with its confirm click", async () => {
+    const r = rig();
     await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
+    // The confirm says that a model runs and that the go-ahead is asked each time; nothing ran yet.
+    assert.match(r.confirms[0].text, /needs your go-ahead each time/);
     assert.equal(r.runs.length, 0);
     await r.click();
     assert.deepEqual(r.runs[0].args, ["semantic_check", "--project", "my_app", "--locales", "de", "--json"]);
@@ -2048,15 +2047,16 @@ describe("Problems walk fixes", () => {
     assert.equal(r.state().exported!.text, "Exported 1 problem (all problems) to D:/my_app/reports/p.json.");
   });
 
-  it("Check Meaning with Model is offered only where it can run, and its refusal names the place to turn it on", async () => {
-    // A build without model runs never offers it, even with developer functions on.
+  it("Check Meaning with Model is offered only where it can run, and a forged click in a build without models says why", async () => {
+    // A build without model runs never offers it, developer functions or not.
     assert.ok(!rig({ dev: true, translation: false }).state().rows[0].actions.includes("meaning"));
+    const none = rig({ translation: false });
+    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, none.ctx);
+    assert.match(none.state().notice!.text, /runs no models/);
+    assert.equal(none.confirms.length, 0);
     const plain = rig();
     await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, plain.ctx);
-    assert.match(plain.state().notice!.text, /Turn on Show tool developer functions in the Setup gear menu/);
-    const dev = rig({ dev: true });
-    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, dev.ctx);
-    assert.equal(dev.confirms[0].action, "Check Meaning with Model");
+    assert.equal(plain.confirms[0].action, "Check Meaning with Model");
   });
 
   it("without cross-tab opening, Translate These names the Translate screen", async () => {

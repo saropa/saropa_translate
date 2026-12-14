@@ -479,11 +479,11 @@ describe("review screen-state fixtures", () => {
 });
 
 describe("review screen: projects picker and restore", () => {
-  // UI plan 4.3b P7: Every project is a developer tool.
-  it("the picker is hidden without the developer option", () => {
+  // Gap 18: the Projects picker is offered to everyone, inside the Filter fold (the six-control density limit).
+  it("the picker is drawn without the developer option, inside the Filter fold", () => {
     const s = load();
     s.tab(viewOf(READY));
-    assert.ok(!shown(byClass(s.screen, "review-scope")[0]));
+    assert.ok(shown(byClass(s.screen, "review-scope")[0]));
   });
 
   it("the picker defaults to this project and sends the choice", () => {

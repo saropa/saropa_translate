@@ -958,7 +958,8 @@
     // The window reads the saved schedule; without it (no settings read yet) the row shows nothing rather than fail.
     if (row.part === "overnight") { return g && g.schedule ? draw.overnight(g) : null; }
     if (row.part.indexOf("folder:") === 0) { return draw.folder(g, row.part.slice(7), row.label); }
-    if (row.part === "projects") { return state.dev ? draw.projects(state.dev) : null; }
+    // Drawn for everyone: the checked projects are a read-only list, not a developer function.
+    if (row.part === "projects") { return draw.projects({ projects: state.checkedProjects || null }); }
     return null;
   }
 
@@ -1246,7 +1247,9 @@
     // The overnight window part reads the saved window (UI plan 9.7).
     if (id === "schedule") { return { schedule: g.schedule }; }
     if (id === "folders") { return { folders: g.folders, speeds: g.speeds, canTest: g.canTest }; }
-    if (id === "helper" || id === "checked_projects") { return state.dev || null; }
+    if (id === "helper") { return state.dev || null; }
+    // The checked projects read their own list, so they redraw for everyone, not only with developer functions on.
+    if (id === "checked_projects") { return { projects: state.checkedProjects || null }; }
     return null;
   }
 

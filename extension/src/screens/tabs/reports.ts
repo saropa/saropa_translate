@@ -135,7 +135,7 @@ export interface ReportsView {
 /** Everything a click can reach; the inventory test reads these ids. */
 export const CONTROLS: ControlSpec[] = [
   { fn: "report", label: "Export Report", gate: "write" },
-  { fn: "report.all", label: "Export All Projects Report", gate: "dev" },
+  { fn: "report.all", label: "Export All Projects Report", gate: "write" },
   // The optional pages and the page language of Export Report (flags --levels, --profile, --setup, --page-locale).
   { fn: "report.levels", label: "Include review states", gate: "read" },
   { fn: "report.profile", label: "Include this PC", gate: "read" },
@@ -149,7 +149,7 @@ export const CONTROLS: ControlSpec[] = [
   // Check Before Every Commit (catalog_check.staged, guard.*) is on Translate > Finish (finish.ts).
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   // W9: moved from Overview. Check Every Project (developer builds) and the section menu's Open Report in Browser.
-  { fn: "scan.all", label: "Check Every Project", gate: "dev" },
+  { fn: "scan.all", label: "Check Every Project", gate: "read" },
   { fn: "daemon.open", label: "Open report in browser", gate: "read" },
 ];
 
@@ -295,7 +295,9 @@ export function reportsView(ctx: TabContext): ReportsView {
       // Without an audit file of this project there is nothing to write a report from.
       ready: !!project?.audit_file && project.state !== "failed" && project.state !== "no_files",
       canBrowse: !!data?.files.some((f) => f.type === "web"),
-      dev: ctx.dev && !!data?.toolReports,
+      // Drawn for everyone whenever the tool has a reports folder to write the all-projects report to (gap 18); it
+      // was developer only. The field keeps its name so an older screen still reads it.
+      dev: !!data?.toolReports,
       note: (ctx.memory.exportNote as Note) || null,
       allNote: (ctx.memory.allNote as Note) || null,
       include: includesOf(ctx.memory.include),
@@ -401,13 +403,13 @@ async function finishExport(ctx: TabContext, auditFile: string, projectName: str
   ctx.refresh();
 }
 
-/** Developer: check every project, then write one report about all of them into the tool's folder. */
+/** Check every project, then write one report about all of them into the tool's folder. */
 async function exportAll(ctx: TabContext, format: Format): Promise<void> {
   // Check every project, then write the report: Stop on the check starts no report run (steps.ts).
   ctx = stepped(ctx);
   const folder = reportsData(ctx)?.toolReports;
-  // The button exists only for developers; a message sent without it does nothing.
-  if (!ctx.dev || !folder) {
+  // The button exists only where the tool has a reports folder; a message sent without it does nothing.
+  if (!folder) {
     ctx.refresh();
     return;
   }
@@ -530,7 +532,7 @@ async function browse(ctx: TabContext, id: unknown, open: (file: string) => Prom
   const all = id === "all";
   // The screen sends a name from the list, never a path.
   const file = all
-    ? (ctx.dev && data?.toolReports ? path.join(data.toolReports, "report.html") : null)
+    ? (data?.toolReports ? path.join(data.toolReports, "report.html") : null)
     : data?.files.find((f) => f.type === "web" && (id === null || id === undefined || f.name === id))?.path || null;
   const key = all ? "allNote" : "exportNote";
   if (!file) {

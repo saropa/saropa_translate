@@ -53,7 +53,7 @@
   "reports.export.open_failed": "The browser did not start. Open the report from {folder}.",
   "reports.export.gone": "That report is no longer there. Export a new one.",
   "reports.dev.all": "Export All Projects Report",
-  "reports.dev.title": "Developer",
+  "reports.dev.title": "Every project",
   "reports.dev.check_all": "Check Every Project",
   "reports.dev.browse": "Open All Projects Report",
   "reports.blockers.title": "What blocks a release",
@@ -130,5 +130,5 @@
   "reports.files.failed_fix_no_log": "Check again to read the list.",
   "reports.gate.counts": "{failing} translated wrongly, {missing} not translated yet, {orphans} extra, {repeated} repeated.",
   "reports.gate.settings": "{count} serious project setting notes also stop it. They are listed with the project notes on Languages.",
-  "reports.dev.body": "Checks every project on this PC."
+  "reports.dev.body": "Checks every project on this PC and only reads them; nothing in any project is changed. Takes a while, so it runs only when clicked. Then Export All Projects Report above writes one report for all of them."
 }
