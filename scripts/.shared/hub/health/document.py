@@ -47,6 +47,7 @@ def base_document(*, generated_at: str, project: dict, state: str) -> dict:
                        "unused_pending": False},
             "languages": [], "groups": [], "problems": [], "problems_truncated": False, "unused": [],
             "settings_notes": [], "release": {"ready": False, "blockers": []}, "since_last": None,
+            "checker": {"version": "", "last_version": None},
             "extra_keys": {"count": 0, "items": []}, "saved_translations": None, "outdated_tracking": None,
             "incremental": {"reread": 0, "reused": 0}, "audit_file": None, "report_left_out": [],
             "removals": empty_removals()}
@@ -323,6 +324,19 @@ def since_last(previous: dict | None, now: dict[str, int], order: list[str]) -> 
     kind_rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
     changes.sort(key=lambda c: (rank.get(c["locale"], len(rank)), c["locale"], kind_rank.get(c["kind"], 99)))
     return {"at": previous["at"], "changes": changes}
+
+
+def checker_block(previous: dict | None, version: str) -> dict:
+    """``{version, last_version}``: the checker that judged this result and the one that judged the last check.
+
+    ``last_version`` is None on the first check (nothing to compare), and "" when the last check's record predates
+    the field (it was judged by an older checker, so the screen's "checker was updated" note shows once).
+    Why here and not in the screen: the version constant is the validator's (single source of truth).
+    """
+    if previous is None:
+        return {"version": version, "last_version": None}
+    stored = previous.get("validator_version")
+    return {"version": version, "last_version": stored if isinstance(stored, str) else ""}
 
 
 def fingerprint(rows: list[dict], unused: list[dict], languages: list[dict]) -> str:

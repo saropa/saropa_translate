@@ -89,7 +89,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { nextStep, plan, stepped, stoppedIn, unstepped } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
-  BLOWUP_CHECK, FixAllView, FocusArgs, LABEL_KIND, LabelItem, OWN_CHECK_KINDS, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
+  BLOWUP_CHECK, FixAllView, checkerWasUpdated, FocusArgs, LABEL_KIND, LabelItem, OWN_CHECK_KINDS, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs, revertEnglishArgs,
   RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
@@ -773,7 +773,10 @@ export function problemsState(ctx: TabContext): ProblemsState {
     };
   }
   const open = filled.rows.length > 0;
-  return { ...filled, status: open ? "attention" : "success", checkedAt: result.at, fixAll: fixAllOf(ctx, filled) };
+  // The checker was updated since the check before: the card draws its note and Re-check All Texts. Read from the
+  // result itself (the hub stamps both versions), so the note clears when the re-check's result carries equal ones.
+  return { ...filled, status: open ? "attention" : "success", checkedAt: result.at, fixAll: fixAllOf(ctx, filled),
+    checkerUpdated: checkerWasUpdated(data) };
 }
 
 /**
@@ -3322,6 +3325,14 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   }
   switch (op) {
+    case "recheckAll": {
+      // Re-check All Texts: the existing read-only project check, run again at once. Nothing is written, no
+      // translation or model runs; the checker judges every text and the header shows the check running. The note
+      // clears when the new result's versions match (checkerWasUpdated).
+      ctx.requestCheck("project", "re-check all texts");
+      ctx.refresh();
+      return;
+    }
     case "showRemoved": {
       // The Removed translations card's Show Text: focus that text's row (the same request as a link from another
       // screen), so its Edit and Add to Glossary are one click away. Nothing is written.

@@ -270,6 +270,11 @@ export interface ProjectCheck {
   hub_repo?: boolean;
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
+  /**
+   * The checker version that judged this result (hub VALIDATOR_VERSION) and the one that judged the check before:
+   * null on the first check, "" when that record predates the field. Absent from an older tool.
+   */
+  checker?: { version: string; last_version: string | null };
   incremental: { reread: number; reused: number };
   audit_file: string;
   /**

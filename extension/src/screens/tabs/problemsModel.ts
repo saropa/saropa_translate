@@ -398,6 +398,17 @@ export function removalsView(block: ProjectCheck["removals"], languages: readonl
   };
 }
 
+/**
+ * True when the checker was updated since the check before this one: the result names an earlier checker version
+ * ("" counts: that record predates the field) that differs from the one that judged it. The versions come from the
+ * hub (project-check `checker`), never a constant here, so there is one source of truth. False for a result without
+ * the field (an older tool) and for the first check (nothing to compare).
+ */
+export function checkerWasUpdated(check: { checker?: { version: string; last_version: string | null } } | null | undefined): boolean {
+  const c = check?.checker;
+  return !!c && c.last_version !== null && c.last_version !== undefined && c.last_version !== c.version;
+}
+
 export interface ProblemsState {
   /** The Failed translations card: the report for an AI made after every check (problemsFailed.ts). */
   failed?: FailedView | null;
@@ -420,6 +431,11 @@ export interface ProblemsState {
     approvalSwitch: ApprovalSwitch | null;
     /** Whether the app's files are behind the last repair, and Run Update's outcome (repairStatus.ts). */
     app?: AppUpdateView };
+  /**
+   * The checker was updated since the last check (checkerWasUpdated): the card shows one plain note with its one
+   * button, Re-check All Texts (the op `recheckAll`, the existing read-only project check). Clears after the re-check.
+   */
+  checkerUpdated?: boolean;
   status: "not_checked" | "unavailable" | "failed" | "success" | "attention";
   checkedAt: string | null;
   /** Not available: the card's words and its one way out (a VS Code command from the allow-list). */

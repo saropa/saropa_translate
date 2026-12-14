@@ -115,8 +115,13 @@ def load_last(hub: Path, project: Path) -> dict | None:
 
 
 def save_last(hub: Path, project: Path, *, at: str, counts: dict[str, int], fingerprint: str,
-              audit_file: str | None) -> None:
-    """Remember this check for the next change note (atomic; OSError goes to the caller)."""
+              audit_file: str | None, validator_version: str = "") -> None:
+    """Remember this check for the next change note (atomic; OSError goes to the caller).
+
+    ``validator_version`` is the checker version that judged this check; the next check compares it with its own
+    to tell "the checker was updated" (document.checker_block). The caller passes hub.validate.VALIDATOR_VERSION,
+    so the constant lives in one place.
+    """
     write_json_atomic(project_folder(hub, project) / LAST,
                       {"version": CACHE_VERSION, "at": at, "counts": counts, "fingerprint": fingerprint,
-                       "audit_file": audit_file})
+                       "audit_file": audit_file, "validator_version": validator_version})

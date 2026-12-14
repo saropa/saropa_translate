@@ -35,7 +35,7 @@ from hub import cli  # noqa: E402
 from hub.health import document, kinds, store  # noqa: E402
 from hub.keyscan import KeyScanError  # noqa: E402
 from hub.progress import history  # noqa: E402
-from hub.validate import CHECKS  # noqa: E402
+from hub.validate import CHECKS, VALIDATOR_VERSION  # noqa: E402
 
 PREFIX = "saropa-progress: "
 ENGLISH = {
@@ -266,6 +266,10 @@ class OkTests(_Base):
         self.assertEqual(self.doc["settings_notes"], [])
         self.assertEqual(self.doc["incremental"], {"reread": 3, "reused": 0})
 
+    def test_first_check_names_the_checker_with_nothing_to_compare(self):
+        """The first check has no earlier checker: last_version is null, so no "checker updated" note."""
+        self.assertEqual(self.doc["checker"], {"version": VALIDATOR_VERSION, "last_version": None})
+
 
 class UncertainTests(_Base):
     """A text code may still read is listed apart from unused, with why and where, and not counted."""
@@ -390,6 +394,30 @@ class RepeatTests(_Base):
         super().setUp()
         self.flutter()
         self.first = self.check()
+
+    def test_repeat_check_records_the_same_checker(self):
+        """A repeat check by the same checker reports equal versions (the note stays off)."""
+        second = self.check("--incremental")
+        self.assertEqual(second["checker"], {"version": VALIDATOR_VERSION, "last_version": VALIDATOR_VERSION})
+
+    def test_older_checker_in_the_last_record_is_reported(self):
+        """A last record made by another checker shows as last_version, and the next check clears it."""
+        record = store.project_folder(self.hub, self.project) / store.LAST
+        data = json.loads(record.read_text(encoding="utf-8"))
+        data["validator_version"] = "0"
+        record.write_text(json.dumps(data), encoding="utf-8")
+        second = self.check("--incremental")
+        self.assertEqual(second["checker"], {"version": VALIDATOR_VERSION, "last_version": "0"})
+        # The re-check wrote the current version: the note's cause is gone.
+        self.assertEqual(self.check("--incremental")["checker"]["last_version"], VALIDATOR_VERSION)
+
+    def test_record_without_the_field_counts_as_an_older_checker(self):
+        """A record from before the field existed gives last_version "" (judged by an older checker)."""
+        record = store.project_folder(self.hub, self.project) / store.LAST
+        data = json.loads(record.read_text(encoding="utf-8"))
+        del data["validator_version"]
+        record.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(self.check("--incremental")["checker"]["last_version"], "")
 
     def test_unchanged_project(self):
         """Nothing changed: an empty change note, the same audit file, no second history point."""

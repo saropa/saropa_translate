@@ -419,6 +419,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     counts = document.counts_by_kind(rows, unused_count)
     last = store.load_last(hub, found.folder)
     doc["since_last"] = document.since_last(last, counts, list(config.locales))
+    # Which checker judged this result and which judged the check before it (the extension's re-check note).
+    doc["checker"] = document.checker_block(last, VALIDATOR_VERSION)
     mark = document.fingerprint(rows, doc["unused"], doc["languages"])
     block = document.c5_block(config.name, judged, list(config.locales))
     block["config_findings"] += c5_extra
@@ -435,7 +437,7 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         if not incremental or judged.cache != previous:
             store.save_files(hub, found.folder, cache_stamp, judged.cache)
         store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
-                        audit_file=doc["audit_file"])
+                        audit_file=doc["audit_file"], validator_version=VALIDATOR_VERSION)
         # The record the next check compares with: this check's translations and their anchors.
         outdated.save(hub, found.folder, outdated.collect(judged.pairs))
     except OSError as exc:

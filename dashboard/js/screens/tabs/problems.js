@@ -354,6 +354,8 @@
       parts.outdated = el("div", { class: "pr-outdated-slot" });
       // The headline, or the critical block with the guided path (plan 4.7b, 5.7).
       parts.head = el("div", { class: "pr-head" });
+      // The "checker was updated" note with its Re-check All Texts button, in the card where the results appear.
+      parts.checker = el("div", { class: "pr-checker-slot" });
       // Plan 4.7b requirement 1: one line per kind of problem in its own unit, for the whole project (never the chip).
       parts.totals = el("div", { class: "pr-totals" });
       // What the list below shows, in its own words, and why its group counts may add up to more (4.7b).
@@ -428,7 +430,7 @@
         // What is inside, in plain words, so nothing behind the toggle is a surprise.
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.checker, parts.notice, parts.confirm, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
         parts.causes.node]);
       kit.append(parts.causes.body, [parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
@@ -619,6 +621,7 @@
         return;
       }
       drawHead(status);
+      drawChecker();
       // No block took the out-of-date line: it stands alone at the top, so it is never lost on this tab.
       drawOutdatedAlone();
       drawHistoryBar();
@@ -743,6 +746,23 @@
         el("span", { class: "pr-outdated-text", text: state.outdated.text }),
         kit.primary(t("problems.outdated.reload"), function () { ctx.command("workbench.action.reloadWindow"); }, { icon: "refresh" })]);
       return alone ? kit.statusFrame(node, "attention") : node;
+    }
+
+    /**
+     * The checker-updated note (owner request): the checker was updated since the last check, so the next check judges every
+     * text again and the list may change although no file changed. It carries its fix in the same card, one button that
+     * runs the existing read-only project check (no translation, no model). It is drawn only while the result says the
+     * checker changed (state.checkerUpdated); the re-check's result clears it.
+     */
+    function drawChecker() {
+      parts.checker.replaceChildren();
+      if (!state.checkerUpdated) { return; }
+      const busy = Boolean(ctx.frame() && ctx.frame().rechecking);
+      const button = kit.button({ label: t("problems.checker.button"), icon: "refresh", disabled: busy,
+        onClick: function () { ctx.op("recheckAll"); } });
+      parts.checker.appendChild(kit.statusFrame(el("section", { class: "pr-block", "aria-label": t("problems.checker.note") }, [
+        el("p", { class: "pr-explain", text: t("problems.checker.note") }),
+        el("div", { class: "kit-actions" }, [button])]), "attention"));
     }
 
     /** The out-of-date line on its own, when no block holds it (the screen header hides its copy on this tab). */
