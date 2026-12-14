@@ -91,6 +91,20 @@ describe("activity: the lists", () => {
     assert.deepEqual(v.waiting[0].actions, ["runNext", "up", "down", "pause", "cancel"]);
   });
 
+  // A queued row names the project that runs now and how many jobs are ahead (the run bar's count, jobBehind.ts).
+  it("tells a queued row which project runs now and how many jobs are ahead", () => {
+    const r = rig({ jobs: [job({ job_id: "run", state: "running", project: "alpha", position: 0 }),
+      job({ job_id: "a", position: 1 }), job({ job_id: "b", position: 2 })] });
+    const v = r.view();
+    assert.deepEqual(v.waiting.map((i) => [i.id, i.behind]), [["job:a", { project: "alpha", ahead: 1 }], ["job:b", { project: "alpha", ahead: 2 }]]);
+    assert.equal(v.now[0].behind, null);
+  });
+
+  it("gives a queued row with nothing ahead no behind fact", () => {
+    const v = rig({ jobs: [job({ job_id: "a", position: 0 })] }).view();
+    assert.equal(v.waiting[0].behind, null);
+  });
+
   // Activity plan Step 5: a translation clicked on a screen is a helper job; its window run is not listed a second time.
   it("lists a run that went into the helper's line once, as its helper job", () => {
     const r = rig({ runs: [run({ id: "r1", phase: "running", pausable: true, jobId: "a", waiting: true })],

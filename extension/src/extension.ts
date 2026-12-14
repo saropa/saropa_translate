@@ -20,6 +20,7 @@
  * Every user-facing string goes through vscode.l10n.t (bundles in l10n/, manifest strings in
  * package.nls.json); no first-person voice; every command gives a visible outcome.
  */
+import { behindOf } from "./jobBehind";
 import { execFile, spawn } from "child_process";
 import * as crypto from "crypto";
 import * as fs from "fs";
@@ -2626,14 +2627,9 @@ class Extension {
     if (job.state === "running" || FINAL_JOB_STATES.has(job.state)) {
       return job;
     }
-    const others = (doc?.jobs ?? []).filter((j) => j.job_id !== job.job_id);
-    const running = others.filter((j) => j.state === "running");
-    // A queued job counts as ahead only when both positions are known, so a helper without positions never overcounts.
-    const queuedAhead = others.filter((j) => j.state === "queued" && typeof j.position === "number"
-      && typeof job.position === "number" && j.position < job.position);
-    const first = running[0] ?? queuedAhead.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
-    const ahead = running.length + queuedAhead.length;
-    return ahead === 0 ? job : { ...job, behind: { project: first?.project || null, ahead } };
+    // The count lives in jobBehind.ts so the Activity rows word it the same way.
+    const behind = behindOf(job, doc?.jobs ?? []);
+    return behind ? { ...job, behind } : job;
   }
 
   /** Reason words from the hub catalog in the display language, English last. */

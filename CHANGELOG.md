@@ -163,6 +163,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 - Compare Models is now Models, placed right after Engine in Setup, and holds the model choice, sizes, download, upgrade, checks, speed test and the model list notes; Engine keeps Ollama, llama.cpp, how models run, backup models, sign-in, keys and disk, with a one-line Models status and an Open Models link (and the reverse on Models).
 - Links that ask for a model (Choose a Model, Other Models, Change Model, Choose a Size, download and no-model fixes) now open Models instead of Engine.
+- A queued row in Translate > Activity now reads "Queued behind <project>, N ahead." (the run bar's count, now one shared source) instead of "Runs next" or "Runs after the jobs above it".
 
 ### Internal
 - A prompt version bump now fails a test until the brand-free parked-text set is reviewed, and the brand list lists the project settings folder once per change instead of once per text.

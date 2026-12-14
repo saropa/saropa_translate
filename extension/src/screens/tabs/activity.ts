@@ -17,6 +17,7 @@
  *
  * No vscode import: the controller is tested without VS Code.
  */
+import { behindOf } from "../../jobBehind";
 import * as fs from "fs";
 import * as path from "path";
 import { describeLog, findLogs, readFrom } from "../../logFile";
@@ -84,6 +85,11 @@ export interface ActivityItem {
   logsLeft: LogLeft[];
   /** Place in the line (0 is next), for a waiting helper job. */
   position: number | null;
+  /**
+   * Who is ahead of a queued helper job: the project that runs now (null when unnamed) and how many jobs run first.
+   * Null when nothing is ahead or the row does not queue. Same count as the run bar's "queued behind".
+   */
+  behind: { project: string | null; ahead: number } | null;
   /**
    * A helper job's own note, from the home's old "Also running" (Activity plan surface 8): languages it left out with
    * where their fix is, or the last attempt's cause and when it tries again by itself. Null when it has none.
@@ -245,7 +251,7 @@ function fromRun(run: RunState, ctx: TabContext, logsOf: () => LogLeft[]): Activ
     startedAt: run.startedAt ?? null, endedAt: run.endedAt ?? null,
     pace: perMinute > 0 ? { perMinute: Math.round(perMinute), unit: speed!.words > 0 ? "words" : "texts", endsAt } : null,
     translation, actions, verdict: run.summary ?? null, logRef: null, logGone, logsLeft: logGone ? logsOf() : [],
-    position: null, note: null, noteLevel: "neutral",
+    position: null, behind: null, note: null, noteLevel: "neutral",
   };
 }
 
@@ -263,7 +269,7 @@ function startedByOf(job: JobRow): StartedBy {
 }
 
 /** A row of one background helper job (jobs.v2, or an older helper's jobs.v1). */
-function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => LogLeft[]): ActivityItem {
+function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => LogLeft[], open: readonly JobRow[]): ActivityItem {
   // A job's log that is no longer on disk: no Open Log link, the row says so in place (see fromRun).
   const logGone = !!job.log && !fs.existsSync(job.log);
   const state = (["running", "queued", "paused", "done", "failed", "stopped"].includes(job.state) ? job.state : "queued") as ActivityItem["state"];
@@ -318,6 +324,8 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
     pace, translation, actions,
     verdict: state === "failed" ? job.cause ?? null : result?.verdict ?? null,
     logRef: job.log && !logGone ? ctx.ref(job.log) : null, logGone, logsLeft: logGone ? logsOf() : [], position: state === "queued" || state === "paused" ? job.position ?? null : null,
+    // Only a queued row says who is ahead; behindOf is the run bar's own count (jobBehind.ts), so both word it alike.
+    behind: state === "queued" ? behindOf(job, open) : null,
     note: [skipped, tried].filter(Boolean).join(" ") || null, noteLevel: job.skipped?.length ? "attention" : "neutral",
   };
 }
@@ -358,7 +366,7 @@ function allItems(ctx: TabContext): ActivityItem[] {
   // and leaves no row, as it left no bar when it ran in the window (afterRunAuto.nothingSet).
   const ended = (ctx.endedJobs?.() ?? []).filter((j) => !(j.kind === "after_run" && j.state === "done"
     && nothingSet((j.result as { json?: unknown } | null | undefined)?.json)));
-  const jobs = [...open, ...ended].map((j) => fromJob(j, ctx, j === firstQueued, left));
+  const jobs = [...open, ...ended].map((j) => fromJob(j, ctx, j === firstQueued, left, open));
   // A job listed twice (open, then ended between two reads) shows once, as its newest state.
   const seen = new Set<string>();
   return [...runs, ...jobs].filter((item) => !seen.has(item.id) && !!seen.add(item.id));

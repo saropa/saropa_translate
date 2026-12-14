@@ -34,6 +34,13 @@
   /** The line under a waiting row: why it waits, in plain words. */
   function whyLine(item) {
     if (!item.why) { return ""; }
+    // A queued row with jobs ahead says who and how many, in place of the vaguer "Runs next" / "Runs after the jobs
+    // above it" (same facts, one line, no repeated text). Consent and background waits keep their own reason.
+    if (item.behind && (item.why === "next" || item.why === "later")) {
+      return item.behind.project
+        ? t("activity.tab.why.behind", { project: item.behind.project, n: kit.number(item.behind.ahead) })
+        : t("activity.tab.why.behind_unnamed", { n: kit.number(item.behind.ahead) });
+    }
     return t("activity.tab.why." + item.why);
   }
 
