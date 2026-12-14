@@ -50,7 +50,8 @@ body[data-vscode-theme-kind] .nav a.active { border-bottom-color: var(--vscode-p
 /* Buttons: the three looks live in css/buttons.css and take the VS Code button colors through tokens.css, so
    nothing here restyles them. Only the legacy page's slightly taller line box is kept below. */
 body[data-vscode-theme-kind] .btn { padding: 3px 14px; line-height: 18px; }
-body[data-vscode-theme-kind] .btn-link { padding: 0 2px; }
+body[data-vscode-theme-kind] .btn-link,
+body[data-vscode-theme-kind] .btn-text-action { padding: 0 2px; }
 body[data-vscode-theme-kind] .btn:active:enabled { transform: none; }
 
 /* Text inputs and selects. */

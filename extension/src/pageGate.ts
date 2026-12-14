@@ -7,6 +7,7 @@
  *   - nothing else ever carries the owner go-ahead (it is removed from every child environment);
  *   - a click on an inline confirm button counts as the typed "yes" (owner ruling O1): only the
  *     commands that ask for one get the click signal, and only on a run from that click;
+ *   - agent-session markers are removed only for a spawn with an owner signal (OwnerSignal below);
  *   - a clicked approval change (`projects approve|revoke`), and a clicked after_run act (Allow Step, Run Now,
  *     turning an automatic run on, Use This Python), runs without the agent-session markers the
  *     extension host inherited; no other command and no terminal ever has them removed, with one
@@ -177,14 +178,60 @@ export function asksTypedYes(args: readonly string[]): boolean {
 }
 
 /**
+ * THE POLICY for agent-session markers in a child's environment (single source of truth: this block and the
+ * SPAWN_PATHS table under it; no other file restates it).
+ *
+ * Why: the Python guard (target_paths.agent_variables, schema.check_owner) refuses a job or a model run whose process
+ * carries an agent-session marker. The extension host inherits markers when VS Code was opened from an agent's
+ * terminal (or another extension assigns one), so a process the OWNER starts from this window would be refused as an
+ * agent. The owner's own start is therefore the one case where the markers are removed. A spawn with no owner signal
+ * (a read-only check, a status poll, a probe, a preview server) never reaches the guard, so it keeps the environment
+ * it inherited: a marker surviving there is expected and hides nothing, and an agent is never made to look like the
+ * owner by a path that carries no owner act. The guard itself is unchanged.
+ *
+ * Owner signals (the only spawns that drop markers):
+ *   click   - a click in a screen (the confirm click, a run a person started, the steps run by the Translate click);
+ *   opt-in  - the owner's saved opt-in: the steps set to run by themselves (`after_run run-auto`), the idle switch
+ *             and jobs the owner queued or scheduled;
+ *   helper  - the background helper process itself (and the stop that precedes a restart), started by a click or by
+ *             the saved opt-in above.
+ * Everything else is "none".
+ */
+export type OwnerSignal = "none" | "click" | "opt-in" | "helper";
+
+/**
+ * Every spawn path of the extension and the signal it carries (the policy as a table; a test checks that each owner
+ * signal is used and that the call sites match). A new spawn path adds a row here and passes its signal to childEnvFor.
+ */
+export const SPAWN_PATHS: Readonly<Record<string, OwnerSignal>> = {
+  "run: a confirmed click, or a run a person started (including the steps before Translate)": "click",
+  "run: after_run run-auto, the steps the owner set to run by themselves": "opt-in",
+  "run: a screen's own read-only preview or count (auto)": "none",
+  "check: every kind except readiness (status polls, probes)": "none",
+  "check: readiness (proves what a click spawns with)": "click",
+  "helper: start and restart (a click, the idle switch or queued jobs)": "helper",
+  "helper: stop (the Stop or Restart click)": "helper",
+  "preview servers (lookup, render)": "none",
+};
+
+/** The signals that count as the owner's own act: the one list the policy, its table and its proof read. */
+export const OWNER_SIGNALS: readonly OwnerSignal[] = ["click", "opt-in", "helper"];
+
+/** True when *signal* is an owner signal (a spawn that must reach the guard without markers). */
+export function hasOwnerSignal(signal: OwnerSignal): boolean {
+  return OWNER_SIGNALS.includes(signal);
+}
+
+/**
  * The environment for one child process. The go-ahead and the click signal are removed from whatever
  * VS Code inherited. The go-ahead is added back only for a model run, the click signal only for a
  * command of asksTypedYes (`args` of translate.py), both only when the confirm button was clicked, for
- * that process alone. Python prints
- * UTF-8 so arrows and non-Latin text in the output do not crash a Windows console encoding.
+ * that process alone. Agent-session markers are removed only for a spawn with an owner signal (OwnerSignal, the
+ * policy above); a confirm click is one, so `signal` defaults to "click" for a clicked call and "none" otherwise.
+ * Python prints UTF-8 so arrows and non-Latin text in the output do not crash a Windows console encoding.
  */
 export function childEnvFor(base: Record<string, string | undefined>, ownerGo: boolean, clicked: boolean,
-                            args: readonly string[] = []): Record<string, string> {
+                            args: readonly string[] = [], signal: OwnerSignal = clicked ? "click" : "none"): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
     // Fix (review): compared in upper case. Windows variable names are case-insensitive and Python
@@ -197,15 +244,17 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
   out.PYTHONIOENCODING = "utf-8";
   // Fix (owner: Translate and every run refused as an AI agent session): the Claude Code extension sets
   // CLAUDE_AGENT_SDK_VERSION in the extension host that all extensions share, and VS Code may also have been opened
-  // from an agent's terminal, so a clicked direct run, a job child or a check inherited markers and the guard
-  // refused the owner's own click. Every child this extension spawns is started by this window's owner (a click, a
-  // switch the owner set, or work the owner queued), so every marker the Python guard reads is removed here for all
-  // of them, not only the one leaked name. The guard is unchanged: a process an agent starts from its own shell
-  // never passes through here and keeps its markers, so it is still refused. User configuration names stay
-  // (isAgentMarker). Names compared in upper case, as Python's os.environ does on Windows.
-  for (const k of Object.keys(out)) {
-    if (isAgentMarker(k)) {
-      delete out[k];
+  // from an agent's terminal, so a run the owner started inherited markers and the guard refused the owner's own
+  // click. Hardening (owner: the hub could not tell an agent-driven start from the owner's click): the strip now
+  // applies only to a spawn that carries an owner signal (OwnerSignal). A spawn without one keeps its inherited
+  // markers: it never needs the guard, and an agent-driven path can no longer be laundered through it. A confirm click
+  // is always an owner signal, whatever `signal` says. User configuration names stay (isAgentMarker). Names compared in
+  // upper case, as Python's os.environ does on Windows.
+  if (clicked || hasOwnerSignal(signal)) {
+    for (const k of Object.keys(out)) {
+      if (isAgentMarker(k)) {
+        delete out[k];
+      }
     }
   }
   // Both conditions: the action runs a model AND the person clicked its confirm button.
@@ -217,6 +266,24 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
     out[CLICK_ENV] = CLICK_VALUE;
   }
   return out;
+}
+
+/**
+ * The agent markers an owner-signaled spawn would still carry, given the environment the window inherited: the proof
+ * the readiness check shows. Empty when the policy holds for every owner signal. A non-signaled spawn is not
+ * inspected: it keeps its markers by policy (childEnvFor).
+ */
+export function ownerSpawnLeaks(parent: Record<string, string | undefined>): string[] {
+  const left = new Set<string>();
+  for (const signal of OWNER_SIGNALS) {
+    // The same builder every owner-signaled spawn uses, so a path that skipped it is the only way to leak.
+    for (const k of Object.keys(childEnvFor(parent, false, false, [], signal))) {
+      if (isAgentMarker(k)) {
+        left.add(k);
+      }
+    }
+  }
+  return [...left];
 }
 
 /** The variable that names the language of the tool's own messages (hub/l10n/resolve.py). */

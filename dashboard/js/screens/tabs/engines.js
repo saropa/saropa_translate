@@ -31,9 +31,8 @@
   // How long "Copied" stays on a Copy button before it reads "Copy" again.
   const COPIED_MS = 1600;
 
-  // Style guide 5.2: a button inside a list row is drawn as text, never boxed. These buttons run ops (they are not
-  // navigation links), so the kind is named once here; the link-kind guard in style.guards.test.ts is about standalone choices.
-  const ROW_ACTION = "link";
+  // Style guide 5.2: a button inside a list row is drawn as text, never boxed. These buttons run ops, so they use the
+  // text-action kind (a text look that is not a link); the literal kind is written at each call so the style guard sees it.
 
   /**
    * A gigabyte figure with one decimal. Fix (review): the figure came straight from the host and was formatted with
@@ -1455,7 +1454,7 @@
           // A token button (Start Ollama) is the kit's own: its click gate, its note, and the mark that lets
           // the run bar's copy step aside. The others are this tab's own ops.
           if (b.token) { return kit.fixButton({ label: ctx.t(b.label), token: b.token, note: b.note }, ctx); }
-          return kit.button({ label: ctx.t(b.label), kind: ROW_ACTION, busyOnClick: true, onClick: function () { ctx.op(b.op, b.args || null); } });
+          return kit.button({ label: ctx.t(b.label), kind: "text-action", busyOnClick: true, onClick: function () { ctx.op(b.op, b.args || null); } });
         })) : null,
         slot("signin")]);
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.signin.title") }, children.filter(Boolean));
@@ -2055,7 +2054,7 @@
         // While a step runs the buttons give way to its status line (one thing at a time on a row).
         r.busy ? el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.folderrow.working") })])
           : r.buttons.length ? el("div", { class: "kit-actions" }, r.buttons.map(function (b) {
-            return kit.button({ label: ctx.t(b.label), kind: ROW_ACTION, busyOnClick: true, onClick: function () { ctx.op(b.op, b.args || null); } });
+            return kit.button({ label: ctx.t(b.label), kind: "text-action", busyOnClick: true, onClick: function () { ctx.op(b.op, b.args || null); } });
           })) : null,
         // What the last step did, right on the row: the result sentence, its log, and Undo for a reversible change.
         out ? el("p", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),

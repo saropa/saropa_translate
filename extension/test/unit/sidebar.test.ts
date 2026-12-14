@@ -226,32 +226,34 @@ describe("the owner go-ahead", () => {
     assert.equal(inherited[OWNER_GO_ENV], "run-it");
   });
 
-  it("every child run drops the variable another extension leaks and every other agent marker the guard reads, clicked or not", () => {
+  it("an owner-signaled child run drops the variable another extension leaks and every other agent marker the guard reads", () => {
     const inherited = { CLAUDE_AGENT_SDK_VERSION: "0.3.332", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-ts" };
     const clicked = childEnvFor(inherited, true, true);
     assert.equal(clicked.CLAUDE_AGENT_SDK_VERSION, undefined);
     // A real agent session keeps its other markers, so the Python gate still refuses it.
     assert.equal(clicked.CLAUDECODE, undefined);
     assert.equal(clicked.CLAUDE_CODE_ENTRYPOINT, undefined);
-    // Jobs, checks and queued work are the owner's too: the same markers are dropped without a click.
-    const unclicked = childEnvFor(inherited, true, false);
-    assert.deepEqual(Object.keys(unclicked).filter(isAgentMarker), []);
+    // Jobs the owner queued or set to run by themselves carry an owner signal too: the same markers are dropped without a click.
+    const optIn = childEnvFor(inherited, true, false, [], "opt-in");
+    assert.deepEqual(Object.keys(optIn).filter(isAgentMarker), []);
+    // No owner signal (a check, a probe): the environment is left as it is.
+    assert.deepEqual(Object.keys(childEnvFor(inherited, true, false)).filter(isAgentMarker).sort(), Object.keys(inherited).sort());
   });
 
-  it("an automatic after_run run drops only the leaked variable, in any case, and gets no consent signal", () => {
+  it("an automatic after_run run (the owner's opt-in) drops every marker, in any case, and gets no consent signal", () => {
     // The extension starts run-auto with no click; the leak alone made the tool refuse every automatic step.
     const inherited = { Claude_Agent_Sdk_Version: "0.3.332", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-ts" };
     for (const args of [["after_run", "d:\\p", "run-auto", "--json"], ["after_run", "d:\\p", "run-auto", "--when", "before", "--json"]]) {
-      const env = childEnvFor(inherited, false, false, args);
+      const env = childEnvFor(inherited, false, false, args, "opt-in");
       assert.equal(env.Claude_Agent_Sdk_Version, undefined, args.join(" "));
-      // A real agent session keeps its other markers, so the Python gate still refuses it.
+      // The opt-in is the owner's own saved setting: the other markers go as well.
       assert.equal(env.CLAUDECODE, undefined);
       assert.equal(env.CLAUDE_CODE_ENTRYPOINT, undefined);
       assert.equal(env[CLICK_ENV], undefined);
       assert.equal(env[OWNER_GO_ENV], undefined);
     }
-    // Another unclicked after_run command drops it as well.
-    assert.equal(childEnvFor(inherited, false, false, ["after_run", "d:\\p", "list", "--json"]).Claude_Agent_Sdk_Version, undefined);
+    // Another after_run command with no owner signal (a list) keeps the environment it inherited.
+    assert.equal(childEnvFor(inherited, false, false, ["after_run", "d:\\p", "list", "--json"]).Claude_Agent_Sdk_Version, "0.3.332");
   });
 
   it("only a clicked approval change drops every agent marker; user config and other commands keep theirs", () => {
@@ -266,8 +268,8 @@ describe("the owner go-ahead", () => {
       // The owner go-ahead is never added for an approval.
       assert.equal(env[OWNER_GO_ENV], undefined);
     }
-    // Not clicked and another command: every marker goes too (all spawns are the owner's), user config stays.
-    assert.equal(childEnvFor(inherited, false, false, ["projects", "approve", "my_app", "--yes"]).ClaudeCode, undefined);
+    // Not clicked and no owner signal: the markers stay (the Python guard then refuses the approval, as it must for an agent).
+    assert.equal(childEnvFor(inherited, false, false, ["projects", "approve", "my_app", "--yes"]).ClaudeCode, "1");
     const other = childEnvFor(inherited, false, true, ["setup", "fix", "x"]);
     assert.equal(other.ClaudeCode, undefined);
     assert.equal(other.CURSOR_AGENT, undefined);
@@ -290,7 +292,7 @@ describe("the owner go-ahead", () => {
 
   // Read from the Python source, not from the extension's copy: a marker added there is covered here
   // at once, and a second name added to the drop would fail this test.
-  it("every Python marker is dropped from every child, clicked or not; user configuration is kept", () => {
+  it("every Python marker is dropped from every owner-signaled child; user configuration is kept; unsignaled children keep them", () => {
     const py = fs.readFileSync(path.join(EXTENSION, "..", "scripts", ".shared", "i18n", "target_paths.py"), "utf8");
     const quoted = (block: RegExp) => block.exec(py)![1].match(/"([A-Z_]+)"/g)!.map((s) => s.slice(1, -1));
     const names = quoted(/AGENT_ENV_NAMES = frozenset\(\{([\s\S]*?)\}\)/);
@@ -306,11 +308,15 @@ describe("the owner go-ahead", () => {
         assert.ok(isAgentMarker(name), name);
       }
     }
-    // Not a click either: dropped just the same, whatever the command or the go-ahead flag says.
+    // Not a click but an owner signal (the saved opt-in, the helper): dropped just the same, whatever the command says.
     for (const args of [[], ["setup", "fix", "x"], ["projects", "approve", "my_app", "--yes"]]) {
       for (const ownerGo of [false, true]) {
-        const env = childEnvFor(inherited, ownerGo, false, args);
-        assert.deepEqual(all.filter((n) => env[n] !== undefined), [], args.join(" "));
+        for (const signal of ["opt-in", "helper"] as const) {
+          const env = childEnvFor(inherited, ownerGo, false, args, signal);
+          assert.deepEqual(all.filter((n) => env[n] !== undefined), [], args.join(" "));
+        }
+        // No signal: every marker is still there.
+        assert.deepEqual(all.filter((n) => childEnvFor(inherited, ownerGo, false, args)[n] === undefined), [], args.join(" "));
       }
     }
   });
@@ -321,9 +327,10 @@ describe("the owner go-ahead", () => {
     const inherited = { saropa_translate_owner_go: "run-it", Saropa_Translate_Click: "confirmed", claude_agent_sdk_version: "1", PATH: "p" };
     const auto = childEnvFor(inherited, false, false);
     assert.deepEqual(Object.keys(auto).filter((k) => /saropa_translate_(owner_go|click)/i.test(k)), []);
-    // The leaked SDK marker goes from every child in any case, clicked or automatic.
+    // The leaked SDK marker goes from every owner-signaled child in any case; an unsignaled one keeps it.
     assert.equal(childEnvFor(inherited, false, true).claude_agent_sdk_version, undefined);
-    assert.equal(auto.claude_agent_sdk_version, undefined);
+    assert.equal(childEnvFor(inherited, false, false, [], "opt-in").claude_agent_sdk_version, undefined);
+    assert.equal(auto.claude_agent_sdk_version, "1");
     // A clicked model run still gets exactly one go-ahead, in the canonical name.
     const go = childEnvFor(inherited, true, true);
     assert.deepEqual(Object.keys(go).filter((k) => /saropa_translate_owner_go/i.test(k)), [OWNER_GO_ENV]);

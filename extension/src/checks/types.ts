@@ -132,10 +132,16 @@ export interface CheckContext {
    */
   extensionVersion?: string;
   /**
-   * The environment this check's children are spawned with (the one a Translate click spawns with, minus the
-   * go-ahead). The readiness check inspects it directly, so its guard proof does not rest on the child's word alone.
+   * The environment this check's children are spawned with. For the readiness check it is the one a Translate click
+   * spawns with, minus the go-ahead; every other check keeps the inherited environment (no owner signal). The readiness check inspects it directly, so its guard proof does not rest on the child's word alone.
    */
   env?: Record<string, string | undefined>;
+  /**
+   * The environment the window inherited, before any spawn built its own from it. The readiness check runs the spawn
+   * policy (pageGate.ownerSpawnLeaks) over it: markers here are expected and fine, a marker an owner-signaled spawn
+   * would still carry is the failure.
+   */
+  parentEnv?: Record<string, string | undefined>;
 }
 
 /** When a kind runs by itself, besides its tabs opening (each tab controller lists its kinds). */

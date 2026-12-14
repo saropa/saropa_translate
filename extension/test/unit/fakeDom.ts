@@ -345,7 +345,7 @@ export function blueButtons(root: FakeElement): FakeElement[] {
   return root.findAll((el) => {
     const c = el.classList;
     // Only buttons with the blue look qualify; gray, text and toolbar looks never do.
-    if (el.tagName !== "button" || !c.contains("btn") || c.contains("btn-secondary") || c.contains("btn-link")) {
+    if (el.tagName !== "button" || !c.contains("btn") || c.contains("btn-secondary") || c.contains("btn-link") || c.contains("btn-text-action")) {
       return false;
     }
     for (let at: FakeElement | null = el; at && at !== root; at = at.parentNode as FakeElement | null) {

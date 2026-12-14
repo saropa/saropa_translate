@@ -396,11 +396,12 @@
   }
 
   /**
-   * A VS Code button. spec: {label, onClick, kind: "primary"|"action"|"secondary"|"link", icon, title,
+   * A VS Code button. spec: {label, onClick, kind: "primary"|"action"|"secondary"|"link"|"text-action", icon, title,
    * disabled, busyOnClick (default true for every kind except link)}. Looks (style guide 5.2): primary and
    * action are the blue button (primary also carries the per-tab marker, action does not); secondary is the
    * grey button for every other standalone choice (Cancel, Dismiss, Back); link is text only, for an inline
-   * Show details / Learn more. The click shows a busy look at
+   * Show details / Learn more or a navigation link; text-action is the same text-only look for a button that runs an op
+   * (a row's Use This Size), so it is never mistaken for a link by the style guard. The click shows a busy look at
    * once (style guide 7.9: a visible change within 100 ms); clearBusy() or the tab's next state ends it.
    */
   function button(spec) {
@@ -412,7 +413,7 @@
       // counts per tab; "action" is the same blue .btn WITHOUT the marker (the one forward step of a card
       // whose tab already has its marked primary, so the per-tab count stays truthful); "secondary" is the
       // ONE grey look; "link" is the text-only .btn-link (no fill, no edge, the theme's link color).
-      class: names("btn", kind === "primary" && "btn-primary", kind === "secondary" && "btn-secondary", kind === "link" && "btn-link"),
+      class: names("btn", kind === "primary" && "btn-primary", kind === "secondary" && "btn-secondary", kind === "link" && "btn-link", kind === "text-action" && "btn-text-action"),
       title: s.title || null,
       "aria-label": s.ariaLabel || null
     }, [s.icon ? icon(s.icon) : null, el("span", { class: "btn-label", text: s.label })]);

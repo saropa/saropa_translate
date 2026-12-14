@@ -229,7 +229,7 @@
   function drawnBlue(b, panel) {
     const c = b.classList;
     // Gray, text and toolbar looks are never blue.
-    if (!c.contains("btn") || c.contains("btn-secondary") || c.contains("btn-link")) { return false; }
+    if (!c.contains("btn") || c.contains("btn-secondary") || c.contains("btn-link") || c.contains("btn-text-action")) { return false; }
     // The tab's marked primary stays blue even inside a row.
     if (c.contains("btn-primary")) { return true; }
     for (let at = b.parentNode; at && at !== panel; at = at.parentNode) {

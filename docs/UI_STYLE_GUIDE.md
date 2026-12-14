@@ -193,6 +193,9 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
      the place it names, or a step that only opens another tab or editor (Translate These, Fix {n} Texts in
      Problems). A navigation link carries the `arrow-right` icon and runs nothing on click
      (`busyOnClick: false`); it is never the tab's blue button, which acts on the tab's own list.
+   - Text action (`.btn-text-action`, kind `text-action`): the same text-only look for a button that RUNS an op in a
+     list row (Use This Size). It never carries the `arrow-right` icon and keeps its busy state. Naming the
+     kind `link` to pass the guard is a defect: the guard fails a constant that holds `"link"` used as a kind.
    - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", x, Refresh,
      Expand All. Never a filled square.
    - Info mark (an (i) icon, a tooltip and the same words as its accessible name): holds a sentence that explains a

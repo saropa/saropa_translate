@@ -27,7 +27,7 @@ import * as path from "path";
 
 import { reportError, safe, t } from "../errorReport";
 import { LiveLog, lastLine, openLiveLog } from "../logFile";
-import { childEnvFor, isAgentMarker, withoutAgentMarkers } from "../pageGate";
+import { childEnvFor, isAgentMarker } from "../pageGate";
 import { StatusDoc } from "../types";
 import { HelperRestarter, RestartResult } from "./helperRestart";
 
@@ -192,7 +192,9 @@ export class HelperService implements HelperControl {
     }
     const python = this.deps.python();
     const args = [...python.slice(1), path.join(repo, "scripts", "translate.py"), ...STOP_ARGS];
-    const env = childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args);
+    // "helper" signal: the stop is the owner's Stop or Restart click on the helper, so the policy removes the markers
+    // the owner's window inherited (pageGate OwnerSignal); the process it signals is the owner's own helper.
+    const env = childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args, "helper");
     return new Promise<HelperOutcome>((resolve) => {
       let said = "";
       let done = false;
@@ -239,15 +241,16 @@ export class HelperService implements HelperControl {
     }
     const { file, args } = helperCommand(repo, this.deps.python());
     // The go-ahead is removed from the helper's own environment: a click on Start is not a model run.
-    const inherited = childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args);
     // Owner bug (a model download ended in "refused: started from an AI agent session"): VS Code was opened from an
     // AI agent's terminal, so the helper inherited the agent's markers and refused every job until VS Code was
-    // restarted. Every start here is the owner's own act in this window (a click, the idle switch, or jobs the owner
-    // queued), so the markers are removed from the helper's environment (pageGate.withoutAgentMarkers). The Python
-    // guard is unchanged: a helper or job an agent starts itself never passes through here and keeps its markers.
-    // Read from the raw environment: childEnvFor already removed the markers from `inherited`.
-    const markers = agentMarkers(this.deps.env ? this.deps.env() : process.env);
-    const env: Record<string, string | undefined> = { ...withoutAgentMarkers(inherited), PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
+    // restarted. A start here is the owner's own act in this window (a click, the idle switch, or jobs the owner
+    // queued), so it carries the "helper" owner signal and childEnvFor removes the markers (pageGate OwnerSignal).
+    // The Python guard is unchanged: a helper or job an agent starts itself never passes through here and keeps its markers.
+    const raw = this.deps.env ? this.deps.env() : process.env;
+    const inherited = childEnvFor(raw, false, false, args, "helper");
+    // Named from the raw environment: childEnvFor already removed the markers from `inherited`.
+    const markers = agentMarkers(raw);
+    const env: Record<string, string | undefined> = { ...inherited, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
     if (markers.length) {
       this.deps.log?.(`helper starts without the agent marker(s) ${markers.join(", ")} that VS Code inherited:`
         + " this start is the owner's own act in this window, so its jobs are not refused as an agent session.");

@@ -816,7 +816,13 @@ class Extension {
     const repo = this.repo();
     const python = this.python();
     // Both conditions false: a check never hands on the owner go-ahead (contract C-C).
-    const env: Record<string, string> = { ...childEnvFor(this.childBase(), false, false), [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
+    // Policy (pageGate OwnerSignal): a check carries no owner signal, so it keeps the environment it inherited, markers
+    // included; it is read-only and never reaches the guard. The one exception is the readiness check: it exists to
+    // prove what a Translate click spawns with, so its child gets the environment a click gets ("click" signal), and the
+    // guard block of its answer is the proof. It still never carries the go-ahead or the click signal.
+    const parent = this.childBase();
+    const extra = { [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
+    const env: Record<string, string> = { ...childEnvFor(parent, false, false, [], kind === "readiness" ? "click" : "none"), ...extra };
     const cwd = repo || this.projectFolder() || os.homedir();
     // A kind running several commands at once passes its own progress sink, which merges their lines into one count.
     const child = (args: string[], onProgress?: (event: ProgressEvent) => void) => runCheckChild(spawn, python[0],
@@ -829,8 +835,9 @@ class Extension {
     this.queueView();
     return {
       project: this.projectRef(), repo, data: this.data(), python, previous, progress, exists: fs.existsSync,
-      // The readiness check reads the very environment the children get.
+      // The readiness check reads the very environment a click spawns with, and the one the window inherited.
       env,
+      parentEnv: parent,
       // The readiness check compares it with the tool files' own version.
       extensionVersion: String(this.context.extension?.packageJSON?.version || "") || undefined,
       // A part of a check that fails alone still has a log to open (the screen never shows its output).

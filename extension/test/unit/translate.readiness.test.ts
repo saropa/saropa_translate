@@ -21,9 +21,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { kind as readinessKind, parseReadiness, runReadiness, withSpawnEnvProof } from "../../src/checks/kinds/readiness";
+import { kind as readinessKind, parseReadiness, runReadiness, withSpawnEnvProof, withSpawnPolicyProof } from "../../src/checks/kinds/readiness";
 import { CheckContext, CheckFailed, CliResult } from "../../src/checks/types";
-import { AGENT_MARKER_NAMES, CLICK_ENV, OWNER_GO_ENV, OWNER_GO_VALUE, childEnvFor, isAgentMarker } from "../../src/pageGate";
+import { AGENT_MARKER_NAMES, CLICK_ENV, OWNER_GO_ENV, OWNER_GO_VALUE, OWNER_SIGNALS, SPAWN_PATHS, childEnvFor, isAgentMarker, ownerSpawnLeaks } from "../../src/pageGate";
 import { RunInput, RunService, RunServiceDeps, projectOfArgs, queueKind } from "../../src/screens/runService";
 import { ReadinessDoc, ReadyInputs, ReadyItem, readinessView } from "../../src/screens/tabs/translateReady";
 import { HelperService, helperCommand } from "../../src/services/helper";
@@ -56,27 +56,51 @@ describe("the child environment of every process this window starts", () => {
     helperServe: ["daemon", "serve", "--no-browser"], helperStop: ["daemon", "stop"],
   };
 
-  it("drops every marker from every command, clicked or not, and keeps the user's own configuration", () => {
+  it("an owner-signaled spawn (click, opt-in, helper) drops every marker from every command and keeps the user's own configuration", () => {
     for (const [name, args] of Object.entries(COMMANDS)) {
-      for (const [ownerGo, clicked] of [[false, false], [true, true], [true, false]] as const) {
-        const env = childEnvFor(BAD_ENV, ownerGo, clicked, args);
-        assert.ok(markerFree(env), `${name} (ownerGo ${ownerGo}, clicked ${clicked}) still carries a marker`);
-        assert.equal(env.CLAUDE_CODE_TMPDIR, "D:\\t", `${name}: the user's own setting stays`);
-        assert.equal(env.PATH, "p");
-        // The go-ahead only with both conditions, and only for that one child.
-        assert.equal(env[OWNER_GO_ENV], ownerGo && clicked ? OWNER_GO_VALUE : undefined, name);
+      for (const signal of OWNER_SIGNALS) {
+        for (const [ownerGo, clicked] of [[false, false], [true, true], [true, false]] as const) {
+          const env = childEnvFor(BAD_ENV, ownerGo, clicked, args, signal);
+          assert.ok(markerFree(env), `${name} (${signal}, ownerGo ${ownerGo}, clicked ${clicked}) still carries a marker`);
+          assert.equal(env.CLAUDE_CODE_TMPDIR, "D:\\t", `${name}: the user's own setting stays`);
+          assert.equal(env.PATH, "p");
+          // The go-ahead only with both conditions, and only for that one child.
+          assert.equal(env[OWNER_GO_ENV], ownerGo && clicked ? OWNER_GO_VALUE : undefined, name);
+        }
       }
     }
   });
 
+  it("a spawn with no owner signal keeps every inherited marker (it never needs the guard), still without the go-ahead", () => {
+    for (const [name, args] of Object.entries(COMMANDS)) {
+      const env = childEnvFor(BAD_ENV, false, false, args);
+      // Untouched: every marker of the parent is still there, byte for byte; only the tool's own variables differ.
+      for (const k of Object.keys(BAD_ENV).filter(isAgentMarker)) {
+        assert.equal(env[k], BAD_ENV[k], `${name}: ${k} must stay`);
+      }
+      assert.equal(env[OWNER_GO_ENV], undefined, name);
+      assert.equal(env[CLICK_ENV], undefined, name);
+    }
+    // The owner go-ahead is also withheld without a click even when asked for.
+    assert.equal(childEnvFor(BAD_ENV, true, false, [])[OWNER_GO_ENV], undefined);
+  });
+
   it("drops markers whatever their letter case, as Windows and Python read them", () => {
-    const env = childEnvFor({ ClaudeCode: "1", claude_agent_sdk_version: "1", Claude_Code_Entrypoint: "x", PATH: "p" }, false, false);
+    const env = childEnvFor({ ClaudeCode: "1", claude_agent_sdk_version: "1", Claude_Code_Entrypoint: "x", PATH: "p" }, false, false, [], "click");
     assert.deepEqual(Object.keys(env).sort(), ["PATH", "PYTHONIOENCODING"]);
   });
 
   it("every name the Python guard reads is dropped (the list in pageGate is the gate's list)", () => {
     const all = Object.fromEntries([...AGENT_MARKER_NAMES, "CLAUDE_CODE_SOMETHING_NEW"].map((n) => [n, "1"]));
-    assert.ok(markerFree(childEnvFor(all, false, false)));
+    assert.ok(markerFree(childEnvFor(all, false, false, [], "opt-in")));
+    assert.ok(!markerFree(childEnvFor(all, false, false)), "and the same environment, unsignaled, is left alone");
+  });
+
+  it("the policy table names every owner signal and the one without", () => {
+    const used = new Set(Object.values(SPAWN_PATHS));
+    for (const signal of [...OWNER_SIGNALS, "none" as const]) {
+      assert.ok(used.has(signal), `${signal} is used by no spawn path`);
+    }
   });
 
   /** A run service on fakes whose host environment is the bad one. */
@@ -105,12 +129,12 @@ describe("the child environment of every process this window starts", () => {
     }
   });
 
-  it("an unclicked read-only run (a preview, a check) gets no go-ahead and no marker", async () => {
+  it("an unclicked read-only run (a preview, a check) gets no go-ahead and keeps its inherited markers (no owner signal)", async () => {
     const { s, spawn } = service();
     void s.start({ tab: "translate", label: "preview", script: "translate", args: COMMANDS.preview, writesProject: false } as never);
     await flush();
     const env = spawn.last.options.env as Record<string, string>;
-    assert.ok(markerFree(env));
+    assert.ok(!markerFree(env), "no owner signal: the markers are not touched");
     assert.equal(env[OWNER_GO_ENV], undefined);
     spawn.last.child.close(0);
     await flush();
@@ -417,8 +441,29 @@ describe("readiness guard proof reads the spawn environment too", () => {
   });
 
   it("the real click environment is clean, so the proof stays green and the policy is untouched", () => {
-    const env = childEnvFor({ CLAUDECODE: "1", CLAUDE_AGENT_SDK_VERSION: "1", PATH: "p" }, false, false);
+    const env = childEnvFor({ CLAUDECODE: "1", CLAUDE_AGENT_SDK_VERSION: "1", PATH: "p" }, false, false, [], "click");
     assert.equal(withSpawnEnvProof(clean(), env).guard.ok, true);
+  });
+
+  it("policy proof: markers in the parent are fine while every owner-signaled spawn is clean and a non-signaled one is untouched", () => {
+    const parent = { CLAUDECODE: "1", CLAUDE_AGENT_SDK_VERSION: "1", CLAUDE_CODE_TMPDIR: "D:\\t", PATH: "p" };
+    assert.deepEqual(ownerSpawnLeaks(parent), []);
+    assert.equal(withSpawnPolicyProof(clean(), parent).guard.ok, true);
+    for (const signal of OWNER_SIGNALS) {
+      assert.ok(markerFree(childEnvFor(parent, false, false, [], signal)), signal);
+    }
+    assert.equal(childEnvFor(parent, false, false).CLAUDECODE, "1");
+  });
+
+  it("policy proof: guard.ok is false only when an owner-signaled path would leak a marker", () => {
+    // A path that skips the strip is simulated by the proof's own builder being asked about a leaking environment:
+    // withSpawnEnvProof is the check on the environment a signaled spawn was really built with.
+    const leaked = withSpawnEnvProof(clean(), { CLAUDECODE: "1", PATH: "p" });
+    assert.deepEqual(leaked.guard, { ok: false, markers: ["CLAUDECODE"] });
+    // No parent environment known: nothing to fail on.
+    assert.equal(withSpawnPolicyProof(clean(), undefined).guard.ok, true);
+    // An empty parent has no markers to leak.
+    assert.equal(withSpawnPolicyProof(clean(), { PATH: "p" }).guard.ok, true);
   });
 
   it("markers from the child's reading and from the environment are merged without repeats", () => {

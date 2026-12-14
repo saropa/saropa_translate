@@ -38,7 +38,7 @@ import * as path from "path";
 import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, TALLY_CODE, causeText, cleanDetail, ended, pickCause } from "../causes";
 import { CheckKind, Disposable } from "../checks/types";
 import { LiveLog, LogHeader, openLiveLog, slug, writeLog } from "../logFile";
-import { changesApproval, childEnvFor } from "../pageGate";
+import { OwnerSignal, changesApproval, childEnvFor, isAutoAfterRun } from "../pageGate";
 import { CAUSE_PREFIX, Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, REFUSAL_PREFIX, Refusal, parseCauseLine, parseRefusalLine, percentOf,
   reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
@@ -399,6 +399,19 @@ export function projectOfArgs(kind: QueueKind, args: readonly string[]): string 
   // null (tool-wide), which the helper accepts; the command still carries the folder, so the run is unchanged.
   // Same shape as schema.py _NAME.
   return found && REGISTRY_NAME.test(found) ? found : null;
+}
+
+/**
+ * The owner signal a run carries (pageGate.OwnerSignal policy): "click" when a person started it (startedByPerson), "opt-in"
+ * for the steps the owner set to run by themselves (`after_run run-auto`), else "none". A run with no signal (a screen's
+ * own read-only preview or count, `auto`) keeps the environment it inherited: it never needs the guard, and an agent
+ * marker surviving there is expected.
+ */
+export function ownerSignalOf(request: Pick<RunRequest, "click" | "ownerGo" | "auto" | "beforeTranslation" | "script" | "args">): OwnerSignal {
+  if (startedByPerson(request)) {
+    return "click";
+  }
+  return request.script === "translate" && isAutoAfterRun(request.args) ? "opt-in" : "none";
 }
 
 /**
@@ -1930,7 +1943,8 @@ export class RunService {
       const args = pauseFile ? [...request.args, "--pause-file", pauseFile] : request.args;
       const env = {
         // The args decide whether this click also stands for a typed "yes" (translate.py only).
-        ...childEnvFor(this.deps.env(), !!request.ownerGo, !!request.click, request.script === "translate" ? request.args : []),
+        ...childEnvFor(this.deps.env(), !!request.ownerGo, !!request.click, request.script === "translate" ? request.args : [],
+          ownerSignalOf(request)),
         [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1",
         // Activity plan Step 9: a run this window starts runs its command itself. A job a click queues already went to
         // the helper's line (queueRun); this child must not put itself there a second time (daemon/cli_queue.py).

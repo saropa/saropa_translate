@@ -311,19 +311,18 @@ describe("after-run steps: the check and the click signal", () => {
       assert.deepEqual([env.CLAUDECODE, env.CLAUDE_CODE_ENTRYPOINT, env.CLAUDE_CODE_TMPDIR], [undefined, undefined, "D:\\t"], args[2]);
       assert.equal(env.SAROPA_TRANSLATE_CLICK, "confirmed", args[2]);
     }
-    // Fix: childEnvFor now drops every agent marker for every child the extension spawns (click or not, run-auto or
-    // not), so the old assertions that CLAUDECODE survives an unclicked or run-auto call were stale and failed on any
-    // machine. Each case below passes its own explicit `base` (never process.env, so an ambient agent session cannot
-    // change the result) and asserts the marker is gone while the user-config name stays; the parity with the Python
-    // guard, which still refuses an agent's own shell, is covered by the sidebar marker-list test.
-    const cases: [boolean, string[]][] = [
-      [false, ["after_run", FOLDER, "run", "Upload", "--json"]],
-      [true, ["after_run", FOLDER, "run-auto", "--json"]],
-      [true, ["after_run", FOLDER, "auto", "Upload", "off", "--json"]],
+    // Policy (pageGate OwnerSignal): a clicked act or the opt-in run-auto carries an owner signal and drops every marker;
+    // an unclicked Run Now with no signal keeps them. Each case passes its own explicit `base` (never process.env, so an
+    // ambient agent session cannot change the result); the user-config name stays either way.
+    const cases: [boolean, string[], "none" | "opt-in" | "click", boolean][] = [
+      [false, ["after_run", FOLDER, "run", "Upload", "--json"], "none", false],
+      [false, ["after_run", FOLDER, "run-auto", "--json"], "opt-in", true],
+      [true, ["after_run", FOLDER, "auto", "Upload", "off", "--json"], "none", true],
     ];
-    for (const [clicked, args] of cases) {
-      const env = childEnvFor({ ...base, CLAUDE_AGENT_SDK_VERSION: "9" }, false, clicked, args);
-      assert.deepEqual([env.CLAUDECODE, env.CLAUDE_AGENT_SDK_VERSION, env.CLAUDE_CODE_TMPDIR], [undefined, undefined, "D:\\t"], args[2]);
+    for (const [clicked, args, signal, dropped] of cases) {
+      const env = childEnvFor({ ...base, CLAUDE_AGENT_SDK_VERSION: "9" }, false, clicked, args, signal);
+      assert.deepEqual([env.CLAUDECODE, env.CLAUDE_AGENT_SDK_VERSION, env.CLAUDE_CODE_TMPDIR],
+        dropped ? [undefined, undefined, "D:\\t"] : ["1", "9", "D:\\t"], args[2]);
     }
     // The click signal is still withheld where it is not a click act.
     assert.equal(afterRunClickAct(["after_run", FOLDER, "run-auto", "--when", "before", "--json"]), false);

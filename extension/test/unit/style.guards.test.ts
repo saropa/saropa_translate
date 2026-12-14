@@ -293,10 +293,11 @@ describe("raw colors only in tokens.css (style guide 5.1)", () => {
 const WIDGET_ROLES = ["tab", "switch", "menuitem"];
 
 /**
- * Class names that used to be a second action look; .btn-primary (marker), .btn-secondary (grey) and .btn-link
- * (text only) are the only kinds beside the blue .btn itself.
+ * Class names that used to be a second action look; .btn-primary (marker), .btn-secondary (grey), .btn-link (text only,
+ * a toggle or navigation) and .btn-text-action (the same text look for a row button that runs an op) are the only kinds
+ * beside the blue .btn itself.
  */
-const BANNED_VARIANTS = /\.(?:btn-(?!(?:primary|secondary|link)(?![\w-]))[\w-]+|icon-btn|[\w-]*ghost[\w-]*)(?![\w-])/;
+const BANNED_VARIANTS = /\.(?:btn-(?!(?:primary|secondary|link|text-action)(?![\w-]))[\w-]+|icon-btn|[\w-]*ghost[\w-]*)(?![\w-])/;
 
 /**
  * Layout classes and the ONE base class each must be built on: an action button is the blue .btn, a
@@ -380,7 +381,7 @@ function buttonCssProblems(file: string, rules: CssRule[]): string[] {
         bad.push(`${where} fills the secondary button with ${fill}, not the secondary tokens`);
       }
       // The link look is text only: transparent fill, and the theme's link color for its text.
-      if (/^\.btn-link(?::[\w-]+)*$/.test(last)) {
+      if (/^\.btn-(?:link|text-action)(?::[\w-]+)*$/.test(last)) {
         if (fill && fill !== "transparent") {
           bad.push(`${where} fills a link button with ${fill}; a link is text only`);
         }
@@ -532,6 +533,8 @@ describe("button looks (style guide 5.2)", () => {
     assert.ok(/kind === "secondary" && "btn-secondary"/.test(kit));
     // The link kind is the text-only look, never a blue button (it used to render as one by accident).
     assert.ok(/kind === "link" && "btn-link"/.test(kit));
+    // The text-action kind is the same text-only look for a row button that runs an op, so it needs its own class.
+    assert.ok(/kind === "text-action" && "btn-text-action"/.test(kit));
   });
 
   // Plan 5.2 (item 4): "...", (i), x and Refresh read as alerts when they were the filled blue .btn.
@@ -594,6 +597,8 @@ describe("button looks (style guide 5.2)", () => {
     const base = link.find((r) => fillOf(r.body));
     assert.equal(fillOf(base ? base.body : ""), "transparent");
     assert.ok(base && /(?:^|;)\s*color\s*:\s*var\(--screen-link\)/.test(base.body), "link text uses the link token");
+    // The text-action look is the very same rule (one copy), so it can never drift from the link look.
+    assert.ok(base!.selectors.includes(".btn-text-action"), "the text-action class shares the link rule");
   });
 
   it("the standalone page and the screens load the one shared button stylesheet", () => {
@@ -629,7 +634,7 @@ describe("button looks (style guide 5.2)", () => {
       // The label's own text keys: a ternary label (show or hide) names two, so all of them are joined.
       const labelPart = /\blabel:([\s\S]*?)(?:,\s*\n?\s*(?:kind|busyOnClick|onClick|icon|title|ariaLabel|disabled)\s*:|$)/.exec(call);
       const keys = labelPart ? [...labelPart[1].matchAll(/\btp?\(\s*(?:[^"()]*\?\s*)?"([^"]+)"(?:\s*:\s*"([^"]+)")?/g)].flatMap((k) => [k[1], k[2]]).filter(Boolean) : [];
-      const kind = /\bkind:\s*"(\w+)"/.exec(call);
+      const kind = /\bkind:\s*"([\w-]+)"/.exec(call);
       return { key: keys.length ? keys.join(" ") : null, kind: kind ? kind[1] : null, call };
     });
 
@@ -694,6 +699,41 @@ describe("button looks (style guide 5.2)", () => {
       }
     }
     assert.deepEqual(bad, []);
+  });
+
+  // A button that runs an op in a row used to be named kind "link" through a constant (engines.js ROW_ACTION), which the
+  // literal-kind check above cannot see. A constant that holds "link" and is then used as a kind is the same workaround.
+  const aliasedLinkKinds = (text: string): string[] => {
+    const names = [...text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*"link"\s*;/g)].map((m) => m[1]);
+    return names.filter((n) => new RegExp(`\\bkind:\\s*${n}\\b`).test(text));
+  };
+
+  it("no screen smuggles the link kind through a constant; a row button that runs an op is kind text-action", () => {
+    const bad: string[] = [];
+    for (const file of screenScripts()) {
+      for (const n of aliasedLinkKinds(code(file))) {
+        bad.push(`${rel(file)}: ${n} holds "link" and is used as a button kind; use kind: "text-action" for an op or a literal link for navigation`);
+      }
+    }
+    assert.deepEqual(bad, []);
+    // The matcher sees the workaround, and passes a plain literal.
+    assert.deepEqual(aliasedLinkKinds('const ROW_ACTION = "link";\nkit.button({ kind: ROW_ACTION, onClick: run })'), ["ROW_ACTION"]);
+    assert.deepEqual(aliasedLinkKinds('kit.button({ label: x, kind: "text-action", onClick: run })'), []);
+  });
+
+  it("a text-action button is a real action: it never carries the navigation arrow and keeps its busy state", () => {
+    const bad: string[] = [];
+    for (const file of screenScripts()) {
+      for (const b of kitButtons(code(file))) {
+        if (b.kind === "text-action" && (/\bicon:\s*"arrow-right"/.test(b.call) || /\bbusyOnClick:\s*false\b/.test(b.call))) {
+          bad.push(`${rel(file)}: a text-action that navigates (arrow or no busy state) must be a link`);
+        }
+      }
+    }
+    assert.deepEqual(bad, []);
+    // Row actions in the engines tab use the kind, so the guard sees them (two call sites).
+    const engines = code(path.join(DASHBOARD, "js", "screens", "tabs", "engines.js"));
+    assert.equal(kitButtons(engines).filter((b) => b.kind === "text-action").length, 2);
   });
 
   it("the navigation-link matcher needs both marks: the arrow icon and no busy state", () => {

@@ -6,7 +6,11 @@
  *   .btn            blue primary: the one action that moves the task forward (Save, Run, Install, Allow Changes).
  *                   .btn-primary is a marker class only (the screens host counts it per tab); it has no rules.
  *   .btn-secondary  grey: every other standalone choice (Cancel, Dismiss, Back, Skip, Keep, Open log).
- *   .btn-link       text only, no fill and no edge, the theme's link color: an inline Show details / Learn more.
+ *   .btn-link       text only, no fill and no edge, the theme's link color: an inline Show details / Learn more, or a
+ *                   navigation link (arrow-right, nothing runs).
+ *   .btn-text-action  the same text-only look for a button that RUNS something in a list row (Use This Size, a row's
+ *                   fix). A separate class, so the style guard can tell a text-style action from a link: a link must
+ *                   be a toggle or navigation, an action is a real op with a busy state.
  *   .tool-btn       VS Code's toolbar icon look for icon-only buttons ("...", x, Refresh): no fill, the
  *                   icon color, the toolbar hover. A native look like .pick and .list-btn, not a fourth .btn.
  *   row action      a .btn inside a list row or group header (not the tab's primary) is drawn as text,
@@ -43,16 +47,19 @@
 /* A true link look: text only. Padding and height are dropped so it sits inline in a sentence; hover
    underlines, as VS Code's own links do. The edge is transparent (not removed) so a focus ring and the
    high contrast edge keep working. */
-.btn-link {
+.btn-link,
+.btn-text-action {
   min-height: 0;
   padding: 0 2px;
   border-color: transparent;
   background: transparent;
   color: var(--screen-link);
 }
-.btn-link:hover:enabled { background: transparent; color: var(--screen-link-active); text-decoration: underline; }
+.btn-link:hover:enabled,
+.btn-text-action:hover:enabled { background: transparent; color: var(--screen-link-active); text-decoration: underline; }
 /* High contrast gives every .btn an edge; a link stays text only. */
-body.vscode-high-contrast .btn.btn-link { border-color: transparent; }
+body.vscode-high-contrast .btn.btn-link,
+body.vscode-high-contrast .btn.btn-text-action { border-color: transparent; }
 
 /*
  * Row actions (style guide 5.2): inside a list row, a group header or a language row, every button that is
