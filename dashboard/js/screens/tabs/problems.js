@@ -2181,6 +2181,12 @@
         return kit.button({ label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           ariaLabel: t("problems.brief.open_file_aria", { file: action.path || "" }), onClick: function () { ctx.openRef(action.ref); } });
       }
+      // open_folder: the fix of a warning about a deleted file (its path is the nearest folder that still exists). The
+      // same open-by-token path as Open File; the extension shows a folder in the system file manager.
+      if (action.id === "open_folder" && action.ref) {
+        return kit.button({ label: t("problems.brief.open_folder"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
+          ariaLabel: t("problems.brief.open_folder_aria", { folder: action.path || "" }), onClick: function () { ctx.openRef(action.ref); } });
+      }
       if (action.id === "check_meaning" && r && r.counts.fixed) {
         return kit.button({ label: t("problems.brief.meaning"), title: t("problems.brief.meaning_tip"), onClick: function () { ctx.op("meaningBrief", { card: card.key }); } });
       }
@@ -2199,12 +2205,21 @@
       });
       // Each warning is its sentence and the button that clears it, in this block (style guide 7.11).
       r.warnings.forEach(function (w) {
-        const fix = r.actions.filter(function (a) { return a.id === w.fix && (a.id !== "open_file" || a.path === w.path); })[0]
-          || (w.fix === "open_file" && w.ref ? { id: "open_file", ref: w.ref, path: w.path } : null);
+        // open_file and open_folder buttons belong to one path, so they match on it; the others match on the id alone.
+        const byPath = w.fix === "open_file" || w.fix === "open_folder";
+        const fix = r.actions.filter(function (a) { return a.id === w.fix && (!byPath || a.path === w.path); })[0]
+          || (byPath && w.ref ? { id: w.fix, ref: w.ref, path: w.path } : null);
         const kids = [el("span", { class: "pr-text", text: w.text })];
         if (w.path) { kids.push(el("code", { class: "kit-path", text: w.path })); }
         const b = fix ? briefAction(card, fix, left) : null;
-        if (b) { kids.push(b); }
+        if (b) {
+          kids.push(b);
+        } else {
+          // Fix: a warning whose fix id this screen has no button for (an id from a newer hub, or an action the hub did not
+          // list) was drawn as a bare sentence, so the person saw a problem and no way out (style guide 7.11). It now
+          // says what to do in plain words.
+          kids.push(el("span", { class: "kit-muted pr-text", text: t("problems.brief.warning_manual") }));
+        }
         out.push(el("div", { class: "pr-line", role: "status" }, kids));
       });
       if (r.items.length) {
@@ -2217,7 +2232,8 @@
           class: "engines-more", children: rows }).node);
       }
       // Inside Fix This Language the flow has the one Undo AI Edits; a warning keeps its own fix button above.
-      const buttons = r.actions.filter(function (a) { return !(guided && a.id === "undo") && !(a.id === "open_file" && r.warnings.some(function (w) { return w.path === a.path && w.fix === "open_file"; })); })
+      // A warning that already draws its own Open File / Open Folder button does not get the same button again below.
+      const buttons = r.actions.filter(function (a) { return !(guided && a.id === "undo") && !((a.id === "open_file" || a.id === "open_folder") && r.warnings.some(function (w) { return w.path === a.path && w.fix === a.id; })); })
         .map(function (a) { return briefAction(card, a, left); }).filter(Boolean);
       if (buttons.length) { out.push(el("div", { class: "kit-actions" }, buttons)); }
       // Hide nothing: why Undo is not offered, and what the checks cannot tell.

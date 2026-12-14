@@ -91,14 +91,14 @@ export interface ResultWarning {
   /** The changed file, for its Open File link; null when none. */
   ref: string | null;
   path: string | null;
-  /** The button (next_actions id) that clears it; "open_file" opens `ref`. */
+  /** The button (next_actions id) that clears it; "open_file" opens `ref`, "open_folder" shows the folder `ref` names. */
   fix: string;
 }
 
 /** A button of the hub's next_actions. */
 export interface ResultAction {
-  id: "followup_brief" | "queue_for_next_run" | "undo" | "open_file" | "check_meaning";
-  /** The file for open_file. */
+  id: "followup_brief" | "queue_for_next_run" | "undo" | "open_file" | "open_folder" | "check_meaning";
+  /** The file for open_file, the folder for open_folder. */
   ref: string | null;
   path: string | null;
 }
@@ -230,7 +230,9 @@ function notes(ctx: TabContext): Record<string, CardNote | null> {
 // ---- reading the hub's documents ---------------------------------------------------------------
 
 const ITEM_STATES: readonly string[] = ["fixed", "still_open", "other_problem", "untouched", "key_removed"];
-const ACTION_IDS: readonly string[] = ["followup_brief", "queue_for_next_run", "undo", "open_file", "check_meaning"];
+// open_folder: the fix of a warning about a deleted file (its path is the nearest folder that still exists, handover.v1).
+// An id missing here is dropped, which left that warning with no button (style guide 7.11).
+const ACTION_IDS: readonly string[] = ["followup_brief", "queue_for_next_run", "undo", "open_file", "open_folder", "check_meaning"];
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";

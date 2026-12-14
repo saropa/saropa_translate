@@ -440,6 +440,59 @@ describe("Brief for AI Tool screen", () => {
     s.ops().forEach((m) => assert.deepEqual(m.args, { card: FR }));
   });
 
+  /** A result with one file_missing warning whose fix is `fix`, with `actions` as the hub's next_actions. */
+  function missingFile(fix: string, actions: Record<string, unknown>[]): Record<string, unknown> {
+    return result({ warnings: [{ id: "file_missing", file: "lib/l10n/app_fr.arb", path: "/p/lib/l10n", fix, text: "A language file of the brief was deleted." }],
+      next_actions: actions, undo: { available: false, run_id: null, undone: false, reason: null, command: null } });
+  }
+
+  it("a file_missing warning with fix open_folder shows an Open Folder button that opens the folder", async () => {
+    const r = hubRig({ "handover make": () => ({ json: { briefs: [made()] } }),
+      "handover check": () => ({ json: missingFile("open_folder", [{ id: "open_folder", label: "x", command: null, path: "/p/lib/l10n" }]) }) });
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    // The model keeps the action instead of dropping an id it did not know.
+    assert.deepEqual(r.state().handover!.cards[0].result!.actions.map((a) => [a.id, a.path]), [["open_folder", "/p/lib/l10n"]]);
+    const s = screen();
+    s.show(r.state());
+    const card = s.panel().findAll((el) => el.classList.contains("pr-brief-fold"))[0];
+    assert.match(card.textContent, /A language file of the brief was deleted\./);
+    // One button, in the warning's line; the action list below does not draw it a second time.
+    const open = buttons(card, "Open Folder");
+    assert.equal(open.length, 1);
+    assert.doesNotMatch(card.textContent, /No button can clear this/);
+    const before = s.posted.filter((m) => m.type === "openRef").length;
+    open[0].click();
+    assert.equal(s.posted.filter((m) => m.type === "openRef").length, before + 1);
+  });
+
+  it("an open_folder warning still gets its button when the hub listed no action for it", async () => {
+    const r = hubRig({ "handover make": () => ({ json: { briefs: [made()] } }), "handover check": () => ({ json: missingFile("open_folder", []) }) });
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    const s = screen();
+    s.show(r.state());
+    const card = s.panel().findAll((el) => el.classList.contains("pr-brief-fold"))[0];
+    assert.equal(buttons(card, "Open Folder").length, 1);
+  });
+
+  it("a warning whose fix id is not offered says what to do in plain words instead of vanishing", async () => {
+    // Both an id this screen has never heard of and a known id the hub did not list as an action.
+    for (const fix of ["rename_the_moon", "undo"]) {
+      const r = hubRig({ "handover make": () => ({ json: { briefs: [made()] } }),
+        "handover check": () => ({ json: missingFile(fix, [{ id: "rename_the_moon", label: "x", command: null }]) }) });
+      await controller.handle("makeBrief", { card: FR }, r.ctx);
+      await controller.handle("checkBrief", { card: FR }, r.ctx);
+      // The unknown action id is dropped by the model; the warning keeps its text and its fix id.
+      assert.deepEqual(r.state().handover!.cards[0].result!.actions, []);
+      const s = screen();
+      s.show(r.state());
+      const card = s.panel().findAll((el) => el.classList.contains("pr-brief-fold"))[0];
+      assert.match(card.textContent, /A language file of the brief was deleted\./, fix);
+      assert.match(card.textContent, /No button can clear this\. Look at what is named above, correct it by hand, then press Check Result\./, fix);
+    }
+  });
+
   it("draws an error line in the card with its fix button, the log and a clickable path", async () => {
     const r = hubRig({ "handover make": () => ({ json: { briefs: [made()] } }) });
     await withHooks({ copy: async () => { throw new Error("denied"); } }, async () => {
