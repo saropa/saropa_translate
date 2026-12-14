@@ -31,14 +31,16 @@ describe("checker updated note", () => {
   });
 
   // The note's words must hold in every state it shows in: they say the checker was updated, that the list may
-  // differ with no file changed, and what the button does; they never claim that a check has run.
-  it("the note says what changed and what the button does, and claims no check ran", () => {
+  // differ with no file changed, and that this check judged every text again. It is neutral info: no button, so
+  // the strings hold no button label and no "Re-check" instruction.
+  it("the note says what changed and that every text was judged again, and offers no button", () => {
     const strings = JSON.parse(fs.readFileSync(path.join(REPO, "dashboard", "strings", "problems.en.json"), "utf8"));
     const note: string = strings["problems.checker.note"];
     assert.match(note, /checker was updated/);
     assert.match(note, /may differ/);
     assert.match(note, /no file changed/);
-    assert.match(note, new RegExp(strings["problems.checker.button"]));
-    assert.doesNotMatch(note, /was judged again|have been checked|already/);
+    assert.match(note, /judged every text again/);
+    assert.doesNotMatch(note, /Re-check/);
+    assert.equal(strings["problems.checker.button"], undefined);
   });
 });

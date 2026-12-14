@@ -448,8 +448,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         # The result is right; only the next check is slower.
         outcome.notes.append(f"cache: {exc}")
     # The last-check record is written even when the cache write failed: it carries the checker version, and a
-    # skipped write left the old version in place, so the "checker was updated" note (and its Re-check All Texts
-    # button) came back after every check and never cleared.
+    # skipped write left the old version in place, so the "checker was updated" note came back after every
+    # check and never cleared.
     try:
         store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
                         audit_file=doc["audit_file"], validator_version=VALIDATOR_VERSION)

@@ -432,8 +432,8 @@ export interface ProblemsState {
     /** Whether the app's files are behind the last repair, and Run Update's outcome (repairStatus.ts). */
     app?: AppUpdateView };
   /**
-   * The checker was updated since the last check (checkerWasUpdated): the card shows one plain note with its one
-   * button, Re-check All Texts (the op `recheckAll`, the existing read-only project check). Clears after the re-check.
+   * The checker was updated since the last check (checkerWasUpdated): the card shows one neutral info note, no
+   * button: the automatic check already judged every text again. Clears once a newer check is on screen.
    */
   checkerUpdated?: boolean;
   status: "not_checked" | "unavailable" | "failed" | "success" | "attention";

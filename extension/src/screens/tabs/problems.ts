@@ -221,11 +221,11 @@ interface Memory {
   gone: string[];
   goneAt: string | null;
   /**
-   * The check time of the result on screen when Re-check All Texts was clicked, or null. Any later result hides the
-   * checker-updated note even if the record that clears it could not be written (a failed save would otherwise
-   * bring the note back after every check, a loop with no way out).
+   * The check time of the result the checker-updated note was first shown on, or null. Any later result hides the
+   * note even if the record that clears it could not be written (a failed save would otherwise bring the note back
+   * after every check, a loop with no way out).
    */
-  recheckedFrom: string | null;
+  checkerNoteAt: string | null;
   notice: ProblemsState["notice"];
   /**
    * The last refused Accept as Is (row id, the tool's line, the card it was clicked in), until another line replaces
@@ -406,7 +406,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.errors ??= {};
   m.gone ??= [];
   m.goneAt ??= null;
-  m.recheckedFrom ??= null;
+  m.checkerNoteAt ??= null;
   m.notice ??= null;
   m.undos ??= [];
   m.undoSeq ??= 0;
@@ -780,11 +780,15 @@ export function problemsState(ctx: TabContext): ProblemsState {
     };
   }
   const open = filled.rows.length > 0;
-  // The checker was updated since the check before: the card draws its note and Re-check All Texts. Read from the
-  // result itself (the hub stamps both versions), so the note clears when the re-check's result carries equal ones.
+  // The checker was updated since the check before: the card draws one neutral info note (no button; the automatic
+  // check already judged every text again). Read from the result itself (the hub stamps both versions), so the note
+  // clears when a later result carries equal ones.
+  const updated = checkerWasUpdated(data);
+  // Remember the result the note was first drawn on; any newer result hides it even if the record that clears it could
+  // not be written (a failed save would otherwise bring the note back after every check, a loop with no way out).
+  if (updated && !mem.checkerNoteAt) { mem.checkerNoteAt = result.at; }
   return { ...filled, status: open ? "attention" : "success", checkedAt: result.at, fixAll: fixAllOf(ctx, filled),
-    // Hidden once any result newer than the one the re-check was clicked on is on screen (see Memory.recheckedFrom).
-    checkerUpdated: checkerWasUpdated(data) && !(mem.recheckedFrom && mem.recheckedFrom !== result.at) };
+    checkerUpdated: updated && mem.checkerNoteAt === result.at };
 }
 
 /**
@@ -3333,17 +3337,6 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   }
   switch (op) {
-    case "recheckAll": {
-      // Re-check All Texts: the existing read-only project check, run again at once. Nothing is written, no
-      // translation or model runs; the checker judges every text and the header shows the check running. The note
-      // clears when the new result's versions match (checkerWasUpdated).
-      // Remember which result the note was on, so a newer one (even one whose record could not be saved) clears it.
-      const shown = ctx.check<ProjectCheck>("project");
-      mem.recheckedFrom = shown?.ok ? shown.at : shown?.lastGood?.at ?? null;
-      ctx.requestCheck("project", "re-check all texts");
-      ctx.refresh();
-      return;
-    }
     case "showRemoved": {
       // The Removed translations card's Show Text: focus that text's row (the same request as a link from another
       // screen), so its Edit and Add to Glossary are one click away. Nothing is written.

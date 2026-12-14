@@ -354,7 +354,7 @@
       parts.outdated = el("div", { class: "pr-outdated-slot" });
       // The headline, or the critical block with the guided path (plan 4.7b, 5.7).
       parts.head = el("div", { class: "pr-head" });
-      // The "checker was updated" note with its Re-check All Texts button, in the card where the results appear.
+      // The neutral "checker was updated" info note (no button), in the card where the results appear.
       parts.checker = el("div", { class: "pr-checker-slot" });
       // Plan 4.7b requirement 1: one line per kind of problem in its own unit, for the whole project (never the chip).
       parts.totals = el("div", { class: "pr-totals" });
@@ -749,20 +749,18 @@
     }
 
     /**
-     * The checker-updated note (owner request): the checker was updated since the last check, so the next check judges every
-     * text again and the list may change although no file changed. It carries its fix in the same card, one button that
-     * runs the existing read-only project check (no translation, no model). It is drawn only while the result says the
-     * checker changed (state.checkerUpdated); the re-check's result clears it.
+     * The checker-updated note (owner request): the checker was updated since the last check, and this check judged every
+     * text again, so the list may differ although no file changed. Neutral info with no button: the automatic check
+     * already does the re-judging, so there is nothing to fix. It is drawn only while the result says the checker
+     * changed (state.checkerUpdated); a newer check clears it.
      */
     function drawChecker() {
       parts.checker.replaceChildren();
       if (!state.checkerUpdated) { return; }
-      const busy = Boolean(ctx.frame() && ctx.frame().rechecking);
-      const button = kit.button({ label: t("problems.checker.button"), icon: "refresh", disabled: busy,
-        onClick: function () { ctx.op("recheckAll"); } });
+      // Neutral info (UI_STYLE_GUIDE 7.11): nothing here needs a fix, because the automatic check already judged every
+      // text again. So no warning marker, no attention state and no button; one neutral frame is the one status signal.
       parts.checker.appendChild(kit.statusFrame(el("section", { class: "pr-block", "aria-label": t("problems.checker.note") }, [
-        el("p", { class: "pr-explain", text: t("problems.checker.note") }),
-        el("div", { class: "kit-actions" }, [button])]), "attention"));
+        el("p", { class: "pr-explain", text: t("problems.checker.note") })]), "neutral"));
     }
 
     /** The out-of-date line on its own, when no block holds it (the screen header hides its copy on this tab). */
