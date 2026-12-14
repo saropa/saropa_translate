@@ -1,0 +1,18 @@
+{
+  "site_build.write_failed": "The file {path} could not be written ({reason}). Close any program that has it open and check that its folder can be written to, then build again.",
+  "site_build.tm_unreadable": "The {locale} translation file {path} cannot be read ({reason}), so its pages would build as English. Fix or restore the file from git, then build again.",
+  "site_build.page_unreadable": "The English page \"{stem}\" at {path} cannot be read ({reason}), so it is left out. Restore the page or fix its entry under site > pages in the project's config, then build again.",
+  "site_build.unknown_stem": "\"{stem}\" is not a page of this site, so it is skipped. The pages are: {valid}. Pick one of them.",
+  "site_build.not_started_refused": "{locale} has no translation file ({path}), so a page built now would be English under a {locale} language tag. Translate it first, or build it anyway on purpose with the force option.",
+  "site_build.forced_below_bar": "{locale} was built because it was asked for by name, but it is below the publish bar ({percent} percent of {bar} percent): {detail}",
+  "site_build.nothing_ships": "No language reaches the publish bar of {bar} percent, so no page was built and the English pages were left as they are. Translate a language further, or name the language to build it anyway.",
+  "site_build.broken_markup": "{locale} {stem}: {count} text(s) stayed English because the translation's links or styling marks do not match the English. Open Review for {locale}, redo those texts, then build again.",
+  "site_build.endonym_missing": "The language switcher has no native name for {locale}, so it shows the tag. Add its name under site > endonyms in the project's config.",
+  "site_build.switcher_anchor_missing": "The page {path} has no accessibility toggle button to place the language switcher before, so it was skipped. Add the button to the page's floating bar, or remove the page from site > switcher_only.",
+  "site_build.sitemap_not_configured": "The site config has no sitemap settings, so no sitemap was built. Add site > generators > page_build > sitemap to the project's config.",
+  "site_build.gate_ships": "{locale} ships: {percent} percent of the page words are translated (the bar is {bar} percent).",
+  "site_build.gate_not_started": "{locale} has not been started: it has no translation file, so it does not ship. Translate it from Run and Translate to begin.",
+  "site_build.gate_empty_pool": "{locale} cannot be judged: no English page text was found, so there is nothing to measure. Check site > pages and wwwroot in the project's config.",
+  "site_build.gate_below": "{locale} does not ship yet: {percent} percent of the page words are translated, the bar is {bar} percent, so {short} more word(s) are needed ({missing} word(s) have no translation). Translate the missing texts from Run and Translate, then check again.",
+  "site_build.gate_below_failed": "{locale} does not ship yet: {percent} percent of the page words are translated, the bar is {bar} percent, so {short} more word(s) are needed. {failed} word(s) were kept in English because the translation failed; open Review for {locale} and redo them, then check again."
+}
