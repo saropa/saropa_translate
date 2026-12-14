@@ -19,7 +19,7 @@
 // W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
 // "logs" offers no command-line function: it reads the run logs the other tabs' runs write.
 export const INVENTORY_TABS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports",
-  "translate", "review", "finish", "benchmark", "logs"] as const;
+  "translate", "review", "finish", "benchmark", "logs", "website"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
 /**
@@ -179,6 +179,22 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // interpreters is read by the after_run check;
   // python is each script card's Python list.
   control("after_run", "after", { note: "a step runs only after the owner's click or opt-in" }),
+  // ---- Translate > Website: a website project's page texts, pages, sitemap, generators, scope and German test run ----
+  // The status document (files, languages, publish gate) and the scope read fill the tab by themselves (checks/kinds/site.ts).
+  auto("site.status", "website", { by: "checks/kinds/site.ts" }),
+  // The gate is part of the status document: the Languages card draws it, and each language below the bar carries its fix.
+  auto("site.gate", "website", { by: "site.status" }),
+  // Update Page Texts: a preview first, then --apply behind the card's question; the files it wrote are listed.
+  control("site.extract", "website", { note: "writes only with --apply, after the card's question; Git undoes it" }),
+  control("site.build", "website", { note: "writes only with --apply (and --update-source from its checkbox), after the card's question" }),
+  control("site.sitemap", "website"),
+  // One control, four generators (emergency, articles, carousel, feed), each with a preview and a write.
+  control("site.generate", "website"),
+  // The switch per translation file: which files a translation run skips (saved to the project's settings).
+  control("site.scope", "website", { note: "the one writer of the choice is projconf; empty value clears it" }),
+  // The German test run: the plan and its command, and the check of its result. It never starts the run: the run is
+  // run.real behind the Run German Test button's own question.
+  control("site.test_run", "website", { note: "plans and judges; never starts a translation (the run is the confirm click)" }),
   control("coverage_report.readme", "reports"),
   // The README card and its confirmation bar show the preview (--readme --preview) before anything is written.
   auto("coverage_report.preview", "reports", { by: "checks/kinds/reports.ts" }),
@@ -206,7 +222,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Audit > Problems sends one held text once more (Translate Again: --resource and --key for exactly that text).
   // Compare Models with "This project's texts" (owner ruling: preview only) runs --preview on the first --limit
   // texts with each ticked --model, then --accept-preview writes one result with a backup for the shared Undo.
-  control("run.real", "translate", { also: ["problems", "benchmark"], note: "a real run: only the user's click gives the go-ahead",
+  control("run.real", "translate", { also: ["problems", "benchmark", "website"], note: "a real run: only the user's click gives the go-ahead",
     flags: [{ flag: "--key", by: "screens/tabs/translate.ts" },
       { flag: "--preview", by: "screens/tabs/benchmarkTrial.ts" },
       { flag: "--accept-preview", by: "screens/tabs/benchmarkTrial.ts" },
@@ -345,7 +361,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Setup > Languages holds the switch both ways (UI plan 4.3a), for the open project only; Settings allows
   // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Translate, Problems, Review and Reports show an Allow Changes button where a write is
   // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.
-  control("projects.approve", "languages", { also: ["settings", "translate", "problems", "review", "reports", "finish"] }),
+  control("projects.approve", "languages", { also: ["settings", "translate", "problems", "review", "reports", "finish", "website"] }),
   control("projects.revoke", "languages"),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),

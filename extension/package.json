@@ -707,7 +707,8 @@
                 "problems",
                 "issues",
                 "reports",
-                "logs"
+                "logs",
+                "website"
               ]
             }
           },

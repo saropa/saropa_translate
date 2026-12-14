@@ -57,6 +57,8 @@ export function sections(t: Translate): Section[] {
       // translation files waiting for a commit (UX redesign 7.1, "Commit 3"). W10 (owner decision D4): the
       // label says the act, "Commit" (was "Finish"); the tab id stays "finish".
       { tab: "finish", icon: "git-commit", label: t("Commit") },
+      // A website project's page texts, pages, sitemap and publish gate: the steps after the translations are written.
+      { tab: "website", icon: "browser", label: t("Website") },
     ] },
     { id: "audit", view: "saropaTranslate.audit", title: t("Check"), entries: [
       // W9: no Overview row; its language table is the Translate home's (owner decision D3).
@@ -132,6 +134,8 @@ export const ENTRY_CHECKS: Readonly<Partial<Record<TabId, CheckKind>>> = {
   translate: "flutter",
   review: "review",
   finish: "git",
+  // The website's files, languages and publish gate (its own check, so only this row spins while it is read).
+  website: "site",
   benchmark: "bench",
 };
 

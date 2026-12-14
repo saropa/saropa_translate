@@ -24,7 +24,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   // The Translate home's card for texts a stopped run left unsaved (checks/kinds/holding.ts).
   "holding",
   // Problems' Failed translations card: the report for an AI or a person, saved after every check (checks/kinds/failed.ts).
-  "failed"] as const;
+  "failed",
+  // Translate > Website: the site's translation files, languages, publish gate and run scope (checks/kinds/site.ts).
+  "site"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */

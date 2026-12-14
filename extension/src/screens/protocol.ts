@@ -26,7 +26,7 @@ import { StatusLevel } from "./status";
 // "activity" (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the one view of what runs, waits and finished today, a
 // Translate tab right after the home, also reached from the top of the sidebar and the status bar.
 export const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "benchmark", "translate", "activity", "review", "finish", "problems",
-  "issues", "reports", "logs"] as const;
+  "issues", "reports", "logs", "website"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -69,7 +69,8 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   // Finish (UI plan 9.1, labeled "Commit" since W10) closes the job: see, compare and commit the translation files a
   // run changed. The id stays "finish": links and saved state name it.
   // Activity follows the home: the run the home starts is followed there (Activity plan section 3).
-  run: ["translate", "activity", "review", "finish"],
+  // Website (a website project's page texts, pages and publish gate) follows Commit: it works on the written translations.
+  run: ["translate", "activity", "review", "finish", "website"],
   // W9: Overview left this screen; its language table is the Translate home's. Logs follows Reports: the run logs
   // read in place (owner: "those logs should be surfaced in the web views").
   audit: ["problems", "issues", "reports", "logs"],
