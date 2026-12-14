@@ -33,7 +33,9 @@ Risk: confirmation anchors (`ANCHOR_SECTION`, `ANCHOR_MORE`) and deep links (`ex
 Tests: `benchmark.screen.test.ts`, `benchmark.tab.test.ts`, `benchmark.trial.test.ts`, `engines.controller.test.ts`,
 `engines.settings.test.ts`, `engines.checks.test.ts`, `sidebar.test.ts` (all under `extension/test/unit/`).
 
-### W6 Engine "How models run", Backup models, runtime status line (after W4)
+### W6 DONE (delivered inside W4; verified, no further code): Engine "How models run", Backup models, runtime status line
+
+Verified in the tree: Engine sections `how` (count pill of ways) and `backup` (count pill of models), both closed by default; Models runtime line `engineLine` (green "Engine ready" or the first runtime problem, with an Open Engine button); tests `models.screen`, `engines.screen`, `engines.density`, `benchmark.screen` pass. Nothing left under W6.
 
 Engine gets its own closed sections: How models run (Split or Whole model in Ollama, recommendation, memory needed) and
 Backup models and memory; Models gets a one-line runtime status with "Open Engine" (green "Engine ready" or the first
