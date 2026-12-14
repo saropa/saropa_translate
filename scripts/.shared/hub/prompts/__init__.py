@@ -2,6 +2,7 @@
 
 * ``modes``: the placeholder representation per span kind, as
   configuration (ruling D8 waits on E1b; only the default changes then).
+* ``catalog``: the wording that names a masked brand term to the model (single source).
 * ``encode``: raw, tag and sentinel encoders and their exact decoders.
 * ``units``: what goes to the model (edges, ICU branches, sentences) and
   how code puts the answer back together.
@@ -15,7 +16,7 @@ to wording, element naming, encoders or answer parsing.
 """
 from __future__ import annotations
 
-from . import builder, element_notes, encode, languages, modes, units
+from . import builder, catalog, element_notes, encode, languages, modes, units
 
 # 4: ordinal branch hints name the written form.
 # 5: Chinese region tags read their own names (zh-TW "Traditional Chinese (Taiwan)", zh-HK,
@@ -47,6 +48,10 @@ from . import builder, element_notes, encode, languages, modes, units
 #     RBNF rulesets in hub/validate/ordinal_forms.py). Other languages get the version 10 prompt word for word.
 # 12: the same hint for de, pl, tr (2.), fa (2م) and fil (ika-2), the spelling in common use (owner ruling 2026-12-13:
 #     no native speakers to ask; fixed on a report). Other languages get the version 11 prompt word for word.
-PROMPT_VERSION: str = "12"
+# 13: a masked brand term is named in the element line: '<x1/> (1 time, the product name "Saropa": keep it
+#     exactly)' instead of '<x1/> (1 time, a product name)' (wording in prompts/catalog.py; the Chinese
+#     adapter names it too). The stand-in form and the post-check are unchanged. Only prompts of a text
+#     holding a brand term differ from version 12; a text held under 12 is sent again once.
+PROMPT_VERSION: str = "13"
 
-__all__ = ["PROMPT_VERSION", "builder", "element_notes", "encode", "languages", "modes", "units"]
+__all__ = ["PROMPT_VERSION", "builder", "catalog", "element_notes", "encode", "languages", "modes", "units"]

@@ -37,7 +37,7 @@ from hub.validate import Finding, icu
 # One typed-newline rule shared with the newline.escaped check, so the swap and the check never disagree.
 from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 
-from . import element_notes, languages
+from . import catalog, element_notes, languages
 from .encode import Encoded
 
 PLAIN, STRUCTURED = "plain", "structured"
@@ -342,7 +342,9 @@ class IndexTranslateAdapter(Adapter):
         hard: list[str] = []
         soft: list[str] = []
         if p.encoded.elements:
-            listed = "、".join(f"{e.form}（{e.count}次）" for e in p.encoded.elements)
+            # A masked brand term is named, as in the English prompt (catalog, M2).
+            listed = "、".join(f"{e.form}（{e.count}次" + (f"，{catalog.named_term_zh(e.term)}" if e.term else "") + "）"
+                              for e in p.encoded.elements)
             hard.append("以下占位符和标记必须原样保留，不得翻译、修改、增加或删除，出现次数与源文相同：" + listed)
         if p.encoded.has_pairs:
             hard.append("每对 <gN>...</gN> 标记包裹的文字需要翻译，两个标记都必须保留。")

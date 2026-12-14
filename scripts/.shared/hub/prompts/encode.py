@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 
 from hub.spans import Run, Span
 
+from . import catalog
 from . import modes as md
 
 # What the prompt calls each span kind, so the model knows what an element
@@ -55,12 +56,15 @@ class Element:
         count: how many times it appears in the unit.
         description: what it is, in plain words.
         kind: the C1 span kind behind it (the opening kind for a pair).
+        term: the masked brand term's own text for a ``dnt`` stand-in (the prompt names it,
+            see ``catalog``), empty for every other element.
     """
 
     form: str
     count: int
     description: str
     kind: str
+    term: str = ""
 
 
 @dataclass(frozen=True)
@@ -100,7 +104,7 @@ def encode(items: Sequence[Run | Span], modes: md.ModeConfig) -> Encoded:
     """Encode one unit's items under *modes* (see the module doc)."""
     out: list[str] = []
     mapping: list[tuple[str, str]] = []
-    shown: list[tuple[str, str, str]] = []   # (form, description, kind) per occurrence
+    shown: list[tuple[str, str, str, str]] = []   # (form, description, kind, term) per occurrence
     forms: dict[str, list[str]] = {}
     tag_no = 0
     sentinel_no = 0
@@ -119,7 +123,7 @@ def encode(items: Sequence[Run | Span], modes: md.ModeConfig) -> Encoded:
             out.append(item.text)
             # Raw spans are still named in the prompt, except whitespace and newlines.
             if item.kind not in md.NEVER_ENCODED:
-                shown.append((item.text, _describe(item.kind), item.kind))
+                shown.append((item.text, _describe(item.kind), item.kind, ""))
                 forms.setdefault(item.kind, []).append(item.text)
             continue
         if mode == md.SENTINEL:
@@ -128,11 +132,17 @@ def encode(items: Sequence[Run | Span], modes: md.ModeConfig) -> Encoded:
             desc = _describe(item.kind)
         else:
             stand_in, desc, tag_no = _tag(item, ids, open_tags, tag_no)
+        # A masked brand term is named in the element line (owner ruling, M2): the stand-in hides
+        # the word, so without the name the model sees only "a product name". Only the prompt text
+        # changes; the mapping below still restores the exact original bytes.
+        term = item.text if item.kind == "dnt" and desc == _describe("dnt") else ""
+        if term:
+            desc = catalog.named_term(term)
         out.append(stand_in)
         mapping.append((stand_in, item.text))
         # The closing half of a pair is named with its opening half.
         if not stand_in.startswith("</g"):
-            shown.append((_pair_form(stand_in), desc, item.kind))
+            shown.append((_pair_form(stand_in), desc, item.kind, term))
         forms.setdefault(item.kind, []).append(stand_in)
     return Encoded("".join(out), tuple(mapping), _elements(shown), newlines,
                    {k: tuple(v) for k, v in forms.items()})
@@ -165,17 +175,17 @@ def _describe(kind: str) -> str:
     return DESCRIPTIONS.get(kind, FALLBACK_DESCRIPTION)
 
 
-def _elements(shown: list[tuple[str, str, str]]) -> tuple[Element, ...]:
+def _elements(shown: list[tuple[str, str, str, str]]) -> tuple[Element, ...]:
     """One element per distinct form, with its count, in first-seen order."""
-    counts = Counter(form for form, _d, _k in shown)
+    counts = Counter(form for form, _d, _k, _t in shown)
     seen: set[str] = set()
     out: list[Element] = []
-    for form, desc, kind in shown:
+    for form, desc, kind, term in shown:
         # Repeated forms ({count} twice) are listed once with their count.
         if form in seen:
             continue
         seen.add(form)
-        out.append(Element(form, counts[form], desc, kind))
+        out.append(Element(form, counts[form], desc, kind, term))
     return tuple(out)
 
 
