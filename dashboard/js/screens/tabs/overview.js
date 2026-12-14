@@ -124,6 +124,9 @@
       kit.fixButton(result.action, ctx),
       result.ref ? kit.button({ label: t("overview.result.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(result.ref); } }) : null,
+      // The language file the line is about (a file left with git conflict markers): its own link, beside its fix.
+      result.fileRef ? kit.button({ label: t("overview.result.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(result.fileRef); } }) : null,
       kit.iconButton("close", t("overview.result.dismiss"), function () {
         // The line fades at once, so the click is seen before the extension answers.
         box.classList.add("is-leaving");

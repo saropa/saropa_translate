@@ -114,6 +114,8 @@ export interface ResultLine {
   line: string;
   /** A token to open the log or the written file (openRef). */
   ref?: string;
+  /** A token to open the language file the line is about (Open File); distinct from `ref`, which opens a log. */
+  fileRef?: string;
   /** The button that clears this line's cause, drawn beside it (a model run's line). */
   action?: ScreenFix;
   /** The shared Undo of the write this line reports (plan 6b and 9.8), drawn under it; absent when none. */

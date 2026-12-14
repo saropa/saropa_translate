@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { BrokenFile } from "../../src/checks/types";
 import {
   RESOLVE_CONFLICT_KEY_PREFIX, brokenCard, brokenFilesView, isResolveConflict, resolveConflict, resolveConflictArgs, resolveConflictDoc,
-  resolveConflictKey, resolvedLine, resolveUndoText,
+  resolveConflictFile, resolveConflictKey, resolveConflictLocale, resolvedLine, resolveUndoText,
 } from "../../src/screens/conflicts";
 import { t } from "./helpers";
 
@@ -27,7 +27,10 @@ function conflicted(extra: Partial<BrokenFile> = {}): BrokenFile {
 describe("Resolve Conflict: command, document and words", () => {
   it("builds the command line and the one-click key of one file", () => {
     assert.deepEqual(resolveConflictArgs("contacts", FILE), ["resolve_conflict", "contacts", "--file", FILE, "--apply", "--json"]);
-    assert.equal(resolveConflictKey(FILE), `${RESOLVE_CONFLICT_KEY_PREFIX}${FILE}`);
+    assert.equal(resolveConflictKey(FILE, "bn"), `${RESOLVE_CONFLICT_KEY_PREFIX}bn:${FILE}`);
+    assert.equal(resolveConflictFile(resolveConflictKey("C:\\p\\a.arb", "bn")), "C:\\p\\a.arb");
+    assert.equal(resolveConflictLocale(resolveConflictKey(FILE, "bn")), "bn");
+    assert.equal(resolveConflictLocale(resolveConflictKey(FILE, null)), "");
     assert.equal(brokenCard(FILE), `broken:${FILE}`);
     assert.ok(isResolveConflict({ kind: "resolveConflict", file: FILE, locale: "bn" }));
     assert.ok(!isResolveConflict({ kind: "removeDuplicates", file: FILE }));
@@ -55,7 +58,7 @@ describe("Resolve Conflict: the broken-file cards", () => {
     assert.equal(card.language, "Bengali");
     assert.equal(card.ref, `ref:${FILE}:26724`);
     assert.equal(card.token, "tok");
-    assert.deepEqual(issued, [{ key: resolveConflictKey(FILE), data: { kind: "resolveConflict", file: FILE, locale: "bn" } }]);
+    assert.deepEqual(issued, [{ key: resolveConflictKey(FILE, "bn"), data: { kind: "resolveConflict", file: FILE, locale: "bn" } }]);
     assert.equal(card.needsPersonCount, 2);
     assert.deepEqual(card.needsPerson.map((p) => [p.key, p.ours, p.theirs]), [["a", "x", "y"], ["b", "p", "q"]]);
   });

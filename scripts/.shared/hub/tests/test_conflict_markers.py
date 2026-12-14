@@ -88,7 +88,12 @@ class MarkerReadingTests(unittest.TestCase):
         self.assertIsInstance(caught.exception, AdapterReadError)
         self.assertEqual((caught.exception.line, caught.exception.blocks), (3, 1))
         found = causes.classify(caught.exception)
-        self.assertEqual((found.code, found.facts["file"], found.facts["line"]), ("file_unreadable", "lib/l10n/app_bn.arb", 3))
+        self.assertEqual((found.code, found.facts["file"], found.facts["line"]), ("merge_conflict", "lib/l10n/app_bn.arb", 3))
+        # A language the count leaves out for this file carries the same code, so the Run screen offers Resolve Conflict
+        # (it read "file_unreadable" with only "cannot be read" before).
+        from hub.adapters.base import UnreadableFile
+        row = causes.skipped_rows([UnreadableFile(resource="app", path="lib/l10n/app_bn.arb", locale="bn", error=caught.exception)])[0]
+        self.assertEqual((row["locale"], row["code"], row["file"]), ("bn", "merge_conflict", "lib/l10n/app_bn.arb"))
 
     def test_other_invalid_json_has_line_and_column(self):
         """A missing comma is an InvalidJsonError with the reader's line and column."""

@@ -57,6 +57,9 @@ CODES: tuple[str, ...] = (
     # A JSON translation file lists one text twice (adapters.base.DuplicateKeysError): unreadable, with a fix the
     # tool can make (``duplicate_keys --apply``), so a screen offers that button instead of only "correct the file".
     "duplicate_keys",
+    # A JSON language file left with git merge-conflict markers (adapters.base.ConflictMarkersError): unreadable, with a
+    # fix the tool can make (``resolve_conflict --apply``), so a screen offers Resolve Conflict, not only Open File.
+    "merge_conflict",
     # A duplicate the run could not fix because the project's changes are not allowed (DuplicateKeysLockedError):
     # that language is skipped, and its fix is Allow Changes.
     "duplicate_keys_not_allowed",
@@ -120,7 +123,7 @@ _BY_CLASS: dict[str, str] = {
     "EngineNotAllowed": "engine_not_allowed", "CloudEngineRefused": "engine_not_allowed",
     "MissingResourceError": "file_missing", "AdapterReadError": "file_unreadable",
     # Listed so the subclass wins over AdapterReadError (the first class of the MRO in this table is used).
-    "DuplicateKeysError": "duplicate_keys", "DuplicateKeysLockedError": "duplicate_keys_not_allowed",
+    "ConflictMarkersError": "merge_conflict", "DuplicateKeysError": "duplicate_keys", "DuplicateKeysLockedError": "duplicate_keys_not_allowed",
     "AdapterConfigError": "project_settings_invalid", "ConfigError": "project_settings_invalid",
     "RegistryError": "tool_settings_damaged", "SettingsError": "tool_settings_damaged",
     "JsonFileError": "tool_settings_damaged",
@@ -276,7 +279,8 @@ def _facts(code: str, exc: BaseException) -> dict:
     message = one_line(str(exc))
     facts: dict = {"detail": message} if message else {}
     if code in ("file_unreadable", "file_missing", "file_locked", "project_settings_invalid",
-                "tool_settings_damaged", "tool_records_damaged", "duplicate_keys", "duplicate_keys_not_allowed"):
+                "tool_settings_damaged", "tool_records_damaged", "duplicate_keys", "duplicate_keys_not_allowed",
+                "merge_conflict"):
         named = getattr(exc, "filename", None)
         # The system names the file in a field; the tool's own errors name it in the message.
         facts.update({"file": str(named)} if named else file_facts(message))

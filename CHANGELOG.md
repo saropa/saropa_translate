@@ -116,6 +116,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Fixed
 - A word said twice in a row in an answer where the English does not repeat it ("Neuen Kontakt Kontakt", "idrettsdag" at the end of one line and the start of the next) is now refused at any share of the text, not only at half or more (new hard check `loop.adjacent`, validator version 18): the answer is held and asked again with each word written once, never written to the translation files; English that repeats a word ("bye bye") and languages written without spaces are unchanged, and `levels preview` lists texts already written.
+- A language skipped because its file still holds git merge-conflict markers now says so on the Run and Translate screen (language row, run notice and helper job status) and offers Resolve Conflict with an Open File link in the same card, instead of only "cannot be read" (new cause code merge_conflict).
 - Resolve Conflict: when the other side's "=1" replaces the kept "one" in a language where "one" also covers 0 (Bengali, French), the kept "one" text becomes "=0" so the merged text passes the exact-form check on its own and nothing needs a person (contacts app_bn.arb, 13 keys).
 - A run no longer writes translation files for languages the project's own language lists leave out (contacts: bg, el, fi, nb, sv were rejected by the project's commit check).
 
@@ -238,6 +239,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The Python reader now accepts schema version 2 (`tm_client.READER_SCHEMA_VERSIONS`).
 - Quality-level changes are also recorded in the memory's history (new `level_event` call, additive to API version 1).
 - `build.py test --changed-since <ref>` selects the test files covering what changed since a git ref (an agent's merge base), by path only, and lists the files not run; a test asserts every extension test that calls `readdirSync` is detected as a source-scanning guard
+- Regenerated extension/l10n/bundle.l10n.json from the t() calls with npm run l10n (five new texts for the new-language registration messages); French and Arabic bundles still fall back to English for 356 keys each until the owner approves a translation run.
 
 ---
 

@@ -83,6 +83,53 @@ export function removeDuplicatesLocale(key: string): string {
   return rest.slice(0, Math.max(0, rest.indexOf(":")));
 }
 
+/**
+ * The op of Resolve Conflict (owner bug report, contacts' app_bn.arb): `resolve_conflict <project> --file F --apply`,
+ * run in place by a tab whose confirm() handles the token (screens/conflicts.ts). The key and data live here, not in
+ * conflicts.ts, so the cause's button on a skipped language's row (Translate) and the file's own card (Problems)
+ * issue and redeem the same token.
+ */
+export const RESOLVE_CONFLICT_OP = "resolveConflict";
+
+/** The tabs that act on a Resolve Conflict token themselves; elsewhere Open File stands in. */
+export const RESOLVE_CONFLICT_TABS: ReadonlySet<TabId> = new Set<TabId>(["translate", "problems"]);
+
+/** The one-click key prefix of a Resolve Conflict button: one per file, so the token names the file it fixes. */
+export const RESOLVE_CONFLICT_KEY_PREFIX = `${RESOLVE_CONFLICT_OP}:`;
+
+/** What a Resolve Conflict token carries back to the controller's confirm(). */
+export interface ResolveConflictData {
+  kind: "resolveConflict";
+  file: string;
+  locale: string | null;
+}
+
+/** True for the data of a Resolve Conflict token. */
+export function isResolveConflict(data: unknown): data is ResolveConflictData {
+  return !!data && typeof data === "object" && (data as { kind?: unknown }).kind === RESOLVE_CONFLICT_OP
+    && typeof (data as { file?: unknown }).file === "string";
+}
+
+/**
+ * The one-click key of one file's button: one per file, so the row and the file's card share one token. The language
+ * rides along (like Remove Duplicate Texts) so Translate can open the result on that language's row.
+ */
+export function resolveConflictKey(file: string, locale: string | null): string {
+  return `${RESOLVE_CONFLICT_KEY_PREFIX}${locale ?? ""}:${file}`;
+}
+
+/** The file a Resolve Conflict key names (a path may hold colons; the language never does), for the file's own card. */
+export function resolveConflictFile(key: string): string {
+  const rest = key.slice(RESOLVE_CONFLICT_KEY_PREFIX.length);
+  return rest.slice(rest.indexOf(":") + 1);
+}
+
+/** The language a Resolve Conflict key names ("" when unknown), for the run slot of its row. */
+export function resolveConflictLocale(key: string): string {
+  const rest = key.slice(RESOLVE_CONFLICT_KEY_PREFIX.length);
+  return rest.slice(0, Math.max(0, rest.indexOf(":")));
+}
+
 /** A cause as a card says it. */
 export interface CauseText {
   code: string;
@@ -375,6 +422,16 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(file ? t("{file} cannot be read: {detail}", { file, detail })
         : withDetail(t("A translation file cannot be read."), t("A translation file cannot be read: {detail}", { detail })),
       then(file ? t("Correct that file.") : t("Correct the file named in the log.")), openFile());
+    case "merge_conflict": {
+      // Owner bug report (contacts, run/translate screen): a language skipped for git merge-conflict markers read only
+      // "cannot be read" with no fix, though Resolve Conflict exists. Says what is wrong, why the language is left out,
+      // and what the button does; the file is opened by the row's own path link, so no path is hidden.
+      return made(file ? t("{file} still holds git merge-conflict markers from an unfinished merge, so it cannot be read.", { file })
+        : t("A translation file still holds git merge-conflict markers from an unfinished merge, so it cannot be read."),
+      t("Resolve Conflict keeps one side of each conflict and lists every text that needs a person to choose. Then translate again."),
+      file ? { label: t("Resolve Conflict"), op: RESOLVE_CONFLICT_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
+        ...(openFile() ? { fallback: openFile() } : {}) } : undefined);
+    }
     case "duplicate_keys": {
       // Owner bug report (contacts): a duplicate read as "cannot be read: invalid JSON" with only Open File. The tool
       // can fix it (duplicate_keys --apply), so the card offers Remove Duplicate Texts where it can act (the Translate
@@ -528,6 +585,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const languages = word("locales") || word("locale") || t("one language");
       const reason = word("reason");
       const line = t("Not translated: {languages}. Its translation file cannot be read.", { languages });
+      // A file left with git conflict markers: Resolve Conflict fixes it in place; Open File when no tab can act.
+      if (reason === "merge_conflict" && file) {
+        return made(t("Not translated: {languages}. Its translation file still holds git merge-conflict markers.", { languages }),
+          t("{file} is left from an unfinished merge. Resolve Conflict keeps one side of each conflict and lists the texts that need a person to choose. Then translate again.", { file }),
+          { label: t("Resolve Conflict"), op: RESOLVE_CONFLICT_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
+            ...(openFile() ? { fallback: openFile() } : {}) });
+      }
       // A duplicate the run may not fix (changes not allowed): Allow Changes lets the next run fix and translate it.
       if (reason === "duplicate_keys_not_allowed") {
         return made(t("Not translated: {languages}. Its translation file lists a text more than once, and changes to this project are not allowed.", { languages }),
@@ -703,6 +767,14 @@ export function screenFix(action: Fix | undefined, where: FixWhere, anchor: stri
     if (action.op === REMOVE_DUPLICATES_OP && action.file && where.oneClick && !!where.tab && REMOVE_DUPLICATES_TABS.has(where.tab)) {
       const data: RemoveDuplicatesData = { kind: "removeDuplicates", file: action.file, locale: action.locale ?? null };
       const key = removeDuplicatesKey(action.file, action.locale ?? null);
+      const token = where.oneClick(key, data);
+      const note = where.fixNote?.(key);
+      return { label: action.label, token, ...(note ? { note } : {}) };
+    }
+    // Resolve Conflict: the same rule, redeemed by the Translate or Problems tab's confirm(); one key per file.
+    if (action.op === RESOLVE_CONFLICT_OP && action.file && where.oneClick && !!where.tab && RESOLVE_CONFLICT_TABS.has(where.tab)) {
+      const data: ResolveConflictData = { kind: "resolveConflict", file: action.file, locale: action.locale ?? null };
+      const key = resolveConflictKey(action.file, action.locale ?? null);
       const token = where.oneClick(key, data);
       const note = where.fixNote?.(key);
       return { label: action.label, token, ...(note ? { note } : {}) };
