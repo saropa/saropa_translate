@@ -660,8 +660,13 @@ const JOB_ALERT_PREFIX = "job_";
 /**
  * The events between two status documents: job ends and failures, and new daemon alerts that are not job alerts.
  * Starts and progress steps are not told (style guide 7.16): the Activity view shows them in place.
+ *
+ * *reported* holds the ids of jobs a run in this window follows (the person clicked it): that run raises the one
+ * failure toast itself, so a failed job in the set is not told here as well. Fix (owner: a failed queued job raised
+ * both the run toast and this older "Translation failed" toast).
  */
-export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Translate): ToastEvent[] {
+export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Translate,
+                             reported: ReadonlySet<string> = new Set()): ToastEvent[] {
   // The first document after start has no "before": nothing changed that the user has not seen.
   if (!before) {
     return [];
@@ -679,7 +684,7 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
     if (prev.state !== job.state && job.state === "done") {
       out.push({ source: "job", job: "finish", severity: "info", text: t("Translation finished: {project} ({locales}), {done} of {total}.",
         { ...where, done: job.done, total: job.total }) });
-    } else if (prev.state !== job.state && job.state === "failed") {
+    } else if (prev.state !== job.state && job.state === "failed" && !reported.has(job.job_id)) {
       // Fix (owner: "not useful errors"): the notice said only that it failed and sent the person to a browser page. It
       // now names the helper's own cause and offers the job's log (daemon/queue.py job "cause" and "log").
       const cause = typeof job.cause === "string" && job.cause.trim() ? job.cause.trim().split("\n")[0] : "";

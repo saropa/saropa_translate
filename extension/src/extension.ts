@@ -2290,7 +2290,7 @@ class Extension {
       failure = err instanceof HubError ? err : new HubError(String(err), "offline");
     }
     // Only ends and failures are told (style guide 7.16); starts and progress are on screen, never in a notice.
-    for (const event of doc ? statusEvents(this.lastStatus, doc, t) : []) {
+    for (const event of doc ? statusEvents(this.lastStatus, doc, t, new Set(this.followers.keys())) : []) {
       this.showToast(this.limiter.offer(event));
     }
     // A helper job seen open before and over now is kept for the new-broken notice, with its project.

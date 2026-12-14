@@ -239,7 +239,8 @@ export class HelperService implements HelperControl {
     // restarted. Every start here is the owner's own act in this window (a click, the idle switch, or jobs the owner
     // queued), so the markers are removed from the helper's environment (pageGate.withoutAgentMarkers). The Python
     // guard is unchanged: a helper or job an agent starts itself never passes through here and keeps its markers.
-    const markers = agentMarkers(inherited);
+    // Read from the raw environment: childEnvFor already removed the markers from `inherited`.
+    const markers = agentMarkers(this.deps.env ? this.deps.env() : process.env);
     const env: Record<string, string | undefined> = { ...withoutAgentMarkers(inherited), PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
     if (markers.length) {
       this.deps.log?.(`helper starts without the agent marker(s) ${markers.join(", ")} that VS Code inherited:`

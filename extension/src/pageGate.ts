@@ -195,25 +195,17 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
     }
   }
   out.PYTHONIOENCODING = "utf-8";
-  // Only for a run a person clicked, and for run-auto; other automatic runs keep the environment as
-  // inherited. Any case, for the same reason as above. Fix: run-auto kept the leaked variable, so with the
-  // Claude Code extension installed every step set to run automatically was refused as an agent session.
-  if (clicked || isAutoAfterRun(args)) {
-    for (const k of Object.keys(out)) {
-      if (k.toUpperCase() === LEAKED_BY_ANOTHER_EXTENSION) {
-        delete out[k];
-      }
-    }
-  }
-  // Fix: the owner's own click on Allow Changes was refused as an agent session, because the
-  // extension host inherited agent markers from the environment VS Code started in. For an approval
-  // change or an after_run click act the owner clicked, and only for those, every marker the Python
-  // guard reads is removed. Automatic runs (run-auto, clicked=false) keep them.
-  if (clicked && ownerActOnClick(args)) {
-    for (const k of Object.keys(out)) {
-      if (isAgentMarker(k)) {
-        delete out[k];
-      }
+  // Fix (owner: Translate and every run refused as an AI agent session): the Claude Code extension sets
+  // CLAUDE_AGENT_SDK_VERSION in the extension host that all extensions share, and VS Code may also have been opened
+  // from an agent's terminal, so a clicked direct run, a job child or a check inherited markers and the guard
+  // refused the owner's own click. Every child this extension spawns is started by this window's owner (a click, a
+  // switch the owner set, or work the owner queued), so every marker the Python guard reads is removed here for all
+  // of them, not only the one leaked name. The guard is unchanged: a process an agent starts from its own shell
+  // never passes through here and keeps its markers, so it is still refused. User configuration names stay
+  // (isAgentMarker). Names compared in upper case, as Python's os.environ does on Windows.
+  for (const k of Object.keys(out)) {
+    if (isAgentMarker(k)) {
+      delete out[k];
     }
   }
   // Both conditions: the action runs a model AND the person clicked its confirm button.

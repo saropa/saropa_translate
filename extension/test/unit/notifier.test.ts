@@ -158,6 +158,14 @@ describe("events from status changes", () => {
     assert.equal(failed[0].severity, "hard");
   });
 
+  it("a failed job a run in this window follows raises no second toast; an unfollowed one still does", () => {
+    // The followed job's run raises the one failure toast itself, so this older "Translation failed" one is silent.
+    assert.deepEqual(statusEvents(doc([{}]), doc([{ state: "failed" }]), t, new Set(["j1"])), []);
+    assert.equal(statusEvents(doc([{}]), doc([{ state: "failed" }]), t, new Set(["other"])).length, 1);
+    // A finish is not a failure: still told.
+    assert.equal(statusEvents(doc([{}]), doc([{ state: "done" }]), t, new Set(["j1"])).length, 1);
+  });
+
   it("no progress notice at any step (style guide 7.16: progress is on screen, never in a notice)", () => {
     assert.deepEqual(statusEvents(doc([{ done: 24 }]), doc([{ done: 25 }]), t), []);
     assert.deepEqual(statusEvents(doc([{ done: 10 }]), doc([{ done: 80 }]), t), []);
