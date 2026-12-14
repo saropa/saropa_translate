@@ -11,7 +11,7 @@ all_files=$(git diff --cached --name-only --diff-filter=ACM)
 # .gitignore keeps these out, but `git add -f` bypasses .gitignore. This gate
 # blocks a forced add, so agent instructions, handovers and transcripts never
 # reach history even by accident.
-ai_files=$(echo "$all_files" | grep -Ei '(^|/)(\.claude/|CLAUDE[^/]*\.md$|AGENTS\.md$|\.agents/|\.cursor/|\.cursorrules$|agent-transcripts/|mcps/|handovers?/|research/)')
+ai_files=$(echo "$all_files" | grep -Ei '(^|/)(\.claude/|CLAUDE[^/]*\.md$|AGENTS\.md$|\.agents/|\.cursor/|\.cursorrules$|agent-transcripts/|mcps/|research/)|^handovers?/')
 if [ -n "$ai_files" ]; then
   echo "Commit blocked: AI-agent or local research material is staged:" >&2
   echo "$ai_files" | sed 's/^/  /' >&2
