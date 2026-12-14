@@ -41,8 +41,10 @@ they hold values written after the run (the summary then names them too; not a f
 Read by Run > Review (Restore Dropped Singular Wording, inside Restore From Backup). The preview (no `--apply`):
 `{"schema": "restore.v1", "project", "run", "kind": "singular", "items": [{"resource", "key", "locale", "current",
 "after"}], "needs_words": [{"resource", "key", "locale", "reason"}], "refused": null}`. `items` are the texts the
-apply would write; `needs_words` are texts that lost singular wording but have no digit to turn into the count (a
-person writes them). The screen draws the card only when either list has an entry. `--apply` answers
+apply would write; `needs_words` are texts that lost singular wording, have no digit to turn into the count, and sit in a form Flutter
+also shows for other counts (the `one` keyword, or an exact `=1` that spreads, such as French 0 or Russian 21), so a
+person writes words that fit those counts. A no-digit old text going into an exact `=1` shown for its own count alone
+is restored word for word and is an `items` entry. The screen draws the card only when either list has an entry. `--apply` answers
 `{"kind": "singular", "restore_run", "restored": n, "needs_words", "refused": [...], "verify": [], "summary"}`;
 `restore_run` is the run the screen's Undo takes back (`restore --run <restore_run> --apply`).
 

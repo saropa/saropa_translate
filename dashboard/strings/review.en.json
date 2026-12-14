@@ -223,8 +223,8 @@
   "review.singular.hint.one": "The run dropped the singular wording of {count} text. Putting it back keeps the run's other changes.",
   "review.singular.hint.other": "The run dropped the singular wording of {count} texts. Putting it back keeps the run's other changes.",
   "review.singular.after": "After",
-  "review.singular.needs.one": "{count} text lost its singular wording and has no digit to turn into the count. Write it by hand in its translation file.",
-  "review.singular.needs.other": "{count} texts lost their singular wording and have no digit to turn into the count. Write them by hand in their translation files.",
+  "review.singular.needs.one": "{count} text lost its singular wording. Its old text has no digit to turn into the count, and this form is also shown for other counts, so it needs words that fit them. Write it by hand in its translation file.",
+  "review.singular.needs.other": "{count} texts lost their singular wording. Their old texts have no digit to turn into the count, and these forms are also shown for other counts, so they need words that fit them. Write them by hand in their translation files.",
   "review.singular.button": "Restore Dropped Singular Wording",
   "review.link.problems": "Show in Problems"
 }

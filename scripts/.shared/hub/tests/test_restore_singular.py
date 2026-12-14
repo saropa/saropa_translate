@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -39,6 +40,10 @@ RECOVERED = "Lié avec {count, plural, one{{count} autre enregistrement} other{{
 # An old "=1" text with no digit to turn into the count ("Un").
 NO_DIGIT_BEFORE = "{count, plural, =1{Un dossier} one{{count} dossiers} other{{count} dossiers}}"
 NO_DIGIT_AFTER = "{count, plural, one{{count} dossiers} other{{count} dossiers}}"
+# The same loss where the value holds no keyword form: the old "=1" text sits in an exact "=1" form.
+EXACT_BEFORE = "{count, plural, =1{Un dossier} other{{count} dossiers}}"
+EXACT_AFTER = "{count, plural, =1{{count} dossiers} other{{count} dossiers}}"
+EXACT_EN = "{count, plural, =1{One file} other{{count} files}}"
 
 
 class PluralFixTests(unittest.TestCase):
@@ -72,6 +77,39 @@ class PluralFixTests(unittest.TestCase):
             fixes.restore_singular_fix(NO_DIGIT_BEFORE, NO_DIGIT_AFTER, "arb", "fr",
                                        "{count, plural, =1{One file} other{{count} files}}")
         self.assertEqual(caught.exception.reason_key, fixes.PLURAL_NEEDS_WORDS)
+
+
+class NoDigitTargetTests(unittest.TestCase):
+    """A no-digit old text is restored word for word only into an exact form shown for its own count."""
+
+    def test_no_digit_text_into_an_exact_form_shown_for_its_own_count_is_restored_verbatim(self):
+        """A language whose "=1" is shown for 1 alone: "Un dossier" is right as it stands, no person needed."""
+        # The guard only flags languages that spread, so its finding is taken from French and judged as German.
+        from hub.write import singular_guard  # noqa: PLC0415
+        found = singular_guard.lost_pairs(EXACT_BEFORE, EXACT_AFTER, "arb", "fr", EXACT_EN)
+        self.assertTrue(found)
+        with mock.patch.object(singular_guard, "lost_pairs", return_value=found):
+            fix = fixes.restore_singular_fix(EXACT_BEFORE, EXACT_AFTER, "arb", "de", EXACT_EN)
+        self.assertEqual(fix.after, "{count, plural, =1{Un dossier} other{{count} dossiers}}")
+        self.assertTrue(fix.needs_review)
+
+    def test_no_digit_text_into_an_exact_form_that_spreads_still_needs_a_person(self):
+        """French "=1" is also shown for 0, so "Un dossier" would be wrong there: listed for a person."""
+        with self.assertRaises(fixes.NoFix) as caught:
+            fixes.restore_singular_fix(EXACT_BEFORE, EXACT_AFTER, "arb", "fr", EXACT_EN)
+        self.assertEqual(caught.exception.reason_key, fixes.PLURAL_NEEDS_WORDS)
+
+    def test_no_digit_text_into_the_one_keyword_still_needs_a_person(self):
+        """The "one" keyword also covers 0 (French) and 21 (Russian): refused for any locale."""
+        with self.assertRaises(fixes.NoFix) as caught:
+            fixes.restore_singular_fix(NO_DIGIT_BEFORE, NO_DIGIT_AFTER, "arb", "ru",
+                                       "{count, plural, =1{One file} other{{count} files}}")
+        self.assertEqual(caught.exception.reason_key, fixes.PLURAL_NEEDS_WORDS)
+
+    def test_digit_text_is_unchanged(self):
+        """An old text with its digit still becomes the keyword form with the count."""
+        fix = fixes.restore_singular_fix(BEFORE, COLLAPSED, "arb", "fr", EN)
+        self.assertEqual(fix.after, RECOVERED)
 
 
 class RestoreSingularTests(unittest.TestCase):

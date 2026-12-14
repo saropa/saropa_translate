@@ -463,6 +463,17 @@ def _keyword_from_exact(value: str, branch: IcuBranch, count: str) -> str | None
     return value[branch.start:start] + count + value[end:branch.end]
 
 
+def _exact_form_shared(branch: IcuBranch, block: IcuBlock, locale: str) -> bool:
+    """True when Flutter also shows the exact ``=N`` *branch* for counts other than N in *locale*.
+
+    Same reading the plural check uses (``cldr_plurals.flutter_exact_spread``): French ``=1`` is shown for 0 and
+    Russian ``=1`` for 21 unless a keyword or ``=0`` form takes those counts. An unreadable locale counts as shared,
+    the safe side: the text is then left for a person.
+    """
+    selectors = tuple(b.selector for b in block.branches)
+    return branch.selector in cldr_plurals.flutter_exact_spread(locale, selectors) or not locale
+
+
 def _count_token(block: IcuBlock, other: IcuBranch | None, profile: str) -> str:
     """The count placeholder in the value's own syntax: "#" or "{argument}".
 
@@ -639,8 +650,11 @@ def restore_singular_fix(previous: str, value: str, profile: str, locale: str, e
     place of its one digit (``_keyword_from_exact``), an old keyword text is
     copied as it was. Raises ``NoFix(NO_SAFE_FIX)`` when nothing was lost,
     and ``NoFix(PLURAL_NEEDS_WORDS)`` when an old ``=N`` text writes no
-    single digit to turn into the count ("Un fichier"), since which words
-    stay right for the other counts of the keyword is a person's call. All
+    single digit to turn into the count ("Un fichier") and the target is the
+    keyword form, or an exact ``=N`` form Flutter also shows for other counts
+    (``_exact_form_shared``): which words stay right for those counts is a
+    person's call. An exact form shown for its own count alone takes the old
+    no-digit text word for word. All
     or nothing, like ``plural_fix``. Always marked for review.
     """
     # Late import: hub.write imports the repair engine's package through commit, so a top-level one is circular.
@@ -660,9 +674,15 @@ def restore_singular_fix(previous: str, value: str, profile: str, locale: str, e
             raise NoFix(NO_SAFE_FIX)
         if old_form.selector.startswith("="):
             body = _keyword_from_exact(previous, old_form, _count_token(new_block, other, profile))
-            # No single digit to turn into the count: the old text is right for 1 only, so no text is safe.
             if body is None:
-                raise NoFix(PLURAL_NEEDS_WORDS)
+                # No digit to turn into the count. Written into the keyword (``one``) form the text would also show
+                # for every other count of that category (French 0, Russian 21), where "Un dossier" is wrong, so a
+                # person writes words that fit them. Written into an exact "=N" form that Flutter shows for its own
+                # count alone, the text is right as it stands: restored word for word.
+                if target.selector.startswith("=") and not _exact_form_shared(target, new_block, locale):
+                    body = previous[old_form.start:old_form.end]
+                else:
+                    raise NoFix(PLURAL_NEEDS_WORDS)
         else:
             # An old keyword text already writes the count the way its value does.
             body = previous[old_form.start:old_form.end]
