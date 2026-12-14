@@ -158,6 +158,11 @@
         "category": "%command.category%"
       },
       {
+        "command": "saropaTranslate.restartHelper",
+        "title": "%command.restartHelper%",
+        "category": "%command.category%"
+      },
+      {
         "command": "saropaTranslate.setupOptions",
         "title": "%command.setupOptions%",
         "category": "%command.category%",

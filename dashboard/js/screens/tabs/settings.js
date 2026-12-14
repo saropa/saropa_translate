@@ -1034,6 +1034,9 @@
       h.openProjects ? kit.button({ label: t("settings.dev.open_projects"), icon: "go-to-file", busyOnClick: false,
         onClick: openProjects }) : null,
       // The act that clears the warning is the blue one (UI guide 5.2).
+      // The act that clears the agent-session warning: stops the helper and starts a clean one.
+      h.restart ? kit.button({ label: t("settings.helper.restart"), kind: "secondary", icon: "refresh",
+        onClick: function () { context.op("helperRestart"); } }) : null,
       h.retry ? kit.button({ label: t(again ? "settings.idle.retry" : "settings.helper.try_again"), kind: !again ? "action" : "secondary",
         icon: "refresh", disabled: h.busy, onClick: function () { context.op("idleRetry"); } }) : null,
       h.stop ? kit.button({ label: t("settings.helper.stop"), kind: "secondary", icon: "debug-stop",
@@ -1049,6 +1052,8 @@
         busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } }) : null
     ].filter(Boolean);
     if (buttons.length) { parts.push(el("div", { class: "set-row" }, buttons)); }
+    // What the last restart left to say: restarted by itself, or a job runs so nothing was stopped, or it failed.
+    if (h.restartNote) { parts.push(el("p", { class: "set-row", text: t("settings.helper.restart_" + h.restartNote) })); }
     // A Stop that did not work says so here, under its button, with what to do.
     if (h.stopFailed) { parts.push(el("p", { class: "set-row", role: "alert", text: t("settings.helper.stop_failed") })); }
     return parts;

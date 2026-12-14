@@ -26,7 +26,9 @@ import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
 import { LiveLog, lastLine, openLiveLog } from "../logFile";
-import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, USER_CONFIG_NAMES, childEnvFor, withoutAgentMarkers } from "../pageGate";
+import { childEnvFor, isAgentMarker, withoutAgentMarkers } from "../pageGate";
+import { StatusDoc } from "../types";
+import { HelperRestarter, RestartResult } from "./helperRestart";
 
 /**
  * What a click on Start or Stop ends with. `why` is a code, not a sentence: the screen turns it into a
@@ -58,6 +60,22 @@ export interface HelperControl {
   lostLock?(): boolean;
   /** Stop a helper this window did not start (`daemon stop`). */
   stopElsewhere?(): Promise<HelperOutcome>;
+  /**
+   * Stop whichever helper runs (this window's or another's), then start one without the agent markers. For a
+   * helper that was started from an AI agent session and refuses every job.
+   */
+  restart?(): Promise<HelperOutcome>;
+  /**
+   * Replace the helper when its status says it refuses jobs as an agent session (helperRestart.ts). *forced*: the
+   * person pressed again after being told a job runs. "busy" ends nothing.
+   */
+  restartRefused?(forced: boolean): Promise<RestartResult>;
+  /** Run the once-per-window automatic restart when the status calls for it. */
+  autoRestartRefused?(): Promise<RestartResult>;
+  /** What the card says about the last restart ("auto", "busy", "failed" or ""). */
+  restartNote?(): "" | "auto" | "busy" | "failed";
+  /** Tell the restarter about a new status document (clears a stale note). */
+  statusSeen?(doc: StatusDoc | null): void;
 }
 
 /** `daemon serve` ends with this code when another helper holds the lock (cmd_daemon.ALREADY_RUNNING). */
@@ -83,6 +101,8 @@ export interface HelperServiceDeps {
   logRoot?(): string;
   /** How long Start waits for a helper that dies at once (milliseconds); 3000 by default. */
   settleMs?: number;
+  /** The helper's last status document, for the restart decision; absent: no restart is ever decided. */
+  doc?(): StatusDoc | null;
 }
 
 /** The environment variable naming the helper's log file (cmd_daemon.HELPER_LOG_ENV): the helper writes no second one. */
@@ -90,12 +110,9 @@ export const HELPER_LOG_ENV = "SAROPA_HELPER_LOG";
 
 /** The agent markers present in an environment, by name (the helper's jobs are refused while any is set). */
 export function agentMarkers(env: Record<string, string | undefined>): string[] {
-  return Object.keys(env).filter((k) => {
-    const name = k.toUpperCase();
-    // The person's own Claude Code settings are not agent markers (pageGate USER_CONFIG_NAMES).
-    return env[k] !== undefined && !USER_CONFIG_NAMES.includes(name)
-      && (AGENT_MARKER_NAMES.includes(name) || AGENT_MARKER_PREFIXES.some((p) => name.startsWith(p)));
-  });
+  // One list, one case rule: pageGate.isAgentMarker is the only place the marker names live (it already keeps the
+  // person's own Claude Code settings), so the log line can never name a different set than the one removed.
+  return Object.keys(env).filter((k) => env[k] !== undefined && isAgentMarker(k));
 }
 
 /** The arguments after translate.py. --no-browser: the screen is the helper's front door, not a web page. */
@@ -123,7 +140,28 @@ export class HelperService implements HelperControl {
   /** The last start lost the lock to another helper; cleared by the next start. */
   private yielded = false;
 
-  constructor(private readonly deps: HelperServiceDeps) {}
+  /** Decides and runs the replacement of a helper that refuses jobs as an agent session. */
+  private readonly restarter: HelperRestarter;
+
+  constructor(private readonly deps: HelperServiceDeps) {
+    this.restarter = new HelperRestarter({ doc: () => deps.doc?.() ?? null, restart: () => this.restart(), log: deps.log });
+  }
+
+  restartRefused(forced: boolean): Promise<RestartResult> {
+    return this.restarter.byClick(forced);
+  }
+
+  autoRestartRefused(): Promise<RestartResult> {
+    return this.restarter.auto();
+  }
+
+  restartNote(): "" | "auto" | "busy" | "failed" {
+    return this.restarter.note();
+  }
+
+  statusSeen(doc: StatusDoc | null): void {
+    this.restarter.seen(doc);
+  }
 
   owned(): boolean {
     return this.child !== null;
@@ -299,6 +337,34 @@ export class HelperService implements HelperControl {
     this.child = null;
     (this.deps.kill ?? ((c) => void c.kill()))(child);
     return Promise.resolve({ ok: true, why: "" });
+  }
+
+  /**
+   * Stop then start. Fix (owner: every run refused as an agent session): a helper started before the marker strip, or
+   * by a window with a bad environment, refuses for as long as it lives, and a plain start finds it still holding the
+   * lock. The old helper is stopped first (this window's own: killed, then awaited so the lock is free; another's:
+   * `daemon stop`), then the new one starts from this window's stripped environment (start()).
+   */
+  async restart(): Promise<HelperOutcome> {
+    const own = this.child;
+    if (own) {
+      // Awaited: a start while the old process still holds the lock would end at once as "already running".
+      const ended = new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 10_000);
+        own.once("exit", () => { clearTimeout(timer); resolve(); });
+      });
+      const out = await this.stop();
+      if (!out.ok) {
+        return out;
+      }
+      await ended;
+    } else {
+      const out = await this.stopElsewhere();
+      if (!out.ok) {
+        return out;
+      }
+    }
+    return this.start();
   }
 
   /** Window closing: the helper this window started goes with it. */

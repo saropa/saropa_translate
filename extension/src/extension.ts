@@ -78,6 +78,7 @@ import { CancelOutcome, failureOutcome, FINAL_JOB_STATES, jobName } from "./serv
 import { plainProblems } from "./services/refusalWords";
 import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
+import { restartDecision } from "./services/helperRestart";
 import { HelperReport, ensureHelper, startForQueuedJobs } from "./services/helperEnsure";
 import { HelperMonitor } from "./services/helperMonitor";
 import { IdleRuns } from "./services/idleRuns";
@@ -357,6 +358,8 @@ class Extension {
       fallbackNotice: (text) => void vscode.window.showWarningMessage(text),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
+      // The restart decision reads the helper's last status (idle_check.refused, running jobs).
+      doc: () => this.lastStatus,
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined),
       // The helper's own output goes to a live log in the hub data folder (owner: "nothing for me to inspect").
       logRoot: () => this.data() });
@@ -1933,6 +1936,8 @@ class Extension {
     // does; the row element VS Code passes is what marks the call as that click (translateNow).
     register("saropaTranslate.translateNow", (row?: unknown) => this.translateNow(row));
     register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
+    // The button of a run card refused as an agent session: stop the helper and start a clean one (Restart Background Helper).
+    register("saropaTranslate.restartHelper", () => this.restartHelperByClick());
     // A tool inside the extension is never "located" by hand, so its menu entries hide.
     void vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBundled());
     this.startChecks();
@@ -2297,6 +2302,9 @@ class Extension {
       }
     }
     this.lastStatus = doc;
+    // A helper that refuses jobs as an agent session is replaced by itself, once per window, when no job runs.
+    this.helperService.statusSeen(doc);
+    void this.autoRestartRefusedHelper();
     this.tellFollowers(doc);
     this.suite.statusChanged(doc);
     // W7: the home's "Also running" follows the helper's jobs (an unchanged list posts nothing).
@@ -2330,6 +2338,9 @@ class Extension {
         if (!this.lastStatus && !(await this.helperUp())) {
           return { helperDown: true, problem: t("The background helper did not start, so nothing was added to the line. It needs Python to start.") };
         }
+        // A helper that still refuses as an agent session is replaced before the job is sent (once per window), so this
+        // click is not refused for a fault the extension can clear itself.
+        await this.autoRestartRefusedHelper();
         const bridge = this.bridge();
         // The helper stopped between the poll and the click: said in words, and the next click starts it again.
         if (!bridge) {
@@ -2850,6 +2861,52 @@ class Extension {
       await this.openFile(result.log);
     }
     return false;
+  }
+
+  /**
+   * Replace a helper that refuses every job as an agent session (the status says so), once per window and never over a
+   * running job. Fixture mode serves recorded documents, so nothing real is restarted there. The card shows the note.
+   */
+  private async autoRestartRefusedHelper(): Promise<void> {
+    if (this.scheduler.frozen || restartDecision(this.lastStatus, false).action === "none") {
+      return;
+    }
+    const result = await this.helperService.autoRestartRefused();
+    if (result.result === "none") {
+      return;
+    }
+    this.log.appendLine(`helper refused jobs as an agent session: automatic restart ${result.result}`);
+    // The settings card carries the note and the new helper's state; the poll reads the new helper at once.
+    this.screens.sendTab("settings", true);
+    if (result.result === "restarted") {
+      await this.refresh(false);
+    }
+  }
+
+  /**
+   * The Restart Background Helper button (run cards, the helper card, the failure notice). A running job is named and
+   * the helper is left alone until the person presses Restart Anyway.
+   */
+  private async restartHelperByClick(forced = false): Promise<void> {
+    const result = await this.helperService.restartRefused(forced);
+    this.screens.sendTab("settings", true);
+    if (result.result === "busy") {
+      const anyway = t("Restart Anyway");
+      const picked = await vscode.window.showWarningMessage(
+        t("A translation is running in the background helper. Restarting stops it; it can be resumed afterwards."), anyway);
+      if (picked === anyway) {
+        await this.restartHelperByClick(true);
+      }
+      return;
+    }
+    if (result.result === "failed") {
+      void vscode.window.showErrorMessage(t("The background helper could not be restarted. Press Stop Background Helper in Setup > Settings, then start the job again."));
+      return;
+    }
+    if (result.result === "restarted") {
+      await this.refresh(false);
+      void vscode.window.showInformationMessage(t("The background helper was restarted. Start the job again."));
+    }
   }
 
   /** True once the first PC check of this window was looked at for waiting jobs. */

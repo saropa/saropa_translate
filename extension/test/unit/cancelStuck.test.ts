@@ -156,14 +156,14 @@ describe("a click on Cancel This Job", () => {
 
   // Owner bug: the agent-session refusal was wrapped as "refused this: <sentence>." (two periods), named an
   // environment variable and told the person to refresh status with no button.
-  it("shows the agent-session refusal as its own sentence, once-ended, with Open Settings", () => {
+  it("shows the agent-session refusal as its own sentence, once-ended, with Restart Background Helper", () => {
     const agent: BridgeAnswer = { type: "answer", id: 0, ok: false,
       error: { message: "x", code: "refused", problems: [AGENT_REFUSAL_HELPER], status: 409 } };
     const out = failureOutcome(agent, t);
     assert.equal(out.text, AGENT_REFUSAL_HELPER);
     assert.ok(!out.text.endsWith(".."));
     assert.doesNotMatch(out.text, /CLAUDE|Refresh status|try again/i);
-    assert.deepEqual(out.fix, { label: "Open Settings", tab: "settings" });
+    assert.deepEqual(out.fix, { label: "Restart Background Helper", command: "saropaTranslate.restartHelper" });
     // The terminal wording is recognized the same way.
     assert.equal(isAgentRefusal(AGENT_REFUSAL_TERMINAL), true);
     // The twin of schema.agent_refusal: the exact sentences the Python test pins.

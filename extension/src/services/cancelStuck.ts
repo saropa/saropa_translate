@@ -140,7 +140,9 @@ export function failureOutcome(answer: BridgeAnswer | null, t: Translate, logPla
   // The agent-session refusal is already a whole sentence (what failed, why, what to do): shown as it is, with the
   // button for the one place it names. Fix: it was wrapped as "refused this: <sentence>." and so ended in two periods.
   if (why && isAgentRefusal(why)) {
-    return { severity: "error", text: why, fix: { label: t("Open Settings"), tab: "settings" } };
+    // Fix (owner: every run refused as an agent session): the button performs the step (stop the helper, start a clean
+    // one) instead of sending the person to Settings to find the Stop button.
+    return { severity: "error", text: why, fix: { label: t("Restart Background Helper"), command: "saropaTranslate.restartHelper" } };
   }
   // Fix (style guide 7.15): a bare "Refused: ..." never said what failed or what to do next. The trailing period of
   // the helper's own sentence is dropped so the wrapper's closing period is the only one.

@@ -1507,7 +1507,8 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   /** This window's own helper (or not), with an optional log file. */
   const helperOf = (mine: boolean, log: string | null = null): HelperControl => ({ owned: () => mine, logFile: () => log,
     start: () => Promise.resolve({ ok: true, why: "" }), stop: () => Promise.resolve({ ok: true, why: "" }),
-    stopElsewhere: () => Promise.resolve({ ok: true, why: "" }) });
+    stopElsewhere: () => Promise.resolve({ ok: true, why: "" }),
+    restartRefused: () => Promise.resolve({ result: "restarted" as const, running: 0 }) });
   const cardOf = (l: ReturnType<typeof screen>) =>
     l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
   const buttons = (l: ReturnType<typeof screen>, label: string) =>
@@ -1627,11 +1628,12 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     for (const mine of [true, false]) {
       // No words from the helper are needed: the code alone decides.
       const l = draw({ phase: "blocked", why: "refused", problems: [], refusal: AGENT_SESSION }, "running", mine);
-      assert.ok(cardOf(l).textContent.includes("Press Stop Background Helper; a new one starts from this window by itself."), cardOf(l).textContent);
+      assert.ok(cardOf(l).textContent.includes("Press Restart Background Helper to start a clean one."), cardOf(l).textContent);
       assert.equal(buttons(l, "Try Again"), 0);
-      // Owner bug: the line said "close VS Code" with no button. Stop Background Helper now clears it for this window's
-      // own helper and for one started elsewhere alike (a new start has the agent markers removed).
-      assert.equal(buttons(l, "Stop Background Helper"), 1);
+      // Owner bug: the line said "close VS Code" with no button. Restart Background Helper stops this window's own helper,
+      // or one started elsewhere, and starts one with the agent markers removed; it replaces Stop for this line.
+      assert.equal(buttons(l, "Restart Background Helper"), 1);
+      assert.equal(buttons(l, "Stop Background Helper"), 0);
     }
   });
 
@@ -1644,7 +1646,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
       const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state());
       assert.ok(cardOf(l).textContent.includes("it was started from an AI agent session"), cardOf(l).textContent);
       assert.ok(!cardOf(l).textContent.includes("Background helper running."));
-      assert.equal(buttons(l, "Stop Background Helper"), 1);
+      assert.equal(buttons(l, "Restart Background Helper"), 1);
     }
     // Without the refusal the switch off stays the plain, neutral "running".
     const calm = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ on: false, phase: "off", why: "" }), helperState: "running",
@@ -2421,7 +2423,7 @@ describe("settings tab: every warning names its fix (7.11)", () => {
     "outdated_other", "refused_own", "refused_other", "agent_session", "no_projects"]) {
     it(`helper warning "${code}" has a line and a header that say what to do`, () => {
       assert.match(strings[`settings.helper.${code}`], /\b(Press|press|Close)\b/);
-      assert.match(strings[`settings.helper_head.${code}`], /(Try Again|Change Tool Location|Open Projects|Stop Background Helper|Close)/);
+      assert.match(strings[`settings.helper_head.${code}`], /(Try Again|Change Tool Location|Open Projects|Stop Background Helper|Restart Background Helper|Close)/);
     });
   }
   it("the override warning has a sentence for the case with no command to copy", () => {

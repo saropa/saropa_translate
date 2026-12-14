@@ -55,6 +55,7 @@
   "command.resumeRun": "Resume the paused translation run",
   "command.translateNow": "Translate the waiting texts",
   "command.refreshScreen": "Refresh screen",
+  "command.restartHelper": "Restart Background Helper",
   "config.setup.developerFunctions": "Show the tool's own developer functions on the screens. On by itself when the open folder is Saropa Translate itself.",
   "command.refreshSetup": "Refresh setup status",
   "command.refreshAudit": "Refresh check results",

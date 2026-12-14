@@ -30,7 +30,7 @@ import { fileName } from "../../paths";
 import { ollamaUpSince } from "../ollamaStart";
 import { approvalKey, approvalStaleFor, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
-import { HelperView, helperStop, helperView } from "./helperClick";
+import { HelperView, helperRestart, helperStop, helperView } from "./helperClick";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -165,6 +165,8 @@ interface Memory {
   confirmItem?: string | null;
   /** The last Stop Background Helper click did not stop it. */
   stopFailed?: boolean;
+  /** The first Restart Background Helper press found a job running: the next press restarts anyway. */
+  restartWarned?: boolean;
   /** The setup item whose fix is running now. */
   fixing?: string | null;
   /** How the last fix ended, shown in the item's row (at the top of the list once the item is gone). */
@@ -2691,6 +2693,14 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     // The background card's Stop, offered only with the idle switch off. There is no Start: the switch starts it.
     // A failed stop is said on the card, under the button that was pressed.
     memoryOf(ctx).stopFailed = !(await helperStop(ctx));
+  } else if (op === "helperRestart") {
+    // Restart Background Helper: stop the helper that refuses jobs as an agent session and start a clean one. With a job
+    // running the first press only says so (nothing is stopped); the second press, answered by the same card, restarts.
+    const outcome = await helperRestart(ctx, memoryOf(ctx).restartWarned === true);
+    memoryOf(ctx).restartWarned = outcome === "busy";
+    // A failed restart is said by the card's own restart note (helper.restartNote), not the failed-stop line.
+    ctx.refresh();
+    return;
     ctx.refresh();
     return;
   } else if (op === "release" && ctx.dev) {
@@ -2876,6 +2886,7 @@ export const controller: TabController = {
         return "section:" + BACKGROUND_SECTION;
       case "approve":
         // The open project's own button runs in the "This project" section's approval slot. No other
+      case "helperRestart":
         // project can be approved here (UI plan 4.3b P9).
         return a.open === true ? OPEN_APPROVAL_KEY : null;
       case "oneClick":

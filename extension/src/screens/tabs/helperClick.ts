@@ -10,6 +10,7 @@
  */
 import { IdleRunsView, IdleSkip } from "../../services/idleRuns";
 import { HelperState } from "../../services/helperMonitor";
+import { REFUSED_AGENT_SESSION } from "../../services/helperRestart";
 import { StatusLevel } from "../status";
 import { TabContext } from "../tab";
 
@@ -25,7 +26,7 @@ export type HelperCode =
   | "outdated_own" | "outdated_other" | "refused_own" | "refused_other" | "agent_session" | "no_projects";
 
 /** The helper's code for "started from an AI agent session" (daemon/idle_jobs.py REFUSED_AGENT_SESSION). */
-export const AGENT_SESSION = "agent_session";
+export const AGENT_SESSION = REFUSED_AGENT_SESSION;
 
 /** Lines about a helper this window did not start, which Stop Background Helper ends (`daemon stop`). */
 const STOPS_ELSEWHERE: readonly HelperCode[] = ["silent_other", "outdated_other", "refused_other", "agent_session"];
@@ -45,6 +46,10 @@ export interface HelperView {
   skipped: IdleSkip[];
   retry: boolean;
   stop: boolean;
+  /** Restart Background Helper: the helper refuses every job as an agent session, and a restart clears it. */
+  restart: boolean;
+  /** What the last restart left to say: "auto" (restarted by itself), "busy" (a job runs), "failed", or "". */
+  restartNote: "" | "auto" | "busy" | "failed";
   openProjects: boolean;
   changeTool: boolean;
   /** The token of the helper's log file, for Open Log; null when there is none to open. */
@@ -148,11 +153,10 @@ function levelOf(code: HelperCode, on: boolean): StatusLevel | null {
  * lets a fresh one start, and when it runs with the switch off, so there is always a way to restart one.
  */
 function canStop(ctx: TabContext, code: HelperCode, on: boolean, owned: boolean): boolean {
-  // Owner bug: the agent-session line told the person to close VS Code and offered no button. Stopping the helper
-  // clears it for this window's own helper too: the next start (the idle switch's own) comes up without the agent
-  // markers (services/helper.ts), so "restart" is no longer needed.
-  if (owned && code === "agent_session") {
-    return true;
+  // The agent-session line has its own Restart button (restart), which replaces Stop: a restart stops the helper
+  // and starts one without the agent markers at once, with the switch on or off.
+  if (code === "agent_session") {
+    return false;
   }
   if (owned) {
     return !on && (code === "running" || code === "silent_off");
@@ -179,11 +183,25 @@ export function helperView(ctx: TabContext): HelperView {
     skipped: code === "no_projects" ? idle?.skipped ?? [] : [],
     retry: !!ctx.idleRuns && !!idle?.on && RETRIES.includes(code),
     stop: canStop(ctx, code, !!idle?.on, owned),
+    restart: code === "agent_session" && !!ctx.helper?.restartRefused,
+    restartNote: ctx.helper?.restartNote?.() ?? "",
     openProjects: code === "no_projects",
     changeTool: code === "no_tool",
     logRef: log ? ctx.ref(log) : null,
     openFolder: LOGGED.includes(code) && !log && !!ctx.revealFolder && !!idle?.logFolder,
   };
+}
+
+/**
+ * Restart the helper that refuses jobs as an agent session. "busy": a job runs, nothing was stopped, and the person is
+ * told; pressing again (forced) restarts anyway. Returns what happened so the card can say it.
+ */
+export async function helperRestart(ctx: TabContext, forced: boolean): Promise<"none" | "busy" | "restarted" | "failed"> {
+  const result = await ctx.helper?.restartRefused?.(forced);
+  // No stopped() here: the restart already started the new helper, and the poll reads it at once.
+  ctx.helperStatus?.poll();
+  ctx.refresh();
+  return result?.result ?? "none";
 }
 
 /**
