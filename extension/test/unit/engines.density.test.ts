@@ -102,6 +102,13 @@ function visibleControls(root: FakeElement): FakeElement[] {
 }
 
 /** A screen showing a state, with the tab's own element to count in (the frame's header buttons are not the tab's). */
+/** The folder rows the extension sends (enginesFolders.ts): the model folder with its buttons beside the path. */
+const folderRows = (over: Record<string, unknown> = {}, level = "ok") => ({ level, rows: [{ id: "ollama_models", label: "engines.folderrow.ollama_models",
+  path: "F:\\Ollama", exists: true, size: "120.0 GB", free: "7.4 GB", drive: "F:", missing: null, warning: null, note: null,
+  buttons: [{ op: "folderChange", label: "engines.folder.change", args: { id: "ollama_models" } },
+    { op: "folderDefault", label: "engines.folderrow.use_default", args: { id: "ollama_models" } }],
+  outcome: null, undo: null, busy: false, ...over }] });
+
 function draw(state: Record<string, unknown>) {
   const l = load();
   l.send({ type: "tab", tab: "engines", state, version: 1 });
@@ -274,10 +281,17 @@ describe("engines density: every moved item is still in an expander named for it
     assert.ok(tools.findAll((e) => e.tagName === "button").length >= 2);
   });
 
-  it("folders and disk keeps the change-folder control, with the rest in three labelled expanders", () => {
-    const d = opened();
+  it("folders and disk keeps each folder's row with its buttons beside the path, with the rest in labelled expanders", () => {
+    const state = rich();
+    state.folderRows = folderRows();
+    const d = draw(state);
+    openAll(d.screen);
     const folders = byClass(d.screen, "engines-section-folders")[0];
-    assert.ok(folders.findAll((e) => e.tagName === "button" && e.textContent === "Change Folder").length === 1);
+    const change = folders.findAll((e) => e.tagName === "button" && e.textContent === "Change Folder");
+    assert.equal(change.length, 1);
+    // Rule R1: the button stands in the same row as the full path it changes.
+    const row = byClass(folders, "engines-folder-row")[0];
+    assert.ok(row.textContent.includes("F:\\Ollama") && row.findAll((e) => e === change[0]).length === 1);
     const labels = byClass(folders, "engines-more").map((m) => m.findAll((e) => e.tagName === "summary")[0].textContent);
     for (const want of ["Unused model files", "About the model list"]) {
       assert.ok(labels.some((x) => x.startsWith(want)), want + " in " + labels.join(" | "));

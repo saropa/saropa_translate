@@ -1030,7 +1030,8 @@
    * default), plus "Other folder…", which opens VS Code's own folder picker.
    */
   function blobsDest(ctx, s) {
-    const select = el("select", { class: "engines-select", "aria-label": ctx.t("engines.blobs.move_to") },
+    // The label names the folder the models leave, so the select is never a bare "Move to" (rule R1).
+    const select = el("select", { class: "engines-select", "aria-label": ctx.t("engines.blobs.move_to_from", { folder: s.path }) },
       s.dests.map(function (d) { return el("option", { value: d.path, text: d.path, selected: d.selected }); })
         .concat([el("option", { value: "", text: ctx.t("engines.blobs.dest_other") })]));
     select.addEventListener("change", function () { ctx.op("blobsDest", { path: s.path, dest: select.value }); });
@@ -1056,14 +1057,14 @@
         all.indeterminate = !s.allChecked && models.some(function (m) { return m.checked; });
         return el("li", { class: "engines-blobs-model" }, [el("label", {}, [all, el("span", { text: " " + ctx.t(s.pickAll.label) })])]);
       })()] : []).concat(models.map(function (m) { return blobsModel(ctx, m, pickable); }))) : null;
-    const anyChecked = models.some(function (m) { return m.checked; });
     const out = s.outcome;
     return el("li", { class: "engines-blobs-store" }, [
       el("span", { class: "engines-blobs-path", text: s.path }), el("span", { class: "kit-muted", text: " " + facts }),
       list,
       // Neutral information (not a warning): why this folder has no checkboxes; its Move and Delete are right below.
       s.unreadable ? el("span", { class: "kit-muted engines-blobs-dest", text: ctx.t("engines.blobs.models_unreadable") }) : null,
-      pickable && anyChecked && s.dests && s.dests.length ? blobsDest(ctx, s) : null,
+      // Shown with the row's path and buttons from the start, so the destination is visible before a model is ticked.
+      pickable && s.dests && s.dests.length ? blobsDest(ctx, s) : null,
       // Open Folder leads the row's buttons (every row has it, the folder in use included: finding a folder changes
       // nothing), then the row's own changes. An older host sends no `open`, so only the changes are drawn.
       s.open || s.actions.length ? el("span", { class: "kit-actions" }, (s.open ? [blobsButton(ctx, s.open)] : [])
@@ -1322,7 +1323,7 @@
     const sizeCount = v.sizes ? v.sizes.fit.length + v.sizes.tooBig.length : 0;
     const advanced = kit.fold({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engines-llama-advanced",
       count: sizeCount, countLabel: kit.tp("engines.count.sizes", sizeCount),
-      children: llamaAdvanced(ctx, v, whole, locked, drawnOps, ollamaUp).filter(Boolean) });
+      children: llamaAdvanced(ctx, v, whole, locked, ollamaUp).filter(Boolean) });
     const box = el("div", { class: "engines-blobs engines-llama", "aria-label": ctx.t("engines.llamacpp.title", { name: v.name }) },
       body.concat([advanced.node]).filter(Boolean));
     // An optional offer is plain information; a warning or the model in use is marked.
@@ -1335,7 +1336,7 @@
    * The larger model's Advanced section: how to run it (with the Ollama row's facts and menu), the split way's
    * memory, program and size, and the folder with its buttons. Flat headings, no boxes.
    */
-  function llamaAdvanced(ctx, v, whole, locked, drawnOps, ollamaUp) {
+  function llamaAdvanced(ctx, v, whole, locked, ollamaUp) {
     const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
     const out = [];
     if (whole && v.ways.length) {
@@ -1365,18 +1366,8 @@
         : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })));
     }
     out.push(llamaSizes(ctx, v, locked));
-    // Where llama.cpp and the model files are or go; each path is named here only.
-    const places = v.places.map(function (place) {
-      return el("p", {}, [el("span", { text: ctx.t(place.key) + " " }), el("code", { class: "engines-blobs-path", text: place.path })]);
-    });
-    const note = v.move && v.move.note ? muted(ctx.t(v.move.note.key, v.move.note.params)) : null;
-    // Buttons a warning above already offers are left out, so no button stands twice in the card.
-    const buttons = v.folderButtons.concat(v.move ? [v.move.button] : []).filter(function (b) { return !drawnOps[b.op]; });
-    if (places.length || note || buttons.length) {
-      out.push(el("h4", { class: "engines-blobs-head", text: ctx.t("engines.llamacpp.folder_title") }));
-      out.push.apply(out, places);
-      out.push(note, locked || !buttons.length ? null : el("div", { class: "kit-actions" }, buttons.map(function (b) { return llamaButton(ctx, b); })));
-    }
+    // The folders of llama.cpp (paths, size, free space, Choose Folder, Use Default Folder, Move llama.cpp) are rows of
+    // "Folders and disk": each button stands beside the path it changes (rule R1), so none is drawn here.
     return out;
   }
 
@@ -1848,10 +1839,9 @@
         }) });
     }
     if (view.machine.storePath && view.machine.lowDisk) {
-      // The how-to is always open while the disk is low, so the button only has to bring it into view.
-      // The button only opens the steps (Ollama's folder is changed by the person), so it says that.
+      // The row's own warning and its Change Folder button are always drawn, so the button only brings them into view.
       out.push({ level: "attention", text: ctx.t("engines.folder.low_short"), key: "disk",
-        control: closedButton(ctx.t("engines.folder.show_steps"), "secondary", function () { scrollToPart("diskFolder"); }) });
+        control: closedButton(ctx.t("engines.folder.show_steps"), "secondary", function () { scrollToPart("folderRows"); }) });
     }
     const online = view.online;
     if (online.state === "failed" || online.state === "offline") {
@@ -1895,7 +1885,6 @@
     const menus = {};
     const drawn = {};
     // Whether the person opened the change-folder help (it is always open while the disk is low).
-    let diskOpen = false;
     let picker = null;
     // The open confirmation's bar and the data it was drawn from (see placeConfirm).
     let confirmNode = null;
@@ -1988,39 +1977,47 @@
     }
 
     /**
-     * The model folder's control under the Models header: one line saying what is needed, a Change
-     * folder toggle and Copy setting. Ollama reads its folder only at start, and the hub never edits
-     * Ollama's own settings, so the fix is the person's, with the exact text ready to copy.
+     * The folder rows of "Folders and disk" (extension/src/screens/tabs/enginesFolders.ts): one row per folder with its
+     * FULL path, size and the free space of its drive, and the buttons that change it beside that path (style guide
+     * rule R1: no Change button without the value it acts on). The host links every path that exists, so it opens in
+     * File Explorer; a missing folder stays plain text with one sentence saying what to do. A row's warning has its
+     * fix in the same row. The run bar and questions of the rows open in the slot at the bottom.
      */
-    function diskFolder(ctx, d) {
-      // The help (and its Copy box) exists only while shown, so a closed control adds nothing to the page.
-      const help = function () {
-        return el("div", { class: "engines-disk-folder-body" }, [
-          el("p", { class: "kit-muted", text: ctx.t(d.low ? "engines.folder.low" : "engines.folder.explain") }),
-          el("p", { class: "kit-muted", text: ctx.t("engines.folder.how") }),
-          // Copy holds the variable name alone: that is the literal a person pastes into the Name field of the
-          // environment-variable dialog. The old "=<new folder>" tail was a placeholder that had to be edited out.
-          commandBox(ctx, "OLLAMA_MODELS")]);
-      };
-      const card = el("div", { class: "engines-disk-folder" });
-      const draw = function () {
-        const toggle = kit.button({ label: ctx.t("engines.folder.change"), kind: "secondary", busyOnClick: false,
-          onClick: function () { diskOpen = !diskOpen; draw(); } });
-        // Fix: while the disk is low the help is always open, so the toggle did nothing on click (a silent
-        // control). It is drawn only when the help can really open and close.
-        card.replaceChildren();
-        if (!d.low) { card.appendChild(el("div", { class: "kit-actions" }, [toggle])); }
-        // A low disk keeps the fix open: the warning must never show without its remedy.
-        if (d.low || diskOpen) { kit.append(card, help()); }
-      };
-      draw();
-      // Always inside a framed card: unframed, the control floated loose in the page. Neutral when the disk is fine
-      // (a fact, not a status); attention only when the disk is low, and then the help below is open (its fix).
-      // Fix: the card had no title, so Change Folder stood alone with nothing saying which folder it changes. It has
-      // the same title and one-sentence intro as the program folder and disk space parts beside it.
+    function folderRows(ctx, v) {
+      const rows = v.rows.map(function (r) { return folderRow(ctx, r); });
+      // Always inside one framed card: attention only while a row warns (and then the fix is in that row).
+      const list = el("ul", { class: "engines-folder-rows" }, rows);
       return [el("h3", { class: "engines-section-title", text: ctx.t("engines.folder.section") }),
         el("p", { class: "kit-muted", text: ctx.t("engines.folder.intro") }),
-        kit.statusFrame(card, d.low ? "attention" : "neutral")];
+        kit.statusFrame(el("div", { class: "engines-disk-folder" }, [list, slot("folderRows")]), v.level === "attention" ? "attention" : "neutral")];
+    }
+
+    /** One folder row: name, path, facts, what a missing folder needs, the warning, then buttons, result and Undo. */
+    function folderRow(ctx, r) {
+      const facts = [r.size ? ctx.t("engines.folderrow.size", { size: r.size }) : null,
+        r.free ? ctx.t(r.drive ? "engines.folderrow.free" : "engines.folderrow.free_plain", { free: r.free, drive: r.drive || "" }) : null]
+        .filter(Boolean).join(" \u00b7 ");
+      const out = r.outcome;
+      return el("li", { class: "engines-folder-row", dataset: { folder: r.id } }, [
+        el("strong", { text: ctx.t(r.label) }),
+        // The full path as plain text: the host turns a path that exists into a link that opens it.
+        el("span", { class: "engines-blobs-path", text: " " + (r.path || "") }),
+        facts ? el("span", { class: "kit-muted", text: " " + facts }) : null,
+        // A folder that does not exist yet is plain information with what to do, not a warning.
+        r.missing ? el("p", { class: "kit-muted", text: ctx.t(r.missing) }) : null,
+        r.warning ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.icon("warning", { tone: "warn" }), el("span", { text: " " + ctx.t(r.warning) })]) : null,
+        r.note ? el("p", { class: "kit-muted", text: ctx.t(r.note.key, r.note.params) }) : null,
+        // While a step runs the buttons give way to its status line (one thing at a time on a row).
+        r.busy ? el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.folderrow.working") })])
+          : r.buttons.length ? el("div", { class: "kit-actions" }, r.buttons.map(function (b) {
+            return kit.button({ label: ctx.t(b.label), kind: "secondary", onClick: function () { ctx.op(b.op, b.args || null); } });
+          })) : null,
+        // What the last step did, right on the row: the result sentence, its log, and Undo for a reversible change.
+        out ? el("p", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
+          out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            onClick: function () { ctx.openRef(out.logRef); } }) : null]) : null,
+        r.undo && !r.busy ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t(r.undo.label), kind: "secondary",
+          onClick: function () { ctx.op(r.undo.op, r.undo.args || null); } })]) : null].filter(Boolean));
     }
 
     /** The inline language picker of "Use for One Language" (a list, never a typed field). */
@@ -2125,8 +2122,9 @@
         countLabel: kit.tp("engines.count.services", shownEngines.length), note: "", fixes: online });
       const folders = folderFixes(ctx, view);
       sections.folders.node.hidden = !(view.flow.length || view.blobs);
-      // One folder card per store the tab manages: Ollama's data, the program and the model files.
-      const folderCount = [view.ollamaData, view.program, view.blobs].filter(Boolean).length;
+      // The pill counts the folders listed in the rows (R2), else the cards the tab manages; the note keeps the unused-files fact.
+      const cardCount = [view.ollamaData, view.program, view.blobs].filter(Boolean).length;
+      const folderCount = view.folderRows && view.folderRows.rows.length ? view.folderRows.rows.length : cardCount;
       sections.folders.update({ level: warnLevel(folders), count: folderCount, countLabel: kit.tp("engines.count.folders", folderCount),
         note: diskNote(ctx, view.blobs), fixes: folders });
     }
@@ -2156,19 +2154,40 @@
       const data = view.ollamaData || null;
       const program = view.program || null;
       mores.files.node.hidden = !(data || program);
-      mores.files.update({ title: ctx.t("engines.folders.files_more"), count: Number(Boolean(data)) + Number(Boolean(program)),
-        countLabel: kit.tp("engines.count.folders", Number(Boolean(data)) + Number(Boolean(program))), level: (data && warns(data.level)) || (program && warns(program.level)) ? "attention" : null,
+      // The header carries the key fact (hide nothing) and the pill counts what is inside (R2).
+      const filesCount = Number(Boolean(data)) + Number(Boolean(program));
+      mores.files.update({ title: filesTitle(ctx, data, program), count: filesCount,
+        countLabel: kit.tp("engines.count.folders", filesCount), level: (data && warns(data.level)) || (program && warns(program.level)) ? "attention" : null,
         open: Boolean((data && warns(data.level)) || (program && warns(program.level))) });
       const blobs = view.blobs || null;
       mores.cleanup.node.hidden = !blobs;
-      // The stores the last scan found (0 before a scan).
+      // The stores the last scan found (0 before a scan); the title says what the scan found.
       const storeCount = blobs && blobs.result && blobs.result.stores ? blobs.result.stores.length : 0;
-      mores.cleanup.update({ title: ctx.t("engines.folders.cleanup_more"), count: storeCount, countLabel: kit.tp("engines.count.stores", storeCount), level: blobs && warns(blobs.level) ? blobs.level : null, open: Boolean(blobs && warns(blobs.level)) });
+      const unused = blobs && blobs.result && blobs.result.unused ? blobs.result.unused.say.params : null;
+      mores.cleanup.update({ title: cleanupTitle(ctx, blobs, unused), count: storeCount, countLabel: kit.tp("engines.count.stores", storeCount), level: blobs && warns(blobs.level) ? blobs.level : null, open: Boolean(blobs && warns(blobs.level)) });
       const lookup = view.online.state === "failed" || view.online.state === "offline";
       mores.about.node.hidden = false;
-      // Not countable (free text): the pill is the model-list lookup's state.
-      mores.about.update({ title: ctx.t("engines.folders.about_more"),
+      // Not countable (free text): the pill is the model-list lookup's state; the title says when it was listed.
+      mores.about.update({ title: aboutTitle(ctx, view.machine, view.models.length),
         fact: ctx.t(view.online.state === "failed" ? "engines.fact.lookup_failed" : view.online.state === "offline" ? "engines.fact.lookup_offline" : "engines.fact.lookup_ok"), level: lookup ? "attention" : null, open: lookup });
+    }
+
+    /** "Ollama program and its logs", then the program's folder and the logs' size (path and size once, in the header). */
+    function filesTitle(ctx, data, program) {
+      const facts = [program && program.folder ? program.folder : null, data && data.logs ? ctx.t("engines.folders.files_logs", { size: data.logs }) : null].filter(Boolean);
+      return [ctx.t("engines.folders.files_more")].concat(facts).join(" \u00b7 ");
+    }
+
+    /** "Unused model files", then the count and size of what a scan found (or that none was made, or nothing was found). */
+    function cleanupTitle(ctx, blobs, unused) {
+      const fact = !blobs ? "" : unused ? kit.tp("engines.folders.cleanup_found", unused.count, { size: unused.size }) : diskNote(ctx, blobs);
+      return fact ? ctx.t("engines.folders.cleanup_more") + " \u00b7 " + fact : ctx.t("engines.folders.cleanup_more");
+    }
+
+    /** "About the model list", then when it was listed and how many models it holds. */
+    function aboutTitle(ctx, machine, listed) {
+      const fact = machine.listDate ? ctx.t("engines.folders.about_fact", { date: machine.listDate, models: kit.tp("engines.count.models", listed) }) : "";
+      return fact ? ctx.t("engines.folders.about_more") + " \u00b7 " + fact : ctx.t("engines.folders.about_more");
     }
 
     /** True while a run of this screen is under way. */
@@ -2216,7 +2235,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "folderRows", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -2298,14 +2317,16 @@
       // The graphics card is named here only: the larger model's card says nothing about it.
       const facts = view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });
       // The folder Ollama really uses sits beside the free space, so the figure says which drive it is.
-      const disk = !view.machine.freeText ? ""
+      // Fix: the line repeated the model folder's path and free space, which the folder row now shows once beside its buttons.
+      const rowShowsDisk = Boolean(view.folderRows && view.folderRows.rows.some(function (r) { return r.id === "ollama_models" && r.free; }));
+      const disk = !view.machine.freeText || rowShowsDisk ? ""
         : view.machine.storePath ? ctx.t("engines.machine.disk_in", { free: view.machine.freeText, folder: view.machine.storePath })
           : ctx.t("engines.machine.disk", { free: view.machine.freeText });
       // The graphics card and free disk, above the model rows they judge.
       redraw("machine", [facts, disk], function () { return el("p", { class: "kit-muted engines-machine", text: [facts, disk].filter(Boolean).join(" \u00b7 ") }); });
       // The change-folder control: open when the disk is low (it is the fix for that warning), else on request.
-      redraw("diskFolder", view.machine.storePath ? { low: view.machine.lowDisk, source: view.machine.storeSource } : null,
-        function (d) { return diskFolder(ctx, d); });
+      redraw("folderRows", view.folderRows && view.folderRows.rows.length ? view.folderRows : null,
+        function (d) { return folderRows(ctx, d); });
       // One list inside the Models fold, usable models first (UI plan 5.3: no fold inside a fold; the two
       // closed side groups this replaces hid rows two clicks deep).
       const settings = view.settings || null;
@@ -2437,7 +2458,6 @@
         picker = null;
         confirmNode = null;
         confirmKey = null;
-        diskOpen = false;
         shownFolders = 0;
         lastView = null;
         holder = el("div", { class: "kit-tab engines-tab" });
@@ -2488,7 +2508,7 @@
         // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
         // Density limit: the change-folder control stays in the section; the Ollama files, the cleanup and the model
         // list's background each sit in a labeled expander.
-        sections.folders.body.appendChild(part("diskFolder"));
+        sections.folders.body.appendChild(part("folderRows"));
         ["files", "cleanup", "about"].forEach(function (name) { sections.folders.body.appendChild(mores[name].node); });
         ["ollamaData", "program"].forEach(function (name) { mores.files.body.appendChild(part(name)); });
         mores.cleanup.body.appendChild(part("blobs"));

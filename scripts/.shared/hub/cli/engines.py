@@ -19,6 +19,7 @@ Command (``scripts/translate.py engines ...``)::
     engines ollama-move  [--to FOLDER] [--dry-run] [--recover] [--format text|json]
     engines ollama-data  [--clean [--current-logs]] [--dry-run] [--format text|json]
     engines ollama-data-move [--to FOLDER | --undo | --recover | --delete-copy FOLDER] [--dry-run] [--format text|json]
+    engines model-folder (--set FOLDER | --default | --undo CURRENT PREVIOUS) [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -87,6 +88,12 @@ Command (``scripts/translate.py engines ...``)::
   ``--undo`` moves them back, ``--recover`` repairs a run that stopped part way (all three: owner go-ahead).
   ``--delete-copy FOLDER`` deletes an old copy a move or undo left behind. ``--dry-run`` checks and changes nothing.
 
+* ``model-folder`` (Windows) sets or clears the user's OLLAMA_MODELS variable (Folders and disk row: Change, Use Default,
+  Undo; ``hub.engines.model_env``). It never starts, stops or moves anything: Ollama reads the variable at its next
+  start and model files stay where they are. ``--undo CURRENT PREVIOUS`` puts PREVIOUS back (``""``: unset) and refuses
+  when the saved value is no longer CURRENT. ``status`` lists every hub folder with its size and free space under
+  ``folders`` (``hub.engines.folders``).
+
 Every check, download, trial and default change is logged
 (``hub.engines.eventlog``). Exit codes: 0 done; 1 the action ran and failed
 (Ollama error, a damaged file); 2 usage, a refusal or a missing go-ahead.
@@ -104,6 +111,8 @@ from pathlib import Path
 
 from hub import causes
 from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, program_move, signin, startguard, trash, upgrade
+from hub.engines import folders as _folders
+from hub.engines import model_env
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
@@ -117,7 +126,7 @@ NAME = "engines"
 MB = 1_000_000
 HELP = "engines.help"
 ACTIONS = ("status", "online", "pull", "check-model", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
-           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move")
+           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move", "model-folder")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -133,6 +142,13 @@ def _resources():
     from hub.pc_profile.live import SystemResources  # noqa: PLC0415
 
     return SystemResources(collect.default_context())
+
+
+def _user_env():
+    """The user-scope OLLAMA_MODELS store (tests replace this seam: they never touch the real variable)."""
+    from hub.engines import model_env  # noqa: PLC0415
+
+    return model_env.RegistryEnv()
 
 
 def _store_found() -> tuple[Path, str]:
@@ -286,6 +302,12 @@ def configure(parser) -> None:
             act.add_argument("--delete-copy", dest="delete_copy", default=None, metavar="FOLDER",
                              help=t("engines.opt.data_delete_copy"))
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.data_dry"))
+        if name == "model-folder":
+            # One act per run; Undo takes the value it undoes and the one to put back.
+            act = p.add_mutually_exclusive_group(required=True)
+            act.add_argument("--set", dest="set_folder", default=None, metavar="FOLDER", help=t("engines.opt.model_folder_set"))
+            act.add_argument("--default", dest="use_default", action="store_true", help=t("engines.opt.model_folder_default"))
+            act.add_argument("--undo", nargs=2, default=None, metavar=("CURRENT", "PREVIOUS"), help=t("engines.opt.model_folder_undo"))
         if name == "old-strings":
             p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
             p.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
@@ -394,6 +416,13 @@ def load_memory(reader, resources, sizes=None, num_ctx: int = 0, offload_ok: tup
     return rows
 
 
+def _folder_entries(root: Path, store: Path) -> list[tuple[str, Path]]:
+    """The hub's own folders for the Folders and disk rows: the model folder, the logs and the translation cache."""
+    import data_paths  # noqa: PLC0415 - the tool's folder rules (one source)
+
+    return [("ollama_models", store), ("hub_logs", Path(root) / "logs"), ("hub_cache", data_paths.cache_dir())]
+
+
 def gather_status(args, root: Path) -> dict:
     """Everything ``status`` reads, then ``upgrade.build_status``; also logs the check."""
     from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
@@ -435,6 +464,8 @@ def gather_status(args, root: Path) -> dict:
                               "unfinished": program_move.load_journal(_program_state_dir(root))}
     # The Ollama logs and downloads card: sizes, a moved folder, old copies and an unfinished move (read only).
     status["ollama_data"] = _engines_data.overview(root, _platform() == commands.WINDOWS)
+    # Every folder the hub uses with its size and the free space of its drive (Folders and disk rows; read only).
+    status["folders"] = _folders.read(_folder_entries(root, store), resources)
     # The Start at sign-in card: what this user's sign-in entries hold now (read only).
     status["signin"] = signin.read_state(_signin_entries(_platform()), _signin_launch(root))
     # The install checks' kept results (Setup > Engine > Model checks); read only, one small file.
@@ -1971,10 +2002,32 @@ def _ollama_data_move(args, root: Path) -> int:
     return _engines_data.move(args, root, windows=_platform() == commands.WINDOWS, which=_which, no_go=_no_go)
 
 
+def _model_folder(args, root: Path) -> int:
+    """``model-folder``: set or clear the user's OLLAMA_MODELS variable, or undo that (nothing else is touched)."""
+    windows = _platform() == commands.WINDOWS
+    env = _user_env()
+    if args.undo:
+        result = model_env.undo(env, args.undo[0] or None, args.undo[1] or None, windows)
+    elif args.use_default:
+        result = model_env.clear(env, windows)
+    else:
+        result = model_env.set_folder(env, args.set_folder, windows)
+    eventlog.write("engines.model_folder", {"ok": result["ok"], "code": result["code"], "changed": result["changed"]})
+    if args.format == "json":
+        _common.print_json({"schema": "engines-model-folder.v1", **result})
+    elif result["ok"]:
+        _say(t("engines.model_folder.done", folder=result["folder"] or ""))
+    else:
+        _common.err(t(f"engines.model_folder.{result['code']}", folder=result["folder"] or ""))
+    # A refusal exits 2 like the other actions; the JSON document carries the code the screen words.
+    return _common.OK if result["ok"] else _common.USAGE
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "check-model": _check_model, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
             "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move,
-            "ollama-signin": _signin, "ollama-data": _ollama_data, "ollama-data-move": _ollama_data_move}
+            "ollama-signin": _signin, "ollama-data": _ollama_data, "ollama-data-move": _ollama_data_move,
+            "model-folder": _model_folder}
 
 
 def run(args) -> int:

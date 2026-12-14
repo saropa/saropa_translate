@@ -407,6 +407,26 @@
       }
     },
     {
+      "name": "hub_brands",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/brands.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/brands.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
       "name": "hub_lookup",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/lookup.json",

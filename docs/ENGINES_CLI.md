@@ -294,6 +294,21 @@ them. A held file is kept and named with its size. The database, settings, model
 starts it (owner go-ahead; refused while a translation runs or a model is loaded). `large_in_use` lists held current
 logs of 100 MB or more.
 
+## `model-folder` (Windows, schema `engines-model-folder.v1`)
+
+`engines model-folder --set FOLDER | --default | --undo CURRENT PREVIOUS` saves or removes the user's `OLLAMA_MODELS`
+variable (`hub.engines.model_env`; the Folders and disk row's Change, Use Default and Undo). Nothing is started,
+stopped or moved: Ollama reads the variable at its next start and model files stay where they are. `--undo` refuses
+(`code: changed`) when the saved value is no longer CURRENT.
+
+```jsonc
+{"schema": "engines-model-folder.v1", "ok": true, "code": null, "folder": "D:\\Models|null", "previous": "C:\\Old|null", "changed": true}
+{"schema": "engines-model-folder.v1", "ok": false, "code": "not_absolute|not_supported|write_failed|changed", "folder": null, "previous": null, "changed": false}
+```
+
+`status` also carries `folders`: one `{id, path, exists, size_bytes, size_text, free_bytes, free_text, drive}` per hub folder
+(`ollama_models`, `hub_logs`, `hub_cache`); `llamacpp status` carries the same for `llamacpp_models` and `llamacpp_program`.
+
 ## `ollama-data-move` (Windows, schema `engines-ollama-data-move.v1`)
 
 ```jsonc
