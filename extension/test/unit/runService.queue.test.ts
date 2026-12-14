@@ -101,6 +101,27 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(s.state("run")!.waiting, false, "running in the helper now");
   });
 
+  it("accepts a second translation start while the first job is queued or running, and names who is ahead", async () => {
+    const { s, line, changes } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    // The first job runs in the helper; a second click used to be refused as "another run is under way on this screen".
+    line.move("j1", { state: "running" });
+    const second = s.start({ ...TRANSLATE, args: ["run", PROJECT, "--locale", "fr"] });
+    await flush();
+    assert.equal(line.submitted.length, 2, "the second click joined the helper's line");
+    line.move("j2", { state: "queued", behind: { project: "Alpha", ahead: 1 } });
+    const waiting = changes[changes.length - 1].run;
+    assert.equal(waiting.waiting, true);
+    assert.deepEqual(waiting.behind, { project: "Alpha", ahead: 1 });
+    assert.equal(waiting.fix?.tab, "activity", "the card offers Open Activity with the line");
+    line.move("j2", { state: "running" });
+    const running = changes[changes.length - 1].run;
+    assert.ok(!running.behind && !running.fix, "no stale queued line once it runs");
+    line.move("j2", { state: "done", result: { code: 0 } });
+    assert.equal((await second).ok, true);
+  });
+
   it("gives the card the same outcome as a run of its own when the job ends", async () => {
     const { s, line, checks } = service();
     const pending = s.start(TRANSLATE);

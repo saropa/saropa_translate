@@ -2607,12 +2607,33 @@ class Extension {
       if (!job) {
         continue;
       }
-      follower.each(job);
+      follower.each(this.withBehind(job, doc));
       if (FINAL_JOB_STATES.has(job.state)) {
         this.followers.delete(id);
         follower.done(job);
       }
     }
+  }
+
+  /**
+   * A waiting job's row with who is ahead of it: the job that runs now (else the head of the line) names the project
+   * the card says it is queued behind, and the count is every running job plus each queued job with a lower position.
+   * Why here: the helper runs one job at a time, so a Translate start for a second project waits, and its card must
+   * say so in plain words instead of looking dead. Rows of a job that runs or ended are returned as they are.
+   */
+  private withBehind<T extends { job_id: string; state: string; project: string; position?: number }>(
+    job: T, doc: StatusDoc | null): T & { behind?: { project: string | null; ahead: number } } {
+    if (job.state === "running" || FINAL_JOB_STATES.has(job.state)) {
+      return job;
+    }
+    const others = (doc?.jobs ?? []).filter((j) => j.job_id !== job.job_id);
+    const running = others.filter((j) => j.state === "running");
+    // A queued job counts as ahead only when both positions are known, so a helper without positions never overcounts.
+    const queuedAhead = others.filter((j) => j.state === "queued" && typeof j.position === "number"
+      && typeof job.position === "number" && j.position < job.position);
+    const first = running[0] ?? queuedAhead.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
+    const ahead = running.length + queuedAhead.length;
+    return ahead === 0 ? job : { ...job, behind: { project: first?.project || null, ahead } };
   }
 
   /** Reason words from the hub catalog in the display language, English last. */
@@ -2834,6 +2855,10 @@ class Extension {
     }
     if (kind === "jobs.pause") {
       return open.filter((j) => j.state === "running" || j.state === "queued");
+    }
+    // Force Stop applies to a running job only; a waiting job has no process to end (Cancel is its control).
+    if (kind === "jobs.kill") {
+      return open.filter((j) => j.state === "running");
     }
     if (kind === "jobs.run_now") {
       return open.filter((j) => j.state !== "running");

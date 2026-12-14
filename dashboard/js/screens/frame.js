@@ -434,6 +434,20 @@
       return run.phase === "done" && run.nothingDone ? "attention" : phaseLevel(run.phase);
     }
 
+    /**
+     * The line of a run waiting in the helper's line: which project it is queued behind (neutral info; the run bar's
+     * Open Activity button is its action). Without that fact, the older "added to the line" wording stays.
+     */
+    function queuedLine(run) {
+      const label = run.label || "";
+      const behind = run.behind;
+      if (!behind) { return t("kit.run.queued_line", { label: label }); }
+      if (!behind.project) { return t("kit.run.queued_behind_unnamed_line", { label: label }); }
+      return behind.ahead > 1
+        ? t("kit.run.queued_behind_more_line", { label: label, project: behind.project, others: behind.ahead - 1 })
+        : t("kit.run.queued_behind_line", { label: label, project: behind.project });
+    }
+
     /** Words for a run: the step while it runs; the summary (or a plain default) when it ends. */
     function runWords(run) {
       if (run.phase === "running") {
@@ -591,7 +605,7 @@
       }
       // Running: the plain fact and where to follow it. Ended: the verdict; a clean finish with no summary says Done.
       // Activity plan Step 5: a run in the helper's line says so until the helper starts it (or while it is paused there).
-      runLabel.textContent = running ? t(run.waiting ? "kit.run.queued_line" : "kit.run.running_line", { label: run.label || "" })
+      runLabel.textContent = running ? (run.waiting ? queuedLine(run) : t("kit.run.running_line", { label: run.label || "" }))
         : run.phase === "done" && !run.summary ? t("kit.run.done") : runWords(run);
       runLabel.hidden = !runLabel.textContent;
       placeRun();

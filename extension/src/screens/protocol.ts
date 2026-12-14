@@ -277,6 +277,11 @@ export interface RunState {
   jobId?: string;
   /** The job waits in the helper's line, or is paused there; the card says "added to the line" until it runs. */
   waiting?: boolean;
+  /**
+   * While `waiting`: the project whose job runs (or heads the line) ahead of this one, and how many jobs are ahead in
+   * all. The run bar says "queued behind <project>" from it; absent when the helper did not name a project.
+   */
+  behind?: { project: string | null; ahead: number };
   /** The run found nothing to do and was taken off the run bar (RunRequest.quietWhen): no notice is shown for it. */
   quiet?: boolean;
   /**

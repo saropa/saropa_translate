@@ -291,6 +291,8 @@ export interface QueuedJob {
   /** A failure's cause in words, as the helper recorded it. */
   cause?: string | null;
   updated_at?: string;
+  /** Set by the host from the helper's status: who is ahead of a job that waits (see tellFollowers). */
+  behind?: { project: string | null; ahead: number };
   /** The child runner's result (daemon/runner.py): exit code, causes, refusals, last lines, backup runs. */
   result?: Record<string, unknown> | null;
 }
@@ -1335,6 +1337,19 @@ export class RunService {
     return { all, locales: [...locales].sort() };
   }
 
+  /**
+   * True when every run under way on a screen is a job of the helper's line (it has a job id, or is being handed to
+   * the line). Such runs spawn nothing here, so a further queued start does not conflict with them.
+   */
+  private sectionOnlyQueued(section: SectionId): boolean {
+    for (const run of this.live.values()) {
+      if (run.section === section && run.state.phase === "running" && !run.state.jobId && !run.state.waiting) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** True while a screen has a run under way. */
   busy(section: SectionId): boolean {
     return this.state(section)?.phase === "running";
@@ -1466,7 +1481,10 @@ export class RunService {
       return this.refuseModel(request, other);
     }
     // One run per screen: a second would fight the first for the run bar and the files.
-    if (this.busy(section)) {
+    // Fix (owner report: a Translate start for another project was refused while one job ran): a run in the helper's
+    // line holds no child, files or run bar of its own in this window, so a click that also joins the line is
+    // accepted behind it; the helper's one-job-at-a-time line orders them. Only two window children clash.
+    if (this.busy(section) && !(queued && this.sectionOnlyQueued(section))) {
       return refuse("busy", t("Another run is under way on this screen. Stop it or wait for it to end."));
     }
     // Fix (review): two screens (Overview and Translate) could each start an approval change at the
@@ -2199,8 +2217,19 @@ export class RunService {
       const end = await queue.follow(sent.jobId, (job) => {
         // Waiting covers a job still in the line and one paused on Activity; the card's line says which way to go.
         const waiting = job.state !== "running";
-        if (waiting !== !!state.waiting && !QUEUE_FINAL.has(job.state)) {
+        // Who is ahead while it waits; the card names the project and offers Open Activity (neutral info with its
+        // action, never a warning). Cleared when the job runs, so a stale line never stays on the card.
+        const behind = waiting && job.behind ? job.behind : undefined;
+        const aheadChanged = JSON.stringify(behind) !== JSON.stringify(state.behind);
+        if ((waiting !== !!state.waiting || aheadChanged) && !QUEUE_FINAL.has(job.state)) {
           state.waiting = waiting;
+          if (behind) {
+            state.behind = behind;
+            state.fix = { label: this.deps.t("Open Activity"), tab: "activity" };
+          } else {
+            delete state.behind;
+            delete state.fix;
+          }
           this.deps.onChange(section, { ...state });
         }
       });
@@ -2263,6 +2292,11 @@ export class RunService {
     live.log = log;
     state.log = log || undefined;
     delete state.waiting;
+    // The "queued behind" line and its Open Activity button end with the wait; a failure sets its own fix below.
+    delete state.behind;
+    if (state.fix?.tab === "activity" && state.fix.label === this.deps.t("Open Activity")) {
+      delete state.fix;
+    }
     // Nothing to do and it ended well (RunRequest.quietWhen: no step after translation was on): no bar is left behind,
     // as for a run here. The helper's job still lists it on Activity.
     if (ok && request.quietWhen?.(json)) {
