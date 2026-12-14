@@ -290,21 +290,23 @@ def _check_agent(owner: Mapping, agent_level: str | None) -> list[str]:
 
 
 def agent_refusal(names: Iterable[str], *, helper: bool = True) -> str:
-    """The plain refusal of a job made in an AI agent session: which variable, and what to do instead.
+    """The plain refusal of a job made in an AI agent session: what failed, why, and what to do instead.
 
     *helper*: the record was made by the background helper (a dashboard or extension click), so the helper's
-    own environment carries the variable; otherwise the job was queued from a terminal that does. The extension
-    twin is ``pageGate.ts``.
+    own environment carries the agent marker; otherwise the job was queued from a terminal that does. The
+    extension twin is ``pageGate.ts`` (``agentRefusalText``); the two sentences must stay identical, and a test
+    on each side pins the same text.
+
+    Owner bug (job refusal shown as a banner): the sentence named an environment variable, ended in a period
+    that the caller doubled, and told the person to "refresh status". It now names no variable (the card has
+    nothing to do with one), ends in exactly one period, and its one step is a button the screen draws.
+    *names* is kept so every caller and the log keep passing what was found; the names are not shown.
     """
-    found = sorted({str(n) for n in names}) or ["an agent variable"]
-    # At most three names: an agent session can set twenty, and the sentence must stay readable.
-    shown = ", ".join(found[:3]) + (f" and {len(found) - 3} more" if len(found) > 3 else "")
-    # One variable "is set"; several "are set".
-    listed = f"{shown} {'is' if len(found) == 1 else 'are'} set"
+    del names  # Not shown: a variable name means nothing to a person (style guide 7.15).
     if helper:
-        return (f"Refused: the background helper was started from an AI agent session ({listed}). "
-                "Open VS Code from the Start menu, then turn on Translate when the PC is idle in Setup > Settings.")
-    return (f"Refused: the job was queued from an AI agent session ({listed}). "
+        return ("The background helper cannot run this job: it was started from an AI agent session, which may not run "
+                "translation. Press Stop Background Helper in Setup > Settings, then start the job again.")
+    return ("The job was not queued: it came from an AI agent session, which may not queue translation. "
             "Queue it from VS Code or from your own terminal instead.")
 
 

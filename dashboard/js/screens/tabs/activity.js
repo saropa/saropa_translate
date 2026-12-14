@@ -334,8 +334,10 @@
         [parts.logTitle, parts.logActions, parts.logCut, text]);
       parts.log.hidden = true;
       parts.others = othersSection(ctx);
+      // A job control the helper refused (Pause, Resume, Cancel, Resume Line) says why here, in the list that was
+      // clicked, with the button that clears it (RunService.report with the "jobs" anchor), never at the top of the screen.
       const lists = el("div", { class: "activity-lists" },
-        [parts.held, parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.others.node]);
+        [kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.others.node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */

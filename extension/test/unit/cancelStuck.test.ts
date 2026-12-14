@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 
 import { BridgeAnswer } from "../../src/bridge";
 import { cancelStuckJob, CANNOT_START, failureOutcome, FINAL_JOB_STATES, stuckJob } from "../../src/services/cancelStuck";
+import { AGENT_REFUSAL_HELPER, AGENT_REFUSAL_TERMINAL, isAgentRefusal } from "../../src/pageGate";
 import { catalogReasons, statusModel } from "../../src/statusBar";
 import { Action, HubError, JobRow, StatusDoc } from "../../src/types";
 import { REPO, t } from "./helpers";
@@ -114,8 +115,11 @@ describe("a click on Cancel This Job", () => {
   it("does not claim a result when the send got no answer, and never shows an empty refusal", async () => {
     const failed = (code: string): BridgeAnswer => ({ type: "answer", id: 0, ok: false,
       error: { message: "m", code, problems: [], status: 0 } });
-    assert.match((await click("a", doc("cancel_job"), failed("offline"))).outcome.text, /did not answer\. Refresh status/);
-    assert.equal((await click("a", doc("cancel_job"), failed("refused"))).outcome.text, "The background helper refused this: refused. Refresh status, then try again.");
+    const lost = (await click("a", doc("cancel_job"), failed("offline"))).outcome;
+    assert.equal(lost.text, "The background helper did not answer, so it is not known whether the job changed.");
+    // The step is a button, not an instruction in the words.
+    assert.deepEqual(lost.fix, { label: "Check Again", command: "saropaTranslate.refreshScreen" });
+    assert.equal((await click("a", doc("cancel_job"), failed("refused"))).outcome.text, "The background helper refused this: refused.");
   });
 
   // Right after a cancel the helper's last poll can still name the ended job.
@@ -144,15 +148,40 @@ describe("a click on Cancel This Job", () => {
   it("never words a refusal without a reason", () => {
     const empty = (code: string, message: string): BridgeAnswer => ({ type: "answer", id: 0, ok: false,
       error: { message, code, problems: [], status: 0 } });
-    assert.equal(failureOutcome(empty("", "boom"), t).text, "The background helper refused this: boom. Refresh status, then try again.");
-    assert.equal(failureOutcome(empty("", ""), t).text, "The background helper refused this and gave no reason. Refresh status, then try again.");
-    assert.equal(failureOutcome(null, t).text, "The background helper refused this and gave no reason. Refresh status, then try again.");
+    assert.equal(failureOutcome(empty("", "boom"), t).text, "The background helper refused this: boom.");
+    assert.equal(failureOutcome(empty("", ""), t).text, "The background helper refused this and gave no reason.");
+    assert.equal(failureOutcome(null, t).text, "The background helper refused this and gave no reason.");
+    assert.equal(failureOutcome(null, t).fix?.label, "Check Again");
+  });
+
+  // Owner bug: the agent-session refusal was wrapped as "refused this: <sentence>." (two periods), named an
+  // environment variable and told the person to refresh status with no button.
+  it("shows the agent-session refusal as its own sentence, once-ended, with Open Settings", () => {
+    const agent: BridgeAnswer = { type: "answer", id: 0, ok: false,
+      error: { message: "x", code: "refused", problems: [AGENT_REFUSAL_HELPER], status: 409 } };
+    const out = failureOutcome(agent, t);
+    assert.equal(out.text, AGENT_REFUSAL_HELPER);
+    assert.ok(!out.text.endsWith(".."));
+    assert.doesNotMatch(out.text, /CLAUDE|Refresh status|try again/i);
+    assert.deepEqual(out.fix, { label: "Open Settings", tab: "settings" });
+    // The terminal wording is recognized the same way.
+    assert.equal(isAgentRefusal(AGENT_REFUSAL_TERMINAL), true);
+    // The twin of schema.agent_refusal: the exact sentences the Python test pins.
+    assert.equal(AGENT_REFUSAL_HELPER, "The background helper cannot run this job: it was started from an AI agent session, which may not run translation. Press Stop Background Helper in Setup > Settings, then start the job again.");
+    assert.equal(AGENT_REFUSAL_TERMINAL, "The job was not queued: it came from an AI agent session, which may not queue translation. Queue it from VS Code or from your own terminal instead.");
+  });
+
+  // A helper sentence that already ends in a period never gets a second one from the wrapper.
+  it("drops the helper's own closing period before the wrapper adds its own", () => {
+    const refused: BridgeAnswer = { type: "answer", id: 0, ok: false,
+      error: { message: "x", code: "refused", problems: ["job a is not paused."], status: 409 } };
+    assert.equal(failureOutcome(refused, t).text, "The background helper refused this: job a is not paused.");
   });
 
   it("shows the helper's refusal", async () => {
     const refused: BridgeAnswer = { type: "answer", id: 0, ok: false,
       error: { message: "x", code: "refused", problems: ["job a has ended"], status: 409 } };
     assert.deepEqual((await click("a", doc("cancel_job"), refused)).outcome,
-      { severity: "error", text: "The background helper refused this: job a has ended. Refresh status, then try again." });
+      { severity: "error", text: "The background helper refused this: job a has ended.", fix: { label: "Check Again", command: "saropaTranslate.refreshScreen" } });
   });
 });

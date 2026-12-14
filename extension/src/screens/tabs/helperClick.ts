@@ -138,6 +138,12 @@ function levelOf(code: HelperCode, on: boolean): StatusLevel | null {
  * lets a fresh one start, and when it runs with the switch off, so there is always a way to restart one.
  */
 function canStop(ctx: TabContext, code: HelperCode, on: boolean, owned: boolean): boolean {
+  // Owner bug: the agent-session line told the person to close VS Code and offered no button. Stopping the helper
+  // clears it for this window's own helper too: the next start (the idle switch's own) comes up without the agent
+  // markers (services/helper.ts), so "restart" is no longer needed.
+  if (owned && code === "agent_session") {
+    return true;
+  }
   if (owned) {
     return !on && (code === "running" || code === "silent_off");
   }

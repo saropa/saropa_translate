@@ -39,7 +39,8 @@ export interface MenuHost {
   remember(doc: StatusDoc): void;
   /** One action through the bridge; null when there is no bridge. */
   act(action: Action): Promise<BridgeAnswer | null>;
-  notify(severity: CancelOutcome["severity"], text: string): void;
+  /** One notification (the status bar has no card); `fix` is the button that performs the step the words name. */
+  notify(severity: CancelOutcome["severity"], text: string, fix?: CancelOutcome["fix"]): void;
   refresh(): void;
 }
 
@@ -108,7 +109,7 @@ async function cancelFromMenu(host: MenuHost, offered: JobRow): Promise<void> {
       return doc;
     },
     act: (action) => host.act(action) });
-  host.notify(outcome.severity, outcome.text);
+  host.notify(outcome.severity, outcome.text, outcome.fix);
   // The bar may still show the old wait; every outcome is worth reading again.
   host.refresh();
 }

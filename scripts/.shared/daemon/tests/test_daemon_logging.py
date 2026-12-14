@@ -218,8 +218,16 @@ class JobRunLogTests(HelperRig):
         with mock.patch.dict("os.environ", {**kept, "CLAUDECODE": "1"}, clear=True):
             self.svc.tick()
         cause = self.svc.queue.get(job_id).cause
-        self.assertIn("CLAUDECODE is set", cause)
-        self.assertIn("Translate when the PC is idle", cause)
+        # No variable name is shown; the step is a button on the screen, and the sentence names where it is.
+        self.assertNotIn("CLAUDECODE", cause)
+        self.assertIn("Stop Background Helper in Setup > Settings", cause)
+
+
+# The two refusal sentences, word for word; extension/src/pageGate.ts agentRefusalText returns the same two.
+HELPER_REFUSAL = ("The background helper cannot run this job: it was started from an AI agent session, which may not run "
+                  "translation. Press Stop Background Helper in Setup > Settings, then start the job again.")
+TERMINAL_REFUSAL = ("The job was not queued: it came from an AI agent session, which may not queue translation. "
+                    "Queue it from VS Code or from your own terminal instead.")
 
 
 class AgentRefusalTextTests(unittest.TestCase):
@@ -231,12 +239,14 @@ class AgentRefusalTextTests(unittest.TestCase):
                                   session_verified=True)
         problems = schema.check_owner(rec)
         self.assertEqual(len(problems), 1)
-        self.assertIn("CLAUDE_AGENT_SDK_VERSION is set", problems[0])
-        self.assertIn("turn on Translate when the PC is idle in Setup > Settings", problems[0])
+        # The same sentence the extension twin (pageGate.ts agentRefusalText) pins; no variable name, one period.
+        self.assertEqual(problems[0], HELPER_REFUSAL)
+        self.assertNotIn("CLAUDE_AGENT_SDK_VERSION", problems[0])
+        self.assertFalse(problems[0].endswith(".."))
         cli = schema.check_owner(schema.owner_record("cli", env.START, agent_env=["A", "B"]))
-        self.assertIn("A, B are set", cli[0])
-        many = schema.agent_refusal(["A", "B", "C", "D", "E"])
-        self.assertIn("A, B, C and 2 more are set", many)
+        self.assertEqual(cli[0], TERMINAL_REFUSAL)
+        # Any number of variables gives the same sentence.
+        self.assertEqual(schema.agent_refusal(["A", "B", "C", "D", "E"], helper=False), TERMINAL_REFUSAL)
 
 
 class TickCrashTests(unittest.TestCase):

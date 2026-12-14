@@ -152,15 +152,19 @@ describe("HelperService", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("names the agent markers that will make the helper's jobs refused, without removing them", async () => {
+  it("starts the helper without the agent markers VS Code inherited, and says so in the log", async () => {
     assert.deepEqual(agentMarkers({ CLAUDE_AGENT_SDK_VERSION: "1", PATH: "p", CLAUDE_CODE_TMPDIR: "x" }), ["CLAUDE_AGENT_SDK_VERSION"]);
     const lines: string[] = [];
-    const r = rig(path.resolve("T"), { env: () => ({ CLAUDE_AGENT_SDK_VERSION: "1" }), log: (l) => lines.push(l) });
+    const r = rig(path.resolve("T"), { env: () => ({ CLAUDE_AGENT_SDK_VERSION: "1", ClaudeCode: "1", CLAUDE_CODE_TMPDIR: "x", PATH: "p" }),
+      log: (l) => lines.push(l) });
     const started = r.service.start();
     r.spawn.last.child.emit("spawn");
     await started;
-    // The gate is not weakened: the marker still reaches the helper, and the log says what it will do.
-    assert.equal((r.spawn.last.options.env as Record<string, string>).CLAUDE_AGENT_SDK_VERSION, "1");
-    assert.ok(lines.some((l) => l.includes("CLAUDE_AGENT_SDK_VERSION") && l.includes("refused")));
+    // The start is the owner's own act: no marker reaches the helper (any case), the person's own settings stay.
+    const env = r.spawn.last.options.env as Record<string, string>;
+    assert.deepEqual(Object.keys(env).filter((k) => /^(claude_agent_sdk_version|claudecode)$/i.test(k)), []);
+    assert.equal(env.CLAUDE_CODE_TMPDIR, "x");
+    assert.equal(env.PATH, "p");
+    assert.ok(lines.some((l) => l.includes("CLAUDE_AGENT_SDK_VERSION") && l.includes("without the agent marker")));
   });
 });

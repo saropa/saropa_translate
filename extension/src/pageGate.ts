@@ -70,6 +70,44 @@ export function isAgentMarker(name: string): boolean {
 }
 
 /**
+ * A copy of *env* without any agent-session marker (isAgentMarker, so the one list and the one case rule). Used for
+ * the background helper the extension itself starts: VS Code may have been opened from an AI agent's terminal, and the
+ * helper would then inherit the agent's markers and refuse every job until VS Code was restarted. The start is the
+ * owner's own act in this window (a click on a screen, the Translate-when-idle switch, or jobs the owner queued);
+ * a process an agent starts on its own (a terminal command) never goes through here and keeps its markers, so the
+ * Python guard (target_paths.agent_variables, idle_jobs.REFUSED_AGENT_SESSION) is unchanged for it.
+ */
+export function withoutAgentMarkers(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(env)) {
+    // Compared the way the guard compares (upper case), so "ClaudeCode" is dropped as well.
+    if (!isAgentMarker(k)) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * The two sentences the tool gives for a job made in an AI agent session: the twin of `agent_refusal` in
+ * scripts/.shared/daemon/schema.py, word for word (a test on each side pins the same text). They name no
+ * environment variable and end in exactly one period, so a caller never doubles it. The step they name (Stop
+ * Background Helper in Setup > Settings) is a button the notice draws, never only an instruction.
+ */
+export const AGENT_REFUSAL_HELPER = "The background helper cannot run this job: it was started from an AI agent session, "
+  + "which may not run translation. Press Stop Background Helper in Setup > Settings, then start the job again.";
+export const AGENT_REFUSAL_TERMINAL = "The job was not queued: it came from an AI agent session, which may not queue "
+  + "translation. Queue it from VS Code or from your own terminal instead.";
+
+/**
+ * True when *text* (a helper's problem line, or several joined) is the agent-session refusal. The notice then shows
+ * the sentence as it is and offers Open Settings, instead of wrapping it as an unknown refusal with Check Again.
+ */
+export function isAgentRefusal(text: string): boolean {
+  return text.includes(AGENT_REFUSAL_HELPER) || text.includes(AGENT_REFUSAL_TERMINAL);
+}
+
+/**
  * True for the two translate.py commands that change a project's write approval: `projects approve`
  * and `projects revoke`. Only these, started from the owner's click on the screen, run without the
  * agent markers VS Code's process inherited: the owner clicked, so the run is the owner's own act.

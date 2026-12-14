@@ -10,6 +10,7 @@
  */
 import { BridgeAnswer } from "../bridge";
 import { Action, HubError, JobRow, StatusDoc, Translate } from "../types";
+import { isAgentRefusal } from "../pageGate";
 import { brokenRequestText, isBrokenRequest } from "./helperFailure";
 
 /** Job states that never change again (daemon/status.py FINAL_STATES). */
@@ -53,10 +54,23 @@ export interface CancelDeps {
   t: Translate;
 }
 
+/**
+ * The one button a failure notice carries when its words tell the person to take a step the screen can perform
+ * (style guide 7.15). Same shape as the screens' RunFix: `command` runs one of the commands a screen may run
+ * (screens/protocol.ts SCREEN_COMMANDS), `tab` opens that tab.
+ */
+export interface OutcomeButton {
+  label: string;
+  command?: string;
+  tab?: "settings";
+}
+
 /** The one visible result of a click. */
 export interface CancelOutcome {
   severity: "info" | "warning" | "error";
   text: string;
+  /** The button that performs the step the text names; absent when the text asks for nothing. */
+  fix?: OutcomeButton;
 }
 
 /**
@@ -109,17 +123,27 @@ export async function cancelStuckJob(offered: JobRow, deps: CancelDeps): Promise
 /** What to say for an action the helper did not carry out; used by every job control. */
 export function failureOutcome(answer: BridgeAnswer | null, t: Translate, logPlace = ""): CancelOutcome {
   const error = answer?.error;
+  // Owner bug (a refusal shown as a banner with "Refresh status, then try again"): every step the words used to
+  // name is now a button in the same notice, so the words say what failed and why, and the button does the rest.
+  const checkAgain: OutcomeButton = { label: t("Check Again"), command: "saropaTranslate.refreshScreen" };
   // No answer at the send: the helper may have acted before the connection failed.
   if (error?.code === "offline") {
-    return { severity: "warning", text: t("The background helper did not answer. Refresh status to see whether the job changed.") };
+    return { severity: "warning", text: t("The background helper did not answer, so it is not known whether the job changed."),
+      fix: checkAgain };
   }
   // A request the helper could not handle is not a refusal of the job: it is said with the request and the log.
   if (error && isBrokenRequest(error.code)) {
-    return { severity: "error", text: brokenRequestText(error, logPlace, t) };
+    return { severity: "error", text: brokenRequestText(error, logPlace, t), fix: { label: t("Open Settings"), tab: "settings" } };
   }
   // Fix: an empty problem list is still a list, so "Refused:" was shown with nothing after it.
   const why = error?.problems?.length ? error.problems.join("; ") : error?.code || error?.message || "";
-  // Fix (style guide 7.15): a bare "Refused: ..." never said what failed or what to do next.
-  return { severity: "error", text: why ? t("The background helper refused this: {problems}. Refresh status, then try again.", { problems: why })
-    : t("The background helper refused this and gave no reason. Refresh status, then try again.") };
+  // The agent-session refusal is already a whole sentence (what failed, why, what to do): shown as it is, with the
+  // button for the one place it names. Fix: it was wrapped as "refused this: <sentence>." and so ended in two periods.
+  if (why && isAgentRefusal(why)) {
+    return { severity: "error", text: why, fix: { label: t("Open Settings"), tab: "settings" } };
+  }
+  // Fix (style guide 7.15): a bare "Refused: ..." never said what failed or what to do next. The trailing period of
+  // the helper's own sentence is dropped so the wrapper's closing period is the only one.
+  return { severity: "error", text: why ? t("The background helper refused this: {problems}.", { problems: why.replace(/\.+\s*$/, "") })
+    : t("The background helper refused this and gave no reason."), fix: checkAgain };
 }

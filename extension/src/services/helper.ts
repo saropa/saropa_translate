@@ -26,7 +26,7 @@ import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
 import { LiveLog, lastLine, openLiveLog } from "../logFile";
-import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, USER_CONFIG_NAMES, childEnvFor } from "../pageGate";
+import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, USER_CONFIG_NAMES, childEnvFor, withoutAgentMarkers } from "../pageGate";
 
 /**
  * What a click on Start or Stop ends with. `why` is a code, not a sentence: the screen turns it into a
@@ -195,14 +195,17 @@ export class HelperService implements HelperControl {
     }
     const { file, args } = helperCommand(repo, this.deps.python());
     // The go-ahead is removed from the helper's own environment: a click on Start is not a model run.
-    const env: Record<string, string | undefined> = { ...childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args),
-      PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
-    // The agent gate is not weakened here: a helper started with an agent marker set has its jobs refused. That is
-    // said in the log now (the helper's refusal names the variable too), so a refused job is never a mystery.
-    const markers = agentMarkers(env);
+    const inherited = childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args);
+    // Owner bug (a model download ended in "refused: started from an AI agent session"): VS Code was opened from an
+    // AI agent's terminal, so the helper inherited the agent's markers and refused every job until VS Code was
+    // restarted. Every start here is the owner's own act in this window (a click, the idle switch, or jobs the owner
+    // queued), so the markers are removed from the helper's environment (pageGate.withoutAgentMarkers). The Python
+    // guard is unchanged: a helper or job an agent starts itself never passes through here and keeps its markers.
+    const markers = agentMarkers(inherited);
+    const env: Record<string, string | undefined> = { ...withoutAgentMarkers(inherited), PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
     if (markers.length) {
-      this.deps.log?.(`helper starts with agent marker(s) ${markers.join(", ")} set: its translation jobs will be refused`
-        + " as an agent session. Start VS Code from the Start menu or a desktop shortcut, not from an agent's terminal.");
+      this.deps.log?.(`helper starts without the agent marker(s) ${markers.join(", ")} that VS Code inherited:`
+        + " this start is the owner's own act in this window, so its jobs are not refused as an agent session.");
     }
     let log: LiveLog | null = null;
     const root = this.deps.logRoot?.();

@@ -1627,10 +1627,11 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     for (const mine of [true, false]) {
       // No words from the helper are needed: the code alone decides.
       const l = draw({ phase: "blocked", why: "refused", problems: [], refusal: AGENT_SESSION }, "running", mine);
-      assert.ok(cardOf(l).textContent.includes("then open VS Code from the Start menu"), cardOf(l).textContent);
+      assert.ok(cardOf(l).textContent.includes("Press Stop Background Helper; a new one starts from this window by itself."), cardOf(l).textContent);
       assert.equal(buttons(l, "Try Again"), 0);
-      // One started elsewhere can be stopped from here; this window's own would only come back the same.
-      assert.equal(buttons(l, "Stop Background Helper"), mine ? 0 : 1);
+      // Owner bug: the line said "close VS Code" with no button. Stop Background Helper now clears it for this window's
+      // own helper and for one started elsewhere alike (a new start has the agent markers removed).
+      assert.equal(buttons(l, "Stop Background Helper"), 1);
     }
   });
 

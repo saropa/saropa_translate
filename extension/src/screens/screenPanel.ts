@@ -38,7 +38,7 @@ import { HelperControl } from "../services/helper";
 import { HelperStatus } from "../services/helperMonitor";
 import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
-import { ConfirmRequest, FinishGit, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
+import { ConfirmRequest, FinishGit, JobFailure, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
 
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
@@ -164,7 +164,7 @@ export interface ScreenHostDeps {
   /** The helper's ended jobs from the same poll, for TabContext.endedJobs. Absent like `jobs`. */
   endedJobs?(): JobRow[];
   /** W7: one job control on one job (extension.ts jobCommand), for TabContext.jobAction. Absent: no job buttons. */
-  jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<void>;
+  jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<JobFailure | void>;
   /** Activity's "Also on this PC": the Saropa processes on this PC (services/processes.ts). Absent in tests: none. */
   processes?(): Promise<ProcessInfo[]>;
   /**

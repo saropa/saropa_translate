@@ -72,6 +72,12 @@ export type TabRunRequest = DistributiveOmit<RunInput, "ownerGo">
 /** What asking a blocked run again found: "spent" when nothing of it is left, so Run Again goes. */
 export type RepeatResult = void | "spent";
 
+/** A job control the helper did not carry out: the plain words and the button that performs the step they name. */
+export interface JobFailure {
+  text: string;
+  fix?: RunFix;
+}
+
 /** What a controller is given for one call. */
 export interface TabContext {
   t: Translate;
@@ -144,9 +150,11 @@ export interface TabContext {
    * W7: one job control from the home's "Also running" or Activity (jobs.pause, jobs.resume, jobs.cancel, jobs.run_now,
    * jobs.reorder with `extra.position`, jobs.pause with `extra.after_language`, jobs.resume_line with no job) on one job,
    * through the same path as the status menu (its setup check and the one-model-run rule included). Called only from
-   * a click's handler. Absent: the rows show no buttons.
+   * a click's handler. Absent: the rows show no buttons. Resolves with the failure when the helper refused or could not
+   * be reached (the tab says it in its own card, with the fix button); nothing when the control worked or the person
+   * left it.
    */
-  jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<void>;
+  jobAction?(kind: string, jobId: string, extra?: Record<string, unknown>): Promise<JobFailure | void>;
   /**
    * Activity (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): this window's runs on every screen, running, paused and
    * the newest ended one of each, so one list shows them all. Absent in older hosts and test contexts: none is known.

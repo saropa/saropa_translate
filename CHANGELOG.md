@@ -48,8 +48,13 @@ A failed action now says so where it was clicked, and the steps before translati
 - A refusal from the background helper no longer shows its validator lines as they are: each becomes a plain sentence (`services/refusalWords.ts`).
 - A job a person started that ended failed in the background helper's line was drawn in the screen header and counted as an automatic run; it now ends in the card that was clicked, with its cause and fix button, like a run of this window.
 - A failed run a person started raises one error notice with the same sentence and Show It, which opens the screen holding the failure; Activity is history only.
+- The background helper the extension starts no longer inherits the AI-agent markers of the terminal VS Code was opened from, so a model download or any job is no longer refused as an agent session until VS Code is restarted; a helper an agent starts itself still refuses.
+- A refusal of a run put in the helper's line, and of an Activity job control (Pause, Resume, Cancel, Run Now, Resume Line), is now said in the card that was clicked with its button, never at the top of the screen.
+- The agent-session refusal names no environment variable, ends in one period, and offers Open Settings; other refusals end in one period and offer Check Again instead of telling the person to "refresh status, then try again".
+- Notices that told the person to open Setup > Settings now carry Open Settings, and Activity's agent-session line offers Stop Background Helper instead of asking to close VS Code.
 
 ### Internal
+- `pageGate.withoutAgentMarkers` and `agentRefusalText` twins (`AGENT_REFUSAL_HELPER`, `AGENT_REFUSAL_TERMINAL`, `isAgentRefusal`) mirror `schema.agent_refusal`; `failureOutcome` returns a `fix` button, `TabContext.jobAction` returns a `JobFailure`, and Activity has a `jobs` run slot.
 - `RunState.userStarted` marks runs a person started (`startedByPerson`); `test/unit/refusalWords.test.ts` and `test/unit/runService.queue.test.ts` cover the project name, the mark and the failed-job card.
 
 ---

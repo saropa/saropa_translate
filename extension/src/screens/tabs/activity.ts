@@ -24,7 +24,7 @@ import { processRows } from "../../running";
 import { JobRow } from "../../types";
 import { nothingSet } from "../../services/afterRunAuto";
 import { RunState } from "../protocol";
-import { TabContext, TabController } from "../tab";
+import { JobFailure, TabContext, TabController } from "../tab";
 import { languageName } from "./overview";
 import { jobSkipped } from "./translate";
 
@@ -449,6 +449,17 @@ async function readOthers(ctx: TabContext): Promise<void> {
     model: !!r.model })), reading: false } satisfies Others;
 }
 
+/**
+ * Say a refused or failed job control in the card that was clicked (the "jobs" slot), with the button that performs
+ * the step the words name. Nothing when the control worked. Fix: the failure was only a VS Code notification, so the
+ * list the person clicked in showed nothing and the control looked dead.
+ */
+function showFailure(ctx: TabContext, failed: JobFailure | void): void {
+  if (failed) {
+    ctx.notice?.(failed.text, failed.fix);
+  }
+}
+
 /** The Activity tab controller. */
 export const controller: TabController = {
   id: "activity",
@@ -460,6 +471,8 @@ export const controller: TabController = {
   state: (ctx) => activityView(ctx),
   // The tab names what runs; it asks for nothing by number.
   count: () => null,
+  // A refused job control reports in the list's own slot (activity.js "jobs"), not in the screen's header bar.
+  anchor: (op) => (op === "job" || op === "resumeLine" ? "jobs" : null),
   handle: async (op, args, ctx) => {
     ctx.memory.note = undefined;
     if (op === "select") {
@@ -477,7 +490,7 @@ export const controller: TabController = {
     } else if (op === "processes") {
       await readOthers(ctx);
     } else if (op === "resumeLine") {
-      await ctx.jobAction?.("jobs.resume_line", "");
+      showFailure(ctx, await ctx.jobAction?.("jobs.resume_line", ""));
     } else if (op === "job") {
       // A helper row's control: the row is looked up again, so a click on a row that ended or left changes nothing.
       const id = idOf(args);
@@ -487,7 +500,7 @@ export const controller: TabController = {
       if (!item || !action) {
         ctx.memory.note = "gone";
       } else {
-        await ctx.jobAction?.(action.kind, item.ref, action.extra);
+        showFailure(ctx, await ctx.jobAction?.(action.kind, item.ref, action.extra));
       }
     } else {
       // An op this tab does not have is a screen defect; the redraw below still answers the click.

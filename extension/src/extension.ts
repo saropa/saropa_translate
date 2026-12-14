@@ -66,14 +66,14 @@ import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
-import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, SHOW_RUN_COMMAND,
+import { GEAR_OPTIONS, RunFix, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, SHOW_RUN_COMMAND,
   tabOfLink } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { QueuedJob, RunQueue, RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
-import { failureOutcome, FINAL_JOB_STATES, jobName } from "./services/cancelStuck";
+import { CancelOutcome, failureOutcome, FINAL_JOB_STATES, jobName } from "./services/cancelStuck";
 import { plainProblems } from "./services/refusalWords";
 import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
@@ -93,7 +93,7 @@ import { AfterRunAuto } from "./services/afterRunAuto";
 import { AlwaysRemoveBroken } from "./services/alwaysRemoveBroken";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
-import { KeptStore } from "./screens/tab";
+import { JobFailure, KeptStore } from "./screens/tab";
 
 /**
  * The part of VS Code's built-in Git extension API that Finish uses (vscode.git, API version 1): the git program
@@ -549,31 +549,28 @@ class Extension {
   /**
    * W6: a background job's Run Now or Resume is a person starting a model run, so it waits like any other while this
    * window's model run goes on the same project (two models on one card for the same files). Says so with Show It,
-   * which opens the running run's screen, and returns true. The helper's own scheduled starts are never held back.
+   * which opens the running run's screen, and returns the refusal (null when nothing holds the job back). The caller
+   * shows it: in the clicked card for a click on a screen (jobCommand). The helper's own scheduled starts are never
+   * held back.
    */
-  private refuseJobStart(job: JobRow): boolean {
+  private refuseJobStart(job: JobRow): JobFailure | null {
     const running = this.runs.modelRunning();
     // No model run here, or one whose project is not known: nothing to hold back.
     if (!running?.project) {
-      return false;
+      return null;
     }
     const names = this.projectNames(running.project).map((n) => n.toLowerCase());
     if (!names.includes(String(job.project || "").toLowerCase())) {
-      return false;
+      return null;
     }
     // The same words and button as on the screens (causes.ts model_busy), so the refusal reads one way everywhere.
     // Fix (UX redesign W7): Show It opened the tab that started the run (Review for a redo), but a translation or
     // redo is shown on the home's run panel; panelTab names the tab that shows it, as the screens' refusal does.
     const shownOn = panelTab(running);
     const text = causeText(t, { code: "model_busy", facts: { tab: shownOn } });
-    const label = text.action?.label ?? t("Show It");
-    void vscode.window.showWarningMessage(`${text.line} ${text.fix}`, label).then((picked) => {
-      // Only the button acts; closing the message leaves everything as it is. Activity shows every run.
-      if (picked === label) {
-        void this.showRun(running.id);
-      }
-    });
-    return true;
+    // Fix: this was a notification at the top of VS Code for a click in Activity's list; it is now said in that card,
+    // with the same Show It button (the run's own row is on Activity, where the click was).
+    return { text: `${text.line} ${text.fix}`, fix: text.action ?? { label: t("Show It"), tab: "activity" } };
   }
 
   /** The open project as the screens name it: the folder name, never a chosen or registered name. */
@@ -2164,7 +2161,8 @@ class Extension {
       const answer = await this.client.act({ kind: "proposals.list" }) as { proposals?: Proposal[] };
       proposals = answer?.proposals || [];
     } catch (err) {
-      void vscode.window.showErrorMessage(this.failText(err));
+      // A palette command has no screen card, so the notification carries the button for the step it names.
+      this.showFailure(this.failOutcome(err));
       return;
     }
     if (!proposals.length) {
@@ -2196,7 +2194,7 @@ class Extension {
       }
       void this.refresh(false);
     } catch (err) {
-      void vscode.window.showErrorMessage(this.failText(err));
+      this.showFailure(this.failOutcome(err));
     }
   }
 
@@ -2290,8 +2288,13 @@ class Extension {
     const model = statusModel(doc, failure, t, this.reasons());
     this.queueView();
     if (fromCommand) {
-      void vscode.window.showInformationMessage(doc ? t("Status refreshed: {state}.", { state: model.state })
-        : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings."));
+      if (doc) {
+        void vscode.window.showInformationMessage(t("Status refreshed: {state}.", { state: model.state }));
+      } else {
+        // The words name the switch in Setup > Settings, so the notice carries the button that opens it.
+        this.showFailure({ severity: "info", fix: { label: t("Open Settings"), tab: "settings" },
+          text: t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in Setup > Settings.") });
+      }
     }
   }
 
@@ -2305,12 +2308,12 @@ class Extension {
       submit: async (job) => {
         // helperDown: the run service runs the click in this window instead (usability fix 2026-12-13).
         if (!this.lastStatus && !(await this.helperUp())) {
-          return { helperDown: true, problem: t("The background helper did not start, so nothing was added to the line. Check that Python is installed, then try again.") };
+          return { helperDown: true, problem: t("The background helper did not start, so nothing was added to the line. It needs Python to start.") };
         }
         const bridge = this.bridge();
         // The helper stopped between the poll and the click: said in words, and the next click starts it again.
         if (!bridge) {
-          return { helperDown: true, problem: t("Nothing changed: the background helper stopped. Try again, and it starts by itself.") };
+          return { helperDown: true, problem: t("Nothing changed: the background helper stopped. It starts by itself with the next action.") };
         }
         const answer = await bridge.handle({ type: "act", id: 0, request: { kind: "jobs.queue_job", job_kind: job.kind,
           command: { script: job.script, args: job.args }, label: job.label, locales: job.locales,
@@ -2331,7 +2334,10 @@ class Extension {
         // Fix: the helper's validator strings ("scope.project: must be ...") were shown to the person as they came;
         // they are turned into plain sentences before the refusal is worded.
         const plain = answer?.error ? { ...answer, error: { ...answer.error, problems: plainProblems(answer.error.problems, t) } } : answer;
-        return { problem: failureOutcome(plain, t, this.helperLogPlace()).text };
+        // Owner bug (a model download refused as an agent session): the refusal carries its button (Open Settings, or
+        // Check Again) and the run service shows both in the clicked card, never at the top of the screen.
+        const refused = failureOutcome(plain, t, this.helperLogPlace());
+        return { problem: refused.text, ...(refused.fix ? { fix: refused.fix } : {}) };
       },
       follow: (jobId, each) => new Promise<QueuedJob>((done) => {
         this.followers.set(jobId, { each, done });
@@ -2538,7 +2544,9 @@ class Extension {
       await vscode.env.openExternal(vscode.Uri.parse(url));
       void vscode.window.showInformationMessage(t("The dashboard opened in the browser."));
     } catch (err) {
-      void vscode.window.showWarningMessage(this.failText(err));
+      // A failed palette or status-menu command: no card exists, so the button rides in the notification.
+      const failed = this.failOutcome(err);
+      this.showFailure({ ...failed, severity: "warning" });
     }
   }
 
@@ -2556,11 +2564,8 @@ class Extension {
       remember: (doc) => { this.lastStatus ??= doc; },
       // The bridge is asked for at send time; none means the helper has gone.
       act: async (request) => (await this.bridge()?.handle({ type: "act", id: 0, request })) ?? null,
-      notify: (severity, text) => {
-        const show = severity === "error" ? vscode.window.showErrorMessage
-          : severity === "warning" ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-        void show(text);
-      },
+      // The status bar menu has no screen card, so its notice carries the button for the step its words name.
+      notify: (severity, text, fix) => this.showFailure({ severity, text, fix }),
       refresh: () => { void this.refresh(false); },
     });
   }
@@ -2586,23 +2591,31 @@ class Extension {
    * with its outcome shown: the row's own job, with the control's extra fields (a queue position, after_language). A
    * job that can no longer take the action gets one line saying so.
    */
-  private async jobCommand(kind: string, jobId: string, extra?: Record<string, unknown>, quiet = false): Promise<void> {
+  private async jobCommand(kind: string, jobId: string, extra?: Record<string, unknown>, quiet = false): Promise<JobFailure | void> {
+    // Owner bug: every failure below was a notification at the top of VS Code while the clicked list showed nothing.
+    // A click on a screen (quiet) now gets the failure back, so the screen says it in the clicked card with its button.
+    // A call without a screen keeps the notification, now with the same button.
+    const fail = (failure: JobFailure, severity: CancelOutcome["severity"] = "warning"): JobFailure | void => {
+      if (quiet) {
+        return failure;
+      }
+      this.showFailure({ severity, ...failure });
+    };
     // A job control needs the helper, so the click starts it itself.
     if (!this.lastStatus && !(await this.helperUp())) {
-      return;
+      // helperUp already offered Try Again and Open Log in its own notification; the card says what happened.
+      return quiet ? { text: t("The background helper did not start, so nothing changed. It needs Python to start.") } : undefined;
     }
     // Activity's Resume Line names no job: the helper's whole line waits after a PC restart or a helper crash.
     if (kind === "jobs.resume_line") {
       if (!(await this.setupReady())) {
         return;
       }
-      await this.sendJobAction({ kind }, t("Resume Line"), quiet);
-      return;
+      return this.sendJobAction({ kind }, t("Resume Line"), quiet, quiet);
     }
     const job = this.jobsFor(kind).find((j) => j.job_id === jobId);
     if (!job) {
-      void vscode.window.showInformationMessage(t("No job can take this action right now."));
-      return;
+      return fail({ text: t("No job can take this action right now.") });
     }
     const action: Action = { ...(extra ?? {}), kind, job_id: job.job_id };
     // Before a translation starts, the setup must be ready (owner: prerequisites first, with consent).
@@ -2610,22 +2623,30 @@ class Extension {
       return;
     }
     // W6: one model run at a time; a job started by this click would load a second model on the same project.
-    if ((kind === "jobs.run_now" || kind === "jobs.resume") && this.refuseJobStart(job)) {
-      return;
+    if (kind === "jobs.run_now" || kind === "jobs.resume") {
+      const held = this.refuseJobStart(job);
+      if (held) {
+        return fail(held);
+      }
     }
-    await this.sendJobAction(action, jobName(job), quiet);
+    return this.sendJobAction(action, jobName(job), quiet, quiet);
   }
 
   /**
    * Send one job action to the helper and say its outcome: a success in a notice unless `quiet` (Activity shows it in
-   * its own list), a refusal or failure always in a notice naming the helper's log.
+   * its own list). A refusal or failure comes back as words and a button when `inCard` (the click was on a screen,
+   * which draws it in the clicked card); otherwise it is a notification with that button.
    */
-  private async sendJobAction(action: Action, label: string, quiet: boolean): Promise<void> {
+  private async sendJobAction(action: Action, label: string, quiet: boolean, inCard = false): Promise<JobFailure | void> {
     // The helper may have stopped while the person was choosing; then the action is refused in words.
     const bridge = this.bridge();
     if (!bridge) {
-      // The next click starts it again (helperUp above).
-      void vscode.window.showWarningMessage(t("Nothing changed: the background helper stopped. Try again, and it starts by itself."));
+      // The next action starts it again (helperUp); a fact, so no instruction and no button.
+      const gone = { text: t("Nothing changed: the background helper stopped. It starts by itself with the next action.") };
+      if (inCard) {
+        return gone;
+      }
+      this.showFailure({ severity: "warning", ...gone });
       return;
     }
     const answer = await bridge.handle({ type: "act", id: 0, request: action });
@@ -2635,14 +2656,16 @@ class Extension {
         void vscode.window.showInformationMessage(t("Done: {job}.", { job: label }));
       }
       void this.refresh(false);
-    } else {
-      const failed = failureOutcome(answer, t, this.helperLogPlace());
-      const show = failed.severity === "error" ? vscode.window.showErrorMessage : vscode.window.showWarningMessage;
-      // The helper's log is named in the words; there it is a link.
-      void show(linkNotification(failed.text));
-      // A lost answer may hide a change, so the status is read again either way.
-      void this.refresh(false);
+      return;
     }
+    const failed = failureOutcome(answer, t, this.helperLogPlace());
+    // A lost answer may hide a change, so the status is read again either way.
+    void this.refresh(false);
+    if (inCard) {
+      return { text: failed.text, ...(failed.fix ? { fix: failed.fix } : {}) };
+    }
+    // The helper's log is named in the words; there it is a link.
+    this.showFailure(failed);
   }
 
   // ---- setup check and fixes (prerequisites) --------------------------------
@@ -2798,7 +2821,7 @@ class Extension {
     const again = t("Try Again");
     const openLog = t("Open Log");
     const choice = await vscode.window.showErrorMessage(
-      t("The background helper did not start, so nothing changed. Check that Python is installed, then try again."),
+      t("The background helper did not start, so nothing changed. It needs Python to start."),
       ...(result.log ? [again, openLog] : [again]));
     if (choice === again) {
       return this.helperUp();
@@ -2841,17 +2864,37 @@ class Extension {
     return this.helperService.logFile() ?? this.helperLogFolder();
   }
 
-  /** The words for a failed call. */
-  private failText(err: unknown): string {
+  /**
+   * The words and the button for a failed call (palette commands that have no screen card). The same sentences as a
+   * screen's card (services/cancelStuck.ts failureOutcome), so one failure reads the same everywhere. Owner bug: the
+   * refusal said "Refresh status, then try again." after the helper's own period and had no button for either step.
+   */
+  private failOutcome(err: unknown): CancelOutcome {
+    // The helper stopped: a plain fact, not an instruction (the next action starts it by itself).
     if (err instanceof HubError && err.code === "offline") {
-      return t("Nothing changed: the background helper stopped. Try again, and it starts by itself.");
+      return { severity: "warning", text: t("Nothing changed: the background helper stopped. It starts by itself with the next action.") };
     }
-    // A request the helper could not handle is said with the request, what to do and where the log is.
-    if (err instanceof HubError && isBrokenRequest(err.code)) {
-      return linkNotification(brokenRequestText(err, this.helperLogPlace(), t));
-    }
-    const problems = err instanceof HubError ? err.problems.join("; ") : String((err as Error)?.message || err);
-    return t("The background helper refused this: {problems}. Refresh status, then try again.", { problems });
+    const error = err instanceof HubError
+      ? { message: err.message, code: err.code, problems: err.problems, status: err.status, request: err.request }
+      : { message: String((err as Error)?.message || err), code: "", problems: [String((err as Error)?.message || err)], status: 0 };
+    return failureOutcome({ type: "answer", id: 0, ok: false, error }, t, this.helperLogPlace());
+  }
+
+  /**
+   * Show a failure as a notification with the one button that performs the step its words name. For failures of a
+   * palette command only: a click on a screen reports in that screen's card instead (RunService.report).
+   */
+  private showFailure(outcome: { severity: CancelOutcome["severity"]; text: string; fix?: RunFix }): void {
+    const show = outcome.severity === "error" ? vscode.window.showErrorMessage
+      : outcome.severity === "warning" ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+    const fix = outcome.fix;
+    // The helper's log is named in the words; there it is a link.
+    void show(linkNotification(outcome.text), ...(fix ? [fix.label] : [])).then((picked) => {
+      if (fix && picked === fix.label) {
+        // A command (Check Again) or a tab (Open Settings): the same two kinds a screen's fix button has.
+        void (fix.command ? vscode.commands.executeCommand(fix.command) : this.openScreen(fix.tab));
+      }
+    }, () => undefined);
   }
 }
 
