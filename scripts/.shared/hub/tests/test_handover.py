@@ -1,0 +1,351 @@
+"""``translate.py handover``: briefs for an AI coding tool and the check of what it changed (``handover.v1``).
+
+Why these tests: a developer who cannot read the language hands a brief to an AI tool that edits the files
+directly, so (1) the files must be copied before any brief exists (no backup, no brief), (2) nothing may be
+written into the project by making a brief or checking one, (3) the check must tell fixed from still open
+from newly broken, and (4) the Undo it arms must put the files back. Also the grouping, the cap of 40 and the
+JSON shapes the screens read.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+
+from hub import cli  # noqa: E402
+from hub.handover import groups  # noqa: E402
+from hub.write import file_undo  # noqa: E402
+
+ENGLISH = {
+    "@@locale": "en",
+    "brandLine": "Saropa Lints is ready",
+    "hello": "Hello {name}, please wait while the file is saved",
+    "@hello": {"placeholders": {"name": {"type": "String"}}},
+    "wait": "Please wait while the file is saved",
+    "bye": "Goodbye",
+}
+# French: the brand lost its "s" (brand_changed, no rule fix), "hello" gained a placeholder (no rule fix),
+# "wait" was left in English (english_left).
+FRENCH = {"@@locale": "fr", "brandLine": "Saropa Lint est prêt", "hello": "Bonjour {name} {extra} merci",
+          "wait": "Please wait while the file is saved", "bye": "Au revoir"}
+DART = """import 'package:flutter/widgets.dart';
+
+String a(BuildContext c) => AppLocalizations.of(c)!.brandLine;
+String b(BuildContext c) => AppLocalizations.of(c)!.hello('x');
+String d(BuildContext c) => AppLocalizations.of(c)!.wait;
+String e(BuildContext c) => AppLocalizations.of(c)!.bye;
+"""
+FR_FILE = "lib/l10n/app_fr.arb"
+
+
+def write_json(path: Path, data: dict) -> None:
+    """One catalog file, UTF-8."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def tree(folder: Path) -> dict[str, bytes]:
+    """Every file under *folder* with its bytes (to prove nothing else was written)."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+class _Base(unittest.TestCase):
+    """A temp hub, a temp backup root and a Flutter project with French problems."""
+
+    def setUp(self):
+        """Project files; each test runs the commands it needs."""
+        self._tmp = tempfile.TemporaryDirectory(prefix="saropa_handover_test_")
+        base = Path(self._tmp.name)
+        self.hub = base / "hub"
+        self.hub.mkdir()
+        self.backups = base / "backups"
+        self.project = base / "my_app"
+        (self.project / "lib").mkdir(parents=True)
+        (self.project / "pubspec.yaml").write_text("name: my_app\n", encoding="utf-8")
+        write_json(self.project / "lib/l10n/app_en.arb", ENGLISH)
+        write_json(self.project / FR_FILE, FRENCH)
+        (self.project / "lib" / "main.dart").write_text(DART, encoding="utf-8")
+
+    def tearDown(self):
+        """Remove the temp folders."""
+        self._tmp.cleanup()
+
+    def cli(self, *argv: str, action: str = "") -> tuple[int, str, str]:
+        """``(exit code, stdout, stderr)`` of ``handover <project> <action> ...`` in English."""
+        out, err = io.StringIO(), io.StringIO()
+        words = ["handover", str(self.project), action, *argv] if action else list(argv)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), *words])
+            except SystemExit as exc:  # argparse exits on usage errors
+                code = int(exc.code or 0)
+        return code, out.getvalue(), err.getvalue()
+
+    def run_json(self, action: str, *argv: str, code: int = 0) -> dict:
+        """The ``--json`` document of one action (the exit code is asserted)."""
+        got, out, err = self.cli(*argv, "--json", action=action)
+        self.assertEqual(got, code, err)
+        return json.loads(out)
+
+    def make(self, *argv: str) -> dict:
+        """One ``make`` with the temp backup root."""
+        return self.run_json("make", "--backup-root", str(self.backups), *argv)
+
+    def edit_french(self, **changes: str) -> None:
+        """Rewrite values of the French file, as an AI tool would."""
+        data = json.loads((self.project / FR_FILE).read_text(encoding="utf-8"))
+        data.update(changes)
+        write_json(self.project / FR_FILE, data)
+
+
+class PlanTests(_Base):
+    """The groups, the counts and the contract."""
+
+    def test_plan_groups_french_problems(self):
+        """Brand, placeholder and untranslated texts each get a brief; the shape is the contract's."""
+        doc = self.run_json("plan")
+        self.assertEqual(doc["schema"], "handover-plan.v1")
+        self.assertEqual(set(doc), {"schema", "fixable_by_rule", "items", "briefs"})
+        by_group = {b["group"]: b for b in doc["briefs"]}
+        self.assertEqual({"brand_names", "placeholders", "untranslated"} - set(by_group), set())
+        for brief in doc["briefs"]:
+            self.assertEqual(list(brief), ["group", "title", "locale", "language", "part", "parts", "items",
+                                           "items_in_group"])
+            self.assertEqual((brief["locale"], brief["part"], brief["parts"]), ("fr", 1, 1))
+        self.assertEqual(doc["items"], sum(b["items"] for b in doc["briefs"]))
+        self.assertEqual(by_group["brand_names"]["title"], "Brand names")
+
+    def test_known_rows_and_rule_fixable_rows_are_left_out(self):
+        """A text a rule can fix is counted, not briefed; the count is in fixable_by_rule."""
+        # A renamed placeholder has one safe repair (put the English name back): a rule fixes it.
+        self.edit_french(hello="Bonjour {nom}, merci de patienter pendant l'enregistrement")
+        doc = self.run_json("plan")
+        briefed = {b["group"]: b["items"] for b in doc["briefs"]}
+        self.assertNotIn("placeholders", briefed)
+        self.assertEqual(doc["fixable_by_rule"], 1)
+
+    def test_unknown_project_exits_two(self):
+        """A name that is neither registered nor a folder is a usage error."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "handover", "nope_app", "plan"])
+        self.assertEqual(code, 2)
+        self.assertIn("Cannot find this project", err.getvalue())
+
+
+class SplitTests(unittest.TestCase):
+    """The cap of 40 texts per brief (pure functions, no project)."""
+
+    def test_group_over_cap_is_split(self):
+        """95 brand rows make three parts of 40, 40 and 15, each knowing the group's size."""
+        rows = [{"id": f"p-{n:03d}", "file": "a.arb", "key": f"k{n:03d}", "locale": "fr", "known": False,
+                 "severity": "broken", "kind": "brand_changed", "checks": ["parity.count"]} for n in range(95)]
+        grouped, fixable = groups.select(rows, set())
+        parts = groups.split(grouped)
+        self.assertEqual((fixable, [len(p.rows) for p in parts], [p.part for p in parts]),
+                         (0, [40, 40, 15], [1, 2, 3]))
+        self.assertEqual({p.parts for p in parts}, {3})
+        self.assertEqual({p.items_in_group for p in parts}, {95})
+
+    def test_group_of_kinds(self):
+        """Loop garbage has its own repair; only label and length checks join the labels group."""
+        base = {"severity": "warning", "known": False}
+        self.assertEqual(groups.group_of({**base, "kind": "garbage", "checks": ["length.ratio"]}), "labels_lengths")
+        self.assertIsNone(groups.group_of({**base, "kind": "garbage", "checks": ["length.ratio", "loop.echo"]}))
+        self.assertEqual(groups.group_of({**base, "kind": "short_label", "checks": []}), "labels_lengths")
+        self.assertEqual(groups.group_of({**base, "kind": "script_wrong", "checks": ["script.wrong"]}), "wrong_script")
+        self.assertIsNone(groups.group_of({**base, "severity": "missing", "kind": "missing", "checks": []}))
+
+
+class MakeTests(_Base):
+    """Backup first, files saved, nothing in the project."""
+
+    def test_make_backs_up_saves_and_writes_nothing_into_the_project(self):
+        """Every brief has its backup run, its three files and an absolute path of the file to edit."""
+        before = tree(self.project)
+        doc = self.make("--group", "brand_names")
+        self.assertEqual(doc["schema"], "handover-make.v1")
+        self.assertEqual(len(doc["briefs"]), 1)
+        brief = doc["briefs"][0]
+        self.assertEqual(list(brief), ["id", "group", "title", "locale", "language", "part", "parts", "items",
+                                       "files", "json", "md", "backup_run", "markdown"])
+        # Nothing was written into the project.
+        self.assertEqual(tree(self.project), before)
+        # The backup holds a copy of the listed file, made before the brief was returned.
+        copy = self.backups / "my_app" / brief["backup_run"] / FR_FILE
+        self.assertEqual(copy.read_bytes(), (self.project / FR_FILE).read_bytes())
+        # The three files are in the tool's data folder.
+        folder = Path(brief["json"]).parent
+        self.assertEqual({p.name for p in folder.iterdir()}, {"brief.json", "brief.md", "manifest.json"})
+        self.assertEqual(folder.parent.parent.name, "handovers")
+        saved = json.loads(Path(brief["json"]).read_text(encoding="utf-8"))
+        self.assertEqual(saved["files"][0]["path"], str(self.project.resolve() / "lib" / "l10n" / "app_fr.arb"))
+        item = saved["items"][0]
+        self.assertEqual((item["english"], item["current"]), ("Saropa Lints is ready", "Saropa Lint est prêt"))
+        self.assertIn("Saropa Lints", saved["brand_terms"])
+        self.assertIn("Saropa Lints", item["brand_terms"])
+        self.assertTrue(any("Saropa Lints" in rule for rule in saved["rules"]))
+        # The page to paste names the file, the rules and how the result is checked.
+        self.assertIn(str(self.project.resolve()), brief["markdown"])
+        self.assertIn("How the result is checked", brief["markdown"])
+        self.assertEqual(Path(brief["md"]).read_text(encoding="utf-8"), brief["markdown"])
+
+    def test_backup_failure_makes_no_brief(self):
+        """If the copy cannot be saved the command exits 1 and no brief folder exists."""
+        blocker = Path(self._tmp.name) / "blocked"
+        blocker.write_text("a file, not a folder", encoding="utf-8")
+        code, out, err = self.cli("--backup-root", str(blocker), "--json", action="make")
+        self.assertEqual(code, 1)
+        self.assertIn("No brief was made", err)
+        self.assertEqual(json.loads(out)["briefs"], [])
+        self.assertFalse((self.hub / "handovers").exists())
+
+    def test_placeholder_brief_lists_the_placeholders(self):
+        """The placeholders of each English text are in the brief with the rule to keep them."""
+        doc = self.make("--group", "placeholders")
+        saved = json.loads(Path(doc["briefs"][0]["json"]).read_text(encoding="utf-8"))
+        self.assertIn("{name}", saved["items"][0]["placeholders"])
+
+    def test_list_shows_saved_briefs(self):
+        """list returns what make saved, with no check yet."""
+        self.make()
+        doc = self.run_json("list")
+        self.assertEqual(doc["schema"], "handover-list.v1")
+        self.assertEqual(len(doc["briefs"]), 3)
+        self.assertEqual(list(doc["briefs"][0]), ["id", "group", "title", "locale", "language", "part", "parts",
+                                                  "items", "generated_at", "json", "md", "backup_run", "last_check"])
+        self.assertIsNone(doc["briefs"][0]["last_check"])
+
+
+class CheckTests(_Base):
+    """The result of a check and the Undo it arms."""
+
+    def setUp(self):
+        """One brief for the brand group and one for the placeholders group."""
+        super().setUp()
+        self.brand = self.make("--group", "brand_names")["briefs"][0]
+        self.holder = self.make("--group", "placeholders")["briefs"][0]
+
+    def check(self, brief: dict) -> dict:
+        """The check document of *brief*."""
+        return self.run_json("check", "--brief", brief["id"])
+
+    def test_nothing_changed(self):
+        """Before any edit: nothing_changed, every text untouched, no Undo to offer."""
+        before = tree(self.project)
+        doc = self.check(self.brand)
+        self.assertEqual(doc["schema"], "handover-result.v1")
+        self.assertEqual((doc["verdict"], doc["counts"]["untouched"], doc["undo"]["available"]),
+                         ("nothing_changed", 1, False))
+        self.assertEqual(tree(self.project), before)
+        # The follow-up action offers the command to make the next brief.
+        ids = [a["id"] for a in doc["next_actions"]]
+        self.assertIn("followup_brief", ids)
+        self.assertIn("queue_for_next_run", ids)
+        self.assertNotIn("undo", ids)
+
+    def test_fixed_then_undo(self):
+        """A correct edit is fixed, the Undo is armed, and applying it returns the file to its first bytes."""
+        original = (self.project / FR_FILE).read_bytes()
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(self.brand)
+        self.assertEqual((doc["verdict"], doc["counts"]["fixed"]), ("all_fixed", 1))
+        self.assertEqual(doc["items"][0]["state"], "fixed")
+        self.assertEqual(doc["items"][0]["now_value"], "Saropa Lints est prêt")
+        self.assertTrue(doc["undo"]["available"])
+        self.assertEqual(doc["undo"]["command"], f"restore my_app --run {self.brand['backup_run']} --apply")
+        self.assertIn("check_meaning", [a["id"] for a in doc["next_actions"]])
+        self.assertEqual(doc["meaning_note"], "Checks passed. They cannot confirm the meaning.")
+        self.assertTrue(doc["files"][0]["changed"])
+        # The edit also left "hello" alone, so the placeholders brief is still untouched.
+        # Undo through the same function the restore command uses.
+        result = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertIsNone(result.refused)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), original)
+        after = self.check(self.brand)
+        self.assertEqual((after["verdict"], after["undo"]["undone"]), ("undone", True))
+
+    def test_still_open_and_other_problem(self):
+        """A wrong edit stays open with the check's reason; an edit that breaks another check is another problem."""
+        # "hello" is now a copy of the English text: its placeholder is right, but it is English left in place.
+        self.edit_french(brandLine="Saropa Lintz est prêt", hello=ENGLISH["hello"])
+        brand = self.check(self.brand)
+        self.assertEqual((brand["verdict"], brand["counts"]["still_open"]), ("some_open", 1))
+        item = brand["items"][0]
+        self.assertEqual((item["state"], item["now_value"], item["now_kind"]),
+                         ("still_open", "Saropa Lintz est prêt", "brand_changed"))
+        self.assertTrue(item["why_now"])
+        self.assertIn("followup_brief", [a["id"] for a in brand["next_actions"]])
+        holder = self.check(self.holder)
+        self.assertEqual((holder["items"][0]["state"], holder["items"][0]["now_kind"]),
+                         ("other_problem", "english_left"))
+
+    def test_key_removed_and_other_keys_changed_warn_with_undo(self):
+        """A removed listed key and an edit outside the brief each warn, and the fix named is Undo."""
+        data = json.loads((self.project / FR_FILE).read_text(encoding="utf-8"))
+        del data["brandLine"]
+        data["bye"] = "Salut"
+        write_json(self.project / FR_FILE, data)
+        doc = self.check(self.brand)
+        self.assertEqual(doc["items"][0]["state"], "key_removed")
+        ids = {w["id"] for w in doc["warnings"]}
+        self.assertEqual({"key_removed", "other_keys_changed"} - ids, set())
+        for warning in doc["warnings"]:
+            self.assertEqual(list(warning), ["id", "file", "path", "fix", "text"])
+            self.assertEqual(warning["fix"], "undo")
+
+    def test_broken_file_is_another_problem(self):
+        """An edit that leaves invalid JSON is never reported as fixed."""
+        (self.project / FR_FILE).write_text("{ not json", encoding="utf-8")
+        doc = self.check(self.brand)
+        self.assertEqual(doc["items"][0]["state"], "other_problem")
+        self.assertEqual(doc["items"][0]["now_kind"], "file_unreadable")
+
+    def test_stale_when_english_changed(self):
+        """The English text of a listed key changed after the brief: a stale warning offers a new brief."""
+        write_json(self.project / "lib/l10n/app_en.arb", {**ENGLISH, "brandLine": "Saropa Lints is ready now"})
+        doc = self.check(self.brand)
+        stale = [w for w in doc["warnings"] if w["id"] == "stale"]
+        self.assertEqual([w["fix"] for w in stale], ["followup_brief"])
+
+    def test_from_brief_makes_a_brief_for_the_texts_left(self):
+        """A follow-up brief holds only the texts that still fail, with the value the AI tool left."""
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        doc = self.make("--from-brief", self.brand["id"])
+        self.assertEqual(len(doc["briefs"]), 1)
+        saved = json.loads(Path(doc["briefs"][0]["json"]).read_text(encoding="utf-8"))
+        self.assertEqual(saved["items"][0]["current"], "Saropa Lintz est prêt")
+        self.assertNotEqual(doc["briefs"][0]["id"], self.brand["id"])
+        # Fixed for real: nothing is left to hand over.
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        again = self.make("--from-brief", self.brand["id"])
+        self.assertEqual(again["briefs"], [])
+
+    def test_check_records_in_list(self):
+        """After a check, list carries the verdict of the newest one."""
+        self.check(self.brand)
+        rows = {r["id"]: r for r in self.run_json("list")["briefs"]}
+        self.assertEqual(rows[self.brand["id"]]["last_check"]["verdict"], "nothing_changed")
+
+    def test_unknown_brief_exits_two(self):
+        """A brief ID that was never made is a usage error."""
+        code, _out, err = self.cli("--brief", "handover-20200101T000000Z-deadbeef", action="check")
+        self.assertEqual(code, 2)
+        self.assertIn("Cannot find the brief", err)
+        code, _out, err = self.cli(action="check")
+        self.assertEqual(code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
