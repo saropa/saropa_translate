@@ -1976,6 +1976,8 @@ function regionalOpLine(ctx: TabContext): void {
  * tool did not report. Every ending sets a note in the card, so the click is never silent.
  */
 async function addFoundRegional(ctx: TabContext): Promise<void> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   const folder = ctx.project?.folder;
   const found = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional?.found || [];
   // One tag per language: the same language read through two folders is one entry in the settings, never two.
@@ -2113,6 +2115,8 @@ function folderPreviewsOf(ctx: TabContext, previews: Record<string, FolderPrevie
  * changes nothing and the card says so. Every ending sets a note, so the click is never silent.
  */
 async function setUpFoundFolder(args: unknown, ctx: TabContext): Promise<void> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   const root = ctx.project?.folder;
   const asked = (args as { folder?: unknown } | null)?.folder;
   const folder = typeof asked === "string" ? asked : "";

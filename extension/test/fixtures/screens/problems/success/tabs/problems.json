@@ -195,6 +195,16 @@
     "logRef": null,
     "note": null
   },
+  "handover": {
+    "state": "loading",
+    "error": null,
+    "logRef": null,
+    "fixable": 0,
+    "items": 0,
+    "done": 0,
+    "total": 0,
+    "cards": []
+  },
   "rowsLocale": "",
   "snapshot": null,
   "snapshotFailed": null,
@@ -205,5 +215,11 @@
   "path": null,
   "removeUnusedClick": null,
   "fixAll": null,
-  "checkerUpdated": false
+  "checkerUpdated": false,
+  "guided": {
+    "offers": [],
+    "flows": [],
+    "claimed": [],
+    "busyLocales": []
+  }
 }

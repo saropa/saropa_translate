@@ -87,7 +87,8 @@ describe("when the rating request shows", () => {
     const source = fs.readFileSync(path.join(EXTENSION, "src", "extension.ts"), "utf8");
     assert.equal(source.match(/this\.rate\.\w+\(/g)?.length, 1);
     const handler = /private runChanged\(section: SectionId, run: RunState\): void \{[\s\S]*?\n {2}\}/.exec(source)![0];
-    assert.ok(handler.includes("void this.rate.runChanged(run)"));
+    // The call runs inside safe(), so a failing prompt is logged and never breaks the run service's change handler.
+    assert.ok(handler.includes('void safe("extension runChanged", () => this.rate.runChanged(run))'));
     // Before the early return, so a run whose screen is visible counts too.
     assert.ok(handler.indexOf("this.rate.runChanged") < handler.indexOf("return;"));
   });

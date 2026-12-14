@@ -38,7 +38,7 @@ import { CheckResult, PrereqData } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { ollamaBlocked } from "../ollamaStart";
 import { RunOutcome } from "../runService";
-import { plan, stepped } from "../steps";
+import { plan, skipped, stepped } from "../steps";
 import { TabContext, TabController } from "../tab";
 import { isUndoData, runUndo } from "../undo";
 import { DownloadPending, Facts, ModelView, Note, SizeView, chosenModels, downloadRequest, enginesData, factsNow, inUseTag, modelCard,
@@ -528,6 +528,8 @@ const CHOICE_OPS = ["textsFrom", "language", "full", "model", "size", "devList",
  * Its full list goes to the log, which the run bar offers to open.
  */
 async function count(ctx: TabContext, files: BenchFiles, data: BenchData, card: string): Promise<number | null> {
+  // One preview per model pass is one action: a Stop on one ends the rest (steps.ts).
+  ctx = stepped(ctx);
   const passes = passesOf(ctx, data);
   if (!passes.length) {
     say(ctx, { level: "attention", key: "benchmark.note.no_models", card });
@@ -538,6 +540,10 @@ async function count(ctx: TabContext, files: BenchFiles, data: BenchData, card: 
   // One preview per run (a second size of one model is a run of its own); the sum is what the question names.
   for (const args of all) {
     const outcome = await ctx.run({ label: ctx.t("Counting the requests"), script: "translate", args: [...args, "--dry-run"], log: "always" });
+    // Stopped: the run bar says so; a "could not count" note here would blame the count for the user's own Stop.
+    if (skipped(outcome) || outcome.reason === "cancel") {
+      return null;
+    }
     const one = outcome.ok && outcome.log ? parseTotal(files.read(outcome.log) || "") : null;
     if (one === null || one <= 0) {
       // A refused start (another run under way) has its own sentence; anything else means no count.

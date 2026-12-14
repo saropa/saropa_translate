@@ -112,5 +112,21 @@
     "error": null,
     "logRef": null,
     "note": null
+  },
+  "handover": {
+    "state": "loading",
+    "error": null,
+    "logRef": null,
+    "fixable": 0,
+    "items": 0,
+    "done": 0,
+    "total": 0,
+    "cards": []
+  },
+  "guided": {
+    "offers": [],
+    "flows": [],
+    "claimed": [],
+    "busyLocales": []
   }
 }

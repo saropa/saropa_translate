@@ -191,12 +191,14 @@
       "allow": "parity",
       "actions": [
         "fix",
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "allowDiff",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -232,12 +234,14 @@
       "words": [],
       "allow": "parity",
       "actions": [
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "allowDiff",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -270,12 +274,14 @@
       "words": [],
       "allow": "parity",
       "actions": [
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "allowDiff",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -324,11 +330,13 @@
       "allow": null,
       "actions": [
         "fix",
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -361,11 +369,13 @@
       "words": [],
       "allow": null,
       "actions": [
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -398,12 +408,14 @@
       "words": [],
       "allow": "parity",
       "actions": [
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "allowDiff",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -439,12 +451,14 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "retranslate",
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
+        "edit",
         "fine",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -481,13 +495,15 @@
       ],
       "allow": null,
       "actions": [
-        "edit",
-        "fine",
         "keepText",
         "keepWord",
-        "glossary",
         "remove",
-        "where",
+        "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "fine",
+        "glossary",
         "meaning"
       ],
       "issue": null
@@ -520,12 +536,14 @@
       "words": [],
       "allow": null,
       "actions": [
+        "revertEnglish",
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "glossary",
-        "revertEnglish",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -558,11 +576,13 @@
       "words": [],
       "allow": null,
       "actions": [
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
         "edit",
         "fine",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -592,13 +612,15 @@
       ],
       "allow": "identical",
       "actions": [
-        "edit",
-        "fine",
         "keepText",
         "keepWord",
+        "remove"
+      ],
+      "translatorActions": [
+        "edit",
+        "fine",
         "allowDiff",
         "glossary",
-        "remove",
         "meaning"
       ],
       "issue": null
@@ -633,14 +655,16 @@
       ],
       "allow": "identical",
       "actions": [
-        "edit",
-        "fine",
         "keepText",
         "keepWord",
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "fine",
         "allowDiff",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -673,12 +697,14 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "retranslate",
+        "remove",
+        "where"
+      ],
+      "translatorActions": [
+        "edit",
         "fine",
         "glossary",
-        "remove",
-        "where",
         "meaning"
       ],
       "issue": null
@@ -711,10 +737,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -741,8 +769,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -770,8 +800,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -799,8 +831,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -828,8 +862,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -857,8 +893,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -891,10 +929,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -921,8 +961,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -950,8 +992,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -979,8 +1023,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1008,8 +1054,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1037,8 +1085,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1071,10 +1121,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -1101,8 +1153,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1130,8 +1184,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1159,8 +1215,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1188,8 +1246,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1217,8 +1277,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1251,10 +1313,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -1281,8 +1345,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1310,8 +1376,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1339,8 +1407,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1368,8 +1438,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1397,8 +1469,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1431,10 +1505,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -1461,8 +1537,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1490,8 +1568,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1519,8 +1599,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1548,8 +1630,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1577,8 +1661,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1611,10 +1697,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -1641,8 +1729,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1670,8 +1760,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1699,8 +1791,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1728,8 +1822,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1757,8 +1853,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1791,10 +1889,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -1821,8 +1921,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1850,8 +1952,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1879,8 +1983,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1908,8 +2014,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1937,8 +2045,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -1971,10 +2081,12 @@
       "words": [],
       "allow": null,
       "actions": [
-        "edit",
         "keepText",
-        "glossary",
         "where"
+      ],
+      "translatorActions": [
+        "edit",
+        "glossary"
       ],
       "issue": null
     },
@@ -2001,8 +2113,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -2030,8 +2144,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -2059,8 +2175,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -2088,8 +2206,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -2117,8 +2237,10 @@
       "words": [],
       "allow": null,
       "actions": [
+        "keepText"
+      ],
+      "translatorActions": [
         "edit",
-        "keepText",
         "glossary"
       ],
       "issue": null
@@ -2371,6 +2493,16 @@
     "logRef": null,
     "note": null
   },
+  "handover": {
+    "state": "loading",
+    "error": null,
+    "logRef": null,
+    "fixable": 0,
+    "items": 0,
+    "done": 0,
+    "total": 0,
+    "cards": []
+  },
   "rowsLocale": "",
   "snapshot": null,
   "snapshotFailed": null,
@@ -2424,5 +2556,33 @@
     "token": "tok:fixProblems",
     "retranslate": 2
   },
-  "checkerUpdated": false
+  "checkerUpdated": false,
+  "guided": {
+    "offers": [
+      {
+        "locale": "de",
+        "language": "German",
+        "texts": 10,
+        "fixable": 2,
+        "atLeast": false
+      },
+      {
+        "locale": "fr",
+        "language": "French",
+        "texts": 1,
+        "fixable": 0,
+        "atLeast": false
+      },
+      {
+        "locale": "es",
+        "language": "Spanish",
+        "texts": 1,
+        "fixable": 0,
+        "atLeast": false
+      }
+    ],
+    "flows": [],
+    "claimed": [],
+    "busyLocales": []
+  }
 }

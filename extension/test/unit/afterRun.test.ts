@@ -154,7 +154,8 @@ describe("after-run steps: the automatic runner", () => {
     await settle();
     assert.equal(r.kept.get(afterRunKey("last", FOLDER)), undefined, "not reported as steps that could not start");
     assert.equal((r.kept.get(afterRunKey("waiting", FOLDER)) as { on?: string }).on, "run");
-    r.service.runChanged(ended("s1", { tab: "engines" as never, writesTranslations: undefined }));
+    // W11: Setup holds only the open project's tabs (Engine moved to "This PC"), so the run that ends is one of Setup's own.
+    r.service.runChanged(ended("s1", { tab: "languages" as never, writesTranslations: undefined }));
     await settle();
     assert.equal(r.started.length, 2);
     assert.equal(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.outcome, "done");

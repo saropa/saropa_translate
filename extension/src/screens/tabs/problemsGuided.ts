@@ -22,6 +22,7 @@ import { RunOutcome } from "../runService";
 import { TabContext } from "../tab";
 import { CardNote, StepEnd, cardKey, cardNoteOf, cardOf, checkBrief, dismissBriefNote, makeBrief, undoBrief } from "./problemsHandover";
 import { HELD, MAYBE_USED, NOT_IN_CATALOG, RowView, countTexts, splitFixes } from "./problemsModel";
+import { stepped } from "../steps";
 
 /** The card's anchor prefix: the run bar, notice and Undo line of a flow open under its own buttons (style guide 7.14). */
 export const GUIDED_ANCHOR = "guided:";
@@ -334,6 +335,8 @@ function whyOf(outcome: RunOutcome, fallback: string): string {
  * (guidedCheck). Safe to press again: a second press makes a new flow, and a rule that has nothing left to fix is skipped.
  */
 export async function guidedStart(ctx: TabContext, project: string, locale: string, deps: GuidedDeps): Promise<void> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   const known = flows(ctx)[locale];
   // A flow is running already: its button is drawn off, so only a stale click gets here.
   if (known?.segmentSince) {
@@ -414,6 +417,8 @@ async function stepRules(ctx: TabContext, f: Flow, rows: RowView[], deps: Guided
 
 /** Step 2: read what is left, then make one brief per language and group (backup first) with the existing button's code. */
 async function stepBriefs(ctx: TabContext, project: string, f: Flow): Promise<void> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   f.briefs = "running";
   ctx.refresh();
   const outcome = await ctx.run({ label: ctx.t("Reading what is left"), script: "translate", args: ["handover", project, "plan", "--json"],
@@ -485,6 +490,8 @@ async function stepBriefs(ctx: TabContext, project: string, f: Flow): Promise<vo
 
 /** Step 3, the developer's Check Result: every brief of the flow is checked, then the project is read again. */
 export async function guidedCheck(ctx: TabContext, project: string, locale: string): Promise<void> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   const f = flows(ctx)[locale];
   if (!f || !f.keys.length || f.segmentSince) {
     ctx.refresh();
@@ -541,6 +548,8 @@ export async function guidedCheck(ctx: TabContext, project: string, locale: stri
 
 /** The one Undo AI Edits of the flow: every checked brief whose Undo is available is taken back, one after the other. */
 export async function guidedUndoAi(ctx: TabContext, project: string, locale: string): Promise<void> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   const f = flows(ctx)[locale];
   if (!f) {
     return;

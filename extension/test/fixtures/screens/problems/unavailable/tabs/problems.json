@@ -125,6 +125,16 @@
     "logRef": null,
     "note": null
   },
+  "handover": {
+    "state": "loading",
+    "error": null,
+    "logRef": null,
+    "fixable": 0,
+    "items": 0,
+    "done": 0,
+    "total": 0,
+    "cards": []
+  },
   "unavailable": {
     "title": "No translation files found",
     "why": "Problems appear here once the folder has translation files.",
@@ -133,5 +143,11 @@
       "command": "saropaTranslate.openScreen",
       "arg": "languages"
     }
+  },
+  "guided": {
+    "offers": [],
+    "flows": [],
+    "claimed": [],
+    "busyLocales": []
   }
 }

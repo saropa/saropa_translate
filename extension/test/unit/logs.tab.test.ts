@@ -209,7 +209,8 @@ describe("logs: live tail", () => {
 describe("clientError (contract C-B)", () => {
   it("keeps a script error's message, source and line, cut to one short line", () => {
     assert.deepEqual(parseFromScreen({ type: "clientError", message: "x is not defined", source: "logs.js", line: 12 }),
-      { type: "clientError", message: "x is not defined", source: "logs.js", line: 12 });
+      // The report also carries the page's context and stack; a report that sends neither gets empty strings.
+      { type: "clientError", message: "x is not defined", source: "logs.js", line: 12, context: "", stack: "" });
     const long = parseFromScreen({ type: "clientError", message: "a\nb ".repeat(1000), source: 5, line: -1 });
     assert.ok(long && long.type === "clientError");
     if (long && long.type === "clientError") {
@@ -332,6 +333,6 @@ describe("logs: the screen", () => {
     }
     const errors = s.posted.filter((m) => m.type === "clientError");
     assert.equal(errors.length, 20);
-    assert.deepEqual(errors[0], { type: "clientError", message: "boom", source: "logs.js", line: 3 });
+    assert.deepEqual(errors[0], { type: "clientError", message: "boom", source: "logs.js", line: 3, context: "window error", stack: "" });
   });
 });

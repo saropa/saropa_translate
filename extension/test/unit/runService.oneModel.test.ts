@@ -95,12 +95,13 @@ describe("one model run at a time (W6)", () => {
     assert.deepEqual(outcome.cause?.action, { label: "Show It", tab: "activity" });
     assert.equal(outcome.summary, "A translation is running. Pause or stop it, or wait for it to end. Then try again.");
     // Compare Models draws no refusal of its own: the line and Show It are on its run bar, in the clicked card.
-    const bar = s.state("setup")!;
+    // Models (tab "benchmark") sits on the This PC screen since W11, so its bar and change events are that section's.
+    const bar = s.state("pc")!;
     assert.equal(bar.phase, "failed");
     assert.equal(bar.summary, outcome.summary);
     assert.deepEqual(bar.fix, { label: "Show It", tab: "activity" });
     assert.equal(bar.anchor, "bench");
-    assert.ok(changes.some((c) => c.section === "setup" && c.run.fix?.tab === "activity"));
+    assert.ok(changes.some((c) => c.section === "pc" && c.run.fix?.tab === "activity"));
   });
 
   it("a tab that draws its own refusal (ownRefusal, ownFix) gets the cause in the outcome and nothing on the run bar", async () => {
@@ -111,7 +112,7 @@ describe("one model run at a time (W6)", () => {
     assert.equal(s.state("audit"), null, "the bar says nothing; the tab's line does");
     const fixOwn = await s.start({ ...BENCH, ownFix: true });
     assert.equal(fixOwn.cause?.code, "model_busy");
-    assert.equal(s.state("setup"), null);
+    assert.equal(s.state("pc"), null);
   });
 
   it("a run that loads no model still starts beside a model run, and a model run starts again once the first ends", async () => {

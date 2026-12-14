@@ -29,6 +29,7 @@ import { HandoverData, LastCheck, PlanBrief, SavedBrief } from "../../checks/kin
 import { reportError, t as plainT } from "../../errorReport";
 import { RunOutcome } from "../runService";
 import { TabContext } from "../tab";
+import { stepped } from "../steps";
 import { traced } from "./tabTrap";
 import { fileUndoArgs, restoreResult } from "./problemsModel";
 import { queueArgs, selectionJson } from "./reviewModel";
@@ -473,6 +474,8 @@ function makeArgs(project: string, how: { fromBrief: string; rootRun: string | n
  * fail. The hub copies the listed files into its backup folder first and makes no brief when that fails.
  */
 export async function makeBrief(ctx: TabContext, project: string, key: string, followup = false, planned?: PlanBrief): Promise<StepEnd> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   const data = ctx.check<HandoverData>("handover");
   // `planned`: Fix This Language reads a fresh plan right after its rule repairs, when the check's own plan still lists
   // the texts the repairs fixed (it is refreshed after the project check), so the brief is made from the fresh one.
@@ -612,6 +615,8 @@ export function undoLocales(ctx: TabContext, key: string): string[] {
  * later edit is never overwritten), then a new check so the card says "undone".
  */
 export async function undoBrief(ctx: TabContext, project: string, key: string): Promise<StepEnd> {
+  // More than one run in this action (steps, loop): a Stop on one ends the rest, never starts the next (steps.ts).
+  ctx = stepped(ctx);
   const rec = recOf(ctx, key);
   if (!rec) {
     return "failed";

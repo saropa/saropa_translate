@@ -102,7 +102,8 @@ describe("duplicates fixed by a run", () => {
     assert.ok(SUCCESS_ONLY_CODES.has("duplicates_fixed"));
     const locked = causeText(t, { code: "duplicate_keys_not_allowed", facts: { file: row.file, key: "b" } }, "translate");
     assert.match(locked.fix, /Allow Changes/);
-    assert.equal(locked.action?.tab, "settings");
+    // Allow Changes is a project setting; it moved from the Settings tab to Project Settings when Settings was split.
+    assert.equal(locked.action?.tab, "projectSettings");
     const skipped = causeText(t, { code: "languages_skipped", facts: { locales: "ar", reason: "duplicate_keys_not_allowed", file: row.file } }, "translate");
     assert.match(skipped.fix, /Allow Changes/);
   });
