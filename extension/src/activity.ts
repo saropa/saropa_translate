@@ -74,6 +74,15 @@ export function stepName(id: string, t: Translate): string | undefined {
     flutter_regional: t("Checking regional English"),
     flutter_varieties: t("Comparing regional differences"),
     flutter_manifest: t("Checking the Flutter text list"),
+    after_run_list: t("Reading the steps after translating"),
+    after_run_presets: t("Reading the ready-made steps"),
+    after_run_interpreters: t("Looking for installed Python"),
+    brands_list: t("Reading the project's own terms"),
+    brands_suggest: t("Scanning the English texts for names"),
+    handover_plan: t("Working out the handover plan"),
+    handover_list: t("Reading the saved handover briefs"),
+    projconf_show: t("Reading the project's settings"),
+    projconf_save: t("Checking for unsaved settings"),
   };
   return names[id];
 }

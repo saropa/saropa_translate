@@ -42,10 +42,14 @@ export async function runAfterRun(ctx: CheckContext): Promise<AfterRunData> {
   if (!ctx.project) {
     throw new CheckFailed("No folder is open.");
   }
+  // Up to three commands one after the other; the header names the one that is slow. The total stays 3 when the
+  // interpreters are not asked (a command-only project), so a skipped step leaves a gap and the total never changes.
+  ctx.step?.({ id: "after_run_list", index: 1, total: 3 });
   const listed = await ctx.cli(["after_run", ctx.project.folder, "list", "--json"]);
   const list = parseSteps(listed.json, listed.stderr);
   let presets: AfterRunPresets["presets"] = [];
   try {
+    ctx.step?.({ id: "after_run_presets", index: 2, total: 3 });
     const offered = await ctx.cli(["after_run", ctx.project.folder, "presets", "--json"]);
     const doc = offered.json as AfterRunPresets | null;
     // Only a well-formed answer is offered; anything else simply offers no preset.
@@ -57,6 +61,7 @@ export async function runAfterRun(ctx: CheckContext): Promise<AfterRunData> {
   // Only a project with a Python script needs the installs; a command-only project never asks them.
   if (list.steps.some((s) => s.kind === "script")) {
     try {
+      ctx.step?.({ id: "after_run_interpreters", index: 3, total: 3 });
       const found = await ctx.cli(["after_run", ctx.project.folder, "interpreters", "--json"]);
       const doc = found.json as AfterRunInterpreters | null;
       interpreters = found.code === 0 && doc?.schema === "after-run-interpreters.v1" && Array.isArray(doc.interpreters) ? doc.interpreters : [];

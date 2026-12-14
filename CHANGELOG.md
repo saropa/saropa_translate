@@ -46,6 +46,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 A failed action now says so where it was clicked, and the steps before translation no longer fail with a raw error.
 
 ### Added
+- A guard test fails when a check kind's declared steps (ids, indexes, total) differ from the commands it runs or a multi-command kind declares none; the Steps-after-translating, Brand words, Handover and Project settings checks now name their steps in the header.
 - The translate prompt now names the brand term behind each `<x1/>` stand-in (`the product name "Saropa": keep it exactly`) instead of a nameless `a product name`; wording lives in `hub/prompts/catalog.py`, term text is escaped, prompt version 13; stand-in form and post-check unchanged.
 - The header names the current step of the checks that run several commands in a row (Reports, This PC, Tool settings, Website, Engine, Flutter text list), for example "step 2 of 5: Measuring free memory and disk space", with that step's own time.
 - Repair gains 8 rule repairs for problems that had no correcting button: stale extra placeholder deletion, lost placeholder at the end of short labels, brand restored from a per-language noun table (`l'outil`, `الأداة`) or an extra brand removed, French infinitive button labels, stray bracketed English glosses removed, a mangled file name and a translated command word restored from English; each is checked again before it is offered, marked for review, written with a backup and named in the repair preview and apply JSON.

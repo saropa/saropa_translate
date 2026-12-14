@@ -81,8 +81,11 @@ export async function runBrands(ctx: CheckContext): Promise<BrandsData> {
   if (!ctx.project) {
     throw new CheckFailed("No folder is open.");
   }
+  // Two commands one after the other; the scan of every English text is the slow one, so the header names each.
+  ctx.step?.({ id: "brands_list", index: 1, total: 2 });
   const listed = await ctx.cli(["brands", "list", ctx.project.folder, "--json"]);
   const list = parseList(listed.json, listed.stderr);
+  ctx.step?.({ id: "brands_suggest", index: 2, total: 2 });
   const found = await ctx.cli(["brands", "suggest", ctx.project.folder, "--json"]);
   const suggestions = parseSuggestions(found.json, found.stderr);
   return { list, suggestions };

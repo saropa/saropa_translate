@@ -84,11 +84,14 @@ export async function runHandover(ctx: CheckContext): Promise<HandoverData> {
   if (!ctx.project) {
     throw new CheckFailed("No folder is open.");
   }
+  // Two commands one after the other; the header names the one that is slow.
+  ctx.step?.({ id: "handover_plan", index: 1, total: 2 });
   const planned = await ctx.cli(["handover", ctx.project.folder, "plan", "--json"]);
   const plan = parsePlan(planned.json, planned.stderr);
   // The saved briefs are an extra: a failed list leaves the plan standing instead of failing the whole card.
   let saved: SavedBrief[] | null = null;
   try {
+    ctx.step?.({ id: "handover_list", index: 2, total: 2 });
     const listed = await ctx.cli(["handover", ctx.project.folder, "list", "--json"]);
     saved = parseSaved(listed.json);
   } catch {

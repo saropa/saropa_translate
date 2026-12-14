@@ -36,12 +36,15 @@ export async function runProjconf(ctx: CheckContext): Promise<ProjectConfig> {
     throw new CheckFailed("No folder is open.");
   }
   const folder = ctx.project.folder;
+  // Two commands one after the other; the save preview is asked only for a copy held by the tool (a gap, never a new total).
+  ctx.step?.({ id: "projconf_show", index: 1, total: 2 });
   const shown = await ctx.cli(["projconf", folder, "show", "--json"]);
   const config = parseConfig(shown.json, shown.code, shown.stderr);
   config.save_preview = null;
   // Only a copy held by the tool can differ from the project's file; without one there is nothing to save.
   if (config.saved.in_hub) {
     try {
+      ctx.step?.({ id: "projconf_save", index: 2, total: 2 });
       const preview = parseSave((await ctx.cli(["projconf", folder, "save", "--preview", "--json"])).json);
       config.save_preview = preview ? { diff: preview.diff, refused: preview.refused } : null;
     } catch {
