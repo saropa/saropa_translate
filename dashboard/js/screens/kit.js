@@ -2162,6 +2162,17 @@
   }
 
   /**
+   * A control that waits on a running job, with the reason beside it. A button or switch that is greyed out only
+   * because another run is under way said nothing about why (UI guide 7.11: no state without its explanation).
+   * Returns the node itself when nothing runs (layouts and lookups stay as they were); while busy it returns a
+   * small wrapper holding the node and one plain line, so the reason sits in the same card, beside the control.
+   */
+  function withWhy(node, busy) {
+    if (!node || !busy) { return node; }
+    return el("span", { class: "kit-why-wrap" }, [node, el("span", { class: "kit-muted kit-why", role: "status", text: t("kit.busy.why") })]);
+  }
+
+  /**
    * Send the approval switch's token, only for a real click. A click a script makes (element.click(),
    * dispatchEvent) has event.isTrusted false and sends nothing, so no message but a person's click
    * can change the approval; the extension also accepts the token only once, for this tab.
@@ -2806,7 +2817,7 @@
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,
-    fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, empty: empty, stateView: stateView, stubTab: stubTab,
+    fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, withWhy: withWhy, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
     number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,

@@ -291,7 +291,7 @@
   "translate.settings.reuse.exact": "Exact matches",
   "translate.settings.reuse.off": "Off",
   "translate.settings.reuse.same": "Same as above",
-  "translate.settings.reason.not_allowed": "Changes to this project are not allowed yet. Use the switch under Changes to this project's files, above.",
+  "translate.settings.reason.not_allowed": "Changes to this project are not allowed yet.",
   "translate.variety.title": "Regional Varieties",
   "translate.variety.about": "Regional English and the regional versions of other languages, made from their base by rules. No model runs.",
   "translate.variety.current": "Regional versions are up to date",

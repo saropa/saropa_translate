@@ -201,6 +201,19 @@ describe("overview screen", () => {
     }
   });
 
+  // UI guide 7.11: a button greyed out only because a run is under way says so beside it, in the same card.
+  it("a held card's Allow Changes waits on a running job and says why beside it; idle shows no reason line", () => {
+    const review = passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.join(FOLDER, "reports") });
+    const busy = load();
+    busy.tab({ ...state({ review }), busy: true } as OverviewState);
+    const card = byClass(busy.panel, "ov-card").find((c) => c.getAttribute("data-card") === "repairs")!;
+    assert.ok(card.findAll((el) => el.tagName === "button")[0].disabled, "waits while a run goes");
+    assert.match(card.textContent, /Waits for the current run to finish\./);
+    const idle = load();
+    idle.tab(state({ review }));
+    assert.doesNotMatch(idle.panel.textContent, /Waits for the current run to finish\./);
+  });
+
   // UI guide 7.11: the Save bar and the settings section are yellow while changes are not allowed; each
   // carries Allow Changes itself (read-only: neutral with the reason, no button).
   it("gives the Save bar and the held settings their own Allow Changes, neutral when read-only", () => {

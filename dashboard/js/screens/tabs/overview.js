@@ -156,9 +156,9 @@
   function allowButton(state, ctx) {
     // Blue without the primary marker (primary: false): the safe fix of the card's warning, while the
     // headline's button stays the tab's one primary action (plan 5.1).
-    return kit.allowButton({ state: state.approval, primary: false, disabled: Boolean(state.busy),
+    return kit.withWhy(kit.allowButton({ state: state.approval, primary: false, disabled: Boolean(state.busy),
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
-      onAllow: function () { ctx.op("approveProject", null); } });
+      onAllow: function () { ctx.op("approveProject", null); } }), state.busy);
   }
 
   // ---------------------------------------------------------------- cards that replace the result
@@ -253,7 +253,8 @@
       const node = kit.button({ label: label, icon: icon, busyOnClick: Boolean(writes), onClick: onClick });
       // While any run of this screen is under way a second start would be refused, so it waits.
       if (writes) { node.disabled = Boolean(state.busy); }
-      return node;
+      // A write that waits on the running job says so beside the button.
+      return writes ? kit.withWhy(node, state.busy) : node;
     };
     const act = function (name) {
       // A card narrowed to one language (W10) names it, so the extension acts on that language alone.
@@ -355,6 +356,8 @@
           if (u.token) { kit.tokenClick(event, u.token, ctx.confirm); } else { ctx.op("runUpdate"); }
         } });
         run.disabled = Boolean(state.busy);
+        // The reason it waits sits beside it (the wrapper replaces the bare button in the row).
+        run = kit.withWhy(run, state.busy);
       }
       out.push(el("div", { class: "ov-app-stale" }, [
         el("strong", { text: t("overview.app.stale") }),
@@ -474,7 +477,8 @@
             onClick: function () { ctx.op("card", data.only ? { id: id, locale: data.only } : { id: id }); } });
           // While any run of this screen is under way a second start would be refused, so it waits.
           button.disabled = Boolean(data.off) || Boolean(state.busy);
-          buttons.push(button);
+          // Waiting on the running job (not the card's own "off" reason, which has its own line): say why beside it.
+          buttons.push(data.off ? button : kit.withWhy(button, state.busy));
         }
         // A write the tool would refuse is not offered; the card keeps its languages and counts.
         if (data.blocked) {

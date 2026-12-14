@@ -68,6 +68,8 @@ A failed action now says so where it was clicked, and the steps before translati
 - A check that runs several commands (Progress over time, Texts to review in all projects) now shows the current one in the screen header and the status bar, in plain words with its own elapsed time after the total ("Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45"), so a slow check shows which command is slow.
 
 ### Fixed
+- Buttons on Overview and Setup > Languages that wait for a running job now say so beside the button ("Waits for the current run to finish.") instead of just greying out.
+- The Translate settings row held by "changes not allowed" now has its own Allow Changes button instead of a sentence pointing at a switch elsewhere.
 - Check Result draws the Open Folder button for a warning about a deleted file (the screen dropped the hub's new open_folder action, leaving the warning with no fix), and a warning whose fix has no button now says what to do by hand
 - Count pills in fold and group headers no longer take a status color: the header's one icon carries the level, so a second colored mark no longer stacks (the one-marker guard failed on it)
 - A follow-up brief shares one Undo with the brief it follows (the first run): a round-two AI edit by the tool moves the recorded hashes so Undo AI Edits is offered only when the restore will accept it, a hand edit still turns Undo off, and a missing first record says so instead of showing a refused button

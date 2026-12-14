@@ -329,6 +329,16 @@ describe("languages screen", () => {
     assert.ok(locked.root.textContent.includes("These choices cannot be saved in this window."));
   });
 
+  // UI guide 7.11: a control greyed out only for a running job says why beside it, in the same card.
+  it("Keep This List waits on a running job and says why beside the button; idle says nothing", () => {
+    const busy = screen(stateFor({ fromDefaults: true, busy: true }));
+    const keep = busy.buttons("Keep This List")[0];
+    assert.ok(keep.disabled);
+    assert.ok(busy.root.textContent.includes("Waits for the current run to finish."));
+    const idle = screen(stateFor({ fromDefaults: true }));
+    assert.ok(!idle.root.textContent.includes("Waits for the current run to finish."));
+  });
+
   it("a failed check has its own card with Try Again, and says no list is shown when there is none", () => {
     const error = { line: "The file could not be read." };
     const s = screen({ ...stateFor(), view: "failed", error, languages: [] });

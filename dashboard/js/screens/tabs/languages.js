@@ -211,8 +211,8 @@
         : row.complete === null ? t("languages.row.empty") : t("languages.row.complete", { pct: row.complete });
     // A file the list leaves out is added (its fix); a listed language can be removed (asked first).
     const action = row.listed === "disk_only"
-      ? kit.button({ label: t("languages.row.add_to_list"), disabled: row.busy || state.busy,
-        onClick: function () { ctx.op("addToList", { locale: row.locale }); } })
+      ? kit.withWhy(kit.button({ label: t("languages.row.add_to_list"), disabled: row.busy || state.busy,
+        onClick: function () { ctx.op("addToList", { locale: row.locale }); } }), state.busy)
       : kit.iconButton("close", t("languages.row.remove", { language: row.name }), function () {
         ctx.op("removeLanguage", { locale: row.locale });
       });
@@ -247,8 +247,8 @@
       // Fix: "From your default languages" and a second paragraph said the same fact twice, and "Keep" named
       // nothing. One sentence, and the button names what it keeps.
       state.fromDefaults ? el("p", { class: "kit-muted", text: t("languages.defaults.line") }) : null,
-      state.fromDefaults ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.defaults.keep"), kind: "secondary",
-        disabled: Boolean(state.busy), onClick: function () { ctx.op("keepDefaults"); } })) : null,
+      state.fromDefaults ? el("div", { class: "kit-actions" }, kit.withWhy(kit.button({ label: t("languages.defaults.keep"), kind: "secondary",
+        disabled: Boolean(state.busy), onClick: function () { ctx.op("keepDefaults"); } }), state.busy)) : null,
       n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
         logButton(n.logRef, ctx)]) : null
     ]);
@@ -319,8 +319,8 @@
       // Said only for a path the tool found itself, so a chosen path never reads as automatic.
       !chosen && found ? el("span", { class: "kit-muted", text: t("languages.files.found") }) : null,
       // Two buttons both reading "Change…" did not say what each changes.
-      state.place.canPick ? kit.button({ label: t(change), disabled: Boolean(state.busy),
-        onClick: function () { ctx.op(op); } }) : null]);
+      state.place.canPick ? kit.withWhy(kit.button({ label: t(change), disabled: Boolean(state.busy),
+        onClick: function () { ctx.op(op); } }), state.busy) : null]);
   }
 
   /**
@@ -361,8 +361,8 @@
             el("span", { class: "lang-name", text: term }),
             kit.iconButton("close", t("languages.dnt.remove", { name: term }), function () { ctx.op("removeDnt", { term: term }); })]));
         })) : el("p", { text: t("languages.dnt.none") }),
-        el("div", { class: "kit-actions" }, [input, kit.button({ label: t("languages.dnt.add"), kind: "secondary",
-          disabled: Boolean(d.busy || state.busy), onClick: add })]),
+        el("div", { class: "kit-actions" }, [input, kit.withWhy(kit.button({ label: t("languages.dnt.add"), kind: "secondary",
+          disabled: Boolean(d.busy || state.busy), onClick: add }), state.busy)]),
         n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
           n.undo ? kit.button({ label: t("languages.dnt.undo"), kind: "secondary", onClick: function () { ctx.op("addDnt", { term: n.undo }); } }) : null,
           logButton(n.logRef, ctx)]) : null,
@@ -385,8 +385,8 @@
     const unlisted = p.unlistedBlock(state, ctx);
     const node = section("languages.files.title", t("languages.files.about"), [
       none ? el("p", { class: "kit-muted", text: t("languages.files.none") }) : null,
-      el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.pick"), icon: "folder-opened",
-        disabled: Boolean(state.busy), onClick: function () { ctx.op("pickSource"); } })),
+      el("div", { class: "kit-actions" }, kit.withWhy(kit.button({ label: t("languages.files.pick"), icon: "folder-opened",
+        disabled: Boolean(state.busy), onClick: function () { ctx.op("pickSource"); } }), state.busy)),
       pageTextsLine(state),
       source,
       unlisted,
@@ -396,8 +396,8 @@
         el("h3", { class: "lang-sub" }, [el("span", { text: t("languages.files.list_title") }), infoTip(t("languages.files.list_about"))]),
         placeRow(t("languages.files.folder"), pl.chosen.folder, pl.found.folder, "manifestFolder", "languages.files.change_folder", state, ctx),
         placeRow(t("languages.files.template"), pl.chosen.template, pl.found.template, "manifestTemplate", "languages.files.change_file", state, ctx),
-        chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.auto"), disabled: Boolean(state.busy),
-          onClick: function () { ctx.op("manifestReset"); } })) : null,
+        chosen ? el("div", { class: "kit-actions" }, kit.withWhy(kit.button({ label: t("languages.files.auto"), disabled: Boolean(state.busy),
+          onClick: function () { ctx.op("manifestReset"); } }), state.busy)) : null,
         state.placeNote ? el("p", { role: "status", text: state.placeNote }) : null
       ]) : null,
       state.resultAt === "files" ? p.resultLine(state.result, "general", ctx) : null,

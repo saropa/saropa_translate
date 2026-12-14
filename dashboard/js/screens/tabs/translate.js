@@ -1619,7 +1619,13 @@
           [el("span", { class: "set-row-status", role: "status" }, settingOutcome(s.outcome)), control || null])]),
         name.about, body || null,
         // A row the tool will not save yet says why, in plain words (changes are not allowed yet).
-        s.off ? el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("translate.settings.reason." + s.off) })]) : null,
+        s.off ? el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("translate.settings.reason." + s.off) }),
+          // Fix (UI guide 7.11): "not_allowed" was an instruction pointing at a switch elsewhere, with no button.
+          // The row now holds Allow Changes itself; the click is the same one-click act as the Changes switch
+          // (allowing is reversible there, so no confirm card).
+          s.off === "not_allowed" ? kit.allowButton({ state: state.approval, primary: false, disabled: Boolean(state.busy),
+            switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
+            onAllow: function () { ctx.op("approveProject"); } }) : null]) : null,
         extra || null]);
     }
 

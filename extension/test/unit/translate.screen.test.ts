@@ -459,6 +459,26 @@ describe("translate screen states", () => {
     assert.ok(!seg.disabled, "the segment can be clicked again");
   });
 
+  // UI guide 7.11: the not-allowed reason had no button. The row holds Allow Changes and it performs the act.
+  it("a settings row held by changes not allowed carries its own Allow Changes, which sends approveProject", () => {
+    const l = show("ready");
+    const win = l.win as unknown as { SaropaTranslateParts: { makeChoices(ctx: object, st: object): { content(s: object): unknown[] } };
+      SaropaKit: { append(node: FakeElement, kids: unknown[]): void }; document: FakeWindow["document"] };
+    const ops: unknown[] = [];
+    const ctx = { op: (name: string, args: unknown) => ops.push({ name, args }), confirm: () => undefined, openRef: () => undefined,
+      command: () => undefined, confirmBar: () => null };
+    const settings = { about: "Choices.", confirmId: null,
+      nearby: { id: "nearby", label: "Show nearby texts as examples", about: "Why.", on: false, off: "not_allowed", outcome: null },
+      reuse: { id: "reuse", label: "Reuse", about: "Why.", value: "exact", off: null, outcome: null } };
+    const host = win.document.createElement("div");
+    win.SaropaKit.append(host, win.SaropaTranslateParts.makeChoices(ctx, { settings, confirm: null, approval: "needed" }).content(settings));
+    assert.doesNotMatch(host.textContent, /Use the switch/);
+    const allow = host.querySelectorAll("button").filter((b) => b.textContent.trim() === "Allow Changes");
+    assert.equal(allow.length, 1);
+    allow[0].click();
+    assert.deepEqual(ops, [{ name: "approveProject", args: undefined }]);
+  });
+
   it("while a run goes the current language says so and the ticks are locked", () => {
     const l = show("running");
     // The run's progress is on Activity (Activity plan surface 7); the language row and the line say it here.
