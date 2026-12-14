@@ -96,7 +96,7 @@ describe("inventory matches the entry scripts", () => {
       settings: cli("settings"), setup: cli("setup"), status: cli("status"), levels: cli("levels"),
       models: repoFile("scripts", ".shared", "hub", "models", "models_cli.py"),
       daemon: repoFile("scripts", ".shared", "commands", "cmd_daemon.py"),
-      engines: cli("engines"), issues: cli("issues"), llamacpp: cli("llamacpp"), site: cli("site"),
+      engines: cli("engines"), issues: cli("issues"), llamacpp: cli("llamacpp"), site: cli("site"), brands: cli("brands"),
     };
     // levels adds one subcommand per key of ACTION_MAP rather than by a literal name.
     const actionMap = /ACTION_MAP: dict\[str, str\] = \{([\s\S]*?)\n\}/.exec(repoFile("scripts", ".shared", "hub", "audit", "levels.py"))![1];
@@ -111,10 +111,14 @@ describe("inventory matches the entry scripts", () => {
     // site does the same: its actions are one tuple, not parser calls.
     const siteActions = [...(/^ACTIONS = \(([^)]*)\)/m.exec(cli("site"))![1]).matchAll(/"([a-z_-]+)"/g)].map((m) => m[1]);
     assert.ok(siteActions.length >= 8);
+    // brands does the same from its ACTIONS tuple (its two read-only commands, suggest and list, are literal parsers).
+    const brandActions = [...(/^ACTIONS = \(([^)]*)\)/m.exec(cli("brands"))![1]).matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+    assert.ok(brandActions.length >= 5);
     const missing: string[] = [];
     for (const [command, source] of Object.entries(sources)) {
       const names = subcommands(source).concat(command === "levels" ? levelActions : [],
-        command === "engines" ? engineActions : [], command === "llamacpp" ? llamaActions : [], command === "site" ? siteActions : []);
+        command === "engines" ? engineActions : [], command === "llamacpp" ? llamaActions : [], command === "site" ? siteActions : [],
+        command === "brands" ? brandActions : []);
       // A source that stops matching would otherwise make this test pass on nothing.
       assert.ok(names.length > 0, command);
       for (const name of names) {
@@ -195,7 +199,7 @@ interface Tab {
 
 /** Functions no screen offers. Adding one here needs a reason; wiring one removes it. */
 // Known gaps: commands whose hub backend exists and whose screen is not built yet.
-const MISSING: string[] = ["brands", "handover"];
+const MISSING: string[] = ["handover"];
 
 describe("screen controls (registry.TABS)", () => {
   const tabs = Object.values(loadRegistry().TABS as object) as Tab[];

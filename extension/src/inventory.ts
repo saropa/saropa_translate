@@ -316,6 +316,16 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // The Failed translations card: the report for an AI is made by itself after every check. `by` names the check kind
   // that runs it, so the inventory test can see that something does (it was missing: "nothing runs it").
   auto("failed_report", "problems", { by: "checks/kinds/failed.ts" }),
+  // Setup > Languages > Brand words: the layers of the list and the suggested words read themselves when the page opens
+  // (checks/kinds/brands.ts). Add Word and Accept keep a word as written, Not a Brand refuses a suggestion, Switch Off
+  // and Switch On change a built-in word for this project only, and Undo (forget) puts a word back to undecided.
+  auto("brands.list", "languages", { by: "checks/kinds/brands.ts" }),
+  auto("brands.suggest", "languages", { by: "checks/kinds/brands.ts" }),
+  control("brands.accept", "languages"),
+  control("brands.reject", "languages"),
+  control("brands.switch_off", "languages"),
+  control("brands.switch_on", "languages"),
+  control("brands.forget", "languages"),
   // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked
   // texts go on as --key, --locale and --resource, so one text can be put back alone.
   // Problems' Undo on a Fix result line restores that Fix run (plan 4.7a R-P13). Compare Models' Undo restores an
@@ -469,13 +479,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // WS25: the MCP server is started by VS Code itself through the extension's server definition.
   // Hub backends whose screens are not built yet: pinned as known gaps so the list only shrinks (owner rule R34).
   without("handover", null, "missing", "Brief for AI Tool: the command works, no screen offers it yet"),
-  without("brands", null, "missing", "Brand and do-not-translate words: the command works, no screen offers it yet"),
   without("mcp", null, "none", "VS Code starts it for its agents through the extension's MCP server definition"),
   // Backend commands with no screen yet. "none" (not "missing") is the narrowest value the inventory test
   // accepts: "missing" would also need the pinned MISSING list and a docs/SIDEBAR_UNWIRED_FUNCTIONS.md row,
   // and no screen is invented here.
   without("handover", null, "none", "no screen yet; writes briefs for an AI coding tool, backs up the listed files first, and never writes a translation file"),
-  without("brands", null, "none", "no screen yet; suggests brand words to keep in English from the project's texts, and records the owner's accept or reject in the tool's data folder only"),
 ];
 
 /** The row for an id, or undefined (a ControlSpec naming no row is a defect). */

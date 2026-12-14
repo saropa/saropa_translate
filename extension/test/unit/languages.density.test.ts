@@ -117,7 +117,7 @@ describe("languages density: the default state", () => {
     assert.deepEqual(page.map(tag), ["button", "select", "button", "summary", "summary"]);
     assert.equal(page[0].textContent, "Translate 48 Texts");
     assert.equal(page[2].textContent, "Add Arabic");
-    assert.deepEqual(page.slice(3).map((e) => e.textContent.replace(/Problem|\d+/g, "")), ["Files, changes, commits and old project data", "Tone and wording"]);
+    assert.deepEqual(page.slice(3).map((e) => e.textContent.replace(/Problem|Reading|\d+/g, "")), ["Files, changes, commits and old project data", "Tone and wording"]);
     // One remove x per language is a list row, counted apart.
     assert.equal(rows.length, 8);
   });

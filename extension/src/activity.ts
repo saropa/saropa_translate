@@ -35,6 +35,7 @@ export function checkName(kind: CheckKind, t: Translate): string {
     failed: t("Failed translations report"),
     site: t("Website pages and languages"),
     readiness: t("Translation readiness"),
+    brands: t("Brand words"),
   };
   return names[kind];
 }
@@ -60,6 +61,8 @@ export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   site: "website",
   // The readiness line stands above the Translate button.
   readiness: "translate",
+  // The brand words and their suggested words are the Brand words fold of Setup > Languages.
+  brands: "languages",
 };
 
 /** What the scheduler is asked about running checks. */

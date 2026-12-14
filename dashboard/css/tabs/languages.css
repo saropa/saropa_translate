@@ -86,3 +86,13 @@
 /* The (i) icon: a quiet, focusable mark whose tooltip holds the explanation; it runs nothing. */
 .lang-info { display: inline-flex; align-items: center; margin-left: var(--space-1); color: var(--screen-muted); cursor: help; }
 .lang-info:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 2px; }
+
+/* Brand words fold (brandWords.js): a word row holds the word, its use count and its buttons on one wrapping line, with
+   example texts and its own result line below. The lists use the tokens of the rest of the page. */
+.brand-row { display: flex; flex-direction: column; gap: var(--space-1); }
+.brand-term { overflow-wrap: anywhere; }
+.brand-examples { padding-inline-start: var(--space-3); }
+.brand-example { overflow-wrap: anywhere; }
+.brand-layer { display: flex; flex-direction: column; gap: var(--space-1); }
+.brand-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.brand-failed, .brand-line { flex-wrap: wrap; align-items: center; }

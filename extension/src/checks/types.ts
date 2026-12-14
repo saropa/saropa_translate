@@ -28,7 +28,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   // Translate > Website: the site's translation files, languages, publish gate and run scope (checks/kinds/site.ts).
   "site",
   // Translate > Translation readiness: proves each link of the Translate path without translating (checks/kinds/readiness.ts).
-  "readiness"] as const;
+  "readiness",
+  // Setup > Languages > Brand words: the list's layers and the suggested words, read only (checks/kinds/brands.ts).
+  "brands"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */

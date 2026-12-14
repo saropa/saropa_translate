@@ -37,6 +37,7 @@ import { LEGACY_APPROVAL_KEY, LegacyConfirm, LegacyView, applyLegacy, approveFor
   forgetLegacyQuestion, importLegacyCorrections, isLegacyConfirm, legacyApprovalByOp, legacyView, pickLegacySource, previewLegacy,
   relist } from "./legacyImport";
 import { isUndoData } from "../undo";
+import { BrandWordsView, addWord, brandWordsView, closeLine, decideSuggestion, recheck, removeWord, switchWord, undoChange } from "./brandWords";
 
 /** The tab id, used for its own anchors and by tests. */
 export const LANGUAGES_TAB = "languages";
@@ -163,6 +164,11 @@ export interface LanguagesState {
   dnt: DntView | null;
   /** Bring In Old Project Data (legacy-import.v1): a closed fold; its rows, previews, questions and Undo lines. */
   legacy: LegacyView;
+  /**
+   * Brand words: the words kept as written in every language, the built-in ones this project may switch off, and the
+   * suggested words to accept or refuse (brandWords.ts); null with no open project.
+   */
+  brands: BrandWordsView | null;
 }
 
 /** saropa.com's page texts, as the Translation files part names them. */
@@ -217,6 +223,16 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "legacy_import.list", label: "Choose Old Project Folder", gate: "read" },
   { fn: "legacy_import.preview", label: "Preview", gate: "read" },
   { fn: "legacy_import.apply", label: "Bring In Data", gate: "write" },
+  // Brand words: the list and the suggestions read themselves when the page opens; each button below writes only the
+  // tool's own decision file and offers Undo in its row (brandWords.ts). Add Word and Accept are both `brands accept`.
+  { fn: "brands.list", label: "Brand words", gate: "auto" },
+  { fn: "brands.suggest", label: "Suggested words", gate: "auto" },
+  { fn: "brands.accept", label: "Accept", gate: "write" },
+  { fn: "brands.accept", label: "Add Word", gate: "write" },
+  { fn: "brands.reject", label: "Not a Brand", gate: "write" },
+  { fn: "brands.switch_off", label: "Switch Off", gate: "write" },
+  { fn: "brands.switch_on", label: "Switch On", gate: "write" },
+  { fn: "brands.forget", label: "Undo", gate: "write" },
 ];
 
 /** Where the last no-row result is drawn: by the language list, or in the translation files part. */
@@ -381,6 +397,7 @@ export function languagesState(ctx: TabContext): LanguagesState {
     // saropa.com support: the page texts line in the files part and the names kept in English.
     pageTexts: pageTextsOf(config), dnt: dntOf(ctx, config),
     legacy: legacyView(ctx),
+    brands: brandWordsView(ctx),
   };
 }
 
@@ -431,7 +448,8 @@ export const controller: TabController = {
   section: "setup",
   // The project check for the rows and their share; projconf for the list, the files and the save bar;
   // settings for the catalog text and the project choices; prereq first, as on every tab.
-  checks: ["prereq", "project", "projconf", "settings"],
+  // brands: the Brand words fold reads the list and the suggested words by itself when the page opens.
+  checks: ["prereq", "project", "projconf", "settings", "brands"],
   // The count of steps after translation (its own tab reads them): drawn when known, never run for this page.
   // review: the project's write approval, which the old project's import may need Allow Changes for.
   watches: ["after_run", "review"],
@@ -481,6 +499,16 @@ export const controller: TabController = {
       case "legacyApprove":
         // The Bring In Old Project Data fold holds every button, its question, run bar and result.
         return "legacy";
+      case "brandAccept":
+      case "brandReject":
+      case "brandAdd":
+      case "brandRemove":
+      case "brandSwitch":
+      case "brandUndo":
+      case "brandClose":
+      case "brandRecheck":
+        // The Brand words fold holds every button; each result line sits in its own row.
+        return "brands";
       case "save":
         return "save";
       case "approveProject":
@@ -598,6 +626,30 @@ export const controller: TabController = {
       case "removeDnt":
         // Names kept in English (owner decision 3): one name per click, in the tool's copy of the settings.
         await changeDnt(ctx, op === "addDnt" ? "add-dnt" : "remove-dnt", (args as { term?: unknown } | null)?.term);
+        return;
+      case "brandAccept":
+        await decideSuggestion(ctx, args, "accept");
+        return;
+      case "brandReject":
+        await decideSuggestion(ctx, args, "reject");
+        return;
+      case "brandAdd":
+        await addWord(ctx, args);
+        return;
+      case "brandRemove":
+        await removeWord(ctx, args);
+        return;
+      case "brandSwitch":
+        await switchWord(ctx, args);
+        return;
+      case "brandUndo":
+        await undoChange(ctx, args);
+        return;
+      case "brandClose":
+        closeLine(ctx, args);
+        return;
+      case "brandRecheck":
+        recheck(ctx);
         return;
       case "legacyPick":
         await pickLegacySource(ctx);

@@ -22,7 +22,10 @@
  *      reuse, online services, the project's languages in background runs; whether the project is in background
  *      runs at all is read-only here, owner ruling: set on the tool-wide Projects page), Regional English and
  *      varieties, and Names kept in English (one row per name with its remove x, a field and Add Name; a removal's
- *      line offers Undo; no warning: it is a choice).
+ *      line offers Undo; no warning: it is a choice), and Brand words (brandWords.js): the words kept as written in
+ *      every language, the suggested words to Accept or refuse with Undo in the row, Add Word, and the built-in words
+ *      each project may switch off. Its read runs by itself when the page opens; the closed header shows its spinner,
+ *      or a failed read with its fix, Check Again.
  *   Explanations that used to be paragraphs (what a section is for, that every change keeps a backup) are the
  *   tooltip of the section's (i) icon, with the same words.
  *
@@ -475,7 +478,9 @@
    * were three cards or folds; they are one closed fold with a titled section each. Null when the project has none.
    */
   function wordingFold(state, ctx) {
-    const parts3 = [runSection(state, ctx), regionalSection(state, ctx), dntPart(state, ctx)].filter(Boolean);
+    // Brand words (brandWords.js, loaded before this file) follow the names kept in English they extend.
+    const brands = root.SaropaBrandWords ? root.SaropaBrandWords.section(state.brands, ctx) : null;
+    const parts3 = [runSection(state, ctx), regionalSection(state, ctx), dntPart(state, ctx), brands].filter(Boolean);
     if (!parts3.length) { return null; }
     const fold = kit.fold({ id: "languages.wording", title: t("languages.wording.title"), class: "kit-card lang-fold",
       // The count pill beside the title, named by its unit for a screen reader ("3 groups of choices").
@@ -483,6 +488,8 @@
       children: parts3.map(function (x) { return x.node; }) });
     // A question or an outcome inside must not sit in a closed fold.
     if (parts3.some(function (x) { return x.reveal; })) { fold.reveal(); }
+    // The brand words' own status (reading, or a failed read with Check Again) shows on the closed header too.
+    if (brands && brands.level) { fold.update({ level: brands.level, word: brands.word, fixes: brands.fixes }); }
     return fold.node;
   }
 
