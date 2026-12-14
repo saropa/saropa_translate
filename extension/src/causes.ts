@@ -559,6 +559,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in the log.")), openFile());
     case "helper_running":
       return made(t("Another background helper is already running."), then(t("In Setup > Settings, turn off Translate when the PC is idle, then press Stop Background Helper.")));
+    case "gpu_lock_held": {
+      // Another GPU job (a Saropa Workspace pin, an old Contacts script, a second tool window) holds the machine-wide lock
+      // file, so the run was refused before any model loaded. The fix is to wait: no button can end another program's job.
+      const holder = word("holder");
+      return made(holder ? t("{holder} is using the GPU, so the run did not start.", { holder }) : t("Another job is using the GPU, so the run did not start."),
+        then(t("Wait for that job to finish, then press the button again. Nothing was written.")));
+    }
     case "key_unreadable":
       return made(t("The saved service key cannot be read."), then(t("Store the service key again on Setup > Engine.")), engines());
     case "git_failed":

@@ -43,6 +43,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-0)
 
 ### Added
+- A translation run now honors the machine-wide GPU lock the Saropa Workspace extension and Contacts' old script share (`saropa-workspace-locks/nllb-gpu.lock` in the temp folder, name from `SAROPA_GPU_LOCK_NAME`): while another job holds it the run is refused before any model loads, and the run card says which job holds the GPU and to wait for it.
 - A project can list the files that hold its language lists (`locale_lists` in its translation settings: Python language tables, the Dart supported-locales list, Android `locales_config.xml`, iOS `CFBundleLocalizations`, Gradle `localeFilters`), and a run now adds each new language to them before writing any translation file, with one backup and one Undo; a language the tool cannot add (a missing file, a list it cannot read) is left out of the run and the card names the file to edit; each language's primary or secondary tier is the project setting `locale_tiers` (default secondary).
 
 - The extension asks once for a store rating after the 2nd successful run you started yourself (Rate on Marketplace, Rate on Open VSX, Not now, Don’t ask again); Not now brings it back 10 successful runs later, and a rating or Don’t ask again ends it for good. Not shown before the listings and a public issues page exist.
