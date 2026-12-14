@@ -47,6 +47,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 ### Added
 - A guard test fails when a check kind's declared steps (ids, indexes, total) differ from the commands it runs or a multi-command kind declares none; the Steps-after-translating, Brand words, Handover and Project settings checks now name their steps in the header.
+- Translate > Activity: a running job's card has a Force Stop button (new helper action `jobs.kill`) that ends only that job's process tree at once, leaves other projects' jobs running, and leaves the job paused (reason `force_stopped`) so Resume continues from the finished texts; the card says the text in flight was lost and is translated again.
 - Setup > Projects shows a neutral Running badge (with the running job's current item) on the project row whose background job is running, updating live with Activity, and the sidebar's Projects entry carries a count pill of the registered projects.
 - Problems gains Fix This Language, one guided button per language for a developer who does not read it: it fixes what a rule can (backup and Undo), makes a brief for the AI coding tool for the rest (backup first), then waits for Check Result and says the combined result; a failed, stopped or blocked step shows its own line with Try Again and no verdict, counts from a cut project list say "at least", and nothing runs a model or translates.
 - The translate prompt now names the brand term behind each `<x1/>` stand-in (`the product name "Saropa": keep it exactly`) instead of a nameless `a product name`; wording lives in `hub/prompts/catalog.py`, term text is escaped, prompt version 13; stand-in form and post-check unchanged.
@@ -150,6 +151,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - A stopped or timed-out check on Windows now also reads the process list through a Windows Script Host query (cscript) when PowerShell fails, so helper processes are still found on Windows builds where wmic has been removed.
 - Rule repairs now pass a changed-only-the-targeted-span guard (hub/repair/span_guard.py): a repair that edits more than its rule states, or leaves a new double space, stray mark, new script or truncated word, is skipped with its reason (repair.skip.span_exceeded); the 59 repairs the preview offers were audited in docs/analysis/rule_repair_audit.md and all pass.
 - english.leftover again flags English glued to native letters (`ВлияниеCascade Delete`), a kept English function word (`依存関係 in pubspec.yaml`) and an English phrase repeated outside brackets (`빠른 저장 Quick Save`), which the leftover-English exemptions had hidden; an English slash alternative such as show/hide is no longer blanked from the English alone. Measured per project in `docs/analysis/checker_exemptions_audit.md`
+- Translate: starting a translation for another project while one job runs is accepted and queued in the helper's line instead of refused as "another run is under way on this screen"; the card says it is queued behind the running project and offers Open Activity.
 
 ### Updated
 
