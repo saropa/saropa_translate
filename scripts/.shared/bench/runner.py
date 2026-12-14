@@ -467,6 +467,13 @@ class Executor:
                 # A split model (llama.cpp) is not on the card alone by design; record that and run it.
                 record["fits_gpu"] = False
                 record["split"] = True
+                # Less free system memory than its experts need: it runs, slower (the file is memory-mapped).
+                short = getattr(self.client, "memory_short", None)
+                short = short() if callable(short) else None
+                if short:
+                    record["memory_short"] = {"need_bytes": short[0], "free_bytes": short[1]}
+                    self.log(f"[bench] {cand.id}: {short[1] / 1e9:.1f} GB of system memory free, "
+                             f"{short[0] / 1e9:.1f} GB wanted; it runs, slower, while other apps hold memory")
             elif not record["fits_gpu"]:
                 # Plan 5.6: otherwise unload and step down; for the benchmark,
                 # the candidate fails the GPU criterion and is not run.

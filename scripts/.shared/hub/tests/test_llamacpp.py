@@ -461,6 +461,10 @@ class BackendTests(unittest.TestCase):
         need, free = b.memory_short
         self.assertEqual(free, int(6e9))
         self.assertAlmostEqual(need / fit.GB, 18.3, delta=0.1)
+        # The shortfall is in the engine events log (the test isolation points it at a temporary folder).
+        from hub.engines import eventlog  # noqa: PLC0415
+        logged = "".join(f.read_text(encoding="utf-8") for f in eventlog.log_dir().rglob("*engine_events*"))
+        self.assertIn("llamacpp.memory_short", logged)
         b.prepare(QWEN4, 2048, "10m")
         self.assertIn("UD-IQ4_XS-00001-of-00002.gguf", " ".join(self.popen.argvs[0]))
         b.finish()

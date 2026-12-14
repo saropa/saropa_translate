@@ -446,7 +446,8 @@ function sizesFor(s: CliLlama): LlamaView["sizes"] {
 }
 
 /**
- * The warning that the chosen size does not fit the free memory now, with its fix (null when it fits or is unknown).
+ * The note that the chosen size does not fit the free memory now, so it runs slower, with the smaller size as the fix
+ * (null when it fits or is unknown). It no longer refuses to start then: the model file is memory-mapped.
  * Fix (owner: "again not useful errors"): the load refused with two numbers and nothing to do; the card now says it
  * before any run, and offers the best smaller size that fits now (on this PC first) as one click.
  */

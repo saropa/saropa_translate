@@ -568,7 +568,8 @@ describe("engines screen: the confirmation and the comparison-model offer render
     const l = showing("download", { llamacpp: llama({ next: "ready", quants, ram: { total_gb: 27, free_gb: 6.1 } }) });
     const card = byClass(l.screen, "engines-llama")[0];
     const seen = defaultView(card);
-    assert.ok(seen.text.includes("needs about 18.3 GB of free memory; 6.1 GB is free now"), seen.text);
+    // It runs anyway (slower): the warning says so instead of reading as a refusal.
+    assert.ok(seen.text.includes("full speed with about 18.3 GB of free memory; 6.1 GB is free now, so it runs slower"), seen.text);
     assert.deepEqual(seen.buttons, ["Use Smaller Model, 21.3 GB", "Use This Model"]);
     card.findAll((e) => e.tagName === "button" && e.textContent === "Use Smaller Model, 21.3 GB")[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "llamaQuant", args: { quant: "UD-IQ1_S" } });
