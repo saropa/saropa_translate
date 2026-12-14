@@ -217,6 +217,10 @@ COMMANDS: tuple[Command, ...] = (
     Command("problems_export", "hub", "problems_export",
             "Every translation problem of a project in one file for an AI, with fixes and instructions",
             "none; no model; writes only the export file, never a translation file", "projects"),
+    # "Brief for AI Tool": per-language, per-group briefs for an AI coding tool, then a check of what it changed (handover.v1).
+    Command("handover", "hub", "handover",
+            "Briefs for an AI coding tool: plan, make (backs up the listed files first), check the result, list",
+            "none; no model; writes only the tool's own data and backup folders, never a translation file", "projects"),
     # Failed translations as a report for an AI or a person, made after every check (failed-translations.v1).
     Command("failed_report", "hub", "failed_report",
             "The failed translations of a project as a report for an AI or a translator",

@@ -122,6 +122,8 @@ class TranslateTableTests(unittest.TestCase):
                 "issues",
                 # The Problems list as one file for an AI (docs/contracts/problems-export.v1.md).
                 "problems_export",
+                # Brief for AI Tool: briefs, the backup before an edit and the check after it (docs/contracts/handover.v1.md).
+                "handover",
                 # Failed translations as a report for an AI (docs/contracts/failed-translations.v1.md).
                 "failed_report",
                 # UI plan 9.6: the project's own steps after a translation run.
