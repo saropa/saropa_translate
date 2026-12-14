@@ -17,6 +17,7 @@
  * (owner rule). The request list can hold thousands of rows, so only counts and the first few texts
  * per language are kept in the cached result.
  */
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -25,6 +26,7 @@ import { Cause } from "../../progressLine";
 import { checkCause } from "../scheduler";
 import { CheckContext, CheckDefinition, CliResult } from "../types";
 import { PROJECT_FOLDER } from "../../projectFolder";
+import { SETTINGS_FILES } from "../../settingsMarks";
 
 /** Texts kept per language for the preview; the screen shows at most this many in all. */
 export const PREVIEW_PER_LANGUAGE = 20;
@@ -586,10 +588,30 @@ async function folderPreviews(ctx: CheckContext, root: string, found: FoundRegio
   return Object.fromEntries(folders.map((f) => [f, out[f]]));
 }
 
-/** What a folder preview depends on: the project, the files found (with whether a set covers them) and the languages. */
-function previewKeyOf(root: string, regional: RegionalFacts): string {
+/** The tool's copies of project settings live in this folder of the data folder (paths.CONFIGS_FOLDER). */
+const SETTINGS_COPY_FOLDER = "project_configs";
+
+/**
+ * A short fingerprint of the project's settings: the tool's copy and the project's own file (the first that exists is
+ * the one the tool reads, so every candidate is included). Fix: the preview key held only the languages and the
+ * covered flags, so a settings change that kept both (a pinned set, a changed file path) reused a stale preview.
+ * The text is hashed, not stored, so the cached check result stays small and holds no settings content.
+ */
+function settingsFingerprint(ctx: CheckContext, root: string, project: string, read: (file: string) => string | null): string {
+  const files = [path.join(ctx.data, SETTINGS_COPY_FOLDER, `${project}.json`),
+    ...SETTINGS_FILES.map((name) => path.join(root, PROJECT_FOLDER, name))];
+  const hash = crypto.createHash("sha256");
+  for (const file of files) {
+    // An absent file counts as its own state (a marker no file text can equal), so creating or deleting it also changes the key.
+    hash.update(`${file}\u0000${read(file) ?? "\u0001absent"}\u0000`);
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+/** What a folder preview depends on: the project, the files found (with whether a set covers them), the languages and the settings. */
+function previewKeyOf(root: string, regional: RegionalFacts, settings: string): string {
   const rows = (regional.found || []).map((f) => `${f.folder}|${f.locale}|${f.covered ? 1 : 0}`).sort();
-  return JSON.stringify([root, rows, [...regional.locales].sort()]);
+  return JSON.stringify([root, rows, [...regional.locales].sort(), settings]);
 }
 
 /** The check itself. `read` is injected so the tests need no real data folder. */
@@ -649,7 +671,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     facts.regional = regionalFacts(variantsDoc);
     // Read-only previews for the folders Set Up This Folder would act on; none when every found file is covered.
     if (facts.regional.found?.some((f) => !f.covered)) {
-      const key = previewKeyOf(folder, facts.regional);
+      const key = previewKeyOf(folder, facts.regional, settingsFingerprint(ctx, folder, project, read));
       const earlier = ctx.previous?.ok ? (ctx.previous.data as TranslateFacts | null)?.regional ?? undefined : undefined;
       facts.regional.previews = await folderPreviews(ctx, folder, facts.regional.found, key, earlier);
       facts.regional.previewKey = key;

@@ -17,7 +17,7 @@ import type { Translate } from "./types";
 import { PROJECT_FOLDER } from "./projectFolder";
 
 /** The project's settings files, the first that exists being the one read (schema.CONFIG_NAMES). */
-const SETTINGS_FILES = ["config.yaml", "config.json"];
+export const SETTINGS_FILES = ["config.yaml", "config.json"];
 
 /** The editor's diagnostics, at most one at a time. */
 export interface MarkPort {

@@ -495,6 +495,24 @@ describe("translate check kind", () => {
     assert.equal(failedBefore.calls.length, 2);
   });
 
+  it("asks again when the project settings change, even with the same languages and covered flags", async () => {
+    // Fix: the reuse key ignored the settings text, so a change that kept the languages and flags showed a stale preview.
+    const text = { v: "locales: [de]" };
+    const read = (file: string) => (file.endsWith("config.yaml") ? text.v : null);
+    const first = { calls: [] as string[], peak: 0, now: 0 };
+    const earlier = await runTranslateFacts(manyFolders(2, null, first), read);
+    const prev = { ok: true, data: earlier } as unknown as CheckContext["previous"];
+    // Same settings text: both finished previews are reused, nothing is asked.
+    const same = { calls: [] as string[], peak: 0, now: 0 };
+    await runTranslateFacts(manyFolders(2, prev, same), read);
+    assert.deepEqual(same.calls, []);
+    // Different settings text: every folder is asked again.
+    text.v = "locales: [de, fr]";
+    const changed = { calls: [] as string[], peak: 0, now: 0 };
+    await runTranslateFacts(manyFolders(2, prev, changed), read);
+    assert.deepEqual(changed.calls.sort(), ["d0", "d1"]);
+  });
+
   // WS27 task 13: the Regional differences part is read only when the project has regional versions, with
   // the cached page size, and its failure keeps its own line beside the other parts.
   it("reads variety_preview only for a project with regional versions; its failure stays apart", async () => {

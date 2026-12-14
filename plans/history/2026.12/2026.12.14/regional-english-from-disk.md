@@ -115,7 +115,7 @@ Review of `03ab1226` (medium) and an inspection of how the per-folder dry runs r
 - Cap: at most `FOLDER_PREVIEW_MAX` (4) folders are asked per check. A folder past the cap gets the new `skipped` state and a sentence saying that only the first 4 are previewed and to set those up, then Refresh.
 - Parallelism: a worker pool of 2 runs the calls; results keep the order the tool listed the folders.
 - Timeout: each call goes through `ctx.cli`, so the existing check timeout applies to every dry run.
-- Reuse: `regional.previewKey` (project, found files with their covered flag, settings languages) is stored with the previews. When the previous successful check has the same key, its `ok` and `refused` previews are reused and no command runs for them; `failed` and `skipped` folders are asked again. A different key, or a previous check that failed, reuses nothing.
+- Reuse: `regional.previewKey` (project, found files with their covered flag, settings languages) is stored with the previews. When the previous successful check has the same key, its `ok` and `refused` previews are reused and no command runs for them; `failed` and `skipped` folders are asked again. A different key, or a previous check that failed, reuses nothing. The key also holds a 16-character SHA-256 prefix of the text of `<data>/project_configs/<project>.json` and `<project>/.saropa/translate/config.yaml` and `config.json` (an absent file is its own marker), so a settings change that keeps the languages and covered flags re-asks every folder.
 - The CLI takes one value per `add-folder-set` call, so a combined dry run is not available; no Python changed.
 
 ### Review findings fixed
@@ -142,6 +142,12 @@ Review of `03ab1226` (medium) and an inspection of how the per-folder dry runs r
 | `scripts/.shared/hub/tests/test_projconf_folder_set.py` | 12 of 12 pass |
 | `scripts/.shared/hub/tests/test_projconf.py` | 49 of 49 pass |
 | `scripts/.shared/hub/tests/test_variants_ondisk.py` | 11 of 11 pass |
-| `extension/out/test/unit/translate.controller.test.js` | 140 of 140 pass (new: cap and pool size, reuse and re-ask) |
+| `extension/out/test/unit/translate.controller.test.js` | 141 of 141 pass (cap and pool size, reuse and re-ask, re-ask after a settings text change) |
 | `extension/out/test/unit/translate.screen.test.js` | 94 of 94 pass |
+| `extension/out/test/unit/contract.test.js` | 13 of 13 pass |
+| `extension/out/test/unit/settingsMarks.test.js` | 5 of 5 pass |
 | `scripts/build.py check` | PASS |
+
+### Localization inventory
+
+`contract.test.js` requires every `t()` text to be in `extension/l10n/bundle.l10n.json` and no stale entry. Five preview sentences were missing and three replaced entries were stale; the bundle was regenerated with `node tools/l10n.js` (English only, other locales untouched).
