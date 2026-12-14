@@ -91,7 +91,7 @@ class ExtraPlaceholderTests(unittest.TestCase):
 
     def test_trailing_list_after_colon(self):
         """review.generator: English ends with a colon, the value ends ': {files}'; the token goes, the colon stays."""
-        english = "This project's generator would put back its saved translations:"
+        english = "The project's generator would put back its saved translations:"
         self.assertEqual(repair(english, "Le générateur rétablirait ses traductions sauvegardées : {files}", "fr").after,
                          "Le générateur rétablirait ses traductions sauvegardées :")
 
@@ -109,8 +109,8 @@ class ExtraPlaceholderTests(unittest.TestCase):
     def test_bare_count_deleted_and_capital_restored(self):
         """translate.head.waiting.*: the count goes with one space; the capital English starts with is restored."""
         english = "Texts waiting to be translated"
-        self.assertEqual(repair(english, "{count} textes sont en attente de traduction", "fr").after,
-                         "Textes sont en attente de traduction")
+        # A count that opens the sentence is its determiner: refused since the grammar check (row 51).
+        self.assertEqual(skip_reason(english, "{count} textes sont en attente de traduction", "fr"), fixes.NO_SAFE_FIX)
         self.assertEqual(repair(english, "يُنتظر ترجمة {count} نصوص", "ar").after, "يُنتظر ترجمة نصوص")
 
     def test_rewritten_clauses_stay(self):
@@ -134,7 +134,8 @@ class ExtraPlaceholderTests(unittest.TestCase):
                 if r.kind == kinds.PLACEHOLDER]
         with self.assertRaises(fixes.NoFix) as cm:
             engine.candidate(rows[0])
-        self.assertEqual(cm.exception.reason_key, fixes.STILL_BROKEN)
+        # English has two sentences and the value one: the sentence-count guard refuses first; either way no repair.
+        self.assertIn(cm.exception.reason_key, (fixes.STILL_BROKEN, fixes.NO_SAFE_FIX))
 
 
 # The French words "lic" "ence" and "Utili" "ser" are split in two literals below only so the repo spelling gate
@@ -150,9 +151,13 @@ class LabelTailTests(unittest.TestCase):
                 ("Download {version}, {size}", "تحميل", "ar", "تحميل {version}, {size}"),
                 ("Get License Text for {version}", "Obtenir le texte de la lic" "ence", "fr",
                  "Obtenir le texte de la lic" "ence {version}"),
-                ("Open Problems for {language}", "المشاكل المفتوحة", "ar", "المشاكل المفتوحة {language}"),
-                ("Start Step {step}", "Commencer", "fr", "Commencer {step}")):
+                # Rows 9, 37 (preposition before a name) and 12, 42 (a word lost) are refused: see GrammarGuardTests.
+                ("Open Problems for {language}", "المشاكل المفتوحة", "ar", None),
+                ("Start Step {step}", "Commencer", "fr", None)):
             with self.subTest(value=value):
+                if want is None:
+                    self.assertIn(skip_reason(english, value, locale), (fixes.NO_SAFE_FIX, fixes.AMBIGUOUS_POSITION))
+                    continue
                 fix = repair(english, value, locale)
                 self.assertEqual((fix.kind, fix.after, fix.needs_review), ("append_label_placeholder", want, True))
 
@@ -226,11 +231,15 @@ class BrandTests(unittest.TestCase):
     def test_extra_brand_between_words_is_deleted(self):
         """reports.unavailable.other, French and Arabic: the brand English never had goes with one space."""
         english = "Something needed for checking is missing. The Translate screen shows how to fix it."
-        self.assertEqual(repair(english, "Quelque chose Saropa manque. L'aperçu montre comment le réparer.", "fr").after,
-                         "Quelque chose manque. L'aperçu montre comment le réparer.")
-        fix = repair(english, 'يحتاج شيءٌ Saropa إلى إصلاحه، ويوضح "نظرة عامة" كيفية معالجته.', "ar")
-        self.assertEqual(fix.after, 'يحتاج شيءٌ إلى إصلاحه، ويوضح "نظرة عامة" كيفية معالجته.')
-        self.assertEqual(fix.kind, "remove_extra_brand")
+        # The brand stands directly after a word (mid-clause): a reworded source, refused since row 43.
+        self.assertEqual(skip_reason(english, "Quelque chose Saropa manque. L'aperçu montre comment le réparer.", "fr"),
+                         fixes.NO_SAFE_FIX)
+        # Arabic: the sentence count differs from English (1 against 2), refused since row 13.
+        self.assertEqual(skip_reason(english, 'يحتاج شيءٌ Saropa إلى إصلاحه، ويوضح "نظرة عامة" كيفية معالجته.', "ar"),
+                         fixes.NO_SAFE_FIX)
+        # A brand after a comma that English lacks, in a text with English's sentence count, is still removed.
+        fix = repair("The list is empty.", "La liste, Saropa est vide.", "fr")
+        self.assertEqual((fix.kind, fix.after), ("remove_extra_brand", "La liste, est vide."))
 
     def test_extra_brand_at_the_end_or_doubled_stays(self):
         """A brand ending the sentence (no_tool.why) and a brand English also has, doubled (ollama_down), stay."""
@@ -254,6 +263,96 @@ class BrandTests(unittest.TestCase):
         self.assertIn("fr", rule_common.tables()["brand_nouns"])
         self.assertEqual(skip_reason("Saropa Translate keeps this.", "Das Werkzeug garde cela.", "de", kinds.BRAND),
                          fixes.NO_SAFE_FIX)
+
+
+# The audited rows of docs/analysis/rule_repair_grammar_check.md: (row number, locale, English, stored value).
+# Each ``wrong`` row the rule guards target was a rule repair that wrote or kept a wrong sentence.
+REFUSED = (
+    (51, 'translate.head.waiting.other', '`remove_extra_placeholder`', 'rule'),
+    (12, 'problems.step.start', '`append_label_placeholder`', 'pre-existing + rule'),
+    (42, 'problems.step.start', '`append_label_placeholder`', 'pre-existing + rule'),
+    (9, 'overview.menu.show_problems', '`append_label_placeholder`', 'pre-existing + rule'),
+    (37, 'overview.menu.show_problems', '`append_label_placeholder`', 'pre-existing + rule'),
+    (13, 'reports.unavailable.other', '`remove_extra_brand`', 'pre-existing'),
+    (15, 'review.generator', '`remove_extra_placeholder`', 'pre-existing'),
+    (19, 'after_run.result.check_failed', '`remove_extra_placeholder`', 'pre-existing'),
+    (43, 'reports.unavailable.other', '`remove_extra_brand`', 'pre-existing'),
+    (47, 'review.generator', '`remove_extra_placeholder`', 'pre-existing'),
+    (57, 'after_run.result.check_failed', '`remove_extra_placeholder`', 'pre-existing'),
+    (5, 'languages.git.history', '`restore_brand_term`', 'pre-existing'),
+    (33, 'languages.git.history', '`restore_brand_term`', 'pre-existing'),
+    (11, 'problems.bar.copy', '`restore_brand_term`', 'pre-existing'),
+    (40, 'problems.bar.copy', '`restore_brand_term`', 'pre-existing'),
+)
+
+# The ``ok`` and acceptable rows that must still repair: (row, locale, English, stored value, repaired value).
+KEPT = (
+    (2, 'ar', 'Download {version}', 'تحميل', 'تحميل {version}'),
+    (3, 'ar', 'Download {version}, {size}', 'تحميل', 'تحميل {version}, {size}'),
+    (6, 'ar', 'Show all changed lines', 'أظهر جميع {count} الأسطر التي تم تغييرها', 'أظهر جميع الأسطر التي تم تغييرها'),
+    (7, 'ar', 'Export {language} Report', 'تصدير التقرير', 'تصدير التقرير {language}'),
+    (8, 'ar', 'Review Waiting {language} Texts', 'مراجعة النصوص قيد الانتظار', 'مراجعة النصوص قيد الانتظار {language}'),
+    (10, 'ar', "Saropa Translate never changes this project, so these changes stay in Saropa Translate's settings copy and cannot be saved.", 'لا يغير Saropa Translate هذا المشروع أبدًا، لذا تظل هذه التغييرات في نسخة الأداة ولا يمكن حفظها.', 'لا يغير Saropa Translate هذا المشروع أبدًا، لذا تظل هذه التغييرات في نسخة Saropa Translate ولا يمكن حفظها.'),
+    (14, 'ar', 'Saropa Translate keeps this until it is saved to the project.', 'يحتفظ الأداة بهذا حتى يتم حفظه في المشروع.', 'يحتفظ Saropa Translate بهذا حتى يتم حفظه في المشروع.'),
+    (20, 'ar', '{meaning}', 'رمز الخروج {code}: {meaning}', '{meaning}'),
+    (26, 'fr', 'Download {version}', 'Télécharger', 'Télécharger {version}'),
+    (27, 'fr', 'Download {version}, {size}', 'Télécharger', 'Télécharger {version}, {size}'),
+    (35, 'fr', 'Export {language} Report', 'Exporter le rapport', 'Exporter le rapport {language}'),
+    (36, 'fr', 'Review Waiting {language} Texts', 'Revue des textes en attente', 'Revue des textes en attente {language}'),
+    (38, 'fr', "Saropa Translate never changes this project, so these changes stay in Saropa Translate's settings copy and cannot be saved.", "Saropa Translate ne modifie jamais ce projet, donc ces modifications restent dans la copie de l'outil et ne peuvent pas être enregistrées.", 'Saropa Translate ne modifie jamais ce projet, donc ces modifications restent dans la copie de Saropa Translate et ne peuvent pas être enregistrées.'),
+    (44, 'fr', 'Saropa Translate keeps this until it is saved to the project.', "L'outil conserve cela jusqu'à ce qu'il soit enregistré dans le projet.", "Saropa Translate conserve cela jusqu'à ce qu'il soit enregistré dans le projet."),
+    (58, 'fr', '{meaning}', 'Code de sortie {code} : {meaning}', '{meaning}'),
+    (25, 'fr', '{ok} ready to use, {held} held back. Nothing has been written to the project.', "Aperçu avec {model} : {ok} prêt à l'emploi, {held} retenu. Rien n'a été écrit dans le projet.", "{ok} prêt à l'emploi, {held} retenu. Rien n'a été écrit dans le projet."),
+)
+
+
+class GrammarGuardTests(unittest.TestCase):
+    """The audit's guards: a rule refuses a row whose text is a stale translation instead of writing a wrong sentence."""
+
+    def test_audited_wrong_rows_are_refused(self):
+        """Rows 51, 12, 42, 9, 37, 13, 15, 19, 43, 47, 57, 5, 33, 11, 40: no repair, a skip reason instead."""
+        for row, locale, english, value in REFUSED:
+            with self.subTest(row=row, locale=locale):
+                rows = rows_for(english, value, locale)
+                self.assertTrue(rows, "the row must still produce a finding so the brief and checker keep it")
+                for item in rows:
+                    with self.assertRaises(fixes.NoFix) as cm:
+                        engine.candidate(item)
+                    # The ordinary skip reasons, shown as 'needs a person' by the preview and the after_run flow.
+                    self.assertIn(cm.exception.reason_key, (fixes.NO_SAFE_FIX, fixes.AMBIGUOUS_POSITION))
+
+    def test_audited_ok_rows_still_repair(self):
+        """The ok and acceptable rows keep the exact repair they had (guards are not wider than the audit)."""
+        for row, locale, english, value, after in KEPT:
+            with self.subTest(row=row, locale=locale):
+                rows = rows_for(english, value, locale)
+                self.assertTrue(rows)
+                self.assertEqual(engine.candidate(rows[0]).after, after)
+
+    def test_sentence_count(self):
+        """Marks followed by space or end count; dots in names and menu paths do not; a closing colon counts."""
+        count = rule_common.sentence_count
+        self.assertEqual(count("Found problems. The step's log lists them."), 2)
+        self.assertEqual(count("Found problems"), 1)
+        self.assertEqual(count("Edit model_registry.json now"), 1)
+        self.assertEqual(count("Fix it. Its files:"), 2)
+        self.assertEqual(count("Fix it. Its files: {files}"), 2)
+        self.assertEqual(count(""), 0)
+
+    def test_opens_sentence(self):
+        """A position at the text start or after a sentence mark opens a sentence; one after a word does not."""
+        self.assertTrue(rule_common.opens_sentence("{count} items", 0))
+        self.assertTrue(rule_common.opens_sentence("Done. {count} items", 6))
+        self.assertFalse(rule_common.opens_sentence("Show all {count} items", 9))
+
+    def test_connector_preposition_is_data(self):
+        """The preposition list of the label guard lives in the data file, not in code."""
+        self.assertIn("for", rule_common.tables()["label_tail"]["connector_prepositions"])
+
+    def test_non_name_token_after_preposition_still_repairs(self):
+        """'for {version}' keeps its repair: only name-like tokens (language, locale) need a connector."""
+        self.assertEqual(repair("Get Notes for {version}", "Obtenir les notes", "fr").after,
+                         "Obtenir les notes {version}")
 
 
 class LabelInfinitiveTests(unittest.TestCase):
@@ -532,8 +631,10 @@ class SpanGuardTests(unittest.TestCase):
             with self.assertRaises(fixes.NoFix) as cm:
                 engine.candidate(rows[0])
         self.assertEqual(cm.exception.reason_key, fixes.SPAN_EXCEEDED)
-        # The real rule, unpatched, still gets its repair.
-        self.assertEqual(engine.candidate(rows[0]).after, "Problèmes trouvés")
+        # The real rule, unpatched, refuses this stale row since the grammar check (row 57: 2 sentences against 1).
+        with self.assertRaises(fixes.NoFix) as again:
+            engine.candidate(rows[0])
+        self.assertEqual(again.exception.reason_key, fixes.NO_SAFE_FIX)
 
 
 class EndToEndTests(unittest.TestCase):

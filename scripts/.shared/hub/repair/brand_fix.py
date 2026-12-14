@@ -26,6 +26,11 @@ from hub.validate import ValidateContext
 from . import rule_common
 from .fixes import NO_SAFE_FIX, Fix, NoFix, _parse_pair
 
+# A menu path in English ("Setup > Languages"), and one whose last segment runs on into lowercase words
+# ("Translate > Commit lists them"), where the segment boundary in the translation cannot be mapped.
+_MENU_PATH = re.compile(r"\S\s>\s\S")
+_PATH_THEN_VERB = re.compile(r"\S\s>\s[A-Z]\S*\s+[a-z]")
+
 # repair.v1 kinds of the two rules.
 BRAND_RESTORE = "restore_brand_term"
 BRAND_REMOVE = "remove_extra_brand"
@@ -67,6 +72,12 @@ def brand_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
         if len(found) != 1:
             raise NoFix(NO_SAFE_FIX)
         start, end = found[0]
+        # Guard (audit rows 5, 33, 11, 40): English names a menu path. When the target lacks the path it is a
+        # translation of an older English; when the path runs into a verb ("Translate > Commit lists them") the
+        # target's segment boundaries cannot be checked. The brand swap is sound but the sentence is not, so the
+        # row is refused and stays for retranslation.
+        if _MENU_PATH.search(english) and (not _MENU_PATH.search(value) or _PATH_THEN_VERB.search(english)):
+            raise NoFix(NO_SAFE_FIX)
         return rule_common.diff_fix(BRAND_RESTORE, value, value[:start] + term + value[end:])
     if sum(extra.values()) == 1 and not lost:
         (term,) = extra
@@ -79,5 +90,11 @@ def brand_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
         if not before.strip() or not before[-1:].isspace() or not after[:1].isspace() or not after.strip() \
                 or not after.lstrip()[:1].isalnum():
             raise NoFix(NO_SAFE_FIX)
-        return rule_common.diff_fix(BRAND_REMOVE, value, before + after.lstrip(" "))
+        # Guard (audit rows 13, 43): a brand English no longer has is the trace of an older English text. Refused
+        # when the sentence count differs from English (row 13) or when the brand stands mid-clause, directly
+        # after a word (row 43): that position marks a reworded source, not a stray insertion.
+        result = before + after.lstrip(" ")
+        if rule_common.sentence_count(result) != rule_common.sentence_count(english) or before.rstrip()[-1:].isalnum():
+            raise NoFix(NO_SAFE_FIX)
+        return rule_common.diff_fix(BRAND_REMOVE, value, result)
     raise NoFix(NO_SAFE_FIX)

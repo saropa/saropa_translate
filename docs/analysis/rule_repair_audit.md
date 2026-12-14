@@ -1,6 +1,6 @@
 # Audit of the 59 automatic rule repairs on the real stored files
 
-Scope: the repairs `translate.py repair d:\src\saropa_translate --preview --json` offers today (isolated settings folder; the preview wrote nothing and no repair was applied to any file). No model or translation ran. The preview offers 61 repairs: the 59 rule repairs below and 2 `collapse_repeat` repairs that belong to another repair family and are not judged here.
+Scope: the repairs `translate.py repair d:\src\saropa_translate --preview --json` offers today (isolated settings folder; the preview wrote nothing and no repair was applied to any file). No model or translation ran. The preview offered 61 repairs when this audit was made (45 after the grammar guards, see Guards added; unverified by a new preview): the 59 rule repairs below and 2 `collapse_repeat` repairs that belong to another repair family and are not judged here.
 
 ## Method
 
@@ -159,6 +159,8 @@ Rows listed: 55.
 - `hub/repair/span_guard.py`, called from `engine.candidate` for every rule repair (preview and apply both): refuses with `repair.skip.span_exceeded` when the diff between old and new value is not the shape the rule states (one deletion holding the extra placeholder plus at most a capital letter; text appended at the end made of placeholders and punctuation only; one table noun replaced by an English brand; one deleted brand; edits inside the leading verb only; deleted bracketed English words only; damaged code names and translated command words replaced from the English) or when it has more edits than the rule makes.
 - Same call: structure checks (no new double space, edge space, doubled or stray punctuation, unbalanced bracket, new script, truncated or invented word). They run on the repaired value alone against the old value and the English.
 - Real-value tests: `SpanGuardTests` in `scripts/.shared/hub/tests/test_repair_rules.py`.
+
+- Grammar guards (`rule_common.sentence_count`, `opens_sentence`; `placeholder_extra_fix`, `brand_fix`, `label_tail_fix`): 16 of the 59 repairs listed above are now refused (rows 5, 9, 11, 12, 13, 15, 19, 33, 37, 40, 42, 43, 47, 50, 51, 57 of `rule_repair_grammar_check.md`, numbered as in its own table). 43 rule repairs remain; with the 2 `collapse_repeat` repairs the preview offers 45. Tests: `GrammarGuardTests` in `scripts/.shared/hub/tests/test_repair_rules.py`.
 
 ## Unverified
 

@@ -59,6 +59,21 @@ def tail_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
             pending[(span.kind, span.text)] -= 1
             lost.append(span)
     first = lost[0]
+    # Guard (audit rows 12, 42): fewer words in the label than English has words besides placeholders means a
+    # word was lost along with the token ("Start Step {step}" became one word); appending the token would
+    # write a wrong label ("Start 2"). Refused for retranslation.
+    en_words = [w for w in re.sub(r"\{[^{}]*\}", " ", english).split() if any(c.isalnum() for c in w)]
+    tr_words = [w for w in re.sub(r"\{[^{}]*\}", " ", value).split() if any(c.isalnum() for c in w)]
+    if len(tr_words) < len(en_words):
+        raise NoFix(AMBIGUOUS_POSITION)
+    # Guard (audit rows 9, 37): a preposition right before a name token ("Open Problems for {language}") needs a
+    # connector the rule cannot supply in the target language, so the bare name would read as a stray word.
+    # Applies to a name-like token only (language, locale): a version or size token after "for" stays allowed.
+    # Refused for retranslation.
+    before_words = english[:first.start].split()
+    if (first.kind == "brace" and first.text[1:-1].strip().lower() in set(opts["name_like_tokens"])
+            and before_words and before_words[-1].lower().strip(".,:;") in set(opts["connector_prepositions"])):
+        raise NoFix(AMBIGUOUS_POSITION)
     tail = english[first.start:]
     # Tail shape: after the first lost one only lost placeholders, spaces and punctuation remain in English.
     rest = tail

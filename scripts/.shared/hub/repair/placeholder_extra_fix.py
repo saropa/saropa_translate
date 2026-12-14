@@ -104,6 +104,11 @@ def extra_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
         if head and head[-1] in _COLONS and english.rstrip()[-1:] in _COLONS:
             after = head
     if after is None and span.kind == "brace" and span.text[1:-1].strip().lower() in bare_counts:
+        # Guard (audit row 51, translate.head.waiting.other fr): a count that opens a sentence is that sentence's
+        # determiner or subject ("{count} textes sont ..."); without it a bare noun starts the sentence
+        # ("Textes sont ...") which is wrong. Refused: the row goes to retranslation instead of a wrong write.
+        if rule_common.opens_sentence(value, span.start):
+            raise NoFix(NO_SAFE_FIX)
         # Shape 4: a bare count goes with the whitespace on one side, so no double space is left.
         if span.start == 0:
             after = value[span.end:].lstrip()
@@ -118,5 +123,11 @@ def extra_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     _, after_parsed = _parse_pair(english, after, ctx)
     after_spans = _top_level(after_parsed)
     if after_spans is None or Counter((s.kind, s.text) for s in after_spans) != want:
+        raise NoFix(NO_SAFE_FIX)
+    # Guard (audit rows 15, 19, 47, 57): an extra placeholder in a text with another sentence count than English
+    # marks a translation of an older English. Deleting the token clears the check but leaves the outdated text,
+    # so the row is refused and stays for retranslation / the handover brief. Counted on the result so a
+    # deleted lead-in or bracket group (which carries no sentence mark of its own) cannot change the count.
+    if rule_common.sentence_count(after) != rule_common.sentence_count(english):
         raise NoFix(NO_SAFE_FIX)
     return rule_common.diff_fix(EXTRA_PLACEHOLDER, value, after)

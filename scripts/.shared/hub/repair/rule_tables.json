@@ -43,7 +43,8 @@
     "_about": "A short label whose English ends with a placeholder gets the lost placeholder appended. Languages whose labels put the object before the verb are off: appending would be the wrong place there. Name-like tokens may be appended from a mid-label position.",
     "max_words": 6,
     "off_languages": ["ja", "ko", "tr", "hi", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa", "ur", "fa", "ps", "ku", "uz", "kk", "az", "hy", "ka", "mn", "my", "ne", "si", "ug"],
-    "name_like_tokens": ["language", "locale"]
+    "name_like_tokens": ["language", "locale"],
+    "connector_prepositions": ["for", "to", "in", "on", "of", "with", "from", "at", "by", "into", "about"]
   },
 
   "placeholder_extra": {

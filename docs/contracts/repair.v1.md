@@ -35,6 +35,10 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 | `needs_review` | boolean | True when a person should still read it (always for `add_plural_form`, which copies only a wordless `other` form, or turns a Flutter `=N` form that writes `N` in digits into its keyword with the count, or, outside ARB, builds a missing `one` from the `=1` text that writes 1 as one standalone digit, with the count (`#` or `{n}`, as the block's `other` writes it) in its place, where the language's `one` holds 1) |
 | `revalidated` | boolean | Always `true`: a repair that fails the checks is not offered |
 
+### Rule refusals (grammar guards)
+
+The rule repairs (`remove_extra_placeholder`, `remove_extra_brand`, `append_label_placeholder`, `restore_brand_term`) refuse a row whose text is a stale or incomplete translation instead of writing a wrong sentence. The refusal is an ordinary `skipped[]` row with `repair.skip.no_safe_fix` or `repair.skip.ambiguous_position`; no new field or reason key. The row stays a finding, so it reaches the Brief for AI Tool and the checker. Refused when: the sentence count of the result differs from English (extra placeholder, extra brand); the deleted bare count opens a sentence; the extra brand stands directly after a word; the label has fewer words than English has words besides placeholders; a name token (`{language}`, `{locale}`) follows a preposition in English; English holds a menu path (`A > B`) that the value lacks or that runs into a verb. Wording lists live in `rule_tables.json`. Fewer repairs are offered than before, so counts in `repairs` fall; a client must not assume a fixed number.
+
 ### `skipped[]`
 
 | Field | Type | Meaning |
