@@ -57,7 +57,7 @@ GERMAN = {
     "@update": {"description": "Update banner", "placeholders": {"releaseName": {"type": "String"}}},
     "count": "{n} Elemente",
     "@count": {"placeholders": {"n": {"type": "int"}, "old": {"type": "String"}}},
-    "greet": "Hallo {who, select, a{x} other{y}}",
+    "greet": "Hallo",
 }
 
 
@@ -117,14 +117,14 @@ class CleanupTests(Base):
         result = pc.settle(self.project, self.policy(), pc.START)
         self.assertEqual([f.file for f in result.files], ["lib/l10n/app_de.arb"])
         data = self.values(self.german)
-        self.assertEqual(data["update"], "Eine neue Version  ist bereit")
+        # The double space the removal left is collapsed (review fix).
+        self.assertEqual(data["update"], "Eine neue Version ist bereit")
         # The only entry was stale: the empty block goes with it, the description stays.
         self.assertEqual(data["@update"], {"description": "Update banner"})
         # English declares only n; "old" is stale, n stays.
         self.assertEqual(data["@count"], {"placeholders": {"n": {"type": "int"}}})
         self.assertEqual(data["count"], "{n} Elemente")
-        # An ICU block on a name English does not have goes whole.
-        self.assertEqual(data["greet"], "Hallo ")
+        self.assertEqual(data["greet"], "Hallo")
         self.assertEqual(self.french.read_bytes(), self.french_before)
 
     def test_one_backup_set_and_undo_restores_exactly(self):
@@ -161,8 +161,8 @@ class CleanupTests(Base):
         """A save that lands between the plan and the backup stops the pass with nothing written or left behind."""
         real = pc.plan
 
-        def plan_then_save(project):
-            fixes = real(project)
+        def plan_then_save(project, locales=None):
+            fixes = real(project, locales)
             self.german.write_bytes(self.german_before + b" ")
             return fixes
 
@@ -173,13 +173,80 @@ class CleanupTests(Base):
         self.assertFalse((self.project.backup_root / self.project.name).exists())
 
 
+SOURCE_ES = "lib/l10n/app_es.arb"
+
+
+class ReviewFixTests(Base):
+    """Review fixes: guards, the run's languages, provenance, ICU words kept, double spaces."""
+
+    def stale(self, tag: str, text: str = "Versión {releaseName} lista") -> Path:
+        """Make *tag*'s file hold a stale placeholder in "update"; returns its path."""
+        path = self.root / f"lib/l10n/app_{tag}.arb"
+        path.write_bytes(dump({"@@locale": tag, "update": text}))
+        return path
+
+    def test_only_the_runs_languages_are_touched(self):
+        """A language the run was not asked for keeps its stale placeholder; the run's language is cleaned."""
+        es = self.stale("es")
+        before = es.read_bytes()
+        result = pc.settle(self.project, self.policy(), pc.START, ["de"])
+        self.assertEqual([f.locale for f in result.files], ["de"])
+        self.assertEqual(es.read_bytes(), before)
+
+    def test_approved_text_is_held_and_reported(self):
+        """An approved text is never rewritten by the cleanup; it is listed as held so a person sees it."""
+        from hub.memory import levels as lv  # noqa: PLC0415
+        from hub.memory._common import StringId  # noqa: PLC0415
+        sid = StringId("lib/l10n/app_de.arb", "update", "de")
+        store = lv.LevelStore.for_project(self.root)
+        rec = store.transition(sid, lv.APPROVE_NATIVE, "owner", "owner", reason="checked",
+                               value_before=GERMAN["update"], level_from="translated", dry_run=True)
+        store.append(rec)
+        result = pc.settle(self.project, self.policy(), pc.START, ["de"])
+        self.assertIn("releaseName", self.values(self.german)["update"])
+        self.assertEqual([f.held for f in result.left], [("update",)])
+
+    def test_protected_human_text_is_held(self):
+        """A protected human value is left as it is and listed as held."""
+        from hub.memory._common import StringId  # noqa: PLC0415
+        from hub.memory.protected import ProtectedStore  # noqa: PLC0415
+        ProtectedStore.for_project(self.root).protect(
+            StringId("lib/l10n/app_de.arb", "update", "de"), GERMAN["update"], "manual", "owner")
+        result = pc.settle(self.project, self.policy(), pc.START, ["de"])
+        self.assertIn("releaseName", self.values(self.german)["update"])
+        self.assertEqual([f.held for f in result.left], [("update",)])
+
+    def test_cleaned_text_gets_a_provenance_record(self):
+        """Each rewritten text is recorded under the pass's run id, tier rule, actor engine."""
+        from hub.memory import provenance as prov  # noqa: PLC0415
+        from hub.memory._common import StringId  # noqa: PLC0415
+        result = pc.settle(self.project, self.policy(), pc.START, ["de"])
+        records = prov.history(self.root, StringId("lib/l10n/app_de.arb", "update", "de"))
+        self.assertEqual([(r["run_id"], r["tier"], r["actor"]) for r in records], [(result.backup_run, "rule", "engine")])
+
+    def test_icu_block_with_words_is_left_for_a_person(self):
+        """A block on an unknown argument holds translated words: not cut, listed as needing a hand edit."""
+        text = "Hallo {who, select, a{Herr} other{Frau}}"
+        self.german.write_bytes(dump({"@@locale": "de", "greet": text}))
+        result = pc.settle(self.project, self.policy(), pc.START, ["de"])
+        self.assertEqual(self.values(self.german)["greet"], text)
+        self.assertEqual([f.by_hand for f in result.left], [("greet",)])
+        self.assertEqual(result.files, ())
+
+    def test_plain_placeholder_removal_collapses_double_space(self):
+        """"a {x} b" loses {x} and keeps one space."""
+        self.german.write_bytes(dump({"@@locale": "de", "update": "Eine {releaseName} Version"}))
+        pc.settle(self.project, self.policy(), pc.START, ["de"])
+        self.assertEqual(self.values(self.german)["update"], "Eine Version")
+
+
 class RunWiringTests(Base):
     """``cli.run.run`` cleans at the start and in a finally, however the run ends; a preview or count never does."""
 
     def args(self, **over):
         """The run arguments the wiring reads."""
         base = dict(project=self.name, settings_dir=str(self.hub), backup_root=self.project.backup_root,
-                    dry_run=False, preview=False, accept_preview=None, pause_file=None)
+                    dry_run=False, preview=False, accept_preview=None, pause_file=None, locale=[])
         base.update(over)
         return mock.Mock(**base)
 

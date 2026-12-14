@@ -36,6 +36,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
+from hub.locale_tags import is_unspaced
 from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span, SpanParseError, parse
 from hub.spans.pairing import by_argument
 from hub.spans.profiles import FLUTTER_PROFILES, get_profile
@@ -810,6 +811,16 @@ def collapse_repeat(value: str, locale: str, *, english: str = "", profile: str 
 _REPEAT_MIN_WORD_SHARE = 0.5
 
 
+# Unspaced scripts say the same in far fewer letters than English (a CJK character is a syllable or a word):
+# the letter share against the English is scaled down by this factor.
+_UNSPACED_LETTER_RATIO = 0.4
+
+
+def _letters(text: str) -> int:
+    """The number of letters (any script) in *text*; spaces, digits and punctuation do not count."""
+    return sum(1 for c in text if c.isalpha())
+
+
 def _whole_without_repeat(english: str, collapsed: str, ctx: ValidateContext) -> bool:
     """True when *collapsed* (a looped value said once) can stand as the translation by itself.
 
@@ -820,9 +831,18 @@ def _whole_without_repeat(english: str, collapsed: str, ctx: ValidateContext) ->
     """
     if not any(c.isalpha() for c in collapsed):
         return False
-    en_words, words = len(english.split()), len(collapsed.split())
-    if en_words > 1 and words < en_words * _REPEAT_MIN_WORD_SHARE:
-        return False
+    # Fix: str.split() counts a whole Japanese, Chinese or Thai sentence as one word, so a good collapse was
+    # refused as repeat_incomplete. Unspaced languages are measured in letters (ignoring spaces and marks).
+    if is_unspaced(ctx.locale):
+        en_size, size = _letters(english), _letters(collapsed)
+        # A letter count is not a word count: English words average ~5 letters, so the share is judged on
+        # letters against the English letters, and a one-word English never fails it.
+        if len(english.split()) > 1 and size < en_size * _REPEAT_MIN_WORD_SHARE * _UNSPACED_LETTER_RATIO:
+            return False
+    else:
+        en_words, words = len(english.split()), len(collapsed.split())
+        if en_words > 1 and words < en_words * _REPEAT_MIN_WORD_SHARE:
+            return False
     # No loop or length finding may remain (hard or soft): a repeat that is still there is not removed.
     return not any(f.check_id.startswith(("loop.", "length.")) for f in validate(english, collapsed, ctx))
 

@@ -36,14 +36,34 @@ _NUMERIC = re.compile(r"[0-9%+./:_ -]+")
 _TAG_LIKE = re.compile(r"[#@][A-Za-z0-9_]+")
 # An all-caps token or a letter-digit code: "UAE", "HVAC", "A2", "ISO-8601".
 _UPPER_TOKEN = re.compile(r"[A-Z0-9_\-]{2,}")
-# A number and a short unit symbol: "111 m", "5 km", "20%", "37 °C".
-_NUMBER_UNIT = re.compile(r"\d+(?:[.,]\d+)?\s?(?:[A-Za-zµ°]{1,3}|%)(?:\s?[A-Za-z]{1,2})?")
+# A number and a unit from the explicit list below: "111 m", "5 km", "20%", "37 °C", "60 km/h".
+# Fix: the old rule took any number plus 1-3 letters, so "5 min", "3 ads" and "2 hrs" (words that
+# are translated) never reached the model. Only the symbols in _UNITS are language-neutral.
+_UNITS = frozenset({
+    "mm", "cm", "m", "km", "kg", "g", "mg", "t", "l", "ml", "cl", "dl", "ha", "mi", "ft", "yd", "lb", "lbs", "oz",
+    "mph", "kph", "km/h", "m/s", "hz", "Hz", "kHz", "MHz", "GHz", "kb", "KB", "MB", "GB", "TB", "kB", "kbps", "Mbps",
+    "W", "kW", "V", "mA", "mAh", "Wh", "kWh", "px", "dpi", "fps", "rpm", "bpm", "kcal", "cal", "kJ", "dB", "hPa", "Pa",
+    "m2", "m\u00b2", "km2", "km\u00b2", "m\u00b3", "\u00b0", "\u00b0C", "\u00b0F", "K", "%",
+})
+_NUMBER_UNIT = re.compile(r"\d+(?:[.,]\d+)?\s?(?P<unit>[^\d\s]{1,5})")
 # Longer all-caps text is more likely an English word that needs translating.
 MAX_ACRONYM_LEN = 6
 # All-caps English words that ARE translated ("OK" is "Aceptar", "ALL" is "Tout"): never an acronym.
+# Fix: the list was a short sample, so MENU, EXIT, SALE and LOGIN passed through untranslated. An all-caps
+# token of letters only is an acronym only when it is not one of these; a token with a digit, hyphen or
+# underscore ("A2", "ISO-8601") is a code and always passes.
 _CAPS_WORDS = frozenset({
     "OK", "NO", "YES", "ON", "OFF", "ALL", "NEW", "FREE", "AM", "PM", "TOP", "HOT", "OR", "AND", "NOT",
     "BACK", "NEXT", "STOP", "START", "HELP", "HOME", "MORE", "LESS", "OPEN", "SAVE", "EDIT", "DONE",
+    "MENU", "EXIT", "SALE", "LOGIN", "LOGOUT", "SIGN", "SEARCH", "SHARE", "SEND", "CLOSE", "CANCEL", "DELETE",
+    "REMOVE", "ADD", "APPLY", "RESET", "CLEAR", "RETRY", "SKIP", "FIND", "VIEW", "SHOW", "HIDE", "COPY", "PASTE",
+    "UNDO", "REDO", "PLAY", "PAUSE", "NOW", "TODAY", "LIVE", "BEST", "SOLD", "OPENS", "CLOSED", "FULL", "EMPTY",
+    "TIP", "TIPS", "NEWS", "INFO", "SETTINGS", "ABOUT", "FAQ", "PRO", "PLUS", "MAX", "MIN", "ERROR", "WARNING",
+    "ALERT", "LOADING", "WAIT", "SORT", "FILTER", "SELECT", "CHOOSE", "NAME", "DATE", "TIME", "YES", "NONE",
+    "ENTER", "SUBMIT", "SCAN", "WELCOME", "HI", "BYE", "THE", "FOR", "WITH", "FROM", "BUY", "SELL", "PAY",
+    "OFFER", "DEAL", "DEALS", "SOON", "NEARBY", "MAP", "LIST", "GRID", "FEED", "CHAT", "CALL", "MAIL", "POST",
+    "LIKE", "LOVE", "SAFE", "UNSAFE", "VIP", "AD", "ADS", "BETA", "DEMO", "TRIAL", "UPDATE", "UPGRADE", "FIX",
+    "GO", "GET", "SET", "USE", "TRY", "SEE", "ASK", "TAP", "PRESS", "SWIPE", "SIGNUP", "SIGNIN", "LOGON",
 })
 
 
@@ -58,13 +78,21 @@ def is_invariant_term(text: str) -> bool:
     s = (text or "").strip()
     if not s or "{" in s:
         return False
-    if _URL.fullmatch(s) or _NUMBER_UNIT.fullmatch(s) or _TAG_LIKE.fullmatch(s):
+    if _URL.fullmatch(s) or _TAG_LIKE.fullmatch(s):
+        return True
+    unit = _NUMBER_UNIT.fullmatch(s)
+    if unit and unit.group("unit") in _UNITS:
         return True
     # A number or a symbol with no letter at all.
     if _NUMERIC.fullmatch(s):
         return True
     if _UPPER_TOKEN.fullmatch(s):
-        return len(s) <= MAX_ACRONYM_LEN and s not in _CAPS_WORDS
+        # A digit, hyphen or underscore makes it a code; letters only must also not be an English word.
+        has_code_mark = any(c.isdigit() or c in "-_" for c in s)
+        if s in _CAPS_WORDS:
+            return False
+        # A code may run longer ("ISO-8601"); a letters-only acronym stays within MAX_ACRONYM_LEN.
+        return len(s) <= (12 if has_code_mark else MAX_ACRONYM_LEN)
     return False
 
 
@@ -95,12 +123,25 @@ def is_article_key(key: str | None, english: str) -> bool:
     return bool(key) and key.endswith("Article") and english.strip().lower() in _ARTICLE_VALUES
 
 
+def is_joiner_key(key: str | None, english: str) -> bool:
+    """True for a joiner key whose English is a bare joiner: no letters ("," or " - ") or one or two lowercase words.
+
+    Fix: the key name alone ("Joiner" in key) also matched real phrases such as carpentryJoinerTitle =
+    "Joiner Services", which were then skipped forever. The value must look like a fragment too, as the
+    article rule requires.
+    """
+    if not key or "Joiner" not in key:
+        return False
+    words = english.split()
+    return not any(c.isalpha() for c in english) or (len(words) <= 2 and all(w.islower() for w in words))
+
+
 def is_grammar_fragment(key: str | None, english: str) -> bool:
     """True for an article key or a joiner key: a bare grammar fragment the engine cannot translate alone.
 
     Joiner keys are matched by name (the calendar's "at"); article keys also by value.
     """
-    return bool(key) and ("Joiner" in key or is_article_key(key, english))
+    return bool(key) and (is_joiner_key(key, english) or is_article_key(key, english))
 
 
 def fragment_done(locale: str, key: str | None, english: str, value: str | None) -> bool:
@@ -126,7 +167,7 @@ def fragment_done(locale: str, key: str | None, english: str, value: str | None)
 # -- echoed names ------------------------------------------------------------------------------------
 # The default key classes whose English echo is a correct value in a Latin-script language (from contacts'
 # cognate_patterns.json: ``proper_name_key_patterns`` and ``landmark_echo_key_patterns``). Full-match
-# regular expressions on the key. A project that wants other classes passes its own list to ``echo_ok``.
+# regular expressions on the key. A project sets its own list as ``echo_key_patterns`` in its settings (``ProjectConfig.identical_ok`` passes it to ``echo_ok``).
 ECHO_KEY_PATTERNS: tuple[str, ...] = (
     # The capital city's own name: capitalCityFR.
     r"capitalCity[A-Z]{2}",

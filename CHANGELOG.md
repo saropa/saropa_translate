@@ -126,6 +126,16 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - An empty `[[a]][[/a]]` pair at the start or end of a text is kept by code instead of being sent to the model, which dropped it and parked the text.
 - Values the saropa.com tool marked `manual`, `dictionary` or `cognate` (as text, per-sentence list or object) are read as protected, and a machine run never overwrites, prunes or clears them.
 - Text output of the Python probe, program moves, setup process control and the ARB manifest git call is decoded as UTF-8 with replacement, so a non-UTF-8 byte no longer crashes on the Windows code page.
+- Plain words such as MENU, EXIT, SALE, LOGIN, "5 min" and "3 ads" were never translated: only real acronyms, codes and listed units now pass through untouched.
+- A key with "Joiner" in its name (carpentryJoinerTitle = "Joiner Services") was skipped forever; only a bare joiner value is treated as a grammar fragment now.
+- Repeat repair refused a good collapse in Japanese, Chinese and Thai because it counted spaced words; unspaced languages are now measured in letters.
+- The placeholder cleanup now skips approved, protected and blocked texts (listed as left as they are), covers only the languages of the run, and records provenance for each text it rewrites.
+- The placeholder cleanup no longer deletes translated branch words of an ICU block on a dropped argument (listed as needing a hand edit) and collapses the double space a removed placeholder left.
+- Windows program lists and PowerShell output are decoded in the right code page, and the GPU and VRAM probes pass an explicit encoding, so non-ASCII text no longer turns into replacement marks.
+- Untracked-translation sample CSV now neutralizes cells that start with = + - or @, so opening it in a spreadsheet cannot run a formula.
+- Importing the validator no longer scans 131,072 code points for combining marks; the table is built on first use.
+- Markup spacing no longer demands a space beside punctuation or a quote (for example a guillemet before a token), and Tibetan, Dzongkha and Cantonese join the unspaced-language list, kept in one place.
+- A project can set its own echo key patterns (echo_key_patterns in its settings); the capital-city defaults live in one place.
 
 ### Updated
 - Check > Problems: the list of causes is folded by default under "Problems by cause", whose heading says the totals in one line (for example "7,354 broken texts (6 causes). 40,520 warnings (5 causes)."). Anything that shows a text, such as a filter or Edit from the top, opens it.

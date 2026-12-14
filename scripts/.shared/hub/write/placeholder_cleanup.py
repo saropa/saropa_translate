@@ -35,21 +35,28 @@ does not have are left alone too.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub import adapters
 from hub.adapters import base as adapter_base
 from hub.adapters._jsontext import JsonDoc
-from hub.spans import IcuBlock, SpanParseError, iter_spans, parse
+from hub.locale_tags import fold
+from hub.memory import provenance as prov
+from hub.memory._common import StringId
+from hub.memory.provenance import Provenance
+from hub.spans import IcuBlock, Span, SpanParseError, iter_spans, parse
+from hub.validate import VALIDATOR_VERSION
 
 from . import file_undo
 from .atomic import atomic_write_bytes
 from .backup import BackupError, default_root
-from .commit import ProjectRef
+from .commit import ProjectRef, machine_write_refusal
 from .duplicate_keys import Policy
 
+# Engine name written in the provenance record of a cleaned text.
+ENGINE_NAME = "placeholder_cleanup"
 # Prefix of the backup run id, so a person can tell this run apart in the backup folder.
 RUN_PREFIX = "placeholder-cleanup"
 # The adapter whose files this cleanup knows (ARB: ``@key.placeholders`` metadata and ICU text).
@@ -69,13 +76,21 @@ class FileFix:
 
     *texts*: keys whose text lost a placeholder the English no longer uses.
     *meta*: keys whose ``@key.placeholders`` lost a stale entry.
-    *updated*: the new bytes of the file (not shown in reprs: it is the whole file).
+    *held*: keys left as they are because the machine may not rewrite them (approved, protected human, blocked).
+    *by_hand*: keys left as they are because removing the placeholder would also drop translated words;
+    a person edits them.
+    *changes*: (key, old text, new text) of every text written, for the provenance records.
+    *updated*: the new bytes of the file (not shown in reprs: it is the whole file); empty when the file
+    has nothing to write and is listed only for its *held* and *by_hand* keys.
     """
 
     file: str
     locale: str
     texts: tuple[str, ...] = ()
     meta: tuple[str, ...] = ()
+    held: tuple[str, ...] = ()
+    by_hand: tuple[str, ...] = ()
+    changes: tuple[tuple[str, str, str], ...] = ()
     updated: bytes = field(default=b"", repr=False)
     # The bytes the fix was planned from: apply checks the file still holds them before it writes.
     original: bytes = field(default=b"", repr=False)
@@ -85,12 +100,18 @@ class FileFix:
         """Every key this file's fix touches, once, in order."""
         return tuple(dict.fromkeys(self.texts + self.meta))
 
+    @property
+    def writes(self) -> bool:
+        """True when the file has bytes to write (it may be listed only for held or by-hand keys)."""
+        return bool(self.updated)
+
 
 @dataclass(frozen=True)
 class Cleanup:
     """One cleanup pass: the files it changed and the ONE backup run Undo restores.
 
     *backup_run*: None when the pass kept no Undo record (``notes`` says why).
+    *left*: files with texts the pass did not touch (held by a guard, or needing a hand edit), written or not.
     """
 
     phase: str
@@ -98,6 +119,7 @@ class Cleanup:
     backup: str | None = None
     backup_run: str | None = None
     notes: tuple[str, ...] = ()
+    left: tuple[FileFix, ...] = ()
 
     @property
     def texts(self) -> int:
@@ -133,18 +155,39 @@ def _name_of(span) -> str | None:
     return inner if inner.isascii() and inner.isidentifier() else None
 
 
-def _strip(value: str, allowed: set[str]) -> str | None:
-    """*value* without the placeholders named outside *allowed*, or None when nothing is removed or it cannot be done.
+def _icu_words(block: IcuBlock) -> bool:
+    """True when the branches of *block* hold translated words (letters or digits outside any placeholder).
 
-    An ICU block whose argument is unknown goes whole (its branches name that argument); a plain ``{name}`` goes
-    alone. A block inside another removed range is not cut twice. A result with no text left is refused (None):
-    an empty translation is worse than a stale placeholder, and the validators name it.
+    Cutting such a block loses that wording, not just a placeholder. A placeholder nested in a branch counts too:
+    cutting the block would drop it with the rest.
+    """
+    for branch in block.branches:
+        for item in branch.body.items:
+            if isinstance(item, Span):
+                return True
+            if any(c.isalnum() for c in item.text):
+                return True
+    return False
+
+
+def _strip(value: str, allowed: set[str]) -> tuple[str | None, bool]:
+    """(*value* without the placeholders named outside *allowed*, or None; True when it needs a hand edit).
+
+    The text is None when nothing is removed or it cannot be done. A plain ``{name}`` goes alone, and the double
+    space it leaves between two words is collapsed. An ICU block whose argument is unknown would take its
+    translated branch words with it: that is not cut (the second value is True), so the wording is never deleted
+    silently and a person decides. A block inside another removed range is not cut twice. A result with no text
+    left is refused (None): an empty translation is worse than a stale placeholder, and the validators name it.
     """
     try:
         spans = [span for _path, span in iter_spans(parse(value, PROFILE))]
     except SpanParseError:
-        return None
-    cuts = sorted(((s.start, s.end) for s in spans if (_name_of(s) or "") and _name_of(s) not in allowed))
+        return None, False
+    stale = [s for s in spans if (_name_of(s) or "") and _name_of(s) not in allowed]
+    # Fix: a block with words in its branches was cut whole, deleting translated text without a trace.
+    if any(isinstance(s, IcuBlock) and _icu_words(s) for s in stale):
+        return None, True
+    cuts = sorted((s.start, s.end) for s in stale)
     kept: list[tuple[int, int]] = []
     for start, end in cuts:
         # Inside a range already cut (a plain name within a removed ICU block): the outer cut covers it.
@@ -152,14 +195,21 @@ def _strip(value: str, allowed: set[str]) -> str | None:
             continue
         kept.append((start, end))
     if not kept:
-        return None
+        return None, False
     out, at = [], 0
     for start, end in kept:
-        out.append(value[at:start])
+        piece = value[at:start]
+        # Fix: removing a placeholder between two spaces left a double space; one of them goes.
+        if out and out[-1][-1:] in (" ", "\t") and piece[:1] in (" ", "\t"):
+            piece = piece.lstrip(" \t")
+        out.append(piece)
         at = end
-    out.append(value[at:])
+    tail = value[at:]
+    if out and out[-1][-1:] in (" ", "\t") and tail[:1] in (" ", "\t"):
+        tail = tail.lstrip(" \t")
+    out.append(tail)
     cleaned = "".join(out)
-    return cleaned if cleaned.strip() else None
+    return (cleaned if cleaned.strip() else None), False
 
 
 def _english(data: bytes) -> dict[str, tuple[set[str] | None, set[str]]]:
@@ -180,8 +230,12 @@ def _english(data: bytes) -> dict[str, tuple[set[str] | None, set[str]]]:
 
 
 def plan_file(original: bytes, english: Mapping[str, tuple[set[str] | None, set[str]]], label: str,
-              locale: str) -> FileFix | None:
+              locale: str, guard: Callable[[str], str | None] | None = None) -> FileFix | None:
     """The cleanup of one language file's *original* bytes against the English *english*; None when it is clean.
+
+    *guard* answers, per key, why a machine may not rewrite that text (None: it may); such a text is
+    left as it is and listed in ``held``. Without a guard every text may be rewritten (unit tests).
+    A text whose cleanup would drop translated words is left and listed in ``by_hand``.
 
     Raises ``adapter_base.AdapterReadError`` for a file that cannot be read (the caller leaves it alone).
     """
@@ -193,6 +247,9 @@ def plan_file(original: bytes, english: Mapping[str, tuple[set[str] | None, set[
     removes: list[tuple] = []
     texts: list[str] = []
     meta_keys: list[str] = []
+    held: list[str] = []
+    by_hand: list[str] = []
+    changes: list[tuple[str, str, str]] = []
     for key, value in root.items():
         # Only texts the English file also has: a key of its own is not this cleanup's to judge.
         if key.startswith(META_PREFIX) or not isinstance(value, str) or key not in english:
@@ -201,10 +258,17 @@ def plan_file(original: bytes, english: Mapping[str, tuple[set[str] | None, set[
         # An English text the parser cannot read gives no truth to compare against.
         if used is None:
             continue
-        cleaned = _strip(value, used | declared)
+        cleaned, needs_hand = _strip(value, used | declared)
+        if needs_hand:
+            by_hand.append(key)
+        # Fix: the cleanup wrote approved and protected human texts; the machine guards of the write path apply.
+        if cleaned is not None and guard is not None and guard(key) is not None:
+            held.append(key)
+            cleaned = None
         if cleaned is not None:
             sets[(key,)] = cleaned
             texts.append(key)
+            changes.append((key, value, cleaned))
         # The text as it will stand decides which declarations are stale.
         now = _names(cleaned if cleaned is not None else value)
         meta = root.get(META_PREFIX + key)
@@ -221,15 +285,24 @@ def plan_file(original: bytes, english: Mapping[str, tuple[set[str] | None, set[
         else:
             removes += [(META_PREFIX + key, "placeholders", name) for name in stale]
     if not sets and not removes:
+        # Nothing to write; still listed when texts were left for a person or held by a guard.
+        if held or by_hand:
+            return FileFix(label, locale, held=tuple(held), by_hand=tuple(by_hand), original=original)
         return None
     updated = doc.render(sets, removes)
     # The result must read as every reader reads it; a fix that damages the file is not written.
     JsonDoc.parse(updated, label)
-    return FileFix(label, locale, tuple(texts), tuple(meta_keys), updated, original)
+    return FileFix(label, locale, tuple(texts), tuple(meta_keys), tuple(held), tuple(by_hand), tuple(changes),
+                   updated, original)
 
 
-def plan(project: ProjectRef) -> list[FileFix]:
-    """The fixes of every ARB language file of *project*; reads only. Files that cannot be read are left out."""
+def plan(project: ProjectRef, locales: Collection[str] | None = None) -> list[FileFix]:
+    """The fixes of every ARB language file of *project*; reads only. Files that cannot be read are left out.
+
+    *locales* limits the pass to the languages of the run (None: every language file). Fix: the pass touched
+    every language file of the project, including languages the run was not asked to change.
+    """
+    wanted = None if locales is None else {fold(tag) for tag in locales}
     fixes: list[FileFix] = []
     for resource in project.config.resources:
         if resource.adapter != ARB_ADAPTER:
@@ -251,8 +324,12 @@ def plan(project: ProjectRef) -> list[FileFix]:
             path = Path(project.root) / ref.path
             if ref.is_source or not path.is_file():
                 continue
+            # Not a language of this run: left as it is.
+            if wanted is not None and fold(ref.locale) not in wanted:
+                continue
             try:
-                fix = plan_file(path.read_bytes(), english, ref.path, ref.locale)
+                fix = plan_file(path.read_bytes(), english, ref.path, ref.locale,
+                                lambda key, _p=ref.path, _l=ref.locale: machine_write_refusal(project, _p, key, _l))
             except (OSError, adapter_base.AdapterError):
                 # A damaged or locked language file: left as it is (the run names it on its own).
                 continue
@@ -261,15 +338,24 @@ def plan(project: ProjectRef) -> list[FileFix]:
     return fixes
 
 
-def apply(project: ProjectRef, backup_root: Path, phase: str) -> Cleanup | None:
+def _provenance() -> Provenance:
+    """Provenance of a cleaned text: tier ``rule`` (fixed rule, no model), a machine value, never protected."""
+    return Provenance(tier="rule", engine=ENGINE_NAME, model=None, model_digest=None, prompt_version=None,
+                      validator_version=VALIDATOR_VERSION, actor="engine")
+
+
+def apply(project: ProjectRef, backup_root: Path, phase: str, locales: Collection[str] | None = None) -> Cleanup | None:
     """Clean every stale placeholder: ONE backup of all files first, then the writes, then the Undo record.
 
     Returns None when nothing is stale. BackupError / OSError when it cannot be done; nothing is then
-    written (the backup of every file is made before the first write: no backup, no write).
+    written (the backup of every file is made before the first write: no backup, no write). Texts the guards
+    hold, or that need a hand edit, are left as they are and reported in ``left``.
     """
-    fixes = plan(project)
+    every = plan(project, locales)
+    left = tuple(f for f in every if f.held or f.by_hand)
+    fixes = [f for f in every if f.writes]
     if not fixes:
-        return None
+        return Cleanup(phase, (), notes=(), left=left) if left else None
     root = Path(project.root)
     # Someone saved a file between the plan and the backup: writing over it would throw that save away. Compared
     # with the bytes the plan was made from, before the backup and again after it (a save can land in between);
@@ -284,17 +370,27 @@ def apply(project: ProjectRef, backup_root: Path, phase: str) -> Cleanup | None:
         atomic_write_bytes(root / fix.file, fix.updated)
     backup_run: str | None = run.run_id
     notes: tuple[str, ...] = ()
+    # Fix: the cleanup left no provenance record. One per rewritten text, under the pass's run id, as every
+    # other machine write records itself. A record that cannot be saved never undoes the cleanup: said instead.
+    try:
+        for fix in fixes:
+            for key, old, new in fix.changes:
+                prov.record(root, StringId(fix.file, key, fix.locale), _provenance(), new, old, run.run_id)
+    except OSError as exc:
+        notes += (f"the provenance records could not be saved: {exc}",)
     try:
         file_undo.finish(run)
     except BackupError as exc:
         # Written and backed up, but without the record Undo could overwrite a later save: no Undo is offered.
         backup_run = None
-        notes = (str(exc),)
-    return Cleanup(phase, tuple(fixes), str(run.backup.folder.resolve()), backup_run, notes)
+        notes += (str(exc),)
+    return Cleanup(phase, tuple(fixes), str(run.backup.folder.resolve()), backup_run, notes, left)
 
 
-def settle(project: ProjectRef, policy: Policy, phase: str) -> Cleanup | None:
-    """The run-start or run-end cleanup under *policy*; None when nothing was written.
+def settle(project: ProjectRef, policy: Policy, phase: str, locales: Collection[str] | None = None) -> Cleanup | None:
+    """The run-start or run-end cleanup under *policy*; None when nothing was written or left for a person.
+
+    *locales*: the languages of the run; other language files are not touched.
 
     *policy.allowed* False (changes not allowed) or *policy.write* False (a count or a preview) writes nothing and
     reads nothing: a preview must change nothing. Errors propagate (BackupError, OSError, PermissionError);
@@ -303,11 +399,14 @@ def settle(project: ProjectRef, policy: Policy, phase: str) -> Cleanup | None:
     if not policy.allowed or not policy.write:
         return None
     root = Path(policy.backup_root) if policy.backup_root is not None else default_root()
-    return apply(project, root, phase)
+    return apply(project, root, phase, locales)
 
 
 def row(cleanup: Cleanup) -> dict:
     """The pass as one JSON row: phase, files (with their counts), texts, and the backup run Undo restores."""
     return {"phase": cleanup.phase, "files": [{"file": f.file, "locale": f.locale, "texts": list(f.texts),
                                                "meta": list(f.meta)} for f in cleanup.files],
-            "texts": cleanup.texts, "backup_run": cleanup.backup_run}
+            "texts": cleanup.texts, "backup_run": cleanup.backup_run,
+            # Texts left as they are: held by a guard, or needing a hand edit (additive).
+            "left": [{"file": f.file, "locale": f.locale, "held": list(f.held), "by_hand": list(f.by_hand)}
+                     for f in cleanup.left]}

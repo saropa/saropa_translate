@@ -26,6 +26,11 @@ TARGET_LOCALES: tuple[str, ...] = (
     "th", "tr", "uk", "ur", "vi", "zh", "zh-CN", "zh-HK", "zh-TW",
 )
 
+# Languages written without spaces between words (THE one list): word counts and spacing owed beside
+# a token mean nothing there. bo (Tibetan) and dz (Dzongkha) separate syllables with a mark, not a
+# word space; yue (Cantonese) is written like zh.
+UNSPACED_LANGUAGES = frozenset({"zh", "ja", "th", "lo", "km", "my", "bo", "dz", "yue"})
+
 # Regions that write Chinese in Traditional characters when the tag names no script.
 _TRADITIONAL_REGIONS = frozenset({"TW", "HK", "MO"})
 
@@ -44,6 +49,11 @@ def language_of(tag: str) -> str:
     disagreeing once region varieties are targets of their own.
     """
     return fold(tag).split("-")[0]
+
+
+def is_unspaced(tag: str) -> bool:
+    """True when the language of *tag* is written without spaces between words (``UNSPACED_LANGUAGES``)."""
+    return language_of(tag) in UNSPACED_LANGUAGES
 
 
 def region_of(tag: str) -> str | None:

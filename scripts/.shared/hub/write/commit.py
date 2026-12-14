@@ -566,6 +566,26 @@ def _machine_guards(sid: StringId, level: str, levels: lv.LevelStore, protected:
                            f"changes it", reasons=[APPROVED])
 
 
+def machine_write_refusal(project: ProjectRef, resource_path: str, key: str, locale: str) -> str | None:
+    """Why a machine may not rewrite the text of *key* in *resource_path*, or None when it may.
+
+    The same guards ``commit_value`` applies to a machine write (blocked, approved, protected human value),
+    asked without writing, for whole-file fixes that cannot go through ``commit_value`` (the placeholder
+    cleanup also edits ``@key`` metadata). One source for the guard, so such a fix never writes a text
+    ``commit_value`` would refuse. ARB files carry no legacy-curated marker (html_tm only), so none is passed.
+    """
+    sid = StringId(resource_path, key, locale)
+    levels = lv.LevelStore.for_project(Path(project.root))
+    level = levels.level(sid, "translated")
+    if level == "blocked":
+        return BLOCKED
+    try:
+        _machine_guards(sid, level, levels, ProtectedStore.for_project(project.root), False, False)
+    except RefusedWrite as exc:
+        return exc.reasons[0] if exc.reasons else PROTECTED
+    return None
+
+
 def _is_variety_writer(provenance: prov.Provenance, removal: str) -> bool:
     """True for the WS27 variety writers: rule-made values, base copies, the adapt tier and prunes."""
     return (provenance.engine in VARIETY_ENGINES or provenance.tier == TIER_ADAPTED

@@ -105,7 +105,9 @@ def query_memory() -> tuple[int, int] | None:
         return None
     try:
         out = subprocess.run([exe, "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=10, check=False).stdout
+                             capture_output=True, text=True, timeout=10, check=False,
+                             # nvidia-smi output is ASCII; an explicit encoding keeps a locale page from crashing the decode.
+                             encoding="utf-8", errors="replace").stdout
         used, total = (int(x.strip()) for x in out.splitlines()[0].split(","))
         return used, total
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):

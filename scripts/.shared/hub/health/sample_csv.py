@@ -12,6 +12,18 @@ from pathlib import Path
 HEADER = ["locale", "key", "english", "value", "class", "untracked_in_locale"]
 
 
+def _safe_cell(cell):
+    """*cell* with a leading apostrophe when a spreadsheet would read it as a formula.
+
+    Why: the sample holds translated and English text; a value starting with = + - @ (or a tab or
+    carriage return) runs as a formula when the CSV is opened in Excel or Sheets (formula injection).
+    The apostrophe makes the program show the text as text.
+    """
+    if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + cell
+    return cell
+
+
 def write_sample(target: Path, rows: list[tuple]) -> str:
     """Write *rows* under HEADER to *target*; returns its path, or "" when it could not be saved."""
     try:
@@ -19,7 +31,7 @@ def write_sample(target: Path, rows: list[tuple]) -> str:
         with target.open("w", encoding="utf-8-sig", newline="") as handle:
             writer = csv.writer(handle)
             writer.writerow(HEADER)
-            writer.writerows(rows)
+            writer.writerows([[_safe_cell(c) for c in row] for row in rows])
         return str(target)
     except OSError:
         return ""

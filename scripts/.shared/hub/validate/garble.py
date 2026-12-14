@@ -41,7 +41,7 @@ import re
 import unicodedata
 from collections import Counter
 
-from hub.locale_tags import language_of
+from hub.locale_tags import UNSPACED_LANGUAGES, language_of
 
 from .findings import Finding, finding
 
@@ -125,7 +125,8 @@ def code(english: str, value: str) -> list[Finding]:
 # --- shared helpers for the soft checks -------------------------------------
 _LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
 # Languages written without spaces between words: word counts and neighbors mean nothing there.
-_NO_SPACE = frozenset({"ja", "zh", "th", "lo", "km", "my"})
+# Same single list the spacing check uses (hub.locale_tags), so the two cannot drift apart.
+_NO_SPACE = UNSPACED_LANGUAGES
 # Sentence-final marks: Latin, CJK ideographic, Devanagari danda, Urdu full stop, full-width.
 _PERIOD_END = (".", "\u3002", "\u0964", "\u06d4", "\uff0e")
 

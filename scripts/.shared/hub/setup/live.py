@@ -61,6 +61,8 @@ class SubprocessRunner:
 _PROCESS_TIMEOUT_S = 20
 # Windows flag: no console window for the child.
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+# Windows console tools (tasklist, taskkill) write the OEM code page, not UTF-8 and not the ANSI locale page.
+_CONSOLE_ENCODING = "oem" if os.name == "nt" else "utf-8"
 
 
 class WindowsProcessController:
@@ -78,8 +80,8 @@ class WindowsProcessController:
             raise OSError("process control is available on Windows only")
         out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], check=False, capture_output=True,  # noqa: S603, S607
                              text=True, timeout=_PROCESS_TIMEOUT_S, creationflags=_NO_WINDOW,
-                             # Replacement, never a crash, on bytes the locale code page cannot decode.
-                             encoding="utf-8", errors="replace")
+                             # tasklist writes the console OEM code page (as schtasks does in signin.py); replacement, never a crash.
+                             encoding=_CONSOLE_ENCODING, errors="replace")
         # A failed listing must not read as "nothing is running": the restart would start a second Ollama.
         if out.returncode != 0:
             raise OSError("tasklist failed")
@@ -95,8 +97,8 @@ class WindowsProcessController:
         _refuse_in_agent_session()
         out = subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"], check=False,  # noqa: S603, S607
                              capture_output=True, text=True, timeout=_PROCESS_TIMEOUT_S,
-                             # Replacement, never a crash, on bytes the locale code page cannot decode.
-                             encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+                             # taskkill also writes the OEM code page; replacement, never a crash.
+                             encoding=_CONSOLE_ENCODING, errors="replace", creationflags=_NO_WINDOW)
         # 128 = the process is already gone (it exited between the list and now): the goal is met.
         if out.returncode not in (0, 128):
             why = (out.stderr or "").strip()

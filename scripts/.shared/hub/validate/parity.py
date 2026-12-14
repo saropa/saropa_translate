@@ -17,9 +17,11 @@ difference is a config ``parity_exceptions`` match, passed in as
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
 
+from hub.locale_tags import is_unspaced
 from hub.spans import PAIRED_KINDS, IcuBlock, Run, Span
 
 from . import brands
@@ -90,9 +92,14 @@ def stray_markup(english: str, value: str, ctx: ValidateContext) -> list[Finding
                     span_kind="markup_open", expected=want, actual=got)]
 
 
-# Languages written without spaces between words: a space English put beside a token is not owed there
-# ("the [[a]]link[[/a]] page" is correctly "[[a]]链接[[/a]]页面"), so the spacing check leaves them alone.
-_UNSPACED_LANGUAGES = frozenset({"zh", "ja", "th", "lo", "km", "my"})
+# Languages written without spaces between words (hub.locale_tags.UNSPACED_LANGUAGES, the one list): a
+# space English put beside a token is not owed there ("the [[a]]link[[/a]] page" is correctly
+# "[[a]]链接[[/a]]页面"), so the spacing check leaves them alone.
+
+
+def _is_punct(ch: str) -> bool:
+    """True for punctuation of any script (Unicode category P*: quotes, brackets, stops, CJK marks)."""
+    return unicodedata.category(ch).startswith("P")
 
 
 def _flank_spaces(text: str) -> list[tuple[str, bool, bool]]:
@@ -137,13 +144,16 @@ def dropped_flank_spaces(english: str, value: str, locale: str = "",
     token it will become); by default the strict ``[[x]]`` tokens are read.
     """
     # No spaces between words in these languages: nothing is owed beside a token.
-    if re.split(r"[-_]", locale.lower())[0] in _UNSPACED_LANGUAGES:
+    if is_unspaced(locale):
         return []
     wanted: dict[str, list[tuple[bool, bool]]] = {}
     for token, before, after in _flank_spaces(english):
         wanted.setdefault(token, []).append((before, after))
     seen: Counter = Counter()
     gaps: set[int] = set()
+    # Characters that belong to a markup token: a neighbor "]" or "[" of a touching token is its bracket, not
+    # punctuation of the text, so the punctuation exemption below must not read it.
+    in_token = {i for m in _MARKUP_TOKEN.finditer(value) for i in range(m.start(), m.end())}
     if tokens is None:
         tokens = [(m.start(), m.end(), m.group(0)) for m in _MARKUP_TOKEN.finditer(value)]
     for start, end, token in tokens:
@@ -155,10 +165,14 @@ def dropped_flank_spaces(english: str, value: str, locale: str = "",
             continue
         before, after = uses[nth]
         # A space owed before the token and not there (a space or break already present is left alone).
-        if before and start > 0 and not value[start - 1].isspace():
+        # Fix: a neighbor that is punctuation or a quote ("«[[a]]", "[[/a]].", "“[[b]]") sits tight against the
+        # token in correct text, and a space inserted there would end up inside the quote; it is not a glued word.
+        if before and start > 0 and not value[start - 1].isspace() \
+                and (start - 1 in in_token or not _is_punct(value[start - 1])):
             gaps.add(start)
         # Likewise after it.
-        if after and end < len(value) and not value[end].isspace():
+        if after and end < len(value) and not value[end].isspace() \
+                and (end in in_token or not _is_punct(value[end])):
             gaps.add(end)
     return sorted(gaps)
 

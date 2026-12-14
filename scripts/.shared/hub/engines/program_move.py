@@ -764,6 +764,9 @@ def _powershell(script: str, env: dict | None = None) -> str:
     """Run one PowerShell command (no profile, no window) and return its output; OSError when it fails."""
     import subprocess  # noqa: PLC0415
 
+    # Fix: PowerShell writes redirected output in the console's OEM code page, not UTF-8, so non-ASCII paths were
+    # decoded wrong. The script sets its output encoding to UTF-8 first, which the decode below then matches.
+    script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " + script
     out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],  # noqa: S603, S607
                          capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
                          # Decode as UTF-8 with replacement: the locale code page (cp1252) crashed on byte 0xd7.

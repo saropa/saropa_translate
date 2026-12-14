@@ -595,7 +595,9 @@ def clean_placeholders(args, root: Path, phase: str) -> None:
         target = _common.resolve_project(args.project, root)
         project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         policy = duplicates_policy(args, target, root, project)
-        cleanup = placeholder_cleanup.settle(project, policy, phase)
+        # Fix: the pass changed every language file of the project; it now covers only the languages of this run.
+        cleanup = placeholder_cleanup.settle(project, policy, phase,
+                                             list(getattr(args, "locale", None) or project.config.locales))
     except (LookupError, registry.RegistryError, ConfigError, ValueError):
         # The run's own plan names this problem with its own words; saying it twice would be noise.
         return
@@ -614,7 +616,14 @@ def report_cleaned(cleanup, project: str) -> None:
     """Say a cleanup pass: the console lines, the file list, the Undo command and the ``placeholders_cleaned`` notice."""
     from hub.write import placeholder_cleanup  # noqa: PLC0415
 
-    _say(t("write.placeholder_cleanup.done_" + cleanup.phase, texts=cleanup.texts, files=len(cleanup.files)))
+    if cleanup.files:
+        _say(t("write.placeholder_cleanup.done_" + cleanup.phase, texts=cleanup.texts, files=len(cleanup.files)))
+    # Texts left as they are, each with where it is and what to do (UI rule: no note without its fix).
+    for fix in cleanup.left:
+        if fix.held:
+            _say(t("write.placeholder_cleanup.held", file=fix.file, keys=", ".join(fix.held)))
+        if fix.by_hand:
+            _say(t("write.placeholder_cleanup.by_hand", file=fix.file, keys=", ".join(fix.by_hand)))
     for fix in cleanup.files:
         _say(t("write.placeholder_cleanup.file", file=fix.file, texts=len(fix.keys)))
     if cleanup.backup_run:
@@ -622,7 +631,9 @@ def report_cleaned(cleanup, project: str) -> None:
     # The pass changed files without an Undo record: said, so nobody expects an Undo that cannot work.
     for note in cleanup.notes:
         _say(t("write.placeholder_cleanup.no_undo", error=note))
-    causes.report_placeholders_cleaned(placeholder_cleanup.row(cleanup))
+    # The notice describes written files; a pass that only left texts for a person has none to name.
+    if cleanup.files:
+        causes.report_placeholders_cleaned(placeholder_cleanup.row(cleanup))
 
 
 def run(args) -> int:

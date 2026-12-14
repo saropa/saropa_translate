@@ -63,7 +63,8 @@ def parse_apps(raw: str) -> dict[str, int]:
 
 def _run(cmd: list[str]) -> str | None:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        # Explicit encoding: the locale code page can fail to decode nvidia-smi / ollama output.
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None

@@ -125,7 +125,7 @@ CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
               "dnt_terms", "register", "language_names", "english_variants",
-              "english_only", "varieties", "after_run", "context")
+              "english_only", "varieties", "after_run", "context", "echo_key_patterns")
 # Keys of the ``english_variants`` object (WS24); others are refused as typos.
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys of one language's ``varieties`` object (WS27); others are refused as typos.
@@ -423,6 +423,9 @@ class ProjectConfig:
     # ``context``: what the product is and who uses it, sent in every translation request; "" when not set.
     app_description: str = ""
     app_audience: str = ""
+    # ``echo_key_patterns``: full-match key patterns whose English echo is correct in a Latin-script language;
+    # None means the hub default (``hub.validate.passthrough.ECHO_KEY_PATTERNS``, the one place it is written).
+    echo_key_patterns: tuple[str, ...] | None = None
 
     def english_only_ok(self, resource: str, key: str, locale: str) -> bool:
         """True when this key may be absent from the locale file (it stays English on purpose)."""
@@ -464,9 +467,11 @@ class ProjectConfig:
         (no English at hand), so the run and the write gate share this one answer by key and language.
         """
         # Imported late: hub.validate pulls in the span parser, which this module must not load at import time.
-        from hub.validate.passthrough import echo_ok  # noqa: PLC0415
+        from hub.validate.passthrough import ECHO_KEY_PATTERNS, echo_ok  # noqa: PLC0415
 
-        return self.identical_listed(resource, key, locale) or echo_ok(key, locale)
+        # Fix: the patterns were fixed in shared code (capitalCity...); a project's own list now applies here.
+        patterns = self.echo_key_patterns if self.echo_key_patterns is not None else ECHO_KEY_PATTERNS
+        return self.identical_listed(resource, key, locale) or echo_ok(key, locale, patterns=patterns)
 
 
 def config_path(project_root: Path) -> Path | None:
@@ -546,6 +551,7 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
         variants = EnglishVariants(english.keep_base_keys, english.protected_phrases, english.enabled)
     after_run = _after_run(data.get("after_run", []), problems)
     description, audience = _context(data.get("context", {}), problems)
+    echo_patterns = _echo_patterns(data.get("echo_key_patterns"), problems)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
@@ -554,7 +560,8 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
                          dnt_terms=tuple(dnt), register=register, extra=extra, english_variants=variants,
                          register_rules=tuple(rules), language_names=names,
                          english_only=tuple(english_only), varieties=variety_blocks,
-                         after_run=tuple(after_run), app_description=description, app_audience=audience)
+                         after_run=tuple(after_run), app_description=description, app_audience=audience,
+                         echo_key_patterns=echo_patterns)
 
 
 def _locales(raw: object, where: str, problems: list[str]) -> list[str]:
@@ -716,6 +723,22 @@ def _date(raw: object, where: str, problems: list[str]) -> _dt.date | None:
     except ValueError:
         problems.append(f"{where}: {raw!r} is not a real date")
         return None
+
+
+def _echo_patterns(raw: object, problems: list[str]) -> tuple[str, ...] | None:
+    """The project's ``echo_key_patterns`` (a list of regular expressions), or None when it sets none.
+
+    Each entry must compile: a bad pattern would otherwise fail at the first key it is tried on.
+    """
+    if raw is None:
+        return None
+    found = _text_list(raw, "echo_key_patterns", problems)
+    for i, pattern in enumerate(found):
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            problems.append(f"echo_key_patterns[{i}]: {pattern!r} is not a valid regular expression ({exc})")
+    return tuple(found)
 
 
 def _text_list(raw: object, where: str, problems: list[str]) -> list[str]:

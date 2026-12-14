@@ -14,12 +14,14 @@ combining mark. A kind of repeat English itself has is not reported.
 """
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 
 from .findings import Finding, finding
 
 
+@functools.cache
 def _mark_class() -> str:
     """Regex class body holding every combining mark (Mn, Mc, Me) up to U+1FFFF, as ranges.
 
@@ -43,12 +45,23 @@ def _mark_class() -> str:
     return "".join(ranges)
 
 
-# A letter, digit, underscore or combining mark: what makes up a word of any script.
-_MARKS = _mark_class()
-_W = rf"[\w{_MARKS}]"
+@functools.cache
+def _w() -> str:
+    """A letter, digit, underscore or combining mark: what makes up a word of any script.
 
-# One to three words repeated three or more times in a row.
-_WORD_LOOP = re.compile(rf"(?<!{_W})((?:{_W}+[\s,]+){{0,2}}{_W}+)(?:[\s,]+\1(?!{_W})){{2,}}", re.IGNORECASE)
+    Fix: the mark class took 131,072 unicodedata lookups at import, slowing every import of hub.validate;
+    it is now built on first use only (the loop check), and once.
+    """
+    return rf"[\w{_mark_class()}]"
+
+
+@functools.cache
+def _word_loop() -> re.Pattern:
+    """One to three words repeated three or more times in a row (compiled on first use)."""
+    w = _w()
+    return re.compile(rf"(?<!{w})((?:{w}+[\s,]+){{0,2}}{w}+)(?:[\s,]+\1(?!{w})){{2,}}", re.IGNORECASE)
+
+
 # CJK loops have no spaces: a 3+ character run twice, 2 characters three
 # times, one character four times. Thai is left out: it doubles words
 # legitimately.
@@ -63,14 +76,18 @@ _CHAR_LOOP = re.compile(r"([^\W\d_]|[̀-ͯـ])\1{5,}")
 _LETTER = re.compile(r"[^\W\d_]")
 
 
-# Words of a text, punctuation and spacing ignored.
-# Marks stay inside the word, so a unit of two Thai or Hindi words is counted as two.
-_WORDS = re.compile(rf"{_W}+")
+@functools.cache
+def _words() -> re.Pattern:
+    """Words of a text, punctuation and spacing ignored (compiled on first use).
+
+    Marks stay inside the word, so a unit of two Thai or Hindi words is counted as two.
+    """
+    return re.compile(rf"{_w()}+")
 
 
 def _english_copies(english: str, unit: int) -> int:
     """The most times the English says one run of *unit* words in a row (1 when it repeats nothing)."""
-    words = [w.casefold() for w in _WORDS.findall(english)]
+    words = [w.casefold() for w in _words().findall(english)]
     best = 1
     for start in range(len(words) - unit + 1):
         phrase = words[start:start + unit]
@@ -90,16 +107,16 @@ def run_span(english: str, value: str) -> tuple[int, int, int] | None:
     both read this, so they never disagree about what the loop is.
     """
     # English that repeats words the same way ("Go go go go") may be translated as it is.
-    if _WORD_LOOP.search(english):
+    if _word_loop().search(english):
         return None
-    for m in _WORD_LOOP.finditer(value):
+    for m in _word_loop().finditer(value):
         # Groups of digits recur by right; only words are a loop.
         if not _LETTER.search(m.group(1)):
             continue
         # An English that repeats a word of that length ("Knock knock!") may be sounded out one copy longer
         # ("Toc, toc, toc !"): not a loop unless the value repeats it more than one copy beyond the English.
-        unit = len(_WORDS.findall(m.group(1)))
-        copies = len(_WORDS.findall(m.group())) // unit
+        unit = len(_words().findall(m.group(1)))
+        copies = len(_words().findall(m.group())) // unit
         if copies <= _english_copies(english, unit) + 1 and _english_copies(english, unit) >= 2:
             continue
         return m.start(1), m.end(1), m.end()
@@ -111,7 +128,7 @@ def check(english: str, value: str) -> list[Finding]:
     span = run_span(english, value)
     if span is not None:
         return [finding("loop.run", f"repeated text {value[span[0]:span[2]][:40]!r}")]
-    for pattern in (_WORD_LOOP, _CJK_LOOP, _CHAR_LOOP):
+    for pattern in (_word_loop(), _CJK_LOOP, _CHAR_LOOP):
         # English repeats in the same way ("Go go go go"): the translation
         # may too, in its own words.
         if pattern.search(english):
