@@ -1,0 +1,1078 @@
+visible controls: two steps 4, no steps 5, four steps 6
+visible controls with a failed, not-allowed step: 5
+▶ after translating: after translation finishes
+  ✔ lists the steps with one-click tokens only for a step that can be undone, and marks a preset already added (5.4554ms)
+  ✔ Allow Step asks in the step's card and runs enable only on the confirm click (5.1162ms)
+  ✔ an irreversible step asks with its note and runs with --confirm-irreversible; a changed command is not run (3.3311ms)
+  ✔ turning the automatic run off needs no question; on for an irreversible step asks first (2.4085ms)
+  ✔ adds a preset's steps and a typed step through projconf, and says what is missing (1.9037ms)
+  ✔ an unknown step name runs nothing and reads the list again (0.8441ms)
+✔ after translating: after translation finishes (20.4599ms)
+▶ after translating: project scripts (18b)
+  ✔ lists the default, each install with its version and path, and Browse; shows when and the folder (1.7229ms)
+  ✔ a browsed Python not in the scan is still listed and selected (1.1117ms)
+  ✔ a path asks in the step's card and is kept only on the confirm click; default needs no question (5.0336ms)
+  ✔ Browse opens the file picker; a cancel changes nothing, a pick asks first (1.9123ms)
+  ✔ adds a script step with its inputs one per line, version, folder and when (1.4874ms)
+  ✔ Choose File keeps a script inside the project, relative, and refuses one outside (2.0521ms)
+  ✔ Edit fills the form from a step; a renamed step is added and the old name removed (1.1232ms)
+  ✔ the tool is asked for the steps before every translation run, and a failure says why (3.7909ms)
+  ✔ the screen draws the Python list, the version need and the when line; a pick sends afterPython (103.8757ms)
+✔ after translating: project scripts (18b) (122.78ms)
+▶ after translating screen
+  ✔ After Translating: Allow Step, Run Now by token, the switch and the ready-made picker send their own messages (23.095ms)
+  ✔ shows at most six controls before any toggle is opened, in every state (53.073ms)
+  ✔ a not-allowed step with a failed last run shows Allow Step in plain view, once, within the control limit (20.0503ms)
+  ✔ a step with a bad Python says where its fix is, and the Python list is open (15.6352ms)
+  ✔ the last automatic run's failed Git step says so with Open Commit; waiting is nothing is drawn while it waits (43.1849ms)
+✔ after translating screen (155.7624ms)
+▶ after translating: the app's files
+  ✔ gives a picked file to the set that corresponds, and leaves only a real tie open (1.1498ms)
+  ✔ asks in the section which set a tied pick is for, and keeps only the answer (15.814ms)
+  ✔ shows the tool's refusal of the translation folder in the section (0.848ms)
+  ✔ keeps the shown folder of several with one button, only while it is a default (32.7771ms)
+✔ after translating: the app's files (50.8826ms)
+▶ after translating: the tab
+  ✔ is the third Setup step, right after Languages, and owns the after_run function (0.3147ms)
+  ✔ each step's sentence is the tool's own for a ready-made step, else the note's first sentence, else one from when it runs (0.9573ms)
+  ✔ the steps are off by default and nothing runs while the tab is only read (0.8677ms)
+  ✔ a missing Python shows the unavailable view, not a step list (0.8219ms)
+  ✔ openLanguages opens Languages, where Save to Project is (0.8009ms)
+  ✔ the ready-made picker selects the recognized project's set and Add Steps lists it only on that click (24.4488ms)
+✔ after translating: the tab (28.6074ms)
+▶ benchmark screen
+  ✔ every fixture state draws, with at most one primary button and no missing string (327.5323ms)
+  ✔ asks one question and has one Compare button (16.8226ms)
+  ✔ lists each model once with its size, grouped by downloaded or not; only a downloaded one has a checkbox (25.854ms)
+  ✔ a row's Download button names its model (23.1159ms)
+  ✔ a model short of memory says it is temporary, gives both numbers and offers Check Again (21.3991ms)
+  ✔ a download state that could not be checked says so, with Check Again (23.0422ms)
+  ✔ while the question is open its action is the only primary and the choices are locked (19.8776ms)
+  ✔ a download's question opens in its model's row (24.0318ms)
+  ✔ with translation features off the button is off and says why, as plain information (15.3708ms)
+  ✔ shows how often each model translated wrongly, and Use This Model on one that is not in use (19.7843ms)
+  ✔ says beside Use This Model that a model did not pass the quality checks, and why (24.358ms)
+  ✔ a model too big for the graphics card says why and what to do, with no warning mark (16.6675ms)
+  ✔ gives each result a verdict word and says not tested instead of zero, under Advanced (19.7451ms)
+  ✔ Advanced is one closed section that holds every other function (21.6866ms)
+  ✔ a question asked inside Advanced opens it (18.8717ms)
+  ✔ a neutral note draws no status mark (16.396ms)
+  ✔ draws a click's line inside the card of its button (33.5297ms)
+  ✔ without Python the one button opens Setup > Engine (8.9179ms)
+✔ benchmark screen (679.6642ms)
+▶ benchmark screen: this project's texts
+  ✔ shows each model's translations with Use These Translations and the shown preview id (17.1889ms)
+  ✔ without approval the warning line carries its fix (Open Languages) and no write button shows (38.5435ms)
+  ✔ a result held by another model's written translations says to press Undo first (18.9541ms)
+  ✔ a model that answered nothing shows why, what to do and its log (18.6219ms)
+  ✔ keeps the Undo of used translations under that model (17.1767ms)
+✔ benchmark screen: this project's texts (111.4433ms)
+▶ speed test section
+  ✔ draws the choices, and the fix button of a refused slot count (30.6324ms)
+  ✔ says which setting is fastest and what to do next (22.1114ms)
+  ✔ says that a confirm ran nothing, also before the details are read (36.1387ms)
+  ✔ an unreadable result says so with Try Again (15.0081ms)
+✔ speed test section (104.2073ms)
+▶ bench preview text
+  ✔ reads the counts, tags, languages and total (4.0172ms)
+  ✔ names each model with its version (0.7995ms)
+  ✔ lists the same contestants as the Python table (0.5293ms)
+✔ bench preview text (6.884ms)
+▶ bench check
+  ✔ previews and reads results, and never starts a comparison (2.0148ms)
+  ✔ reuses recent counts (0.6973ms)
+  ✔ fails plainly when the tool answers nothing (0.8277ms)
+✔ bench check (3.8691ms)
+▶ benchmark tab: the count comes before any confirm
+  ✔ shows the count of the standard choices without any run (3.4992ms)
+  ✔ counts again at the click and asks with that number; nothing real runs yet (1.8434ms)
+  ✔ never asks when the count cannot be read, or the preview did not finish (5.6434ms)
+  ✔ starts nothing with translation features off or no model ticked (0.9863ms)
+  ✔ only the confirm click sends the run flag and the owner go-ahead, with the counted choices (1.7322ms)
+  ✔ refuses a confirm after the choices changed (0.6592ms)
+  ✔ previews on its own button without asking anything (0.4491ms)
+✔ benchmark tab: the count comes before any confirm (15.3268ms)
+▶ benchmark tab: the model list
+  ✔ lists every contestant once, as a model or as one of its settings (0.3113ms)
+  ✔ shows each model once with its size and whether it is downloaded; the setting variant is under Advanced (0.376ms)
+  ✔ ticks only downloaded models: one that is not downloaded is never ticked, even when asked (0.5612ms)
+  ✔ claims nothing before the engine check answered, and Check Again reads it (0.375ms)
+  ✔ says why Compare is held (0.5011ms)
+  ✔ a row's Download is a direct request in that row (the host redeems the click; no second card) (0.5602ms)
+  ✔ a model too big for this PC's memory has no tick and carries the two numbers (0.8134ms)
+  ✔ Qwen 4 on disk is ticked and compared while other apps hold memory (owner: Compare Models refused it) (0.5845ms)
+  ▶ other builds of Qwen 4
+    ✔ lists each fitting build that is not on disk and not chosen, as its own not-downloaded row (1.4266ms)
+    ✔ one Download click asks directly for exactly that build, and the run downloads it (0.7608ms)
+    ✔ offers nothing for a build that is on disk, too big, or not listed (0.3102ms)
+    ✔ adds no rows while the program is too big for this PC or the model is not the status's (0.4429ms)
+  ✔ other builds of Qwen 4 (3.1537ms)
+✔ benchmark tab: the model list (7.6524ms)
+▶ benchmark tab: choices
+  ✔ has one language, German unless changed, and passes another one to the comparison (0.6648ms)
+  ✔ falls back to a language the list offers (0.1187ms)
+  ✔ ignores developer choices for ordinary users and unknown values (0.4391ms)
+  ✔ passes every developer choice, and does not guess a count for them (1.0946ms)
+✔ benchmark tab: choices (2.588ms)
+▶ benchmark tab: result tools
+  ✔ writes the report, scores again and sends to Engines with offline commands only (0.9716ms)
+  ✔ asks before replacing judging sheets (0.288ms)
+  ✔ stops the send when the report fails (0.4089ms)
+✔ benchmark tab: result tools (1.8175ms)
+▶ speed test (Setup > Engine)
+  ✔ a confirm with nothing read yet says in the section that nothing ran, and reads it again (1.1737ms)
+  ✔ lives on the Engine tab (0.3677ms)
+  ✔ starts with the comparison's language; only the confirm click starts the real run (1.3473ms)
+  ✔ does not ask when the tool would refuse the slot counts, and offers the fix (0.8319ms)
+  ✔ refuses a confirm after the choices changed, and says so for Run Again (0.7284ms)
+  ✔ ignores values it does not offer and needs a tick in each row (0.4668ms)
+✔ speed test (Setup > Engine) (5.2701ms)
+▶ benchmark: Run Again of a blocked model run
+  ✔ a blocked comparison declares its confirmation, keeps no text of its own, and runs again only on the new click (0.9281ms)
+  ✔ changed choices are said at once instead of asking a question the click would refuse (1.5849ms)
+✔ benchmark: Run Again of a blocked model run (2.6778ms)
+▶ Compare Models: Use This Model
+  ✔ sits in Setup (0.4127ms)
+  ✔ offers it on each downloaded model of the results that is not in use (0.5033ms)
+  ✔ the click runs make-default for that model only, with no go-ahead, then rechecks the engine (1.2027ms)
+  ✔ the model in use, or one that is not on this PC, starts nothing and says so (1.4242ms)
+  ✔ is not offered for llama.cpp files whose program is missing or too old (0.6463ms)
+  ✔ a downloaded model too big for the graphics card is not ticked and not offered, unless the settings allow it (0.9507ms)
+  ✔ opening from Engine before the engine status arrived keeps every model ticked (0.4171ms)
+✔ Compare Models: Use This Model (5.9155ms)
+▶ finish screen
+  ✔ never says every file matches while the patterns are unknown or a run is writing (225.6898ms)
+  ✔ names the settings file in force, opens a damaged one, and waits after writing ends (50.9885ms)
+  ✔ says where a damaged settings file fails, and names no line when none is known (46.6398ms)
+  ✔ gives every failure line a way on (105.3449ms)
+  ✔ every state draws with at most one primary and no raw string id (134.196ms)
+  ✔ Commit is the primary, names the ticked count and sends the message with the ticked paths (20.104ms)
+  ✔ Show Changes, a tick and Open Source Control send their own messages (12.8151ms)
+  ✔ with nothing left to commit, Push is the primary and Undo Commit is beside it (12.6162ms)
+  ✔ Push is not blue while a history file is ticked to commit; Commit keeps the one primary (16.2059ms)
+  ✔ a failed push shows git's words with Push Again; no remote names where to add one (29.7657ms)
+  ✔ a refused push with no target carries Source Control on its own line, besides the no-remote line (16.6179ms)
+  ✔ shows the project's Git choices read-only with Change Git Choices (16.1444ms)
+  ✔ offers Check Before Every Commit, shows the lines in its question, and Check Again when unreadable (51.7148ms)
+  ✔ a commit check refused for approval offers Allow Changes inline with its one-click token (19.4197ms)
+  ✔ offers Check Before Every Publish under the commit check, a picker for two steps, and the hand line (78.517ms)
+  ✔ with no project the commit check is hidden with the rest (22.25ms)
+  ✔ keeps the result of Undo Commit when no commit and nothing to push is left (15.3669ms)
+  ✔ offers Source Control beside a refused undo, and a link when Git is missing (35.2607ms)
+  ✔ the automatic commit waiting for review offers Open Review (14.1061ms)
+✔ finish screen (926.552ms)
+▶ languages density: the default state
+  ✔ a healthy project: one main button and at most six controls (85.7053ms)
+  ✔ a site with names kept in English: one main button and at most six controls (23.548ms)
+  ✔ the default languages not yet kept: one main button and at most six controls (24.7728ms)
+  ✔ no language chosen yet: one main button and at most six controls (18.571ms)
+  ✔ every kind of setting shown: one main button and at most six controls (42.8338ms)
+  ✔ a healthy project shows six: Translate, the Add pick list and button, and the two fold headers (27.5049ms)
+  ✔ folds never nest and a card sits at most one level inside a fold, in every state (146.2278ms)
+  ✔ at most three folds on the page (132.4968ms)
+✔ languages density: the default state (503.8419ms)
+▶ languages density: states with a warning keep the fix in the same section
+  ✔ no translation file: the fold opens by itself and Choose English File is visible in it (17.0182ms)
+  ✔ changes not allowed: the fold opens, shows the switch and says to turn it on, and its header carries the warning (18.3092ms)
+  ✔ notes about the project's scripts never color this page: a neutral line and Open Issues instead (49.549ms)
+  ✔ a closed fold with a warning shows its reason and fix button on the header, an open one does not (64.2542ms)
+✔ languages density: states with a warning keep the fix in the same section (149.6262ms)
+▶ languages density: nothing is removed, it moved
+  ✔ translation files, notes, the changes switch, Git and the After Translating line are in the files fold (50.6436ms)
+  ✔ tone, app description, reuse, online services, background runs, regional English and names are in the wording fold (52.4433ms)
+  ✔ the per-language reuse choice (a fold inside the run part) is a titled part of the section, with its pick lists (47.7029ms)
+  ✔ each explanation that was a paragraph is the tooltip of an (i) icon, with the same words (43.8492ms)
+  ✔ an (i) icon is named by its words for a keyboard or screen reader user and is not a control (19.8744ms)
+  ✔ a row's missing plural or ordinal check keeps its sentence and reason in the (i) tooltip (13.3904ms)
+  ✔ the share translated stays on each row; the default-languages sentence and its button stay visible (13.9302ms)
+✔ languages density: nothing is removed, it moved (242.3063ms)
+▶ languages controller
+  ✔ is second in Setup, after Engines; the optional Compare Models is last (W10) (2.1818ms)
+  ✔ opened with pick source, runs VS Code's picker and sets the chosen English file; other focus does nothing (10.1955ms)
+  ✔ lists the languages by name with their share, the texts still to do and the text list place found (23.1342ms)
+  ✔ carries each language's plural and ordinal checks, null when the tool did not say (1.9347ms)
+  ✔ adds a language from the tool's list through Overview's change, and refuses one it does not offer (1.0505ms)
+  ✔ removes on its click, in the row's own place, with no question first (1.331ms)
+  ✔ shows background runs read-only (E1): no control, and an op naming E1 saves nothing; E3 stays this page's (1.3857ms)
+  ✔ a text list place chosen here is the one Translate's Update Flutter Text List reads (3.1413ms)
+  ✔ a cancelled picker changes nothing and says so (1.9375ms)
+  ✔ the Git card saves the two choices per project, Off by default, and says when it cannot save (4.162ms)
+  ✔ Keep runs use-default-languages only while the list comes from the defaults, and says what happened (2.7504ms)
+  ✔ Translate {n} Texts opens Translate and starts nothing (1.2482ms)
+✔ languages controller (56.5633ms)
+▶ languages: saropa.com support
+  ✔ names the page texts with their folder and counts; no line for any other project (2.0911ms)
+  ✔ lists the names kept in English; Add Name and the remove x change the tool's copy in the names card (1.4914ms)
+  ✔ a failed Keep or name change says its reason once, on its own line with Open Log (107.7659ms)
+  ✔ an empty name runs nothing and says what to do (1.2693ms)
+  ✔ draws the page texts line and the names card with a remove x per name and Add Name, one primary only (24.0198ms)
+✔ languages: saropa.com support (137.1319ms)
+▶ languages screen
+  ✔ draws the headline, the rows and the found text list place, with Translate as the one primary (26.6463ms)
+  ✔ a row with both checks shows one green icon; a missing check is an (i) tooltip, not a warning (28.1997ms)
+  ✔ the row's remove button sends removeLanguage; the switch sends its one-click token (22.153ms)
+  ✔ while an inline question is open, its action is the one primary and Translate steps down (24.95ms)
+  ✔ with no language yet, Add is the one primary and the list says what to do (25.712ms)
+  ✔ background runs are a read-only line: no switch, and no link until the Projects page exists (58.5635ms)
+  ✔ the Git card has two switches that send gitSetting; push says it needs the automatic commit (48.2064ms)
+  ✔ a failed check has its own card with Try Again, and says no list is shown when there is none (39.5215ms)
+  ✔ the default languages line shows Keep This List, which sends keepDefaults; not drawn for the project's own list (47.9672ms)
+  ✔ says how many steps run after translating and links to After Translating; drawn only when the list was read (38.1028ms)
+  ✔ openAfter opens the After Translating tab and redraws (1.2287ms)
+  ✔ languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice (23.0357ms)
+✔ languages screen (385.4773ms)
+▶ kit.fold pill
+  ✔ a count (also 0) is a visible pill named by its unit (53.4844ms)
+  ✔ a fact is the pill of a fold that cannot be counted, and marks it countless (3.4663ms)
+  ✔ a fold with neither is marked missing, which the mounted-screen check fails on (3.6305ms)
+✔ kit.fold pill (61.9933ms)
+▶ collapsible sections: source scan
+  ✖ no screen builds a <details> or a section outside kit.fold (14.343ms)
+  ✖ every kit.fold call gives its pill (count or fact), or is a listed wrapper whose update() gives it (7.7898ms)
+✖ collapsible sections: source scan (22.5009ms)
+▶ collapsible sections: mounted Setup > Engine
+  ✖ every fold header has a pill in the changed state (91.7601ms)
+  ✖ every fold header has a pill in the current state (30.0713ms)
+  ✖ every fold header has a pill in the download state (27.7415ms)
+  ✖ every fold header has a pill in the failed state (26.7993ms)
+  ✖ every fold header has a pill in the not-available state (24.6423ms)
+  ✖ every fold header has a pill in the not-checked state (21.7503ms)
+  ✖ every fold header has a pill in the not-installed state (45.101ms)
+  ✖ every fold header has a pill in the offline-off state (36.3444ms)
+  ✖ every fold header has a pill in the outdated state (30.1652ms)
+  ✖ every fold header has a pill in the running state (33.9656ms)
+  ✖ every fold header has a pill in the stopped state (34.0558ms)
+  ✖ every fold header has a pill in the trial state (34.527ms)
+✖ collapsible sections: mounted Setup > Engine (437.9554ms)
+▶ settings: the background helper's one line
+  ✔ switch off and stopped: one neutral line, no Start button anywhere, no warning (168.7349ms)
+  ✔ the stale PC check no longer decides: it says running, the poll says stopped, the card says stopped only (71.7078ms)
+  ✔ switch off and running: Stop only for this window's own helper (166.8456ms)
+  ✔ every state shows exactly one line about the helper (390.5469ms)
+✔ settings: the background helper's one line (799.5982ms)
+▶ settings checks
+  ✔ reads the settings, history and projects; only the settings are required (1.8083ms)
+  ✔ saves the PC description before the setup check reads it (0.7227ms)
+✔ settings checks (2.7709ms)
+▶ settings controller
+  ✔ every control is an inventory function (0.6244ms)
+  ✔ the settings and the PC parts never replace each other (7.3886ms)
+  ✔ needs no project folder, but needs Python (4.6641ms)
+  ✔ saves every edit at once, keeps the clicked value until a newer check, and says Saved (6.347ms)
+  ✔ a failed save shows the real reason and the control goes back to the saved value (4.1043ms)
+  ✔ a failed row-less save says its reason once, in the notice with Open Log (13.8943ms)
+  ✔ refuses bad values and paths from the screen (2.231ms)
+  ✔ allows every savable catalog row and refuses read-only, confirm, folder and button rows (1.0995ms)
+  ✔ allows going back to a saved value that is not one of the offered choices (1.9605ms)
+  ✔ previews the drive test, then measures only the folders the question named (3.1811ms)
+  ✔ shows the speeds of a confirmed test, and names a test folder left behind (2.3976ms)
+  ✔ asks nothing when the preview fails or every folder is skipped (2.9309ms)
+  ✔ a fix runs only from the confirm click; a download hands on the go-ahead (2.1044ms)
+  ✔ a failed fix says why in its row, with the log, and is written to the extension log (49.2468ms)
+  ✔ a fix asks and runs in its row, and a done fix stays visible once the item is gone (140.959ms)
+  ✔ a setup list with nothing open, nothing fine and no outcome draws no section at all (34.8427ms)
+  ✔ only one fix runs at a time, and the running row has its own Stop (50.445ms)
+  ✔ a run that never starts or throws still ends in the row (4.4605ms)
+  ✔ an outcome line goes once a newer check makes it untrue (14.0856ms)
+  ✔ the setup list stays open and first while the last item's Done line shows (61.7484ms)
+  ✔ a click on a step that is gone says so instead of doing nothing (2.0528ms)
+  ✔ developer functions are refused without the developer option (1.8298ms)
+  ✔ the developer project list carries no approval: no token, and a sent op or click changes nothing (2.4604ms)
+  ✔ build steps run build.py; the install file asks first (1.4373ms)
+  ✔ Preview Release asks first, then runs publish.py in dry-run mode only; without the developer option nothing happens (2.9316ms)
+  ✔ counts the setup items that need attention, fixable ones are yellow, not red (5.5715ms)
+✔ settings controller (426.4665ms)
+▶ settings screen
+  ✔ draws every section, with no Save Changes or Discard Changes at any time (111.8658ms)
+  ✔ a section the person closed opens itself when a warning newly arrives in it, with its fix button (72.6716ms)
+  ✔ uses only strings that exist (64.6342ms)
+  ✔ every setup message of the tool has plain words (1.4495ms)
+  ✔ a leftover model folder naming a project says to remove the setting, never to move the folder (55.5081ms)
+  ✔ Copy appears only on steps marked as pasteable text, never on instructions to follow (88.6036ms)
+  ✔ the driver memory card shows the value read; an unread setting is a plain note, counted nowhere (110.7871ms)
+  ✔ the model-folder conflict offers Set Model Folder: confirm in the row, one fix run, outcome with the restart (37.0764ms)
+  ✔ the old Ollama settings file is the card's fix: its button names the act, and Show Model Folders opens the list (35.1338ms)
+  ✔ a refused Set Model Folder says so in the row, with Open Log (58.9146ms)
+  ✔ Start Ollama is not offered once a newer engine check says Ollama is running (4.5165ms)
+  ✔ a Start Ollama click after Ollama started shows the tool's sentence as done (1.618ms)
+  ✔ Restart Ollama: one button in the card, confirm says work stops, the run hands on the go-ahead, Done line follows (35.884ms)
+  ✔ Restart Ollama match: one success line in the card names the folder the new Ollama uses (1.8633ms)
+  ✔ Restart Ollama mismatch: a warning line that names the fix, in the same row as the button (34.2736ms)
+  ✔ Restart Ollama unconfirmed: a neutral line with Re-check, which reads the log again and replaces the line (43.4875ms)
+  ✔ Restart Ollama unconfirmed: a Re-check that cannot read the log says so and keeps the button (4.0695ms)
+  ✔ Restart Ollama refused while a job runs says why in the card, with Open Log (86.9256ms)
+  ✔ without the restart fix the card keeps the tray-icon sentence and draws no Restart Ollama button (73.0889ms)
+  ✔ an item from a tool without step markers shows its lines as prose, with no Copy (73.227ms)
+  ✔ no model selected offers Choose a Model, which opens Engines, and never a scripts/ command (47.7586ms)
+  ✔ draws every screenshot fixture (290.4876ms)
+✔ settings screen (1335.7588ms)
+▶ create all missing folders
+  ✔ shows only with two or more missing folders (85.7762ms)
+  ✔ asks once with every path, then runs the CLI fix for each from that click (203.6753ms)
+  ✔ Stop ends the batch, and one fix at a time still holds (2.7406ms)
+  ✔ Stop between two runs starts no further folder, and Dismiss closes one line only (39.538ms)
+  ✔ creates parents first and does not run the same folder twice (1.9493ms)
+  ✔ a folder whose change differs from the question is not created (7.1389ms)
+✔ create all missing folders (341.1445ms)
+▶ setup fix click environment
+  ✔ a clicked fix carries the click and not the leaked agent variable (0.3618ms)
+✔ setup fix click environment (0.4403ms)
+▶ settings catalog groups
+  ✔ shows the catalog's groups in its order, developer groups only with the developer option (2.8388ms)
+  ✔ every row has its label and (i) explanation from the catalog, and a control or a reason (1.455ms)
+  ✔ picks show the value in use with the tool's default marked, and save by position (3.1365ms)
+  ✔ the daily hours kept in two places are one list that writes both (2.263ms)
+  ✔ a list whose values are not the setting's kind is shown, never offered (the pause presets) (1.2816ms)
+  ✔ Set on this PC lists only the variables that are set, yellow when one replaces a choice (1.2696ms)
+  ✔ a row replaced by a PC variable names it and its fix (1.7671ms)
+  ✔ VS Code values are shown, gear options with their value, and say where they are changed (1.7653ms)
+✔ settings catalog groups (16.047ms)
+▶ settings switches (one click)
+  ✔ one click saves at once, the row says saving then saved, and the settings are read again (4.2306ms)
+  ✔ a switch with two named states saves the state's own value (1.269ms)
+  ✔ a refusal shows the tool's own reason and log in the row, and the group turns red (2.1299ms)
+  ✔ refuses unknown rows, non-switches, values that are not on or off, and developer rows without the option (1.6153ms)
+  ✔ a switch that widens what the tool may do asks in its row, saves only from the click, and shows the tool's refusal (2.9326ms)
+✔ settings switches (one click) (12.3851ms)
+▶ VS Code settings on the tab (settings UI plan step 6)
+  ✔ get real controls when the host can save them; without it they stay values with where they are changed (6.9609ms)
+  ✔ a switch saves into VS Code at once with Saved in its row; the default is saved as nothing (3.058ms)
+  ✔ a save VS Code refuses says so in the row and turns the group red (2.3213ms)
+  ✔ the per-hour list writes VS Code and the tool together, on the first change (2.485ms)
+  ✔ a VS Code list saves at once with Saved in its row; a refused one says so and shows the real value (4.8209ms)
+  ✔ a list shows Saving in its row while the write runs (3.6108ms)
+  ✔ a refused tool save shows the tool's reason in the row and the list returns to the saved value (2.4089ms)
+  ✔ the tool data folder comes from VS Code's picker and asks in its row first; Cancel says nothing changed (5.4873ms)
+  ✔ the Python program saves at once; Use Automatic puts the default back (1.9568ms)
+  ✔ a flag per language saves at once; only offered languages and two-letter countries (2.4149ms)
+  ✔ a subdivision flag such as es-ct saves; a malformed one is still refused (1.8409ms)
+  ✔ the flag pick names the es-ct subdivision Catalonia from the strings (89.7188ms)
+  ✔ every subdivision flag code has a SUBDIVISIONS entry and an English name (76.8874ms)
+  ✔ automatic actions show only while paused; Resume asks in its row and saves them on (4.7334ms)
+  ✔ the screen draws the folder buttons, the flag picks and the idle switch (92.3282ms)
+✔ VS Code settings on the tab (settings UI plan step 6) (301.7354ms)
+▶ settings: idle runs state and fix (plan 9.2)
+  ✔ off and starting are neutral, blocked is yellow with its reason, ready is green (9.3469ms)
+  ✔ the switch and the helper's line stand on the Background and idle runs card, not in the group (plan 4.3) (100.6525ms)
+  ✔ a helper that died says so with Try Again, and the header names the problem and the act (79.8447ms)
+  ✔ missing tool files offer Change Tool Location, which opens the tool folder picker (89.2276ms)
+  ✔ a link and a button that open something name the clicked card, so "nothing opened" is said there (90.2869ms)
+  ✔ a failed automatic start gives the plain reason and Try Again (98.478ms)
+  ✔ a working helper says running with what waits, and offers no button (80.6994ms)
+  ✔ a refusal shows no raw error, only plain words, Try Again and the log (173.478ms)
+  ✔ a helper started from an agent session names the one fix and offers no Try Again (173.8496ms)
+  ✔ an agent-session refusal shows with the idle switch off: warning level, Stop button, no Ready (151.7102ms)
+  ✔ a stuck helper started elsewhere has Stop Background Helper, and a failed stop says so on the card (159.0877ms)
+  ✔ a helper that holds the lock without ever answering can be stopped (73.1867ms)
+  ✔ with the switch off, a running helper started elsewhere can be stopped (87.8241ms)
+  ✔ no project can run: each project's reason names where its fix is, with Open Projects and Check Again (73.0341ms)
+✔ settings: idle runs state and fix (plan 9.2) (1441.3688ms)
+▶ settings screen: search, Needs attention, (i) and switches
+  ✔ draws no section links and no summary headline; the search row holds the Needs attention box (35.5304ms)
+  ✔ a failed check still shows its card with Open Log at the top (47.9175ms)
+  ✔ Needs attention leaves only what needs attention, and clearing it puts the folds back (36.3442ms)
+  ✔ Needs attention combines with the search, and a new state keeps it applied (45.6634ms)
+  ✔ with nothing needing attention one neutral line says so, with no Clear Search (53.034ms)
+  ✔ the Needs attention tick is handed to the extension to keep, on and off (37.3826ms)
+  ✔ a kept tick comes back ticked and filtering, and clearing it shows everything again (88.2592ms)
+  ✔ a kept tick says it is still checking before statuses arrive, then that nothing needs attention (34.7084ms)
+  ✔ search shows only matching rows, opens their group and hides the rest (37.4746ms)
+  ✔ search matches the group name (its whole group shows) and the (i) explanation (38.1623ms)
+  ✔ no match names the search text with Clear Search, which shows everything again (46.4648ms)
+  ✔ every drawn setting row has an (i) that opens its explanation inline, by keyboard-reachable button (110.6333ms)
+  ✔ a switch click flips it and says Saving in its row at once, and sends one toggle (57.1909ms)
+  ✔ a pick sends its position; a refused switch shows its reason with Open Log; a switch question stands in its row (60.0766ms)
+✔ settings screen: search, Needs attention, (i) and switches (729.4189ms)
+▶ pause preset and overnight window (UI plan 9.7)
+  ✔ draws one preset list on the first threshold row and saves the word with pause-preset (3.3847ms)
+  ✔ thresholds set one by one show as such, with no preset chosen (1.5859ms)
+  ✔ an older tool with no preset field keeps the old rows (1.1184ms)
+  ✔ the stop time and days are not separate rows outside the developer view (2.2967ms)
+  ✔ the overnight window is on the Background and idle runs card, after the idle switch, and not in its group (2.3266ms)
+✔ pause preset and overnight window (UI plan 9.7) (10.8602ms)
+▶ notifications: one set of values (plan 4.6 item 1)
+  ✔ the job kind switches stand right under the master switch, as its parts (3.1066ms)
+  ✔ with the master switch off the kinds are disabled with a reason, and a click saves nothing (74.3327ms)
+  ✔ with the master switch on a kind saves at once into the tool's settings (1.865ms)
+  ✔ progress every 10, 25, 50 percent or Never, 25 recommended; Never is saved as 0 (34.8868ms)
+✔ notifications: one set of values (plan 4.6 item 1) (114.3533ms)
+▶ message language (plan 4.6 item 2)
+  ✔ B1 is a pick: Same as VS Code (null, recommended) or English; a choice saves at once (42.4928ms)
+✔ message language (plan 4.6 item 2) (42.5666ms)
+▶ daily hours and helper defaults (plan 4.6 item 4, gap G4)
+  ✔ unsaved night hours and failed tries show the values the tool applies, marked recommended (2.1778ms)
+✔ daily hours and helper defaults (plan 4.6 item 4, gap G4) (2.2523ms)
+▶ protected folders (ruling O-S5)
+  ✔ saropa_lints first and never removable, saved folders with Remove, PC folders read only (39.009ms)
+  ✔ Add Folder… uses VS Code's folder picker and saves the list at once; Cancel leaves a line (3.9919ms)
+  ✔ a folder already protected or inside saropa_lints is not added; a refusal stands in the row (6.0961ms)
+  ✔ Remove saves the rest by position; a saropa_lints folder is never removed, whatever the click (2.239ms)
+✔ protected folders (ruling O-S5) (51.5064ms)
+▶ Ollama model folder (B61)
+  ✔ shows Ollama's own choice with no folder, and the folder with its command and Clear once one is saved (36.7221ms)
+  ✔ with no folder saved there is no Clear and no Copy, only Choose Folder... (44.8449ms)
+  ✔ Choose Folder... uses the folder picker and saves the path only, at once; Cancel leaves a line (2.6529ms)
+  ✔ choosing the saved folder again says so and saves nothing (1.6386ms)
+  ✔ Clear saves null (Ollama's own choice); with nothing saved it does nothing (2.007ms)
+  ✔ the command is the one Engines shows: setx on Windows, export elsewhere (0.0893ms)
+  ✔ quotes folder names so $, a backtick, quotes and spaces are text, never shell code (0.1047ms)
+✔ Ollama model folder (B61) (88.2694ms)
+▶ assistants in the open project (step 8, C8-C11)
+  ✔ without an open project the project section is one neutral sentence and no project row is drawn (33.7137ms)
+  ✔ C8 picks Same as above or a level and saves at once into the project (41.0232ms)
+  ✔ the caps show only when assistants act on their own there, ask in their row and save from the click (6.7453ms)
+  ✔ a project that does not allow changes draws the picks disabled with the plain reason and runs nothing (46.466ms)
+  ✔ a refusal from the tool stands in the row with its log (2.1916ms)
+✔ assistants in the open project (step 8, C8-C11) (130.3384ms)
+▶ settings inventory (plan step 10)
+  ✔ every row of this tab's groups is in the screen state, apart from the pinned missing list (2.8452ms)
+  ✔ every drawn setting row has one (i) with the catalog's explanation, and a control or its reason (87.1242ms)
+✔ settings inventory (plan step 10) (90.0656ms)
+▶ settings tab: every warning names its fix (7.11)
+  ✔ reason note "paused" says what to do (0.2556ms)
+  ✔ reason note "override" says what to do (0.0802ms)
+  ✔ reason note "refused" says what to do (0.0361ms)
+  ✔ reason note "unattended" says what to do (0.0333ms)
+  ✔ reason note "alerts_off" says what to do (0.0354ms)
+  ✔ reason note "not_allowed_here" says what to do (0.0492ms)
+  ✔ no string points at a fix instead of naming it (0.4818ms)
+  ✔ helper warning "no_tool" has a line and a header that say what to do (0.1368ms)
+  ✔ helper warning "start_failed" has a line and a header that say what to do (0.0863ms)
+  ✔ helper warning "stopped_unexpected" has a line and a header that say what to do (0.036ms)
+  ✔ helper warning "silent_own" has a line and a header that say what to do (0.0725ms)
+  ✔ helper warning "silent_other" has a line and a header that say what to do (0.0504ms)
+  ✔ helper warning "outdated_own" has a line and a header that say what to do (0.0546ms)
+  ✔ helper warning "outdated_other" has a line and a header that say what to do (0.0344ms)
+  ✔ helper warning "refused_own" has a line and a header that say what to do (0.0325ms)
+  ✔ helper warning "refused_other" has a line and a header that say what to do (0.0329ms)
+  ✔ helper warning "agent_session" has a line and a header that say what to do (0.0374ms)
+  ✔ helper warning "no_projects" has a line and a header that say what to do (0.0339ms)
+  ✔ the override warning has a sentence for the case with no command to copy (0.0608ms)
+✔ settings tab: every warning names its fix (7.11) (1.9265ms)
+▶ settings: the open project first, app-wide settings collapsed
+  ✔ the project section comes first and closed while nothing is wrong; every other section is inside the all-projects fold, closed (46.8095ms)
+  ✔ a closed app-wide fold shows the worst status inside it and how many sections need it (36.0693ms)
+  ✔ an allowed project shows no approval control here: the switch is on Setup > Languages (item 6b) (38.9513ms)
+  ✔ a project that does not allow changes is yellow with Allow Changes beside it; the click unlocks its picks at once (37.9512ms)
+  ✔ a refused click says the tool's reason under the button, with its log, and turns the section red (49.2272ms)
+  ✔ a protected project gets a plain read-only sentence and no button that can never work (36.9167ms)
+  ✔ a folder the tool has not checked yet says so neutrally and offers Open Translate (35.8108ms)
+  ✔ the project's languages are not listed here: they are on Setup > Languages (item 6b) (46.8973ms)
+  ✔ an op without a token changes nothing and says so beside the button (1.6229ms)
+  ✔ the anchor of the project's own button is its slot in the project section (2.1222ms)
+✔ settings: the open project first, app-wide settings collapsed (332.725ms)
+▶ settings screen: Needs attention keeps results, runs and questions in view
+  ✔ a row saved with the box ticked stays, with Saved, until the box is ticked again (43.8353ms)
+  ✔ Allow Changes keeps its part in view while its click is acted on (41.7898ms)
+  ✔ a run bar with Stop is never filtered, searched or folded away (66.6155ms)
+  ✔ clearing the box or the search with a question open leaves the question in view (42.3828ms)
+  ✔ a section the person closes stays closed on a redraw, and opens again when the filter changes (55.9662ms)
+  ✔ the closed fold names the section at fault; opened, its marker moves there and that section opens (37.7583ms)
+  ✔ another project that does not allow changes is neutral, with a link to Setup > Projects (44.6953ms)
+  ✔ a protected project is read-only information with no Allow Changes button (44.8809ms)
+  ✔ a failed settings check is not counted as a section holding a fix (81.2804ms)
+  ✔ a PC check with no setup list says it is unreadable, with Re-check, not Checking for good (38.7496ms)
+✔ settings screen: Needs attention keeps results, runs and questions in view (498.4287ms)
+▶ settings: density limit
+  ✔ the healthy default state shows at most 6 controls and no button (52.5696ms)
+  ✔ a state with something to fix still shows at most 6 controls before any fold opens (41.1991ms)
+  ✔ Show Fix opens the section that holds the fix, and the fold around it (41.4926ms)
+  ✔ says Ready on one line when nothing needs attention (46.3197ms)
+  ✔ a project that does not allow changes opens its own section, with Allow Changes beside the warning (37.637ms)
+  ✔ every catalog setting is still on the screen, inside a labelled expander, with its explanation (63.315ms)
+  ✔ every closed section says what is inside it on its header (33.5896ms)
+  ✔ jargon is shown in plain words and the tool's own name stays in an info tooltip and in the search (46.3004ms)
+  ✔ sections sit under plain task headings, in the headings' order, and none is left without one (34.7495ms)
+  ✔ the new strings follow the screen's wording rules: short sentences, no first person (0.8818ms)
+✔ settings: density limit (398.4399ms)
+▶ settings file marks
+  ✔ marks the failing line of the project's file, saying what to do, and clears it once the file reads (1.6105ms)
+  ✔ marks nothing without a line, after a failed check, or for another project (1.2891ms)
+  ✔ marks the tool's own copy and asks for a check when it is saved, also after it read again (1.0052ms)
+  ✔ asks for a new check when the kept answer says the file is damaged (2.3978ms)
+  ✔ leaves a saved project file to the file watch, unless a run has the watch off (1.6918ms)
+✔ settings file marks (9.5852ms)
+▶ string keys
+  ✖ every referenced key (and every fixed key prefix) has an English string (129.0199ms)
+✖ string keys (130.3018ms)
+▶ website: the arguments of each action
+  ✔ a preview carries no --apply, a write does, and every call asks for the document (2.0766ms)
+  ✔ the build takes the update-source option only when it is ticked (0.2102ms)
+  ✔ the scope sends every skipped file, and one empty value to clear the list (0.2939ms)
+  ✔ the plan and the check of the test name the page, the count, the language and each text (0.3607ms)
+  ✔ a run is taken from the plan only with exactly the promised shape (0.3192ms)
+  ✔ every warning has a fix sentence: the tool's own, else the generic step (0.5027ms)
+✔ website: the arguments of each action (5.3619ms)
+▶ website: the view model
+  ✔ is loading before the first read, with every card empty (1.3205ms)
+  ✔ is unavailable while Python or the tool is missing (0.2776ms)
+  ✔ shows a failed read as its sentence with the log, and keeps the last good data (25.9319ms)
+  ✔ the gate card has the bar, each language's percent, ships and sentence (0.5768ms)
+  ✔ the scope card lists every file with its switch, marks the site's default and counts the texts (0.3578ms)
+  ✔ an unreadable scope is its own sentence with its fix in the card; the rest of the tab still shows (0.4042ms)
+✔ website: the view model (29.3778ms)
+▶ website: previews and writes
+  ✔ a preview runs the command read-only, says nothing was written and lists what a write would change (3.0747ms)
+  ✔ a write asks first in its own card, names what it writes, and runs --apply only on the confirm click (0.9028ms)
+  ✔ the build's checkbox rides into the question and the run, and only for the build (0.6657ms)
+  ✔ a build result shows the languages, what stayed in English, held languages with their step, and warnings with fixes (0.5762ms)
+  ✔ a generator result counts pages and the texts kept in English per language (0.486ms)
+  ✔ the sitemap result says what it is (0.3649ms)
+  ✔ a refusal shows the document's sentence in the card, with the log, and a failure with no document shows the run's own line (0.4637ms)
+  ✔ a stopped run leaves no result (the run bar says it was stopped) (0.2699ms)
+  ✔ writes are gated: until changes are allowed no question opens and the card says why (0.8917ms)
+  ✔ an unknown card or op runs nothing and still redraws (0.1791ms)
+✔ website: previews and writes (9.6167ms)
+▶ website: scope switches
+  ✔ a switch sends the whole list of skipped files and says the choice is saved to the project's settings (0.6246ms)
+  ✔ turning the last skipped file back on clears the list with one empty value (0.2105ms)
+  ✔ a refused save shows the tool's sentence in the scope card (0.2953ms)
+  ✔ a forged file name, a missing value or a blocked project runs nothing (0.3006ms)
+✔ website: scope switches (1.619ms)
+▶ website: the German test run
+  ✔ planning is a read: it passes the page and count, starts no model and shows the texts, the command and the run (0.8495ms)
+  ✔ a plan that cannot be made shows the tool's sentence in the card (0.3194ms)
+  ✔ Run German Test only asks: the question carries no run, and no go-ahead is given before the click (0.4883ms)
+  ✔ the click on the question adds the owner go-ahead to that one run, and repeats it as the same confirm (1.159ms)
+  ✔ a plan changed after the question was asked runs nothing and says so (0.547ms)
+  ✔ a plan whose run has another shape offers no button, only the command to copy (0.3462ms)
+  ✔ the run waits for Allow Changes, and the card says so (0.4972ms)
+  ✔ a failed run shows why in the card; a paused one says where to resume (0.4948ms)
+  ✔ Check Result names the planned texts and shows pass or fail per text with each reason (0.7881ms)
+  ✔ Check Result without a plan says to plan first; a refused check shows its sentence (0.968ms)
+  ✔ the links go to Translate with the language chosen and to Review with the test's language (0.4957ms)
+✔ website: the German test run (7.4217ms)
+▶ website: the check, the registry and the inventory
+  ✔ reads the status then the scope, both read-only (0.5132ms)
+  ✔ a status refusal fails the check with the tool's sentence; a scope refusal keeps the status (1.1967ms)
+  ✔ the tab is registered on the Translate screen after Commit, with a control for every site function (0.2889ms)
+✔ website: the check, the registry and the inventory (2.1833ms)
+▶ website screen
+  ✔ draws the cards with their headers and never a raw string key (65.7584ms)
+  ✔ a language below the bar shows its sentence, its percent and its fix button; a shipping one shows no fix (23.0109ms)
+  ✔ every preview button sends its preview op, and its label says nothing is written in the result (24.9661ms)
+  ✔ write buttons are disabled with a neutral reason while changes are not allowed, and Allow Changes is the one fix (41.1552ms)
+  ✔ the update-source checkbox has a tooltip and sends its choice (37.8571ms)
+  ✔ scope: a switch per file, the default file explained with its text count, a click sends the file (21.0861ms)
+  ✔ an error shows in its card with the tool's sentence and an Open Log button, never as a banner (22.9265ms)
+  ✔ the test card shows the plan, the command with Copy Command, the never-starts sentence and Run German Test (21.9571ms)
+  ✔ the German question opens inside the test card with its own confirm button (21.4291ms)
+  ✔ the verdict lists each text with pass or fail, the reason and an Open Review link for a failure (19.8767ms)
+  ✔ a failed read shows its failure with Check Again and the log, and no card that would only fail the same way (17.7304ms)
+  ✔ the tab shows no blue button and its folds start closed apart from Languages (20.8276ms)
+  ✔ every Website string is in the English catalog and uses plain words (1.5055ms)
+✔ website screen (341.0724ms)
+ℹ tests 442
+ℹ suites 60
+ℹ pass 427
+ℹ fail 15
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7491.8844
+
+✖ failing tests:
+
+test at out\test\unit\screens.collapsible.test.js:117:24
+✖ no screen builds a <details> or a section outside kit.fold (14.343ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'engines.js: raw details'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:130:16)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at node:internal/test_runner/test:1516:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.js: raw details' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:132:24
+✖ every kit.fold call gives its pill (count or fact), or is a listed wrapper whose update() gives it (7.7898ms)
+  AssertionError [ERR_ASSERTION]: a fold without count or fact has no pill
+  + actual - expected
+  
+  + [
+  +   'engines.js: ({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engine',
+  +   'issues.js: ({ id: "issues.item." + number, title: "", class: "is-issue", children: [body.node], ',
+  +   'problems.js: ({ id: "fold.problems.causes", title: t("problems.list.title"), class: "pr-causes" })',
+  +   'translate.js: ({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "transla'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:148:16)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1518:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.js: ({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engine', 'issues.js: ({ id: "issues.item." + number, title: "", class: "is-issue", children: [body.node], ', 'problems.js: ({ id: "fold.problems.causes", title: t("problems.list.title"), class: "pr-causes" })', 'translate.js: ({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "transla' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the changed state (91.7601ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at node:internal/test_runner/test:1516:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9
+      at Array.map (<anonymous>) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the current state (30.0713ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1518:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the download state (27.7415ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the failed state (26.7993ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the not-available state (24.6423ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.fold.models',
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.fold.online',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.fold.models', 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.fold.online', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the not-checked state (21.7503ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.fold.models',
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.fold.online',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.fold.models', 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.fold.online', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the not-installed state (45.101ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the offline-off state (36.3444ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.fold.online',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.fold.online', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the outdated state (30.1652ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the running state (33.9656ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the stopped state (34.0558ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\screens.collapsible.test.js:189:28
+✖ every fold header has a pill in the trial state (34.527ms)
+  AssertionError [ERR_ASSERTION]: a rendered fold header without a pill
+  + actual - expected
+  
+  + [
+  +   'engines.more.llama',
+  +   'engines.more.settings',
+  +   'engines.fold.signin',
+  +   'engines.fold.checks',
+  +   'engines.more.online',
+  +   'engines.fold.speed',
+  +   'engines.fold.folders',
+  +   'engines.more.files',
+  +   'engines.more.cleanup',
+  +   'engines.more.about'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\screens.collapsible.test.js:193:20)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'engines.more.llama', 'engines.more.settings', 'engines.fold.signin', 'engines.fold.checks', 'engines.more.online', 'engines.fold.speed', 'engines.fold.folders', 'engines.more.files', 'engines.more.cleanup', 'engines.more.about' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at out\test\unit\strings.keys.test.js:67:24
+✖ every referenced key (and every fixed key prefix) has an English string (129.0199ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'dashboard\\js\\screens\\tabs\\settings.js: settings.helper.restart_'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (D:\src\saropa_translate\.claude\worktrees\agent-a6c4d8e2b17d0ee3d\extension\out\test\unit\strings.keys.test.js:88:16)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at node:internal/test_runner/test:1516:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'dashboard\\js\\screens\\tabs\\settings.js: settings.helper.restart_' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
