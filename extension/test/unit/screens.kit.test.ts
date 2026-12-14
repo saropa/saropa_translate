@@ -154,6 +154,27 @@ describe("header", () => {
     assert.equal(one(l.screen, "screen-fresh").textContent, "Not checked yet");
   });
 
+  it("first-check cards say Will check when this window is in front as neutral info, from the frame alone", () => {
+    const l = audit({ frame: { ...FRAME, checkedAt: null } });
+    const card = l.kit.firstCheck("list", null);
+    l.screen.appendChild(card.node);
+    const line = () => one(card.node, "kit-first-line");
+    assert.equal(one(card.node, "kit-first-text").textContent, "Checking for the first time...");
+    assert.equal(byClass(line(), "kit-status").length, 1);
+    // The frame says the check is held: neutral words, no status icon, no pulsing rows.
+    l.send({ type: "frame", frame: { ...FRAME, checkedAt: null, waitingForFocus: true } });
+    assert.equal(one(card.node, "kit-first-text").textContent, "Will check when this window is in front");
+    assert.equal(byClass(line(), "kit-status").length, 0);
+    assert.equal(line().classList.contains("kit-framed"), false);
+    assert.ok(one(card.node, "kit-skeleton").hidden);
+    // The project check's card names the project instead, once nothing is held.
+    l.send({ type: "frame", frame: { ...FRAME, checkedAt: null, checkingProject: true } });
+    assert.equal(one(card.node, "kit-first-text").textContent, "Checking this project for the first time.");
+    assert.equal(byClass(line(), "kit-status").length, 1);
+    l.send({ type: "frame", frame: { ...FRAME, checkedAt: null } });
+    assert.equal(one(card.node, "kit-first-text").textContent, "Checking for the first time...");
+  });
+
   it("says No folder open without a project, and never offers to choose one", () => {
     const l = audit({ frame: { ...FRAME, project: null } });
     assert.equal(one(l.screen, "screen-project").textContent, "No folder open");

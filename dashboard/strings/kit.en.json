@@ -59,6 +59,8 @@
   "kit.time.yesterday": "yesterday",
   "kit.time.date": "{date}",
   "kit.state.first_check": "Checking for the first time...",
+  "kit.state.first_check_held": "Will check when this window is in front",
+  "kit.state.first_check_project": "Checking this project for the first time.",
   "kit.state.first_check_step": "Checking for the first time: {step}",
   "kit.state.first_check_count": "Checking for the first time: {step} ({done} of {total})",
   "kit.state.last_good": "Last good check: {time}",

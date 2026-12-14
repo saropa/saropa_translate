@@ -47,6 +47,8 @@ A failed action now says so where it was clicked, and the steps before translati
 - `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
 
 ### Fixed
+- Setup > Settings now shows the background helper's refusal (started from an AI agent session) even with the idle switch off, with Stop Background Helper beside it, instead of "Background helper running" and "Ready. Nothing needs attention."
+- A first-check card whose check waits for the window to be in front now says "Will check when this window is in front" as plain info with no spinner or pulsing rows, and the project check's first-time card says "Checking this project for the first time."
 - Windows left in the background no longer run start-up checks on open; they wait for the first time the window is in front, and PC-wide checks (engines, this PC) run in one window at a time while the others take its result
 - The steps before and after translation sent the project's folder to the background helper as its project name, which the helper refused with a raw validator line ("scope.project: must be null or a registry project name") appended to the failure; only a registry-shaped name is sent now, and the folder stays in the command.
 - A refusal from the background helper no longer shows its validator lines as they are: each becomes a plain sentence (`services/refusalWords.ts`).

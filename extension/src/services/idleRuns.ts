@@ -417,7 +417,10 @@ export class IdleRuns implements IdleRunsControl {
     const base = { on, waiting: this.doc ? waitingIdleJobs(this.doc.jobs || []) : 0, skipped: this.answer?.skipped ?? [],
       problems: this.failure?.problems ?? [], busy: this.busy, logFolder: this.deps.logFolder?.() ?? "" };
     if (!on) {
-      return { ...base, phase: "off", why: "" };
+      // Fix: a helper that refuses every job (started from an AI agent session) was invisible with the switch off,
+      // so Settings said "running" and "Ready". The helper reports the standing refusal whatever the switch says;
+      // pass it on so the helper card can show it with its fix.
+      return { ...base, phase: "off", why: "", refusal: this.doc?.idle_check?.refused ?? null };
     }
     if (!this.doc) {
       // Another window's helper took the lock: it is on its way, so this one's exit is no failure.

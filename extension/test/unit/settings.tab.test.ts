@@ -1635,6 +1635,23 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     }
   });
 
+  it("an agent-session refusal shows with the idle switch off: warning level, Stop button, no Ready", () => {
+    // Defect: the switch off read plain "running" and "Ready" while the helper refused every job.
+    const off = { on: false, phase: "off" as const, why: "" as const, refusal: AGENT_SESSION };
+    for (const mine of [true, false]) {
+      const state = rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state() as Any;
+      assert.deepEqual([state.settings.idleSwitch.level, state.settings.idleSwitch.reasons], ["attention", ["idle_blocked"]]);
+      const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state());
+      assert.ok(cardOf(l).textContent.includes("it was started from an AI agent session"), cardOf(l).textContent);
+      assert.ok(!cardOf(l).textContent.includes("Background helper running."));
+      assert.equal(buttons(l, "Stop Background Helper"), 1);
+    }
+    // Without the refusal the switch off stays the plain, neutral "running".
+    const calm = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ on: false, phase: "off", why: "" }), helperState: "running",
+      helper: helperOf(true) }).state() as Any;
+    assert.equal(calm.settings.idleSwitch.level, null);
+  });
+
   it("a stuck helper started elsewhere has Stop Background Helper, and a failed stop says so on the card", async () => {
     let stops = 0;
     const helper: HelperControl = { ...helperOf(false), stopElsewhere: () => { stops += 1; return Promise.resolve({ ok: false, why: "not_stopped" }); } };

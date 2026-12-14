@@ -316,6 +316,8 @@
     /** The header's activity line: the running step (counts, time spent), failed with its fix, checked when, or not yet. */
     function paintFreshness(f) {
       headFrame = f;
+      // One shared place for the first-check wording: every first-check card follows the frame (kit.holdFirstChecks).
+      kit.holdFirstChecks(f && f.waitingForFocus, f && f.checkingProject);
       setCheckTimer(Boolean(f && f.rechecking && f.rechecking.since));
       const busy = f && f.rechecking;
       const first = !f || !f.checkedAt;

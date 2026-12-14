@@ -1916,11 +1916,35 @@
    */
   function firstCheck(shape, step) {
     const words = el("p", { class: "kit-first-text" });
-    const node = el("div", { class: "kit-first", role: "status" }, [
-      statusFrame(el("div", { class: "kit-first-line" }, [status({ level: "checking" }).node, words]), "checking"),
-      skeleton(shape)]);
+    const line = statusFrame(el("div", { class: "kit-first-line" }, [status({ level: "checking" }).node, words]), "checking");
+    const skel = skeleton(shape);
+    const node = el("div", { class: "kit-first", role: "status" }, [line, skel]);
+    let lastStep = step;
+    /**
+     * Fix: a check held until the window is in front still drew the "checking" spinner and pulsing rows, which
+     * claimed progress that was not happening. Held, the card is neutral info: plain words, no status icon, no rows.
+     */
+    function paintHold() {
+      // No null child: replaceChildren would turn it into the text "null".
+      line.replaceChildren.apply(line, firstHold.held ? [words] : [status({ level: "checking" }).node, words]);
+      statusFrame(line, firstHold.held ? null : "checking");
+      skel.hidden = firstHold.held;
+    }
     /** Rewrite the words for the current step. */
     function update(next) {
+      lastStep = next;
+      if (firstHold.held) {
+        // Neutral info with nothing to fix: the check starts by itself once this window is in front.
+        words.textContent = t("kit.state.first_check_held");
+        paintHold();
+        return;
+      }
+      paintHold();
+      // The project check reads the whole project, so its first-time card names it.
+      if (firstHold.project && !(next && (next.name || next.label))) {
+        words.textContent = t("kit.state.first_check_project");
+        return;
+      }
       // Fix: with no reported step the label is "Checking: <name>", so this line said "Checking" twice; the
       // bare name is used when the frame sends one.
       const what = next ? next.name || next.label : "";
@@ -1933,7 +1957,29 @@
       }
     }
     update(step);
+    // Registered so a frame that changes the hold repaints every first-check card on screen (see holdFirstChecks).
+    firstChecks.push({ node: node, redraw: function () { update(lastStep); } });
     return { node: node, update: update };
+  }
+
+  /** What the frame says about the first checks on screen: held until the window is in front; the project check. */
+  const firstHold = { held: false, project: false };
+  /** Every first-check card drawn, so the one shared setter below can repaint them without per-tab code. */
+  const firstChecks = [];
+
+  /**
+   * The one shared place for "this check waits for the window to be in front" (Scheduler.deferred, sent on the
+   * frame as waitingForFocus) and "this screen shows the project check" (checkingProject). Every first-check card
+   * reads it, so no tab repeats the wording. Cards that left the page are dropped here.
+   */
+  function holdFirstChecks(held, project) {
+    const next = { held: Boolean(held), project: Boolean(project) };
+    if (next.held === firstHold.held && next.project === firstHold.project) { return; }
+    firstHold.held = next.held;
+    firstHold.project = next.project;
+    for (let i = firstChecks.length - 1; i >= 0; i -= 1) {
+      if (firstChecks[i].node.isConnected === false) { firstChecks.splice(i, 1); } else { firstChecks[i].redraw(); }
+    }
   }
 
   /**
@@ -2525,7 +2571,7 @@
     groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections,
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
-    skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
+    skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,
     fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,

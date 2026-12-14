@@ -340,6 +340,13 @@ export interface Frame {
    */
   rechecking: null | { label: string; name?: string; done?: number; total?: number; since?: string };
   /**
+   * Additive: true while a check this tab shows is held until the window is in front and has no result yet
+   * (Scheduler.deferred). First-check cards then say "Will check when this window is in front" as neutral info.
+   */
+  waitingForFocus?: boolean;
+  /** Additive: the tab shows the project check, so its first-time card says "Checking this project for the first time." */
+  checkingProject?: boolean;
+  /**
    * Additive: a check this tab shows ended in a failure and none runs: the activity line says which, when,
    * and its fix. help is a plain sentence for a cause no button clears; fix is the cause's own button; log
    * opens the failure log. Without a fix the line offers Try Again. Absent or null when nothing failed.

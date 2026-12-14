@@ -63,6 +63,11 @@ const RETRIES: readonly HelperCode[] = ["start_failed", "stopped_unexpected", "s
 
 /** The line while the helper answers. */
 function runningCode(idle: IdleRunsView | null, owned: boolean): HelperCode {
+  // Fix: the refusal was only checked with the idle switch on, so a helper that refuses every job showed as
+  // plain "running" with the switch off. It is a standing fact about the helper, so it comes first.
+  if (idle?.refusal === AGENT_SESSION && idle.phase === "off") {
+    return "agent_session";
+  }
   if (!idle?.on) {
     return "running";
   }
@@ -127,6 +132,11 @@ function levelOf(code: HelperCode, on: boolean): StatusLevel | null {
   }
   if (code === "running" || code === "waiting" || code === "nothing") {
     return "ok";
+  }
+  // The agent-session refusal is a warning even with the switch off: the helper is up and refuses every job, which
+  // would otherwise read "running" and "Ready". Its fix (Stop Background Helper) shows in the same card.
+  if (code === "agent_session") {
+    return "attention";
   }
   // Switched off, a quiet or absent helper stops nothing the person asked for: neutral.
   return code === "off" || !on ? null : "attention";

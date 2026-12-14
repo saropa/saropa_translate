@@ -929,6 +929,15 @@ export class ScreenHost {
       paused: this.deps.runs.pausedState?.(section) ?? null,
       tabs: visibleTabs(section).map((id) => this.tabCount(id)),
     };
+    // The shared first-check words (kit.holdFirstChecks): held for focus, or the project check. Added only when
+    // true, so the frame of a window with nothing held stays exactly as before.
+    const shown = this.shownKinds(active);
+    if (!rechecking && shown.some((k) => this.deps.scheduler.deferred(k))) {
+      frame.waitingForFocus = true;
+    }
+    if (shown.includes("project")) {
+      frame.checkingProject = true;
+    }
     const old = this.deps.outdated?.(false);
     // Added only while it holds, so the frame of a current window stays exactly as before.
     if (old) {
