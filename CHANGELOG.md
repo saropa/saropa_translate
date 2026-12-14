@@ -67,6 +67,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Brand words on Setup > Languages (in the Tone and wording fold): the words kept as written in every language, a Suggested words list read from the project's English texts with Accept and Not a Brand applied at once with Undo in the same row, Add Word, and Switch Off for a built-in word in this project only; new `brands list`, `switch-off`, `switch-on` and `forget` commands with `--json` back it.
 - A check that runs several commands (Progress over time, Texts to review in all projects) now shows the current one in the screen header and the status bar, in plain words with its own elapsed time after the total ("Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45"), so a slow check shows which command is slow.
 - `handover <project> make --root-run RUN` joins a new brief to the Undo chain of an existing first run, so a re-made brief keeps one Undo (documented in `docs/contracts/handover.v1.md`, with the fallback for manifests made before chains existed).
+- A "This PC" area in the sidebar holds what is the same for every project (Engine, Models, Projects, Background Helper, PC Settings); Setup now holds only the open project (Languages, After Translating, Project Settings). Settings is split in two, the helper and idle card has its own Background Helper screen, the developer-only list of all projects moved to Projects, and each language has its own model row on Languages with Undo.
 
 ### Fixed
 - The reason shown beside a waiting button (Translate while another job runs) is sized from the 12 px small text token instead of a literal 0.92em, so it matches the type scale.
@@ -173,6 +174,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Compare Models is now Models, placed right after Engine in Setup, and holds the model choice, sizes, download, upgrade, checks, speed test and the model list notes; Engine keeps Ollama, llama.cpp, how models run, backup models, sign-in, keys and disk, with a one-line Models status and an Open Models link (and the reverse on Models).
 - Links that ask for a model (Choose a Model, Other Models, Change Model, Choose a Size, download and no-model fixes) now open Models instead of Engine.
 - A queued row in Translate > Activity now reads "Queued behind <project>, N ahead." (the run bar's count, now one shared source) instead of "Runs next" or "Runs after the jobs above it".
+- Messages that pointed to Setup > Settings, Engine, Models or Projects now name the new place (This PC > PC Settings, Background Helper, Engine, Models, Projects, or Setup > Project Settings); the Developer functions and daily online check options moved to the This PC gear.
 
 ### Internal
 - A prompt version bump now fails a test until the brand-free parked-text set is reviewed, and the brand list lists the project settings folder once per change instead of once per text.

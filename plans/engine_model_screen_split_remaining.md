@@ -53,19 +53,24 @@ and the scope areas have not landed; the new numbered rules of this session (no 
 click for reversible acts, no instruction a button can do, failures in the card plus a toast, no hidden-reason
 headers) are already in the guide. Also `CHANGELOG.md`.
 
-### W11 "This PC" sidebar area and its screens (after W4, W6)
+### W11 "This PC" sidebar area and its screens (DONE except the leftovers below)
 
-Section 14 of the original. Order: (a) first; (b), (c) parallel; (d) after W6.
-- (a) Sidebar and registry: `extension/src/screens/registry.ts` (new `SectionId` "pc"), `extension/src/sidebar.ts`,
-  `extension/src/sidebarModel.ts`, `extension/src/deepLinks.ts`.
-- (b) Settings split into PC Settings (machine-wide, incl. the catalog) and Project Settings (the "This project" group):
-  `extension/src/screens/tabs/settings.ts`, `dashboard/js/screens/tabs/settings.js`, `projectSettings.ts`,
-  `dashboard/strings/settings.en.json`. The Project Settings screen does not exist yet.
-- (c) Background Helper screen (helper and idle settings out of Settings; Projects keeps a one-line status and a link):
-  `extension/src/screens/tabs/projects.ts`, `dashboard/js/screens/tabs/projects.js`.
-- (d) Per-language model moves to Setup > Languages (Models row menu links there): `engines.ts`, `languages.ts`,
-  `dashboard/js/screens/tabs/languages.js`.
-Tests: `sidebar.test.ts` plus the settings, projects and languages unit tests under `extension/test/unit/` (list by path before running).
+Section 14 of the original. Final names: sidebar sections Translate, Check, Setup, This PC. Setup tabs: Languages, After
+Translating, Project Settings (tab id `projectSettings`). This PC tabs: Engine, Models, Projects, Background Helper (tab id
+`helper`), PC Settings (tab id `settings`). The This PC gear holds Developer functions and the daily online check.
+- (a) DONE: `SectionId` "pc", registry, `sidebarModel.ts`, `package.json` view `saropaTranslate.pc`, gear and refresh commands.
+- (b) DONE: Settings split into PC Settings and Project Settings; one script (`dashboard/js/screens/tabs/settings.js`) draws the three screens by tab id.
+- (c) DONE: Background Helper screen; Projects keeps its one-line status and now opens Background Helper; the all-projects developer list moved to Projects (developer only).
+- (d) DONE: each language has a model row on Languages (Use Model, Use the Default, Undo); the Models row menu item opens Languages and the old inline picker is removed.
+- Wording sweep DONE: the strings and messages that named Setup > Settings, Engine, Models or Projects name the new places.
+
+Leftovers (not done):
+- The read-only "Checked projects" catalog group stays in PC Settings for everyone (it shows which projects allow changes); only the developer list moved.
+- Section 14 rows not built: Engine "Translation files" step labeled "This project: {name}", the "This PC" label on "Allow on this PC" in After Translating, and the Languages background-runs line wording.
+- Translated copies (Arabic, French) of messages whose English changed keep the old English-keyed text until the translations are redone.
+- The new model row on Languages does not show which model a language uses now (the tool status does not expose it); it only sets and undoes.
+- `docs/UI_STYLE_GUIDE.md` is not reworded (W8).
+Tests: `sidebar`, `inventory`, `settings.tab`, `projects.screen`, `projects.controller`, `languages.tab`, `screens.host`, `after.tab`, `agents`, `translators`, `benchmark.tab`, `engines.controller`, `engines.screen`, `runService.queue` (all under `extension/test/unit/`).
 
 ## Known leftovers from the finished audit (Appendix A of the original)
 
