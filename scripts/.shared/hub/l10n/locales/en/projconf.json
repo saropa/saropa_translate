@@ -21,6 +21,7 @@
   "projconf.refused.no_digest": "Writing needs the digest of a preview. Preview first, then write that plan.",
   "projconf.refused.no_backup": "Nothing was changed: no backup of the settings could be kept, so the change could not be undone. Check that the backup folder can be written, then try again.",
   "projconf.save.no_undo": "Saved, but the record Undo needs could not be written ({error}), so this save cannot be undone from the screen.",
+  "projconf.opt.dry_run": "show what the change would add without writing anything (no backup, no copy, no registration)",
   "projconf.opt.backup_root": "folder for the backup of a save or of an undoable change (default under LOCALAPPDATA, where restore looks)",
   "projconf.opt.expect": "digest of the previewed plan; required with --apply, which writes only a plan that still has it",
   "projconf.error.not_folder": "Not a folder: {folder}",

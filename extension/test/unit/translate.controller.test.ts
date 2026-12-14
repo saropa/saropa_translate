@@ -402,6 +402,41 @@ describe("translate check kind", () => {
     assert.equal(none.regional!.found, undefined);
   });
 
+  it("previews Set Up This Folder per uncovered folder with a read-only dry run, and says why when it cannot", async () => {
+    const found = [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "assets/words", covered: false },
+      { locale: "en-CA", folder: "bad", covered: false }, { locale: "en-NZ", folder: "lib/l10n", covered: true }];
+    const calls: string[][] = [];
+    const answers = (args: string[]) => args[6] === "assets/words"
+      ? { json: { schema: "project-config-change.v1", applied: false, dry_run: true, refused: [], preview: {
+        lines: ["+ resources:", '+ locales: "en-GB"'], resources_pinned: [{ name: "app", locales: ["de"] }, null, { name: 5 }] } } }
+      : { code: 1, json: { schema: "project-config-change.v1", applied: false, dry_run: true,
+        refused: [{ reason_key: "projconf.refused.invalid_value", reason: "x" }] } };
+    const ctx = {
+      project: { name: "proj", folder: FOLDER }, data: "D", exists: () => false,
+      cli: async (args: string[]) => {
+        calls.push(args);
+        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit",
+          ...(args[0] === "projconf" ? answers(args) : { variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0,
+            would_create: [], found_on_disk: found } } }[args[0]]) } as CliResult;
+      },
+    } as unknown as CheckContext;
+    const data = await runTranslateFacts(ctx, () => null);
+    const asked = calls.filter((c) => c[0] === "projconf");
+    // One read-only call per uncovered folder (the covered one is not asked), always with --dry-run.
+    assert.deepEqual(asked.map((c) => c[6]), ["assets/words", "bad"]);
+    for (const c of asked) {
+      assert.deepEqual([c[2], c[3], c[4], c[5], c[7], c[8]], ["change", "--op", "add-folder-set", "--value", "--dry-run", "--json"]);
+    }
+    assert.deepEqual(data.regional!.previews, {
+      "assets/words": { state: "ok", lines: ["+ resources:", '+ locales: "en-GB"'], pinned: [{ name: "app", locales: ["de"] }] },
+      bad: { state: "refused", lines: [], pinned: [] } });
+    // Nothing uncovered: no preview command runs at all.
+    const quiet: string[][] = [];
+    await runTranslateFacts(context({ variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [],
+      found_on_disk: [{ locale: "en-GB", folder: "x", covered: true }] } } }, false, quiet), () => null);
+    assert.ok(!quiet.some((c) => c[0] === "projconf"));
+  });
+
   // WS27 task 13: the Regional differences part is read only when the project has regional versions, with
   // the cached page size, and its failure keeps its own line beside the other parts.
   it("reads variety_preview only for a project with regional versions; its failure stays apart", async () => {
@@ -2328,6 +2363,20 @@ describe("regional English found on disk: Set Up This Folder", () => {
     const found = r.state().regional!;
     assert.deepEqual(found.found!.map((f) => f.folder), ["assets/words", "assets/words"]);
     assert.deepEqual(Object.keys(found.folderRefs!), ["assets/words"]);
+  });
+
+  it("words each folder's preview for the card: the lines and the pinned sets, or why there is none", async () => {
+    const r = await rig({ facts: () => facts([["de", "missing", 1]], { regional: { locales: [], writes: 0, create: [], changes: [], errors: 0,
+      found: [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "gone", covered: false },
+        { locale: "en-CA", folder: "slow", covered: false }],
+      previews: { "assets/words": { state: "ok", lines: ["+ locales: \"en-GB\""], pinned: [{ name: "app", locales: ["de", "pt-BR"] }] },
+        gone: { state: "refused", lines: [], pinned: [] }, slow: { state: "failed", lines: [], pinned: [], detail: "exit 2" } } } }) });
+    const p = r.state().regional!.folderPreviews!;
+    assert.deepEqual(p["assets/words"].lines, ["+ locales: \"en-GB\""]);
+    assert.match(p["assets/words"].pinned, /keep the languages they have now.*app \(de, pt-BR\)/);
+    assert.equal(p["assets/words"].note, undefined);
+    assert.match(p.gone.note!, /No preview: no file set can be made.*Refresh.*Languages/);
+    assert.match(p.slow.note!, /No preview:.*\(exit 2\).*Refresh/);
   });
 
   it("changes the settings in one command, saves, and offers one Undo for both backups", async () => {

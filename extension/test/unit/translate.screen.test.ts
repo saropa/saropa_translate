@@ -508,6 +508,31 @@ describe("translate screen states", () => {
     assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 
+  it("each uncovered folder has a closed Preview change section with the lines, or the reason there is none", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const empty = { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 };
+    const found = [{ locale: "en-AU", folder: "some/folder", covered: false }, { locale: "en-CA", folder: "other", covered: false }];
+    const shown = show("ready", { regional: { ...empty, found, folderPreviews: {
+      "some/folder": { lines: ["+ resources:", "+   {}", "~ resources[app].locales: [\"de\"]"], pinned: "These file sets keep the languages they have now: app (de)." },
+      other: { lines: [], pinned: "", note: "No preview: no file set can be made from the files in this folder." } } } });
+    const folds = shown.panel.findAll((n) => n.tagName === "details" && (n.getAttribute("data-fold") || "").startsWith("translate.regional.preview."));
+    assert.equal(folds.length, 2);
+    // Collapsed by default: the lines are inside a closed section, in the same card as the button.
+    for (const f of folds) {
+      assert.equal(f.hasAttribute("open"), false);
+    }
+    assert.match(folds[0].textContent, /\+ resources:/);
+    assert.match(folds[0].textContent, /keep the languages they have now/);
+    assert.match(folds[0].textContent, /Preview change3/);
+    assert.match(folds[1].textContent, /No preview: no file set can be made/);
+    assert.match(folds[1].textContent, /No preview/);
+    // The fix button is still there once per folder.
+    assert.equal(shown.panel.querySelectorAll("button").filter((b) => b.textContent === "Set Up This Folder").length, 2);
+    // An older host sends no previews: the card reads exactly as before, with no section.
+    const older = show("ready", { regional: { ...empty, found } });
+    assert.ok(!/Preview change/.test(older.panel.textContent));
+  });
+
   it("after Add Found Regional English succeeds the normal card still says which languages were added", () => {
     const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
     // The languages left the found list (no `found`), so the card is in its normal branch; the note must still draw.

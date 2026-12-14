@@ -155,6 +155,23 @@ export interface RegionalFacts {
    * older tool, which reads as none found.
    */
   found?: FoundRegionalFact[];
+  /**
+   * What Set Up This Folder would change, per uncovered folder (key: project-relative folder, "." for the project's top
+   * folder): the read-only dry run of `projconf change --op add-folder-set`. Absent when no folder is uncovered.
+   */
+  previews?: Record<string, FolderPreviewFact>;
+}
+
+/** The dry run of Set Up This Folder for one folder: what it would add, or why that could not be worked out. */
+export interface FolderPreviewFact {
+  /** "ok" has `lines`; "refused" means the tool would not set the folder up; "failed" means the dry run gave no answer. */
+  state: "ok" | "refused" | "failed";
+  /** The settings lines the change would add or change (project-config-change.v1 `preview.lines`), as the tool wrote them. */
+  lines: string[];
+  /** Existing file sets the change would pin to the languages they have now, with those languages. */
+  pinned: { name: string; locales: string[] }[];
+  /** For "failed": the command's own last line, so the card can show it. */
+  detail?: string;
 }
 
 /** One regional English locale found on disk and missing from the settings. */
@@ -495,6 +512,36 @@ export function varietyPreviewFacts(doc: { locales?: unknown[]; fix_lists?: Reco
   return { tags, fixLists, fixTotals };
 }
 
+/**
+ * The dry run of Set Up This Folder for each uncovered folder (`projconf change --dry-run`): the tool builds the change
+ * on an in-memory copy and writes nothing, so the card can show it before the click. One call per folder, so a
+ * failure in one never hides the others; a folder whose dry run is refused or fails is recorded with that state and
+ * the card says so in words (a stale or unbuildable folder never shows a half preview).
+ */
+async function folderPreviews(ctx: CheckContext, root: string, found: FoundRegionalFact[]): Promise<Record<string, FolderPreviewFact>> {
+  const out: Record<string, FolderPreviewFact> = {};
+  const folders = Array.from(new Set(found.filter((f) => !f.covered).map((f) => f.folder)));
+  for (const folder of folders) {
+    const key = folder || ".";
+    const result = await ctx.cli(["projconf", root, "change", "--op", "add-folder-set", "--value", key, "--dry-run", "--json"]);
+    // Exit 1 (refused) still prints the document, so the document decides, not the exit code.
+    const doc = documentOf<{ refused?: unknown[]; preview?: { lines?: unknown; resources_pinned?: unknown } }>(result, "project-config-change.v1");
+    if (!doc) {
+      out[key] = { state: "failed", lines: [], pinned: [], detail: failureLine(result) };
+    } else if ((Array.isArray(doc.refused) && doc.refused.length > 0) || !doc.preview) {
+      out[key] = { state: "refused", lines: [], pinned: [] };
+    } else {
+      const lines = Array.isArray(doc.preview.lines) ? doc.preview.lines.filter((l): l is string => typeof l === "string") : [];
+      // Only well-formed rows: a damaged document must not put a nameless set in the sentence.
+      const pinned = (Array.isArray(doc.preview.resources_pinned) ? doc.preview.resources_pinned : [])
+        .filter((r): r is { name: string; locales: unknown } => !!r && typeof (r as { name?: unknown }).name === "string")
+        .map((r) => ({ name: r.name, locales: Array.isArray(r.locales) ? r.locales.filter((l): l is string => typeof l === "string") : [] }));
+      out[key] = { state: "ok", lines, pinned };
+    }
+  }
+  return out;
+}
+
 /** The check itself. `read` is injected so the tests need no real data folder. */
 export async function runTranslateFacts(ctx: CheckContext, read: (file: string) => string | null): Promise<TranslateFacts> {
   // needsFolder keeps the scheduler from calling this with no project.
@@ -550,6 +597,10 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   const variantsDoc = documentOf<Parameters<typeof regionalFacts>[0]>(variants, "variants-dry.v1");
   if (variantsDoc) {
     facts.regional = regionalFacts(variantsDoc);
+    // Read-only previews for the folders Set Up This Folder would act on; none when every found file is covered.
+    if (facts.regional.found?.some((f) => !f.covered)) {
+      facts.regional.previews = await folderPreviews(ctx, folder, facts.regional.found);
+    }
   } else {
     facts.regionalError = failureLine(variants);
     facts.regionalLog = partLog(ctx, "regional English", variants);

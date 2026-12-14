@@ -1066,6 +1066,28 @@
     ]);
   }
 
+  /**
+   * The preview of Set Up This Folder for one folder, in a closed section of the same card: the settings lines the change
+   * would add (the tool's own dry run, nothing written), and the file sets that keep their current languages. Without
+   * a preview the section says in words why and what to do (no warning without its fix: the sentence is the fix).
+   * Null when the host sent no preview for the folder (an older host), so the card reads exactly as before.
+   */
+  function folderPreview(r, folder) {
+    const p = r.folderPreviews && r.folderPreviews[folder];
+    if (!p) { return null; }
+    const id = "translate.regional.preview." + folder;
+    // The reason it cannot be shown, with what to do, as the card's own sentence.
+    if (p.note) {
+      return kit.fold({ id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
+        fact: t("translate.regional.preview_none"), children: el("p", { class: "kit-muted", text: p.note }) }).node;
+    }
+    return kit.fold({ id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
+      count: p.lines.length, countLabel: kit.tp("translate.regional.preview_lines", p.lines.length, { count: kit.number(p.lines.length) }),
+      children: el("div", { class: "kit-stack" }, [
+        p.pinned ? el("p", { class: "kit-muted", text: p.pinned }) : null,
+        el("pre", { class: "translate-preview-lines", tabindex: "0", text: p.lines.join("\n") })]) }).node;
+  }
+
   /** Regional English: its state, a before-and-after, and the button. */
   function drawRegional() {
     view.regional.replaceChildren();
@@ -1102,6 +1124,8 @@
           el("p", { class: "kit-log" }, (r.folderRefs && r.folderRefs[folder])
             ? kit.button({ label: folder, kind: "link", icon: "folder", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
             : el("code", { class: "kit-path", text: folder })),
+          // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
+          folderPreview(r, folder),
           el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.set_up"), kind: "secondary",
             busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); } }))
         ]);

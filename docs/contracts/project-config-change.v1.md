@@ -1,8 +1,10 @@
 # `project-config-change.v1`
 
-`translate.py projconf <folder> change --op OP --value V --json [--backup-root DIR]`
+`translate.py projconf <folder> change --op OP --value V --json [--dry-run] [--backup-root DIR]`
 
 Changes the copy held in the tool's data folder. The project is not written.
+
+`--dry-run` runs the same op on an in-memory copy and stops: nothing is registered, backed up or written, and no write lock is taken. The document then has `dry_run: true`, `applied: false`, no `backup_run`, and `preview` (below) instead of a change; a refused op is refused exactly as without the flag (no `preview`). The preview is built from the one code path of the real change, so it lists what the real change would write.
 
 | `OP` | `V` |
 |---|---|
@@ -51,6 +53,8 @@ Exit code: `0` changed or already so; `1` refused (document printed); `2` usage.
 | `counts` | `{added, already, skipped}` | Only for the `-many` actions: entries added, entries already listed (or repeated in the list), entries not kept (too long or control characters). Absent for every other op; `value` is echoed as given (`add-keep-many:-`, not the list) |
 | `needs_save` | boolean | `add-resource` and `add-resources` only: true when the project has a saved settings file and an added file is in the copy but not in that file, so Save to Project is still needed. false for every other op |
 | `outdated` | integer | WS27, only for `set-variety-base`, `set-variety-written-in`, `set-variety-enabled` and `convert-language-name` when the change is in force at once (the project has no settings file of its own, so the tool's copy is its settings): bare texts marked outdated (`outdate_variety`) for Translate to rewrite in the base. Absent otherwise |
+| `dry_run` | `true` | Only with `--dry-run`; absent otherwise |
+| `preview` | object | Only with `--dry-run` and an op that was not refused: `resources_added` (list of the new file sets, each as it would be written), `resources_pinned` (list of `{name, locales}`: existing sets whose language list the change sets, so the new languages are not also made in their folders), `locales_added` (languages added to the project), `lines` (the same content as settings lines for display, one per line: `+ ...` added, `~ resources[NAME].locales: [...]` pinned). All empty when the change is already so |
 | `backup_run` | string | Plan 9.8, only for an applied `remove-locale`, `add-resource`, `add-resources`, `point-resource`, `add-locales` or `add-folder-set`: the whole-file run (the tool's copy of the settings, a file outside the project) that `restore <name> --run ID --apply --json` undoes; that Undo needs no write approval, since it writes no project file. The copy is backed up first; when it cannot be, nothing changes and `refused` has `projconf.refused.no_backup`. Absent otherwise |
 | `view` | object | The [project-config.v1](project-config.v1.md) view after the call |
 

@@ -41,7 +41,7 @@ import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig, ProjectConfigC
 import { FINAL_JOB_STATES as ENDED_JOB_STATES } from "../../services/cancelStuck";
 import { JobRow } from "../../types";
 import { GitData, classify, translationPatterns } from "../../git/finishModel";
-import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
+import { FolderPreviewFact, LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
 import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RESOLVE_CONFLICT_KEY_PREFIX, RemoveDuplicatesData, ResolveConflictData, ScreenFix,
@@ -326,13 +326,18 @@ export interface TranslateState {
    * `off` are the regional languages the user unticked: only the ticked ones are written (variants --locale).
    * Shown as ticks only when there is more than one regional language to choose from.
    */
-  regional: (Omit<RegionalFacts, "varieties"> & { names: Record<string, string>; off: string[]; otherLanguages?: boolean;
+  regional: (Omit<RegionalFacts, "varieties" | "previews"> & { names: Record<string, string>; off: string[]; otherLanguages?: boolean;
     /** How the last Add Found Regional English ended, shown in the regional card; absent until one ran. */
     foundNote?: { level: "ok" | "problem"; line: string; logRef?: string | null };
     /** True while Add Found Regional English runs, so the button cannot be pressed twice. */
     foundBusy?: boolean;
     /** Opaque open tokens of the uncovered folders (key: project-relative folder), so the card can link them. */
-    folderRefs?: Record<string, string> }) | null;
+    folderRefs?: Record<string, string>;
+    /**
+     * Read-only preview of Set Up This Folder per uncovered folder (key as folderRefs): the settings lines the change would
+     * add, a sentence naming the sets it would pin to their current languages, or `note` saying in words why there is none.
+     */
+    folderPreviews?: Record<string, { lines: string[]; pinned: string; note?: string }> }) | null;
   regionalError: LogView | null;
   /**
    * WS27: regional versions of other languages (translateVarieties.ts): per language and version the notes
@@ -1201,6 +1206,7 @@ export function translateState(ctx: TabContext): TranslateState {
       ...(ctx.memory.regionalFoundNote ? { foundNote: ctx.memory.regionalFoundNote as NonNullable<TranslateState["regional"]>["foundNote"] } : {}),
       ...(ctx.memory.regionalFoundBusy ? { foundBusy: true } : {}),
       ...folderRefsOf(ctx, facts.regional.found),
+      ...folderPreviewsOf(ctx, facts.regional.previews),
       ...(varietyTags(facts).region.length || varietyTags(facts).script.length ? { otherLanguages: true } : {}) } : null,
     varieties: varietiesView(ctx),
     varietyRefusal: varietyRefusal(ctx),
@@ -2056,6 +2062,32 @@ function folderRefsOf(ctx: TabContext, found: { folder: string; covered: boolean
     refs[f.folder || "."] = ctx.ref(f.folder ? `${base}/${f.folder}` : base);
   }
   return { folderRefs: refs };
+}
+
+/**
+ * The preview each uncovered folder's card shows before Set Up This Folder, worded for the screen. An ok preview carries
+ * the tool's own settings lines and a sentence naming the sets that keep their current languages; a refused or failed
+ * one carries `note`, which says in plain words why there is no preview and what to do (no raw command output as prose).
+ */
+function folderPreviewsOf(ctx: TabContext, previews: Record<string, FolderPreviewFact> | undefined): { folderPreviews?: NonNullable<NonNullable<TranslateState["regional"]>["folderPreviews"]> } {
+  const entries = Object.entries(previews || {});
+  if (!entries.length) {
+    return {};
+  }
+  const out: NonNullable<NonNullable<TranslateState["regional"]>["folderPreviews"]> = {};
+  for (const [folder, p] of entries) {
+    if (p.state === "ok") {
+      // Each pinned set with the languages it keeps, so the person sees exactly what stays where it is.
+      const sets = p.pinned.map((r) => `${r.name} (${r.locales.join(", ")})`).join("; ");
+      out[folder] = { lines: p.lines, pinned: sets
+        ? ctx.t("These file sets keep the languages they have now, so the regional files are not also made in their folders: {sets}.", { sets }) : "" };
+    } else if (p.state === "refused") {
+      out[folder] = { lines: [], pinned: "", note: ctx.t("No preview: no file set can be made from the files in this folder, or it was set up already. Use Refresh at the top of the screen, or open Languages and add the file set there.") };
+    } else {
+      out[folder] = { lines: [], pinned: "", note: ctx.t("No preview: the check that builds it did not finish ({detail}). Use Refresh at the top of the screen to try again.", { detail: p.detail || ctx.t("no reason given") }) };
+    }
+  }
+  return { folderPreviews: out };
 }
 
 /**

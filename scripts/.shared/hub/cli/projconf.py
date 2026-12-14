@@ -245,6 +245,8 @@ def configure(parser) -> None:
     change.add_argument("--op", required=True, choices=CHANGE_OPS, help=t("projconf.opt.op"))
     change.add_argument("--value", required=True, help=t("projconf.opt.value"))
     change.add_argument("--json", action="store_true", help=t("projconf.opt.json"))
+    # Read-only preview of the change: the same op on an in-memory copy, with nothing written and no backup.
+    change.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("projconf.opt.dry_run"))
     # Where an undoable change keeps its backup (default under LOCALAPPDATA, where restore looks).
     change.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("projconf.opt.backup_root"))
@@ -1714,6 +1716,39 @@ def _register(state: _State) -> str:
     return result.name
 
 
+def _preview(before: Mapping, after: Mapping) -> dict:
+    """What a change adds, from the settings before and after it (a dry run's ``preview``).
+
+    Only the parts a file-set change touches are listed: the file sets that are new, the existing sets whose
+    language list the change pinned (or changed), and the languages added to the project. ``lines`` is the same
+    content as text, one settings line per entry, so every screen shows the one wording the tool made and none
+    rebuilds it. A change that adds nothing gives empty lists and no lines.
+    """
+    old = {r.get("name"): r for r in before.get("resources", []) if isinstance(r, Mapping)}
+    added, pinned = [], []
+    for res in after.get("resources", []):
+        if not isinstance(res, Mapping):
+            continue
+        earlier = old.get(res.get("name"))
+        # A set the settings did not have: shown whole, as it would be written.
+        if earlier is None:
+            added.append(dict(res))
+        # An existing set whose language list differs: the list it would keep (the pin that stops stray files).
+        elif earlier.get("locales") != res.get("locales") and res.get("locales") is not None:
+            pinned.append({"name": res.get("name"), "locales": list(res["locales"])})
+    seen = {fold(x) for x in before.get("locales", [])}
+    locales = [x for x in after.get("locales", []) if fold(x) not in seen]
+    lines: list[str] = []
+    for res in added:
+        lines.append("+ resources:")
+        lines.extend("+   " + line for line in json.dumps(res, indent=2, ensure_ascii=False).splitlines())
+    for res in pinned:
+        lines.append(f"~ resources[{res['name']}].locales: {json.dumps(res['locales'], ensure_ascii=False)}")
+    for tag in locales:
+        lines.append(f"+ locales: {json.dumps(tag, ensure_ascii=False)}")
+    return {"resources_added": added, "resources_pinned": pinned, "locales_added": locales, "lines": lines}
+
+
 def _needs_save(state: _State, op: str, value: str) -> bool:
     """True while this change is only in the tool's copy of a project that has its own settings file.
 
@@ -1732,14 +1767,18 @@ def _needs_save(state: _State, op: str, value: str) -> bool:
 
 
 def _change(state: _State, op: str, value: str, shown: str | None = None,
-            backup_root: Path | None = None, *, own_undo: bool = True) -> tuple[dict, int]:
+            backup_root: Path | None = None, *, own_undo: bool = True, dry_run: bool = False) -> tuple[dict, int]:
     """``change``: edit the tool's copy; the project is not written.
 
     *shown* is the value the document echoes when *value* was read from standard input (a list of
     thousands is not echoed back). An op of ``UNDO_CHANGE_OPS`` backs up the tool's copy first and names
     the run (``backup_run``) that ``restore --run ID --apply`` undoes; no backup, no change.
+
+    *dry_run* runs the same op on the in-memory copy (the one place the change is made, so a preview can never
+    differ from the real change) and then stops: nothing is registered, backed up or written, and the document
+    carries ``preview`` (what the change would add) instead of ``applied``.
     """
-    applied, refused, counts, outdated = False, [], None, None
+    applied, refused, counts, outdated, preview = False, [], None, None, None
     run = None
     backup_run = None
     if state.unreadable:
@@ -1760,7 +1799,15 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
             # A part the op removed is kept as its empty value, so Save to Project removes it from the file
             # while a part the copy never held (an older copy) is not mistaken for a removal.
             _mark_removals(data, state.saved)
-            if data != before:
+            if data != before and dry_run:
+                # Checked like a real change, so a preview never shows a change the audit would refuse. Nothing
+                # below this branch runs: no registration, no backup, no write.
+                project_config.parse(data, state.name, label=NAME)
+                preview = _preview(before, data)
+            elif dry_run:
+                # Already so: the preview exists and is empty, so a screen can say there is nothing to add.
+                preview = _preview(before, data)
+            elif data != before:
                 # Checked before it is kept, so the copy is never one the audit refuses.
                 project_config.parse(data, state.name, label=NAME)
                 name = _register(state)
@@ -1809,6 +1856,11 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
     # Additive (plan 9.8): an undoable change that was applied names the run that takes it back.
     if backup_run is not None:
         doc["backup_run"] = backup_run
+    # Additive: a dry run says so and carries what the change would add; a real change never has these fields.
+    if dry_run:
+        doc["dry_run"] = True
+        if preview is not None:
+            doc["preview"] = preview
     return doc, _common.FAILED if refused else _common.OK
 
 
@@ -2055,7 +2107,9 @@ def run(args) -> int:
         hub = _common.hub_root(args)
         # Every action but show writes: the settings are read and written back under the hub's write lock,
         # so two changes made at once never drop each other.
-        guard = contextlib.nullcontext() if args.action == "show" else lock.writing(hub)
+        # A change --dry-run writes nothing either, so it needs no lock (it only reads what a change would start from).
+        read_only = args.action == "show" or (args.action == "change" and getattr(args, "dry_run", False))
+        guard = contextlib.nullcontext() if read_only else lock.writing(hub)
         with guard:
             state = _load(hub, folder.resolve())
             doc, code = _act(state, args)
@@ -2093,7 +2147,7 @@ def _act(state: _State, args) -> tuple[dict, int]:
         if args.op.endswith("-many") and args.op in _VARIETY_LISTS and eq and listed == STDIN_LIST:
             shown = value
             value = f"{lang}=" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
-        doc, code = _change(state, args.op, value, shown, args.backup_root)
+        doc, code = _change(state, args.op, value, shown, args.backup_root, dry_run=getattr(args, "dry_run", False))
     elif args.action == "manifest-text":
         doc, code = _manifest_text(state, args.apply, args.expect)
     else:
