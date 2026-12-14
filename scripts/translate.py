@@ -306,6 +306,15 @@ COMMANDS: tuple[Command, ...] = (
     Command("guard", "hub", "guard",
             "The check before every commit of a project: status, install, remove",
             "install and remove write a git hook in an approved project", "writes"),
+    # Gap #6: the project's own checks (hardcoded text, download address) run together; accept saves today's counts.
+    Command("gates", "hub", "gates",
+            "The project's own checks run together: hardcoded text and download addresses",
+            "run only reads; accept writes the accepted counts into the hub's folder of an approved project", "writes"),
+    # Gap #10: one-time imports from an old project's data files (read only there) into the hub's data.
+    Command("legacy_import", "hub", "legacy_import",
+            "Bring an old project's known-bad list, corrections, glossary, brand names and allowed lists into the hub: list, preview, apply",
+            "list and preview write nothing; apply writes the settings copy (backed up, undoable) and, in an approved project, its known-bad list; the old project is never changed; no model",
+            "writes"),
     # --- hub: hub-wide settings and the background daemon.
     Command("settings", "hub", "settings",
             "Hub settings: show, set, history (C15)", "set writes hub settings files only", "hub"),

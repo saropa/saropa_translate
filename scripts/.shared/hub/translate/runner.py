@@ -641,9 +641,9 @@ def echo_identical_ok(config, resource_name: str, key: str, locale: str, english
     pass that got the English name back must keep the better text, so there the echo is refused as an English
     copy and the old value stays. A listed key is the owner's decision and always holds.
     """
-    ok = config.identical_ok(resource_name, key, locale)
+    ok = config.identical_ok(resource_name, key, locale, english)
     if (ok and existing and existing.strip() != english.strip()
-            and not config.identical_listed(resource_name, key, locale)):
+            and not config.identical_listed(resource_name, key, locale, english)):
         return False
     return ok
 

@@ -166,7 +166,7 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
             out["identical"] += 1
             continue
         # Equal to English where the project allows it: a finished translation.
-        if value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
+        if value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale, entry.english):
             out["identical"] += 1
             # The garbage scan reads the value itself, so allowed English is still scanned.
             if old is not None:
@@ -197,7 +197,8 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
         # English recorded as left in place is counted as such, not listed again by the old checks.
         if old is not None and not fallback:
             _old(out, old, ref.locale, entry, value,
-                 identical_ok=config.identical_ok(resource.name, entry.key, ref.locale), reported=reported)
+                 identical_ok=config.identical_ok(resource.name, entry.key, ref.locale, entry.english),
+                 reported=reported)
     return out
 
 

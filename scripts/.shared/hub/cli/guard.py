@@ -4,6 +4,7 @@ Command (``scripts/translate.py guard ...``)::
 
     guard <folder> status|install|remove [--preview] --json   # guard.v1
     guard <folder> status|install|remove --target publish [--step ID] [--preview] --json
+    guard <folder> status|install|remove --target merge [--preview] --json
 
 The check is ``catalog_check <folder> --staged``. ``install`` adds two lines to
 the repository's pre-commit hook (an existing hook keeps working) and writes
@@ -11,7 +12,9 @@ the repository's pre-commit hook (an existing hook keeps working) and writes
 owner's approval of the project (D30). ``status`` and ``--preview`` only read.
 ``--target publish`` adds the same check, read-only and without ``--staged``, to one of the project's
 publish steps (``hub.guard.publish``); it needs the commit check of the project first, because the step
-calls its script. The logic is in ``hub.guard``; the document is in ``docs/contracts/guard.v1.md``.
+calls its script. ``--target merge`` puts the same marked block in the ``pre-merge-commit`` hook (git runs no
+pre-commit hook for a merge without conflicts); it needs the commit check first and shares its script.
+The logic is in ``hub.guard``; the document is in ``docs/contracts/guard.v1.md``.
 
 Exit codes: 0 done, 1 refused (the document is still printed), 2 not a folder
 or git, the registry or a file could not be used. A preview exits 0.
@@ -57,8 +60,10 @@ def _text(document: dict) -> None:
     # Without a repository there is no hook to report on.
     if document["hook"] is not None:
         # The publish target speaks of its step, the commit target of its hook.
-        publish = document.get("target") == service.TARGET_PUBLISH
-        state = ("guard.state.publish_on" if document["installed"] else "guard.state.publish_off") if publish \
+        # The merge target speaks of the merge hook.
+        target = document.get("target")
+        prefix = {service.TARGET_PUBLISH: "guard.state.publish", service.TARGET_MERGE: "guard.state.merge"}.get(target)
+        state = f"{prefix}_{'on' if document['installed'] else 'off'}" if prefix \
             else ("guard.state.on" if document["installed"] else "guard.state.off")
         print(t(state, file=document["hook"]))
 

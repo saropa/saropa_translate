@@ -227,7 +227,7 @@ def audit_project(project, allow: dict) -> dict:
         found["missing"] = [x for x in found["missing"]
                             if not config.english_only_ok(item.resource, x["key"], locale)]
         found["identical"] = [x for x in found["identical"]
-                              if not config.identical_ok(item.resource, x["key"], locale)]
+                              if not config.identical_ok(item.resource, x["key"], locale, english.get(x["key"]))]
         found["placeholder"] = [x for x in found["placeholder"] if not ICU.search(english.get(x["key"], ""))]
         for kind in CLASSES:
             counts[kind] += len(found[kind])

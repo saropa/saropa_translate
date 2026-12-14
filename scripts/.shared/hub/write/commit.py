@@ -736,7 +736,7 @@ def _judge(project, res, sid, entry, value, known_bad, copy_of_base: str | None 
     # A text with nothing to translate ("{symbol} {code}") is rightly the same in every language.
     if (value.strip() and value.strip() == entry.english.strip()
             and has_words(entry.english, ctx.profile)
-            and not project.config.identical_ok(res.name, sid.key, sid.locale)
+            and not project.config.identical_ok(res.name, sid.key, sid.locale, entry.english)
             and not (copy_of_base is not None and value == copy_of_base)):
         blocking_ids.append(ENGLISH_COPY)
     return findings, hard, blocking_ids

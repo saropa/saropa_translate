@@ -368,7 +368,7 @@ def preview_set_value(ctx: Context, args: dict) -> dict:
     reasons = [f.check_id for f in results if f.severity == HARD]
     # The English-copy rule of the write path (plan 3.9).
     if value.strip() and value.strip() == found.english.strip() and \
-            not project.config.identical_ok(res.name, key, locale):
+            not project.config.identical_ok(res.name, key, locale, found.english):
         reasons.append(commit.ENGLISH_COPY)
     # What an agent write (a machine write) would also meet.
     if level == "blocked":

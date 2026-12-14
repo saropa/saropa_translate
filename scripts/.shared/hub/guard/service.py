@@ -33,8 +33,10 @@ NO_STEP = "guard.refused.no_step"
 UNSUPPORTED_STEP = "guard.refused.unsupported_step"
 NO_COMMIT_CHECK = "guard.refused.no_commit_check"
 PUBLISH_USES_IT = "guard.refused.publish_uses_it"
-TARGET_COMMIT, TARGET_PUBLISH = "commit", "publish"
-TARGETS = (TARGET_COMMIT, TARGET_PUBLISH)
+# Merge target: the check also runs for a merge that git completes without a conflict.
+MERGE_USES_IT = "guard.refused.merge_uses_it"
+TARGET_COMMIT, TARGET_PUBLISH, TARGET_MERGE = "commit", "publish", "merge"
+TARGETS = (TARGET_COMMIT, TARGET_PUBLISH, TARGET_MERGE)
 # Mode of hook files; POSIX git skips a hook that is not executable.
 HOOK_MODE = 0o755
 
@@ -83,19 +85,27 @@ def _approved(data_root: Path, folder: Path) -> bool:
 
 def _editable(state: State) -> bool:
     """True when the existing hook (if any) can take or give up the two lines."""
+    return _hook_editable(state.repo, state.hook)
+
+
+def _hook_editable(found: repo.Repo, data: bytes | None) -> bool:
+    """True when the hook file *found* names, holding *data* (None: absent), can take or give up the two lines.
+
+    One rule for the pre-commit and the pre-merge-commit hook, so the merge target is never laxer than the commit one.
+    """
     # A shared hooks folder outside the repository would affect other repositories.
-    if not state.repo.hook_is_ours_to_edit:
+    if not found.hook_is_ours_to_edit:
         return False
-    hook = state.repo.hook
+    hook = found.hook
     # A link points at a file someone else manages.
     if hook.is_symlink() or (hook.exists() and not hook.is_file()):
         return False
-    if state.hook is None:
+    if data is None:
         return True
     # POSIX: a hook without the execute bit is switched off; adding to it would switch it on.
     if os.name != "nt" and not os.access(hook, os.X_OK):
         return False
-    return hookfiles.is_shell_hook(state.hook)
+    return hookfiles.is_shell_hook(data)
 
 
 def _refusals(action: str, data_root: Path, folder: Path, state: State) -> list[str]:
@@ -120,7 +130,21 @@ def _refusals(action: str, data_root: Path, folder: Path, state: State) -> list[
     # A publish step calls this check script: removing the commit check would leave that step failing.
     if action == REMOVE and state.project in state.covered and _publish_steps_using(folder, state):
         out.append(PUBLISH_USES_IT)
+    # The merge hook runs the same check script; taking this project out would leave that hook checking nothing for it.
+    if action == REMOVE and state.project in state.covered and _merge_hook_has_block(state.repo):
+        out.append(MERGE_USES_IT)
     return out
+
+
+def _merge_hook_path(found: repo.Repo) -> Path:
+    """The pre-merge-commit hook beside the pre-commit hook (git keeps all hooks of a work tree in one folder)."""
+    return found.hook.with_name(repo.MERGE_HOOK_NAME)
+
+
+def _merge_hook_has_block(found: repo.Repo) -> bool:
+    """True when the pre-merge-commit hook of *found* calls the check script."""
+    data = _read(_merge_hook_path(found))
+    return bool(data and hookfiles.has_block(data))
 
 
 def _relative(path: Path, folder: Path) -> str:
@@ -226,6 +250,8 @@ def run(action: str, folder: Path, data_root: Path, *, preview: bool = False, ta
     folder = Path(folder).resolve()
     if target == TARGET_PUBLISH:
         return _run_publish(action, folder, data_root, preview, step)
+    if target == TARGET_MERGE:
+        return _run_merge(action, folder, data_root, preview)
     document = _run_commit(action, folder, data_root, preview)
     # Only an asked-for target is named, so callers that never pass one read the same document as before.
     if target == TARGET_COMMIT:
@@ -388,3 +414,98 @@ def _write_step(path: Path, data: bytes) -> None:
     mode = path.stat().st_mode
     atomic_write_bytes(path, data)
     os.chmod(path, mode)
+
+
+# ---- merge target (gap #6: contacts commit/CI gates) --------------------------------------------------------
+
+
+def _merge_document(installed: bool, hook: str | None, preview: dict | None, reasons: list[str]) -> dict:
+    """The ``guard.v1`` document of the merge target, every field present (``target`` names it)."""
+    document = _document(installed, hook, preview, reasons)
+    document["target"] = TARGET_MERGE
+    return document
+
+
+def _merge_refusals(action: str, data_root: Path, folder: Path, state: State, merge: repo.Repo,
+                    merge_data: bytes | None) -> list[str]:
+    """Every reason applying *action* to the pre-merge-commit hook would be refused (the commit refusals kept)."""
+    out: list[str] = []
+    gates = _target_paths()
+    # Same protected gate as the commit hook, applied to the file this target writes.
+    if any(gates.is_protected(p) for p in (folder, state.repo.top, merge.hook)):
+        out.append(PROTECTED)
+    if not _approved(data_root, folder):
+        out.append(NOT_APPROVED)
+    if action == INSTALL and config_path(folder) is None:
+        out.append(NO_SETTINGS)
+    # The merge hook calls the commit check's script; without the commit check for this project it is not there.
+    if action == INSTALL and not state.installed:
+        out.append(NO_COMMIT_CHECK)
+    block = bool(merge_data and hookfiles.has_block(merge_data))
+    touches_hook = block if action == REMOVE else not block
+    # The same editability rule as for pre-commit: a foreign, linked or non-shell hook is never changed.
+    if not merge.hook_is_ours_to_edit or (touches_hook and not _hook_editable(merge, merge_data)):
+        out.append(FOREIGN_HOOK)
+    return out
+
+
+def _merge_preview(action: str, folder: Path, merge: repo.Repo, merge_data: bytes | None,
+                   installed: bool) -> dict | None:
+    """What applying *action* would change in the merge hook, or None when there is nothing to do."""
+    block = bool(merge_data and hookfiles.has_block(merge_data))
+    if action == INSTALL:
+        # A hook that already holds the block (this check, or another project's) needs no change.
+        if block:
+            return None
+        lines = hookfiles.added_lines(merge_data)
+    else:
+        # Nothing to take out when the hook does not call the check.
+        if not block:
+            return None
+        lines = hookfiles.without_block(merge_data)[1]
+    return {"action": action, "file": _relative(merge.hook, folder), "lines": lines,
+            "chains_existing": hookfiles.has_other_lines(merge_data)}
+
+
+def _run_merge(action: str, folder: Path, data_root: Path, preview: bool) -> dict:
+    """status, install or remove of the check in the pre-merge-commit hook.
+
+    The hook calls the check script shared with the commit check, so it checks every project that script
+    covers; ``catalog_check <project> --staged`` reads the merged index, which is what the merge would commit.
+    """
+    found = repo.find(folder)
+    if found is None:
+        return _merge_document(False, None, None, [NOT_GIT])
+    merge = repo.find(folder, repo.MERGE_HOOK_NAME)
+    # Both finds ask the same repository; a None here would mean it vanished between the two calls.
+    if merge is None:
+        return _merge_document(False, None, None, [NOT_GIT])
+    state = _state(found, folder)
+    merge_data = _read(merge.hook)
+    hook = _relative(merge.hook, folder)
+    # Installed means: the hook calls the script AND the script lists this project (commit check installed).
+    installed = bool(merge_data and hookfiles.has_block(merge_data) and state.project in state.covered)
+    if action == STATUS:
+        return _merge_document(installed, hook, None, [])
+    reasons = _merge_refusals(action, data_root, folder, state, merge, merge_data)
+    if preview:
+        # A preview shows both the change and why applying it would be refused.
+        change = None if FOREIGN_HOOK in reasons else _merge_preview(action, folder, merge, merge_data, installed)
+        return _merge_document(installed, hook, change, reasons)
+    if action == INSTALL and not reasons and not tool_file.ensure(data_root):
+        reasons = [NO_TOOL_FILE]
+    if reasons:
+        return _merge_document(installed, hook, None, reasons)
+    has_block = bool(merge_data and hookfiles.has_block(merge_data))
+    # A second install or a remove of an absent check writes nothing.
+    if action == INSTALL and not has_block:
+        _write(merge.hook, hookfiles.with_block(merge_data))
+    elif action == REMOVE and has_block:
+        content, _lines = hookfiles.without_block(merge_data)
+        if content is None:
+            # A hook this tool created and nobody added to goes away completely.
+            merge.hook.unlink()
+        else:
+            _write(merge.hook, content)
+    # Read back from disk, so "installed" reports what is there, not what was meant.
+    return _run_merge(STATUS, folder, data_root, False)

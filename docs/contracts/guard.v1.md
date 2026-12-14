@@ -2,6 +2,7 @@
 
 `translate.py guard <folder> status|install|remove [--preview] --json`
 `translate.py guard <folder> status|install|remove --target publish [--step ID] [--preview] --json`
+`translate.py guard <folder> status|install|remove --target merge [--preview] --json`
 
 The check that runs before every commit (`catalog_check <project> --staged`). An existing hook is
 chained, never replaced. The hook finds the tool through `<data>/tool.json`.
@@ -50,6 +51,33 @@ nothing.
 | `preview.by_hand` | boolean | The lines are for the person to add (the step kind cannot be changed safely) |
 
 Further reasons: `guard.refused.no_step`, `.unsupported_step`, `.no_commit_check`, `.publish_uses_it`.
+
+## Merge target
+
+`--target merge` puts the same marked block (marker line plus `sh "$(dirname "$0")/saropa-translate-check" || exit 1`)
+in the repository's `pre-merge-commit` hook. Git runs no pre-commit hook for a merge that completes without a
+conflict, so a clean merge of a branch with broken translations would otherwise land unchecked; a merge with
+conflicts still stops at the step that finishes it, where the commit check runs. The check script beside the hook
+is the same file as the commit check's, so `catalog_check <project> --staged` runs against the merged index.
+
+The hook location comes from git (`core.hooksPath` and linked work trees as for the commit hook). An existing
+`pre-merge-commit` hook is chained, never replaced; `remove` restores it byte for byte, and a hook this tool
+created is deleted. A second `install` changes nothing. The hook is per repository: it runs the check for every
+project the check script lists, so `remove` stops the merge check for all of them.
+
+The commit check of the project must be installed first (`guard.refused.no_commit_check`); while the merge hook
+calls the script the commit check cannot be removed (`guard.refused.merge_uses_it`). Every commit refusal applies
+too (`.not_git`, `.not_approved`, `.protected`, `.no_settings`, `.foreign_hook`, `.no_tool_file`). `status` and
+`--preview` write nothing.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `target` | `"merge"` | |
+| `installed` | boolean | The merge hook calls the check script and the script lists this project |
+| `hook` | string or null | Project-relative `pre-merge-commit` file |
+| `preview` | object or null | As for the commit target |
+
+Further reasons: `guard.refused.merge_uses_it`.
 
 ## Fixtures
 

@@ -272,7 +272,7 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
             if not covered_by_base:
                 row.missing += 1
             continue
-        if entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
+        if entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale, entry.english):
             row.identical_allowed += 1
             continue
         # A grammar fragment written the way its language needs (empty in ja/zh/ko) is done, not an empty value.

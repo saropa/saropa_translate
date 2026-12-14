@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HOOK_NAME = "pre-commit"
+# Git runs no pre-commit hook for a merge that needs no conflict resolution; it runs this one instead.
+MERGE_HOOK_NAME = "pre-merge-commit"
 # Set while a git hook or alias runs; inherited, they would point git at another repository.
 GIT_LOCATION_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
@@ -68,10 +70,11 @@ def _git(folder: Path, *args: str) -> str:
     return done.stdout.decode("utf-8", "replace").rstrip("\r\n")
 
 
-def find(folder: Path) -> Repo | None:
+def find(folder: Path, hook_name: str = HOOK_NAME) -> Repo | None:
     """The work tree holding *folder*, or None when it is not under git.
 
-    Raises GitError when there is a repository that git cannot read.
+    *hook_name* picks which hook file ``Repo.hook`` names; the default keeps every existing caller on the
+    pre-commit hook. Raises GitError when there is a repository that git cannot read.
     """
     folder = Path(folder).resolve()
     # Looked for on disk first: a plain folder needs no git program to be recognized.
@@ -84,4 +87,4 @@ def find(folder: Path) -> Repo | None:
     # Both answers may be relative to the folder git was started in, so start at the top.
     common = (top / _git(top, "rev-parse", "--git-common-dir")).resolve()
     hooks = (top / _git(top, "rev-parse", "--git-path", "hooks")).resolve()
-    return Repo(top, common, hooks / HOOK_NAME)
+    return Repo(top, common, hooks / hook_name)

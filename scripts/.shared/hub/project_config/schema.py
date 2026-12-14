@@ -35,6 +35,9 @@ Fields (``schema`` and ``resources`` are required)::
                    {"name": "Check keys", "script": "tools/check_keys.py",  # a project script (18b)
                     "args": ["--strict"], "cwd": "tools", "requires_python": ">=3.10",
                     "when": "check"}],                     # after | before | before_commit | check | manual
+     "gates": {"literals": {"include": ["lib/**/*.dart"], "exclude": ["lib/data/"]},   # optional (hub.gates)
+               "cdn_urls": {"files": ["scripts/**/*.py", "lib/**/*.dart"],
+                            "patterns": ["pub-[0-9a-f]+\\.r2\\.dev"]}},
      "context": {"description": "A contact manager for small teams",   # optional: sent in every
                  "audience": "Office staff, not technical"}}           # translation request
     A resource may also set ``"variety_fallback": "full" | "base"`` (WS27).
@@ -93,6 +96,9 @@ Why the rules:
   step may set ``cwd`` (a folder inside the project) and ``when``:
   ``after`` (default), ``before`` a translation run, ``check``, or
   ``manual`` (on demand only).
+* ``gates`` tunes the project gates (``hub.gates``): ``literals`` (``include`` globs of the Dart files to scan,
+  ``exclude`` path tokens or globs to skip) and ``cdn_urls`` (``files`` globs and ``patterns``, regular expressions
+  matching the public host). Absent keys use each gate's defaults; unknown blocks and keys are refused.
 * ``context`` describes the product (``description``) and who uses it
   (``audience``), so every translation request says what the text is for
   instead of "a software product". Both are optional plain text on one line
@@ -125,7 +131,17 @@ CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
               "dnt_terms", "register", "language_names", "english_variants",
-              "english_only", "varieties", "after_run", "context", "echo_key_patterns", "locale_lists")
+              "english_only", "varieties", "after_run", "context", "echo_key_patterns", "locale_lists",
+              # English texts (not keys) that may stay the same: ``{"universal": [...], "by_locale": {"de": [...]}}``.
+              "identical_allowed_values",
+              # Where the project gates (hub.gates) look: ``{"literals": {...}, "cdn_urls": {...}}``, see ``GATE_SETTINGS``.
+              "gates")
+# The blocks of ``gates`` and the keys each takes (all optional lists of text); anything else is refused as a typo.
+# ``literals``: ``include`` globs of the Dart files to scan, ``exclude`` path tokens or globs to skip.
+# ``cdn_urls``: ``files`` globs to scan and ``patterns`` (regular expressions) that match the public host.
+GATE_SETTINGS = {"literals": ("include", "exclude"), "cdn_urls": ("files", "patterns")}
+# Keys of the ``identical_allowed_values`` object; others are refused as typos.
+IDENTICAL_VALUES_KEYS = ("universal", "by_locale")
 # Keys of the ``english_variants`` object (WS24); others are refused as typos.
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys of one language's ``varieties`` object (WS27); others are refused as typos.
@@ -272,6 +288,32 @@ class IdenticalAllowed:
 def _fold(tag: str) -> str:
     """A locale tag for comparison: case and ``-``/``_`` do not matter."""
     return tag.replace("_", "-").lower()
+
+
+@dataclass(frozen=True)
+class IdenticalValues:
+    """English texts (values, not keys) that may stay the same in a language.
+
+    Why a second list beside ``identical_allowed``: a project that was set up with a list of allowed VALUES
+    ("OK", "GPS", a brand name) has no key patterns to give. ``universal`` texts are allowed in every
+    language; ``by_locale`` texts only in the language named. Compared on the English text with the outer
+    whitespace removed, as the project they came from did.
+    """
+
+    universal: frozenset[str] = frozenset()
+    by_locale: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+    def allows(self, locale: str, english: str) -> bool:
+        """True when *english* may stay the same in *locale* (exact language tag, case and ``-``/``_`` ignored)."""
+        text = english.strip()
+        # An empty text is never "listed": it would match every blank value.
+        if not text:
+            return False
+        if text in self.universal:
+            return True
+        wanted = _fold(locale)
+        # A text allowed for one language says nothing about another (a regional tag is its own language here).
+        return any(text in texts for tag, texts in self.by_locale.items() if _fold(tag) == wanted)
 
 
 @dataclass(frozen=True)
@@ -452,6 +494,10 @@ class ProjectConfig:
     echo_key_patterns: tuple[str, ...] | None = None
     # ``locale_lists``: the project's own files that list its languages, kept in step by ``hub.write.locale_register``.
     locale_lists: tuple[LocaleListFile, ...] = ()
+    # ``gates``: block name -> key -> the project's own lists (see ``GATE_SETTINGS``); absent blocks use the gate's defaults.
+    gates: Mapping[str, Mapping[str, tuple[str, ...]]] = field(default_factory=dict)
+    # ``identical_allowed_values``: English texts that may stay the same (by value, where ``identical_allowed`` is by key).
+    identical_values: IdenticalValues = field(default_factory=IdenticalValues)
 
     def english_only_ok(self, resource: str, key: str, locale: str) -> bool:
         """True when this key may be absent from the locale file (it stays English on purpose)."""
@@ -480,11 +526,17 @@ class ProjectConfig:
         """True when an approved exception covers this key (sets ``ValidateContext.parity_exception``)."""
         return any(p.matches(resource, key, locale) for p in self.parity_exceptions)
 
-    def identical_listed(self, resource: str, key: str, locale: str) -> bool:
-        """True when an ``identical_allowed`` entry covers this key (the project's own decision, any language)."""
-        return any(i.matches(resource, key, locale) for i in self.identical_allowed)
+    def identical_listed(self, resource: str, key: str, locale: str, english: str | None = None) -> bool:
+        """True when an ``identical_allowed`` entry covers this key, or the English *english* is a listed value.
 
-    def identical_ok(self, resource: str, key: str, locale: str) -> bool:
+        The value list (``identical_allowed_values``) is asked only when the caller has the English text at hand;
+        a caller without it keeps the key-only answer it always had.
+        """
+        if any(i.matches(resource, key, locale) for i in self.identical_allowed):
+            return True
+        return english is not None and self.identical_values.allows(locale, english)
+
+    def identical_ok(self, resource: str, key: str, locale: str, english: str | None = None) -> bool:
         """True when this key's value may equal English.
 
         Either a listed ``identical_allowed`` entry, or an echoed capital-city or landmark name: a key of
@@ -497,7 +549,7 @@ class ProjectConfig:
 
         # Fix: the patterns were fixed in shared code (capitalCity...); a project's own list now applies here.
         patterns = self.echo_key_patterns if self.echo_key_patterns is not None else ECHO_KEY_PATTERNS
-        return self.identical_listed(resource, key, locale) or echo_ok(key, locale, patterns=patterns)
+        return self.identical_listed(resource, key, locale, english) or echo_ok(key, locale, patterns=patterns)
 
 
 def config_path(project_root: Path) -> Path | None:
@@ -579,6 +631,8 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
     description, audience = _context(data.get("context", {}), problems)
     echo_patterns = _echo_patterns(data.get("echo_key_patterns"), problems)
     lists = _locale_lists(data.get("locale_lists", []), problems)
+    gate_settings = _gates(data.get("gates", {}), problems)
+    values = _identical_values(data.get("identical_allowed_values", {}), problems)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
@@ -588,7 +642,76 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
                          register_rules=tuple(rules), language_names=names,
                          english_only=tuple(english_only), varieties=variety_blocks,
                          after_run=tuple(after_run), app_description=description, app_audience=audience,
-                         echo_key_patterns=echo_patterns, locale_lists=tuple(lists))
+                         echo_key_patterns=echo_patterns, locale_lists=tuple(lists), identical_values=values,
+                         gates=gate_settings)
+
+
+def _identical_values(raw: object, problems: list[str]) -> IdenticalValues:
+    """The optional ``identical_allowed_values``; problems are appended, never raised.
+
+    Strict like the other lists: a typo in ``by_locale`` or a list holding a non-text entry is refused, so a
+    mistake never silently allows (or stops allowing) a text.
+    """
+    where = "identical_allowed_values"
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object")
+        return IdenticalValues()
+    for key in raw:
+        if key not in IDENTICAL_VALUES_KEYS:
+            problems.append(f"{where}.{key}: unknown key")
+    universal = frozenset(_text_list(raw.get("universal", []), f"{where}.universal", problems))
+    by_locale: dict[str, frozenset[str]] = {}
+    scoped = raw.get("by_locale", {})
+    if not isinstance(scoped, dict):
+        problems.append(f"{where}.by_locale: must map locale tags to lists of text")
+        return IdenticalValues(universal)
+    for tag, texts in scoped.items():
+        if not isinstance(tag, str) or not LOCALE_TAG.match(tag):
+            problems.append(f"{where}.by_locale.{tag}: needs a locale tag")
+            continue
+        by_locale[tag] = frozenset(_text_list(texts, f"{where}.by_locale.{tag}", problems))
+    return IdenticalValues(universal, by_locale)
+
+
+def _gates(raw: object, problems: list[str]) -> dict[str, dict[str, tuple[str, ...]]]:
+    """The optional ``gates`` object; problems are appended, never raised.
+
+    Strict like ``locale_lists``: a typo (``includes``) would silently scan the defaults, so an unknown block or
+    key is refused. File globs stay inside the project, and every pattern must compile, so a bad one fails here
+    and not on the first file it is tried on.
+    """
+    where = "gates"
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object")
+        return {}
+    out: dict[str, dict[str, tuple[str, ...]]] = {}
+    for block, body in raw.items():
+        if block not in GATE_SETTINGS:
+            problems.append(f"{where}.{block}: unknown gate; one of {', '.join(GATE_SETTINGS)}")
+            continue
+        if not isinstance(body, dict):
+            problems.append(f"{where}.{block}: must be an object")
+            continue
+        keys: dict[str, tuple[str, ...]] = {}
+        for key, value in body.items():
+            here = f"{where}.{block}.{key}"
+            if key not in GATE_SETTINGS[block]:
+                problems.append(f"{here}: unknown key; one of {', '.join(GATE_SETTINGS[block])}")
+                continue
+            found = _text_list(value, here, problems)
+            for i, item in enumerate(found):
+                # Globs are read from the project folder; an absolute or parent path would scan elsewhere.
+                if key in ("include", "files") and (item.startswith(("/", "\\")) or ".." in item.replace("\\", "/").split("/")
+                                                    or re.match(r"^[A-Za-z]:", item)):
+                    problems.append(f"{here}[{i}]: {item!r} must be a path inside the project")
+                if key == "patterns":
+                    try:
+                        re.compile(item)
+                    except re.error as exc:
+                        problems.append(f"{here}[{i}]: {item!r} is not a valid regular expression ({exc})")
+            keys[key] = tuple(found)
+        out[block] = keys
+    return out
 
 
 def _locale_lists(raw: object, problems: list[str]) -> list[LocaleListFile]:

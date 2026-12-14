@@ -228,7 +228,7 @@ def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, ent
     if entry.value is None:
         return []
     # English allowed here, or English the project left in place on purpose: not checked.
-    if entry.value == entry.english and (project.config.identical_ok(res.name, entry.key, ref.locale)
+    if entry.value == entry.english and (project.config.identical_ok(res.name, entry.key, ref.locale, entry.english)
                                          or entry.meta.get(adapter_base.ENGLISH_FALLBACK)):
         return []
     sid = StringId(ref.path, entry.key, ref.locale)
@@ -248,7 +248,7 @@ def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, ent
     grouped: dict[str, list[Finding]] = {}
     for item in judged:
         grouped.setdefault(kinds.kind_of(item), []).append(item)
-    identical_ok = project.config.identical_ok(res.name, entry.key, ref.locale)
+    identical_ok = project.config.identical_ok(res.name, entry.key, ref.locale, entry.english)
     rows = []
     for kind, found in grouped.items():
         # Warnings only: the text is not broken, so there is nothing to repair.

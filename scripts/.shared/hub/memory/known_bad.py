@@ -66,6 +66,40 @@ class KnownBadStore:
             raise ValueError("a known-bad record needs a reason")
         return self._append(sid, REJECT, value, actor, reason=reason, finding_id=finding_id)
 
+    def latest_actions(self) -> dict[tuple[StringId, str], str]:
+        """``(string, value) -> reject or withdraw``: the newest action recorded for each value of each string.
+
+        Lets an importer tell a value already rejected (nothing to add) from one the owner withdrew (not
+        rejected again behind the owner's back) without asking per record.
+        """
+        latest: dict[tuple[StringId, str], str] = {}
+        for rec in self._cache.all():
+            latest[(StringId.of(rec), rec["value"])] = rec["action"]
+        return latest
+
+    def reject_many(self, entries: list[tuple[StringId, str, str, str, dict]]) -> int:
+        """Record every ``(string, value, reason, actor, extra)`` of *entries* as bad in ONE append; returns how many.
+
+        Why one append: a legacy import brings in tens of thousands of rejections, and ``reject`` appends (and
+        syncs) per record. Every record still passes the same rule as ``reject`` (a reason is required); *extra*
+        holds additional record fields (where the rejection came from) and may carry ``time`` to keep the
+        original date. Nothing is written when *entries* is empty or when any reason is blank.
+        """
+        records = []
+        for sid, value, reason, actor, extra in entries:
+            if not reason or not reason.strip():
+                raise ValueError("a known-bad record needs a reason")
+            rec = {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "action": REJECT, "actor": actor,
+                   "value": value, "value_hash": value_hash(value), **sid.fields(), "reason": reason}
+            # The caller's fields come last so a kept original time replaces the import time.
+            rec.update(extra)
+            records.append(rec)
+        if records:
+            _jsonl.append_records(self.path, records)
+            # The next query must include these records.
+            self._cache.forget()
+        return len(records)
+
     def withdraw(self, sid: StringId, value: str, reason: str, actor: str) -> dict:
         """End a rejection of *value* for *sid*."""
         # Same rule as reject: history must say why.

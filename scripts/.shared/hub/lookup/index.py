@@ -260,7 +260,7 @@ class ProjectIndex:
         row["value"] = entry.value
         same = entry.value == entry.english
         # Allowed to equal English, or recorded English left as it is: nothing to validate.
-        if same and (config.identical_ok(spec.name, key, ref.locale) or entry.meta.get(base.ENGLISH_FALLBACK)):
+        if same and (config.identical_ok(spec.name, key, ref.locale, entry.english) or entry.meta.get(base.ENGLISH_FALLBACK)):
             return row
         context = ValidateContext(locale=ref.locale, profile=spec.profile or entry.profile,
                                   dnt_terms=config.dnt_terms,

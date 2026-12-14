@@ -14,7 +14,7 @@
   "guard.refused.unsupported_step": "This publish step cannot be changed safely. Add the line shown by hand.",
   "guard.refused.no_commit_check": "Add the commit check first. The publish check runs the same check script.",
   "guard.refused.publish_uses_it": "A publish step runs this check. Remove the publish check first.",
-  "guard.opt.target": "commit (the default) or publish: which step runs the check",
+  "guard.opt.target": "commit (the default), merge or publish: which step runs the check",
   "guard.opt.step": "with --target publish: the step to change (its file, or package.json#<script>); default the first found",
   "guard.would.by_hand": "Add this line to {file} by hand:",
   "guard.state.publish_on": "The check runs before this publish step ({file}).",
@@ -27,5 +27,8 @@
   "guard.error.not_folder": "Not a folder: {folder}",
   "guard.error.failed": "The commit check could not be read or changed: {detail}",
   "guard.hook.no_tool": "Saropa Translate: commit stopped. The location of the tool is not recorded on this PC; open the project with the Saropa Translate extension once.",
-  "guard.hook.tool_gone": "Saropa Translate: commit stopped. The recorded tool or Python no longer exists; open the project with the Saropa Translate extension once."
+  "guard.hook.tool_gone": "Saropa Translate: commit stopped. The recorded tool or Python no longer exists; open the project with the Saropa Translate extension once.",
+  "guard.refused.merge_uses_it": "The merge check runs this check script. Remove the merge check first.",
+  "guard.state.merge_on": "The check runs before a merge is committed ({file}).",
+  "guard.state.merge_off": "No check runs before a merge is committed in this repository ({file})."
 }

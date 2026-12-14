@@ -220,7 +220,10 @@ MANAGED = ("locales", "resources", "dnt_terms", "english_only",
            # UI plan 9.6: the project's own steps after a translation run.
            "after_run",
            # The product description and audience of every translation request.
-           "context")
+           "context",
+           # Legacy import: English texts allowed to stay the same (by value), and the key classes whose English
+           # echo is right; both are written by ``legacy_import`` and must reach the project on Save to Project.
+           "identical_allowed_values", "echo_key_patterns")
 # Managed keys an op can remove entirely (no rule left): absent from the copy means removed on save.
 # ``context`` too: clearing the description and audience removes the key, and the save must remove it as well.
 _REMOVABLE = ("register", "context")
@@ -1738,12 +1741,27 @@ def _variety_lines(data: Mapping) -> list[str]:
 
 
 # Plan step 8: the save preview lists the new project choices too, each as plain lines.
+def _identical_value_lines(block: object) -> list[str]:
+    """The ``identical_allowed_values`` setting as lines for the save preview: ``text`` or ``tag: text``."""
+    if not isinstance(block, Mapping):
+        return []
+    lines = [str(text) for text in block.get("universal") or []]
+    for tag, texts in (block.get("by_locale") or {}).items():
+        lines += [f"{tag}: {text}" for text in texts]
+    return lines
+
+
 _CHOICE_DIFFS = (
     ("language_names", lambda d: [f"{k}: {v}" for k, v in (d.get("language_names") or {}).items()]),
     ("register", _tone_lines),
     ("english_variants", _variant_lines),
     ("parity_exceptions", lambda d: [i.get("key", "") for i in d.get("parity_exceptions", [])]),
     ("identical_allowed", lambda d: [i.get("key", "") for i in d.get("identical_allowed", [])]),
+    # Legacy import: the allowed English texts (every language first, then one line per language and text) and the
+    # key classes whose English echo is right. Without an entry here a save of only these would find nothing to
+    # write, and would then remove the tool's copy that holds them.
+    ("identical_allowed_values", lambda d: _identical_value_lines(d.get("identical_allowed_values"))),
+    ("echo_key_patterns", lambda d: [str(p) for p in d.get("echo_key_patterns") or []]),
     ("glossary", lambda d: [r.get("term", "") for r in _glossary_view(d)]),
     # WS27 task 11: the regional variety choices, one line per setting.
     ("varieties", lambda d: _variety_lines(d)),

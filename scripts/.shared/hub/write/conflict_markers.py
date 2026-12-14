@@ -529,7 +529,7 @@ def _judge_for(project: ProjectRef, resource, adapter, ref, sources) -> _Judge:
             continue
     config = project.config
     return _Judge(english, profiles, ref.locale, config.dnt_terms,
-                  lambda key: config.identical_ok(resource.name, key, ref.locale))
+                  lambda key: config.identical_ok(resource.name, key, ref.locale, english.get(key)))
 
 
 def _read(project: ProjectRef, ref: adapter_base.ResourceRef) -> bytes:
