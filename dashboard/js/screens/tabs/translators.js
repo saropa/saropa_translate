@@ -232,6 +232,23 @@
       return button;
     }
 
+    /**
+     * A refused write in the row that asked. The tool's text alone said only why (rule 7.11 gap: no what-to-do, no
+     * button), so the card now says what failed, the tool's reason, what to do, and offers Try Again, which reopens the
+     * row's first form tool (or re-runs Check Meaning) so the person can correct the input and send it again.
+     */
+    function errorNode(row, error) {
+      const order = ["edit", "fine", "allowDiff", "glossary", "meaning"];
+      const first = order.filter(function (a) { return offers(row, a); })[0] || null;
+      const retry = first ? kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh", busyOnClick: false,
+        disabled: isBusy(row), onClick: function () { rowAction(currentRow(row.id) || row, first); } }) : null;
+      return kit.statusFrame(el("div", { class: "pr-miss-error", role: "status" }, [
+        el("p", { text: t("translators.error.what") }),
+        el("p", { class: "kit-muted", text: error }),
+        el("p", { text: t("translators.error.todo") }),
+        retry]), "problem");
+    }
+
     /** One problem row: its texts, why it is listed, the hand tools, the open forms and the lines of its last click. */
     function rowNode(row) {
       const tick = el("input", { type: "checkbox", class: "tr-tick", "aria-label": t("translators.row.tick", { row: row.key }) });
@@ -268,7 +285,7 @@
           kit.button({ label: t("problems.note.save"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })]), "ok") : null,
         // A refused write says why in the row that asked; the row keeps its tools, so the line has its way out beside it.
-        error ? kit.statusFrame(el("p", { class: "pr-miss-error", role: "status", text: error }), "problem") : null,
+        error ? errorNode(row, error) : null,
         kit.runSlot("row:" + row.id)]);
     }
 
@@ -335,7 +352,11 @@
         } }));
       } else {
         buttons.push(kit.button({ label: t("translators.tick_all"), kind: "secondary", icon: "check-all", busyOnClick: false, onClick: function () {
-          rows.filter(function (r) { return offers(r, "fine"); }).forEach(function (r) { ticked[r.id] = true; });
+          // Only the rows drawn (the first PAGE or "Show More" count per language) are ticked: a click on Select All
+          // Shown must never mark rows the person cannot see (400 rows with 50 shown ticked all 400 before).
+          groups().forEach(function (g) {
+            g.rows.slice(0, shown[g.locale] || PAGE).forEach(function (r) { if (offers(r, "fine")) { ticked[r.id] = true; } });
+          });
           drawList();
           drawBulk();
         } }));

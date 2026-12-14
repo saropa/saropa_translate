@@ -84,7 +84,9 @@ export const controller: TabController = {
     // Only the hand tools, the Undo of their lines and the notice's Allow Changes belong here.
     if (!FORWARDED_OPS.includes(op)) {
       // A forged or stale op still gets a visible answer (no silent clicks); it names where the tool is.
-      ctx.notice?.(ctx.t("That action is not part of For Translators. Use the Problems tab."));
+      // The line alone had no fix (rule 7.11): Open Problems switches to the tab that owns the action, in the same card.
+      ctx.notice?.(ctx.t("That action is not part of For Translators. Use the Problems tab."),
+        { label: ctx.t("Open Problems"), tab: "problems" });
       ctx.refresh();
       return;
     }

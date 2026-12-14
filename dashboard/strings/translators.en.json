@@ -8,5 +8,7 @@
   "translators.row.tick": "Select {row}",
   "translators.row.translation": "Translation",
   "translators.action.meaning": "Check Meaning with Model",
-  "translators.tick_all": "Select All Shown"
+  "translators.tick_all": "Select All Shown",
+  "translators.error.what": "This change was not saved.",
+  "translators.error.todo": "Correct the text or the choice and send it again. Try Again reopens the tool on this row."
 }

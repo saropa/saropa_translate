@@ -69,6 +69,14 @@ describe("For Translators: the controller", () => {
     assert.match(lines[0], /Use the Problems tab/);
   });
 
+  it("the refusal line carries an Open Problems button (no warning without its fix)", async () => {
+    const r = rig();
+    const fixes: unknown[] = [];
+    (r.ctx as { notice?: (line: string, fix?: unknown) => void }).notice = (_line, fix) => { fixes.push(fix); };
+    await controller.handle("fix", { ids: [] }, r.ctx);
+    assert.deepEqual(fixes, [{ label: "Open Problems", tab: "problems" }]);
+  });
+
   it("declares every moved control, so the inventory finds each one on this tab", () => {
     const labels = controller.controls.map((c) => c.label);
     for (const label of ["Edit", "It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model", "Allow Changes"]) {
@@ -258,6 +266,33 @@ describe("For Translators: the screen", () => {
     const sent = s.ops().pop()!;
     assert.equal(sent.op, "fine");
     assert.deepEqual((sent.args as { ids: string[] }).ids.slice().sort(), fineRows.map((r) => r.id).sort());
+  });
+
+  it("Select All Shown ticks only the drawn rows: 400 rows, 50 drawn, 50 ticked", () => {
+    const s = screen();
+    const m = model();
+    const template = m.rows.filter((r) => (r.translatorActions || []).includes("fine"))[0];
+    // 400 rows of one language that all offer It's Fine; only the first PAGE (50) are built.
+    const rows = Array.from({ length: 400 }, (_v, i) => ({ ...template, id: `bulk-${i}`, key: `key${i}` }));
+    s.show({ ...m, rows });
+    buttons(s.panel(), "Select All Shown")[0].click();
+    const mark = s.panel().findAll((el) => el.tagName === "button" && /^Mark [\d,]+ as Fine$/.test(el.textContent) && shown(el))[0];
+    assert.equal(mark.textContent, "Mark 50 as Fine");
+    mark.click();
+    const ids = (s.ops().pop()!.args as { ids: string[] }).ids;
+    assert.deepEqual(ids.slice().sort(), rows.slice(0, 50).map((r) => r.id).sort());
+  });
+
+  it("a row error says what failed, why, what to do, and has Try Again that reopens the tool", () => {
+    const s = screen();
+    const m = model();
+    s.show({ ...m, errors: { "p-07a8a3536d3d47fe": "The value is not valid for this op." } });
+    const r = row(s.panel(), "p-07a8a3536d3d47fe");
+    assert.ok(r.textContent.includes("This change was not saved."));
+    assert.ok(r.textContent.includes("The value is not valid for this op."));
+    assert.ok(r.textContent.includes("Try Again reopens the tool on this row."));
+    buttons(r, "Try Again")[0].click();
+    assert.equal(row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "textarea").length, 1);
   });
 
   it("a refused write says why in its row and the row keeps its tools; a notice with Allow Changes carries the button", () => {
