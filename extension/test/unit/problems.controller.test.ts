@@ -322,23 +322,24 @@ function r0Refs(ref: string): boolean {
 }
 
 describe("Problems actions", () => {
-  // Plan 4.7a R-P11, R-P14: Fix asked "Write N fixes?" and also wrote the plural suggestion flagged for review. It
-  // now runs on its click (backup and Undo instead of a confirm) and writes only the fixes that need no checking.
-  it("Fix by rule runs at once, writes only the fixes that need no checking and drops the written rows", async () => {
+  // Plan 4.7a R-P11: Fix runs on its click (backup and Undo instead of a confirm). Owner decision (2026-12-14): "There is
+  // no person! The tool has to fix these." The plural fix the tool used to hold for a person's Accept is written too.
+  it("Fix by rule runs at once, writes every fix (the plural one included) and drops the written rows", async () => {
     const sel = captureSelect();
     try {
       const r = rig({ outcome: () => ({ json: fixture("repair-apply.partial.json"), ok: false, code: 1 }) });
       const fixable = r.state().rows.filter((x) => x.repair).map((x) => x.id);
       await controller.handle("fix", { ids: fixable }, r.ctx);
       assert.equal(r.confirms.length, 0, "no confirm before a fix by rule");
-      assert.deepEqual(JSON.parse(sel.texts[0]), ["r-cf02e30e93e799a2"], "the flagged plural suggestion is not written");
+      assert.deepEqual([...JSON.parse(sel.texts[0])].sort(), ["r-1eedd2bae29ffd39", "r-cf02e30e93e799a2"],
+        "the plural fix is written with the rest");
       assert.deepEqual(sel.removed, ["SELECT.json"]);
       const run = r.runs[0];
       assert.deepEqual(run.args, ["repair", "--apply", "--select", "SELECT.json", "--json", "--", "my_app"]);
       assert.equal(run.writesProject, true);
       assert.equal(run.ownerGo, undefined, "a fix runs no model");
       const s = r.state();
-      // Written: gone at once. The suggestion to check stays. The busy list empties.
+      // Written: gone at once. The plural fix the tool did not write this time (not in `written`) stays. The busy list empties.
       assert.ok(!s.rows.some((x) => x.id === "p-d68b22b2b420118f"));
       assert.ok(s.rows.some((x) => x.id === "p-7690cf30b2fb2895"));
       assert.deepEqual(s.busy, []);
@@ -353,34 +354,16 @@ describe("Problems actions", () => {
     }
   });
 
-  it("Fix on only suggestions to check writes nothing and names Accept as the way", async () => {
-    const r = rig();
-    await controller.handle("fix", { ids: ["p-7690cf30b2fb2895"] }, r.ctx);
-    assert.equal(r.runs.length + r.confirms.length, 0);
-    assert.equal(r.state().notice!.tone, "warn");
-    assert.match(r.state().notice!.text, /use Accept on its row/);
-  });
-
-  // R-P14: a plural suggestion is written only from its own Accept; Reject writes nothing and moves the text to
-  // the ones written by hand, saying why on the row.
-  it("Accept writes the read suggestion; Reject sets it aside and the row says why with Edit", async () => {
+  // Owner decision (2026-12-14): no fix waits for a person to read it, so Fix on a plural fix writes it.
+  it("Fix on a plural fix writes it like any other fix", async () => {
     const sel = captureSelect();
     try {
       const r = rig({ outcome: () => ({ json: { schema: "repair-apply.v1", written: ["r-1eedd2bae29ffd39"], refused: [], backup: "B\\repair-x" } }) });
-      await controller.handle("accept", { ids: ["p-7690cf30b2fb2895", "p-d68b22b2b420118f"] }, r.ctx);
+      await controller.handle("fix", { ids: ["p-7690cf30b2fb2895"] }, r.ctx);
       assert.equal(r.confirms.length, 0);
-      assert.deepEqual(JSON.parse(sel.texts[0]), ["r-1eedd2bae29ffd39"], "only the flagged suggestion is accepted");
+      assert.deepEqual(JSON.parse(sel.texts[0]), ["r-1eedd2bae29ffd39"]);
       assert.ok(!r.state().rows.some((x) => x.id === "p-7690cf30b2fb2895"));
       assert.equal(r.state().undos.length, 1);
-      // A second check brings the suggestion back; Reject turns it down without a run.
-      r.checks.project = passed("project", fixture<ProjectCheck>("project-check.ok.json"), LATER);
-      const runs = r.runs.length;
-      await controller.handle("reject", { id: "p-7690cf30b2fb2895" }, r.ctx);
-      assert.equal(r.runs.length, runs, "Reject runs nothing");
-      const row = r.state().rows.find((x) => x.id === "p-7690cf30b2fb2895")!;
-      assert.equal(row.repair, null);
-      assert.deepEqual(row.skip, { reasonKey: "rejected", reason: null });
-      assert.ok(!row.actions.includes("fix") && row.actions.includes("edit"));
     } finally {
       sel.restore();
     }
@@ -1189,7 +1172,8 @@ describe("Problems guided path", () => {
   it("the tab's path counts every broken text, and progress moves when a fix by rule is written", async () => {
     const sel = captureSelect();
     try {
-      const r = rig({ outcome: () => ({ json: { schema: "repair-apply.v1", written: ["r-cf02e30e93e799a2"], refused: [], backup: "B/repair-x" } }) });
+      // Owner decision (2026-12-14): the plural fix is a fix by rule too, so both fixable texts are in the rule step.
+      const r = rig({ outcome: () => ({ json: { schema: "repair-apply.v1", written: ["r-cf02e30e93e799a2", "r-1eedd2bae29ffd39"], refused: [], backup: "B/repair-x" } }) });
       const before = r.state().path!;
       assert.equal(before.level, "broken");
       assert.equal(before.steps.reduce((n, s) => n + s.texts, 0) + before.unlisted, r.state().totals.broken);
@@ -1197,7 +1181,8 @@ describe("Problems guided path", () => {
       const rule = before.steps.find((s) => s.id === "rule")!;
       await controller.handle("fix", { ids: rule.ids }, r.ctx);
       const after = r.state().path!;
-      assert.deepEqual([after.done, after.total, after.left], [1, before.total, before.left - 1]);
+      assert.ok(rule.texts >= 2, "the plural fix's text is in the rule step");
+      assert.deepEqual([after.done, after.total, after.left], [rule.texts, before.total, before.left - rule.texts]);
       assert.equal(after.steps.find((s) => s.id === "rule")!.texts, 0);
     } finally {
       sel.restore();

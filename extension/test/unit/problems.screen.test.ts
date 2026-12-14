@@ -265,18 +265,15 @@ describe("Problems screen: the list", () => {
 
 
 
-  it("a suggestion to check says what to check and offers Accept, Edit and Reject, never Fix", () => {
+  // Owner decision (2026-12-14): "There is no person! The tool has to fix these." A plural fix is a Fix like any other.
+  it("a plural fix offers Fix and Edit, never Accept or Reject", () => {
     const s = screen();
     s.show(model());
     openGroups(s.panel());
     const r = row(s.panel(), "p-7690cf30b2fb2895");
-    assert.ok(r.textContent.includes("Check that each plural form has the right word for its numbers."));
-    assert.ok(!r.textContent.includes("Read before writing"));
-    assert.equal(buttons(r, "Fix").length, 0);
-    buttons(r, "Accept")[0].click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"], row: "p-7690cf30b2fb2895" } });
-    buttons(r, "Reject")[0].click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "reject", args: { id: "p-7690cf30b2fb2895" } });
+    assert.equal(buttons(r, "Accept").length + buttons(r, "Reject").length, 0);
+    buttons(r, "Fix")[0].click();
+    assert.equal(s.ops().pop()!.op, "fix");
     assert.equal(buttons(r, "Edit").length, 1);
   });
 
@@ -1304,7 +1301,8 @@ describe("Problems screen: walk fixes", () => {
     const good = fixture("project-check.ok.json");
     s.show(model({ checks: { project: { kind: "project", at: "2026-11-30T14:05:00Z", ok: false, data: null,
       lastGood: { at: "2026-11-30T13:00:00Z", data: good }, error: { line: "The check did not finish." } } } }));
-    const fix = buttons(s.panel(), "Fix 1 Text by Rule")[0];
+    // Both fixable texts, the plural one included (owner decision 2026-12-14).
+    const fix = buttons(s.panel(), "Fix 2 Texts by Rule")[0];
     assert.ok(fix.disabled);
     assert.match(fix.getAttribute("title") || "", /The last check failed/);
   });
@@ -1330,9 +1328,10 @@ describe("Problems screen: walk fixes", () => {
     s.show(m);
     s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Must Fix"))[0].click();
     s.panel().findAll((el) => el.tagName === "button" && /^Select All \d+ in This View$/.test(el.textContent) && shown(el))[0].click();
-    // The bulk bar and the group's own action both name one text; neither counts the two rows.
-    assert.ok(buttons(s.panel(), "Fix 1 by Rule").length >= 1);
-    assert.equal(buttons(s.panel(), "Fix 2 by Rule").length, 0);
+    // The bulk bar names the texts, not the rows: the two rows of one text count once (plus the plural fix's text, a
+    // fix by rule since the owner decision of 2026-12-14).
+    assert.ok(buttons(s.panel(), "Fix 2 by Rule").length >= 1);
+    assert.equal(buttons(s.panel(), "Fix 3 by Rule").length, 0);
   });
 });
 

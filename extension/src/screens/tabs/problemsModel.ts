@@ -806,8 +806,11 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       ...(p.blowup && (p.checks || []).includes(BLOWUP_CHECK) ? { blowup: { limit: p.blowup.limit, length: p.blowup.length } } : {}),
       where: placesOf(p).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })),
       file: translationPlace(p, ref),
+      // Owner decision (2026-12-14): "There is no person! The tool has to fix these." A repair the tool flags for review
+      // (a plural form copied from another) passed the same checks as every other repair, so it is written with the
+      // fixes by rule: no row waits for a person to read and Accept it. The field stays for the screen's shape.
       repair: repair ? { id: repair.id, kind: repair.kind, before: repair.before, after: repair.after, highlight: repair.highlight,
-        needsReview: !!repair.needs_review } : null,
+        needsReview: false } : null,
       // An older tool sends no sentence: null, never the raw key as words.
       skip: skip ? { reasonKey: skip.reason_key, reason: skip.reason || null } : null,
       dynamic: false,

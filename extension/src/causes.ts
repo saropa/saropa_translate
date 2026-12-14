@@ -565,7 +565,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "run_cleanup": {
       // Owner decision (2026-12-13): every run that ended well fixes by rule what it can by itself (hub cli.run
       // clean_up_after) and writes what still fails to the hand-over file. The file's full path is in the line and
-      // the button copies it, so the file can be handed to an AI or a person by its path.
+      // the button copies it, so the file can be handed to an AI by its path.
       const count = (name: string) => (typeof f[name] === "number" ? f[name] as number : 0);
       const fixed = count("fixed");
       const left = count("left");
@@ -575,7 +575,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       if (file && left) {
         return made(both(left === 1 ? t("1 text still fails. It is listed in the hand-over file: {file}", { file })
           : t("{count} texts still fail. They are listed in the hand-over file: {file}", { count: left, file })),
-          t("Give that file to an AI or a person to fix."), { label: t("Copy Path"), copy: file });
+          t("Give that file to an AI to fix."), { label: t("Copy Path"), copy: file });
       }
       if (raw) {
         return made(both(t("The clean-up after the run did not finish: {detail}", { detail })), t("Run the check again on Problems."), problems());

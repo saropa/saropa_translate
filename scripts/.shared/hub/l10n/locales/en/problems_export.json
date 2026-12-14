@@ -27,7 +27,7 @@
   "problems_export.instructions.7": "suggested is a fix made by fixed rules, or null. When needs_review is true, read it before using it. skip_reason says why a broken text has no suggestion.",
   "problems_export.instructions.8": "Leave out any text that is already right, and list those texts with the reason in a separate note, not in overrides. One answer applies to every file that holds that key in that language, unless the item names the file in resource.",
   "problems_export.instructions.9": "The texts under unused are not used by the code. They need no translation.",
-  "problems_export.failed.help": "Save the failed translations of a project as a report for an AI or a translator (reads the project only, no model)",
+  "problems_export.failed.help": "Save the failed translations of a project as a report for an AI (reads the project only, no model)",
   "problems_export.failed.opt.no_save": "print the result only; save no report",
   "problems_export.failed.error.save": "Cannot save the failed translations report: {error}",
   "problems_export.failed.done": "{items} failed translations in {languages} languages.",

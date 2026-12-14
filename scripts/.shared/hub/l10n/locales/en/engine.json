@@ -65,7 +65,7 @@
   "engine.run.stopped": "The run stopped early ({reason}); run it again to continue.",
   "engine.run.paused": "Paused: {written} written, {left} still to do. Run the same command again to resume.",
   "engine.run.cleanup_fixed": "Fixed by rule after the run: {count} texts. Undo: the backup is in {backup}",
-  "engine.run.cleanup_left": "Still failing: {count} texts. Hand-over file for an AI or a person: {file}",
+  "engine.run.cleanup_left": "Still failing: {count} texts. Hand-over file for an AI: {file}",
   "engine.run.cleanup_none": "Nothing is left failing in this project.",
   "engine.run.cleanup_error": "The clean-up after the run did not finish: {error}",
   "engine.run.restored": "Restored by the run-end check: {line}",
