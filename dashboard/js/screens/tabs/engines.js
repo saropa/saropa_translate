@@ -1545,7 +1545,7 @@
   }
 
   /**
-   * A labelled expander inside an open section (UI density limit: an opened section shows about six controls, the
+   * A labeled expander inside an open section (UI density limit: an opened section shows about six controls, the
    * rest sit one click deeper). Nothing is removed: what used to stand open in the section is the body of this
    * expander, and its header says what is inside, with a count where there is one. It opens by itself while its
    * content holds a warning, a question or a running step (style guide 7.11: a warning is never hidden from its
@@ -1753,7 +1753,7 @@
     let engines = null;
     // The tab's closed sections by name: models, signin, online, folders.
     const sections = {};
-    // The labelled expanders inside the sections by name: llama, settings, online, files, cleanup, about.
+    // The labeled expanders inside the sections by name: llama, settings, online, files, cleanup, about.
     const mores = {};
     // The service rows past the first few, drawn inside the online expander.
     let moreEngines = null;
@@ -2289,7 +2289,7 @@
         ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
         ["models", "signin", "online", "speed", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
         // The usable models, then the larger model under its own title, then the closed groups.
-        // Density limit: the first rows, then three labelled expanders (more models, the larger model, backup models
+        // Density limit: the first rows, then three labeled expanders (more models, the larger model, backup models
         // and memory). Everything that stood open before is still in the section, one click deeper.
         ["tableTop", "machine", "models-list", "models-folded", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
         sections.models.body.appendChild(mores.llama.node);
@@ -2307,7 +2307,7 @@
         parts["engines-more-list"].appendChild(moreEngines.node);
         // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
         // Density limit: the change-folder control stays in the section; the Ollama files, the cleanup and the model
-        // list's background each sit in a labelled expander.
+        // list's background each sit in a labeled expander.
         sections.folders.body.appendChild(part("diskFolder"));
         ["files", "cleanup", "about"].forEach(function (name) { sections.folders.body.appendChild(mores[name].node); });
         ["ollamaData", "program"].forEach(function (name) { mores.files.body.appendChild(part(name)); });

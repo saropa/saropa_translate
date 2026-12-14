@@ -3,7 +3,7 @@
  *
  * Density limit (owner: screens are too dense): the default state shows one main button and at most six controls,
  * the Add pick list and button counting as two, and no information is removed; everything that left the surface
- * is one click away in a labelled fold or behind an (i) tooltip. Fold nesting is one level: a fold holds flat
+ * is one click away in a labeled fold or behind an (i) tooltip. Fold nesting is one level: a fold holds flat
  * sections (a small title, never another fold), so the shared builders' inner folds are flattened by flattenFolds.
  *
  * Parts, in order:

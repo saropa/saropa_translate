@@ -4,7 +4,7 @@
  * its view model and sends back what the user did.
  *
  * Layout, top to bottom (one primary button, style guide 2; density limit: at most six controls in the
- * default state, not counting the list's own rows, and nothing removed, only moved behind a labelled place):
+ * default state, not counting the list's own rows, and nothing removed, only moved behind a labeled place):
  *   the "Projects" picker (developers only; this project is the default);
  *   for developers, a warning when the project's old generator would undo texts;
  *   the headline (what waits, when it was checked, and the tab's one primary button beside it: Redo

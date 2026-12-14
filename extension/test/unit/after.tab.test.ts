@@ -393,6 +393,30 @@ describe("after translating screen", () => {
     console.log("visible controls: two steps " + two.length + ", no steps " + none.length + ", four steps " + four.length);
   });
 
+  // Rule 7.11: a warning shows its fix in the same card in plain view. A step that is off and whose last run failed
+  // used to show the marker with Allow Step only inside the closed Details fold.
+  it("a not-allowed step with a failed last run shows Allow Step in plain view, once, within the control limit", () => {
+    const base = afterState(fakeCtx(withSteps()).ctx);
+    const failed = { status: "failed", result: "exit 1", seconds: 1.2, finished: "2026-12-04T15:00:00Z", log: "L", logRef: "ref" };
+    const steps = base.afterRun.steps.map((x, i) => (i === 0 ? { ...x, enabled: false, last: failed } : x));
+    const s = screen(stateFor({ afterRun: { ...base.afterRun, steps } }));
+    assert.deepEqual(s.errors, []);
+    const seen = visibleControls(s.root);
+    assert.equal(seen.filter((c) => c === "Allow Step").length, 1, seen.join(" | "));
+    assert.ok(seen.length <= 6, seen.join(" | "));
+    // The visible button is the one beside the marker, and it sends the allow message.
+    s.buttons("Allow Step")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "after", op: "afterAllow", args: { name: "regen" } });
+    console.log("visible controls with a failed, not-allowed step: " + seen.length);
+  });
+
+  it("a step with a bad Python says where its fix is, and the Python list is open", () => {
+    const s = screen({ ...afterState(fakeCtx(withScript({ ok: false, problem: "wrong_version", problem_text: "Wrong version." })).ctx), confirm: null });
+    assert.ok(s.root.textContent.includes("choose another in the Python list below"));
+    const seen = visibleControls(s.root);
+    assert.ok(seen.some((c) => c.startsWith("The Python that runs")), seen.join(" | "));
+  });
+
   it("the last automatic run's failed Git step says so with Open Commit; waiting is nothing is drawn while it waits", () => {
     const base = afterState(fakeCtx(withSteps()).ctx);
     const failed = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: false,

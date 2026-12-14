@@ -104,6 +104,6 @@
   "after.state_on": "On: runs by itself after translating.",
   "after.state_on_before": "On: runs by itself before translating.",
   "after.state_off": "Off.",
-  "after.python_bad": "Its Python needs fixing: open Details.",
+  "after.python_bad": "Its Python needs fixing: choose another in the Python list below.",
   "after.more": "More"
 }

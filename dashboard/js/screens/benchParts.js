@@ -1,6 +1,6 @@
 /*
  * Parts shared by Setup > Compare Models (tabs/benchmark.js) and the Speed test section of Setup > Engine
- * (tabs/engines.js): a language's name, a date, the labelled checkbox and pick list, and the speed test itself
+ * (tabs/engines.js): a language's name, a date, the labeled checkbox and pick list, and the speed test itself
  * (extension side: screens/tabs/benchmarkSpeed.ts). Kept once, so both screens spell and behave the same.
  *
  * Text goes in with textContent only (kit.el). Loaded after kit.js and before the two tabs.
@@ -35,7 +35,7 @@
     return new Date(ms).toLocaleDateString(readerLanguage(), { month: "short", day: "numeric", year: "numeric" });
   }
 
-  /** A labelled checkbox or radio button that reports its new value. `key` lets a redraw keep the keyboard on it. */
+  /** A labeled checkbox or radio button that reports its new value. `key` lets a redraw keep the keyboard on it. */
   function choice(type, name, key, checked, locked, label, onChange) {
     const input = el("input", { type: type, name: name, dataset: { key: key } });
     input.checked = checked;
@@ -44,7 +44,7 @@
     return el("label", { class: "bench-choice" }, [input, label]);
   }
 
-  /** A labelled pick list. options: [[value, text]]. */
+  /** A labeled pick list. options: [[value, text]]. */
   function pick(key, label, options, chosen, locked, onChange) {
     const select = el("select", { class: "bench-select", dataset: { key: key }, "aria-label": label },
       options.map(function (o) { return el("option", { value: o[0], selected: o[0] === chosen, text: o[1] }); }));
@@ -99,7 +99,7 @@
       return ref ? kit.button({ label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
     };
     const rated = result.rows.some(function (r) { return r.wrong !== null; });
-    // Density limit: the table and the judging-sheet and report buttons sit in one labelled expander, so a finished
+    // Density limit: the table and the judging-sheet and report buttons sit in one labeled expander, so a finished
     // test shows its date, verdict and next step, and everything else is one click away. Nothing was removed.
     const details = kit.fold({ id: "engines.speed.details", title: t("benchmark.speed.details"), note: t("benchmark.speed.details_note"),
       class: "bench-details", children: [speedTable(result, ctx),
@@ -163,7 +163,7 @@
     const preview = kit.button({ label: t("benchmark.speed.action.speedPreview"), kind: "secondary", busyOnClick: false,
       disabled: locked || !view.ready, onClick: function () { ctx.op("speedPreview"); } });
     preview.dataset.key = "speed-preview";
-    // Density limit: the five choices are one labelled expander. It opens by itself while nothing is chosen
+    // Density limit: the five choices are one labeled expander. It opens by itself while nothing is chosen
     // (view.ready is false), since the note under the buttons then asks for a choice inside it; otherwise it is
     // closed and the Run and Preview buttons stand beside the intro.
     const choices = kit.fold({ id: "engines.speed.choices", title: t("benchmark.speed.choices"), note: t("benchmark.speed.choices_note"),

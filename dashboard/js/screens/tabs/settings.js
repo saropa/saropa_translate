@@ -507,7 +507,7 @@
     return [row.label, plainName(row.label).text, row.about, row.env ? row.env.name : ""].join(" ").toLowerCase();
   }
 
-  /** A labelled <select>. choices: [[value, label]]; onPick gets the chosen value as text. */
+  /** A labeled <select>. choices: [[value, label]]; onPick gets the chosen value as text. */
   function pick(label, choices, chosen, onPick, focusId) {
     const select = el("select", { class: "set-select", dataset: { focus: focusId } }, choices.map(function (c) {
       return el("option", { value: String(c[0]), selected: String(c[0]) === String(chosen), text: c[1] });

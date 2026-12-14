@@ -125,7 +125,10 @@
    */
   function details(step, state, ctx) {
     const asking = step.asking && Boolean(state.confirm);
-    const main = !step.enabled
+    // A step that is off and whose last run failed already shows Allow Step beside its warning (statusLine); a second
+    // copy here would repeat the same button in one card (rule 7.11 wants the fix once, in plain view).
+    const allowInStatus = !step.enabled && Boolean(step.last && step.last.status !== "done");
+    const main = allowInStatus ? null : !step.enabled
       ? kit.button({ label: t("after.allow"), kind: "secondary", disabled: asking, onClick: function () { ctx.op("afterAllow", { name: step.name }); } })
       : kit.button({ label: t("after.run"), icon: "play", kind: "secondary", disabled: asking,
         onClick: function () { if (step.runToken) { ctx.confirm(step.runToken); } else { ctx.op("afterRun", { name: step.name }); } } });
@@ -170,7 +173,10 @@
     else if (!step.enabled) { words.push(t("after.not_allowed")); }
     else { words.push(t(step.auto ? (step.when === "before" ? "after.state_on_before" : "after.state_on") : "after.state_off")); }
     if (bad) { words.push(t("after.python_bad")); }
-    const fix = step.changed ? kit.button({ label: t("after.allow"), kind: "secondary", disabled: asking, onClick: function () { ctx.op("afterAllow", { name: step.name }); } })
+    // Bug fixed: a step that was NOT enabled and whose last run failed showed the attention marker but its fix (Allow
+    // Step) was only inside the Details fold. Allow Step now sits beside the warning for that case too. A bad Python
+    // keeps its fix in the Python list, which the Details fold opens by itself; the words here say where it is.
+    const fix = step.changed || (!step.enabled && failedLast) ? kit.button({ label: t("after.allow"), kind: "secondary", disabled: asking, onClick: function () { ctx.op("afterAllow", { name: step.name }); } })
       : failedLast && step.enabled ? kit.button({ label: t("after.run"), kind: "secondary", disabled: asking,
         onClick: function () { if (step.runToken) { ctx.confirm(step.runToken); } else { ctx.op("afterRun", { name: step.name }); } } }) : null;
     return el("p", { class: "lang-note" }, [level ? kit.status({ level: level, compact: true }).node : null,
@@ -217,7 +223,7 @@
     ]);
   }
 
-  /** One labelled field of the step form (the label is the field's accessible name too). */
+  /** One labeled field of the step form (the label is the field's accessible name too). */
   function field(label, control) {
     control.setAttribute("aria-label", label);
     return el("label", { class: "lang-field" }, [el("span", { text: label }), control]);

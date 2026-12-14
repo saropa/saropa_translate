@@ -445,7 +445,7 @@ body.vscode-reduce-motion .engines-node { animation: none; }
    comes from the shared rule and kit.settleMarkers counts the icon (a local color is invisible to it and
    stacked a second marker inside the framed card). */
 
-/* A labelled expander inside an open section (the density limit): its content is indented under its header, as
+/* A labeled expander inside an open section (the density limit): its content is indented under its header, as
    a section's is, and it carries no hairline of its own so it is not read as one more section of the tab. */
 .engines-more { border-top: 0; }
 .engines-more > .kit-fold-body {
