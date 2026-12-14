@@ -174,7 +174,7 @@ function reportFsFailure(context: string, err: unknown, file: string, what: stri
  * the stderr tail (owner: errors trapped and reported everywhere). Quiet: the caller already shows its own notification
  * or card, so the report adds the log entry and nothing else. `accepted` lists exit codes that are answers, not failures.
  */
-function reportExit(context: string, file: string, args: readonly string[], result: { code: number | null; stdout: string; stderr: string },
+function reportExit(context: string, file: string, args: readonly string[], result: { code: number | null; stdout?: string; stderr?: string },
   accepted: readonly number[] = [0]): void {
   if (result.code !== null && accepted.includes(result.code)) {
     return;
@@ -2642,7 +2642,9 @@ class Extension {
       this.openScreen("problems", { locale: action.locale });
     } else if (action.kind === "log" && run.log) {
       // Not awaited: nothing follows the open, and openFile catches and logs its own errors.
-      void safe("extension showRunDetails", () => this.openFile(run.log));
+      // Captured first: the narrowing of run.log does not reach into the closure.
+      const log = run.log;
+      void safe("extension showRunDetails", () => this.openFile(log));
     } else if (action.kind === "translate" || action.kind === "log") {
       this.openScreen("translate");
     } else {
