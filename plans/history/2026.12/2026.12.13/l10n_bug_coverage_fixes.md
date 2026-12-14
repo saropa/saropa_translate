@@ -46,3 +46,10 @@ All focused, by file, one process each, isolated cache, owner-go variables unset
 - Open nits, not fixed: a typed note stays in the screen's map after Undo; a blank note records a fixed English reason; for ICU plurals the card shows the length of the longest part while the detail line shows the whole value length.
 - Tests passed, one process each, isolated: test_validate_length_blowup (15), test_validate_contract (15), test_bad_translations (16), test_project_mode (30). `scripts/build.py check` passes. `problems.long.test.ts` was not run: `extension/node_modules` does not exist; nothing was installed.
 - Warnings on the Problems screen: the Long texts card warns with a fix in the same card (Accept This Text per row, plus a sentence naming Edit in the list below). Plural and bad-saved-translation cards carry their own fix buttons. No warning without a fix found.
+
+## Later landings
+
+- Keyscan Undo record (333f796f): the whole-file record of an unused-text removal now names only the files the run saved. Before, a stop or error partway left planned files with no backup copy and Undo refused the whole run. A two-language regression test in `test_keyscan_cli.py` covers it. Both infra bugs listed above as open (`infra_keyscan_removal_unreported_writes_without_undo`, `infra_focused_tests_miss_sibling_and_guard_tests`) are now Closed and archived beside this file.
+- `build.py test --changed-since <ref>` (2f1fb866): selects covering test files by path since a chosen ref, lists the files not run, and exits 2 on an unknown ref. Code in `test_select.py` and `commands/cmd_test.py`; tests in `test_test_select.py`.
+- Restore Dropped Singular Wording (28652dff): Review's Restore From Backup reads the singular preview by itself and draws a card only when the tool found texts. Apply runs on one click with a backup and Undo in the same card. After Undo the backup is now read again, so the card refreshes. Extension tests were not run: `extension/node_modules` does not exist.
+- The history of origin/main differed from local main, so the local work was ported onto origin/main. The pre-port local history is kept on `origin/backup/local-main-2026-12-13`.

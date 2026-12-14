@@ -80,7 +80,7 @@ Found by reading the code; not reproduced by a test.
 
 ## Commits
 
-- fd026b44, 047abb8d, b1da3920 (changelog), and the gap e review commit.
+- fd026b44, 047abb8d, b1da3920 (changelog), the gap e review commit, and 333f796f (the Undo record names only the files the run saved).
 
 ---
 

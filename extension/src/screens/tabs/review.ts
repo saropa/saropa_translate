@@ -2124,6 +2124,12 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
   // The Undo button of the newest write (screens/undo.ts): restore of exactly that run.
   if (isUndoData(data)) {
     await runUndo(ctx, data);
+    // Fix: after Undo of a Restore From Backup write (including Restore Dropped Singular Wording) the cached backup
+    // preview and singular card still listed the old state until the backup was read again by hand. They are read
+    // again here so the card shows the texts that are waiting once more (the singular card returns beside them).
+    if (data.card === "restore" && mem(ctx).restore.run) {
+      await loadRestore(ctx, mem(ctx).restore.run);
+    }
     return;
   }
   await perform(ctx, data);
