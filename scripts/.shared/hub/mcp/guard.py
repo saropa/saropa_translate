@@ -52,7 +52,11 @@ def catalogs(root: Path) -> dict[str, Catalog]:
                     # The US English source is the developers' to edit.
                     if not ref.is_source:
                         out[_key(Path(entry.path).resolve() / ref.path)] = Catalog(entry.name, ref.path, ref.locale)
-        except Exception:  # noqa: BLE001 - one unreadable project must not block edits elsewhere
+        except Exception as exc:  # noqa: BLE001 - one unreadable project must not block edits elsewhere
+            # Logged with context (was silent): that project's files are then not guarded, which the record explains.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note(f"mcp.guard catalog of project {entry.name}", exc)
             continue
     return out
 

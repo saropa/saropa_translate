@@ -113,7 +113,7 @@ _SHARED_DIR = Path(__file__).resolve().parent.parent
 # scripts/.shared on sys.path so ``hub`` imports; guarded so repeats do not stack.
 if str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
-from hub import causes  # noqa: E402 - path set just above; standard library only
+from hub import causes, crash  # noqa: E402 - path set just above; standard library only
 from hub.locale_tags import TARGET_LOCALES  # noqa: E402 - path set just above
 from hub.models import model_pick  # noqa: E402 - path set just above
 
@@ -240,7 +240,9 @@ def _detect_gpu_vram_gb() -> float | None:
             return None
         first = (out.stdout or "").strip().splitlines()
         return float(first[0].strip()) / 1024.0 if first else None
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        # Logged with context (was silent): an unreadable nvidia-smi answer reads as unknown memory.
+        crash.note("qwen_engine nvidia-smi memory probe", exc)
         return None
 
 
@@ -1031,8 +1033,9 @@ def restart_ollama(*, log=print) -> bool:
             [ollama, "stop", _model_tag()],
             capture_output=True, timeout=10, check=False,
         )
-    except subprocess.TimeoutExpired:
-        pass
+    except subprocess.TimeoutExpired as exc:
+        # Logged (was silent): the model may still be loaded; the stop path below handles it either way.
+        crash.note(f"qwen_engine 'ollama stop' timed out for {_model_tag()}", exc)
     time.sleep(0.5)
 
     if _daemon_pid is not None:
@@ -1472,7 +1475,9 @@ def qwen_translate(text: str, locale: str) -> str | None:
     prompt = _build_prompt(plain, locale)
     try:
         translated = _call_ollama(prompt, timeout_s)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        # Logged with context (was silent): the text stays untranslated, the record says the model call failed.
+        crash.note(f"qwen_engine model call for locale {locale}", exc)
         return None
 
     if not translated or translated.lower() == plain.lower():

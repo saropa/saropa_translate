@@ -110,8 +110,11 @@ def query_memory() -> tuple[int, int] | None:
                              encoding="utf-8", errors="replace").stdout
         used, total = (int(x.strip()) for x in out.splitlines()[0].split(","))
         return used, total
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-        # A failed sample is recorded as missing, never as zero.
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+        # A failed sample is recorded as missing, never as zero; the reason is logged (was silent).
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note("bench gpu memory sample (nvidia-smi)", exc)
         return None
 
 

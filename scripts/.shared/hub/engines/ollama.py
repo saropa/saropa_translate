@@ -880,8 +880,11 @@ class OllamaBackend:
             if known:
                 parts.append("free graphics memory now: " + ", ".join(
                     f"{r.free / GIB:.1f} GB on {r.target}" for r in known))
-        except Exception:  # noqa: BLE001 - a failed reading leaves the note shorter, never hides the real error
-            pass
+        except Exception as exc:  # noqa: BLE001 - a failed reading leaves the note shorter, never hides the real error
+            # Logged with context (was silent) while the real error still wins the message.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note("ollama memory note: free graphics memory reading", exc)
         # The need worked out when the model was loaded (measured size, else file size, plus the headroom).
         need = self._needs.get(model)
         if need:
@@ -892,8 +895,10 @@ class OllamaBackend:
                 top = sorted(apps, key=lambda a: -int(a[1] or 0))[:3]
                 parts.append("graphics memory held by " + ", ".join(f"{name} ({size / GIB:.1f} GB)"
                                                                     for name, size in top))
-        except Exception:  # noqa: BLE001 - same rule as above
-            pass
+        except Exception as exc:  # noqa: BLE001 - same rule as above
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note("ollama memory note: graphics memory holders reading", exc)
         return f" Memory: {'; '.join(parts)}." if parts else ""
 
     def complete(self, call: ModelCall) -> ModelReply:

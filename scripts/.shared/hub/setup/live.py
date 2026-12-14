@@ -188,9 +188,18 @@ def winget_upgrade_available(package_id: str) -> str | None:
                              timeout=QUERY_TIMEOUT_S, env=dict(os.environ),
                              # Replacement, never a crash, on bytes the locale code page cannot decode.
                              encoding="utf-8", errors="replace")
-    except (OSError, subprocess.TimeoutExpired):
-        # A broken or hung winget leaves the update state unknown, not an error.
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        # A broken or hung winget leaves the update state unknown, not an error; logged with context (was silent).
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"winget upgrade lookup for {package_id}", exc)
         return None
+    # A non-zero exit with no listing is also "unknown"; the head of stderr goes on record so it can be diagnosed.
+    if out.returncode != 0 and not (out.stdout or "").strip():
+        from hub import crash  # noqa: PLC0415
+
+        crash.note(f"winget upgrade lookup for {package_id}",
+                   RuntimeError(f"winget exited {out.returncode}: {(out.stderr or '').strip()[:300]}"))
     return parse_upgrade_listing(out.stdout or "", package_id)
 
 

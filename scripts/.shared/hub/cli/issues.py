@@ -531,7 +531,11 @@ def _current_value(hub: Path, folder: Path, text: tuple[str, str, str]) -> str |
     try:
         found = project.find(hub, folder)
         return values.read_values(folder, found.config, {text}).get(text)
-    except Exception:  # noqa: BLE001 - an unreadable project must not stop a hand-added issue
+    except Exception as exc:  # noqa: BLE001 - an unreadable project must not stop a hand-added issue
+        # Logged with context (was silent): the value is unknown, the issue is still added, the cause is on record.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"issues._current_value for {folder}", exc)
         return None
 
 

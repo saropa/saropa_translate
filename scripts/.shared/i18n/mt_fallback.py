@@ -792,7 +792,11 @@ def _translate_with_retry(gt: object, payload: str) -> str | None:
             time.sleep(6.0 + float(attempt) * 3.0)
         except KeyboardInterrupt:
             raise
-        except Exception:  # noqa: BLE001 — any other engine failure is non-retryable here
+        except Exception as exc:  # noqa: BLE001 — any other engine failure is non-retryable here
+            # Logged with context (was silent): the caller sees None (text untranslated), the record says why.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note("mt_fallback machine-translation attempt", exc)
             return None
     return None
 

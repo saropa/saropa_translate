@@ -231,8 +231,11 @@ class Server:
             try:
                 proc.kill()
                 proc.wait(timeout=STOP_WAIT_SECONDS)
-            except Exception:  # noqa: BLE001 - nothing more can be done; the log names the PID
-                pass
+            except Exception as kill_exc:  # noqa: BLE001 - nothing more can be done; the log names the PID
+                # Logged with context (was silent): a server process that survived its stop is on record.
+                from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+                crash.note(f"llamacpp server stop: kill of pid {getattr(proc, 'pid', '?')} failed", kill_exc)
 
     @property
     def running(self) -> bool:

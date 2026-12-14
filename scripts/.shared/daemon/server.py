@@ -39,6 +39,7 @@ import json
 import logging
 import re
 import secrets
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -136,9 +137,10 @@ def _json(status: int, data: object) -> Response:
                     headers={"Cache-Control": "no-store"})
 
 
-def _error(status: int, kind: str, code: str, problems: list[str] | None = None) -> Response:
-    """An error answer with the ``api`` envelope."""
-    return _json(status, api.error(kind, code, problems))
+def _error(status: int, kind: str, code: str, problems: list[str] | None = None,
+           cause: dict | None = None) -> Response:
+    """An error answer with the ``api`` envelope (*cause* only for an unexpected failure)."""
+    return _json(status, api.error(kind, code, problems, cause))
 
 
 class Session:
@@ -201,18 +203,31 @@ class App:
             # Fix: the failure was swallowed with no log at all. It is recorded with the method, the path (no query:
             # /open carries a one-time code) and a short reference the answer repeats, never the token or the body.
             reference = secrets.token_hex(4)
-            self._record_error(req, reference, exc)
+            log = self._record_error(req, reference, exc)
+            # The envelope carries a plain cause (what/why/todo, no traceback) so a screen can word it; the
+            # traceback itself stays in the logs and is found by the reference.
             resp = _error(500, "", api.ERR_UNAVAILABLE,
-                          [f"internal error (reference {reference}); the details are in the background helper's log"])
+                          [f"internal error (reference {reference}); the details are in the background helper's log"],
+                          cause={"code": "helper_request_failed", "reference": reference, "log": log,
+                                 "what": "The background helper could not finish this request.",
+                                 "why": f"It hit an unexpected error ({type(exc).__name__}).",
+                                 "todo": "Open the helper's log and look for the reference, then report it if it repeats."})
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
         resp.headers.setdefault("Content-Security-Policy",
                                 "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return resp
 
-    def _record_error(self, req: Request, reference: str, exc: BaseException) -> None:
-        """Write one unexpected failure to the helper's logs; a failing logger never breaks the answer."""
+    def _record_error(self, req: Request, reference: str, exc: BaseException) -> str | None:
+        """Write one unexpected failure to the helper's logs; the hub errors log path, or None when it could not be written.
+
+        A failing logger never breaks the answer.
+        """
         path = urlsplit(req.target).path
+        # The shared errors log gets the traceback too, with the reference, so one place lists every crash.
+        from hub import crash  # noqa: PLC0415 - loaded on use
+
+        log = crash.append_log(f"helper request {req.method} {path} (reference {reference})", exc)
         try:
             if self.on_error is not None:
                 self.on_error(req.method, path, reference, exc)
@@ -221,7 +236,15 @@ class App:
                 _log.error("request %s %s failed (reference %s):\n%s", req.method, path, reference,
                            format_exception(exc))
         except Exception:  # noqa: BLE001 - the answer is still sent when the log cannot be written
-            pass
+            # Last resort: the helper's own logger failed, so the reference and error type go to stderr, which the
+            # extension keeps as the helper's output (before, this was a bare pass and the failure left no trace).
+            try:
+                sys.stderr.write(f"helper request {req.method} {path} failed (reference {reference}): "
+                                 f"{type(exc).__name__}; the helper log could not be written\n")
+            except (OSError, ValueError):
+                # No stderr either: nothing more can be done; the errors log above may still hold it.
+                pass
+        return log
 
     def _host_ok(self, host: str | None) -> bool:
         """True for this server's own loopback names (DNS rebinding defense)."""
@@ -479,6 +502,11 @@ class _Handler(BaseHTTPRequestHandler):
             # An unreadable body never reaches the app; the reason goes to the caller and the helper log.
             _log.warning("request rejected: %s", exc.why)
             resp = _error(exc.status, "", api.ERR_INVALID, [exc.why])
+        except ValueError:
+            # A Content-Length that is not a number (or a chunk size that is not hex) raised outside BodyError and
+            # left the connection with no answer at all; it is a malformed request, so it is answered and logged.
+            _log.warning("request rejected: unreadable Content-Length or chunk size")
+            resp = _error(400, "", api.ERR_INVALID, ["the request's length header is not a number"])
         else:
             req = Request(self.command, self.path, {k.lower(): v for k, v in self.headers.items()}, body)
             resp = self.server.app.handle(req)

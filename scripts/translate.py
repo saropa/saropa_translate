@@ -550,11 +550,12 @@ def main(argv: list[str] | None = None) -> int:
     queued, rest = queue_or_run(name, rest)
     if queued is not None:
         return queued
-    # A command that lets an exception escape still tells the screens why (hub.causes); imported
-    # here so the usage text and menu stay free of the library.
-    from hub import causes  # noqa: PLC0415
+    # A command that lets an exception escape still tells the screens why: hub.crash writes the cause line, the
+    # full traceback to errors.log, a JSON error document for --json commands, and exits 70 (EXIT_CRASH) instead of
+    # leaving a bare traceback. Imported here so the usage text and menu stay free of the library.
+    from hub import crash  # noqa: PLC0415
 
-    return causes.guard(lambda: run_command(cmd, rest))
+    return crash.run_guarded(lambda: run_command(cmd, rest), rest, command=name)
 
 
 def queue_or_run(name: str, rest: list[str]) -> tuple[int | None, list[str]]:

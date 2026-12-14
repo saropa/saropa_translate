@@ -443,7 +443,11 @@ def _known_digest(backend, model: str) -> str | None:
     """The backend's digest for *model*, or None when it has none or cannot say (never raises)."""
     try:
         return _digest(backend, model) or None
-    except Exception:  # noqa: BLE001 - a server that does not answer reads as unknown: the text stays held
+    except Exception as exc:  # noqa: BLE001 - a server that does not answer reads as unknown: the text stays held
+        # Logged with context (was silent), so a held text can be traced to the server that did not answer.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"jobs._known_digest for model {model}", exc)
         return None
 
 

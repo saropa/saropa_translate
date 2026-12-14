@@ -107,7 +107,11 @@ def cause_code_of(exc: BaseException) -> str | None:
 
     try:
         code = causes.classify(exc).code
-    except Exception:  # noqa: BLE001 - a classifier fault must not hide the failure it describes
+    except Exception as classifier_exc:  # noqa: BLE001 - a classifier fault must not hide the failure it describes
+        # The classifier's own fault is logged (was silent) while the job keeps the original error's line.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note("service cause_code classifier", classifier_exc)
         return None
     return None if code == causes.UNKNOWN else code
 

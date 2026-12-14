@@ -144,11 +144,19 @@ def ok(kind: str, result: Mapping | None = None) -> dict:
     return {"ok": True, "kind": kind, "result": clean}
 
 
-def error(kind: str, code: str, problems: list[str] | None = None) -> dict:
-    """A failure envelope with one of ``ERRORS``."""
+def error(kind: str, code: str, problems: list[str] | None = None, cause: Mapping | None = None) -> dict:
+    """A failure envelope with one of ``ERRORS``.
+
+    *cause* (optional) is the plain what/why/todo record of an unexpected failure plus its ``reference`` and
+    ``log`` path, so a screen words the failure without parsing ``problems``.
+    """
     if code not in ERRORS:
         raise ValueError(f"unknown error code {code!r}")
-    return {"ok": False, "kind": kind, "error": {"code": code, "problems": list(problems or [])}}
+    body = {"code": code, "problems": list(problems or [])}
+    # Only an unexpected failure carries a cause; every other refusal keeps the exact shape it always had.
+    if cause:
+        body["cause"] = dict(cause)
+    return {"ok": False, "kind": kind, "error": body}
 
 
 def job_from_queue_action(action: Mapping, owner: Mapping, now) -> dict:

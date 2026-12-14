@@ -441,8 +441,11 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str,
         # Close the run on any failure so its writes are still re-verified.
         try:
             end_run(run_id)
-        except Exception:  # noqa: BLE001 - the original failure is the one to report
-            pass
+        except Exception as close_exc:  # noqa: BLE001 - the original failure is the one to report
+            # The close failure is logged (was silent) so the unverified run can be found; the original is raised.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note(f"keyscan end_run {run_id} after a failed removal", close_exc)
         partial = getattr(exc, "partial_removal", None)
         written = partial.writes if partial is not None else 0
         # No value was written: nothing to undo or claim. A backup that could not be made says so (WS09

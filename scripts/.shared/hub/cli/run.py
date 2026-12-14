@@ -1500,7 +1500,11 @@ def _loaded_digest(backend, model: str) -> str | None:
         return None
     try:
         return getter(model) or None
-    except Exception:  # noqa: BLE001 - any failure reads as "unknown", the safe side
+    except Exception as exc:  # noqa: BLE001 - any failure reads as "unknown", the safe side
+        # Logged with context (was silent): held texts stay held, and the record says the digest read failed.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"run._loaded_digest for model {model}", exc)
         return None
 
 

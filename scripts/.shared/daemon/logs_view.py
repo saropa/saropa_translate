@@ -44,8 +44,11 @@ def folders(hub_root: Path | str) -> list[Path]:
 
         for entry in registry.load(Path(hub_root)):
             found.append(log_layout.project_reports(entry.path))
-    except Exception:  # noqa: BLE001 - an unreadable registry still lists the hub's own logs
-        pass
+    except Exception as exc:  # noqa: BLE001 - an unreadable registry still lists the hub's own logs
+        # Logged with context (was silent): project logs are missing from the list, and the record says why.
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note("logs_view registry read for project log folders", exc)
     unique: dict[str, Path] = {}
     for folder in found:
         unique.setdefault(str(Path(folder).resolve()).lower(), Path(folder))

@@ -195,7 +195,11 @@ class HubBackend:
         for entry in self._projects():
             try:
                 _, rows = self._rows(entry)
-            except Exception:  # noqa: BLE001 - one unreadable project must not blank the page for the rest
+            except Exception as exc:  # noqa: BLE001 - one unreadable project must not blank the page for the rest
+                # Logged with context (was silent): the page omits this project, and the record says why.
+                from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+                crash.note(f"hub_backend.levels_doc project {entry.name}", exc)
                 continue
             any_read = True
             strings += [{"project": entry.name, "resource": r.resource, "key": r.key, "locale": r.locale,
@@ -381,8 +385,11 @@ class HubBackend:
             # Undo hint below would be lost (review finding).
             try:
                 end_run(run_id)
-            except Exception:  # noqa: BLE001 - the original error is the one to report
-                pass
+            except Exception as close_exc:  # noqa: BLE001 - the original error is the one to report
+                # The close failure is logged (was silent) so the unverified run can be found; the original is raised.
+                from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+                crash.note(f"hub_backend end_run {run_id} after a failed removal", close_exc)
             partial = getattr(exc, "partial_removal", None)
             # Fix (keyscan_undo gap d): an error after some values were written used to propagate with no answer
             # and no Undo. The run is recorded and the refusal names what went and how to take it back.
