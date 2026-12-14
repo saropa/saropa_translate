@@ -31,7 +31,7 @@
   // W9: no "overview": its parts are drawn by Translate, Problems, Setup > Languages and Reports.
   // "logs": Check > Logs, the dated run logs read in place.
   // "activity": Translate > Activity, the one list of what runs, waits and finished today.
-  const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "logs", "translate", "activity", "review", "finish",
+  const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "logs", "translate", "activity", "review", "finish", "website",
     "benchmark"];
   const SECTION_IDS = ["setup", "audit", "run"];
   // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only). "clientError"

@@ -1,0 +1,38 @@
+/*
+ * Translate > Website tab styles. The page reuses the Languages classes for its notes, fields and switches (lang-*, set-*);
+ * only what is its own is here. Colors only through the tokens in css/tokens.css; no raw color values (a test checks every
+ * file in this folder); sizes and spacing from the scale tokens (style guide 5.2, 5.3).
+ */
+
+/* A card is a native fold; its body is a column of plain parts, parted by space (flat: no box, no edge). */
+.web-card > .kit-fold-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.web-sentence { margin: 0; overflow-wrap: anywhere; }
+.web-intro { gap: var(--space-2); }
+
+/* A row of a list is parted from the next by one hairline, as in a tree or the Problems panel. */
+.web-gate-row, .web-scope-row, .web-note, .web-check { padding: var(--space-1) 0; border-top: 1px solid var(--screen-border); }
+.web-gate-row:first-child, .web-scope-row:first-child, .web-note:first-child, .web-check:first-child { border-top: 0; }
+.web-gate-message { margin: 0; overflow-wrap: anywhere; }
+.web-percent { font-variant-numeric: tabular-nums; min-width: 4ch; text-align: end; }
+
+/* The coverage bar of a language: its share, with the publish bar marked on the track. It is not a run's progress bar. */
+.web-meter { position: relative; display: inline-block; flex: 1 1 120px; min-width: 40px; max-width: 240px; height: 4px; border-radius: 2px; background: var(--skeleton); }
+.web-meter-fill { position: absolute; inset-block: 0; inset-inline-start: 0; width: 0; border-radius: 2px; background: var(--state-warn); transition: width 260ms ease-out; }
+.web-meter-fill.is-ok { background: var(--state-ok); }
+.web-meter-mark { position: absolute; top: -3px; width: 1px; height: 10px; background: var(--vscode-foreground); }
+
+/* Written files: a plain list of paths, quiet, wrapping on a narrow panel. */
+.web-file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.web-file { overflow-wrap: anywhere; }
+.web-notes { gap: 0; }
+.web-fix, .web-value { margin: 0; overflow-wrap: anywhere; }
+.web-refused { display: flex; flex-direction: column; gap: var(--space-1); }
+.web-held, .web-plan, .web-empty { display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* The sample texts and the command of the German test. */
+.web-samples { gap: var(--space-1); }
+.web-sample { overflow-wrap: anywhere; }
+.web-id { font-family: var(--vscode-editor-font-family, monospace); font-size: var(--text-small); }
+.web-command { display: block; padding: var(--space-2); background: var(--screen-code-bg); font-size: var(--text-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+.web-count { width: 8ch; }
+.web-option { margin: 0; }
