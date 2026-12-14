@@ -37,6 +37,7 @@
 .bench-group-title { margin: 0; font-size: var(--text-body); font-weight: 600; color: var(--screen-muted); text-transform: uppercase; }
 .bench-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .bench-model { display: flex; flex-direction: column; gap: 4px; }
+.bench-row-compare { display: inline-flex; align-items: center; gap: 4px 8px; margin-left: 8px; }
 .bench-model-cells { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .bench-model-name { min-width: 12em; font-weight: 600; }
 .bench-model-size { min-width: 5em; text-align: right; font-variant-numeric: tabular-nums; }

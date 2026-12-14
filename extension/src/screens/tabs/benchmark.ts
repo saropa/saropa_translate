@@ -135,7 +135,13 @@ const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
 /** The current choices (made on first use). */
 function selectionOf(ctx: TabContext): Selection {
   const memory = memoryOf(ctx);
-  return (memory.selection = memory.selection || blank());
+  const sel = (memory.selection = memory.selection || blank());
+  // "This project's texts" exists only while a project is open. Fall back to the sample texts the moment the project
+  // closes, so Compare is never held for a choice the screen no longer offers (and no "pick the sample" line is needed).
+  if (sel.textsFrom === "project" && !projectName(ctx)) {
+    sel.textsFrom = "sample";
+  }
+  return sel;
 }
 
 /** The languages offered: the project's own for its texts, else those of the test set (German always). */
@@ -430,11 +436,11 @@ function view(ctx: TabContext): object {
   const sizesOnPc = models.some((m) => (m.sizes || []).some((s) => s.canTick));
   const offered = languagesFor(ctx, data, sel);
   const lang = language(ctx, data, sel);
-  const hasProject = !!projectName(ctx);
+  // The open project's name, or null: the screen offers "This project's texts" (named) only when there is one.
+  const project = projectName(ctx);
   // Why Compare is held, so the line beside it says what to do; null when it can be pressed.
   const why = !ctx.translation ? "off"
-    : sel.textsFrom === "project" && !hasProject ? "no_project"
-      : engines.state !== "ready" ? "unchecked"
+    : engines.state !== "ready" ? "unchecked"
         // Nothing known to be downloaded but some not checked: the list says so with Check Again, and "download one"
         // would be a guess.
         // A size on this PC counts as downloaded: its model may sit under "Not downloaded" while another size is here.
@@ -447,7 +453,7 @@ function view(ctx: TabContext): object {
     checkedAt: result.ok ? result.at : result.lastGood?.at || null,
     translation: ctx.translation,
     textsFrom: sel.textsFrom,
-    hasProject,
+    project,
     languages: { values: offered, chosen: lang },
     engines,
     listed: !!(data.plans.small || data.plans.full),
@@ -483,7 +489,8 @@ function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, 
   const id = typeof a.id === "string" ? a.id : "";
   const on = a.on === true;
   const toggle = (list: readonly string[], item: string) => (on ? [...list.filter((x) => x !== item), item] : list.filter((x) => x !== item));
-  if (op === "textsFrom" && (value === "sample" || value === "project")) {
+  // The screen is untrusted: "project" is accepted only while a project is open (the option is not drawn otherwise).
+  if (op === "textsFrom" && (value === "sample" || (value === "project" && !!projectName(ctx)))) {
     sel.textsFrom = value;
   } else if (op === "language" && languagesFor(ctx, data, sel).some((l) => l.code === value)) {
     sel.language = value;
@@ -575,7 +582,8 @@ async function compare(ctx: TabContext, files: BenchFiles, data: BenchData): Pro
   if (sel.textsFrom === "project") {
     const project = projectName(ctx);
     if (!project) {
-      say(ctx, { level: "attention", key: "benchmark.trial.note.no_project", card: "setup" });
+      // Neutral info: nothing here can be fixed by a button, and the sentence says what to do (open a folder).
+      say(ctx, { level: "neutral", key: "benchmark.trial.note.no_project", card: "setup" });
       return;
     }
     const lang = language(ctx, data, sel);

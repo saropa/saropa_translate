@@ -81,7 +81,7 @@ function status(installed: string[] = ["qwen3.5:9b", INDEX], def = "qwen3.5:9b")
 
 /** A controller context that records runs, questions and checks; `outcome` answers each run. */
 function harness(options: { total?: number | null; translation?: boolean; dev?: boolean; data?: BenchData; files?: Record<string, string>;
-  outcome?: Partial<RunOutcome>; engines?: unknown } = {}) {
+  outcome?: Partial<RunOutcome>; engines?: unknown; project?: boolean } = {}) {
   const log = path.join(path.sep, "logs", "preview.log");
   const total = options.total === undefined ? 80 : options.total;
   const files = fakeFiles({ ...(total === null ? {} : { [log]: `--- output ---\n   total: ${total} requests\n` }), ...(options.files || {}) });
@@ -91,10 +91,13 @@ function harness(options: { total?: number | null; translation?: boolean; dev?: 
   let pending: unknown = null;
   const result: CheckResult = { kind: "bench", at: "2026-11-30T10:00:00Z", ok: true, data: options.data || data(), lastGood: null };
   const ctx: TabContext = {
-    t, tab: "benchmark", project: null, dev: !!options.dev, translation: options.translation !== false,
+    t, tab: "benchmark", project: options.project ? { name: "my_app", folder: path.join(path.sep, "src", "my_app") } : null, dev: !!options.dev, translation: options.translation !== false,
     option: () => false,
     // The engine check says which models are downloaded; `engines: null` is "not answered yet".
     check: <T>(kind: string) => (kind === "bench" ? (result as CheckResult<T>)
+      // An open project is a registered one: its name makes "Texts of my_app" available (benchmarkTrial projectName).
+      : kind === "project" && options.project
+        ? ({ kind, at: result.at, ok: true, data: { project: { name: "my_app", folder: "x", kind: "flutter", registered: true }, languages: [] }, lastGood: null } as CheckResult<T>)
       : kind === "engines" && options.engines !== null
         ? ({ kind, at: result.at, ok: true, data: options.engines || status(), lastGood: null } as CheckResult<T>) : null),
     requestCheck: (kind) => { checks.push(kind); },
@@ -419,6 +422,8 @@ describe("sizes of Qwen 4 as contestants", () => {
   const quants = [quant("UD-IQ4_XS", 32.04, { chosen: true }), quant("UD-Q3_K_XL", 30.88), quant("UD-IQ2_XXS", 23.39, { downloaded: true }),
     quant("UD-IQ1_S", 21.27, { downloaded: true, fits_now: false, need_now_gb: 22.1 })];
   const make = (over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => harness({
+    // A project is open, so the project's texts can be picked (the only way to test that sizes are for the sample texts).
+    project: true,
     data: data({ plans: { small: plan, full: plan }, ...extra }),
     engines: { cli: { ...status(["qwen3.5:9b"]).cli, default: { tag: "zzz" } },
       llamacpp: { model: q4, next: "ready", in_use: false, ram: { free_gb: 6 }, disk: { enough: true }, quants, ...over } } });

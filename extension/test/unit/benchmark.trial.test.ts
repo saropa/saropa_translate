@@ -195,12 +195,19 @@ describe("Compare Models: this project's texts", () => {
     assert.equal(h.runs.length, 2, "nothing is written");
   });
 
-  it("with no project open Compare is held and says why", async () => {
+  it("with no project open the project's texts are not offered: the choice falls back to the sample texts", async () => {
     const h = harness({ project: false });
     await h.op("textsFrom", { value: "project" });
-    assert.equal(h.state().why, "no_project");
+    // The screen's request is ignored: there is no project to name, so nothing is held and nothing asks about a project.
+    assert.equal(h.state().textsFrom, "sample");
+    assert.equal(h.state().project, null);
+    assert.notEqual(h.state().why, "no_project");
     await h.op("compare");
-    assert.equal(h.asked.length, 0);
+    assert.ok(!h.asked.some((a) => /German texts/.test(a.text)), "no project question");
+  });
+
+  it("names the open project so the screen can label its texts", () => {
+    assert.equal(harness().state().project, "my_app");
   });
 });
 

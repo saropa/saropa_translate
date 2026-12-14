@@ -37,7 +37,7 @@ function show(state: Record<string, unknown>) {
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   win.advance(0);
   const send = (msg: unknown) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-  send({ type: "init", section: "setup", tabs: [{ id: "benchmark", label: "Compare Models", count: null }], active: "benchmark",
+  send({ type: "init", section: "setup", tabs: [{ id: "benchmark", label: "Models", count: null }], active: "benchmark",
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings: STRINGS });
   send({ type: "tab", tab: "benchmark", state, version: 1 });
   const buttons = (label: string) => screen.findAll((e) => e.tagName === "button" && e.textContent === label);
@@ -69,10 +69,20 @@ describe("benchmark screen", () => {
     const s = show(fixture("success"));
     assert.match(s.screen.textContent, /Which model should translate\?/);
     assert.match(s.screen.textContent, /40 sample texts/);
-    assert.match(s.screen.textContent, /This project's texts/);
+    // The project's texts are named by the open project (no picker, no generic "this project").
+    assert.match(s.screen.textContent, /Texts of my_app/);
     assert.deepEqual(s.primaries().map((b) => b.textContent), ["Compare"]);
     s.primaries()[0].click();
     assert.deepEqual(s.last(), op("compare"));
+  });
+
+  it("offers the project's texts only while a project is open, and never a project picker", () => {
+    const none = show({ ...fixture("success"), project: null });
+    assert.doesNotMatch(none.screen.textContent, /Texts of/);
+    assert.equal(none.screen.findAll((e) => e.tagName === "input" && e.getAttribute("name") === "bench-texts").length, 1, "only the sample texts");
+    assert.equal(none.screen.findAll((e) => e.tagName === "select" && e.dataset.key === "project").length, 0);
+    const open = show(fixture("success"));
+    assert.equal(open.screen.findAll((e) => e.tagName === "input" && e.getAttribute("name") === "bench-texts").length, 2);
   });
 
   it("lists each model once with its size, grouped by downloaded or not; only a downloaded one has a checkbox", () => {

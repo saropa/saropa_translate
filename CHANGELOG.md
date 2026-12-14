@@ -154,6 +154,8 @@ A failed action now says so where it was clicked, and the steps before translati
 - Rule repairs now pass a changed-only-the-targeted-span guard (hub/repair/span_guard.py): a repair that edits more than its rule states, or leaves a new double space, stray mark, new script or truncated word, is skipped with its reason (repair.skip.span_exceeded); the 59 repairs the preview offers were audited in docs/analysis/rule_repair_audit.md and all pass.
 - english.leftover again flags English glued to native letters (`ВлияниеCascade Delete`), a kept English function word (`依存関係 in pubspec.yaml`) and an English phrase repeated outside brackets (`빠른 저장 Quick Save`), which the leftover-English exemptions had hidden; an English slash alternative such as show/hide is no longer blanked from the English alone. Measured per project in `docs/analysis/checker_exemptions_audit.md`
 - Translate: starting a translation for another project while one job runs is accepted and queued in the helper's line instead of refused as "another run is under way on this screen"; the card says it is queued behind the running project and offers Open Activity.
+- Setup > Models lists each model once: a model that is on the Engine's model rows now has its Compare tick and its why-it-cannot-run line on that row, so the compare card only keeps the models those rows do not hold (the larger model's sizes); nothing was removed.
+- Setup > Models offers the project's texts only while a project is open, labeled with its name ("Texts of my_app") and with no project picker; with no project only the sample texts are offered and a project question is never asked.
 
 ### Updated
 

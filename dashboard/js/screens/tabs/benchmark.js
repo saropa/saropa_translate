@@ -330,6 +330,56 @@
       el("ul", { class: "bench-models" }, models.map(function (m) { return modelRow(m, ctx, locked, state); }))]);
   }
 
+  /**
+   * True when the model list below (the Engine's rows) already draws this candidate: its Compare tick and its blocked
+   * line sit on that row, so it is not listed a second time here. The larger model's own Ollama row is drawn in the
+   * larger model's card, so it never counts as drawn. Without the Engine view (an older host) nothing is drawn below.
+   */
+  function drawnBelow(m, state) {
+    if (!state.engine || !Array.isArray(state.engine.models) || !m.tag) { return false; }
+    const low = String(m.tag).toLowerCase();
+    const merged = state.engine.llamacpp && state.engine.llamacpp.ollama ? String(state.engine.llamacpp.ollama.tag).toLowerCase() : null;
+    return low !== merged && state.engine.models.some(function (row) { return String(row.tag).toLowerCase() === low; });
+  }
+
+  /** The candidate for a row of the model list below, or null (a model that is not one of the compared ones). */
+  function candidateOf(tag) {
+    if (!last || !last.models || !tag || !drawnBelow({ tag: tag }, last)) { return null; }
+    const low = String(tag).toLowerCase();
+    return last.models.filter(function (m) { return m.tag && String(m.tag).toLowerCase() === low; })[0] || null;
+  }
+
+  /** True while a question is open or a run is under way, so the Compare ticks are locked like the other choices. */
+  function lockedNow() {
+    return Boolean(last && last.confirm) || (outerCtx ? running(outerCtx) : false);
+  }
+
+  /**
+   * The Compare tick of one row of the model list below, on the row's title line beside the model's name. Only a
+   * downloaded model that can run has one; the others get their fix from the row itself (Download) or the line under it.
+   * Its kind word (Translation only, General) keeps its tooltip here, so no information left with the old list.
+   */
+  function compareTick(m) {
+    const c = candidateOf(m.tag);
+    if (!c || c.state !== "downloaded") { return null; }
+    return el("span", { class: "bench-row-compare" }, [
+      choice("checkbox", "bench-model", "model-" + c.id, c.selected, lockedNow() || Boolean(c.blocked),
+        el("span", { text: outerCtx.t("benchmark.model.compare") }), function (on) { outerCtx.op("model", { id: c.id, on: on }); }),
+      kindWord(c, outerCtx)]);
+  }
+
+  /** Why a downloaded model of the list below cannot be compared now, with its fix beside it; null when it can. */
+  function compareNote(m) {
+    const c = candidateOf(m.tag);
+    return c && c.state === "downloaded" ? blockedLine(c, outerCtx, lockedNow()) : null;
+  }
+
+  /** What the row of the list below shows of its candidate, so the row is drawn again when it changes. */
+  function compareKey(m) {
+    const c = candidateOf(m.tag);
+    return c ? [c.id, c.state, c.selected, c.blocked, c.kind, lockedNow()] : null;
+  }
+
   /** The models by whether they are on this PC; while that is unknown, why and what to do. */
   function modelList(state, ctx, locked) {
     const t = ctx.t;
@@ -345,12 +395,18 @@
     if (!state.listed) {
       return el("p", { class: "kit-muted", text: t("benchmark.models.unlisted") });
     }
-    const of = function (kind) { return state.models.filter(function (m) { return m.state === kind; }); };
-    const unknown = of("unknown");
+    // Models the list below draws have their tick and notes there; only the others (the larger model, a model the
+    // Engine does not list) stay in this card, so each model is listed once.
+    const mine = state.models.filter(function (m) { return !drawnBelow(m, state); });
+    const of = function (kind) { return mine.filter(function (m) { return m.state === kind; }); };
+    // Not checked is judged over every candidate: the one fix (Start Ollama, Check Again) covers the rows below too.
+    const unknown = state.models.filter(function (m) { return m.state === "unknown"; });
     return [
+      mine.length < state.models.length
+        ? el("p", { class: "kit-muted", text: t("benchmark.models.tick_below") }) : null,
       modelGroup("benchmark.group.downloaded", of("downloaded"), ctx, locked, state),
       modelGroup("benchmark.group.not_downloaded", of("not_downloaded"), ctx, locked, state),
-      modelGroup("benchmark.group.unknown", unknown, ctx, locked, state),
+      modelGroup("benchmark.group.unknown", of("unknown"), ctx, locked, state),
       unknown.length ? warning(t("benchmark.models.unknown_fix"),
         [checkAgain(ctx, "again-unknown", locked), openTab(ctx, "engine-unknown", "engines")]) : null
     ];
@@ -370,6 +426,8 @@
   // The model tools of Setup > Engine drawn on this screen (engines.js "models" instance), and the context it is given.
   let inner = null;
   let innerCtx = null;
+  // The screen's own context (ops without the "engine:" prefix), for the compare controls drawn inside the model rows.
+  let outerCtx = null;
   let parts = null;
   let advanced = null;
   let drawn = {};
@@ -426,12 +484,15 @@
     const t = ctx.t;
     // A model row's note (a download that could not start) is drawn in the list, so a change of it redraws here.
     const note = state.note && (state.note.card === "setup" || String(state.note.card).indexOf("model-") === 0) ? state.note : null;
-    redraw("setup", [state.textsFrom, state.languages, state.engines, state.listed, state.models, state.why, locked,
+    redraw("setup", [state.textsFrom, state.project, state.engine && state.engine.models, state.languages, state.engines, state.listed, state.models, state.why, locked,
       Boolean(state.confirm), note], function () {
       const texts = el("fieldset", { class: "bench-set bench-set-row" }, [el("legend", { text: t("benchmark.texts.title") }),
-        ["sample", "project"].map(function (from) {
+        // "This project's texts" is offered only while a project is open, and says which one: this screen is about the
+        // PC, so with no project the sample texts are the only choice and nothing about a project is drawn.
+        ["sample", "project"].filter(function (from) { return from === "sample" || Boolean(state.project); }).map(function (from) {
           return choice("radio", "bench-texts", "texts-" + from, state.textsFrom === from, locked,
-            el("span", { text: t("benchmark.texts." + from) }), function () { ctx.op("textsFrom", { value: from }); });
+            el("span", { text: from === "project" ? t("benchmark.texts.project_named", { name: state.project }) : t("benchmark.texts.sample") }),
+            function () { ctx.op("textsFrom", { value: from }); });
         })]);
       const languages = state.languages.values.length ? el("div", { class: "bench-picks" }, [pick("language", t("benchmark.language"),
         state.languages.values.map(function (l) { return [l.code, l.name || languageName(l.code)]; }), state.languages.chosen, locked,
@@ -856,7 +917,11 @@
     mount: function (node, ctx) {
       // The inner screen sends its ops with a prefix, so "download" of its model rows and the compare cards' own
       // "download" stay apart in the controller. Everything else (frame, confirm bar, links) is this screen's ctx.
-      innerCtx = Object.create(ctx, { op: { value: function (op, args) { return ctx.op("engine:" + op, args); } } });
+      outerCtx = ctx;
+      // The model rows are the one model list: they ask this screen for each row's Compare tick, its blocked line and the
+      // key that redraws the row when either changes (see engines.js modelContent).
+      innerCtx = Object.create(ctx, { op: { value: function (op, args) { return ctx.op("engine:" + op, args); } },
+        compareTick: { value: compareTick }, compareNote: { value: compareNote }, compareKey: { value: compareKey } });
       inner = root.SaropaEnginesTab.create("models");
       inner.mount(node, innerCtx);
       holder = el("div", { class: "kit-tab bench-tab" });
@@ -877,6 +942,7 @@
       if (inner) { inner.destroy(); }
       inner = null;
       innerCtx = null;
+      outerCtx = null;
       if (holder) { holder.remove(); }
       holder = null;
       parts = null;

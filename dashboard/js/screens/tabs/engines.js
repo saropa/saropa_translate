@@ -930,8 +930,13 @@
     ]);
     if (title) {
       kit.append(title, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
-        tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]);
+        tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); }),
+        // Setup > Models: the "Compare" tick of this model sits on its title line, beside the name it acts on.
+        ctx.compareTick ? ctx.compareTick(m) : null]);
     }
+    // Setup > Models: why a downloaded model cannot be compared now, with its fix, under the row's facts.
+    const compareNote = ctx.compareNote && !inCard ? ctx.compareNote(m) : null;
+    if (compareNote) { box.appendChild(compareNote); }
     // Where the menu's copy item says what it did.
     const note = el("div", { class: "engines-copy-note", role: "status", hidden: true });
     box.appendChild(note);
@@ -2516,7 +2521,10 @@
       // A row carries its own settings, so its content is made again when they change.
       const withSettings = function (m) {
         return Object.assign({}, m, { inStep: Boolean(m.inUse && stepSaysModel), settings: settings && settings.models[m.tag] || null,
-          stepDown: settings && settings.stepDown, offloadText: settings && settings.offload });
+          stepDown: settings && settings.stepDown, offloadText: settings && settings.offload,
+          // Setup > Models only: what the compare tick of this row shows, so the row is drawn again when it changes
+          // (the row's content is cached by this object).
+          compare: ctx.compareKey ? ctx.compareKey(m) : null });
       };
       const toRow = function (m) {
         const row = withSettings(m);

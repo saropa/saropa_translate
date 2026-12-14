@@ -125,6 +125,26 @@ describe("models screen: the model tools around the compare cards", () => {
     assert.equal(byClass(stopped, "codicon-warning").length, 1, "one marker for the line");
   });
 
+  it("lists each model once: a candidate the model rows hold has its Compare tick on that row, not in the compare card", () => {
+    const engine = engineState("download") as { models: { tag: string }[] };
+    // Make the first candidate (A, downloaded) the same model as an Engine row.
+    const tag = engine.models[0].tag;
+    const bench = benchState();
+    bench.models = bench.models.map((m: { id: string }) => (m.id === "A" ? { ...m, tag } : m));
+    const s = show(engine as unknown as Record<string, unknown>, null, bench);
+    const rows = byClass(section(s.screen, "models"), "engines-model");
+    const mine = rows.filter((r) => r.textContent.includes(tag));
+    assert.equal(mine.length, 1, "one row for the model");
+    const tick = mine[0].findAll((e) => e.tagName === "input" && e.getAttribute("name") === "bench-model");
+    assert.equal(tick.length, 1, "the tick is on the model's own row");
+    // The compare card no longer lists that candidate a second time.
+    const card = byClass(s.screen, "bench-tab")[0];
+    assert.equal(card.findAll((e) => e.tagName === "input" && e.dataset.key === "model-A").length, 0);
+    tick[0].checked = !tick[0].checked;
+    tick[0].dispatch("change");
+    assert.deepEqual(s.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "benchmark", op: "model", args: { id: "A", on: !bench.models.find((m: { id: string }) => m.id === "A").selected } });
+  });
+
   it("sends the tools' ops under the engine: prefix for this tab, and the compare ops unchanged", () => {
     const s = show(engineState("download"));
     buttons(byClass(s.screen, "engines-upgrade")[0], "Not Now")[0].click();
