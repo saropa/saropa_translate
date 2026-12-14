@@ -1990,18 +1990,20 @@ export class RunService {
       child.stdout?.setEncoding("utf8");
       child.stderr?.setEncoding("utf8");
       // Only the tail is kept, collected without copying it on every chunk.
-      child.stdout?.on("data", (chunk: string) => {
+      // The chunk handlers are trapped: a throw (a full disk under the live log, a bad line in the progress reader) would
+      // otherwise be an uncaught exception and stop the run's output being read. Quiet: the run's own end reports.
+      child.stdout?.on("data", (chunk: string) => safe("run output", () => {
         outTail.push(chunk);
         // Live: the log and the output channel get every chunk as it arrives.
         liveLog?.write(String(chunk));
         toChannel?.(String(chunk));
-      });
-      child.stderr?.on("data", (chunk: string) => {
+      }, { quiet: true, severity: "warning", what: this.deps.t("A run's output could not be recorded.") }));
+      child.stderr?.on("data", (chunk: string) => safe("run error output", () => {
         errTail.push(String(chunk));
         progress.push(String(chunk));
         liveLog?.write(String(chunk));
         toChannel?.(String(chunk));
-      });
+      }, { quiet: true, severity: "warning", what: this.deps.t("A run's progress could not be read.") }));
       child.on("error", (err) => finish(null, err.message));
       child.on("close", (code) => finish(typeof code === "number" ? code : null));
       if (request.stdin !== undefined && child.stdin) {

@@ -153,12 +153,15 @@ export class RenderService implements LineService {
     this.child = child;
     this.buffer = "";
     child.stdout?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => this.onData(child, chunk));
+    // Listener bodies are trapped: a throw in an event handler would be an uncaught exception outside any report.
+    child.stdout?.on("data", (chunk: string) => safe("render output", () => this.onData(child, chunk),
+      { quiet: true, severity: "warning", what: t("The rendering helper's output could not be handled.") }));
     // Stderr is drained so a full pipe can never stall the child; it goes to the log only.
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => this.deps?.log?.(`render: ${String(chunk).trim()}`));
     child.on("error", (err: Error) => this.onExit(child, `Python could not be started: ${err.message}`));
-    child.on("close", (code: number | null) => this.onExit(child, `The preview stopped (${code ?? "signal"}).`));
+    child.on("close", (code: number | null) => safe("render exit", () => this.onExit(child, `The preview stopped (${code ?? "signal"}).`),
+      { quiet: true, severity: "warning", what: t("The preview helper's end could not be handled.") }));
     return child;
   }
 

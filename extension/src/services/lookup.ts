@@ -156,7 +156,9 @@ export class LookupClient {
     const replies = new LineSplitter((line) => this.reply(server, line));
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => replies.push(String(chunk)));
+    // Trapped: a throw in a listener would be an uncaught exception outside any report.
+    child.stdout?.on("data", (chunk: string) => safe("lookup output", () => replies.push(String(chunk)),
+      { quiet: true, severity: "warning", what: t("The translation lookup's output could not be handled.") }));
     // stderr is for the developer console only; it is never shown on a screen.
     child.stderr?.on("data", (chunk: string) => this.deps.log(`lookup: ${String(chunk).trim()}`));
     // A write to a dead child raises on the stream; without a listener it would crash the host.
