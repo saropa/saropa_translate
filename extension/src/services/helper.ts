@@ -25,7 +25,7 @@
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
-import { reportError, safe, t } from "../errorReport";
+import { reportError, safe, safeHandler, t } from "../errorReport";
 import { LiveLog, lastLine, openLiveLog } from "../logFile";
 import { childEnvFor, isAgentMarker } from "../pageGate";
 import { StatusDoc } from "../types";
@@ -213,13 +213,19 @@ export class HelperService implements HelperControl {
       };
       try {
         const child = (this.deps.spawn ?? nodeSpawn)(python[0], args, { cwd: repo, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-        const take = (chunk: unknown) => { said = (said + String(chunk)).slice(-4096); };
+        // Every listener body is trapped (quiet: the stop outcome is the answer the caller shows); a body that throws
+        // still lets the time limit below end the wait, so the promise cannot hang.
+        const take = safeHandler("helper stop output", (chunk: unknown) => { said = (said + String(chunk)).slice(-4096); },
+          { quiet: true, severity: "warning", what: t("The output of the helper stop command could not be read.") });
         child.stdout?.on("data", take);
         child.stderr?.on("data", take);
-        timer = setTimeout(() => answer({ ok: false, why: "not_stopped", detail: "time limit" }), STOP_LIMIT_MS);
-        child.once("error", (err) => answer({ ok: false, why: "not_stopped", detail: err.message }));
-        child.once("exit", (code) => answer(code === 0 ? { ok: true, why: "" }
-          : { ok: false, why: "not_stopped", detail: lastLine(said) }));
+        timer = setTimeout(safeHandler("helper stop time limit", () => answer({ ok: false, why: "not_stopped", detail: "time limit" }),
+          { quiet: true, severity: "warning", what: t("The helper stop command timed out and the answer could not be recorded.") }), STOP_LIMIT_MS);
+        child.once("error", safeHandler("helper stop error", (err: Error) => answer({ ok: false, why: "not_stopped", detail: err.message }), {
+          quiet: true, what: t("The helper stop command could not be run."), onError: () => answer({ ok: false, why: "not_stopped" }) }));
+        child.once("exit", safeHandler("helper stop exit", (code: number | null) => answer(code === 0 ? { ok: true, why: "" }
+          : { ok: false, why: "not_stopped", detail: lastLine(said) }), {
+          quiet: true, what: t("The end of the helper stop command could not be read."), onError: () => answer({ ok: false, why: "not_stopped" }) }));
       } catch (err) {
         answer({ ok: false, why: "not_stopped", detail: String((err as Error)?.message || err) });
       }
@@ -275,11 +281,13 @@ export class HelperService implements HelperControl {
       let child: ChildProcess;
       // The newest text the helper printed, for the reason of a start that ended at once.
       let tail = "";
-      const take = (chunk: unknown) => {
+      // Trapped: a log write that fails (disk full) must not stop the helper output from being read; quiet because the
+      // helper card shows the outcome, and the one failure repeats per chunk so the report throttle keeps it to one entry.
+      const take = safeHandler("helper output", (chunk: unknown) => {
         const text = String(chunk);
         log?.write(text);
         tail = (tail + text).slice(-4096);
-      };
+      }, { quiet: true, severity: "warning", what: t("The helper output could not be written to its log.") });
       try {
         // Fix: stdio was "ignore", so whatever the helper printed (a traceback, a refusal) was lost.
         child = (this.deps.spawn ?? nodeSpawn)(file, args, { cwd: repo, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -304,24 +312,28 @@ export class HelperService implements HelperControl {
         }
       };
       // "spawn" fires once the process exists; "error" fires first when Python is missing.
-      child.once("spawn", () => {
+      child.once("spawn", safeHandler("helper spawn", () => {
         this.child = child;
         this.deps.log?.(`helper started (process ${child.pid ?? "?"})${log ? `, log: ${log.path}` : ""}`);
         // Fix: Start said "running" the moment the process existed, even when it died a second later. A helper still
         // up after the settle time has started; one that ends before it answers below with its own reason.
-        setTimeout(() => answer({ ok: true, why: "" }), settle);
-      });
-      child.once("error", (err) => {
+        setTimeout(safeHandler("helper settle", () => answer({ ok: true, why: "" }), { quiet: true }), settle);
+      }, { quiet: true, what: t("The background helper started but its start could not be recorded."),
+        // A failed record must not leave the start waiting forever: the start is answered as up.
+        onError: () => answer({ ok: true, why: "" }) }));
+      child.once("error", safeHandler("helper error event", (err: Error) => {
         this.deps.log?.(`helper start failed: ${err.message}`);
         reportError("helper start", err, { what: t("The background helper could not be started."), quiet: true,
           command: [file, ...args].join(" "), ...(log ? { paths: [log.path] } : {}) });
         this.child = null;
         log?.close({ reason: "spawn", code: null, cause: err.message });
         answer({ ok: false, why: "not_started", detail: err.message, ...(log ? { log: log.path } : {}) });
-      });
+      }, { quiet: true, what: t("The background helper start failure could not be recorded."),
+        // The start must still end: the person sees it as not started.
+        onError: () => answer({ ok: false, why: "not_started" }) }));
       // The helper ending (stopped, or refused because another one holds the lock) frees the slot, so the
       // next click starts it again; the card reads the helper's real state from its status check.
-      child.once("exit", (code) => {
+      child.once("exit", safeHandler("helper exit event", (code: number | null) => {
         const last = lastLine(tail);
         this.deps.log?.(`helper ended with code ${code}${last ? `: ${last}` : ""}`);
         log?.close({ reason: "exit", code: typeof code === "number" ? code : null, cause: code === 0 ? "" : last });
@@ -341,7 +353,9 @@ export class HelperService implements HelperControl {
         // Only the helper's own words: the exit code means nothing to a person (style guide 7.15) and stays in the
         // log. With nothing printed the screen says so in its own words.
         answer({ ok: false, why: "exited", ...(last ? { detail: last } : {}), ...(log ? { log: log.path } : {}) });
-      });
+      }, { quiet: true, what: t("The end of the background helper could not be recorded."),
+        // A throw before the answer would leave the start pending and the slot taken: free both.
+        onError: () => { if (this.child === child) { this.child = null; } answer({ ok: false, why: "exited" }); } }));
     });
     // Cleared whichever way the start ends, so the next click after a failure tries again.
     this.pending = pending;
@@ -382,7 +396,8 @@ export class HelperService implements HelperControl {
       const ended = new Promise<void>((resolve) => {
         // resolve is the whole body: it cannot throw, so this timer needs no trap.
         const timer = setTimeout(resolve, 10_000);
-        own.once("exit", () => { clearTimeout(timer); resolve(); });
+        // Trapped: the exit only clears a timer and resolves, but a throw here must not leave the restart waiting.
+        own.once("exit", safeHandler("helper restart exit", () => { clearTimeout(timer); resolve(); }, { quiet: true, onError: () => resolve() }));
       });
       const out = await this.stop();
       if (!out.ok) {

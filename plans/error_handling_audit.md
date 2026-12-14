@@ -6,24 +6,37 @@ Method: a heuristic scan of `extension/src` and `dashboard/js` (first pass, not 
 
 ## Totals
 
-Historical: the table below is the first-pass scan counted before any group was closed (558 sites, 187 untrapped) and is not recomputed. The group rows under "Follow-up groups" are authoritative for what is still open: G2 to G8 are all closed there.
+Re-scan of `extension/src` (every `.ts` file outside `test/`), run after the long-tail pass. Method: a line scanner (throwaway script, not committed) that skips comment lines, matches one regular expression per category, and counts a site as trapped when it sits inside an open `try { }` block or when `.catch(`, `safe(`, `safeHandler(`, `safeCommand(`, `safeSpawn(`, `safeCall(`, `traced(` or `reportError(` appears within six lines before or after it. The same scanner on the tree before this pass gave 388 sites and 68 flagged, so the two numbers compare. The dashboard (`dashboard/js`) is not part of this scan: its groups G7 and G8 were closed earlier and are unchanged.
 
-Note on op handlers: the 23 `handle(op, args, ctx)` sites are all reached through `screenPanel.dispatch`, whose single try/catch now reports with the stack and shows the card line, so no tab op can fail unseen; the per-site count stays untrapped because a tab that catches its own error must call `kit`-side or `reportError` itself for a better message (G4).
+A flagged site is not always open: the scanner cannot see a trap that sits behind a named wrapper, in a promise executor or in the registry. Every one of the 50 flagged sites is listed with its disposition under "Flagged by the re-scan"; none is an untrapped failure path.
 
-| Category | Sites | Untrapped |
-|---|---|---|
-| command | 3 | 0 |
-| webview message handler | 2 | 0 |
-| op/screen handler | 23 | 3 |
-| child process | 9 | 7 |
-| fs read/write | 92 | 13 |
-| network | 1 | 1 |
-| timer/scheduler | 34 | 15 |
-| event listener | 199 | 42 |
-| JSON.parse | 35 | 2 |
-| promise chain w/o catch | 51 | 14 |
-| void promise | 109 | 97 |
-| **All** | 558 | 187 |
+| Category | Sites | Flagged (before) | Flagged (now) |
+|---|---|---|---|
+| command | 3 | 0 | 0 |
+| webview message handler | 1 | 0 | 0 |
+| op/screen handler | 27 | 23 | 24 |
+| child process | 7 | 2 | 2 |
+| fs read/write | 99 | 3 | 3 |
+| network | 1 | 1 | 1 |
+| timer/scheduler | 28 | 10 | 7 |
+| event listener | 60 | 22 | 6 |
+| JSON.parse | 36 | 0 | 0 |
+| promise chain w/o catch | 15 | 4 | 4 |
+| void promise | 114 | 3 | 3 |
+| **All** | 391 | 68 | 50 |
+
+Note on op handlers: the `handle(op, args, ctx)` sites are reached through `screenPanel.dispatch` (one try/catch that reports with the stack and draws the card line), and every tab controller is wrapped once in `screens/tabs/registry.ts` (`wrapTab`), so no tab op can fail unseen; the scanner flags them because the wrapper is not within six lines of each definition. The first-pass table (558 sites, 187 untrapped, `extension/src` and `dashboard/js` together) is retired: its regular expressions are not recoverable, so its numbers cannot be compared with this scan.
+
+### Flagged by the re-scan (50 sites, all trapped or not a failure path)
+
+- op/screen handler, 24: 22 tab `handle` definitions and nested `overview.handle` / `issuesTab.handle` / `problems.handle` calls (all inside the `wrapTab` registry wrapper, `screens/tabs/tabTrap.ts`); `screens/tab.ts:442` interface member (no body); `bridge.ts:123` (its own try/catch answers the page and reports unexpected failures).
+- child process, 2: `checks/types.ts:112` interface member; `logFile.ts:85` `runRule` (the only caller `isProtectedFolder` catches, reports a failure other than the rule's exit 3, and answers "protected" when unsure).
+- fs read/write, 3: `daemonClient.ts:50` (the read sits in the function's try); `extension.ts:744` (`pageStrings` catches a missing or damaged fragment itself); `logFile.ts:200` (`mkdirSync` throws on purpose, every caller reports it in its own card).
+- network, 1: `daemonClient.ts:97` `http.request` inside the Promise executor (a throw rejects, `DaemonClient.call` turns it into the offline HubError that the screens report).
+- timer/scheduler, 7: `checks/scheduler.ts:931` and `:933` (`watch` is a `safeHandler` constant); `checks/watch.ts:23` (interface member); `extension.ts:3071`, `hover.ts:249` and `siblings/chats.ts:45` (a bare `resolve`, no body to fail); `processTree.ts:191` (the default timer factory; every callback handed to it is a `safeHandler`).
+- event listener, 6: `daemonClient.ts:102`, `:115`, `:124`, `:126`, `:134` (each body is a try/catch that rejects the request, or is `reject` itself); `services/helper.ts:302` (`take` is a `safeHandler` constant).
+- promise chain w/o catch, 4: `extension.ts:469` and `:3068` (two-argument `then`, the rejection handler answers); `screens/runService.ts:2166` (two-argument `then` ends with `endQueued`); `siblings/chats.ts:46` (two-argument `then`, the rejection is reported).
+- void promise, 3: `checks/kinds/review.ts:134` (`Promise.allSettled` never rejects); `logFile.ts:85` (a synchronous call, not a promise); `screens/tabs/settings.ts:2613` (`void (await ...)` is awaited).
 
 ## Wired in this change (phase 2)
 
@@ -44,14 +57,14 @@ Channels: stderr lines `saropa-cause: {json}`, `saropa-progress:`, `saropa-refus
 Confirmed: a run that ends with a non-zero exit, a spawn failure or a timeout now reaches reportError with the stderr tail (runService.ts). A check child's spawn failure, timeout and overflow reach it (scheduler.ts). A helper start failure or error exit reaches it (helper.ts). The hub runner's spawn failure reaches it (extension.ts runner).
 
 Gaps (non-zero exit or malformed output that is swallowed with no report; owner of each: follow-up group in the list below):
-- `extension/src/screens/runService.ts:907-921` parseJson: unreadable stdout becomes `null` with no report. A run that expects JSON and prints something else shows only the generic end.
+- `extension/src/screens/runService.ts` parseJson: unreadable stdout stays `null` with no report on purpose (most runs print prose, so a report per run would be noise); a hub crash is the exception: the crash envelope is read (see "Hub output" below) and a run that ends with exit code 70 reports the hub's plain words.
 - CLOSED `extension/src/checks/scheduler.ts:135`: stdout that is not JSON still becomes `null`, and now reports `check output not json` (quiet, warning) with the command, exit code and the head of the output.
 - CLOSED (G2) `extension/src/setup.ts` parseItems reports non-JSON or wrong-shaped output with its head (log only; the setup card is the notice).
 - CLOSED `extension/src/checks/kinds/prereq.ts:23` and `:51`: an unreadable probe line reports `prereq probe parse`, an exit-0 answer of the wrong shape `prereq probe shape`, a start failure or bad exit `prereq probe exit` (all quiet: the Python card says it).
 - CLOSED (G2) `extension/src/daemonClient.ts` reports a non-JSON body with its head; a 2xx answer with an unreadable body is now a HubError `bad-answer`, not `null`.
 - CLOSED `extension/src/services/render.ts:186` and `services/lookup.ts:166`: an unreadable reply line still goes to `deps.log` and now also reports `render reply parse` / `lookup reply parse` with the head of the line.
 - CLOSED (G2) `extension/src/extension.ts` `reportExit` is the one central check of a hub command exit code and stderr tail; the report command (exit 0 and 1 are answers) and the setup check use it.
-- `extension/src/screens/tabs/reviewModel.ts:187`: JSON cut from the output; a failed parse returns undefined silently.
+- CLOSED `extension/src/screens/tabs/reviewModel.ts` jsonOf: a document that does not parse reports `review attention output` (quiet, warning) with the head of the output.
 - CLOSED (G2) `logFile.ts` isProtectedFolder reports a probe that failed for a reason other than the rule exit 3, with its stderr tail. `screens/tabs/reports.ts:168`: child processes outside safeSpawn (non-zero exit and stderr are not reported). CLOSED: `git/gitCli.ts:61` (missing, timeout and a synchronous spawn throw report; a plain non-zero exit is an answer git callers read), `services/processes.ts:30` (failure and unreadable output report), `services/lookup.ts:145` (spawn throw, child error and a non-zero close report).
 - Python side: the helper and CLI print the cause line, then exit with a code; there is no JSON error envelope on stdout for a CLI command that crashes before printing a cause (a Python traceback reaches only stderr). A traceback is kept in the run's log and the stderr tail of the entry; nothing parses it into a cause.
 
@@ -67,69 +80,69 @@ Gaps (non-zero exit or malformed output that is swallowed with no report; owner 
 | G7 dashboard/js/screens/tabs | 15 | 0 (closed) |
 | G8 dashboard/js (all) | 11 | 0 (closed) |
 
-G3, G5 and G6 are closed: every listed site is wrapped with `safe`, an explicit catch or `reportError`; the declarations `screens/tab.ts:442` and `checks/types.ts:96` are interface members (no body to trap; their callers `act()`, the dispatch and `runCheckChild` are trapped), `review.ts:133` is `Promise.allSettled` (never rejects). Event listeners in these folders: the data and close listeners of run, lookup and render children are trapped; the remaining listener bodies (helper `take` and `once` handlers, safeSpawn's own, scheduler's) are not yet wrapped.
+G3, G5 and G6 are closed: every listed site is wrapped with `safe`, an explicit catch or `reportError`; the declarations `screens/tab.ts:442` and `checks/types.ts:96` are interface members (no body to trap; their callers `act()`, the dispatch and `runCheckChild` are trapped), `review.ts:133` is `Promise.allSettled` (never rejects). Event listeners in these folders: every listener body is now trapped (see Remaining long tail).
 
 Order of value: G2 (extension.ts has about 70 `void promise()` calls), G3, G5, G6, G4 (one op `handle` per tab: wrap with safeHandler at the registry so all 15 tabs are covered at once), then G7 and G8 (use `kit.reportError` in each catch and `.then` chain).
 
 ## Remaining long tail
 
-Open (not trapped, no report):
+Closed in this pass (`extension/src`):
 
-- Event-listener bodies in the helper service (`services/helper.ts` `take` and `once` handlers), the progress handlers of `safeSpawn.ts` itself and the scheduler (`checks/scheduler.ts`). A throw inside one reaches only the global safety net.
-- Child-process data handlers that parse output line by line outside the run, lookup and render children already wrapped.
+- Event-listener bodies of every child process: `services/helper.ts` (`take`, `error`, `exit`, `spawn` and the stop command's listeners, the settle timer, the restart exit), `safeSpawn.ts` (data, error, close, stdin and the timeout timer), `checks/scheduler.ts` (stdout, progress, error, close, the progress and result listener fan-out that used to swallow a throwing listener, the watchdog), `screens/runService.ts` (error, close, stdin, taskkill), `services/lookup.ts` (stderr, stdin, error, close), `services/render.ts` (stderr, error, and a stdin error listener that did not exist), `processTree.ts` (every listener of the table reader and the killer), `daemonClient.ts` (response data, end and error, request timeout). Each body goes through `safeHandler` or a try/catch with a distinct context; a body that must settle a promise has an `onError` that settles it, so a throw cannot leave a run, check, start or request hanging.
+- Floating promises: `extension.ts` `recoverFollowers`, `suiteHost.ts` envelope write, `languages.ts` pick source (the catch used to swallow), `projects.ts` idle runs retry (logged only), `checks/watch.ts` debounce flush.
+- Child processes outside `safeSpawn`: every one reports its own failure (`runService`, `scheduler` check child, `helper`, `lookup`, `render`, `gitCli`, `processes`, the hub runner in `extension.ts`, `logFile` `isProtectedFolder`); none is silent. They are not moved into `safeSpawn` because they stream output or live for a long time, which `safeSpawn` (one run, collected output) does not model.
+
+Nothing is left open in `extension/src`. Quiet is used where a card or toast already tells the person (run end, check card, helper card); a body that has no card of its own is not quiet.
 
 Intentionally untrapped (a failure is the expected, harmless result and a report would be noise):
 
 - `Intl` constructor and format calls that fall back to the default locale.
 - `localStorage` reads and writes in the dashboard (private mode and quota errors); the page keeps working without them.
 
-## Per file counts (untrapped)
+## Hub output: the crash envelope
+
+`extension/src/hubCrash.ts` reads both shapes of a hub crash (fixtures in `extension/test/unit/hubCrash.test.ts`):
+
+- CLI (exit code 70): `crashFromText(stdout)` / `crashFromValue(json)` give `what`, `why`, `todo`, `detail`, the hub's errors-log path and the exit code.
+- Daemon HTTP 500: `envelopeError` keeps `error.cause` on `HubError.crash` and puts the plain sentence first in `problems`, so the card and the notification show it; `DaemonClient.call` also logs the reference and log path.
+- `reportError` words any thrown `HubError` that carries a crash with the hub's what / why / todo and lists the hub's log as a path, unless the caller gave its own words.
+- Consumers: `runService` (the run's cause, summary and log entry), `checks/scheduler.ts` (cause detail and log entry), `extension.ts` report command and setup check (the toast reads the crash sentence and the hub's todo instead of the last stderr line), and `reportExit` (the central hub-command exit report).
+
+## Per file counts (flagged by the re-scan)
+
+Only files with a flagged site are listed; each flagged site is explained under "Flagged by the re-scan" above. The dashboard rows are from the earlier groups and unchanged.
 
 | File | command | webview message handler | op/screen handler | child process | fs read/write | network | timer/scheduler | event listener | JSON.parse | promise chain w/o catch | void promise |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | extension/src/bridge.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/daemonClient.ts |  |  |  |  | 1 | 1 |  | 4 |  |  |  |
-| extension/src/errorReport.ts |  |  |  |  |  |  |  | 2 |  |  |  |
-| extension/src/extension.ts |  |  |  | 1 | 9 |  | 2 | 11 |  | 5 | 69 |
+| extension/src/checks/kinds/review.ts |  |  |  |  |  |  |  |  |  |  | 1 |
+| extension/src/checks/scheduler.ts |  |  |  |  |  |  | 2 |  |  |  |  |
+| extension/src/checks/types.ts |  |  |  | 1 |  |  |  |  |  |  |  |
+| extension/src/checks/watch.ts |  |  |  |  |  |  | 1 |  |  |  |  |
+| extension/src/daemonClient.ts |  |  |  |  | 1 | 1 |  | 5 |  |  |  |
+| extension/src/extension.ts |  |  |  |  | 1 |  | 1 |  |  | 2 |  |
 | extension/src/hover.ts |  |  |  |  |  |  | 1 |  |  |  |  |
 | extension/src/logFile.ts |  |  |  | 1 | 1 |  |  |  |  |  | 1 |
-| extension/src/safeSpawn.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
-| extension/src/suiteHost.ts |  |  |  |  | 2 |  |  | 1 |  | 1 | 7 |
-| extension/src/screens/protocol.ts |  |  |  |  |  |  |  |  | 1 |  |  |
-| extension/src/screens/runService.ts |  |  |  |  |  |  | 3 | 5 |  | 1 |  |
-| extension/src/screens/screenPanel.ts |  |  | 1 |  |  |  |  |  | 1 |  | 5 |
+| extension/src/processTree.ts |  |  |  |  |  |  | 1 |  |  |  |  |
+| extension/src/screens/runService.ts |  |  |  |  |  |  |  |  |  | 1 |  |
 | extension/src/screens/tab.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/after.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/benchmark.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/engines.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/finish.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/issues.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/languages.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/overview.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/problems.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/problemsFailed.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/projects.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/reports.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/reportsInclude.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/review.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/settings.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/translate.ts | | | | | | | | | | | |
-| extension/src/screens/tabs/website.ts | | | | | | | | | | | |
-| extension/src/checks/kinds/prereq.ts |  |  |  | 1 |  |  |  |  |  |  |  |
-| extension/src/checks/kinds/review.ts |  |  |  |  |  |  |  |  |  |  | 1 |
-| extension/src/checks/scheduler.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
-| extension/src/checks/types.ts |  |  |  | 1 |  |  |  |  |  |  |  |
-| extension/src/checks/watch.ts |  |  |  |  |  |  | 3 |  |  |  |  |
-| extension/src/git/autoCommit.ts |  |  |  |  |  |  |  |  |  |  | 3 |
-| extension/src/git/gitCli.ts |  |  |  | 1 |  |  |  |  |  |  |  |
-| extension/src/services/afterRunAuto.ts |  |  |  |  |  |  |  |  |  |  | 6 |
-| extension/src/services/alwaysRemoveBroken.ts |  |  |  |  |  |  |  |  |  |  | 1 |
-| extension/src/services/helper.ts |  |  |  |  |  |  | 1 | 2 |  |  | 3 |
-| extension/src/services/lookup.ts |  |  |  | 1 |  |  | 1 | 5 |  |  |  |
-| extension/src/services/processes.ts |  |  |  | 1 |  |  |  |  |  |  |  |
-| extension/src/services/render.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
-| extension/src/siblings/captureLog.ts |  |  |  |  |  |  |  |  |  |  | 1 |
-| extension/src/siblings/chats.ts |  |  |  |  |  |  | 1 |  |  |  |  |
+| extension/src/screens/tabs/after.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/benchmark.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/finish.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/issues.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/languages.ts |  |  | 6 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/overview.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/problems.ts |  |  | 2 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/projects.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/reports.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/review.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/settings.ts |  |  | 1 |  |  |  |  |  |  |  | 1 |
+| extension/src/screens/tabs/tabTrap.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/translate.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/translators.ts |  |  | 2 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/website.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/services/helper.ts |  |  |  |  |  |  |  | 1 |  |  |  |
+| extension/src/siblings/chats.ts |  |  |  |  |  |  | 1 |  |  | 1 |  |
 | dashboard/js/screens/tabs/activity.js |  |  |  |  |  |  |  |  |  |  |  |
 | dashboard/js/screens/tabs/after.js |  |  |  |  |  |  |  |  |  |  |  |
 | dashboard/js/screens/tabs/engines.js |  |  |  |  |  |  |  |  |  |  |  |

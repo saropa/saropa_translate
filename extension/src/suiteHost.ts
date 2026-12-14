@@ -176,7 +176,10 @@ export class SuiteHost {
     try {
       if (result.kind === "project") {
         this.journal.recordCheck(folder, result.data as ProjectCheck, new Date(result.at));
-        void this.envelope(folder, result.data as ProjectCheck);
+        // The envelope write is async: a failure is reported here instead of becoming an unhandled rejection (the enclosing try
+        // only sees the synchronous part). Quiet: the check card is the notice; the sibling tools simply keep the old file.
+        void safe("suite envelope", () => this.envelope(folder, result.data as ProjectCheck), { quiet: true, severity: "warning",
+          what: this.deps.t("The problem list for the other Saropa tools could not be written."), paths: [folder] });
       } else if (result.kind === "review") {
         this.journal.recordReview(folder, result.data as ReviewCheck, new Date(result.at));
       }

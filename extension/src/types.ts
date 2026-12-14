@@ -4,6 +4,7 @@
  * the action kinds of daemon/api.py, and the data.js transport interface (dashboard/README.md).
  * The extension holds no translation logic (hub plan 11); these are read-only views of hub data.
  */
+import type { HubCrash } from "./hubCrash";
 
 /** A text lookup with named {placeholders}; vscode.l10n.t in the extension, a stub in unit tests. */
 export type Translate = (message: string, args?: Record<string, string | number>) => string;
@@ -176,8 +177,9 @@ export interface Backend {
  */
 export class HubError extends Error {
   constructor(message: string, public readonly code: string, public readonly problems: string[] = [],
-              public readonly status = 0, public readonly request = "") {
+              public readonly status = 0, public readonly request = "", public readonly crash: HubCrash | null = null) {
     // request: the method, address and action that failed ("" when nothing was sent), so a screen can name it.
+    // crash: the helper's own plain what / why / todo when it answered with a crash envelope (error.cause), else null.
     super(message);
     this.name = "HubError";
   }

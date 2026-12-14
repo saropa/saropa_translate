@@ -23,6 +23,8 @@
  */
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 
+import { safeHandler } from "./errorReport";
+
 /** The spawn function shape (child_process.spawn, or a test double). */
 export type TreeSpawn = (file: string, args: string[], options: SpawnOptions) => ChildProcess;
 
@@ -205,7 +207,11 @@ export interface TreeDeps {
 function quiet(spawn: TreeSpawn, file: string, args: string[], stdout: boolean): ChildProcess | null {
   try {
     const p = spawn(file, args, { windowsHide: true, stdio: ["ignore", stdout ? "pipe" : "ignore", "ignore"] });
-    p.on("error", () => undefined);
+    // The listener only has to exist (an unhandled error event on a child is an uncaught exception): the failure to start is
+    // seen by the caller through the missing exit, and the kill falls back to the plain kill. It is logged, never shown.
+    p.on("error", safeHandler("process tree helper error", (err: Error) => {
+      console.warn(`[saropa-translate] process tree helper ${file} could not run: ${err.message}`);
+    }, { quiet: true, severity: "warning" }));
     return p;
   } catch {
     return null;
@@ -276,14 +282,17 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
       // An empty table is a failed read (a live table always lists this process at least).
       cb(rows.length > 0 ? rows : null);
     };
-    const timer = set(() => {
+    // Every listener below is trapped; a throw while reading or parsing the table must still end the process, so the failure
+    // handler kills the child itself (the same fallback as a table that could not be read).
+    const trap = { quiet: true, severity: "warning" as const, onError: () => plain(child) };
+    const timer = set(safeHandler("process tree table timeout", () => {
       // The query hung: end the reader so Stop never depends on it.
       plain(reader);
       settle(null);
-    }, source.timeoutMs);
-    reader.stdout?.on("data", (d: Buffer | string) => { out += String(d); });
-    reader.on("error", () => settle(null));
-    reader.on("close", () => settle(out));
+    }, trap), source.timeoutMs);
+    reader.stdout?.on("data", safeHandler("process tree table output", (d: Buffer | string) => { out += String(d); }, trap));
+    reader.on("error", safeHandler("process tree table error", () => settle(null), trap));
+    reader.on("close", safeHandler("process tree table close", () => settle(out), trap));
   };
 
   /** End the tree under the root (the live parent links) and the descendants read from the table (the orphans). */
@@ -293,7 +302,8 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
     if (!killer) {
       plain(child);
     } else {
-      killer.on("error", () => plain(child));
+      // taskkill could not run: the plain kill is the fallback (plain never throws; the trap covers the listener itself).
+      killer.on("error", safeHandler("process tree taskkill error", () => plain(child), { quiet: true, severity: "warning" }));
       killer.unref?.();
     }
     if (via === "none") {

@@ -97,7 +97,8 @@ export class Debouncer {
     if (this.handle !== null) {
       this.timers.clearTimeout(this.handle);
     }
-    this.handle = this.timers.setTimeout(() => this.flush(), this.delayMs);
+    // Trapped for timers that are not REAL_TIMERS (tests, hosts): flush must never escape a timer as an uncaught exception.
+    this.handle = this.timers.setTimeout(() => { safe("check watch flush", () => this.flush(), { quiet: true, severity: "warning" }); }, this.delayMs);
   }
 
   /** Drop what is waiting (the project changed, or the watch was suspended). */

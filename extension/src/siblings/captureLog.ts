@@ -111,6 +111,7 @@ export class CaptureLog {
       if (this.queue.length > MAX_QUEUED) {
         this.queue.shift();
       }
+      // connect never rejects (its own try); the void only marks that the send waits for it.
       void this.connect();
     } catch {
       // Logging is extra: any fault here is ignored.

@@ -15,7 +15,7 @@
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
-import { reportError, safe, t } from "../errorReport";
+import { reportError, safe, safeHandler, t } from "../errorReport";
 import { childEnvFor } from "../pageGate";
 
 /** A long-lived service a screen calls while the user types. */
@@ -158,8 +158,14 @@ export class RenderService implements LineService {
       { quiet: true, severity: "warning", what: t("The rendering helper's output could not be handled.") }));
     // Stderr is drained so a full pipe can never stall the child; it goes to the log only.
     child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => this.deps?.log?.(`render: ${String(chunk).trim()}`));
-    child.on("error", (err: Error) => this.onExit(child, `Python could not be started: ${err.message}`));
+    child.stderr?.on("data", safeHandler("render stderr", (chunk: string) => this.deps?.log?.(`render: ${String(chunk).trim()}`),
+      { quiet: true, severity: "warning", what: t("The rendering helper's messages could not be logged.") }));
+    child.on("error", safeHandler("render error event", (err: Error) => this.onExit(child, `Python could not be started: ${err.message}`),
+      { quiet: true, severity: "warning", what: t("The rendering helper could not be started.") }));
+    // A write to a child that already ended raises an error event on its stdin; with no listener it is an uncaught
+    // exception in the extension host. The close event fails the waiting requests, so this one is only logged.
+    child.stdin?.on("error", safeHandler("render stdin", (err: Error) => this.deps?.log?.(`render: input pipe closed: ${err.message}`),
+      { quiet: true, severity: "warning", what: t("The rendering helper stopped reading its requests.") }));
     child.on("close", (code: number | null) => safe("render exit", () => this.onExit(child, `The preview stopped (${code ?? "signal"}).`),
       { quiet: true, severity: "warning", what: t("The preview helper's end could not be handled.") }));
     return child;

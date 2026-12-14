@@ -32,6 +32,7 @@ import { CheckContext, CheckDefinition, CheckFailed, CheckStep, CheckKind, Check
 import { FileWatch, Timers, matchesAny } from "./watch";
 import { PROJECT_FOLDER, SHARED_FOLDER } from "../projectFolder";
 import { reportError, safe, safeHandler, t } from "../errorReport";
+import { crashFromValue, crashSentence } from "../hubCrash";
 
 /**
  * The most one check child may print; a check prints a JSON document, rarely more than a few megabytes.
@@ -248,10 +249,17 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
           what: t("A check printed an answer that could not be read."),
           todo: t("Open the log to see what it printed.") });
       }
-      const cause = pickCause(stream.causes());
+      // A check command that crashed prints the hub's crash envelope (hub/crash.py, exit code 70) instead of its answer; its
+      // plain what and why become the cause when no cause line named one, so the card reads words, not a traceback tail.
+      const crash = code !== 0 ? crashFromValue(json) : null;
+      const cause = pickCause(stream.causes()) ?? (crash ? { code: "unknown", facts: { detail: crashSentence(crash) } } : undefined);
       // A check that could not start, timed out or overflowed is a failure whatever the kind makes of it; a plain non-zero
       // exit is an answer the kind reads, so it is not reported here. Quiet: the check's own card says it, the log has the tail.
-      if (reason === "spawn" || reason === "timeout" || error) {
+      if (crash) {
+        reportError("check child crash", new Error(crash.detail || crashSentence(crash)), { quiet: true, severity: "warning", exitCode: code,
+          what: crash.what || undefined, ...(crash.why ? { why: crash.why } : {}), ...(crash.todo ? { todo: crash.todo } : {}),
+          ...(crash.log ? { paths: [crash.log] } : {}), command: [file, ...args].join(" "), stderrTail: crash.detail });
+      } else if (reason === "spawn" || reason === "timeout" || error) {
         reportError("check child", new Error(error || `check command ${reason}`), { quiet: true, exitCode: code,
           command: [file, ...args].join(" "), stderrTail: stderr, severity: "warning" });
       }
@@ -281,7 +289,9 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     }
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => {
+    // Every listener body is trapped (quiet, warning: the check's own card tells the person). A body that throws before
+    // it could end the run ends it here with the failure text, so the caller never waits for a check that cannot finish.
+    child.stdout?.on("data", safeHandler("check stdout", (chunk: string) => {
       // Chunks still in the pipe after the command was stopped are not collected.
       if (settled) {
         return;
@@ -292,12 +302,17 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
         killChildTree(child);
         finish(null, "exit", `The command printed more than ${max} characters and was stopped.`);
       }
-    });
-    child.stderr?.on("data", (chunk: string) => stream.push(String(chunk)));
-    child.on("error", (err) => finish(null, "spawn", err.message));
+    }, { quiet: true, severity: "warning", what: t("A check's answer could not be read."),
+      onError: (e) => finish(null, "exit", e.why || "The check output could not be read.") }));
+    // The progress handler: a malformed progress line must cost one report line, never the check.
+    child.stderr?.on("data", safeHandler("check progress", (chunk: string) => stream.push(String(chunk)),
+      { quiet: true, severity: "warning", what: t("A check's progress could not be read.") }));
+    child.on("error", safeHandler("check error event", (err: Error) => finish(null, "spawn", err.message),
+      { quiet: true, what: t("A check could not be started."), onError: (e) => finish(null, "spawn", e.why) }));
     // A child ended by Stop closes with no code; it is named a cancel, not a crash, so nothing reports it as a failure.
-    child.on("close", (code) => finish(typeof code === "number" ? code : null,
-      handle?.cancelled() ? "cancel" : timedOut ? "timeout" : "exit"));
+    child.on("close", safeHandler("check close event", (code: number | null) => finish(typeof code === "number" ? code : null,
+      handle?.cancelled() ? "cancel" : timedOut ? "timeout" : "exit"),
+      { quiet: true, what: t("The end of a check could not be read."), onError: (e) => finish(null, "exit", e.why) }));
   });
 }
 
@@ -860,8 +875,9 @@ export class Scheduler {
     for (const cb of this.progressCbs) {
       try {
         cb(kind, event);
-      } catch {
-        // One broken listener must not stop the others or the check.
+      } catch (err) {
+        // One broken listener must not stop the others or the check; it is reported (quiet: the screen that listens owns its card).
+        reportError(`check ${kind} progress listener`, err, { quiet: true, severity: "warning", what: t("A screen could not show a check's progress.") });
       }
     }
   }
@@ -870,8 +886,9 @@ export class Scheduler {
     for (const cb of this.resultCbs) {
       try {
         cb(result);
-      } catch {
-        // As above: a listener's failure is its own.
+      } catch (err) {
+        // As above: one broken listener does not stop the others, and its failure is reported instead of dropped.
+        reportError(`check ${result.kind} result listener`, err, { quiet: true, severity: "warning", what: t("A screen could not show a check's result.") });
       }
     }
   }
@@ -904,7 +921,8 @@ export class Scheduler {
     // The run's own wait must never leave an unhandled rejection when the run ends first.
     aborted.catch(() => undefined);
     const overdue = () => this.deps.now().getTime() - startMs > limit;
-    const watch = () => {
+    // Trapped: a throw in the watchdog (a kill that fails) must not escape as an uncaught exception from a timer.
+    const watch = safeHandler(`check ${kind} watchdog`, () => {
       if (ended) {
         return;
       }
@@ -916,7 +934,7 @@ export class Scheduler {
       }
       // Looked at again soon: after a wake from sleep the first look finds the wall clock far past the limit.
       watchTimer = this.deps.timers.setTimeout(watch, WATCHDOG_POLL_MS);
-    };
+    }, { quiet: true, severity: "warning", what: t("A check that ran too long could not be stopped.") });
     watchTimer = this.deps.timers.setTimeout(watch, WATCHDOG_POLL_MS);
     const previous = this.get(kind);
     let result: CheckResult | null = null;

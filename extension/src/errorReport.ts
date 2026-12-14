@@ -26,6 +26,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { cleanDetail, ended, thrownText } from "./causes";
+import type { HubCrash } from "./hubCrash";
 import { redact, stripAnsi } from "./logFile";
 import { Translate } from "./types";
 
@@ -212,6 +213,12 @@ function block(text: string | undefined): string {
   return text ? redact(stripAnsi(text)).slice(-MAX_BLOCK) : "";
 }
 
+/** The hub crash a thrown value carries (HubError.crash), when it has one with words. */
+function crashOf(err: unknown): HubCrash | null {
+  const crash = (err as { crash?: unknown } | null | undefined)?.crash as Partial<HubCrash> | null | undefined;
+  return crash && typeof crash === "object" && (typeof crash.what === "string" || typeof crash.why === "string") ? crash as HubCrash : null;
+}
+
 /** The stack of a thrown value, when it has one. */
 function stackOf(err: unknown): string | undefined {
   const stack = (err as { stack?: unknown } | null | undefined)?.stack;
@@ -326,23 +333,32 @@ function emit(s: ErrorSinks, context: string, err: unknown, options: ReportOptio
   const repeat = !!prior && now.getTime() - prior.lastToastAt < windowMs;
   const count = (prior?.count ?? 0) + 1;
 
-  const what = options.what ?? t("Something in Saropa Translate did not work.");
+  // A hub crash (a HubError that carries the helper's own what / why / todo) is worded with those plain sentences, not
+  // with "http-500"; the caller's own words still win, and the hub's log path is listed so the card can link it.
+  const crash = crashOf(err);
+  const what = options.what ?? (crash?.what || t("Something in Saropa Translate did not work."));
   // The cleaned first line only: later lines are stack or validator output, which stay in the log.
   const detail = ended(cleanDetail(message));
-  const why = options.why ?? detail;
+  const why = options.why ?? (crash?.why || detail);
+  const paths = [...(options.paths ?? [])];
+  if (crash?.log && !paths.includes(crash.log)) {
+    paths.push(crash.log);
+  }
+  const exitCode = options.exitCode !== undefined ? options.exitCode : crash?.exitCode ?? undefined;
   const id = options.id ?? (s.newId ?? randomId)();
   const reported: ReportedError = {
-    id, at: now.toISOString(), context, what, why, todo: "", text: "", paths: [...(options.paths ?? [])], count,
+    id, at: now.toISOString(), context, what, why, todo: "", text: "", paths, count,
     logFile: null,
     ...(options.command ? { command: options.command } : {}),
-    ...(options.exitCode !== undefined ? { exitCode: options.exitCode } : {}),
+    ...(exitCode !== undefined ? { exitCode } : {}),
     ...(options.stderrTail ? { stderrTail: options.stderrTail } : {}),
     // A stack the caller names wins: a page error is built here, so its own Error would show the wrong place.
     ...((options.stack ?? stackOf(err)) ? { stack: options.stack ?? stackOf(err) } : {}),
     ...(options.fix ? { fix: options.fix } : {}),
   };
   // The reference id is part of the default sentence, so the person can quote it.
-  reported.todo = options.todo ?? t("Open the log to see the details. If it keeps happening, report it with reference {id}.", { id });
+  reported.todo = options.todo ?? (crash?.todo
+    || t("Open the log to see the details. If it keeps happening, report it with reference {id}.", { id }));
   reported.text = [what, why, reported.todo].filter((x) => x).join(" ");
 
   // The file first, so the notification can offer Open Log only when the entry is really there.

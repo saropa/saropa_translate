@@ -43,7 +43,8 @@ import { CAUSE_PREFIX, Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, REFU
   reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
-import { reportError, safe } from "../errorReport";
+import { reportError, safe, safeHandler } from "../errorReport";
+import { HubCrash, crashFromValue, crashSentence } from "../hubCrash";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { NOTHING_WRITTEN, wroteNothing } from "./wroteNothing";
 import { LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
@@ -880,7 +881,8 @@ export function killTree(child: ChildProcess, spawn: RunServiceDeps["spawn"]): v
   if (process.platform === "win32" && child.pid) {
     try {
       // taskkill is part of Windows; a failure to start it falls back to the plain kill.
-      (spawn ?? nodeSpawn)("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => child.kill());
+      (spawn ?? nodeSpawn)("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", safeHandler("run taskkill error", () => child.kill(),
+        { quiet: true, severity: "warning" }));
       return;
     } catch {
       // Fall through to the plain kill.
@@ -1776,15 +1778,20 @@ export class RunService {
         const own = ownSummary(json);
         const causes = progress.causes().map((c) => (typeof c.facts.detail === "string"
           ? { code: c.code, facts: { ...c.facts, detail: hush(c.facts.detail) } } : c));
-        const cause = this.cause(request.tab, reason, code, causes, refusals, line, own);
+        // A hub command that crashed prints its plain words as a JSON envelope (hub/crash.py, exit code 70); they replace the
+        // raw traceback tail in the cause, the report and the log entry. Only a failed exit can carry one.
+        const crash = !ok && reason === "exit" ? crashFromValue(json) : null;
+        const cause = this.cause(request.tab, reason, code, causes, refusals, line, own, crash);
         // Every failed spawn, bad exit or timeout leaves a structured entry (command, exit code, stderr tail) in the Output
         // channel and errors.log. Quiet: the run's own card, sidebar row and one failure notification already tell the person,
         // so a second notification would repeat it.
         if (!ok && (reason === "exit" || reason === "spawn" || reason === "timeout")) {
-          reportError(`run ${request.script}`, new Error(spawnError || line || `exit code ${code}`), {
-            what: this.deps.t("{label} did not finish.", { label: request.label }),
-            ...(line ? { why: ended(line) } : {}), quiet: true, exitCode: code,
-            command: `${request.script} ${hush(request.args.join(" "))}`, stderrTail: hush(stderr) });
+          reportError(`run ${request.script}`, new Error(spawnError || crash?.detail || line || `exit code ${code}`), {
+            what: crash?.what || this.deps.t("{label} did not finish.", { label: request.label }),
+            ...(crash?.why ? { why: crash.why } : line ? { why: ended(line) } : {}),
+            ...(crash?.todo ? { todo: crash.todo } : {}), ...(crash?.log ? { paths: [crash.log] } : {}),
+            quiet: true, exitCode: code,
+            command: `${request.script} ${hush(request.args.join(" "))}`, stderrTail: hush(crash?.detail || stderr) });
         }
         // This part's per-language counts join the earlier parts'. The run_tally lines (sent at a finish or a pause)
         // are the tool's own end count, so they replace the live counts when present; without them (a failure, a part
@@ -2018,11 +2025,18 @@ export class RunService {
         liveLog?.write(String(chunk));
         toChannel?.(String(chunk));
       }, { quiet: true, severity: "warning", what: this.deps.t("A run's progress could not be read.") }));
-      child.on("error", (err) => finish(null, err.message));
-      child.on("close", (code) => finish(typeof code === "number" ? code : null));
+      // The end events are trapped: finish() builds the whole outcome and can throw (a log that cannot close, a bad
+      // cause); the run must still end, so the failure is reported and the run is closed with a plain spawn or exit end.
+      child.on("error", safeHandler("run error event", (err: Error) => finish(null, err.message),
+        { quiet: true, what: this.deps.t("A run could not be started."), onError: (e) => finish(null, e.why) }));
+      child.on("close", safeHandler("run close event", (code: number | null) => finish(typeof code === "number" ? code : null),
+        { quiet: true, what: this.deps.t("The end of a run could not be recorded."), onError: () => finish(null, "the end of the run could not be recorded") }));
       if (request.stdin !== undefined && child.stdin) {
-        // A child that exits before reading its input must not crash the extension.
-        child.stdin.on("error", () => undefined);
+        // A child that exits before reading its input must not crash the extension; the report is quiet because the run's
+        // own exit code tells the person what happened.
+        child.stdin.on("error", safeHandler("run stdin", (err: Error) => {
+          reportError("run stdin", err, { quiet: true, severity: "warning", what: this.deps.t("A run stopped reading its input before it was all sent.") });
+        }, { quiet: true, severity: "warning" }));
         child.stdin.end(request.stdin);
       }
       // Integrator fix (BLOCKER from W2-5/W2-10): there used to be a fixed one-hour default here,
@@ -2044,7 +2058,7 @@ export class RunService {
    * summary and named no cause: that sentence is better than anything guessed here.
    */
   private cause(tab: TabId, reason: RunReason, code: number | null, causes: Cause[], refusals: Refusal[],
-                line: string, own: string): CauseText | undefined {
+                line: string, own: string, crash: HubCrash | null = null): CauseText | undefined {
     const t = this.deps.t;
     const word = (c: Cause) => causeText(t, c, tab);
     if (reason === "exit" && code === 0) {
@@ -2070,6 +2084,10 @@ export class RunService {
     const sent = pickCause(causes.filter((c) => !SUCCESS_ONLY_CODES.has(c.code)), refusals);
     if (sent && sent.code !== "unknown") {
       return word(sent);
+    }
+    // The hub crashed and said so in plain words (no cause line named it): those words are the cause, with its own fix.
+    if (crash) {
+      return { code: crash.code, line: crashSentence(crash), fix: crash.todo || t("Open the log to see what happened.") };
     }
     if (own) {
       return undefined;

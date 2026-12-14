@@ -51,6 +51,7 @@ import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, isRepairLog,
 import { Sidebar, linkedTooltip } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
   openedContext, prereqReason, projectTotals, sections, sidebarState, tabOfPage, SIDEBAR_CLICK, STATUS_CLICK } from "./sidebarModel";
+import { HubCrash, crashFromText, crashSentence } from "./hubCrash";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
@@ -169,6 +170,14 @@ function reportFsFailure(context: string, err: unknown, file: string, what: stri
 function reportExit(context: string, file: string, args: readonly string[], result: { code: number | null; stdout?: string; stderr?: string },
   accepted: readonly number[] = [0]): void {
   if (result.code !== null && accepted.includes(result.code)) {
+    return;
+  }
+  // A crash envelope on stdout (hub/crash.py) carries the plain words and the log of the traceback: they replace the raw tail.
+  const crash = crashFromText(result.stdout);
+  if (crash) {
+    reportError(context, new Error(crash.detail || crashSentence(crash)), { quiet: true, severity: "warning", what: crash.what || undefined,
+      ...(crash.why ? { why: crash.why } : {}), ...(crash.todo ? { todo: crash.todo } : {}), ...(crash.log ? { paths: [crash.log] } : {}),
+      command: [file, ...args].join(" "), exitCode: result.code, stderrTail: crash.detail });
     return;
   }
   reportError(context, new Error((result.stderr || result.stdout || `exit code ${result.code}`).trim().split(/\r?\n/).filter((l) => l.trim()).pop() || `exit code ${result.code}`), {
@@ -1685,9 +1694,12 @@ class Extension {
       "--out", out, ...(dir ? ["--settings-dir", dir] : [])];
     let problem = "";
     let code: number | null = null;
+    // The hub's own plain words when the command crashed (hub/crash.py envelope on stdout, exit code 70).
+    let crash: HubCrash | null = null;
     try {
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window,
         title: t("Saropa: writing the report") }, () => runner(python[0], args, childEnv(this.childBase()), 120_000));
+      crash = crashFromText(result.stdout);
       // Exit 1 still writes the page, in its error state; any other exit goes to the central log with its stderr.
       reportExit("report command", python[0], args, result, [0, 1]);
       if (result.code === 0 || result.code === 1) {
@@ -1704,12 +1716,13 @@ class Extension {
     // Fix (owner: "not useful errors and no logging exposed"): the notice was a fixed sentence with no way to the
     // output. It now says the tool's last line and opens the whole output, kept in a log file.
     const file = this.writeEventLog("report", `report\n${[python[0], ...args].join(" ")}\n${problem}`, code);
-    const last = lastLine(problem);
+    // A crash names itself in plain words (what, why, what to do); anything else shows the tool's last line.
+    const last = crash ? crashSentence(crash) : lastLine(problem);
     const open = t("Open Log");
     // What failed and why, then what to do; the Open Log button holds the whole output.
     const failed = last ? t("The report could not be written: {reason}", { reason: last }) : t("The report could not be written.");
     // The notice and its button callback are trapped: a failing opener reports instead of vanishing.
-    void safe("extension openReport notice", () => vscode.window.showWarningMessage(linkNotification(`${failed} ${t("Open the log for the cause, then write the report again.")}`,
+    void safe("extension openReport notice", () => vscode.window.showWarningMessage(linkNotification(`${failed} ${crash?.todo || t("Open the log for the cause, then write the report again.")}`,
       this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
       if (choice === open && file) {
         void safe("extension openReport", () => this.openFile(file));
@@ -2488,7 +2501,9 @@ class Extension {
     // The screens' helper state follows every poll, so a helper that was killed shows as stopped by itself.
     this.helperMonitor.heard(doc, failure);
     // A job this window waits for whose helper is gone must end in words, never sit "running" for good.
-    void this.recoverFollowers();
+    // Trapped: this is a floating promise on every poll; a throw while recovering must be reported, not left unhandled.
+    void safe("extension recover followers", () => this.recoverFollowers(), { quiet: true, severity: "warning",
+      what: t("A translation that was waiting on the background helper could not be followed up.") });
     // Idle runs follow every poll: a helper that went away, a switch just turned on, a due ask for jobs.
     void safe("extension refresh", () => this.idleRuns.tick(doc));
     const model = statusModel(doc, failure, t, this.reasons());
@@ -2924,13 +2939,17 @@ class Extension {
     let items: SetupItem[] | null = null;
     let output = "";
     let code: number | null = null;
+    // The hub's own plain words when the check command crashed (hub/crash.py envelope on stdout, exit code 70).
+    let crash: HubCrash | null = null;
     try {
       // The same child environment as the report: the owner go-ahead is never passed on.
       const result = await runner(cmd.file, cmd.args, childEnv(this.childBase()), 60_000);
       code = result.code;
       // Fix: only stdout was kept, so the traceback that says why (on stderr) was lost.
       output = [result.stdout, result.stderr].filter((x) => (x || "").trim()).join("\n--- messages ---\n");
-      items = parseItems(result.stdout);
+      crash = crashFromText(result.stdout);
+      // A crash envelope is not a setup list: it is worded below, so parseItems is not asked to report it as unreadable.
+      items = crash ? null : parseItems(result.stdout);
       // A non-zero exit with no readable list: parseItems reported the output; this adds the exit code and stderr tail.
       if (!items) {
         reportExit("setup check command", cmd.file, cmd.args, result);
@@ -2944,12 +2963,13 @@ class Extension {
       // Fix (owner: "says the output is in the extension log with no button"): the whole output goes to a log file and
       // the notice names the last line of it and opens it.
       const file = this.writeEventLog("check_setup", `check setup\n${[cmd.file, ...cmd.args].join(" ")}\n${output}`, code);
-      const last = lastLine(output);
+      // A crash names itself in plain words; anything else shows the tool's last line.
+      const last = crash ? crashSentence(crash) : lastLine(output);
       const text = last
         ? t("The translation setup could not be checked: {reason}", { reason: last })
         : t("The translation setup could not be checked.");
       const open = t("Open Log");
-      void safe("extension checkSetup notice", () => vscode.window.showWarningMessage(linkNotification(`${text} ${t("Open the log for the cause, then check the setup again.")}`,
+      void safe("extension checkSetup notice", () => vscode.window.showWarningMessage(linkNotification(`${text} ${crash?.todo || t("Open the log for the cause, then check the setup again.")}`,
         this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
         if (choice === open && file) {
           void safe("extension checkSetup", () => this.openFile(file));

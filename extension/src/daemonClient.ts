@@ -9,6 +9,7 @@
 import * as fs from "fs";
 import * as http from "http";
 
+import { HubCrash, crashFromCause, crashText } from "./hubCrash";
 import { SESSION_SCHEMA, STATUS_SCHEMAS, TOKEN_HEADER } from "./contract";
 import { reportError, t } from "./errorReport";
 import { Action, HubError, LoadRequest, Session, StatusDoc } from "./types";
@@ -96,18 +97,40 @@ export const nodeRequest: HttpRequest = (call) => new Promise((resolve, reject) 
   const req = http.request(call.url, { method: call.method, headers, timeout: call.timeoutMs ?? TIMEOUT_MS }, (res) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    // Event bodies run outside the Promise executor, so a throw in one would be an uncaught exception and the request
+    // would never settle. Each is trapped and turned into the rejection DaemonClient.call words as "offline".
     res.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      // An answer this large is not from the hub; stop reading instead of filling memory.
-      if (size > MAX_ANSWER_BYTES) {
-        req.destroy(new Error("answer-too-large"));
-        return;
+      try {
+        size += chunk.length;
+        // An answer this large is not from the hub; stop reading instead of filling memory.
+        if (size > MAX_ANSWER_BYTES) {
+          req.destroy(new Error("answer-too-large"));
+          return;
+        }
+        chunks.push(chunk);
+      } catch (err) {
+        reject(err);
       }
-      chunks.push(chunk);
     });
-    res.on("end", () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") }));
+    res.on("end", () => {
+      try {
+        resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") });
+      } catch (err) {
+        // A body too large for a string, or memory gone: the request fails instead of hanging.
+        reject(err);
+      }
+    });
+    // A connection cut while the answer was coming: without a listener this is an uncaught error event.
+    res.on("error", reject);
   });
-  req.on("timeout", () => req.destroy(new Error(TIMEOUT_PROBLEM)));
+  req.on("timeout", () => {
+    try {
+      req.destroy(new Error(TIMEOUT_PROBLEM));
+    } catch (err) {
+      reject(err);
+    }
+  });
+  // reject is the whole body: it cannot throw, so this listener needs no trap of its own.
   req.on("error", reject);
   if (call.body !== undefined) {
     req.write(call.body);
@@ -205,7 +228,14 @@ export class DaemonClient {
       return parsed;
     }
     // The full request, for the screens: which address was asked and, for an action, which one. No token in it.
-    throw envelopeError(answer.status, parsed, `${method} ${session.url}${route.split("?")[0]}${kind ? ` (${kind})` : ""}`);
+    const failure = envelopeError(answer.status, parsed, `${method} ${session.url}${route.split("?")[0]}${kind ? ` (${kind})` : ""}`);
+    // A helper crash (HTTP 500 with error.cause) leaves its plain words, reference and log path in the log; quiet because
+    // the caller shows the same words in the card that was clicked (HubError.problems carries them).
+    if (failure.crash) {
+      reportError(`daemon answer ${method} ${route.split("?")[0]}`, failure, { quiet: true, severity: "warning",
+        stderrTail: failure.crash.detail || (failure.crash.reference ? `reference ${failure.crash.reference}` : "") });
+    }
+    throw failure;
   }
 }
 
@@ -215,7 +245,13 @@ export function envelopeError(status: number, body: unknown, request = ""): HubE
     ? (body as { error?: { code?: unknown; problems?: unknown } }).error : undefined;
   const code = typeof detail?.code === "string" ? detail.code : "http";
   // Problems are untrusted text; only strings pass, and the pages show them with textContent.
-  const problems = Array.isArray(detail?.problems)
+  let problems = Array.isArray(detail?.problems)
     ? (detail!.problems as unknown[]).filter((p): p is string => typeof p === "string") : [];
-  return new HubError("http-" + status, code, problems, status, request);
+  // A crash carries the hub's own plain words (error.cause). They come first in `problems`, which is what the cards and
+  // notifications show, so a helper crash reads "what, why, what to do" instead of "internal error (reference ...)".
+  const crash: HubCrash | null = crashFromCause((detail as { cause?: unknown } | undefined)?.cause);
+  if (crash) {
+    problems = [crashText(crash), ...problems];
+  }
+  return new HubError("http-" + status, code, problems, status, request, crash);
 }

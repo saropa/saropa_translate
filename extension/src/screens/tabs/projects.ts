@@ -23,6 +23,7 @@
  *
  * No vscode import: the host hands in openProject (extension.ts) and the tests a fake.
  */
+import { reportError } from "../../errorReport";
 import { CauseCard, causeCard, thrownReason } from "../../causes";
 import { ListedProject, SettingsData } from "../../checks/kinds/settings";
 import { projectKey } from "../runService";
@@ -252,7 +253,12 @@ async function save(ctx: TabContext, name: string, what: "include" | "move", arg
   // Fix: a project just turned on got no idle job until the next regular ask, up to 30 minutes later.
   // retry() asks the helper again now; it does nothing while idle runs are off. Not awaited: the click is done.
   if (saved && on === true) {
-    void ctx.idleRuns?.retry().catch((err) => ctx.log?.(`idle runs retry threw: ${String((err as Error)?.message || err)}`));
+    void ctx.idleRuns?.retry().catch((err) => {
+      ctx.log?.(`idle runs retry threw: ${String((err as Error)?.message || err)}`);
+      // Also in the error log: the click is already done, so this is the only place the failure can be seen.
+      reportError("projects idle runs retry", err, { quiet: true, severity: "warning",
+        what: ctx.t("The background helper could not be asked for new translation jobs right away.") });
+    });
   }
 }
 

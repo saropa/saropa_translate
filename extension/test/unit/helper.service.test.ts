@@ -167,4 +167,23 @@ describe("HelperService", () => {
     assert.equal(env.PATH, "p");
     assert.ok(lines.some((l) => l.includes("CLAUDE_AGENT_SDK_VERSION") && l.includes("without the agent marker")));
   });
+
+  // Listener traps: a throwing output listener must neither crash the host nor stop the start from being answered.
+  it("a helper output chunk that throws is reported, and the start still ends with its outcome", async () => {
+    const r = rig();
+    const started = r.service.start();
+    r.spawn.last.child.stdout.emit("data", { toString: () => { throw new Error("hostile chunk"); } });
+    r.spawn.last.child.emit("spawn");
+    assert.deepEqual(await started, { ok: true, why: "" });
+  });
+
+  it("an exit event whose body throws still frees the slot and answers the start as exited", async () => {
+    const r = rig(path.resolve("T"), { log: () => { throw new Error("log sink broke"); } });
+    const started = r.service.start();
+    r.spawn.last.child.emit("exit", 2);
+    const outcome = await started;
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.why, "exited");
+    assert.equal(r.service.owned(), false);
+  });
 });

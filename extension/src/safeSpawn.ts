@@ -15,7 +15,7 @@
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 
 import { cleanDetail, ended } from "./causes";
-import { ReportOptions, ReportedError, reportError } from "./errorReport";
+import { ReportOptions, ReportedError, reportError, safeHandler } from "./errorReport";
 import { redact, stripAnsi } from "./logFile";
 import { groupOptions, killTree, noteSpawned } from "./processTree";
 import { Translate } from "./types";
@@ -141,7 +141,7 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
 
     if (o.timeoutMs && o.timeoutMs > 0) {
       // The timer callback is already trapped: the kill sits in a try, and the failure report is built by failWith.
-      timer = setTimeout(() => {
+      timer = setTimeout(safeHandler(`${o.context} timeout`, () => {
         // Flag first: any close event that follows the kill is then ignored (the run is already settled below).
         timedOut = true;
         try {
@@ -156,22 +156,26 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
         failWith("timeout", null, new Error(`timed out after ${seconds} s`), {
           why: t("It did not finish within {seconds} seconds and was stopped.", { seconds }),
           todo: t("Try again; if it keeps timing out, open the log for what it printed.") }, tailOf(stderr));
-      }, o.timeoutMs);
+        // A throw above must still end the run: the caller awaits this promise, so a hung result is the worse failure.
+      }, { quiet: true, onError: () => finish({ ok: false, code: null, failure: "timeout" }) }), o.timeoutMs);
     }
 
     child.stdout?.setEncoding?.("utf8");
     child.stderr?.setEncoding?.("utf8");
-    // The data listeners only concatenate capped strings (String() of a chunk and a slice); they have no failure to report.
-    child.stdout?.on("data", (d: string | Buffer) => { stdout = capped(stdout + String(d)); });
-    child.stderr?.on("data", (d: string | Buffer) => { stderr = capped(stderr + String(d)); });
+    // Every listener body is trapped. The data listeners only concatenate capped strings, so a failure there is
+    // unexpected; it is quiet (the run still ends by exit code) and repeats per chunk, which the report throttle folds.
+    const dataTrap = { quiet: true, severity: "warning" as const, what: t("A program's output could not be read.") };
+    child.stdout?.on("data", safeHandler(`${o.context} stdout`, (d: string | Buffer) => { stdout = capped(stdout + String(d)); }, dataTrap));
+    child.stderr?.on("data", safeHandler(`${o.context} stderr`, (d: string | Buffer) => { stderr = capped(stderr + String(d)); }, dataTrap));
 
-    child.on("error", (err) => {
+    child.on("error", safeHandler(`${o.context} error event`, (err: Error) => {
       // ENOENT, EACCES and the like: the process never ran.
       failWith("spawn", null, err, { why: t("The program could not be started."),
         todo: t("Check that the tool is installed and its folder is set, then try again.") }, "");
-    });
+      // A throw in the report must still settle the promise (finish ignores a second call).
+    }, { quiet: true, onError: () => finish({ ok: false, code: null, failure: "spawn" }) }));
 
-    child.on("close", (code) => {
+    child.on("close", safeHandler(`${o.context} close event`, (code: number | null) => {
       // A close after the timeout is ignored: the timer already settled the run.
       if (timedOut) {
         return;
@@ -199,15 +203,16 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
         return;
       }
       finish({ ok: true, code });
-    });
+      // A throw while judging the exit must still settle the promise: the caller awaits it.
+    }, { quiet: true, onError: () => finish({ ok: false, code: null, failure: "exit" }) }));
 
     // EPIPE and the like: a child that exits before reading its input makes the write fail asynchronously, as an "error"
     // event on stdin. Unhandled, that is an uncaught exception in the extension host. It is reported (log and channel;
     // quiet, because the child's own exit code is reported as the failure the card shows).
-    child.stdin?.on("error", (err) => {
+    child.stdin?.on("error", safeHandler(`${o.context} stdin`, (err: Error) => {
       reportError(o.context, err, { quiet: true, severity: "warning", command,
         what: t("A program stopped reading before all its input was sent."), todo: t("Open the log to see what it printed.") });
-    });
+    }, { quiet: true, severity: "warning" }));
 
     // Input last, after the listeners: a child that exits at once is not missed.
     try {

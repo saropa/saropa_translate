@@ -13,7 +13,7 @@ import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { diagnostic } from "../logFile";
-import { reportError, safe, t } from "../errorReport";
+import { reportError, safe, safeHandler, t } from "../errorReport";
 
 import { Timers, REAL_TIMERS } from "../checks/watch";
 import { pythonCommand } from "../fallback";
@@ -160,17 +160,22 @@ export class LookupClient {
     child.stdout?.on("data", (chunk: string) => safe("lookup output", () => replies.push(String(chunk)),
       { quiet: true, severity: "warning", what: t("The translation lookup's output could not be handled.") }));
     // stderr is for the developer console only; it is never shown on a screen.
-    child.stderr?.on("data", (chunk: string) => this.deps.log(`lookup: ${String(chunk).trim()}`));
-    // A write to a dead child raises on the stream; without a listener it would crash the host.
-    child.stdin?.on("error", (err) => this.stop(server, err.message));
-    child.on("error", (err) => {
+    child.stderr?.on("data", safeHandler("lookup stderr", (chunk: string) => this.deps.log(`lookup: ${String(chunk).trim()}`),
+      { quiet: true, severity: "warning", what: t("The translation lookup's messages could not be logged.") }));
+    // A write to a dead child raises on the stream; without a listener it would crash the host. Quiet: the pending
+    // requests fail with a plain line that the caller shows; stop() itself is the whole body.
+    child.stdin?.on("error", safeHandler("lookup stdin", (err: Error) => this.stop(server, err.message),
+      { quiet: true, severity: "warning", what: t("The translation lookup stopped reading its requests.") }));
+    child.on("error", safeHandler("lookup error event", (err: Error) => {
       // The lookup child never ran (or its pipe broke): reported with the command, then stopped as before.
       reportError("lookup child", err, { quiet: true, severity: "warning", command: [context.python[0], ...args].join(" "),
         paths: [context.repo], what: t("The translation lookup could not be started."),
         todo: t("Check that Python and the tool files are set up, then try again.") });
       this.stop(server, err.message);
-    });
-    child.on("close", (code) => {
+    }, { quiet: true, severity: "warning", what: t("The translation lookup could not be started."),
+      // The requests still waiting on this child must be failed even when the report above threw.
+      onError: () => this.stop(server, "could not be started") }));
+    child.on("close", safeHandler("lookup close event", (code: number | null) => {
       // A non-zero or signal end of the long-running child is a failure the pending requests only see as "could not be read".
       if (code !== 0 && [...this.servers.values()].includes(server)) {
         reportError("lookup child exit", new Error(`lookup child ended with ${code}`), { quiet: true, severity: "warning",
@@ -178,7 +183,8 @@ export class LookupClient {
           todo: t("Open the log to see what it printed.") });
       }
       this.stop(server, `ended with ${code}`);
-    });
+    }, { quiet: true, severity: "warning", what: t("The end of the translation lookup could not be handled."),
+      onError: () => this.stop(server, "ended") }));
     return server;
   }
 

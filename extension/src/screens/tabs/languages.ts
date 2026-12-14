@@ -22,6 +22,7 @@
  *
  * No vscode import.
  */
+import { reportError } from "../../errorReport";
 import { ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { TAB_IDS } from "../protocol";
 import { StatusLevel } from "../status";
@@ -707,7 +708,11 @@ export const controller: TabController = {
     // The host's focus call is synchronous, so the picker runs on by itself. A cancel, a file outside the project and
     // a failed change each end in the files part's own line (pickSource); an unexpected throw only redraws the page,
     // which still has its Choose File... button, rather than leaving an unhandled rejection.
-    void controller.handle("pickSource", null, ctx).catch(() => ctx.refresh());
+    // The failure is reported (quiet: the page redraws and keeps its Choose File button) before the redraw.
+    void controller.handle("pickSource", null, ctx).catch((err) => {
+      reportError("languages pick source", err, { quiet: true, severity: "warning", what: ctx.t("The source file could not be chosen.") });
+      ctx.refresh();
+    });
   },
   async confirm(id, ctx) {
     // One answer is one action, whichever part of the page asked: a Stop starts no further run (steps.ts).
