@@ -169,6 +169,13 @@ Screens affected: Problems tab (main flow card, rows), new For Translators tab, 
   - [ ] Extension: Problems main flow, a card "Suggested brand names" with one row per candidate (word, uses, an example text) and Keep in English / Not a Brand Name per row, Undo; Setup > Languages list shows the shipped defaults and lets them be switched off.
   - [ ] Dashboard parity for the same card and list.
   - [ ] Warnings introduced and their fixes listed in the hand-over (guide section 8); changelog, UI_STYLE_GUIDE entry.
+  - [ ] Brand masking (Decision 2; design `docs/analysis/brand_masking_design.md`), same single list:
+    - [ ] M0, read-only: which pipeline and config produced the 36 `dnt.count` rows; what text the hub memory and caches store; whether the tool-wide `do_not_translate` reaches the parser.
+    - [ ] M1, hub: one brand-list resolver feeding the parser, `mt_fallback.py`, `generate_locales.py`, `sourcelint` and `restore_brand_term`; marker form unchanged; focused tests importing `_isolation` first.
+    - [ ] M2, hub: marker form behind one setting (default `<x1/>`), the term named in the prompt element line, a residue pattern for any new marker frame; source files and `validate/brands.py` untouched.
+    - [ ] M3, benchmark of marker forms per language (ar, fr, others; not Hebrew, not NLLB): needs the owner's "run it" for that run; agents never set `SAROPA_TRANSLATE_OWNER_GO`.
+    - [ ] M4, hub: the measured winner becomes the default; nothing retranslated without a go-ahead.
+    - [ ] M5, UI: the brand list card shows which terms are masked; a lost-brand row names its fix.
 
 Status of every item: not started. Acceptance (measurable, all unverified until built): of the 303 rows, the count the main flow resolves or hands off with no language skill is 303; rows corrected by rule rises from 2 by 0 (measured safe brand rows) plus the single-script script.wrong rows (figure unverified); zero rows whose only button is Edit or It's Fine.
 
@@ -177,7 +184,7 @@ Brief for every build agent repeats: scripts/ root stays clean (code in `scripts
 ## (g) Decisions
 
 1. Native-editor tools live in a new last tab "For Translators" under Check, no badge, opened only by click.
-2. Brand restore rule covers only case, spacing and joiner variants of a term found once (rule, Undo); transliterated brands go to the AI brief.
+2. Brand restore rule covers only case, spacing and joiner variants of a term found once (rule, Undo); transliterated brands go to the AI brief. Brand terms are masked before the model call and restored after it (already built in the hub: `<x1/>` stand-in, `hub/prompts/encode.py`; legacy `ZZ<n>ZZ` in `mt_fallback.py`); the marker lives only in the engine request and response, never in a stored file or the English source; stored values hold the real brand and `dnt.count` reviews them unchanged. Post-check is count and identity per marker, no order check; a lost marker is never restored by appending: the text is parked or the stored row is flagged with its fix path. Brand list is one resolver (Decision 8) feeding the parser, the legacy shield, `generate_locales`, source lint and `restore_brand_term`. Marker form (nameless `<x1/>` versus a named `{keyword:Term}`) is decided by a benchmark the owner starts. Design: `docs/analysis/brand_masking_design.md`.
 3. An AI tool's "this text is already right" verdict is recorded as an accepted finding (origin "ai", shown in the result, Undoable). Default adopted: recommended option, owner may override.
 4. Review tab Edit and Keep As Is stay in Review for now (approval stage); revisit after the Problems split ships. Default adopted: recommended option, owner may override.
 5. One label "Brief for AI Tool" replaces "Export for AI" and "Copy for AI".
