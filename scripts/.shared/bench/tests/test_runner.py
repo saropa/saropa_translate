@@ -13,7 +13,7 @@ import io  # noqa: E402
 import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
-from contextlib import redirect_stdout  # noqa: E402
+from contextlib import redirect_stderr, redirect_stdout  # noqa: E402
 
 from bench import blind, gates, paths, report, runner, testset  # noqa: E402
 from bench.adapters import CANDIDATES, INDEX_TAG, resolve  # noqa: E402
@@ -115,6 +115,38 @@ class PlanAndDryRunTest(unittest.TestCase):
         self.assertIn("DRY RUN: nothing is contacted", out)
         self.assertEqual(out.count(" hash="), 2 * len(ROWS))
         self.assertIn('"num_ctx": 2048', out)
+
+
+class QuantOptionTest(unittest.TestCase):
+    """``bench_run --quant ID=SIZE``: validation, run_meta, dry run and report naming (W1)."""
+
+    def plan(self, *extra):
+        """Plan and args for a Q4 + A dry run with *extra* flags."""
+        args = bench_run.build_parser().parse_args(["--candidates", "A,Q4", "--dry-run", *extra])
+        plan, _rows, locale_list = bench_run.make_plan(args)
+        return args, plan, locale_list
+
+    def test_quant_is_recorded_in_meta_and_report(self):
+        """The size and its download figure reach run_meta.json and the Markdown report."""
+        args, plan, loc = self.plan("--quant", "Q4=UD-IQ1_S")
+        self.assertEqual(args.quant_map["Q4"]["quant"], "UD-IQ1_S")
+        meta = bench_run.run_meta(args, plan, loc, bench_run.server_settings.probe_num_parallel())
+        self.assertEqual(meta["quant"]["Q4"]["quant"], "UD-IQ1_S")
+        text = report.render({"meta": meta, "systems": {}, "loads": {}, "timing": [], "errors": {}, "models": {}})
+        self.assertIn("UD-IQ1_S", text)
+        self.assertIn("GB download", text)
+
+    def test_no_quant_leaves_meta_unchanged(self):
+        """A run without the flag has no quant key, so older runs still resume."""
+        args, plan, loc = self.plan()
+        meta = bench_run.run_meta(args, plan, loc, bench_run.server_settings.probe_num_parallel())
+        self.assertNotIn("quant", meta)
+
+    def test_bad_quant_exits(self):
+        """Bad syntax, an Ollama candidate and an unknown size stop before anything runs."""
+        for bad in ("Q4", "A=UD-IQ1_S", "Q4=NOPE", "Z=UD-IQ1_S"):
+            with self.subTest(bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.plan("--quant", bad)
 
 
 class GateTest(unittest.TestCase):

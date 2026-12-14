@@ -12,5 +12,11 @@
   "bench.run.cannot_run": "Nothing was sent: these models cannot run on this PC now.",
   "bench.run.skipped": "The comparison is not complete: these models were left out.",
   "bench.run.cannot_run_fix": "Download a missing model or choose a smaller size on Setup > Engine, or leave the model out on Compare Models, then run the comparison again.",
-  "bench.run.cannot_load_fix": "Close apps that use the graphics card, or choose a smaller size on Setup > Engine, or leave the model out on Compare Models, then run the comparison again."
+  "bench.run.cannot_load_fix": "Close apps that use the graphics card, or choose a smaller size on Setup > Engine, or leave the model out on Compare Models, then run the comparison again.",
+  "bench.quant.bad_syntax": "Bad --quant value {value}. Expected ID=SIZE, for example Q4=UD-IQ1_S.",
+  "bench.quant.not_split": "--quant {cid} does not apply: {cid} does not run on the llama.cpp server, so it has no sizes.",
+  "bench.quant.not_in_run": "--quant {cid} does not apply: {cid} is not one of this run's candidates.",
+  "bench.quant.unknown": "{cid} has no size named {quant}. Sizes in the model list: {known}.",
+  "bench.quant.run_line": "{cid}: {model}, size {quant}, {gb} GB download",
+  "bench.quant.report_heading": "Sizes fixed for this run (the engine settings were not changed)"
 }

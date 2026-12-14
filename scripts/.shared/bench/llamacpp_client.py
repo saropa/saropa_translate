@@ -35,16 +35,25 @@ def is_llamacpp(model: str) -> bool:
 class RoutingClient:
     """The bench client: ``@llama.cpp`` ids to llama-server, the rest to Ollama (module doc)."""
 
-    def __init__(self, ollama, make_llamacpp: Callable[[], object]) -> None:
-        """*make_llamacpp* builds the ``LlamaCppBackend`` the first time a llama.cpp model is used."""
+    def __init__(self, ollama, make_llamacpp: Callable[[], object], quant_override: str | None = None) -> None:
+        """*make_llamacpp* builds the ``LlamaCppBackend`` the first time a llama.cpp model is used.
+
+        *quant_override* is the quant this run uses for its llama.cpp model (``bench_run --quant``). It is
+        set on the backend object only: the engine settings are never written, so the stored choice is
+        the same after the run.
+        """
         self.ollama = ollama
         self._make = make_llamacpp
         self._backend = None
+        self.quant_override = quant_override
 
     def _llama(self):
         """The llama.cpp backend, built once."""
         if self._backend is None:
             self._backend = self._make()
+            # Applied to the built object, not to the settings the maker read, so nothing is persisted.
+            if self.quant_override:
+                self._backend.quant_override = self.quant_override
         return self._backend
 
     # --- the runner's client interface ------------------------------------------------------------------

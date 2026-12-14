@@ -199,6 +199,9 @@ class LlamaCppBackend:
         listed: the model list (tests pass their own).
         places: the program folder and the folders searched for model files
             (``places``); None keeps everything in ``folder``.
+        quant_override: a quant name for this backend object's run only (Compare Models, ``bench_run
+            --quant``). It wins over ``quant`` and is never written to the engine settings, so the
+            owner's stored choice is the same after the run.
     """
 
     go_ahead: GoAhead
@@ -216,6 +219,7 @@ class LlamaCppBackend:
     version_runner: object = None
     listed: tuple = field(default_factory=tuple)
     places: object = None
+    quant_override: str | None = None
 
     def __post_init__(self) -> None:
         """Nothing runs yet."""
@@ -269,10 +273,12 @@ class LlamaCppBackend:
         free memory (18.3 GB needed, 6 GB free), so the model could never start. The default now comes
         from the same rule the Engine page shows, so what it offers is what loads.
         """
-        if self.quant:
-            chosen = entry.quant(self.quant)
+        # The per-run override first: a comparison of one specific size must not depend on, or change, the setting.
+        wanted = self.quant_override or self.quant
+        if wanted:
+            chosen = entry.quant(wanted)
             if chosen is None:
-                raise NoQuantFits(entry.id, f"unknown quant {self.quant}")
+                raise NoQuantFits(entry.id, f"unknown quant {wanted}")
             return chosen
         opts = self.quant_options(entry)
         picked = fit.default(opts)

@@ -43,6 +43,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 A failed action now says so where it was clicked, and the steps before translation no longer fail with a raw error.
 
+### Added
+- `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
+
 ### Fixed
 - The steps before and after translation sent the project's folder to the background helper as its project name, which the helper refused with a raw validator line ("scope.project: must be null or a registry project name") appended to the failure; only a registry-shaped name is sent now, and the folder stays in the command.
 - A refusal from the background helper no longer shows its validator lines as they are: each becomes a plain sentence (`services/refusalWords.ts`).
@@ -54,6 +57,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Notices that told the person to open Setup > Settings now carry Open Settings, and Activity's agent-session line offers Stop Background Helper instead of asking to close VS Code.
 
 ### Internal
+- `LlamaCppBackend.quant_override` and `RoutingClient(quant_override=)` carry the per-run size on the backend object only (engine settings are never written; `test_llamacpp_bench.py` asserts it); `run_meta.json` gains `quant`, which `bench.resume` compares.
 - `pageGate.withoutAgentMarkers` and `agentRefusalText` twins (`AGENT_REFUSAL_HELPER`, `AGENT_REFUSAL_TERMINAL`, `isAgentRefusal`) mirror `schema.agent_refusal`; `failureOutcome` returns a `fix` button, `TabContext.jobAction` returns a `JobFailure`, and Activity has a `jobs` run slot.
 - `RunState.userStarted` marks runs a person started (`startedByPerson`); `test/unit/refusalWords.test.ts` and `test/unit/runService.queue.test.ts` cover the project name, the mark and the failed-job card.
 

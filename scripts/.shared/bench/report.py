@@ -19,6 +19,8 @@ from pathlib import Path
 
 from bench import blind, server_settings
 from bench.adapters import CANDIDATES
+# Aliased: render() already uses ``t`` as a loop variable over timing rows.
+from hub.l10n import t as _text
 
 # Plan E1 and 5.7 pass criteria (starting values; owner confirms in D17).
 THRESHOLDS = {
@@ -215,7 +217,14 @@ def render(summary: dict) -> str:
                   f"- num_ctx {meta.get('num_ctx')}, locales {', '.join(meta.get('locales', []))}",
                   f"- started {meta.get('started')}, Ollama {meta.get('ollama_version')}",
                   # WS15 task 4: the server slot setting decides what the slot rows measure.
-                  f"- server {server_settings.NAME}: {_parallel_text(meta.get('ollama_num_parallel'))}", ""]
+                  f"- server {server_settings.NAME}: {_parallel_text(meta.get('ollama_num_parallel'))}"]
+        # A run that fixed a model size says which, so two sizes of one model are never confused in the report.
+        quants = meta.get("quant") or {}
+        if quants:
+            lines.append(f"- {_text('bench.quant.report_heading')}:")
+            lines += [f"  - {_text('bench.quant.run_line', cid=cid, model=q.get('model'), quant=q.get('quant'), gb=f'{float(q.get('download_gb') or 0):.1f}')}"
+                      for cid, q in sorted(quants.items())]
+        lines.append("")
     lines += ["## Hard checks per system", "",
               "| System | Rows | Fail 1st attempt | Fail after retry | ICU breaks | Prompt leaks | Median s | p90 s | Tokens/s | Top findings |",
               "|---|---|---|---|---|---|---|---|---|---|"]
@@ -322,6 +331,8 @@ def json_view(summary: dict) -> dict:
             "good_rate": s["verdicts"]["G"] / judged if judged else None,
             "wrong_rate": s["verdicts"]["W"] / judged if judged else None,
             "sample": s["rows"], "judged": judged, "date": date,
+            # The fixed size of a llama.cpp contestant (None when the run did not fix one).
+            "quant": (meta.get("quant") or {}).get(cid),
             # "incomplete" is neither pass nor fail.
             "gate_pass": {"pass": True, "fail": False}.get(verdict),
             "verdict": verdict, "reasons": reasons})

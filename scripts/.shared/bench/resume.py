@@ -24,7 +24,7 @@ from pathlib import Path
 RESULTS, LOADS, TIMING, META = "results.jsonl", "loads.jsonl", "timing.jsonl", "run_meta.json"
 # run_meta.json settings that decide which requests a run holds and what they mean.
 SAME_RUN_KEYS = ("round", "set_sha256", "size", "phases", "candidates", "locales", "num_ctx", "modes",
-                 "outputs", "slots", "full_combo")
+                 "outputs", "slots", "full_combo", "quant")
 
 
 class ResumeError(ValueError):

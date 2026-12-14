@@ -81,6 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
                     "only queueing on a server with one parallel slot (-np 1)")
     ap.add_argument("--phases", help="any of matrix, full, timing; small: full; full: all three")
     ap.add_argument("--full-combo", default="", help="per candidate full-set combo, e.g. B=native:plain,A=raw:plain")
+    ap.add_argument("--quant", action="append", default=[], metavar="ID=SIZE",
+                    help="run a llama.cpp candidate at one named size for this run only, e.g. Q4=UD-IQ1_S; "
+                    "repeat for more candidates. Never written to the engine settings")
     ap.add_argument("--num-ctx", type=int, default=base.DEFAULT_NUM_CTX, help="sent on every request")
     ap.add_argument("--out", default="", help="run folder (reports\\, temp, or outside any git repo)")
     ap.add_argument("--port", type=int, default=11434, help="Ollama port on 127.0.0.1")
@@ -93,6 +96,36 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def parse_quants(raw: list[str] | None, candidates: list) -> dict[str, dict]:
+    """``['Q4=UD-IQ1_S']`` to {candidate ID: {quant, download_gb, model}}; ValueError says what is wrong.
+
+    Checked before anything runs (dry run included): a size the list does not know, or a candidate that
+    does not run on llama.cpp, would otherwise only fail after the GPU wait and the model start.
+    """
+    from hub.engines.llamacpp import catalog  # noqa: PLC0415 - read only when --quant is given
+
+    out: dict[str, dict] = {}
+    for item in raw or []:
+        cid, sep, quant = item.partition("=")
+        cid, quant = cid.strip(), quant.strip()
+        if not sep or not cid or not quant:
+            raise ValueError(t("bench.quant.bad_syntax", value=repr(item)))
+        cand = next((c for c in candidates if c.id == cid), None)
+        if cand is None:
+            raise ValueError(t("bench.quant.not_in_run", cid=cid))
+        # Only the llama.cpp contestant has sizes; an Ollama tag already names its one size.
+        if not cand.split:
+            raise ValueError(t("bench.quant.not_split", cid=cid))
+        entry = catalog.find(cand.model)
+        found = entry.quant(quant) if entry else None
+        if found is None:
+            known = ", ".join(q.quant for q in entry.quants) if entry else ""
+            raise ValueError(t("bench.quant.unknown", cid=cid, quant=quant, known=known))
+        # The list's own spelling and size, so the report names the size the run really used.
+        out[cid] = {"quant": found.quant, "download_gb": found.download_gb, "model": entry.name}
+    return out
+
+
 def make_plan(args) -> tuple[runner.RunPlan, list[dict], list[str]]:
     """Validated plan from the CLI flags; exits with a message on bad input."""
     # Filled here, not as argparse defaults, because they depend on --size.
@@ -101,6 +134,8 @@ def make_plan(args) -> tuple[runner.RunPlan, list[dict], list[str]]:
             setattr(args, name, value)
     try:
         candidates = resolve(_csv(args.candidates))
+        # Validated with the plan so a bad --quant stops before anything is contacted.
+        args.quant_map = parse_quants(getattr(args, "quant", None), candidates)
         locale_list = locales.parse_locales(args.locales)
         rows = testset.load(args.set)
         phases = tuple(_csv(args.phases))
@@ -126,13 +161,18 @@ def full_combos(plan: runner.RunPlan, args) -> dict[str, list[str]]:
 
 def run_meta(args, plan: runner.RunPlan, locale_list: list[str], parallel) -> dict:
     """The run_meta.json content for these flags."""
-    return {"round": args.round, "set": str(Path(args.set).resolve()), "set_sha256": testset.file_hash(args.set),
+    meta = {"round": args.round, "set": str(Path(args.set).resolve()), "set_sha256": testset.file_hash(args.set),
             "size": args.size, "phases": _csv(args.phases),
             "candidates": [c.id for c in plan.candidates], "locales": locale_list, "num_ctx": plan.num_ctx,
             "modes": _csv(args.modes), "outputs": _csv(args.outputs), "slots": plan.slots,
             "full_combo": full_combos(plan, args), "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "requests_planned": len(plan.requests), "argv": sys.argv[1:],
             "ollama_num_parallel": parallel.as_dict(), "wait_gpu_minutes": args.wait_gpu_minutes}
+    # Recorded only when a size was fixed, so runs without --quant keep their meta (and resume checks) as before.
+    # bench.resume compares it: a resume with another size would mix two sizes in one result file.
+    if getattr(args, "quant_map", None):
+        meta["quant"] = args.quant_map
+    return meta
 
 
 # The line bench.admission writes when it starts or changes a wait for the GPU, and the reasons it names.
@@ -320,8 +360,11 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
     return 0
 
 
-def llamacpp_client(ollama):
-    """The bench client that sends ``@llama.cpp`` models to the hub's own llama-server (owner's PC only)."""
+def llamacpp_client(ollama, quant: str | None = None):
+    """The bench client that sends ``@llama.cpp`` models to the hub's own llama-server (owner's PC only).
+
+    *quant* fixes the size for this run only; it goes to the client, never to the engine settings.
+    """
     from bench.llamacpp_client import RoutingClient  # noqa: PLC0415 - only a run with a llama.cpp contestant
     from hub import settings as hub_settings  # noqa: PLC0415
     from hub.engines import route  # noqa: PLC0415
@@ -332,7 +375,7 @@ def llamacpp_client(ollama):
     # The per-machine hub folder: its engine settings name the llama.cpp folder, port and quant.
     hub_root = hub_settings.paths.hub_root(None)
     make = route.llamacpp_maker(engine_settings.load(hub_root), GoAhead.owner_run(), real_resources(), hub_root)
-    return RoutingClient(ollama, make)
+    return RoutingClient(ollama, make, quant_override=quant)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -344,6 +387,8 @@ def main(argv: list[str] | None = None) -> int:
     slots_issue = server_settings.slots_problem(plan.slots, parallel) if "timing" in _csv(args.phases) else None
     if args.dry_run:
         runner.print_dry_run(plan, show_prompts=args.show_prompts)
+        for cid, q in args.quant_map.items():
+            print(t("bench.quant.run_line", cid=cid, model=q["model"], quant=q["quant"], gb=f"{q['download_gb']:.1f}"))
         print(f"Server {server_settings.NAME}: {parallel.value} ({parallel.source})")
         if slots_issue:
             # The dry run shows what a real run would refuse, so the owner fixes it first.
@@ -376,7 +421,9 @@ def main(argv: list[str] | None = None) -> int:
     client = OllamaClient(port=args.port)
     # A llama.cpp contestant (Q4) runs on the hub's own llama-server; the others stay on Ollama.
     if any(c.split for c in plan.candidates):
-        client = llamacpp_client(client)
+        # --quant is per candidate; the one llama.cpp contestant's size is the run's override.
+        sizes_chosen = [v["quant"] for k, v in args.quant_map.items()]
+        client = llamacpp_client(client, sizes_chosen[0] if sizes_chosen else None)
     # The measured loaded sizes a translation run checks against: one record, so both admit the same load.
     sizes = LoadedSizes(hub_settings.paths.hub_root(None))
     return execute(plan, run_meta(args, plan, locale_list, parallel), out, client,

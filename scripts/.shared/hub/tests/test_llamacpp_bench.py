@@ -91,7 +91,7 @@ class _Base(unittest.TestCase):
         """Remove it."""
         self.tmp.cleanup()
 
-    def client(self, build_no=12977, http=None, resources=None):
+    def client(self, build_no=12977, http=None, resources=None, quant_override=None):
         """The routing client; the backend is built on first use, as in a real run."""
         self.ollama = FakeOllama()
         self.http = http or tl.FakeHttp(chat=[(200, {"choices": [{"message": {"content": "Hallo"}, "finish_reason": "stop"}],
@@ -104,7 +104,7 @@ class _Base(unittest.TestCase):
             return lb.LlamaCppBackend(tl.go(), self.folder, resources or FakeResources(**tl.OWNER_PC),
                                       server=tl.make_server(self.http, self.popen),
                                       version_runner=tl.version_runner(build_no), log_folder=self.folder / "logs")
-        return RoutingClient(self.ollama, make)
+        return RoutingClient(self.ollama, make, quant_override=quant_override)
 
 
 class ClientTests(_Base):
@@ -145,6 +145,35 @@ class ClientTests(_Base):
         c.unload(QWEN4)
         self.assertEqual(c.ps(), [])
         self.assertFalse(self.ollama.calls)
+
+    def test_quant_override_picks_that_size_and_leaves_settings_alone(self):
+        """--quant: the run starts the named size; the stored engine settings are the same after it (W1)."""
+        import dataclasses  # noqa: PLC0415
+        from hub.engines import settings as engine_settings  # noqa: PLC0415
+
+        tl.put_files(self.folder, "UD-IQ1_S")
+        hub_root = self.folder / "hub"
+        hub_root.mkdir()
+        before = engine_settings.load(hub_root)
+        files_before = sorted((p.name, p.read_bytes()) for p in hub_root.rglob("*") if p.is_file())
+        c = self.client(quant_override="UD-IQ1_S")
+        rows = {m["name"]: m for m in c.models()}
+        # The listed digest names the overridden size's file, not the automatic or stored quant's.
+        self.assertIn("Qwen4-35B-A3B-UD-IQ1_S-00001", rows[QWEN4]["digest"])
+        c.load(QWEN4, 2048, "10m")
+        self.assertIn("UD-IQ1_S", " ".join(self.popen.argvs[0]))
+        # The backend carries the override on the object only; its stored-choice field stays empty.
+        self.assertEqual(c._llama().quant_override, "UD-IQ1_S")
+        self.assertIsNone(c._llama().quant)
+        # Settings read again after the run are equal and the hub folder holds the same files.
+        self.assertEqual(dataclasses.asdict(engine_settings.load(hub_root)), dataclasses.asdict(before))
+        self.assertIsNone(before.llamacpp_quant)
+        self.assertEqual(sorted((p.name, p.read_bytes()) for p in hub_root.rglob("*") if p.is_file()), files_before)
+
+    def test_unknown_quant_override_refuses_the_start(self):
+        """A size the list lacks is a refusal (the model is skipped), never a silent fall back to another size."""
+        with self.assertRaises(OllamaError):
+            self.client(quant_override="NOPE").load(QWEN4, 2048, "10m")
 
     def test_ollama_models_pass_through(self):
         """Every other model goes to Ollama unchanged."""
