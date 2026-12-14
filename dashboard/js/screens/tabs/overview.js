@@ -189,7 +189,7 @@
     };
     const go = function () { ctx.op("addLanguage", { locale: pick.value }); };
     const button = isPrimary ? kit.primary(label(), go, { icon: "add" }) : kit.button({ label: label(), icon: "add", onClick: go });
-    pick.addEventListener("change", function () {
+    kit.listen(pick, "change", "overview addLanguage: pick change", function () {
       const text = button.querySelectorAll(".btn-label")[0];
       if (text) { text.textContent = label(); }
     });
@@ -791,7 +791,7 @@
       r.toggle.setAttribute("aria-expanded", String(Boolean(open)));
       r.sub.hidden = !open;
     };
-    r.toggle.addEventListener("click", function () {
+    kit.listen(r.toggle, "click", "overview makeRow: r.toggle click", function () {
       const open = r.toggle.getAttribute("aria-expanded") !== "true";
       r.setOpen(open);
       // The reader's own choice outlives the redraw and the panel (the same store as the folds).
@@ -1240,7 +1240,7 @@
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     // A second click while the first saves would race it.
     node.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
-    node.addEventListener("click", function () {
+    kit.listen(node, "click", "overview settingSwitch: node click", function () {
       const next = !s.on;
       node.setAttribute("aria-checked", String(next));
       node.disabled = true;
@@ -1385,7 +1385,7 @@
     const box = el("textarea", { class: "set-input set-paste", rows: "2", dataset: { focus: "ov-word-" + s.id },
       "aria-label": hint, placeholder: hint, spellcheck: "false" });
     box.value = ui.draft;
-    box.addEventListener("input", function () { ui.draft = box.value; });
+    kit.listen(box, "input", "overview wordList: box input", function () { ui.draft = box.value; });
     /**
      * Send text to the tool. A paste that holds line breaks or commas (or any imported file) is a list
      * and goes as one call; a single entry keeps the one-word path.
@@ -1408,14 +1408,14 @@
       ctx.op("projectSetting", { id: s.id, add: body.trim() });
     };
     // Ctrl+Enter adds from the keyboard; plain Enter stays a line break so a list can be typed.
-    box.addEventListener("keydown", function (event) { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { send(box.value, false); } });
+    kit.listen(box, "keydown", "overview wordList: box keydown", function (event) { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { send(box.value, false); } });
     const add = kit.button({ label: t("overview.settings.add"), icon: "add", busyOnClick: false, onClick: function () { send(box.value, false); } });
     add.disabled = saving;
     // A hidden file picker behind the Import button; the file's text goes through the same add path.
     const note = el("p", { class: "kit-muted", role: "status", hidden: true });
     const file = el("input", { type: "file", accept: ".txt,.csv,text/plain,text/csv", hidden: true, tabindex: "-1",
       "aria-label": t("overview.settings.import_label") });
-    file.addEventListener("change", function () {
+    kit.listen(file, "change", "overview wordList: file change", function () {
       const picked = file.files && file.files[0];
       if (!picked) { return; }
       note.hidden = true;
@@ -1462,7 +1462,7 @@
       dataset: { focus: "ov-filter-" + s.id }, "aria-label": t("overview.settings.filter"), placeholder: t("overview.settings.filter"), value: ui.filter }) : null;
     if (filter) {
       filter.value = ui.filter;
-      filter.addEventListener("input", function () { ui.filter = filter.value; ui.shown = LIST_PAGE; draw(); });
+      kit.listen(filter, "input", "overview wordList: filter input", function () { ui.filter = filter.value; ui.shown = LIST_PAGE; draw(); });
     }
     [box, add, importer, file].forEach(function (node) { pasteRow.appendChild(node); });
     renderPreview();
@@ -1488,7 +1488,7 @@
           tick.checked = item.chosen.indexOf(name) >= 0;
           // Disabled while saving (no race) and while a hand-edited name stands (a tick would overwrite it).
           tick.disabled = saving || Boolean(item.custom);
-          tick.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, value: name, on: tick.checked }); });
+          kit.listen(tick, "change", "overview varietyPicks: tick change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, value: name, on: tick.checked }); });
           return el("label", { class: "ov-setting-tick" }, [tick, el("span", { text: name })]);
         });
         // A hand-edited name the ticks cannot show: it is shown as it is, read-only, with its one fix
@@ -1521,7 +1521,7 @@
       const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(on)), "aria-label": label },
         el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
       node.disabled = saving || Boolean(off);
-      node.addEventListener("click", function () {
+      kit.listen(node, "click", "overview regionalRow: node click", function () {
         node.setAttribute("aria-checked", String(!on));
         node.disabled = true;
         send({ act: act, locale: item.locale, on: !on });
@@ -1565,7 +1565,7 @@
             const radio = el("input", { type: "radio", name: group, value: b.tag, dataset: { focus: "ov-base-" + item.locale + "-" + b.tag } });
             radio.checked = b.tag === item.base;
             radio.disabled = saving || locked;
-            radio.addEventListener("change", function () { if (radio.checked) { send({ act: "base", locale: item.locale, tag: b.tag }); } });
+            kit.listen(radio, "change", "overview regionalRow: radio change", function () { if (radio.checked) { send({ act: "base", locale: item.locale, tag: b.tag }); } });
             return el("label", { class: "ov-setting-tick" }, [radio, el("span", { text: b.isDefault ? t("overview.regional.default_name", { name: b.name }) : b.name })]);
           }))));
       }
@@ -1583,7 +1583,7 @@
             const box = el("input", { type: "checkbox", dataset: { focus: "ov-region-" + r.tag } });
             box.checked = Boolean(r.on);
             box.disabled = saving;
-            box.addEventListener("change", function () { send({ act: "region", locale: item.locale, tag: r.tag, on: box.checked }); });
+            kit.listen(box, "change", "overview regionalRow: box change", function () { send({ act: "region", locale: item.locale, tag: r.tag, on: box.checked }); });
             return el("label", { class: "ov-setting-tick" }, [box, kit.flag(r.tag, { name: r.name }), el("span", { text: r.name })]);
           }))));
       }
@@ -1614,7 +1614,7 @@
             })));
           select.value = w.value || "";
           select.disabled = saving || locked;
-          select.addEventListener("change", function () { send({ act: "writtenIn", locale: item.locale, tag: select.value }); });
+          kit.listen(select, "change", "overview regionalRow: select change", function () { send({ act: "writtenIn", locale: item.locale, tag: select.value }); });
           parts.push(el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("overview.regional.written_label") }), select,
             el("span", { class: "kit-muted", text: evidence })]));
         }
@@ -1640,7 +1640,7 @@
         ["full", "base"].map(function (v) { return el("option", { value: v, text: label(v) }); }));
       select.value = f.value;
       select.disabled = saving;
-      select.addEventListener("change", function () { send({ act: "fallback", resource: f.resource, value: select.value }); });
+      kit.listen(select, "change", "overview regionalRow: select change", function () { send({ act: "fallback", resource: f.resource, value: select.value }); });
       return el("div", { class: "set-row" }, [el("span", { text: f.resource }), select]);
     }))) : null;
     return el("div", { class: "ov-setting-body" }, [
@@ -1657,7 +1657,7 @@
         const box = el("input", { type: "checkbox", dataset: { focus: "ov-run-" + item.locale } });
         box.checked = Boolean(item.on);
         box.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
-        box.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, on: box.checked }); });
+        kit.listen(box, "change", "overview runTicks: box change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, on: box.checked }); });
         return el("label", { class: "ov-setting-tick" }, [box, kit.flag(item.locale, { name: item.name }), el("span", { text: item.name })]);
       })),
       // The rule in plain words, so no ticks never reads as no languages.
@@ -1843,6 +1843,8 @@
         // A chart that cannot draw must not hide the rows above it (one part never hides another).
         v.progressKey = null;
         v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
+        // The failure is also reported and named in the chart's own holder, so it is not mistaken for "no data".
+        kit.showError(v.progressHolder, kit.reportError("overview: draw the progress chart", err), { into: v.progressHolder });
       }
     };
     /** The rows of one language, for a hand-over that lands on it (Translate's focus). */

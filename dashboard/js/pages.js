@@ -396,7 +396,10 @@
    * daemon's error problems), so a refusal says why instead of only "failed". Reasons are untrusted
    * text and go in with textContent.
    */
-  function failed(err) {
+  function failed(err, context) {
+    // Every failed action is reported (console, and the host hook where one is set) under the site's own context,
+    // then drawn by the caller in the card the person acted in (error audit G8).
+    root.SaropaData.reportFailure(context || "dashboard action", err);
     const problems = (err && Array.isArray(err.problems)) ? err.problems : [];
     // A request the helper could not read or crashed on (not a refusal with its own reason): the raw words
     // alone said nothing to do, so one sentence names the fix and where it is.
@@ -509,7 +512,9 @@
                   .concat(jobs.length ? [ui.outcome("info", t("levels.jobs_queued", { count: jobs.length }))] : [])
                   .concat(refused.length ? [ui.outcome("bad", t("levels.refused", { count: refused.length }))] : [])
                   .concat(refusedLines(refused)));
-              }, function (err) { result.replaceChildren(failed(err)); });
+              }, function (err) { result.replaceChildren(failed(err, "levels: apply the action")); })
+                // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+                .then(undefined, function (err) { result.replaceChildren(failed(err, "levels: apply the action: show the answer")); });
           }, "primary");
         // replaceChildren turns null into the text "null", so the optional reason field is filtered out.
         result.replaceChildren.apply(result, [
@@ -519,7 +524,9 @@
           preview.affected ? confirm : ui.outcome("info", t("levels.nothing")),
           ui.button(t("action.cancel"), function () { result.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary")
         ].filter(Boolean));
-      }, function (err) { result.replaceChildren(failed(err)); });
+      }, function (err) { result.replaceChildren(failed(err, "levels: count what the action would change")); })
+        // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+        .then(undefined, function (err) { result.replaceChildren(failed(err, "levels: count what the action would change: show the answer")); });
     }
 
     const distinct = function (field) {
@@ -602,7 +609,9 @@
               layer.act({ kind: "settings.change", request: { scope: "shared", path: "shared.model_selection",
                 value: { model: m.model_id, version: v.tag }, reason: "" } }).then(function (res) {
                 result.replaceChildren(settingsOutcome(res));
-              }, function (err) { result.replaceChildren(failed(err)); });
+              }, function (err) { result.replaceChildren(failed(err, "models: choose a model version")); })
+                // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+                .then(undefined, function (err) { result.replaceChildren(failed(err, "models: choose a model version: show the answer")); });
             });
           })));
         }
@@ -628,7 +637,9 @@
     holder.replaceChildren(ui.outcome("busy", t("action.saving")));
     layer.act({ kind: "settings.change", request: { scope: scope, path: path, value: value, reason: reason || "" } })
       .then(function (res) { holder.replaceChildren(settingsOutcome(res)); },
-        function (err) { holder.replaceChildren(failed(err)); });
+        function (err) { holder.replaceChildren(failed(err, "settings: save a change")); })
+      // A throw while drawing the result lands here, so the card shows it instead of staying on "saving".
+      .then(undefined, function (err) { holder.replaceChildren(failed(err, "settings: show the saved result")); });
   }
 
   /** One settings section: its value, and on an editable live page a JSON editor with a reason. */
@@ -739,7 +750,9 @@
           layer.act({ kind: "keys.delete", engine: row.engine }).then(function (res) {
             if (row.showStatus) { row.showStatus((res && res.status) || "absent"); }
             holder.replaceChildren(ui.outcome("ok", t("keys.deleted", { engine: row.engine })));
-          }, function (err) { holder.replaceChildren(failed(err)); });
+          }, function (err) { holder.replaceChildren(failed(err, "keys: delete a key")); })
+            // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+            .then(undefined, function (err) { holder.replaceChildren(failed(err, "keys: delete a key: show the answer")); });
         }),  // blue default: the confirm step is the forward action; "danger" has no look (style guide 5.2)
         ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary"));
       return;
@@ -758,7 +771,9 @@
         layer.act({ kind: "keys.set", engine: row.engine, value: value }).then(function (res) {
           if (row.showStatus) { row.showStatus((res && res.status) || "present"); }
           holder.replaceChildren(ui.outcome("ok", t("keys.saved", { engine: row.engine })));
-        }, function (err) { holder.replaceChildren(failed(err)); });
+        }, function (err) { holder.replaceChildren(failed(err, "keys: save a key")); })
+          // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+          .then(undefined, function (err) { holder.replaceChildren(failed(err, "keys: save a key: show the answer")); });
         // Secondary: the Configuration page's one primary is the language Save.
       }));
     input.focus();
@@ -866,7 +881,10 @@
           decided.set(p.request_id, true);
           result.replaceChildren(proposalOutcome(res));
         }, function (err) {
-          result.replaceChildren(failed(err));
+          result.replaceChildren(failed(err, "proposals: send a decision"));
+        }).then(undefined, function (err) {
+          // A throw while drawing the outcome is shown in the proposal's own result line.
+          result.replaceChildren(failed(err, "proposals: show the decision"));
         });
       }
       const buttons = el("div", { class: "actions" }, [
@@ -892,7 +910,13 @@
         body.replaceChildren.apply(body, list.length
           ? [el("p", { class: "muted", text: t("proposals.intro") })].concat(list.map(row))
           : [ui.message("empty", t("proposals.none"))]);
-      }, function () {
+      }, function (err) {
+        // The line says the list is unavailable; the cause goes to the report (it had been dropped).
+        root.SaropaData.reportFailure("proposals: read the waiting requests", err);
+        body.replaceChildren(ui.message("empty", t("proposals.unavailable")));
+      }).then(undefined, function (err) {
+        // A throw while drawing the list is reported and shown in the same section.
+        root.SaropaData.reportFailure("proposals: draw the waiting requests", err);
         body.replaceChildren(ui.message("empty", t("proposals.unavailable")));
       });
     }
@@ -1013,7 +1037,9 @@
             stale.replaceChildren();
             show(next);
             requests.load();
-          }).catch(function () {
+          }).catch(function (err) {
+            // Reported (a refresh that keeps failing was invisible in the log); the card shows the note below.
+            root.SaropaData.reportFailure("jobs: refresh the job list", err);
             // The older values stay on screen, with a visible note that they are older.
             // Fix (logging task 9): the warning had no fix (style guide 7.11); the sentence under it says what to do.
             stale.replaceChildren(ui.outcome("warn", t("jobs.refresh_failed")),
@@ -1107,7 +1133,9 @@
           layer.act({ kind: "setup.apply", item_id: item.item_id, confirmed_by: "click" }).then(function (res) {
             holder.replaceChildren(ui.outcome(res && res.applied ? "ok" : "bad", res && res.text
               ? res.text : t(res && res.applied ? "setup.done" : "action.failed")));
-          }, function (err) { holder.replaceChildren(failed(err)); });
+          }, function (err) { holder.replaceChildren(failed(err, "setup: apply a fix")); })
+            // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+            .then(undefined, function (err) { holder.replaceChildren(failed(err, "setup: apply a fix: show the answer")); });
           // Secondary: several setup items can be previewed at once, so none claims the primary.
         }),
         ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary"));
@@ -1207,10 +1235,14 @@
                 // The English source is never edited by the hub (owner rule); name the files to edit by hand.
                 .concat(sources.length ? [el("p", { class: "muted", text: t("keyscan.source_edits") }),
                   el("ul", { class: "list" }, sources.map(function (f) { return el("li", { text: f }); }))] : []));
-            }, function (err) { holder.replaceChildren(failed(err)); });
+            }, function (err) { holder.replaceChildren(failed(err, "keyscan: remove unused keys")); })
+              // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+              .then(undefined, function (err) { holder.replaceChildren(failed(err, "keyscan: remove unused keys: show the answer")); });
           }),  // blue default: the confirm step is the forward action; "danger" has no look (style guide 5.2)
           ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary"));
-      }, function (err) { holder.replaceChildren(failed(err)); });
+      }, function (err) { holder.replaceChildren(failed(err, "keyscan: preview the removal")); })
+        // A throw while drawing the answer lands here too, so the card shows it instead of staying on "working".
+        .then(undefined, function (err) { holder.replaceChildren(failed(err, "keyscan: preview the removal: show the answer")); });
     });
     return el("div", null, [table, start, holder]);
   }
@@ -1307,7 +1339,9 @@
         }
         describe(got);
         onInfo(got);
-      }, function (err) {
+      }).then(undefined, function (err) {
+        // Covers a refused read and a throw while drawing it (the old second argument missed the latter).
+        root.SaropaData.reportFailure("logs: read the log text", err);
         busy = false;
         following = false;
         // A read that failed says why (the helper's problems) and offers the one action that can clear it.
@@ -1382,7 +1416,7 @@
       head.setAttribute("aria-expanded", "true");
     }
 
-    head.addEventListener("click", toggle);
+    head.addEventListener("click", ui.guard("logs: open or close a log row", toggle, head));
     draw();
     return {
       node: node, toggle: toggle,
@@ -1454,7 +1488,9 @@
           }
           stale.replaceChildren();
           show(next);
-        }).catch(function () {
+        }).catch(function (err) {
+          // Reported so a refresh that keeps failing leaves an entry; the note below is what the person sees.
+          root.SaropaData.reportFailure("logs: refresh the log list", err);
           // The older rows stay, with a note that they are older and what to do about it (style guide 7.11).
           stale.replaceChildren(ui.outcome("warn", t("logs.refresh_failed")),
             el("p", { class: "detail", text: t("logs.refresh_fix") }));

@@ -28,7 +28,10 @@
       } else if (name === "text") {
         node.textContent = String(value);
       } else if (name === "on") {
-        Object.keys(value).forEach(function (event) { node.addEventListener(event, value[event]); });
+        // Every handler is guarded: a throw is reported and drawn in the node's own card (error audit G8).
+        Object.keys(value).forEach(function (event) {
+          node.addEventListener(event, guard("handler " + tag + " " + event, value[event], node));
+        });
       } else if (name === "dataset") {
         Object.keys(value).forEach(function (key) { node.dataset[key] = value[key]; });
       } else {
@@ -177,7 +180,62 @@
     return el("p", { class: "outcome outcome-" + kind, role: "status", text: text });
   }
 
+  /**
+   * The error box a failed action shows in its own card: what failed (the reason) and what to do, in plain words.
+   * It carries the class ui-failure so a later failure replaces it instead of stacking.
+   */
+  function failureBox(report) {
+    const box = message("error", t("state.action_failed"), t("state.action_failed_fix", { reason: report.message }));
+    box.classList.add("ui-failure");
+    return box;
+  }
+
+  /**
+   * Report a caught failure (SaropaData.reportFailure) and draw it in the card that holds `anchor`: the nearest
+   * ancestor with the class "card", else the anchor's parent. The anchor's older failure box is replaced. Returns the
+   * report. Never throws, so a catch block can call it as its whole body.
+   */
+  function showFailure(anchor, context, err) {
+    const data = root.SaropaData;
+    const report = data && data.reportFailure ? data.reportFailure(context, err)
+      : { context: context, message: String((err && err.message) || err || "") };
+    try {
+      let box = null;
+      for (let n = anchor; n && !box; n = n.parentNode) {
+        if (n.classList && n.classList.contains("card")) { box = n; }
+      }
+      box = box || (anchor && anchor.parentNode) || anchor;
+      if (box) {
+        Array.prototype.slice.call(box.querySelectorAll(".ui-failure")).forEach(function (old) { old.remove(); });
+        box.appendChild(failureBox(report));
+      }
+    } catch (inner) {
+      // Drawing must never throw a second failure; the report above already went out.
+    }
+    return report;
+  }
+
+  /**
+   * Wrap fn so it never throws: a throw (or a rejected promise it returns) is reported and drawn near `anchor` (a
+   * node, or a function returning one). The wrapped function returns fn's result, or undefined after a failure.
+   */
+  function guard(context, fn, anchor) {
+    const fail = function (err) {
+      showFailure(typeof anchor === "function" ? anchor() : anchor, context, err);
+      return undefined;
+    };
+    return function () {
+      try {
+        const out = fn.apply(this, arguments);
+        return out && typeof out.then === "function" ? out.then(undefined, fail) : out;
+      } catch (err) {
+        return fail(err);
+      }
+    };
+  }
+
   root.SaropaUi = {
+    guard: guard, showFailure: showFailure, failureBox: failureBox,
     el: el, append: append, pct: pct, bytes: bytes, kb: kb, clock: clock, valueText: valueText, table: table, badge: badge,
     message: message, section: section, link: link, select: select, button: button, outcome: outcome
   };

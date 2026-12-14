@@ -287,7 +287,7 @@
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     // Waiting while the click is acted on, so a second click cannot race it.
     node.disabled = readOnly || Boolean(state.busy) || Boolean(sw && sw.busy);
-    node.addEventListener("click", function () {
+    kit.listen(node, "click", "languages changesPart: node click", function () {
       node.disabled = true;
       if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); }
     });
@@ -344,7 +344,7 @@
     input.setAttribute("placeholder", t("languages.dnt.placeholder"));
     const add = function () { ctx.op("addDnt", { term: input.value }); };
     // Enter in the field adds, as a form would.
-    input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } });
+    kit.listen(input, "keydown", "languages dntPart: input keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } });
     const n = d.note;
     // A section of the "Tone and wording" fold (it was a fold of its own); the count is on its title, the
     // explanation is the (i) tooltip. `reveal` is true when a result inside must open the fold around it.
@@ -496,7 +496,7 @@
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     sw.disabled = Boolean(disabled);
     const words = el("span", { class: "kit-muted", role: "status" });
-    sw.addEventListener("click", function () {
+    kit.listen(sw, "click", "languages gitSwitch: sw click", function () {
       sw.setAttribute("aria-checked", String(!on));
       sw.disabled = true;
       words.textContent = t("languages.git.saving");

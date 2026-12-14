@@ -115,7 +115,9 @@
       parts.main.replaceChildren(ui.message("busy", t("state.loading")));
     }
     parts.main.setAttribute("aria-busy", "true");
-    pages.routes[route.name](layer, route.params, meta).then(function (node) {
+    // A page builder that throws before it returns a promise is also a failed load: it is turned into a rejection so
+    // the one handler below reports it and draws the error state.
+    new Promise(function (resolve) { resolve(pages.routes[route.name](layer, route.params, meta)); }).then(function (node) {
       // A newer page change won the race: its page is the one to show, so this older answer is dropped.
       if (seq !== renderSeq) { return; }
       parts.main.removeAttribute("aria-busy");
@@ -127,6 +129,8 @@
     }, function (err) {
       // Only the newest page change reports its failure; an older one has been replaced already.
       if (seq !== renderSeq) { return; }
+      // Reported under the page's route so the log names which page failed (it was only drawn before).
+      root.SaropaData.reportFailure("show the " + route.name + " page", err);
       parts.main.removeAttribute("aria-busy");
       // A failed load is an error state with its reason and what to do (UI guide 7.15), never a blank page.
       parts.main.replaceChildren(ui.message("error", t("state.load_failed"),
@@ -140,7 +144,10 @@
     try {
       layer = root.SaropaData.createLayer(transport || pickTransport());
     } catch (err) {
-      doc.getElementById("app").textContent = String(err && err.message || err);
+      // No transport (a damaged embedded block, no fetch): reported, and said on the page in a plain error box
+      // (the catalog is not loaded yet, so the box carries the reason itself).
+      root.SaropaData.reportFailure("start the dashboard: choose a data source", err);
+      showStartFailure(err);
       return Promise.resolve(null);
     }
     return layer.strings(doc.documentElement.lang || "").then(function (strings) {
@@ -148,17 +155,33 @@
       return layer.view("meta");
     }).then(function (meta) {
       const parts = shell(meta);
-      root.addEventListener("hashchange", function () { render(layer, meta, parts); });
+      root.addEventListener("hashchange", ui.guard("change the page", function () { render(layer, meta, parts); }, parts.main));
       render(layer, meta, parts);
       return layer;
+    }).then(undefined, function (err) {
+      // A failed catalog or meta read, or a throw while building the shell, used to leave the loading line forever.
+      root.SaropaData.reportFailure("start the dashboard: load the page data", err);
+      showStartFailure(err);
+      return null;
     });
+  }
+
+  /** Say on the page that the dashboard could not start, with the reason; the page has no catalog yet at this point. */
+  function showStartFailure(err) {
+    const app = doc.getElementById("app");
+    if (!app) { return; }
+    const reason = String(err && err.message || err);
+    // The catalog may be missing, so the sentence falls back to its English words when the key is not loaded.
+    const has = root.SaropaI18n.has;
+    app.replaceChildren(ui.message("error", has("state.load_failed") ? t("state.load_failed") : "The dashboard could not start.",
+      has("state.load_failed_fix") ? t("state.load_failed_fix", { reason: reason }) : "Reason: " + reason + ". Reload the page to try again."));
   }
 
   root.SaropaApp = { boot: boot, parseRoute: parseRoute };
   // Hosts that inject a transport later (webview bridge) set saropaManualBoot and call boot themselves.
   if (!root.saropaManualBoot) {
     if (doc.readyState === "loading") {
-      doc.addEventListener("DOMContentLoaded", function () { boot(); });
+      doc.addEventListener("DOMContentLoaded", ui.guard("start the dashboard on page load", function () { return boot(); }, doc.body));
     } else {
       boot();
     }

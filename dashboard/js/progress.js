@@ -54,6 +54,25 @@
     };
   }
 
+  /**
+   * addEventListener with a guard: a throw in fn is reported and drawn in the node's card (the screen kit's
+   * showError in the editor, the dashboard ui's showFailure in the browser), never lost in the console.
+   */
+  function listen(node, type, context, fn) {
+    node.addEventListener(type, function (event) {
+      try {
+        fn(event);
+      } catch (err) {
+        const kit = root.SaropaKit;
+        if (kit && kit.showError) {
+          kit.showError(node, kit.reportError("progress " + context, err));
+        } else if (root.SaropaUi && root.SaropaUi.showFailure) {
+          root.SaropaUi.showFailure(node, "progress " + context, err);
+        }
+      }
+    });
+  }
+
   /** One element (see helpers). */
   function el(tag, attrs, children) {
     return helpers().el(tag, attrs, children);
@@ -284,7 +303,7 @@
         const button = el("button", { type: "button", class: names("pick", "progress-key", pressed && "is-on"), "aria-pressed": String(pressed),
           dataset: { locale: loc } }, [key, el("span", { text: nameOf(loc) })]);
         button.disabled = !pressed && full;
-        button.addEventListener("click", function () {
+        listen(button, "click", "legend button click", function () {
           toggle(loc);
           onChange(loc);
         });
@@ -407,7 +426,7 @@
       }
 
       if (shown.length && locales.length) {
-        chart.addEventListener("pointermove", function (event) {
+        listen(chart, "pointermove", "line chart pointermove", function (event) {
           const at = event.clientX - chart.getBoundingClientRect().left;
           let best = 0;
           shown.forEach(function (p, i) {
@@ -417,10 +436,10 @@
           });
           point(best, false);
         });
-        chart.addEventListener("pointerleave", clear);
-        chart.addEventListener("blur", clear);
-        chart.addEventListener("focus", function () { point(shown.length - 1, true); });
-        chart.addEventListener("keydown", function (event) {
+        listen(chart, "pointerleave", "line chart pointerleave", clear);
+        listen(chart, "blur", "line chart blur", clear);
+        listen(chart, "focus", "line chart focus", function () { point(shown.length - 1, true); });
+        listen(chart, "keydown", "line chart keydown", function (event) {
           const moves = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: shown.length - 1 };
           if (event.key === "Escape") {
             clear();
@@ -517,10 +536,10 @@
           "stroke-dashoffset": -start, transform: "rotate(-90 80 80)", tabindex: 0, role: "img", "aria-label": words(s),
           class: names("progress-arc", "series-" + tone(s.id)) });
         const show = function () { tip.show([el("strong", { text: words(s) })], 80, 60); };
-        arc.addEventListener("pointerenter", show);
-        arc.addEventListener("focus", show);
-        arc.addEventListener("pointerleave", tip.hide);
-        arc.addEventListener("blur", tip.hide);
+        listen(arc, "pointerenter", "donut arc pointerenter", show);
+        listen(arc, "focus", "donut arc focus", show);
+        listen(arc, "pointerleave", "donut arc pointerleave", tip.hide);
+        listen(arc, "blur", "donut arc blur", tip.hide);
         ring.appendChild(arc);
         start += size;
       });

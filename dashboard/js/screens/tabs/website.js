@@ -284,7 +284,7 @@
     const box = el("input", { type: "checkbox", id: "website-update-source" });
     box.checked = Boolean(state.updateSource);
     box.disabled = asking(state, "build");
-    box.addEventListener("change", function () { box.disabled = true; ctx.op("updateSource", { on: box.checked }); });
+    kit.listen(box, "change", "website buildCard: box change", function () { box.disabled = true; ctx.op("updateSource", { on: box.checked }); });
     // The checkbox's explanation is the tooltip and the muted sentence under it: nothing is hidden, nothing is repeated.
     const option = el("label", { class: "lang-tick web-option", title: t("website.build.update_tip") }, [box, el("span", { text: t("website.build.update") })]);
     const open = Boolean(r) || (state.confirm && state.confirm.anchor === anchor("build"));
@@ -335,7 +335,7 @@
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     // The scope switch has no question of its own, so no open question greys it.
     sw.disabled = blocked;
-    sw.addEventListener("click", function () {
+    kit.listen(sw, "click", "website scopeSwitch: sw click", function () {
       // The pressed state is the 100 ms answer; the redraw after the saved choice shows the real value.
       sw.disabled = true;
       ctx.op("scopeSet", { stem: file.stem, skip: !file.skipped });
@@ -425,10 +425,10 @@
     const test = state.test;
     const pick = el("select", { class: "lang-select", "aria-label": t("website.test.page") }, test.stems.map(function (s) { return el("option", { value: s, text: s }); }));
     pick.value = pickStem && test.stems.indexOf(pickStem) >= 0 ? pickStem : test.stem;
-    pick.addEventListener("change", function () { pickStem = pick.value; });
+    kit.listen(pick, "change", "website testCard: pick change", function () { pickStem = pick.value; });
     const count = el("input", { type: "number", class: "lang-input web-count", min: String(test.min), max: String(test.max), "aria-label": t("website.test.count") });
     count.value = String(pickCount === null ? test.count : pickCount);
-    count.addEventListener("change", function () { pickCount = Number(count.value); });
+    kit.listen(count, "change", "website testCard: count change", function () { pickCount = Number(count.value); });
     const open = Boolean(test.plan || test.planFailed || test.ended || (state.confirm && state.confirm.anchor === anchor("test")));
     // The test card holds a form and a plan, so its pill is its state in words.
     const testFact = asking(state, "test") ? t("website.fact.asking") : test.planFailed ? t("website.fact.plan_failed")

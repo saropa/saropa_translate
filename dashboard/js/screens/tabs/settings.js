@@ -319,7 +319,7 @@
     // (background runs, ruling O3) is drawn disabled; its reason stands beside it.
     node.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
     if (row.disabled) { return [node, row.reason ? el("span", { class: "set-note", text: row.reason }) : null]; }
-    node.addEventListener("click", function () {
+    kit.listen(node, "click", "settings switchControl: node click", function () {
       const next = !row.on;
       // Owner ruling: the click is the go-ahead even for a switch that widens what the tool may do, so it always
       // flips and says Saving at once (the host redeems the question itself). The widening sentence stays visible
@@ -357,7 +357,7 @@
     select.value = String(row.chosen);
     // One save at a time per row, and none while the project does not allow changes.
     select.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
-    select.addEventListener("change", function () {
+    kit.listen(select, "change", "settings pickControl: select change", function () {
       if (!row.project) {
         // Every list saves on its first change: the row says "Saving" before the extension answers, then
         // Saved or the tool's real error (the outcome note); the list waits meanwhile so a second save cannot overlap.
@@ -488,7 +488,7 @@
         dataset: { focus: "flag-" + f.locale } }, [el("option", { value: "", selected: !f.country, text: t("settings.flags.usual") })]
         .concat(countries.map(function (c) { return el("option", { value: c, selected: c === f.country, text: countryName(c) }); })));
       select.value = f.country || "";
-      select.addEventListener("change", function () { context.op("flag", { locale: f.locale, country: select.value || null }); });
+      kit.listen(select, "change", "settings flagsControl: select change", function () { context.op("flag", { locale: f.locale, country: select.value || null }); });
       return el("li", { class: "set-flag-row" }, [kit.flag(f.locale), el("span", { text: languageName(f.locale) }), select]);
     }));
   }
@@ -511,7 +511,7 @@
       return el("option", { value: String(c[0]), selected: String(c[0]) === String(chosen), text: c[1] });
     }));
     select.value = String(chosen);
-    select.addEventListener("change", function () { onPick(select.value); });
+    kit.listen(select, "change", "settings pick: select change", function () { onPick(select.value); });
     return el("label", { class: "set-field" }, [el("span", { class: "set-label", text: label }), select]);
   }
 
@@ -531,7 +531,13 @@
       const say = function (key) { button.querySelectorAll(".btn-label")[0].textContent = t(key); };
       const clip = root.navigator && root.navigator.clipboard;
       if (!clip) { say("settings.copy_failed"); return; }
-      clip.writeText(copyText || text).then(function () { say("settings.copied"); }, function () { say("settings.copy_failed"); });
+      // A refused or throwing clipboard says so on the button and is reported; the line stays selectable.
+      const refused = function (err) { kit.reportError("settings: copy a command line", err); say("settings.copy_failed"); };
+      try {
+        clip.writeText(copyText || text).then(function () { say("settings.copied"); }, refused);
+      } catch (err) {
+        refused(err);
+      }
     } });
     return el("div", { class: "set-copy" }, [el("code", { class: "kit-path", text: text }), button]);
   }
@@ -629,7 +635,7 @@
         const word = String(input.value || "").trim();
         if (word) { edit("shared.do_not_translate", g.words.concat([word])); }
       };
-      input.addEventListener("keydown", function (event) { if (event.key === "Enter") { addWord(); } });
+      kit.listen(input, "keydown", "settings runningLine: input keydown", function (event) { if (event.key === "Enter") { addWord(); } });
       return [g.words.length ? el("ul", { class: "set-chips" }, g.words.map(function (word) {
         return chip(word, null, word, function () {
           edit("shared.do_not_translate", g.words.filter(function (w) { return w !== word; }));
@@ -668,7 +674,7 @@
         .concat(s.allDays.map(function (day) {
           const box = el("input", { type: "checkbox", dataset: { focus: "day-" + day } });
           box.checked = s.days.indexOf(day) >= 0;
-          box.addEventListener("change", function () {
+          kit.listen(box, "change", "settings runningLine: box change", function () {
             send({ days: s.allDays.filter(function (d) { return d === day ? box.checked : s.days.indexOf(d) >= 0; }) });
           });
           return el("label", { class: "set-day" }, [box, el("span", { text: t("settings.day." + day) })]);
@@ -712,7 +718,7 @@
         }) : list.concat([{ term: word, translations: (function () { const o = {}; o[language.value] = said; return o; })() }]);
         edit("shared.glossary", next);
       };
-      text.addEventListener("keydown", function (event) { if (event.key === "Enter") { add(); } });
+      kit.listen(text, "keydown", "settings runningLine: text keydown", function (event) { if (event.key === "Enter") { add(); } });
       return [list.length ? el("ul", { class: "set-chips" }, list.map(function (entry, i) {
         return chip(describe(entry), null, entry.term, function () {
           edit("shared.glossary", list.filter(function (e, j) { return j !== i; }));
@@ -735,7 +741,7 @@
       const select = el("select", { class: "set-select", "aria-label": label, dataset: { focus: "folder-" + role } },
         choices.map(function (c) { return el("option", { value: String(c[0]), selected: c[0] === f.chosen, text: c[1] }); }));
       select.value = String(f.chosen);
-      select.addEventListener("change", function () { context.op("folder", { role: role, index: Number(select.value) }); });
+      kit.listen(select, "change", "settings runningLine: select change", function () { context.op("folder", { role: role, index: Number(select.value) }); });
       // A list choice cannot be a link (guide 7.15), so the chosen folder gets a button that opens it. Automatic
       // names no folder, and a folder that is not on this PC has no token: neither gets a button.
       const chosen = f.chosen >= 0 && f.choices[f.chosen] ? f.choices[f.chosen].folder : null;
@@ -2027,15 +2033,15 @@
       confirmNode = null;
       holder = el("div", { class: "kit-tab set-tab" });
       search = el("input", { type: "search", class: "set-input set-search", "aria-label": t("settings.find"), placeholder: t("settings.find") });
-      search.addEventListener("input", function () { if (built) { filter(); } });
+      kit.listen(search, "input", "settings update: search input", function () { if (built) { filter(); } });
       // Escape in the box clears the search, as in VS Code's own settings search.
-      search.addEventListener("keydown", function (event) { if (event.key === "Escape" && search.value) { clearSearch(); } });
+      kit.listen(search, "keydown", "settings update: search keydown", function (event) { if (event.key === "Escape" && search.value) { clearSearch(); } });
       // The box beside the search: ticked, only what needs attention stays. Its words are the status word itself.
       onlyBox = el("input", { type: "checkbox", class: "set-only-box" });
       // The tick comes back as the person left it; never ticked before reads as off. The box itself shows it,
       // and the first state is filtered by it, with the empty or "still checking" line when nothing shows.
       onlyBox.checked = kit.foldChoice(ONLY_ID) === true;
-      onlyBox.addEventListener("change", function () {
+      kit.listen(onlyBox, "change", "settings update: onlyBox change", function () {
         // Only the person's own click is kept for the next visit.
         kit.rememberFold(ONLY_ID, Boolean(onlyBox.checked));
         // Ticking or clearing the box starts the view afresh: nothing acted in earlier is held.
@@ -2044,8 +2050,10 @@
         if (built) { filter(); }
       });
       // Heard on the way down (capture), before a control's own handler can replace what was clicked.
-      holder.addEventListener("click", noteAct, true);
-      holder.addEventListener("change", noteAct, true);
+      // Guarded in place (kit.listen has no capture flag): a throw is reported and drawn in the tab's own holder.
+      const noteFailed = function (report) { kit.showError(holder, report, { into: holder }); };
+      holder.addEventListener("click", kit.guard("settings: note the clicked control", noteAct, noteFailed), true);
+      holder.addEventListener("change", kit.guard("settings: note the changed control", noteAct, noteFailed), true);
       searchBox = el("div", { class: "set-search-box" }, [search,
         el("label", { class: "set-only" }, [onlyBox, el("span", { text: t("kit.status.attention") })])]);
       top = el("div", { class: "set-top" });

@@ -11,17 +11,17 @@ Note on op handlers: the 23 `handle(op, args, ctx)` sites are all reached throug
 | Category | Sites | Untrapped |
 |---|---|---|
 | command | 3 | 0 |
-| webview message handler | 2 | 1 |
+| webview message handler | 2 | 0 |
 | op/screen handler | 23 | 23 |
 | child process | 9 | 8 |
 | fs read/write | 92 | 22 |
 | network | 1 | 1 |
-| timer/scheduler | 34 | 26 |
-| event listener | 199 | 193 |
-| JSON.parse | 35 | 3 |
-| promise chain w/o catch | 51 | 44 |
+| timer/scheduler | 34 | 15 |
+| event listener | 199 | 42 |
+| JSON.parse | 35 | 2 |
+| promise chain w/o catch | 51 | 14 |
 | void promise | 109 | 100 |
-| **All** | 558 | 421 |
+| **All** | 558 | 220 |
 
 ## Wired in this change (phase 2)
 
@@ -62,8 +62,8 @@ Gaps (non-zero exit or malformed output that is swallowed with no report; owner 
 | G4 extension/src/screens/tabs | 16 | 33 |
 | G5 extension/src/checks | 5 | 0 (closed) |
 | G6 extension/src/services, git, siblings | 10 | 0 (closed) |
-| G7 dashboard/js/screens/tabs | 15 | 6 |
-| G8 dashboard/js (all) | 11 | 44 |
+| G7 dashboard/js/screens/tabs | 15 | 0 (closed) |
+| G8 dashboard/js (all) | 11 | 0 (closed) |
 
 G3, G5 and G6 are closed: every listed site is wrapped with `safe`, an explicit catch or `reportError`; the declarations `screens/tab.ts:442` and `checks/types.ts:96` are interface members (no body to trap; their callers `act()`, the dispatch and `runCheckChild` are trapped), `review.ts:133` is `Promise.allSettled` (never rejects). Event listeners in these folders: the data and close listeners of run, lookup and render children are trapped; the remaining listener bodies (helper `take` and `once` handlers, safeSpawn's own, scheduler's) are not yet wrapped.
 
@@ -116,32 +116,32 @@ Order of value: G2 (extension.ts has about 70 `void promise()` calls), G3, G5, G
 | extension/src/services/render.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
 | extension/src/siblings/captureLog.ts |  |  |  |  |  |  |  |  |  |  | 1 |
 | extension/src/siblings/chats.ts |  |  |  |  |  |  | 1 |  |  |  |  |
-| dashboard/js/screens/tabs/activity.js |  |  |  |  |  |  | 1 | 2 |  |  |  |
-| dashboard/js/screens/tabs/after.js |  |  |  |  |  |  |  | 5 |  |  |  |
-| dashboard/js/screens/tabs/engines.js |  |  |  |  |  |  |  | 7 |  | 1 |  |
-| dashboard/js/screens/tabs/finish.js |  |  |  |  |  |  |  | 3 |  |  |  |
-| dashboard/js/screens/tabs/issues.js |  |  |  |  |  |  |  | 9 |  |  |  |
-| dashboard/js/screens/tabs/languages.js |  |  |  |  |  |  |  | 3 |  |  |  |
-| dashboard/js/screens/tabs/logs.js |  |  |  |  |  |  | 1 | 2 |  |  |  |
-| dashboard/js/screens/tabs/overview.js |  |  |  |  |  |  |  | 14 |  |  |  |
-| dashboard/js/screens/tabs/problems.js |  |  |  |  |  |  | 1 | 11 |  |  |  |
-| dashboard/js/screens/tabs/projects.js |  |  |  |  |  |  | 1 | 2 |  |  |  |
-| dashboard/js/screens/tabs/reports.js |  |  |  |  |  |  |  | 3 |  |  |  |
-| dashboard/js/screens/tabs/review.js |  |  |  |  |  |  |  | 17 |  |  |  |
-| dashboard/js/screens/tabs/settings.js |  |  |  |  |  |  |  | 13 |  | 1 |  |
-| dashboard/js/screens/tabs/translate.js |  |  |  |  |  |  |  | 9 |  |  |  |
-| dashboard/js/screens/tabs/website.js |  |  |  |  |  |  |  | 4 |  |  |  |
-| dashboard/js/app.js |  |  |  |  |  |  |  | 2 |  | 3 |  |
-| dashboard/js/components.js |  |  |  |  |  |  | 1 |  |  | 1 |  |
-| dashboard/js/data.js |  |  |  |  |  |  |  |  | 1 | 2 |  |
-| dashboard/js/pages.js |  |  |  |  |  |  |  | 1 |  | 26 |  |
-| dashboard/js/progress.js |  |  |  |  |  |  |  | 10 |  |  |  |
-| dashboard/js/screens/benchParts.js |  |  |  |  |  |  |  | 2 |  |  |  |
-| dashboard/js/screens/frame.js |  |  |  |  |  |  | 2 | 4 |  |  |  |
-| dashboard/js/screens/host.js |  | 1 |  |  |  |  | 1 | 3 |  | 1 |  |
-| dashboard/js/screens/kit.js |  |  |  |  |  |  | 2 | 24 |  | 1 |  |
-| dashboard/js/screens/pluralPreview.js |  |  |  |  |  |  | 1 |  |  | 1 |  |
-| dashboard/js/ui.js |  |  |  |  |  |  |  | 1 |  |  |  |
+| dashboard/js/screens/tabs/activity.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/after.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/engines.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/finish.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/issues.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/languages.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/logs.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/overview.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/problems.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/projects.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/reports.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/review.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/settings.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/translate.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/tabs/website.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/app.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/components.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/data.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/pages.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/progress.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/benchParts.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/frame.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/host.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/kit.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/screens/pluralPreview.js |  |  |  |  |  |  |  |  |  |  |  |
+| dashboard/js/ui.js |  |  |  |  |  |  |  |  |  |  |  |
 
 ## Untrapped sites by file (file:line)
 
@@ -421,83 +421,87 @@ Closed: every site below is now trapped (`void safe(...)`, `safeHandler` on list
 
 ### G7 dashboard/js/screens/tabs
 
+Closed: every catch, timer, promise chain and handler reports through `kit.reportError` (screens) or `SaropaData.reportFailure` (browser dashboard) and draws the failure in its own card (`kit.showError`, `kit.guard`, `kit.guardTick`, `kit.listen`, `ui.guard`, `ui.showFailure`).
+
 **dashboard/js/screens/tabs/activity.js**
-- dashboard/js/screens/tabs/activity.js:194 [timer/scheduler] `timer = root.setInterval(function () { ctx.op("tail"); }, TAIL_MS);`
+- dashboard/js/screens/tabs/activity.js:194 [timer/scheduler] `timer = root.setInterval(function () { ctx.op("tail"); }, TAIL_MS);` (closed)
 
 **dashboard/js/screens/tabs/engines.js**
-- dashboard/js/screens/tabs/engines.js:95 [promise chain w/o catch] `clip.writeText(text).then(done, failed);`
+- dashboard/js/screens/tabs/engines.js:95 [promise chain w/o catch] `clip.writeText(text).then(done, failed);` (closed)
 
 **dashboard/js/screens/tabs/logs.js**
-- dashboard/js/screens/tabs/logs.js:162 [timer/scheduler] `timer = root.setInterval(function () { ctx.op("tail"); }, ms);`
+- dashboard/js/screens/tabs/logs.js:162 [timer/scheduler] `timer = root.setInterval(function () { ctx.op("tail"); }, ms);` (closed)
 
 **dashboard/js/screens/tabs/problems.js**
-- dashboard/js/screens/tabs/problems.js:1436 [timer/scheduler] `root.setTimeout(function () { if (focusNote === shownNote) { focusNote = null; d`
+- dashboard/js/screens/tabs/problems.js:1436 [timer/scheduler] `root.setTimeout(function () { if (focusNote === shownNote) { focusNote = null; d` (closed)
 
 **dashboard/js/screens/tabs/projects.js**
-- dashboard/js/screens/tabs/projects.js:301 [timer/scheduler] `root.setTimeout(function () { restoreFocus(busy); }, 0);`
+- dashboard/js/screens/tabs/projects.js:301 [timer/scheduler] `root.setTimeout(function () { restoreFocus(busy); }, 0);` (closed)
 
 **dashboard/js/screens/tabs/settings.js**
-- dashboard/js/screens/tabs/settings.js:534 [promise chain w/o catch] `clip.writeText(copyText || text).then(function () { say("settings.copied"); }, f`
+- dashboard/js/screens/tabs/settings.js:534 [promise chain w/o catch] `clip.writeText(copyText || text).then(function () { say("settings.copied"); }, f` (closed)
 
 ### G8 dashboard/js (all)
 
+Closed with G7. Event listeners are counted per file in the table below and are all guarded now; the Intl and localStorage catches that fall back to a plain value are expected failures and are not reported.
+
 **dashboard/js/app.js**
-- dashboard/js/app.js:118 [promise chain w/o catch] `pages.routes[route.name](layer, route.params, meta).then(function (node) {`
-- dashboard/js/app.js:146 [promise chain w/o catch] `return layer.strings(doc.documentElement.lang || "").then(function (strings) {`
-- dashboard/js/app.js:149 [promise chain w/o catch] `}).then(function (meta) {`
+- dashboard/js/app.js:118 [promise chain w/o catch] `pages.routes[route.name](layer, route.params, meta).then(function (node) {` (closed)
+- dashboard/js/app.js:146 [promise chain w/o catch] `return layer.strings(doc.documentElement.lang || "").then(function (strings) {` (closed)
+- dashboard/js/app.js:149 [promise chain w/o catch] `}).then(function (meta) {` (closed)
 
 **dashboard/js/components.js**
-- dashboard/js/components.js:304 [timer/scheduler] `root.setTimeout(function () {`
-- dashboard/js/components.js:310 [promise chain w/o catch] `Promise.resolve().then(fn).then(again, again);`
+- dashboard/js/components.js:304 [timer/scheduler] `root.setTimeout(function () {` (closed)
+- dashboard/js/components.js:310 [promise chain w/o catch] `Promise.resolve().then(fn).then(again, again);` (closed)
 
 **dashboard/js/data.js**
-- dashboard/js/data.js:58 [JSON.parse] `return JSON.parse(node.textContent);`
-- dashboard/js/data.js:122 [promise chain w/o catch] `.then(function (response) {`
-- dashboard/js/data.js:126 [promise chain w/o catch] `return response.json().then(function (body) {`
+- dashboard/js/data.js:58 [JSON.parse] `return JSON.parse(node.textContent);` (closed)
+- dashboard/js/data.js:122 [promise chain w/o catch] `.then(function (response) {` (closed)
+- dashboard/js/data.js:126 [promise chain w/o catch] `return response.json().then(function (body) {` (closed)
 
 **dashboard/js/pages.js**
-- dashboard/js/pages.js:173 [promise chain w/o catch] `return layer.view("overview").then(function (view) {`
-- dashboard/js/pages.js:201 [promise chain w/o catch] `return Promise.all([layer.view("project", { name: params[0] }), layer.view("leve`
-- dashboard/js/pages.js:238 [promise chain w/o catch] `return Promise.all([layer.view("language", { locale: params[0] }), layer.view("l`
-- dashboard/js/pages.js:352 [promise chain w/o catch] `return layer.view("findings").then(function (view) {`
-- dashboard/js/pages.js:416 [promise chain w/o catch] `return layer.view("levels").then(function (view) {`
-- dashboard/js/pages.js:494 [promise chain w/o catch] `layer.act({ kind: "levels.preview", action: action, filters: scope() }).then(fun`
-- dashboard/js/pages.js:504 [promise chain w/o catch] `.then(function (done) {`
-- dashboard/js/pages.js:575 [promise chain w/o catch] `return layer.view("models").then(function (view) {`
-- dashboard/js/pages.js:603 [promise chain w/o catch] `value: { model: m.model_id, version: v.tag }, reason: "" } }).then(function (res`
-- dashboard/js/pages.js:630 [promise chain w/o catch] `.then(function (res) { holder.replaceChildren(settingsOutcome(res)); },`
-- dashboard/js/pages.js:739 [promise chain w/o catch] `layer.act({ kind: "keys.delete", engine: row.engine }).then(function (res) {`
-- dashboard/js/pages.js:758 [promise chain w/o catch] `layer.act({ kind: "keys.set", engine: row.engine, value: value }).then(function `
-- dashboard/js/pages.js:769 [promise chain w/o catch] `return layer.view("config").then(function (view) {`
-- dashboard/js/pages.js:865 [promise chain w/o catch] `layer.act({ kind: kind, request_id: p.request_id }).then(function (res) {`
-- dashboard/js/pages.js:882 [promise chain w/o catch] `return layer.act({ kind: "proposals.list" }).then(function (res) {`
-- dashboard/js/pages.js:930 [promise chain w/o catch] `return layer.view("jobs").then(function (view) {`
-- dashboard/js/pages.js:1009 [promise chain w/o catch] `return layer.view("jobs").then(function (next) {`
-- dashboard/js/pages.js:1030 [promise chain w/o catch] `return layer.view("pc").then(function (view) {`
-- dashboard/js/pages.js:1067 [promise chain w/o catch] `return layer.view("setup").then(function (view) {`
-- dashboard/js/pages.js:1107 [promise chain w/o catch] `layer.act({ kind: "setup.apply", item_id: item.item_id, confirmed_by: "click" })`
-- dashboard/js/pages.js:1120 [promise chain w/o catch] `return layer.view("keyscan").then(function (view) {`
-- dashboard/js/pages.js:1196 [promise chain w/o catch] `layer.act({ kind: "keyscan.preview_remove", project: projectName, keys: chosen }`
-- dashboard/js/pages.js:1201 [promise chain w/o catch] `layer.act({ kind: "keyscan.remove", project: projectName, keys: chosen }).then(f`
-- dashboard/js/pages.js:1285 [promise chain w/o catch] `return layer.view("log", { id: row.id, offset: String(offset) }).then(function (`
-- dashboard/js/pages.js:1403 [promise chain w/o catch] `return layer.view("logs").then(function (view) {`
-- dashboard/js/pages.js:1451 [promise chain w/o catch] `return layer.view("logs").then(function (next) {`
+- dashboard/js/pages.js:173 [promise chain w/o catch] `return layer.view("overview").then(function (view) {` (closed)
+- dashboard/js/pages.js:201 [promise chain w/o catch] `return Promise.all([layer.view("project", { name: params[0] }), layer.view("leve` (closed)
+- dashboard/js/pages.js:238 [promise chain w/o catch] `return Promise.all([layer.view("language", { locale: params[0] }), layer.view("l` (closed)
+- dashboard/js/pages.js:352 [promise chain w/o catch] `return layer.view("findings").then(function (view) {` (closed)
+- dashboard/js/pages.js:416 [promise chain w/o catch] `return layer.view("levels").then(function (view) {` (closed)
+- dashboard/js/pages.js:494 [promise chain w/o catch] `layer.act({ kind: "levels.preview", action: action, filters: scope() }).then(fun` (closed)
+- dashboard/js/pages.js:504 [promise chain w/o catch] `.then(function (done) {` (closed)
+- dashboard/js/pages.js:575 [promise chain w/o catch] `return layer.view("models").then(function (view) {` (closed)
+- dashboard/js/pages.js:603 [promise chain w/o catch] `value: { model: m.model_id, version: v.tag }, reason: "" } }).then(function (res` (closed)
+- dashboard/js/pages.js:630 [promise chain w/o catch] `.then(function (res) { holder.replaceChildren(settingsOutcome(res)); },` (closed)
+- dashboard/js/pages.js:739 [promise chain w/o catch] `layer.act({ kind: "keys.delete", engine: row.engine }).then(function (res) {` (closed)
+- dashboard/js/pages.js:758 [promise chain w/o catch] `layer.act({ kind: "keys.set", engine: row.engine, value: value }).then(function ` (closed)
+- dashboard/js/pages.js:769 [promise chain w/o catch] `return layer.view("config").then(function (view) {` (closed)
+- dashboard/js/pages.js:865 [promise chain w/o catch] `layer.act({ kind: kind, request_id: p.request_id }).then(function (res) {` (closed)
+- dashboard/js/pages.js:882 [promise chain w/o catch] `return layer.act({ kind: "proposals.list" }).then(function (res) {` (closed)
+- dashboard/js/pages.js:930 [promise chain w/o catch] `return layer.view("jobs").then(function (view) {` (closed)
+- dashboard/js/pages.js:1009 [promise chain w/o catch] `return layer.view("jobs").then(function (next) {` (closed)
+- dashboard/js/pages.js:1030 [promise chain w/o catch] `return layer.view("pc").then(function (view) {` (closed)
+- dashboard/js/pages.js:1067 [promise chain w/o catch] `return layer.view("setup").then(function (view) {` (closed)
+- dashboard/js/pages.js:1107 [promise chain w/o catch] `layer.act({ kind: "setup.apply", item_id: item.item_id, confirmed_by: "click" })` (closed)
+- dashboard/js/pages.js:1120 [promise chain w/o catch] `return layer.view("keyscan").then(function (view) {` (closed)
+- dashboard/js/pages.js:1196 [promise chain w/o catch] `layer.act({ kind: "keyscan.preview_remove", project: projectName, keys: chosen }` (closed)
+- dashboard/js/pages.js:1201 [promise chain w/o catch] `layer.act({ kind: "keyscan.remove", project: projectName, keys: chosen }).then(f` (closed)
+- dashboard/js/pages.js:1285 [promise chain w/o catch] `return layer.view("log", { id: row.id, offset: String(offset) }).then(function (` (closed)
+- dashboard/js/pages.js:1403 [promise chain w/o catch] `return layer.view("logs").then(function (view) {` (closed)
+- dashboard/js/pages.js:1451 [promise chain w/o catch] `return layer.view("logs").then(function (next) {` (closed)
 
 **dashboard/js/screens/frame.js**
-- dashboard/js/screens/frame.js:283 [timer/scheduler] `checkTimer = root.setInterval(tickActivity, RUN_TICK_MS);`
-- dashboard/js/screens/frame.js:609 [timer/scheduler] `? root.setInterval(function () { kit.refreshTimes(screen); }, TIME_TICK_MS) : nu`
+- dashboard/js/screens/frame.js:283 [timer/scheduler] `checkTimer = root.setInterval(tickActivity, RUN_TICK_MS);` (closed)
+- dashboard/js/screens/frame.js:609 [timer/scheduler] `? root.setInterval(function () { kit.refreshTimes(screen); }, TIME_TICK_MS) : nu` (closed)
 
 **dashboard/js/screens/host.js**
-- dashboard/js/screens/host.js:481 [promise chain w/o catch] `fonts.load("16px codicon").then(function (faces) {`
-- dashboard/js/screens/host.js:537 [webview message handler] `root.addEventListener("message", onMessage);`
-- dashboard/js/screens/host.js:551 [timer/scheduler] `root.setTimeout(boot, 0);`
+- dashboard/js/screens/host.js:481 [promise chain w/o catch] `fonts.load("16px codicon").then(function (faces) {` (closed)
+- dashboard/js/screens/host.js:537 [webview message handler] `root.addEventListener("message", onMessage);` (closed)
+- dashboard/js/screens/host.js:551 [timer/scheduler] `root.setTimeout(boot, 0);` (closed)
 
 **dashboard/js/screens/kit.js**
-- dashboard/js/screens/kit.js:89 [timer/scheduler] `root.setTimeout(fn, ms);`
-- dashboard/js/screens/kit.js:1461 [timer/scheduler] `const timer = setTimeout(function () { if (note.remove) { note.remove(); } }, NO`
-- dashboard/js/screens/kit.js:2149 [promise chain w/o catch] `clip.writeText(command).then(function () { say("kit.copy.done"); }, refused);`
+- dashboard/js/screens/kit.js:89 [timer/scheduler] `root.setTimeout(fn, ms);` (closed)
+- dashboard/js/screens/kit.js:1461 [timer/scheduler] `const timer = setTimeout(function () { if (note.remove) { note.remove(); } }, NO` (closed)
+- dashboard/js/screens/kit.js:2149 [promise chain w/o catch] `clip.writeText(command).then(function () { say("kit.copy.done"); }, refused);` (closed)
 
 **dashboard/js/screens/pluralPreview.js**
-- dashboard/js/screens/pluralPreview.js:280 [promise chain w/o catch] `ctx.service("render", request).then(function (reply) {`
-- dashboard/js/screens/pluralPreview.js:302 [timer/scheduler] `timer = root.setTimeout(send, delay);`
+- dashboard/js/screens/pluralPreview.js:280 [promise chain w/o catch] `ctx.service("render", request).then(function (reply) {` (closed)
+- dashboard/js/screens/pluralPreview.js:302 [timer/scheduler] `timer = root.setTimeout(send, delay);` (closed)
 

@@ -92,7 +92,13 @@
   function copyText(text, done, failed) {
     const clip = root.navigator && root.navigator.clipboard;
     if (clip && typeof clip.writeText === "function") {
-      clip.writeText(text).then(done, failed);
+      // A rejected or throwing clipboard is reported, then handled as a refused copy (the text is selected instead).
+      const refused = function (err) { kit.reportError("engines: copy to the clipboard", err); failed(err); };
+      try {
+        clip.writeText(text).then(done, refused);
+      } catch (err) {
+        refused(err);
+      }
     } else {
       failed();
     }
@@ -562,7 +568,7 @@
       ctx.op("keySet", { engine: engine, key: value });
     } });
     // Typing answers the line, so it goes.
-    input.addEventListener("input", function () { empty.hidden = true; });
+    kit.listen(input, "input", "engines keyControls: input input", function () { empty.hidden = true; });
     const form = el("div", { class: "engines-key", hidden: true }, [input, store, empty]);
     const open = kit.button({ label: ctx.t("engines.action.key_open"), kind: "secondary", busyOnClick: false,
       onClick: function () { form.hidden = !form.hidden; if (!form.hidden) { input.focus(); } } });
@@ -633,7 +639,7 @@
     const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(s.on)), "aria-label": s.label },
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     node.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
-    node.addEventListener("click", function () {
+    kit.listen(node, "click", "engines switchRow: node click", function () {
       const next = !s.on;
       // Owner ruling: the click is the go-ahead even for a widening switch, so it always shows Saving at once
       // (the host redeems the question; there is no second card to wait for).
@@ -730,7 +736,7 @@
       .concat(ms.offered.map(function (o) { return el("option", { value: o.tag, text: o.version }); }))) : null;
     if (add) {
       // The first option is only the picker's prompt and sends nothing.
-      add.addEventListener("change", function () { if (add.value) { ctx.op("fallback", { tag: m.tag, add: add.value }); } });
+      kit.listen(add, "change", "engines fallbackBlock: add change", function () { if (add.value) { ctx.op("fallback", { tag: m.tag, add: add.value }); } });
     }
     return el("div", { class: "set-setting engines-setting", dataset: { row: row } }, [
       el("div", { class: "set-setting-head" }, [name.head]), name.about,
@@ -974,11 +980,18 @@
     // never reaches blobsPart's cleanup). Cancelling only while an armed button is still on screen keeps a stray
     // click or Escape from sending a pointless blobsCancel round trip to the host.
     const stillArmed = function () { return !!root.document.querySelector(".is-armed"); };
-    const onKey = function (event) { if (event.key === "Escape" && stillArmed()) { ctx.op("blobsCancel", null); } };
-    const onClick = function (event) {
+    // These run on the whole document, so a failure is drawn at the armed button (the card the person acted in).
+    const drawAtArmed = function (report) {
+      const armed = root.document.querySelector(".is-armed");
+      if (armed) { kit.showError(armed, report); }
+    };
+    const onKey = kit.guard("engines: Escape cancels an armed button", function (event) {
+      if (event.key === "Escape" && stillArmed()) { ctx.op("blobsCancel", null); }
+    }, drawAtArmed);
+    const onClick = kit.guard("engines: click away cancels an armed button", function (event) {
       const t = event.target;
       if (!(t && t.closest && t.closest(".btn")) && stillArmed()) { ctx.op("blobsCancel", null); }
-    };
+    }, drawAtArmed);
     root.document.addEventListener("keydown", onKey);
     root.document.addEventListener("click", onClick);
     disarmListeners = function () {
@@ -1034,7 +1047,7 @@
     const select = el("select", { class: "engines-select", "aria-label": ctx.t("engines.blobs.move_to_from", { folder: s.path }) },
       s.dests.map(function (d) { return el("option", { value: d.path, text: d.path, selected: d.selected }); })
         .concat([el("option", { value: "", text: ctx.t("engines.blobs.dest_other") })]));
-    select.addEventListener("change", function () { ctx.op("blobsDest", { path: s.path, dest: select.value }); });
+    kit.listen(select, "change", "engines blobsDest: select change", function () { ctx.op("blobsDest", { path: s.path, dest: select.value }); });
     return el("label", { class: "engines-blobs-dest" }, [el("span", { text: ctx.t("engines.blobs.move_to") + " " }), select]);
   }
 
@@ -1803,7 +1816,7 @@
       // A one-click button keeps its own token, so the click counts as the person's; the section opens to show it run.
       if (b.token) {
         const button = dataButton(ctx, b);
-        button.addEventListener("click", open);
+        kit.listen(button, "click", "engines fix button: open its section", open);
         return button;
       }
       return closedButton(ctx.t(b.label, b.params || {}), "secondary", function () { ctx.op(b.op, b.args || null); })(open);

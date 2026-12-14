@@ -70,7 +70,7 @@
     const box = el("input", { type: "checkbox", "aria-label": t("finish.files.tick_name", { file: f.path }) });
     box.checked = f.ticked;
     box.disabled = busy;
-    box.addEventListener("change", function () { ctx.op("tick", { path: f.path, on: box.checked }); });
+    kit.listen(box, "change", "finish fileRow: box change", function () { ctx.op("tick", { path: f.path, on: box.checked }); });
     // kit-row: Show Changes is drawn as a text action, since list rows carry no boxed buttons (style guide 5.2).
     return el("li", { class: "kit-row finish-row" }, [
       el("label", { class: "finish-file" }, [box, el("span", { class: "finish-path", text: f.path })]),
@@ -105,7 +105,7 @@
     area.value = typed !== null ? typed : state.message;
     area.disabled = Boolean(state.busy);
     message = area;
-    area.addEventListener("input", function () { typed = area.value; });
+    kit.listen(area, "input", "finish messageBox: area input", function () { typed = area.value; });
     return el("label", { class: "finish-message-label" }, [el("span", { text: t("finish.message.label") }), area]);
   }
 
@@ -532,7 +532,7 @@
         p.steps.map(function (s) { return el("option", { value: s.id, text: s.id }); }));
       pick.value = p.step || p.steps[0].id;
       pick.disabled = asking;
-      pick.addEventListener("change", function () {
+      kit.listen(pick, "change", "finish publishCard: pick change", function () {
         const value = pick.value;
         pick.disabled = true;
         ctx.op("publishStep", { step: value });

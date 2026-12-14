@@ -104,7 +104,7 @@
     let goneFold = null;
     let goneSlot = null;
     // Selecting a row shows its log beside the list; clicking it again goes back to the running row's.
-    pick.addEventListener("click", function () {
+    kit.listen(pick, "click", "activity makeRow: pick click", function () {
       if (item) { ctx.op("select", { id: item.id }); }
     });
     /**
@@ -191,7 +191,9 @@
   function schedule(live, ctx) {
     if (!live) { stop(); return; }
     if (timer || typeof root.setInterval !== "function") { return; }
-    timer = root.setInterval(function () { ctx.op("tail"); }, TAIL_MS);
+    // The tail request is a plain send; a failure is reported and drawn once in the tab (not on every tick).
+    timer = root.setInterval(kit.guardTick("activity: refresh the shown log", function () { ctx.op("tail"); },
+      function () { return holder; }), TAIL_MS);
   }
 
   /** Stop the tail timer. */
@@ -312,7 +314,7 @@
       children: [el("p", { class: "kit-muted", text: t("activity.tab.others_intro") }), line, list, again] });
     const node = fold.node;
     let asked = false;
-    node.addEventListener("toggle", function () {
+    kit.listen(node, "toggle", "activity othersSection: node toggle", function () {
       // The first opening reads the processes; later openings show the last read until Look Again.
       if (node.open && !asked) {
         asked = true;

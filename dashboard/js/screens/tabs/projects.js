@@ -50,7 +50,7 @@
     // Another row saving: wait, so two changes never race on the one list file.
     sw.disabled = Boolean(state.busy);
     const words = el("span", { class: "kit-muted", role: "status", text: busy ? t("projects.row.saving") : t(on ? "projects.row.on" : "projects.row.off") });
-    sw.addEventListener("click", function () {
+    kit.listen(sw, "click", "projects switchOf: sw click", function () {
       sw.setAttribute("aria-checked", String(!row.on));
       sw.disabled = true;
       words.textContent = t("projects.row.saving");
@@ -263,7 +263,7 @@
       slots = null;
       wanted = null;
       // Remember a button as it gets the keyboard: its click disables it before the redraw arrives.
-      holder.addEventListener("focusin", function (event) { if (ownButton(event.target)) { wanted = describe(event.target); } });
+      kit.listen(holder, "focusin", "projects restoreFocus: holder focusin", function (event) { if (ownButton(event.target)) { wanted = describe(event.target); } });
     },
     /** A new view model: redraw only the parts that changed. */
     update: function (state, ctx) {
@@ -298,7 +298,9 @@
       // After the host's own redraw steps, which park focus on the panel when the focused control is gone.
       if (wanted && typeof root.setTimeout === "function") {
         const busy = Boolean(state.busy);
-        root.setTimeout(function () { restoreFocus(busy); }, 0);
+        // Returning the keyboard is a courtesy: a failure is reported and drawn in the tab, never fatal.
+        root.setTimeout(kit.guard("projects: restore keyboard focus", function () { restoreFocus(busy); },
+          function (report) { if (holder) { kit.showError(holder, report, { into: holder }); } }), 0);
       }
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */

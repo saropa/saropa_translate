@@ -48,6 +48,31 @@
     return Object.prototype.hasOwnProperty.call(views, name) ? views[name] : null;
   }
 
+  /**
+   * Report a failure caught on a dashboard page, and return the plain {context, message} the page draws in its own
+   * card. Where the screens' kit is loaded (the editor webview) the failure goes through kit.reportError to the
+   * extension; elsewhere (static report, live dashboard) it goes to a host hook (window.saropaReportError) when one
+   * is set, and always to the console, so a failure never vanishes. Never throws.
+   */
+  function reportFailure(context, err) {
+    const message = String((err && err.message) || err || "unknown error").split("\n")[0].slice(0, 300);
+    try {
+      if (root.SaropaKit && typeof root.SaropaKit.reportError === "function") {
+        root.SaropaKit.reportError(context, err);
+      } else {
+        if (typeof root.saropaReportError === "function") {
+          root.saropaReportError({ context: context, message: message, stack: err && err.stack ? String(err.stack) : "" });
+        }
+        if (root.console && typeof root.console.error === "function") {
+          root.console.error("saropa-dashboard: " + context + ": " + message);
+        }
+      }
+    } catch (inner) {
+      // Reporting must never throw a second failure; the original is the one that matters.
+    }
+    return { context: String(context), message: message };
+  }
+
   /** Read and parse one embedded JSON block; null when the page has none. */
   function readBlock(doc, id) {
     const node = doc.getElementById(id);
@@ -55,7 +80,14 @@
     if (!node) {
       return null;
     }
-    return JSON.parse(node.textContent);
+    try {
+      return JSON.parse(node.textContent);
+    } catch (err) {
+      // Fix (error audit G8): a damaged embedded block threw a bare SyntaxError that named neither the block nor the
+      // cause. It is reported with the block's id and rethrown plainly, so app.js can draw what failed.
+      reportFailure("read the embedded data block " + id, err);
+      throw new Error("The embedded data block " + id + " is not valid JSON.");
+    }
   }
 
   /** A transport over an in-memory bundle; actions go to onAction when given. */
@@ -129,6 +161,11 @@
             // No JSON at all (a proxy page, an empty body): the status is all there is.
             throw failure(response.status, null);
           });
+        }).then(undefined, function (err) {
+          // Every failed request (network down, refused, bad body) is reported once here with its path, then
+          // handed on unchanged so the page that asked still draws it in its own card.
+          reportFailure("request to the live dashboard " + path.split("?")[0], err);
+          throw err;
         });
     }
 
@@ -195,6 +232,7 @@
     embeddedTransport: embeddedTransport,
     browserTransport: browserTransport,
     failure: failure,
+    reportFailure: reportFailure,
     createLayer: createLayer
   };
 })(typeof window !== "undefined" ? window : globalThis);

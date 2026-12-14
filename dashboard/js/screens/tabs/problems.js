@@ -384,7 +384,7 @@
       parts.chips = kit.chips({ label: t("problems.chips.label"), items: [], onSelect: chipSelected });
       parts.search = el("input", { type: "search", class: "pr-search", placeholder: t("problems.search.placeholder"),
         "aria-label": t("problems.search.label") });
-      parts.search.addEventListener("input", function () {
+      kit.listen(parts.search, "input", "problems mount: parts.search input", function () {
         view.search = parts.search.value.trim();
         draw();
       });
@@ -392,7 +392,7 @@
         el("option", { value: "kind", text: t("problems.group_by.kind") }),
         el("option", { value: "language", text: t("problems.group_by.language") })
       ]);
-      parts.groupBy.addEventListener("change", function () {
+      kit.listen(parts.groupBy, "change", "problems mount: parts.groupBy change", function () {
         view.groupBy = parts.groupBy.value === "language" ? "language" : "kind";
         remember();
         // Group ids change with the grouping, so the list starts again (the selection is kept).
@@ -1464,7 +1464,10 @@
           kit.iconButton("close", t("problems.notice.dismiss"), function () { focusNote = null; drawNotice(); })
         ]));
         const shownNote = focusNote;
-        root.setTimeout(function () { if (focusNote === shownNote) { focusNote = null; drawNotice(); } }, FOCUS_NOTE_MS);
+        // The note clears itself; a failed redraw is reported and drawn in the notice slot (the tab's own card).
+        root.setTimeout(kit.guard("problems: clear the focus note", function () {
+          if (focusNote === shownNote) { focusNote = null; drawNotice(); }
+        }, function (report) { kit.showError(parts.notice, report, { into: parts.notice }); }), FOCUS_NOTE_MS);
       }
       noticeLines = lines;
       parts.notice.replaceChildren();
@@ -1701,7 +1704,7 @@
       const input = el("input", { type: "text", class: "pr-bar-input pr-long-note", maxlength: "300",
         placeholder: t("problems.long.note_hint"), "aria-label": t("problems.long.note_label"), value: longNotes[row.id] || "" });
       input.value = longNotes[row.id] || "";
-      input.addEventListener("input", function () { longNotes[row.id] = input.value; });
+      kit.listen(input, "input", "problems longRow: input input", function () { longNotes[row.id] = input.value; });
       const english = el("span", { class: "pr-long-text", lang: "en", text: row.english });
       const translation = el("span", { class: "pr-long-text", lang: row.locale, text: row.value || "" });
       english.setAttribute("dir", "auto");
@@ -3055,7 +3058,7 @@
         const preview = root.SaropaPluralPreview && root.SaropaPluralPreview.ready && typeof root.SaropaPluralPreview.create === "function"
           ? root.SaropaPluralPreview.create(ctx, { locale: row.locale, english: row.english, value: editor.value }) : null;
         editor.preview = preview;
-        editor.input.addEventListener("input", function () {
+        kit.listen(editor.input, "input", "problems editorFor: editor.input input", function () {
           editor.value = editor.input.value;
           // The preview checks the text as it is typed (W2-11 debounces the requests).
           if (preview) { preview.update({ value: editor.value }); }
@@ -3070,7 +3073,7 @@
           // The keyboard goes back to the button that opened the field (Edit or Write by Hand).
           focusRowButton(row.id, editor.from || "edit");
         } });
-        editor.input.addEventListener("keydown", function (event) {
+        kit.listen(editor.input, "keydown", "problems editorFor: editor.input keydown", function (event) {
           // Escape leaves the field the way Cancel does; Ctrl+Enter saves, as in VS Code's own inputs.
           if (event.key === "Escape") { cancel.click(); }
           if (event.key === "Enter" && event.ctrlKey) { save.click(); }
@@ -3096,7 +3099,7 @@
       } });
       // Escape leaves the choices the way Cancel does, as in the edit field.
       const escapes = function (node) {
-        node.addEventListener("keydown", function (event) {
+        kit.listen(node, "keydown", "problems pickerFor: node keydown", function (event) {
           if (event.key === "Escape") { close.click(); }
         });
         return node;
@@ -3115,7 +3118,7 @@
       const choices = FINE_REASONS.map(function (reason) {
         const input = el("input", { type: "radio", name: name, value: reason, checked: picker.reason === reason });
         input.checked = picker.reason === reason;
-        input.addEventListener("change", function () { picker.reason = reason; });
+        kit.listen(input, "change", "problems pickerFor: input change", function () { picker.reason = reason; });
         return el("label", { class: "pr-reason" }, [input, el("span", { text: t("problems.fine.reason." + reason) })]);
       });
       picker.first = choices[0].children ? choices[0].children[0] : null;
@@ -3147,7 +3150,7 @@
     function barInput(bar, field, label, lang) {
       const input = el("input", { type: "text", class: "pr-bar-input", maxlength: "300", "aria-label": label, lang: lang || null });
       input.value = bar[field] || "";
-      input.addEventListener("input", function () { bar[field] = input.value; });
+      kit.listen(input, "input", "problems barInput: input input", function () { bar[field] = input.value; });
       return el("label", { class: "pr-bar-field" }, [el("span", { class: "pr-label", text: label }), input]);
     }
 
@@ -3203,7 +3206,7 @@
       parts.push(el("div", { class: "kit-actions" }, [bar.save, close]));
       bar.node = el("div", { class: "pr-picker pr-bar", role: "group", "aria-label": bar.kind === "allowDiff"
         ? t("problems.action.allow_diff") : t("problems.action.glossary") }, parts);
-      bar.node.addEventListener("keydown", function (event) {
+      kit.listen(bar.node, "keydown", "problems barFor: bar.node keydown", function (event) {
         // Escape leaves the bar the way Cancel does; Enter in a box sends, as in a one-line form.
         if (event.key === "Escape") { close.click(); }
         if (event.key === "Enter" && event.target && String(event.target.tagName).toLowerCase() === "input") { send(); }
@@ -3339,7 +3342,7 @@
         ["shown", "all"].map(function (id) {
           const input = el("input", { type: "radio", name: "pr-export-scope", value: id, checked: scope === id });
           input.checked = scope === id;
-          input.addEventListener("change", function () { exportScope = id; drawActions(); });
+          kit.listen(input, "change", "problems exportControls: input change", function () { exportScope = id; drawActions(); });
           return el("label", { class: "pr-reason" }, [input, el("span", { text: t(EXPORT_WORDS[id]) })]);
         })) : null;
       const button = kit.button({ label: t("problems.export.button"), icon: "export", onClick: function () {
@@ -3360,7 +3363,7 @@
           [el("span", { class: "kit-muted", text: t("problems.export.origin") })].concat(["ai", "person"].map(function (id) {
             const input = el("input", { type: "radio", name: "pr-export-origin", value: id, checked: exportOrigin === id });
             input.checked = exportOrigin === id;
-            input.addEventListener("change", function () { exportOrigin = id; });
+            kit.listen(input, "change", "problems exportResult: input change", function () { exportOrigin = id; });
             return el("label", { class: "pr-reason" }, [input, el("span", { text: t(EXPORT_WORDS[id]) })]);
           })));
         out.push(el("div", { class: "pr-export-result", role: "status" }, [

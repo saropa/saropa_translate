@@ -40,7 +40,9 @@
     const input = el("input", { type: type, name: name, dataset: { key: key } });
     input.checked = checked;
     input.disabled = locked;
-    input.addEventListener("change", function () { onChange(input.checked); });
+    // A choice whose handler throws is reported and drawn in its card (the control itself stays as the person set it).
+    input.addEventListener("change", kit.guard("bench choice " + key, function () { onChange(input.checked); },
+      function (report) { kit.showError(input, report); }));
     return el("label", { class: "bench-choice" }, [input, label]);
   }
 
@@ -50,7 +52,9 @@
       options.map(function (o) { return el("option", { value: o[0], selected: o[0] === chosen, text: o[1] }); }));
     select.value = chosen;
     select.disabled = locked;
-    select.addEventListener("change", function () { onChange(select.value); });
+    // Same trap as choice(): the failure is drawn beside the list and the reported error leaves the list usable.
+    select.addEventListener("change", kit.guard("bench pick " + key, function () { onChange(select.value); },
+      function (report) { kit.showError(select, report); }));
     return el("label", { class: "bench-pick" }, [el("span", { text: label }), select]);
   }
 

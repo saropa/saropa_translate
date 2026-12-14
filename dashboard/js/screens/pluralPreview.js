@@ -277,17 +277,25 @@
         samples: asked.samples || {} };
       // The profile is optional in the contract; it is sent only when the tab named one.
       if (asked.profile) { request.profile = asked.profile; }
-      ctx.service("render", request).then(function (reply) {
-        if (destroyed || mine !== seq) { return; }
-        shownFor = asked;
-        busy(false);
-        show(reply);
-      }, function () {
+      // Every way this request can fail ends in the preview's own error line with Try Preview Again: the service
+      // refusing, the reply being unreadable (show throwing) and the call itself throwing. All are reported.
+      const failed = function (err) {
+        if (kit && kit.reportError) { kit.reportError("plural preview: ask the render service", err); }
         if (destroyed || mine !== seq) { return; }
         busy(false);
         skeleton.hidden = true;
         paintError("pluralPreview.error.unavailable", true);
-      });
+      };
+      try {
+        ctx.service("render", request).then(function (reply) {
+          if (destroyed || mine !== seq) { return; }
+          shownFor = asked;
+          busy(false);
+          show(reply);
+        }).then(undefined, failed);
+      } catch (err) {
+        failed(err);
+      }
     }
 
     /** Wait for a pause in typing, then send. delay 0 sends at once (tests, first show). */
@@ -299,7 +307,15 @@
         send();
         return;
       }
-      timer = root.setTimeout(send, delay);
+      // The typing pause ends here; a throw in send is reported and shown on the preview's own line.
+      timer = root.setTimeout(function () {
+        try { send(); } catch (err) {
+          if (kit && kit.reportError) { kit.reportError("plural preview: send after typing pause", err); }
+          busy(false);
+          skeleton.hidden = true;
+          paintError("pluralPreview.error.unavailable", true);
+        }
+      }, delay);
     }
 
     // The first preview goes out at once: nothing is being typed yet.

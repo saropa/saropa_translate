@@ -244,7 +244,7 @@
       return el("option", { value: f, selected: f === x.format, text: t("reports.export.format." + f) });
     }));
     select.value = x.format;
-    select.addEventListener("change", function () { ctx.op("format", { format: select.value }); });
+    kit.listen(select, "change", "reports exportRow: select change", function () { ctx.op("format", { format: select.value }); });
     const step = nextStep(r, ctx);
     // Export is the blue button when ready, and (W10) also when the next step is only a link to another tab and a
     // report can be written; a recheck step keeps the one blue button for itself.
@@ -293,7 +293,7 @@
   function tick(label, checked, onChange) {
     const box = el("input", { type: "checkbox" });
     box.checked = checked;
-    box.addEventListener("change", function () { onChange(box.checked); });
+    kit.listen(box, "change", "reports tick: box change", function () { onChange(box.checked); });
     return el("label", { class: "reports-tick" }, [box, el("span", { text: label })]);
   }
 
@@ -315,7 +315,7 @@
       // Names, not raw codes (style guide 3.1); the value sent back stays the tag.
     ].concat(x.pageLanguages.map(function (tag) { return el("option", { value: tag, text: languageName(tag) }); })));
     select.value = x.pageLanguage || "";
-    select.addEventListener("change", function () { ctx.op("pageLanguage", { language: select.value }); });
+    kit.listen(select, "change", "reports includePart: select change", function () { ctx.op("pageLanguage", { language: select.value }); });
     // Options carry no status: nothing here was checked, so no green (style guide 5.4).
     return part("include", t("reports.include.title"), null, undefined, [
       el("p", { class: "kit-muted", text: t("reports.include.body") }),

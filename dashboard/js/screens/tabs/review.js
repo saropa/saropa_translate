@@ -253,13 +253,13 @@
       p.scope = el("select", { class: "review-pick-select review-scope-select" }, [
         el("option", { value: "this", text: t("review.scope.this") }),
         el("option", { value: "every", text: t("review.scope.every") })]);
-      p.scope.addEventListener("change", function () { editing = null; chip = null; ctx.op("scope", { scope: p.scope.value }); });
+      kit.listen(p.scope, "change", "review build: p.scope change", function () { editing = null; chip = null; ctx.op("scope", { scope: p.scope.value }); });
       p.scopeBox = el("label", { class: "review-pick review-scope", hidden: true },
         [el("span", { class: "review-model-label", text: t("review.scope.label") }), p.scope]);
       // Which language's texts: every language by default, or one (Overview's Review Waiting Texts on a
       // language row chooses it). The extension narrows the counts, the list and every action to it.
       p.language = el("select", { class: "review-pick-select review-language-select" });
-      p.language.addEventListener("change", function () { editing = null; ctx.op("language", { language: p.language.value }); });
+      kit.listen(p.language, "change", "review build: p.language change", function () { editing = null; ctx.op("language", { language: p.language.value }); });
       p.languageBox = el("label", { class: "review-pick review-language", hidden: true },
         [el("span", { class: "review-model-label", text: t("review.language.label") }), p.language]);
       // True while the language picker is on offer; the Filter section opens and shows with it (drawScope).
@@ -289,7 +289,7 @@
       // One picker lists every group with its count (the empty ones too, so nothing waits behind a toggle);
       // the group on screen is the selected option, so it can never go missing from view.
       p.groupSelect = el("select", { class: "review-pick-select review-group-select", "aria-label": t("review.chips.label") });
-      p.groupSelect.addEventListener("change", function () {
+      kit.listen(p.groupSelect, "change", "review build: p.groupSelect change", function () {
         chip = p.groupSelect.value;
         remember();
         editing = null;
@@ -312,9 +312,9 @@
           ctx.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }); } })]);
       // Made by / Found in: narrow a redo to the texts one old model made, or found in one place.
       p.oldSelect = el("select", { class: "review-model-select review-old-select" });
-      p.oldSelect.addEventListener("change", function () { oldModel = p.oldSelect.value; });
+      kit.listen(p.oldSelect, "change", "review build: p.oldSelect change", function () { oldModel = p.oldSelect.value; });
       p.sourceSelect = el("select", { class: "review-model-select review-source-select" });
-      p.sourceSelect.addEventListener("change", function () { source = p.sourceSelect.value; });
+      kit.listen(p.sourceSelect, "change", "review build: p.sourceSelect change", function () { source = p.sourceSelect.value; });
       p.narrowBox = el("div", { class: "review-narrow-row", hidden: true }, [
         el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.made_by") }), p.oldSelect]),
         el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.found_in") }), p.sourceSelect])]);
@@ -395,14 +395,14 @@
     /** The collapsed section; opening it reads the preview of the newest backup by itself. */
     function buildRestore() {
       p.restoreRun = el("select", { class: "review-pick-select review-restore-run" });
-      p.restoreRun.addEventListener("change", function () {
+      kit.listen(p.restoreRun, "change", "review buildRestore: p.restoreRun change", function () {
         restoreTicked = {};
         ctx.op("restoreOpen", { run: p.restoreRun.value });
       });
       p.restoreStatus = el("div", { class: "review-restore-status", role: "status" });
       p.restoreList = el("ul", { class: "review-restore-list" });
       const personal = el("input", { type: "checkbox", class: "review-restore-protected" });
-      personal.addEventListener("change", function () {
+      kit.listen(personal, "change", "review buildRestore: personal change", function () {
         restoreProtected = Boolean(personal.checked);
         drawRestore();
       });
@@ -438,9 +438,9 @@
     /** The collapsed card of earlier redos; opening it, or changing a filter, reads them by itself. */
     function buildPast() {
       p.pastRun = el("select", { class: "review-pick-select review-past-run" });
-      p.pastRun.addEventListener("change", function () { askPast(true); });
+      kit.listen(p.pastRun, "change", "review buildPast: p.pastRun change", function () { askPast(true); });
       p.pastDecision = el("select", { class: "review-pick-select review-past-decision" });
-      p.pastDecision.addEventListener("change", function () { askPast(true); });
+      kit.listen(p.pastDecision, "change", "review buildPast: p.pastDecision change", function () { askPast(true); });
       p.pastStatus = el("div", { class: "review-restore-status", role: "status" });
       p.pastList = el("ul", { class: "review-restore-list" });
       p.pastSlot = kit.runSlot("past");
@@ -625,7 +625,7 @@
         const where = t("review.restore.where", { language: languageName(item.locale), key: item.key });
         const box = el("input", { type: "checkbox", disabled: !can, "aria-label": where, dataset: { restore: item.id } });
         box.checked = Boolean(restoreTicked[item.id]);
-        box.addEventListener("change", function () {
+        kit.listen(box, "change", "review drawRestore: box change", function () {
           if (box.checked) { restoreTicked[item.id] = true; } else { delete restoreTicked[item.id]; }
           drawRestoreButton(items, r);
         });
@@ -842,15 +842,15 @@
       const send = function (field, value) { ctx.op("narrow", { field: field, value: value }); };
       const tick = function (field, label) {
         const box = el("input", { type: "checkbox" });
-        box.addEventListener("change", function () { send(field, box.checked); });
+        kit.listen(box, "change", "review buildNarrow: box change", function () { send(field, box.checked); });
         return { box: box, node: el("label", { class: "review-narrow-tick" }, [box, el("span", { text: label })]) };
       };
       p.nFinding = tick("hasFinding", t("review.narrow.has_finding"));
       p.nChanged = tick("sourceChanged", t("review.narrow.source_changed"));
       p.nSince = el("input", { type: "text", inputmode: "numeric", class: "review-narrow-since", "aria-label": t("review.narrow.since") });
-      p.nSince.addEventListener("change", function () { send("since", p.nSince.value); });
+      kit.listen(p.nSince, "change", "review buildNarrow: p.nSince change", function () { send("since", p.nSince.value); });
       p.nCheck = el("select", { class: "review-narrow-select", "aria-label": t("review.narrow.check") });
-      p.nCheck.addEventListener("change", function () { send("check", p.nCheck.value); });
+      kit.listen(p.nCheck, "change", "review buildNarrow: p.nCheck change", function () { send("check", p.nCheck.value); });
       p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "secondary", busyOnClick: false, onClick: function () { send("clear", true); } });
       // Each row of filters is captioned with the groups it acts on. Fix: one sentence ("Approved and locked
       // texts follow the first two. The newer-check group follows the last two.") made the reader count
@@ -1440,7 +1440,7 @@
       const box = function (field, label, lang) {
         const input = el("input", { type: "text", class: "review-edit-box review-bar-input", maxlength: "300", "aria-label": label, lang: lang });
         input.value = bar[field] || "";
-        input.addEventListener("input", function () { bar[field] = input.value; });
+        kit.listen(input, "input", "review glossaryBar: input input", function () { bar[field] = input.value; });
         return { input: input, node: el("label", { class: "review-bar-field" }, [el("span", { class: "review-tag", text: label }), input]) };
       };
       const title = settingTitle(row.id, state.glossary, t("review.glossary.title"));
@@ -1462,7 +1462,7 @@
         el("p", { class: "kit-muted", text: t("review.bar.copy") }),
         el("div", { class: "kit-actions" }, [kit.button({ label: t("review.glossary.save"), icon: "book", onClick: send }),
           kit.button({ label: t("review.edit.cancel"), kind: "secondary", busyOnClick: false, onClick: cancel })])]);
-      bar.node.addEventListener("keydown", function (event) {
+      kit.listen(bar.node, "keydown", "review glossaryBar: bar.node keydown", function (event) {
         // Escape leaves the bar without saving; Enter in a box sends, as in a one-line form.
         if (event.key === "Escape") { cancel(); }
         if (event.key === "Enter" && event.target && String(event.target.tagName).toLowerCase() === "input") { send(); }
@@ -1487,8 +1487,8 @@
             el("span", { text: t("review.edit.lost", { names: lost.map(function (n) { return "{" + n + "}"; }).join(", ") }) })]);
         }
       };
-      box.addEventListener("input", check);
-      box.addEventListener("keydown", function (event) {
+      kit.listen(box, "input", "review editor: box input check", check);
+      kit.listen(box, "keydown", "review editor: box keydown", function (event) {
         // Escape leaves the editor without saving; the keyboard's Cancel.
         if (event.key === "Escape") { cancel(); }
       });

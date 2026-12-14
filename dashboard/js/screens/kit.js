@@ -73,20 +73,24 @@
 
   /** The next paint, or at once where there is none (the test DOM). */
   function nextFrame(fn) {
+    // A throw inside a frame callback is reported (it has no card of its own) instead of vanishing into the browser.
+    const safe = guard("animation frame step", fn);
     if (typeof root.requestAnimationFrame === "function") {
-      root.requestAnimationFrame(fn);
+      root.requestAnimationFrame(safe);
     } else {
-      fn(now());
+      safe(now());
     }
   }
 
   /** Run fn after ms, or at once under reduce motion (nothing to wait for when nothing moves). */
   function later(ms, fn) {
+    // A throw in a deferred step is reported (the step has no card of its own, so it is not drawn).
+    const safe = guard("deferred step", fn);
     if (reducedMotion() || typeof root.setTimeout !== "function") {
-      fn();
+      safe();
       return;
     }
-    root.setTimeout(fn, ms);
+    root.setTimeout(safe, ms);
   }
 
   // ---------------------------------------------------------------- building nodes
@@ -109,7 +113,11 @@
       } else if (name === "text") {
         node.textContent = String(value);
       } else if (name === "on") {
-        Object.keys(value).forEach(function (event) { node.addEventListener(event, value[event]); });
+        // Every handler given through "on" is guarded: a throw is reported and drawn in the node's own card
+        // instead of dying silently in the page's console (error audit G8).
+        Object.keys(value).forEach(function (event) {
+          node.addEventListener(event, guard("handler " + tag + " " + event, value[event], function (report) { showError(node, report); }));
+        });
       } else if (name === "dataset") {
         Object.keys(value).forEach(function (key) { node.dataset[key] = value[key]; });
       } else if (name === "hidden") {
@@ -146,6 +154,14 @@
     const node = root.document.createElementNS(SVG, tag);
     Object.keys(attrs || {}).forEach(function (name) { node.setAttribute(name, String(attrs[name])); });
     return node;
+  }
+
+  /**
+   * addEventListener with a guard: a throw in fn is reported under `context` and drawn in the node's card, so no
+   * listener in this file can fail with nothing on screen (error audit G8). fn gets the event as usual.
+   */
+  function listen(node, type, context, fn) {
+    node.addEventListener(type, guard(context, fn, function (report) { showError(node, report); }));
   }
 
   /** Class names joined; false entries are left out. */
@@ -402,7 +418,7 @@
     }, [s.icon ? icon(s.icon) : null, el("span", { class: "btn-label", text: s.label })]);
     node.disabled = Boolean(s.disabled);
     const busyOnClick = s.busyOnClick === undefined ? kind !== "link" : Boolean(s.busyOnClick);
-    node.addEventListener("click", function (event) {
+    listen(node, "click", "kit button: node click", function (event) {
       // A busy button already did its work; a second click must not send the action twice.
       if (node.getAttribute("aria-busy") === "true") {
         return;
@@ -411,10 +427,30 @@
         setBusy(node, true);
       }
       if (typeof s.onClick === "function") {
-        s.onClick(event);
+        // Fix (error audit G7/G8): a handler that threw left the button spinning for good with no word of why.
+        // The failure is reported, the busy look ends so the click can be retried, and the card says what failed.
+        runClick("button " + (s.label || s.title || "unnamed"), node, s.onClick, event);
       }
     });
     return node;
+  }
+
+  /**
+   * Run a click handler under a guard. On a throw (or a rejected promise the handler returned) the failure is
+   * reported, the button's busy look is taken off so it can be pressed again, and the error is drawn in its card.
+   */
+  function runClick(context, node, fn, event) {
+    const fail = function (err) {
+      const report = reportError(context, err);
+      try { setBusy(node, false); } catch (inner) { /* a detached node has nothing to clear */ }
+      showError(node, report);
+    };
+    try {
+      const out = fn(event);
+      if (out && typeof out.then === "function") { out.then(null, fail); }
+    } catch (err) {
+      fail(err);
+    }
   }
 
   /** The tab's one primary button (style guide 5.2); host.js warns when a tab shows two. */
@@ -467,9 +503,10 @@
     // .is-icon stays as a hook for tests and the busy spin; it carries no look of its own.
     const node = el("button", { type: "button", class: names("tool-btn", "is-icon", o.class), title: label, "aria-label": label },
       icon(name));
-    node.addEventListener("click", function (event) {
+    listen(node, "click", "kit iconButton: node click", function (event) {
       if (typeof onClick === "function") {
-        onClick(event);
+        // Same trap as button(): report, end any busy look, draw the failure in the card.
+        runClick("icon button " + label, node, onClick, event);
       }
     });
     return node;
@@ -527,13 +564,13 @@
       const name = el("span", { class: "kit-chip-label" });
       const chip = el("button", { type: "button", class: "pick kit-chip", dataset: { id: item.id } },
         [item.tone ? icon(toneIcon(item.tone), { tone: item.tone }) : null, name, counter.node]);
-      chip.addEventListener("click", function () {
+      listen(chip, "click", "kit chips: chip click", function () {
         if (typeof s.onSelect === "function") {
           s.onSelect(item.id);
         }
       });
       // Left and Right move between chips, so the row is one stop for Tab.
-      chip.addEventListener("keydown", function (event) { roveKeys(event, node, "button.kit-chip"); });
+      listen(chip, "keydown", "kit chips: chip keydown", function (event) { roveKeys(event, node, "button.kit-chip"); });
       return { chip: chip, counter: counter, name: name };
     }
 
@@ -579,7 +616,7 @@
       (items || []).forEach(function (item) {
         const remove = el("button", { type: "button", class: "list-btn kit-filter-remove", title: t("kit.chip.remove", { label: item.label }),
           "aria-label": t("kit.chip.remove", { label: item.label }) }, icon("close"));
-        remove.addEventListener("click", function () {
+        listen(remove, "click", "kit filterChips: remove click", function () {
           // The chip fades at once, so the click is seen before the extension answers.
           chip.classList.add("is-leaving");
           if (typeof s.onRemove === "function") {
@@ -680,7 +717,7 @@
     // so a closed section never says "open me for the fix". Hidden by CSS while the section is open (the fix is inside).
     const fixesNode = el("span", { class: "kit-fold-fixes", hidden: true });
     // A click on a fix is the fix's own, never the header's open or close.
-    fixesNode.addEventListener("click", function (event) { if (event && event.stopPropagation) { event.stopPropagation(); } });
+    listen(fixesNode, "click", "kit fold: fixesNode click", function (event) { if (event && event.stopPropagation) { event.stopPropagation(); } });
     const summary = el("summary", { class: "kit-fold-head" },
       [icon("chevron-right", { class: "kit-fold-chevron" }), title, counter, badge.node, note, fixesNode]);
     const body = el("div", { class: "kit-fold-body" }, s.children);
@@ -756,7 +793,7 @@
 
     // A click (the browser also sends one for Enter and Space) is the user's choice. It is applied
     // here and the browser's own toggle is stopped, so the two never undo each other.
-    summary.addEventListener("click", function (event) {
+    listen(summary, "click", "kit fold: summary click", function (event) {
       if (event && event.preventDefault) { event.preventDefault(); }
       choose(!isOpen());
     });
@@ -898,16 +935,16 @@
         // The user's choice outlives a rebuild of the list and the panel (same store as fold()).
         if (s.foldId) { rememberFold(s.foldId + ":" + g.id, open); }
       }
-      g.toggle.addEventListener("click", function () {
+      listen(g.toggle, "click", "kit groupedList: g.toggle click", function () {
         choose(g.toggle.getAttribute("aria-expanded") !== "true");
       });
       if (s.selectable) {
         g.box = el("input", { type: "checkbox", class: "kit-group-box" });
-        g.box.addEventListener("change", function () { pickGroup(g, g.box.checked); });
+        listen(g.box, "change", "kit groupedList: g.box change", function () { pickGroup(g, g.box.checked); });
         // A paged group's box says how far it reaches ("Select All 12,340 in This Group", plan 4.7b): a
         // bare header box over one page of 50 would hide that it also takes the rows on other pages.
         g.allBox = el("input", { type: "checkbox", class: "kit-group-all-box" });
-        g.allBox.addEventListener("change", function () { pickGroup(g, g.allBox.checked); });
+        listen(g.allBox, "change", "kit groupedList: g.allBox change", function () { pickGroup(g, g.allBox.checked); });
         g.allText = el("span");
         g.allLine = el("label", { class: "kit-group-all", hidden: true }, [g.allBox, g.allText]);
       }
@@ -1047,14 +1084,14 @@
       r.status = el("div", { class: "kit-row-status", role: "status", hidden: true });
       if (s.selectable) {
         r.box = el("input", { type: "checkbox", class: "kit-row-box" });
-        r.box.addEventListener("change", function () {
+        listen(r.box, "change", "kit groupedList: r.box change", function () {
           if (r.box.checked) { picked.add(r.id); } else { picked.delete(r.id); }
           r.node.classList.toggle("is-selected", r.box.checked);
           syncGroupBox(groups[r.group]);
           notify();
         });
         // Up and Down move between row checkboxes; Tab still reaches each row's buttons.
-        r.box.addEventListener("keydown", function (event) {
+        listen(r.box, "keydown", "kit groupedList: r.box keydown", function (event) {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             const boxes = Array.prototype.slice.call(node.querySelectorAll("input.kit-row-box"))
               .filter(function (b) { return !b.closest || !b.closest("[hidden]"); });
@@ -1076,7 +1113,7 @@
           [icon("chevron-right", { class: "kit-chevron" }), r.summary]);
         r.act = el("span", { class: "kit-row-action" });
         r.card = el("div", { class: "kit-row-card", hidden: true }, r.content);
-        r.toggle.addEventListener("click", function () {
+        listen(r.toggle, "click", "kit groupedList: r.toggle click", function () {
           const open = !openRows.has(r.id);
           if (open) { openRows.add(r.id); } else { openRows.delete(r.id); }
           // Refilled so a card given as a function is built only now, on its first opening.
@@ -1458,7 +1495,7 @@
     // The css fade does not run under reduced motion, so a green note also removes itself after the
     // fade time; without this it would stay for good for people who turned motion off.
     if (o.level === "ok" && typeof setTimeout === "function") {
-      const timer = setTimeout(function () { if (note.remove) { note.remove(); } }, NOTE_FADE_MS);
+      const timer = setTimeout(guard("save note fade", function () { if (note.remove) { note.remove(); } }), NOTE_FADE_MS);
       if (timer && typeof timer.unref === "function") { timer.unref(); }
     }
     return note;
@@ -1473,6 +1510,8 @@
    */
   // Path text as shown to the token that opens it; tokens stay valid while the extension runs.
   const pathTokens = new Map();
+  // The host's open-a-path function, kept from the last linkPaths call (null before the first).
+  let pathOpener = null;
   // Inside these a link would fight the control's own click, or cannot be drawn at all.
   const NO_LINK_TAGS = ["a", "button", "option", "select", "textarea", "input", "svg", "script", "style"];
 
@@ -1518,7 +1557,7 @@
   /** One clickable path. It stops the click, so a link in a row or a section header does not also act on it. */
   function pathLink(path, token, open) {
     const node = el("a", { class: "kit-pathlink", href: "#", title: t("kit.path.open"), text: path });
-    node.addEventListener("click", function (event) {
+    listen(node, "click", "kit pathLink: node click", function (event) {
       if (event && event.preventDefault) { event.preventDefault(); }
       if (event && event.stopPropagation) { event.stopPropagation(); }
       open(token, node);
@@ -1533,6 +1572,8 @@
 
   /** Turn every known path under `scope` into a link; open(token, node) asks the extension to open it. */
   function linkPaths(scope, open) {
+    // Remembered so a failure drawn later (showError) can link its paths with the host's own opener.
+    if (typeof open === "function") { pathOpener = open; }
     if (!scope || !pathTokens.size) { return; }
     const nodes = Array.prototype.slice.call(scope.childNodes || scope.children || []);
     if (NO_LINK_TAGS.indexOf(String(scope.tagName || "").toLowerCase()) >= 0) { return; }
@@ -1769,7 +1810,7 @@
     const base = root.document.documentElement.getAttribute("data-saropa-flags") || "flags/";
     const image = el("img", { class: "kit-flag", src: base + code + ".svg", alt: label || "" });
     // A missing file must not leave a broken-image mark.
-    image.addEventListener("error", function () {
+    listen(image, "error", "kit flag: image error", function () {
       if (image.parentNode) {
         image.parentNode.insertBefore(badge(), image);
         image.remove();
@@ -1832,14 +1873,14 @@
         const entry = el("button", { type: "button", role: "menuitem", class: "kit-menu-item", tabindex: "-1",
           dataset: { id: item.id } }, [item.icon ? icon(item.icon) : null, el("span", { text: item.label })]);
         entry.disabled = Boolean(item.disabled);
-        entry.addEventListener("click", function () {
+        listen(entry, "click", "kit menu: entry click", function () {
           close(true);
           if (typeof s.onSelect === "function") { s.onSelect(item.id); }
         });
         return entry;
       });
       const panel = el("div", { class: "kit-menu", role: "menu", "aria-label": s.label || t("kit.menu.more") }, entries);
-      panel.addEventListener("keydown", function (event) {
+      listen(panel, "keydown", "kit menu: panel keydown", function (event) {
         const live = entries.filter(function (e) { return !e.disabled; });
         const at = live.indexOf(root.document.activeElement);
         const moves = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: live.length - 1 };
@@ -1853,8 +1894,8 @@
       });
       // The layer catches a click outside the menu; document listeners are not needed.
       layer = el("div", { class: "kit-menu-layer" }, panel);
-      layer.addEventListener("click", function (event) { if (event.target === layer) { close(true); } });
-      layer.addEventListener("contextmenu", function (event) {
+      listen(layer, "click", "kit menu: layer click", function (event) { if (event.target === layer) { close(true); } });
+      listen(layer, "contextmenu", "kit menu: layer contextmenu", function (event) {
         if (event.preventDefault) { event.preventDefault(); }
         if (event.target === layer) { close(true); }
       });
@@ -1879,12 +1920,12 @@
 
     /** Right-click and the keyboard's menu keys on a row open this menu. */
     function attach(row) {
-      row.addEventListener("contextmenu", function (event) {
+      listen(row, "contextmenu", "kit menu: row contextmenu", function (event) {
         if (!shownItems().length) { return; }
         if (event.preventDefault) { event.preventDefault(); }
         open(event.clientX, event.clientY);
       });
-      row.addEventListener("keydown", function (event) {
+      listen(row, "keydown", "kit menu: row keydown", function (event) {
         if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
           if (event.preventDefault) { event.preventDefault(); }
           open();
@@ -2146,7 +2187,13 @@
       };
       const clip = root.navigator && root.navigator.clipboard;
       if (!clip) { refused(); return; }
-      clip.writeText(command).then(function () { say("kit.copy.done"); }, refused);
+      // A clipboard that throws at once or rejects later is a refused copy: reported, and the command is shown to select.
+      const refusedWith = function (err) { reportError("copy fix command", err); refused(); };
+      try {
+        clip.writeText(command).then(function () { say("kit.copy.done"); }, refusedWith);
+      } catch (err) {
+        refusedWith(err);
+      }
     } });
     box.appendChild(copy);
     return box;
@@ -2327,7 +2374,7 @@
       ]),
       el("div", { class: "kit-actions" }, [ok, cancel])
     ]);
-    node.addEventListener("keydown", function (event) {
+    listen(node, "keydown", "kit confirmBar: node keydown", function (event) {
       // Escape is the keyboard's Cancel, only while the choice is still open.
       if (event.key === "Escape" && !cancel.disabled) {
         cancel.click();
@@ -2464,7 +2511,7 @@
     const node = el(tag, { class: names("kit-ring", s.onClick && "is-button"), type: s.onClick ? "button" : null, role: s.onClick ? null : "img" },
       [el("span", { class: "kit-ring-graphic" }, [box, el("span", { class: "kit-ring-center" }, [center, el("span", { class: "kit-ring-sub", text: t("kit.ring.clean") })])]), caption, state.node]);
     if (s.onClick) {
-      node.addEventListener("click", s.onClick);
+      listen(node, "click", "kit ring: node click", s.onClick);
     }
 
     /** Draw the segments and words from counts. */
@@ -2606,7 +2653,81 @@
     return { context: String(context || ""), message: message, text: opts.what ? opts.what : message };
   }
 
+  /**
+   * Wrap fn so a throw (or a rejected promise it returns) is reported through reportError under `context` and handed
+   * to onError(report, err) so the caller can draw it in its card. The wrapped function never throws; it returns
+   * fn's result, or undefined after a failure. Used for event handlers, timer bodies and promise callbacks.
+   */
+  function guard(context, fn, onError) {
+    const fail = function (err) {
+      const report = reportError(context, err);
+      if (typeof onError === "function") {
+        try { onError(report, err); } catch (inner) { /* drawing the failure must not throw a second failure */ }
+      }
+      return undefined;
+    };
+    return function () {
+      try {
+        const out = typeof fn === "function" ? fn.apply(this, arguments) : undefined;
+        // A handler that returns a promise fails later, not here.
+        return out && typeof out.then === "function" ? out.then(undefined, fail) : out;
+      } catch (err) {
+        return fail(err);
+      }
+    };
+  }
+
+  /**
+   * A guard for a timer tick (setInterval / setTimeout body). Every failure is reported (the extension throttles
+   * repeats), but the card is redrawn only when the failure text changed, so a tick that fails the same way every
+   * few seconds does not rebuild its error line each time. anchor is a node or a function returning one (the card
+   * to draw in); it may be null, in which case the failure is only reported.
+   */
+  function guardTick(context, fn, anchor) {
+    let shown = "";
+    return guard(context, fn, function (report) {
+      if (report.message === shown) { return; }
+      shown = report.message;
+      const node = typeof anchor === "function" ? anchor() : anchor;
+      if (node) { showError(node, report); }
+    });
+  }
+
+  /**
+   * Draw a reported failure inside the card that holds `anchor` (the node of the action that failed), replacing an
+   * earlier one, so the failure is where the person acted (style guide 7.11, never a top banner). report is what
+   * reportError returned; options.line overrides the plain sentence of what failed. The fix line says what to do.
+   * Returns the drawn node, or null when there is no page to draw on.
+   */
+  function showError(anchor, report, options) {
+    try {
+      if (!anchor || !root.document) { return null; }
+      const opts = options || {};
+      // The nearest card; else the anchor's own parent, so the line is never far from the control.
+      // options.into draws straight into that node (a whole tab panel whose own script failed).
+      let box = opts.into || null;
+      for (let n = anchor; n && !box; n = n.parentNode) {
+        if (n.classList && n.classList.contains("kit-card")) { box = n; }
+      }
+      box = box || anchor.parentNode || anchor;
+      Array.prototype.slice.call(box.querySelectorAll(".kit-inline-error")).forEach(function (old) { old.remove(); });
+      const reason = report && report.message ? report.message : t("kit.error.unknown");
+      const node = el("div", { class: "kit-inline-error" }, [
+        saveNote({ level: "problem", line: opts.line || t("kit.error.line", { reason: reason }) }),
+        el("p", { class: "kit-muted", text: t("kit.error.fix") })
+      ]);
+      // A file or folder named in the failure is clickable like everywhere else.
+      if (pathOpener) { linkPaths(node, pathOpener); }
+      box.appendChild(node);
+      return node;
+    } catch (inner) {
+      // Drawing must never throw a second error; the report already reached the extension.
+      return null;
+    }
+  }
+
   root.SaropaKit = {
+    guard: guard, guardTick: guardTick, listen: listen, showError: showError,
     setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,

@@ -809,7 +809,7 @@
         const box = el("input", { type: "checkbox", class: "translate-pick", disabled: busy(),
           "aria-label": t("translate.preview.pick", { text: r.english || r.text }) });
         box.checked = Boolean(r.picked);
-        box.addEventListener("change", function () { ctx.op("pickText", { key: r.key, on: box.checked }); });
+        kit.listen(box, "change", "translate drawPreview: box change", function () { ctx.op("pickText", { key: r.key, on: box.checked }); });
         return el("li", { class: "translate-preview-row" }, [
           box,
           el("span", { class: "translate-preview-lang", text: r.language }),
@@ -1179,7 +1179,7 @@
     const picks = r.locales.length > 1 ? el("ul", { class: "translate-checks" }, r.locales.map(function (l) {
       const box = el("input", { type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0, disabled: busy(),
         "aria-label": t("translate.regional.pick", { language: regionalNames([l]) }) });
-      box.addEventListener("change", function () { ctx.op("regionalTick", { locale: l, on: box.checked }); });
+      kit.listen(box, "change", "translate drawRegional: box change", function () { ctx.op("regionalTick", { locale: l, on: box.checked }); });
       return el("li", {}, el("label", { class: "translate-label" }, [box, kit.flag(l, { name: regionalNames([l]) }), el("span", { text: regionalNames([l]) })]));
     })) : null;
     const changes = r.changes.map(function (c) {
@@ -1569,7 +1569,7 @@
         el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
       // Off for a row the tool will not save, and while its own save runs (a second click would race it).
       node.disabled = Boolean(s.off) || Boolean(s.outcome && s.outcome.phase === "saving");
-      node.addEventListener("click", function () {
+      kit.listen(node, "click", "translate settingSwitch: node click", function () {
         const next = !s.on;
         if (!(confirm && next)) {
           node.setAttribute("aria-checked", String(next));
@@ -1588,7 +1588,7 @@
       }));
       select.value = value;
       select.disabled = Boolean(disabled);
-      select.addEventListener("change", function () {
+      kit.listen(select, "change", "translate settingPick: select change", function () {
         const args = { id: id, locale: locale };
         args[valueKey || "value"] = select.value;
         ctx.op("projectSetting", args);
@@ -1605,7 +1605,7 @@
         "aria-label": t("translate.settings.tone.all") }, tones.map(function (c) { return el("option", { value: c[0], text: c[1] }); }));
       select.value = s.all || "";
       select.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
-      select.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, scope: "all", value: select.value }); });
+      kit.listen(select, "change", "translate toneAll: select change", function () { ctx.op("projectSetting", { id: s.id, scope: "all", value: select.value }); });
       return el("label", { class: "set-field" }, [el("span", { class: "set-label", text: t("translate.settings.tone.all") }), select]);
     }
 
@@ -1645,8 +1645,8 @@
       } });
       const custom = el("div", { class: "set-row translate-tone-custom", hidden: i.value !== "custom" }, [box, save]);
       // Enter saves, as the button does.
-      box.addEventListener("keydown", function (e) { if (e.key === "Enter") { save.click(); } });
-      select.addEventListener("change", function () {
+      kit.listen(box, "keydown", "translate tonePick: box keydown", function (e) { if (e.key === "Enter") { save.click(); } });
+      kit.listen(select, "change", "translate tonePick: select change", function () {
         // Custom saves nothing yet: it opens the text box, whose own button saves the words.
         if (select.value === "custom") {
           custom.hidden = false;
@@ -1685,7 +1685,7 @@
         const button = el("button", { type: "button", class: "pick translate-segment" + (pressed ? " is-on" : ""), "aria-pressed": String(pressed),
           text: item[1] });
         button.disabled = Boolean(s.off) || Boolean(s.outcome && s.outcome.phase === "saving");
-        button.addEventListener("click", function () {
+        kit.listen(button, "click", "translate segments: button click", function () {
           // The pressed one is already in use: nothing to save, and nothing is sent.
           if (pressed) { return; }
           button.disabled = true;
@@ -1715,7 +1715,7 @@
           dataset: { focus: "translate-" + s.id + "-" + key }, "aria-label": label, spellcheck: "true" });
         node.value = appDraft[key] !== null ? appDraft[key] : value;
         node.disabled = saving;
-        node.addEventListener("input", function () { appDraft[key] = node.value; });
+        kit.listen(node, "input", "translate appRow: node input", function () { appDraft[key] = node.value; });
         return node;
       };
       const description = box("description", s.description || (s.suggestion ? s.suggestion.text : ""), s.maxDescription, s.label, 3);

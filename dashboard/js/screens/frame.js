@@ -129,8 +129,10 @@
     const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, body, live]);
     // Opening or closing a section or group shows or hides a card's own copy of the run bar's button.
     // "toggle" does not bubble, so it is caught on the way down.
-    screen.addEventListener("toggle", function () { hideTwin(current && current.run); }, true);
-    screen.addEventListener("click", function () { hideTwin(current && current.run); });
+    // Both listeners are guarded: a throw while moving the run bar's twin button is reported and drawn on the screen.
+    const onScreenFailed = function (report) { kit.showError(screen, report, { into: screen }); };
+    screen.addEventListener("toggle", kit.guard("frame: section toggled", function () { hideTwin(current && current.run); }, onScreenFailed), true);
+    screen.addEventListener("click", kit.guard("frame: screen click", function () { hideTwin(current && current.run); }, onScreenFailed));
     container.replaceChildren(screen);
 
     // ------------------------------------------------------------ tabs
@@ -142,12 +144,14 @@
       const button = el("button", { type: "button", role: "tab", class: "screen-tab", id: "tab-" + spec.id,
         "aria-controls": "panel-" + spec.id, "aria-selected": "false", tabindex: "-1", dataset: { tab: spec.id } },
         [label, el("span", { class: "screen-tab-badge" }, counter.node)]);
-      button.addEventListener("click", function () { activate(spec.id, true); });
-      button.addEventListener("keydown", function (event) {
+      // A tab switch that throws is reported and drawn in the tab strip's own screen, so the click is not silent.
+      const tabFailedHere = function (report) { kit.showError(screen, report, { into: screen }); };
+      button.addEventListener("click", kit.guard("frame: switch tab " + spec.id, function () { activate(spec.id, true); }, tabFailedHere));
+      button.addEventListener("keydown", kit.guard("frame: tab key " + spec.id, function (event) {
         const moved = kit.roveKeys(event, tablist, "button.screen-tab");
         // Tabs follow focus (the WAI tabs pattern): moving with the arrows also opens the tab.
         if (moved) { activate(moved.getAttribute("data-tab"), true); }
-      });
+      }, tabFailedHere));
       const panel = el("section", { class: "screen-panel", role: "tabpanel", id: "panel-" + spec.id,
         "aria-labelledby": "tab-" + spec.id, tabindex: "0", hidden: true, dataset: { tab: spec.id } });
       body.appendChild(panel);
@@ -280,7 +284,8 @@
     /** Tick only while a check with a known start runs, so an idle screen keeps no timer. */
     function setCheckTimer(on) {
       if (on && checkTimer === null && typeof root.setInterval === "function") {
-        checkTimer = root.setInterval(tickActivity, RUN_TICK_MS);
+        // The tick rewrites the header's words; a failure is reported and drawn once in the screen, not every second.
+        checkTimer = root.setInterval(kit.guardTick("frame: running-check clock", tickActivity, screen), RUN_TICK_MS);
       } else if (!on && checkTimer !== null) {
         root.clearInterval(checkTimer);
         checkTimer = null;
@@ -606,7 +611,7 @@
 
     // The relative times on the whole screen move on by themselves.
     const timeTimer = typeof root.setInterval === "function"
-      ? root.setInterval(function () { kit.refreshTimes(screen); }, TIME_TICK_MS) : null;
+      ? root.setInterval(kit.guardTick("frame: relative times", function () { kit.refreshTimes(screen); }, screen), TIME_TICK_MS) : null;
 
     setTabs(o.tabs);
     setFrame(o.frame);

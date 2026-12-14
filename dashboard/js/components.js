@@ -300,15 +300,31 @@
    * (a new route replaces the node) stops the timer. fn may return a promise.
    */
   function every(node, ms, fn) {
+    // The text of the failure drawn last: a poll that fails the same way every few seconds draws it once.
+    let drawn = "";
+    /** Report a failed poll and show it in the card that holds the node (once per distinct reason). */
+    function failed(err) {
+      const text = String((err && err.message) || err || "");
+      if (text === drawn) {
+        // Same failure as the last tick: still reported (the host throttles), but not redrawn.
+        if (root.SaropaData && root.SaropaData.reportFailure) {
+          root.SaropaData.reportFailure("poll " + (node.className || "page") + " every " + ms + " ms", err);
+        }
+        return;
+      }
+      drawn = text;
+      ui.showFailure(node, "poll " + (node.className || "page") + " every " + ms + " ms", err);
+    }
     function again() {
-      root.setTimeout(function () {
+      // The timer body itself is guarded: a throw before the poll starts must not end the loop silently.
+      root.setTimeout(ui.guard("poll timer " + (node.className || "page"), function () {
         // Strictly true: a detached node, or a host without the property, ends the loop.
         if (node.isConnected !== true) {
           return;
         }
-        // A failure in fn is the caller's to show; the loop goes on.
-        Promise.resolve().then(fn).then(again, again);
-      }, ms);
+        // A failure in fn is reported and drawn in the node's card; the loop goes on so the next tick can recover.
+        Promise.resolve().then(fn).then(function () { drawn = ""; again(); }, function (err) { failed(err); again(); });
+      }, node), ms);
     }
     again();
   }

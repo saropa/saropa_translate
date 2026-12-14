@@ -92,8 +92,26 @@
       warn("no VS Code channel");
       return false;
     }
-    channel.postMessage(msg);
+    // A message the channel cannot carry (not cloneable, channel closed) throws here. Fix (error audit G8): that
+    // escaped to whichever handler sent it. It is reported and the caller sees false, like any refused message.
+    try {
+      channel.postMessage(msg);
+    } catch (err) {
+      kit.reportError("post message to the extension (" + msg.type + ")", err);
+      return false;
+    }
     return true;
+  }
+
+  /**
+   * A tab's own script failed (mount, update, frame, destroy): report it with the tab named and, when the panel is
+   * still on the page, draw the failure in that tab's panel so the person sees what failed and what to do (the
+   * console warning alone reached nobody). `what` names the step in plain words for the report.
+   */
+  function tabFailed(tab, what, err, panel) {
+    warn("tab " + tab + " " + what + " failed: " + (err && err.message));
+    const report = kit.reportError("tab " + tab + " " + what, err);
+    if (panel) { kit.showError(panel, report, { into: panel }); }
   }
 
   // The control the person last clicked; a "nothing opened" line is drawn in its card (style guide 7.14).
@@ -101,7 +119,8 @@
   // Recorded for every click, before any handler redraws the control away. Fix: only a path link set it, so
   // an Open Log or open-file button sent no card, or the card of the last path link clicked.
   if (root.document && typeof root.document.addEventListener === "function") {
-    root.document.addEventListener("click", function (event) { clicked = event.target; }, true);
+    // Recording the click target cannot fail in a browser; the guard keeps even an odd event from ever stopping a click.
+    root.document.addEventListener("click", kit.guard("record the clicked control", function (event) { clicked = event.target; }), true);
   }
 
   /**
@@ -248,7 +267,7 @@
       impl.update(states[tab], ctx);
     } catch (err) {
       // One broken tab must not take the frame down; the console names it for the tab's builder.
-      warn("tab " + tab + " update failed: " + (err && err.message));
+      tabFailed(tab, "update", err, panel);
     }
     kit.clearBusy(panel);
     // One marker per status (owner ruling): every tab's redraw is settled here, so no tab has to
@@ -279,7 +298,7 @@
     try {
       impl.mount(frame.panel(tab), ctx);
     } catch (err) {
-      warn("tab " + tab + " mount failed: " + (err && err.message));
+      tabFailed(tab, "mount", err, frame.panel(tab));
     }
     watchMarkers(frame.panel(tab));
     deliver(tab);
@@ -306,7 +325,7 @@
       // marker, so it does not walk the whole panel on every animation frame.
       if (queued || !records.some(changesMarkers)) { return; }
       queued = true;
-      kit.nextFrame(function () {
+      kit.nextFrame(kit.guard("settle markers after a redraw", function () {
         queued = false;
         kit.settleMarkers(panel);
         // A tab's own redraw (a service reply) can write a path too.
@@ -315,7 +334,10 @@
         if (frame) { frame.syncWarnings(); }
         // The classes this pass wrote are already settled; dropping their records avoids a second walk.
         observer.takeRecords();
-      });
+      }, function () {
+        // Fix: a throw before the reset left queued true, so no later redraw was ever settled again.
+        queued = false;
+      }));
     });
     observer.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden", "open"] });
   }
@@ -328,7 +350,8 @@
       try {
         if (impl && impl.destroy) { impl.destroy(); }
       } catch (err) {
-        warn("tab " + tab + " destroy failed: " + (err && err.message));
+        // The panel is going away, so there is no card to draw in; the report reaches the extension log.
+        tabFailed(tab, "destroy", err, null);
       }
       delete mounted[tab];
     });
@@ -406,7 +429,7 @@
         try {
           impl.frame(msg.frame, mounted[tab]);
         } catch (err) {
-          warn("tab " + tab + " frame failed: " + (err && err.message));
+          tabFailed(tab, "frame update", err, frame.panel(tab));
         }
         // A tab that redraws on a frame message (a run started) is held to the one-marker rule too. In a
         // browser the panel's observer does it, only when something changed; walking every mounted panel
@@ -450,11 +473,19 @@
   function onMessage(event) {
     const msg = event && event.data;
     if (!msg || typeof msg !== "object") { return; }
-    if (msg.type === "init") { onInit(msg); }
-    else if (msg.type === "frame") { onFrame(msg); }
-    else if (msg.type === "tab") { onTab(msg); }
-    else if (msg.type === "serviceReply") { onServiceReply(msg); }
-    else if (msg.type === "activate" && frame) { frame.activate(msg.tab, false); }
+    // A malformed message from the extension (a missing field a handler reads) must not stop later messages: the
+    // failure is reported with the message type and drawn on the screen so the person is not left on stale content.
+    try {
+      if (msg.type === "init") { onInit(msg); }
+      else if (msg.type === "frame") { onFrame(msg); }
+      else if (msg.type === "tab") { onTab(msg); }
+      else if (msg.type === "serviceReply") { onServiceReply(msg); }
+      else if (msg.type === "activate" && frame) { frame.activate(msg.tab, false); }
+    } catch (err) {
+      const report = kit.reportError("handle extension message " + String(msg.type), err);
+      const container = root.document.getElementById("screen");
+      if (container) { kit.showError(container, report, { into: container }); }
+    }
   }
 
   /**
@@ -483,7 +514,10 @@
       if (faces && faces.length) {
         root.document.documentElement.classList.add("codicons-ready");
       }
-    }, function () { /* No font: the stand-in shapes stay. */ });
+    }, function (err) {
+      // No font: the stand-in shapes stay. Reported so a missing icon font is known, not guessed at.
+      kit.reportError("load the icon font", err);
+    });
   }
 
   /**
@@ -547,8 +581,16 @@
 
   // The tab scripts load after this one; ready waits until all of them have run.
   if (root.document.readyState === "loading") {
-    root.document.addEventListener("DOMContentLoaded", boot);
+    root.document.addEventListener("DOMContentLoaded", kit.guard("start the screen", boot, function (report) {
+      // A failed start leaves the skeleton on screen forever; the screen says what failed instead.
+      const container = root.document.getElementById("screen");
+      if (container) { kit.showError(container, report, { into: container }); }
+    }));
   } else {
-    root.setTimeout(boot, 0);
+    root.setTimeout(kit.guard("start the screen", boot, function (report) {
+      // A failed start leaves the skeleton on screen forever; the screen says what failed instead.
+      const container = root.document.getElementById("screen");
+      if (container) { kit.showError(container, report, { into: container }); }
+    }), 0);
   }
 })(typeof window !== "undefined" ? window : globalThis);

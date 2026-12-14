@@ -313,12 +313,12 @@
         draw();
       } });
       slots.locale = el("select", { class: "is-input", "aria-label": t("issues.filter.language") });
-      slots.locale.addEventListener("change", function () { view.locale = slots.locale.value; remember(); draw(); });
+      kit.listen(slots.locale, "change", "issues build: slots.locale change", function () { view.locale = slots.locale.value; remember(); draw(); });
       slots.source = el("select", { class: "is-input", "aria-label": t("issues.filter.kind") });
-      slots.source.addEventListener("change", function () { view.source = slots.source.value; remember(); draw(); });
+      kit.listen(slots.source, "change", "issues build: slots.source change", function () { view.source = slots.source.value; remember(); draw(); });
       slots.search = el("input", { type: "search", class: "is-input is-search", placeholder: t("issues.filter.search"),
         "aria-label": t("issues.filter.search") });
-      slots.search.addEventListener("input", function () { view.search = slots.search.value; draw(); });
+      kit.listen(slots.search, "input", "issues build: slots.search input", function () { view.search = slots.search.value; draw(); });
       slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "secondary", busyOnClick: false, onClick: clearFilters });
       const tools = el("div", { class: "is-tools" }, [slots.locale, slots.source, slots.search, slots.clear]);
       // One holder for the filter controls, so they leave together when there is nothing to filter.
@@ -696,7 +696,7 @@
       const select = el("select", { class: "is-input", "aria-label": t("issues.pick.label") },
         choices.map(function (c) { return el("option", { value: c, text: t("issues.pick." + c) }); }));
       select.value = choices.indexOf(picks[number]) >= 0 ? picks[number] : choices[0];
-      select.addEventListener("change", function () { picks[number] = select.value; });
+      kit.listen(select, "change", "issues picker: select change", function () { picks[number] = select.value; });
       return select;
     }
 
@@ -1007,7 +1007,7 @@
         picker = el("select", { class: "is-input", "aria-label": t("issues.pick.label") },
           next.choices.map(function (c) { return el("option", { value: c, text: t("issues.pick." + c) }); }));
         picker.value = next.choices.indexOf(picks[d.number]) >= 0 ? picks[d.number] : next.choices[0];
-        picker.addEventListener("change", function () { picks[d.number] = picker.value; });
+        kit.listen(picker, "change", "issues fixButtons: picker change", function () { picks[d.number] = picker.value; });
       }
       const fix = own ? act(t(FIX_LABELS[d.rule] || "issues.action.fix"), "wrench", "applyFix",
         function () { return { number: d.number, choice: picker ? picker.value : next.choices[0] }; }) : null;
@@ -1100,7 +1100,7 @@
       const input = el("input", { type: "text", class: "is-input is-reason", maxlength: "300", placeholder: t("issues.ignore.hint"),
         "aria-label": t("issues.ignore.label") });
       input.value = reasons[d.number] || "";
-      input.addEventListener("input", function () { reasons[d.number] = input.value; });
+      kit.listen(input, "input", "issues ignoreForm: input input", function () { reasons[d.number] = input.value; });
       const send = kit.button({ label: t("issues.ignore.send"), icon: "circle-slash", kind: "secondary", disabled: busy, onClick: function () {
         ctx.op("ignore", { number: d.number, reason: input.value });
       } });
@@ -1144,7 +1144,7 @@
         delete sentNotes[d.number];
       }
       area.value = drafts[d.number] !== undefined ? drafts[d.number] : d.note || "";
-      area.addEventListener("input", function () { drafts[d.number] = area.value; });
+      kit.listen(area, "input", "issues noteForm: area input", function () { drafts[d.number] = area.value; });
       const save = kit.button({ label: t("issues.note.save"), icon: "save", kind: "secondary", disabled: busy, onClick: function () {
         // The draft stays until the saved note comes back as the issue's own (above).
         drafts[d.number] = area.value;
@@ -1182,8 +1182,8 @@
       form.note = el("textarea", { class: "is-input is-area", rows: "2", "aria-label": t("issues.form.note") });
       // The file follows the language until the user types one of their own.
       form.fileTyped = false;
-      form.file.addEventListener("input", function () { form.fileTyped = Boolean(form.file.value.trim()); });
-      form.language.addEventListener("change", function () { if (!form.fileTyped) { form.file.value = fileFor(form.language.value); } });
+      kit.listen(form.file, "input", "issues buildForm: form.file input", function () { form.fileTyped = Boolean(form.file.value.trim()); });
+      kit.listen(form.language, "change", "issues buildForm: form.language change", function () { if (!form.fileTyped) { form.file.value = fileFor(form.language.value); } });
       form.send = kit.button({ label: t("issues.form.send"), icon: "report", onClick: function () {
         ctx.op("add", { locale: form.language.value, file: form.file.value, key: form.text.value, title: form.what.value,
           note: form.note.value });

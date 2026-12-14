@@ -73,7 +73,7 @@
     const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(step.auto), "aria-label": name },
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     sw.disabled = Boolean(state.busy);
-    sw.addEventListener("click", function () {
+    kit.listen(sw, "click", "after autoSwitch: sw click", function () {
       // The pressed state is the 100 ms answer; the redraw after the op shows the real value.
       sw.disabled = true;
       if (step.auto) { ctx.op("afterAuto", { name: step.name, on: false }); }
@@ -97,7 +97,7 @@
     const chosen = step.pythons.filter(function (o) { return o.selected; })[0];
     pick.value = chosen ? chosen.value : "default";
     pick.disabled = Boolean(state.busy) || (step.asking && Boolean(state.confirm));
-    pick.addEventListener("change", function () {
+    kit.listen(pick, "change", "after pythonRow: pick change", function () {
       const value = pick.value;
       pick.disabled = true;
       ctx.op("afterPython", { name: step.name, choice: value });
@@ -285,7 +285,7 @@
       commandPart.hidden = kind.value !== "command";
       scriptPart.hidden = kind.value !== "script";
     };
-    kind.addEventListener("change", showKind);
+    kit.listen(kind, "change", "after showKind: kind change", showKind);
     showKind();
     const editing = Boolean(d.editing);
     const typed = Boolean(a.draft);
@@ -334,7 +334,7 @@
     const go = kit.button({ label: t("after.preset_add"), kind: primary && chosen && !asking(state) ? "primary" : "secondary",
       // Owner ruling: an open question on a step never greys this sibling button (it only gives up the blue look).
       disabled: !chosen, onClick: function () { ctx.op("afterAddPreset", { id: pick.value }); } });
-    pick.addEventListener("change", function () {
+    kit.listen(pick, "change", "after presetPicker: pick change", function () {
       pickedPreset = pick.value || null;
       // Add Steps waits for a choice: the placeholder is not a set of steps.
       go.disabled = !pick.value;
@@ -369,7 +369,7 @@
       // The list shows what is used now: the copy's pattern, or None when the owner said the app has no copy.
       pick.value = c.app === null ? "none" : (c.options[0] ? c.options[0].value : "none");
       pick.disabled = Boolean(state.busy);
-      pick.addEventListener("change", function () {
+      kit.listen(pick, "change", "after appFilesPart: pick change", function () {
         const value = pick.value;
         pick.disabled = true;
         ctx.op("afterAppFiles", { resource: c.resource, value: value });

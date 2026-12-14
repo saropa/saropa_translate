@@ -84,7 +84,7 @@
       ])
     ]);
     // The click looks pressed at once (style guide 7.9); the next state ends it.
-    pick.addEventListener("click", function () {
+    kit.listen(pick, "click", "logs row: pick click", function () {
       kit.setBusy(pick, true);
       ctx.op("select", { id: r.id });
     });
@@ -118,7 +118,7 @@
     const fix = s.outcome === "failed" ? t("logs.tab.failed_fix") : s.outcome === "ended" ? t("logs.tab.ended_note") : null;
     // The path opens the file, as Open in Editor does. Fix: it was plain text that looked like it should open.
     const file = el("a", { class: "logs-path", href: "#", text: s.path });
-    file.addEventListener("click", function (event) {
+    kit.listen(file, "click", "logs viewerHead: file click", function (event) {
       // The "#" only makes it focusable; the file is opened through its token, never by following the link.
       if (event && event.preventDefault) { event.preventDefault(); }
       ctx.openRef(s.ref);
@@ -159,7 +159,9 @@
     if ((timer && timerMs === ms) || typeof root.setInterval !== "function") { return; }
     stop();
     timerMs = ms;
-    timer = root.setInterval(function () { ctx.op("tail"); }, ms);
+    // The read-again tick reports a failure and draws it once in the tab, not on every tick.
+    timer = root.setInterval(kit.guardTick("logs: read the chosen log again", function () { ctx.op("tail"); },
+      function () { return holder; }), ms);
   }
 
   /** Stop the read-again timer (destroy, or a new pace). */
