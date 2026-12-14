@@ -22,6 +22,7 @@
  *
  * No vscode import: tested without VS Code.
  */
+import { safe } from "../../errorReport";
 import { CauseCard, causeCard } from "../../causes";
 import type { Cause } from "../../progressLine";
 import { EnginesData, CliModelRow, CliCommand, CliOnline, REFRESH_ARGS } from "../../checks/kinds/engines";
@@ -36,14 +37,15 @@ import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
 import { stepped } from "../steps";
 import { RunOutcome } from "../runService";
 import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
-import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
-import { DATA_ANCHOR, DATA_KEY_PREFIX, DATA_OPS, DataView, dataView, handleDataOp, isDataPending, runDataPending } from "./enginesData";
-import { FOLDERS_ANCHOR, FOLDER_OPS, FoldersView, foldersView, handleFolderOp } from "./enginesFolders";
-import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
+import { onFailureRelease } from "./tabTrap";
+import { BlobsView, blobsView, handleBlobsOp, releaseBlobsBusy, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
+import { releaseDataBusy, DATA_ANCHOR, DATA_KEY_PREFIX, DATA_OPS, DataView, dataView, handleDataOp, isDataPending, runDataPending } from "./enginesData";
+import { releaseFoldersBusy, FOLDERS_ANCHOR, FOLDER_OPS, FoldersView, foldersView, handleFolderOp } from "./enginesFolders";
+import { releaseProgramBusy, PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 import { realFiles } from "../../checks/kinds/bench";
 import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedNothingRun, speedSection } from "./benchmarkSpeed";
-import { LLAMA_ANCHOR, LLAMA_FOLDERS_CARD, LLAMA_STATUS_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaStatusCard, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaStatusCard, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
+import { releaseLlamaBusy, LLAMA_ANCHOR, LLAMA_FOLDERS_CARD, LLAMA_STATUS_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaStatusCard, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaStatusCard, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -1674,6 +1676,15 @@ async function pickNllbFolder(ctx: TabContext): Promise<void> {
 /** Memory key: how many times another screen asked to see the model folders. */
 const SHOW_FOLDERS = "engines.showFolders";
 
+// A click that throws leaves no card stuck busy: every part's busy flag is cleared (audit G4), so the control can be pressed again.
+onFailureRelease("engines", (ctx) => {
+  releaseBlobsBusy(ctx);
+  releaseDataBusy(ctx);
+  releaseFoldersBusy(ctx);
+  releaseProgramBusy(ctx);
+  releaseLlamaBusy(ctx);
+});
+
 export const controller: TabController = {
   id: "engines",
   section: "setup",
@@ -1875,7 +1886,11 @@ export const controller: TabController = {
       // The list sits in a closed section: count the request so the page opens it.
       ctx.memory[SHOW_FOLDERS] = ((ctx.memory[SHOW_FOLDERS] as number | undefined) || 0) + 1;
       // Not awaited: the tab opens now and shows the scan's own progress line while it reads.
-      void handleBlobsOp("blobsScan", null, ctx);
+      // A throw here has no click to carry it to the card: it is logged, the busy state is released and the card is redrawn,
+      // so the Scan button is usable again (audit G4).
+      void safe("engines open scan", () => handleBlobsOp("blobsScan", null, ctx), {
+        what: ctx.t("The search for unused files could not run."), todo: ctx.t("Press Find Unused Ollama Files to try again."),
+        onError: () => { releaseBlobsBusy(ctx); ctx.refresh(); } });
     }
   },
 

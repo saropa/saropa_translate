@@ -65,6 +65,8 @@
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
+import { safe, t } from "../../errorReport";
+import { traced } from "./tabTrap";
 import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
 import { brokenCard, brokenFilesView, isResolveConflict, RESOLVE_CONFLICT_KEY_PREFIX, resolveConflictFile, ResolveConflictData, resolveConflict, resolveUndoText } from "../conflicts";
 import { duplicatesUndoText, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
@@ -189,7 +191,8 @@ export const FINE_REASONS: Readonly<Record<string, string>> = {
 export const problemsFiles = {
   writeTemp(text: string): string {
     const file = path.join(os.tmpdir(), `saropa-repair-select-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
-    fs.writeFileSync(file, text, "utf8");
+    // A full or unwritable temp folder is named in the log with the file; the caller's click shows the failure in its card.
+    traced("problems write repair selection", t("The repair selection could not be saved."), [file], () => fs.writeFileSync(file, text, "utf8"));
     return file;
   },
   removeTemp(file: string): void {
@@ -1223,7 +1226,16 @@ async function loadLanguage(ctx: TabContext, locale: unknown, retry = false, aut
     if (outcome.reason === "busy" && auto < AUTO_READS) {
       ctx.whenIdle?.(() => {
         if (mem.language === asked && asked.failed) {
-          void loadLanguage(ctx, locale, true, auto + 1);
+          // The automatic second read has no click behind it: a throw is logged and drawn as the row's own failure line
+          // (with Try Again), never lost.
+          void safe("problems language read retry", () => loadLanguage(ctx, locale, true, auto + 1), {
+            what: ctx.t("The language's texts could not be listed."), quiet: true, severity: "warning",
+            onError: (e) => {
+              if (mem.language === asked) {
+                asked.failed = { log: null, reason: e.text };
+              }
+              ctx.refresh();
+            } });
         }
       });
     }

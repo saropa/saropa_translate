@@ -388,3 +388,8 @@ export async function runDataPending(p: DataPending, ctx: TabContext): Promise<v
       }
   }
 }
+
+/** Fix (audit G4): a failed click must not leave the data card busy; the failure hook of the tab calls this. */
+export function releaseDataBusy(ctx: TabContext): void {
+  mem(ctx).busy = null;
+}

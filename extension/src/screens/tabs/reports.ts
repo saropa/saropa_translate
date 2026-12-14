@@ -22,7 +22,8 @@
  * No vscode import: the browser opener is injected, so the tests never start one.
  */
 import { CauseCard, NOTHING_DONE_CODES, causeCard } from "../../causes";
-import { spawn } from "child_process";
+import { t } from "../../errorReport";
+import { safeSpawn } from "../../safeSpawn";
 import * as path from "path";
 
 import { LOG_FOLDER } from "../../logFile";
@@ -161,18 +162,20 @@ export function browserCommand(file: string, platform: NodeJS.Platform = process
   return [platform === "darwin" ? "open" : "xdg-open", [file]];
 }
 
-/** Open a report in the browser; rejects when the system opener cannot be started. */
-export function openInBrowser(file: string): Promise<void> {
+/**
+ * Open a report in the browser; rejects when the system opener cannot be started or exits with an error. The child runs
+ * through safeSpawn (a failure is logged with the command and its stderr, quiet because the report card shows the
+ * rejection in its own card); a missing opener or a failing one used to be a bare reject with no log entry.
+ */
+export async function openInBrowser(file: string): Promise<void> {
   const [command, args] = browserCommand(file);
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
-    child.once("error", reject);
-    // The opener hands over and ends on its own; its exit code says nothing about the browser.
-    child.once("spawn", () => {
-      child.unref();
-      resolve();
-    });
-  });
+  const done = await safeSpawn({ context: "reports open report in browser", file: command, args, timeoutMs: 30_000, t, quiet: true,
+    what: t("The report could not be opened in the browser."), paths: [file],
+    todo: t("Open the report file from its link instead, or set a default browser and try again.") });
+  if (!done.ok) {
+    // The caller's card shows this sentence; the entry with the command and stderr is already in the log.
+    throw new Error(done.error?.text || t("The report could not be opened in the browser."));
+  }
 }
 
 /** The project check's data: this run's, else the last good one. */

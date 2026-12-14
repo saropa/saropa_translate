@@ -1074,3 +1074,8 @@ export async function runLlamaPending(p: LlamaPending, ctx: TabContext): Promise
   ctx.requestCheck("engines", p.act === "install" ? "llama.cpp install" : "llama.cpp download");
   ctx.refresh();
 }
+
+/** Fix (audit G4): a failed click must not leave the llama.cpp card busy; the failure hook of the tab calls this. */
+export function releaseLlamaBusy(ctx: TabContext): void {
+  mem(ctx).busy = false;
+}

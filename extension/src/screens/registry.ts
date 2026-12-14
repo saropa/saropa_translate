@@ -24,14 +24,18 @@ import { controller as settings } from "./tabs/settings";
 import { controller as translate } from "./tabs/translate";
 import { controller as translators } from "./tabs/translators";
 import { controller as website } from "./tabs/website";
+import { wrapTab } from "./tabs/tabTrap";
 
 /** Every tab controller, in TAB_IDS order. */
 // W9: Overview is not a tab any more. Its controller (tabs/overview.ts) is the shared language table and project
 // check actions that Translate, Problems, Languages and Reports run with their own context.
 // Logs (the dated run logs, read in place) is the last Check tab.
 // Activity (the one list of what runs and waits) follows the Translate home.
+// Every controller is wrapped once here (audit G4): an op or confirm that throws is logged with the tab and op named and its
+// busy state released, then rethrown to the host, whose dispatch catch draws the failure in the clicked card. So no tab op can
+// fail unseen, whichever tab it is and whether or not the tab traps its own errors.
 export const TABS: readonly TabController[] = [engines, languages, after, settings, projects, benchmark, translate, activity, review, finish, problems,
-  issues, reports, logs, website, translators];
+  issues, reports, logs, website, translators].map(wrapTab);
 
 /** The controller of a tab. */
 export function controllerOf(tab: TabId): TabController {

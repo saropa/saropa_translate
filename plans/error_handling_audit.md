@@ -12,16 +12,16 @@ Note on op handlers: the 23 `handle(op, args, ctx)` sites are all reached throug
 |---|---|---|
 | command | 3 | 0 |
 | webview message handler | 2 | 0 |
-| op/screen handler | 23 | 23 |
-| child process | 9 | 8 |
-| fs read/write | 92 | 22 |
+| op/screen handler | 23 | 3 |
+| child process | 9 | 7 |
+| fs read/write | 92 | 13 |
 | network | 1 | 1 |
 | timer/scheduler | 34 | 15 |
 | event listener | 199 | 42 |
 | JSON.parse | 35 | 2 |
 | promise chain w/o catch | 51 | 14 |
-| void promise | 109 | 100 |
-| **All** | 558 | 220 |
+| void promise | 109 | 97 |
+| **All** | 558 | 187 |
 
 ## Wired in this change (phase 2)
 
@@ -59,7 +59,7 @@ Gaps (non-zero exit or malformed output that is swallowed with no report; owner 
 |---|---|---|
 | G2 extension/src top level (extension, suite, statusBar, logFile, ...) | 8 | 0 (closed) |
 | G3 extension/src/screens (host, services, run, confirm) | 4 | 0 (closed) |
-| G4 extension/src/screens/tabs | 16 | 33 |
+| G4 extension/src/screens/tabs | 0 | 0 (closed) |
 | G5 extension/src/checks | 5 | 0 (closed) |
 | G6 extension/src/services, git, siblings | 10 | 0 (closed) |
 | G7 dashboard/js/screens/tabs | 15 | 0 (closed) |
@@ -85,22 +85,22 @@ Order of value: G2 (extension.ts has about 70 `void promise()` calls), G3, G5, G
 | extension/src/screens/runService.ts |  |  |  |  |  |  | 3 | 5 |  | 1 |  |
 | extension/src/screens/screenPanel.ts |  |  | 1 |  |  |  |  |  | 1 |  | 5 |
 | extension/src/screens/tab.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/after.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/benchmark.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/engines.ts |  |  | 1 |  |  |  |  |  |  |  | 1 |
-| extension/src/screens/tabs/finish.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/issues.ts |  |  | 1 |  |  |  |  |  |  |  | 1 |
-| extension/src/screens/tabs/languages.ts |  |  | 6 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/overview.ts |  |  | 1 |  | 2 |  |  |  |  |  |  |
-| extension/src/screens/tabs/problems.ts |  |  | 2 |  | 1 |  |  |  |  |  | 1 |
-| extension/src/screens/tabs/problemsFailed.ts |  |  |  |  | 2 |  |  |  |  |  |  |
-| extension/src/screens/tabs/projects.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/reports.ts |  |  | 1 | 1 |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/reportsInclude.ts |  |  |  |  | 1 |  |  |  |  |  |  |
-| extension/src/screens/tabs/review.ts |  |  | 1 |  | 3 |  |  |  |  |  |  |
-| extension/src/screens/tabs/settings.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/translate.ts |  |  | 1 |  |  |  |  |  |  |  |  |
-| extension/src/screens/tabs/website.ts |  |  | 1 |  |  |  |  |  |  |  |  |
+| extension/src/screens/tabs/after.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/benchmark.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/engines.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/finish.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/issues.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/languages.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/overview.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/problems.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/problemsFailed.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/projects.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/reports.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/reportsInclude.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/review.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/settings.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/translate.ts | | | | | | | | | | | |
+| extension/src/screens/tabs/website.ts | | | | | | | | | | | |
 | extension/src/checks/kinds/prereq.ts |  |  |  | 1 |  |  |  |  |  |  |  |
 | extension/src/checks/kinds/review.ts |  |  |  |  |  |  |  |  |  |  | 1 |
 | extension/src/checks/scheduler.ts |  |  |  |  |  |  | 1 | 4 |  |  |  |
@@ -290,72 +290,12 @@ Closed: every site below is now trapped (`void safe(...)`, `safeHandler` on list
 **extension/src/screens/tab.ts**
 - extension/src/screens/tab.ts:442 [op/screen handler] `handle(op: string, args: unknown, ctx: TabContext): Promise<void>;`
 
-### G4 extension/src/screens/tabs
+### G4 extension/src/screens/tabs (closed)
 
-**extension/src/screens/tabs/after.ts**
-- extension/src/screens/tabs/after.ts:94 [op/screen handler] `async handle(op, args, ctx) {`
-
-**extension/src/screens/tabs/benchmark.ts**
-- extension/src/screens/tabs/benchmark.ts:924 [op/screen handler] `async handle(op, args, ctx) {`
-
-**extension/src/screens/tabs/engines.ts**
-- extension/src/screens/tabs/engines.ts:1876 [void promise] `void handleBlobsOp("blobsScan", null, ctx);`
-- extension/src/screens/tabs/engines.ts:1880 [op/screen handler] `async handle(op, args, ctx) {`
-
-**extension/src/screens/tabs/finish.ts**
-- extension/src/screens/tabs/finish.ts:411 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
-
-**extension/src/screens/tabs/issues.ts**
-- extension/src/screens/tabs/issues.ts:1202 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
-- extension/src/screens/tabs/issues.ts:1408 [void promise] `void readHistory(ctx, focus.number);`
-
-**extension/src/screens/tabs/languages.ts**
-- extension/src/screens/tabs/languages.ts:506 [op/screen handler] `async handle(op, args, ctx) {`
-- extension/src/screens/tabs/languages.ts:529 [op/screen handler] `await overview.handle(op, args, ctx);`
-- extension/src/screens/tabs/languages.ts:536 [op/screen handler] `await overview.handle(op, args, ctx);`
-- extension/src/screens/tabs/languages.ts:542 [op/screen handler] `await overview.handle(op, args, ctx);`
-- extension/src/screens/tabs/languages.ts:557 [op/screen handler] `await overview.handle(op, args, ctx);`
-- extension/src/screens/tabs/languages.ts:564 [op/screen handler] `await overview.handle(op, args, ctx);`
-
-**extension/src/screens/tabs/overview.ts**
-- extension/src/screens/tabs/overview.ts:339 [fs read/write] `fs.mkdirSync(dir, { recursive: true });`
-- extension/src/screens/tabs/overview.ts:341 [fs read/write] `fs.writeFileSync(file, text, "utf8");`
-- extension/src/screens/tabs/overview.ts:1994 [op/screen handler] `async handle(op, args, ctx) {`
-
-**extension/src/screens/tabs/problems.ts**
-- extension/src/screens/tabs/problems.ts:195 [fs read/write] `fs.writeFileSync(file, text, "utf8");`
-- extension/src/screens/tabs/problems.ts:1229 [void promise] `void loadLanguage(ctx, locale, true, auto + 1);`
-- extension/src/screens/tabs/problems.ts:3358 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
-- extension/src/screens/tabs/problems.ts:3363 [op/screen handler] `await issuesTab.handle(op.slice(HISTORY_PREFIX.length), args, historyCtx(ctx));`
-
-**extension/src/screens/tabs/problemsFailed.ts**
-- extension/src/screens/tabs/problemsFailed.ts:78 [fs read/write] `readText: (file: string): string => fs.readFileSync(file, "utf8"),`
-- extension/src/screens/tabs/problemsFailed.ts:82 [fs read/write] `fs.writeFileSync(file, body, "utf8");`
-
-**extension/src/screens/tabs/projects.ts**
-- extension/src/screens/tabs/projects.ts:260 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
-
-**extension/src/screens/tabs/reports.ts**
-- extension/src/screens/tabs/reports.ts:168 [child process] `const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHid`
-- extension/src/screens/tabs/reports.ts:622 [op/screen handler] `await overview.handle(op, args, partCtx(ctx, CHECK_ALL_PART));`
-
-**extension/src/screens/tabs/reportsInclude.ts**
-- extension/src/screens/tabs/reportsInclude.ts:108 [fs read/write] `fs.writeFileSync(file, JSON.stringify(doc), "utf8");`
-
-**extension/src/screens/tabs/review.ts**
-- extension/src/screens/tabs/review.ts:248 [fs read/write] `fs.writeFileSync(file, body, "utf8");`
-- extension/src/screens/tabs/review.ts:260 [fs read/write] `readText: (file: string): string => fs.readFileSync(file, "utf8"),`
-- extension/src/screens/tabs/review.ts:264 [fs read/write] `fs.mkdirSync(dir, { recursive: true });`
-- extension/src/screens/tabs/review.ts:1915 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
-
-**extension/src/screens/tabs/settings.ts**
-- extension/src/screens/tabs/settings.ts:2557 [op/screen handler] `async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>`
-
-**extension/src/screens/tabs/translate.ts**
-- extension/src/screens/tabs/translate.ts:2676 [op/screen handler] `await overview.handle(op, args, ctx);`
-
-**extension/src/screens/tabs/website.ts**
-- extension/src/screens/tabs/website.ts:537 [op/screen handler] `async handle(op, args, ctx) {`
+- All 15 tabs: `registry.ts` wraps every controller once (`wrapTab` in `screens/tabs/tabTrap.ts`). An op or confirm that throws is logged with `tab <id> op <op>` (quiet), the tab's busy state is released (`onFailureRelease`: engines parts, issues), and the error is rethrown so the host's dispatch catch draws the card line and raises the one notification. This closes every `handle` site and the nested `overview.handle` / `issuesTab.handle` calls (languages, problems, reports, translate), which run inside the wrapped `handle`.
+- Void promises: `engines.ts` focus scan, `issues.ts` history read on open and `problems.ts` automatic language re-read go through `safe` and draw the failure in their own card (scan row, history note, language failure line with Try Again).
+- Temp-file and folder hooks (`overview.ts`, `problems.ts`, `problemsFailed.ts`, `reportsInclude.ts`, `review.ts`) go through `traced`: the failure is logged with the paths, then rethrown to the clicked card.
+- `reports.ts` `openInBrowser` runs the opener through `safeSpawn`; a failed opener is logged with command and stderr and the Reports card shows its line.
 
 ### G5 extension/src/checks
 

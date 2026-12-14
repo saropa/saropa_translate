@@ -15,6 +15,8 @@
  *
  * No vscode import.
  */
+import { t } from "../../errorReport";
+import { traced } from "./tabTrap";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -103,10 +105,13 @@ export function realFiles(): IncludeFiles {
   let folder: string | null = null;
   return {
     write: (kind, doc) => {
-      folder = folder || fs.mkdtempSync(path.join(os.tmpdir(), "saropa-report-"));
-      const file = path.join(folder, `${kind}.json`);
-      fs.writeFileSync(file, JSON.stringify(doc), "utf8");
-      return file;
+      // A failure to make the folder or write the page's file names the place in the log; the export card shows the line.
+      return traced("reports write include file", t("A page file for the report could not be written."), [path.join(os.tmpdir(), "saropa-report-")], () => {
+        folder = folder || fs.mkdtempSync(path.join(os.tmpdir(), "saropa-report-"));
+        const file = path.join(folder, `${kind}.json`);
+        fs.writeFileSync(file, JSON.stringify(doc), "utf8");
+        return file;
+      });
     },
     clean: () => {
       if (folder) {

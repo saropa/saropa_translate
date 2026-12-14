@@ -294,3 +294,8 @@ export async function handleFolderOp(op: string, _args: unknown, ctx: TabContext
   }
   return true;
 }
+
+/** Fix (audit G4): a failed click must not leave the folders card busy; the failure hook of the tab calls this. */
+export function releaseFoldersBusy(ctx: TabContext): void {
+  mem(ctx).busy = false;
+}

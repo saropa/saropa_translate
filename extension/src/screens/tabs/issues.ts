@@ -36,6 +36,8 @@
  * op ends in something visible (a run, a confirm bar, a line in the card that owns the button, a switch
  * of tab, or a redraw).
  */
+import { safe } from "../../errorReport";
+import { onFailureRelease } from "./tabTrap";
 import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as path from "path";
@@ -1281,6 +1283,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   }
 }
 
+// A click that throws between startBusy and endBusy must not leave the card busy for good (audit G4).
+onFailureRelease("issues", (ctx) => {
+  memoryOf(ctx).busy = [];
+});
+
 export const controller: TabController & { focus(args: unknown, ctx: TabContext): void } = {
   id: "issues",
   section: "audit",
@@ -1405,7 +1412,17 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     ctx.refresh();
     // Fix: a card opened by a link (Problems' issue link) never read its history. Only for a listed issue.
     if (focus && rowOf(ctx, focus)) {
-      void readHistory(ctx, focus.number);
+      // The link opened the card before the history read; a failed read is said in the card's own note and the card stays usable.
+      const number = focus.number;
+      void safe("issues read history on open", () => readHistory(ctx, number), {
+        what: ctx.t("The issue's history could not be read."), quiet: true, severity: "warning",
+        onError: (e) => {
+          const mem = memoryOf(ctx);
+          if (mem.open.includes(number)) {
+            mem.detailNote = { code: "history", text: e.text, number };
+          }
+          ctx.refresh();
+        } });
     }
   },
 };

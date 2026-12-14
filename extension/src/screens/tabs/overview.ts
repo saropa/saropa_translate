@@ -46,6 +46,8 @@
  *
  * No vscode import.
  */
+import { t } from "../../errorReport";
+import { traced } from "./tabTrap";
 import { CauseCard, Fix, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
@@ -336,9 +338,12 @@ export interface OverviewIo {
 export const defaultIo: OverviewIo = {
   writeTemp(name, text) {
     const dir = path.join(os.tmpdir(), "saropa-translate");
-    fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, name);
-    fs.writeFileSync(file, text, "utf8");
+    // A failure names the temp folder and file in the log; the click's card shows the plain line (audit G4).
+    traced("overview write temp file", t("A temporary file could not be written."), [dir, file], () => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, text, "utf8");
+    });
     return file;
   },
 };

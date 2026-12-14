@@ -1379,3 +1379,11 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
 export function isBlobsPending(p: unknown): p is BlobsPending {
   return !!p && typeof p === "object" && (p as { kind?: unknown }).kind === "blobs" && typeof (p as BlobsPending).ask === "object";
 }
+
+/**
+ * Fix (audit G4): a click that threw between "scanning"/"working" and the line that sets "idle" left the card frozen with no
+ * button that could start again. The registry's failure hook calls this so the next click runs.
+ */
+export function releaseBlobsBusy(ctx: TabContext): void {
+  mem(ctx).phase = "idle";
+}

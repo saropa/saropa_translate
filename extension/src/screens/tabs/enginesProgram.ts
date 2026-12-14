@@ -294,3 +294,8 @@ export async function runProgramPending(p: ProgramPending, ctx: TabContext): Pro
   ctx.requestCheck("engines", "Ollama program folder");
   ctx.refresh();
 }
+
+/** Fix (audit G4): a failed click must not leave the program card checking or working; the failure hook calls this. */
+export function releaseProgramBusy(ctx: TabContext): void {
+  mem(ctx).phase = "idle";
+}

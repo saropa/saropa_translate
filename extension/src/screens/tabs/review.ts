@@ -26,6 +26,8 @@
  * No vscode import at load time: the one VS Code call (the file picker for Import Corrections, choice
  * C8) is loaded on use and replaceable through `reviewHooks`, so the tests run without VS Code.
  */
+import { t } from "../../errorReport";
+import { traced } from "./tabTrap";
 import { ollamaBlocked } from "../ollamaStart";
 import { CauseCard, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as crypto from "crypto";
@@ -245,7 +247,7 @@ export const reviewHooks = {
   /** A file for the CLI to read (a selection or the corrections); removed after the run. */
   writeTemp: (name: string, body: string): string => {
     const file = path.join(os.tmpdir(), `saropa_review_${crypto.randomBytes(6).toString("hex")}_${name}`);
-    fs.writeFileSync(file, body, "utf8");
+    traced("review write temp file", t("A temporary file for the review could not be written."), [file], () => fs.writeFileSync(file, body, "utf8"));
     return file;
   },
   /** A new action id for one Approve (32 hex characters, as the tool's own), so its Undo names exactly it. */
@@ -257,11 +259,11 @@ export const reviewHooks = {
       // Already gone, or held open by a virus scanner: the system's temp cleanup takes it later.
     }
   },
-  readText: (file: string): string => fs.readFileSync(file, "utf8"),
+  readText: (file: string): string => traced("review read file", t("The file could not be read."), [file], () => fs.readFileSync(file, "utf8")),
   /** Write a new export file under folder\reports; never overwrites ("wx"). Returns the path. */
   writeExport: (folder: string, base: string, body: string, now: Date): string => {
     const dir = path.join(folder, "reports");
-    fs.mkdirSync(dir, { recursive: true });
+    traced("review make reports folder", t("The reports folder could not be created."), [dir], () => fs.mkdirSync(dir, { recursive: true }));
     for (let n = 1; ; n += 1) {
       const file = path.join(dir, `${stamp(now)}${n > 1 ? `_${n}` : ""}_${base}`);
       try {

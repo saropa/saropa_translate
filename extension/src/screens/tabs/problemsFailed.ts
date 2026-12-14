@@ -17,6 +17,8 @@
  *
  * No vscode import at load time: the clipboard is reached through `failedHooks`, which the tests replace.
  */
+import { t } from "../../errorReport";
+import { traced } from "./tabTrap";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -75,11 +77,11 @@ export const failedHooks = {
     const vscode = require("vscode");
     return String(await vscode.env.clipboard.readText());
   },
-  readText: (file: string): string => fs.readFileSync(file, "utf8"),
+  readText: (file: string): string => traced("problems failed read file", t("The file could not be read."), [file], () => fs.readFileSync(file, "utf8")),
   /** A temp corrections file for the import (removed by the import once it ends). */
   writeTemp: (body: string): string => {
     const file = path.join(os.tmpdir(), `saropa-failed-answer-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
-    fs.writeFileSync(file, body, "utf8");
+    traced("problems failed write corrections", t("The corrections file could not be saved."), [file], () => fs.writeFileSync(file, body, "utf8"));
     return file;
   },
 };
