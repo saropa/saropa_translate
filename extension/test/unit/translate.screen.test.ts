@@ -1094,7 +1094,7 @@ describe("translate screen: translation readiness", () => {
   it("a link that would fail the click turns Translate off and says why, with the fix beside it", () => {
     const guard = item("guard", "problem", "refused", "reload", { count: "1" });
     const l = show("ready", { readiness: { level: "problem", summary: "problem", blocking: guard, restartNote: "", items: [guard] } });
-    assert.match(l.panel.textContent, /A run cannot start: A run from this window would be refused as an AI agent session/);
+    assert.match(l.panel.textContent, /A run cannot start: A translation run from this window would be refused, because VS Code was started from an AI coding tool/);
     const go = l.panel.querySelectorAll("button").find((b) => b.textContent === "Translate Texts" || /^Translate/.test(b.textContent));
     assert.ok(go?.disabled, "the Translate button is off while the click would fail");
     button(l.panel, "Reload Window").click();
@@ -1114,5 +1114,60 @@ describe("translate screen: translation readiness", () => {
   it("shows nothing while the translation is off", () => {
     const l = show("translation_off", { readiness: green });
     assert.doesNotMatch(l.panel.textContent, /Ready to translate/);
+  });
+});
+
+// Review fixes to the readiness line: live disabled state, Check Again outcome, reasons in the header, plain words.
+describe("translate screen: readiness review fixes", () => {
+  const item = (id: string, level: string, state: string, fix?: string, params?: Record<string, string>) =>
+    ({ id, level, state, ...(fix ? { fix: { act: fix } } : {}), ...(params ? { params } : {}) });
+  const runFrame = (phase: string) => {
+    const base = { ...json(path.join(STATES, "running", "frame.json")), tabs: [] };
+    return { ...base, run: { ...base.run, phase } };
+  };
+  const restarts = (panel: FakeElement) => panel.querySelectorAll("button").filter((b) => b.textContent === "Restart Background Helper");
+
+  it("Restart Background Helper follows the run state: off when a run begins, on again when it ends", () => {
+    const readiness = { level: "problem", summary: "problem", blocking: null, restartNote: "", items: [item("helper", "problem", "agent_session", "restart_helper")] };
+    const l = show("ready", { readiness });
+    assert.ok(restarts(l.panel).length > 0 && restarts(l.panel).every((b) => !b.disabled), "enabled while idle");
+    l.send({ type: "frame", frame: runFrame("running") });
+    assert.ok(restarts(l.panel).length > 0 && restarts(l.panel).every((b) => b.disabled), "a run began and the button stayed enabled");
+    l.send({ type: "frame", frame: runFrame("done") });
+    assert.ok(restarts(l.panel).every((b) => !b.disabled), "the run ended and the button stayed disabled");
+  });
+
+  it("Check Again shows the busy look at once", () => {
+    const readiness = { level: "attention", summary: "attention", blocking: null, restartNote: "", items: [item("project", "attention", "not_registered", "recheck")] };
+    const l = show("ready", { readiness });
+    const again = button(l.panel, "Check Again");
+    again.click();
+    assert.equal(again.getAttribute("aria-busy"), "true");
+    assert.deepEqual(l.posted.at(-1), { type: "refresh" });
+  });
+
+  it("a problem with no fix button still gives its reason in the closed header", () => {
+    const readiness = { level: "problem", summary: "problem", blocking: null, restartNote: "", items: [item("project", "problem", "tool_wide")] };
+    const l = show("ready", { readiness });
+    const fixes = l.panel.querySelectorAll(".kit-fold-fixes").filter((n) => n.textContent.includes("queued for the whole tool"));
+    assert.equal(fixes.length, 1, "the header has no reason for the problem");
+  });
+
+  it("a failed restart names Settings as a button, not only in a sentence", () => {
+    const readiness = { level: "problem", summary: "problem", blocking: null, restartNote: "failed", items: [item("helper", "problem", "agent_session", "restart_helper")] };
+    const l = show("ready", { readiness });
+    assert.match(l.panel.textContent, /could not be restarted\. Open Settings to see why/);
+    button(l.panel, "Open Settings").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "settings" });
+  });
+
+  it("the readiness words use no agent-session or clean-environment jargon", () => {
+    for (const file of ["translate.en.json", "settings.en.json"]) {
+      const text = fs.readFileSync(path.join(DASHBOARD, "strings", file), "utf8");
+      for (const line of text.split("\n").filter((l) => /ready\.(guard|restart|versions)|helper\.(agent_session|restart_auto)/.test(l))) {
+        assert.doesNotMatch(line, /agent session|clean environment|marker/i, line);
+        assert.doesNotMatch(line, /Setup >/, line);
+      }
+    }
   });
 });

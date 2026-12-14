@@ -834,8 +834,9 @@
     function openIssue(number) {
       list.reveal(String(number));
       const item = itemOf(number);
-      if (!item.details.hasAttribute("open")) {
-        item.details.setAttribute("open", "");
+      // Fix (review): the open state is the fold's alone (kit.fold's isOpen/setOpen); the attribute was also set here by hand.
+      if (!item.fold.isOpen()) {
+        item.fold.setOpen(true);
         ctx.op("select", { number: number });
       }
       if (item.node.scrollIntoView) { item.node.scrollIntoView({ block: "nearest" }); }
@@ -873,7 +874,8 @@
     function drawItem(row) {
       const item = itemOf(row.number);
       const open = (state.open || []).indexOf(row.number) >= 0;
-      if (open) { item.details.setAttribute("open", ""); } else { item.details.removeAttribute("open"); }
+      // The fold holds the open state (single source); the extension's list of open issues only tells it what to show.
+      item.fold.setOpen(open);
       const title = titleOf(row);
       // The header's pill: the issue's status word (what is inside is one issue's card, not a list to count).
       item.fold.update({ fact: levelWord(row) });

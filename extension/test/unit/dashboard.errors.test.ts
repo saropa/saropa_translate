@@ -218,3 +218,82 @@ describe("the browser dashboard reports and draws its failures (G8)", () => {
     assert.ok(card.textContent.includes("later"));
   });
 });
+
+describe("review fixes to the G7/G8 helpers", () => {
+  it("guardTick draws a failure again after the tick recovered and then failed the same way", () => {
+    const { win, kit, screen } = loadScreen();
+    const card = win.document.createElement("div");
+    card.className = "kit-card";
+    screen.appendChild(card);
+    let fail = true;
+    const tick = kit.guardTick("test: recover", () => { if (fail) { throw new Error("down"); } }, card);
+    const lines = () => card.findAll((n: FakeElement) => n.classList.contains("kit-inline-error")).length;
+    tick();
+    assert.equal(lines(), 1);
+    // The card is redrawn by a good state (the line goes), the tick works once, then fails with the same words.
+    card.findAll((n: FakeElement) => n.classList.contains("kit-inline-error")).forEach((n: FakeElement) => n.remove());
+    fail = false;
+    tick();
+    fail = true;
+    tick();
+    assert.equal(lines(), 1, "the repeated failure after a recovery was never drawn");
+  });
+
+  it("a failure with no extension sink still reaches the console", () => {
+    const { win, kit } = loadScreen();
+    const logged: string[] = [];
+    (win.console as { error: (m: string) => void }).error = (m: string) => { logged.push(m); };
+    kit.setErrorSink(null);
+    kit.reportError("test: no sink", new Error("nowhere to go"));
+    assert.ok(logged.some((m) => m.includes("test: no sink") && m.includes("nowhere to go")), logged.join("|"));
+  });
+
+  it("a failure line drawn in a tab's panel by a bad update goes when the next update works", () => {
+    const { win, send, screen } = loadScreen();
+    let broken = true;
+    (win.SaropaScreen as { register(id: string, impl: object): void }).register("reports", {
+      mount() { /* fine */ },
+      update() { if (broken) { throw new Error("bad state"); } },
+    });
+    send({ type: "init", section: "audit", active: "reports", dev: false, features: {}, strings: kitStrings(),
+      tabs: [{ id: "reports", label: "Reports", count: null }],
+      frame: { project: { name: "p", folder: "D:\\p" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+    send({ type: "tab", tab: "reports", state: { any: 1 }, version: 1 });
+    const panel = screen.findAll((n: FakeElement) => n.classList.contains("screen-panel"))[0];
+    assert.ok(panel.textContent.includes("bad state"));
+    broken = false;
+    send({ type: "tab", tab: "reports", state: { any: 2 }, version: 2 });
+    assert.ok(!panel.textContent.includes("bad state"), "the old failure stayed on screen");
+  });
+
+  it("kit.optimistic puts a control back on the next state; a replaced control needs nothing", () => {
+    const { win, kit, send, screen } = loadScreen();
+    let node: FakeElement | null = null;
+    (win.SaropaScreen as { register(id: string, impl: object): void }).register("reports", {
+      mount(panel: FakeElement) {
+        node = win.document.createElement("button");
+        node.setAttribute("aria-checked", "true");
+        panel.appendChild(node);
+      },
+      update() { /* nothing redrawn: the state did not change the control */ },
+    });
+    send({ type: "init", section: "audit", active: "reports", dev: false, features: {}, strings: kitStrings(),
+      tabs: [{ id: "reports", label: "Reports", count: null }],
+      frame: { project: { name: "p", folder: "D:\\p" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+    send({ type: "tab", tab: "reports", state: {}, version: 1 });
+    node!.setAttribute("aria-checked", "false");
+    kit.optimistic(node!, () => { node!.setAttribute("aria-checked", "true"); });
+    send({ type: "tab", tab: "reports", state: {}, version: 2 });
+    assert.equal(node!.getAttribute("aria-checked"), "true");
+    assert.ok(screen.findAll((n: FakeElement) => n.classList.contains("is-optimistic")).length === 0);
+  });
+
+  it("a fold that showed a fact is countable again once a count replaces it", () => {
+    const { kit } = loadScreen();
+    const fold = kit.fold({ id: "t.f", title: "T", fact: "Draft", children: [] });
+    assert.equal(fold.node.dataset.countless, "true");
+    fold.update({ count: 4, countLabel: "4 items" });
+    assert.equal(fold.node.dataset.countless, undefined);
+    assert.equal(fold.node.dataset.pill, "shown");
+  });
+});

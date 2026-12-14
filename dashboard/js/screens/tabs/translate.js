@@ -113,7 +113,9 @@
 
   /** Count Again: the same refresh the header icon sends, as a button inside the card that failed. */
   function countAgain() {
-    return kit.button({ label: t("translate.failed.again"), busyOnClick: false, onClick: function () { ctx.send({ type: "refresh" }); } });
+    // Fix (review): busyOnClick was off, so the click showed nothing until the check finished. The spinner shows at once
+    // and ends when the tab's next state (the result, drawn in this card) arrives.
+    return kit.button({ label: t("translate.failed.again"), busyOnClick: true, onClick: function () { ctx.send({ type: "refresh" }); } });
   }
 
   /** The body of a part that could not be checked: one plain line, the next step, the log and Open Log. */
@@ -179,7 +181,10 @@
   /** A readiness fix as a button; Restart Background Helper waits while a run of this screen goes (it would end the run). */
   // Secondary, not a link: the fixes are mixed (restart, recheck and reload act; the others navigate), and a link must be navigation only (style guide 5.2).
   function readyFixButton(fix) {
-    const node = kit.button({ label: t("translate.ready.fix." + fix.act), kind: "secondary", busyOnClick: false, onClick: readyFixClick(fix) });
+    // Check Again acts and answers in the card (the readiness rows redraw with the result), so it shows the busy look
+    // at once (style guide 7.9); the rest open a place and answer by opening it.
+    const node = kit.button({ label: t("translate.ready.fix." + fix.act), kind: "secondary", busyOnClick: fix.act === "recheck", onClick: readyFixClick(fix) });
+    // Read once here is enough: the caller remakes the button whenever the run state flips (see the readyFix key).
     if (fix.act === "restart_helper") { node.disabled = busy(); }
     return node;
   }
@@ -195,9 +200,17 @@
     view.readiness.hidden = !r || state.status === "not_checked" || state.status === "unavailable" || !state.translation;
     if (view.readiness.hidden) { return; }
     const fixes = r.items.filter(function (item) { return item.fix && (item.level === "attention" || item.level === "problem"); })
-      .map(function (item) { return { text: readyText(item), label: t("translate.ready.fix." + item.fix.act), onClick: readyFixClick(item.fix) }; });
+      .map(function (item) {
+        const restart = item.fix.act === "restart_helper";
+        // Fix (review): the header's Restart Background Helper stayed pressable during a run, where it ends the run; it is
+        // disabled then, with the reason as its tooltip. The header is redrawn on every state, so this stays live.
+        return { text: readyText(item), label: t("translate.ready.fix." + item.fix.act), onClick: readyFixClick(item.fix),
+          busyOnClick: item.fix.act === "recheck", disabled: restart && busy(), title: restart && busy() ? t("translate.go.busy") : null };
+      });
     // Sentences without a button (a held graphics card) still say what to do, in the header.
-    r.items.filter(function (item) { return !item.fix && item.level === "attention"; })
+    // Fix (review): only an attention line was listed, so a problem with no fix button drew a red mark on the closed
+    // header with no reason beside it. Every line that is not green gives its reason in the header, with its fix when it has one.
+    r.items.filter(function (item) { return !item.fix && (item.level === "attention" || item.level === "problem"); })
       .forEach(function (item) { fixes.push({ text: readyText(item) }); });
     const rows = r.items.map(function (item) {
       const mark = kit.status({ level: item.level, compact: true }).node;
@@ -205,13 +218,32 @@
         el("div", { class: "translate-step-line" }, [mark, el("span", { class: "translate-grow", text: readyText(item) }),
           item.fix ? el("span", { class: "translate-step-fix" }, readyFixButton(item.fix)) : null]),
         // A restart that found a job running says so in this card, never at the top of the screen.
-        item.id === "helper" && r.restartNote ? el("p", { class: "kit-muted", role: "status", text: t("translate.ready.restart." + r.restartNote) }) : null]);
+        item.id === "helper" && r.restartNote ? el("p", { class: "kit-muted", role: "status", text: t("translate.ready.restart." + r.restartNote) }) : null,
+        // A failed restart points at Settings; the place is a button here, never only a name in a sentence.
+        item.id === "helper" && r.restartNote === "failed" ? el("div", { class: "kit-actions" }, readyFixButton({ act: "settings" })) : null]);
     });
     view.readyList.replaceChildren(el("ul", { class: "translate-ready-list", "aria-label": t("translate.ready.title") }, rows));
     // Closed when everything is green; open while something needs attention, so the reason and fix are never hidden.
     view.readyFold.defaultOpen(r.level === "problem" || r.level === "attention");
     view.readyFold.update({ title: t("translate.ready.title"), count: r.items.length, countLabel: kit.tp("translate.ready.count", r.items.length),
       level: r.level, word: t("translate.ready.summary." + r.summary), fixes: fixes });
+  }
+
+  /**
+   * Switch every Restart Background Helper button of the readiness line (row and closed header) to the run state now:
+   * off while a run of this screen goes (a restart would end it, with the reason as the tooltip), on when it ends.
+   * Only properties change, so a progress frame keeps the nodes, their focus and their place.
+   */
+  function syncReadyRestart() {
+    if (!view.readiness) { return; }
+    const label = t("translate.ready.fix.restart_helper");
+    const off = busy();
+    view.readiness.querySelectorAll("button").forEach(function (b) {
+      const words = b.querySelectorAll("span.btn-label")[0];
+      if (!words || words.textContent !== label) { return; }
+      b.disabled = off;
+      if (off) { b.setAttribute("title", t("translate.go.busy")); } else { b.removeAttribute("title"); }
+    });
   }
 
   /** True while the numbered steps before the first run stand where the Translate button is (W3). */
@@ -249,7 +281,9 @@
       engine: openEngines, choose: openEngines, others: openEngines, languages: openLanguages,
       recheck: function () { ctx.send({ type: "refresh" }); }
     }[fix.act] || openEngines;
-    const node = kit.button({ label: label, kind: kind, busyOnClick: false, onClick: open });
+    // Check Again (recheck) shows the busy look until its result arrives in this card (style guide 7.9); the rest
+    // open a place and change nothing.
+    const node = kit.button({ label: label, kind: kind, busyOnClick: fix.act === "recheck", onClick: open });
     // Allow Changes without a token still answers (the op says why nothing changed), but not during a run.
     if (fix.act === "allow") {
       node.disabled = busy();
@@ -774,7 +808,10 @@
     const needsEngine = blocked === "translate.go.blocked" && !writeBlocked() && !stepsShown();
     // The blocking link's own fix stands beside the button (made or removed only when the link changes).
     const block = blocked === "translate.go.not_ready" ? readyBlock() : null;
-    const blockKey = block ? block.id + ":" + block.fix.act : "";
+    // Fix (review): readyFixButton reads busy() once when drawn, so the button kept the disabled state of the frame it
+    // was made in (Restart Background Helper stayed enabled after a run began and could end it; one drawn during a run
+    // stayed disabled after it ended). The run state is part of the key, so the button is remade when it flips.
+    const blockKey = block ? block.id + ":" + block.fix.act + ":" + (busy() ? "run" : "idle") : "";
     if (view.readyFixKey !== blockKey) {
       view.readyFixKey = blockKey;
       view.readyFix.replaceChildren.apply(view.readyFix, block ? [readyFixButton(block.fix)] : []);
@@ -1860,7 +1897,7 @@
       // reads the setup again (the prerequisite check also runs by itself when VS Code gets focus back).
       actions = [el("a", { class: "btn btn-primary tr-link-button", href: PYTHON_URL, title: PYTHON_URL }, [kit.icon("link-external"),
         el("span", { class: "btn-label", text: t("translate.unavailable.get_python") })]),
-        kit.button({ label: t("translate.unavailable.check_again"), icon: "refresh", busyOnClick: false,
+        kit.button({ label: t("translate.unavailable.check_again"), icon: "refresh", busyOnClick: true,
           onClick: function () { ctx.send({ type: "refresh" }); } })];
     } else if (id === "no_tool") {
       // VS Code's folder picker; the extension checks the folder holds the tool before it keeps the choice.
@@ -2025,6 +2062,11 @@
       if (!state || state.status === "not_checked" || state.status === "unavailable") { return; }
       // W9: the language table follows the states (a run on a row is in its state), not each frame.
       drawActions();
+      // Fix (review): the readiness line (its Restart Background Helper buttons, in the rows and in the closed header)
+      // is drawn from the state only, so a run that began or ended in between left those buttons as they were drawn:
+      // enabled during a run (a click ends the run) or still disabled after it. A progress frame never rebuilds a list
+      // (style guide 7.16), so the buttons are switched in place.
+      syncReadyRestart();
       lockPreview();
       // The per-language rows and Open Last Log follow the run's progress.
       drawPanelLive();

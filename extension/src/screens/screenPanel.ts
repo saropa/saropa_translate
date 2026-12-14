@@ -830,6 +830,8 @@ export class ScreenHost {
         const ctx = this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args));
         // While this op runs, a direct question is not drawn: it is redeemed below, so showing it would flash a card.
         const heldBefore = this.confirms.directId(m.tab);
+        // The tab's state version before the op, to tell below whether the op's answer reached the page.
+        const versionBefore = this.versions.get(m.tab) || 0;
         this.directOps.add(m.tab);
         try {
           await this.act(ctx, () => this.controller(m.tab).handle(m.op, m.args, ctx));
@@ -849,6 +851,12 @@ export class ScreenHost {
         if (directId && directId !== heldBefore && this.controller(m.tab).confirm) {
           await this.dispatch(screen, { type: "confirm", tab: m.tab, confirmId: directId });
         } else if (directId) {
+          this.sendTab(m.tab);
+        } else if ((this.versions.get(m.tab) || 0) === versionBefore) {
+          // Fix (review): an op that refused or changed nothing (a switch the tool would not turn on, a pick it kept)
+          // sent no state, so the control the page had already flipped to Saving stayed flipped and disabled until some
+          // later check redrew the tab. A click's answer always arrives: the state as it is now ends the busy look
+          // and puts the control back to what is true.
           this.sendTab(m.tab);
         }
         return;

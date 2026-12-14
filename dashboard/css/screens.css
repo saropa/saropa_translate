@@ -842,7 +842,7 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
   /* Quiet by design (owner): small, muted text on a faint neutral fill, not the loud badge colors. */
   background: var(--screen-hover);
   color: var(--screen-muted);
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: normal;
   line-height: 16px;
 }

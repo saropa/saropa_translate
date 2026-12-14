@@ -265,11 +265,19 @@
     const held = Boolean(before && before !== panel && panel.contains && panel.contains(before));
     try {
       impl.update(states[tab], ctx);
+      // Fix (review): a failure line drawn straight into the panel by an earlier failed update (tabFailed) stayed on
+      // screen for good, even after the tab drew correctly again. A good update takes it off; failures inside cards
+      // are the cards' own and are replaced with their card.
+      Array.prototype.slice.call(panel.children).filter(function (c) {
+        return c.classList && c.classList.contains("kit-inline-error");
+      }).forEach(function (c) { c.remove(); });
     } catch (err) {
       // One broken tab must not take the frame down; the console names it for the tab's builder.
       tabFailed(tab, "update", err, panel);
     }
     kit.clearBusy(panel);
+    // A switch or list that showed its new value before the answer is put back to what this state says (a refusal sends no change).
+    kit.settleOptimistic(panel);
     // One marker per status (owner ruling): every tab's redraw is settled here, so no tab has to
     // remember to quiet a badge or border its outer card already shows.
     kit.settleMarkers(panel);

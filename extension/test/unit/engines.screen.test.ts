@@ -1296,6 +1296,35 @@ describe("engines screen: llama.cpp status card", () => {
     assert.deepEqual(buttons(n), ["Set Up llama.cpp"]);
   });
 
+  // Review fix: a locked card (a step running) dropped every fix button, so the warning stood with no fix (style guide 7.11).
+  it("a card whose step is running keeps its fix button, disabled, with the reason beside it", () => {
+    const busy = { ...card({ server: { found: true, build: 12969, min_build: 12973, new_enough: false } })!, busy: true };
+    const l = showing("download", { llamaStatus: busy });
+    const n = drawn(l);
+    const fix = n.findAll((e) => e.tagName === "button" && e.textContent === "Update llama.cpp")[0];
+    assert.ok(fix, "the warning lost its fix while locked");
+    assert.equal(fix.disabled, true);
+    assert.ok(n.textContent.includes("A step is running; this button works again when it ends."));
+  });
+
+  it("a second fact that shares the first fact's fix points at it instead of standing with none", () => {
+    const st = card({ server: { found: true, build: null, min_build: 12973, new_enough: false },
+      program: { folder: "C:\\tools\\llama", target: "C:\\tools\\llama", found: true, elsewhere: false, error: null, leftover: null } })!;
+    const twin = { ...st, facts: st.facts.map((f) => ({ ...f, level: "problem", fixes: [{ op: "llamaInstall", label: "engines.llamastatus.setup_again" }] })) };
+    const n = drawn(showing("download", { llamaStatus: twin }));
+    assert.equal(n.findAll((e) => e.tagName === "button" && e.textContent === "Set Up Again").length, 1);
+    if (twin.facts.length > 1) { assert.ok(n.textContent.includes("The fix is Set Up Again, above."), n.textContent); }
+  });
+
+  it("no gigabyte figure from the host is formatted with a bare toFixed (a missing one drew nothing and threw)", () => {
+    for (const file of ["engines.js", "benchmark.js"]) {
+      const text = fs.readFileSync(path.join(DASHBOARD, "js", "screens", "tabs", file), "utf8");
+      const bare = text.split("\n").filter((line) => /[A-Za-z]Gb\.toFixed\(/.test(line));
+      assert.deepEqual(bare, [], file);
+      assert.match(text, /function gb\(value\)/);
+    }
+  });
+
   it("first read: a checking badge and one plain line, no buttons", () => {
     const none = { memory: {}, check: () => null } as unknown as Parameters<typeof llamaStatusCard>[0];
     const l = showing("download", { llamaStatus: llamaStatusCard(none) });

@@ -324,9 +324,18 @@
       // Owner ruling: the click is the go-ahead even for a switch that widens what the tool may do, so it always
       // flips and says Saving at once (the host redeems the question itself). The widening sentence stays visible
       // in the row (drawRow), so nothing the old question told the person is lost.
+      // Fix (review): a refusal (or a change that did nothing) sent a state whose section was unchanged, so no redraw
+      // undid this flip and the switch stayed flipped and disabled. The revert runs on the next state for a switch still
+      // on the page; the status line gets back what it showed before "Saving".
+      const was = Array.prototype.slice.call(status.childNodes || status.children);
       node.setAttribute("aria-checked", String(next));
       status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
       node.disabled = true;
+      kit.optimistic(node, function () {
+        node.setAttribute("aria-checked", String(Boolean(row.on)));
+        node.disabled = false;
+        status.replaceChildren.apply(status, was);
+      });
       context.op("toggle", { id: row.id, on: next });
     });
     return node;
@@ -358,6 +367,14 @@
     // One save at a time per row, and none while the project does not allow changes.
     select.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
     kit.listen(select, "change", "settings pickControl: select change", function () {
+      // Fix (review): the list disabled itself and showed "Saving" with no way back when the host refused or changed
+      // nothing (the section was unchanged, so no redraw). The revert restores the chosen value, the list and the status.
+      const was = Array.prototype.slice.call(status.childNodes || status.children);
+      kit.optimistic(select, function () {
+        select.value = String(row.chosen);
+        select.disabled = false;
+        status.replaceChildren.apply(status, was);
+      });
       if (!row.project) {
         // Every list saves on its first change: the row says "Saving" before the extension answers, then
         // Saved or the tool's real error (the outcome note); the list waits meanwhile so a second save cannot overlap.

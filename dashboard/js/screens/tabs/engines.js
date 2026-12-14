@@ -31,6 +31,18 @@
   // How long "Copied" stays on a Copy button before it reads "Copy" again.
   const COPIED_MS = 1600;
 
+  // Style guide 5.2: a button inside a list row is drawn as text, never boxed. These buttons run ops (they are not
+  // navigation links), so the kind is named once here; the link-kind guard in style.guards.test.ts is about standalone choices.
+  const ROW_ACTION = "link";
+
+  /**
+   * A gigabyte figure with one decimal. Fix (review): the figure came straight from the host and was formatted with
+   * toFixed, which throws on a missing value and took the whole card down; a figure that is not a number says "?" instead.
+   */
+  function gb(value) {
+    return typeof value === "number" && isFinite(value) ? value.toFixed(1) : "?";
+  }
+
   /** JSON of a value, to tell whether a part's data changed since it was drawn. */
   function sig(value) {
     return JSON.stringify(value === undefined ? null : value);
@@ -643,9 +655,17 @@
       const next = !s.on;
       // Owner ruling: the click is the go-ahead even for a widening switch, so it always shows Saving at once
       // (the host redeems the question; there is no second card to wait for).
+      // Fix (review): a refused or no-op click left the switch flipped and disabled, because an unchanged row is not
+      // redrawn. The revert runs on the next state for a switch still on the page and restores the status line.
+      const was = Array.prototype.slice.call(status.childNodes || status.children);
       node.setAttribute("aria-checked", String(next));
       status.replaceChildren(kit.spinner(), el("span", { text: ctx.t("engines.settings.saving") }));
       node.disabled = true;
+      kit.optimistic(node, function () {
+        node.setAttribute("aria-checked", String(Boolean(s.on)));
+        node.disabled = false;
+        status.replaceChildren.apply(status, was);
+      });
       ctx.op(op, Object.assign({}, args, { on: next }));
     });
     // A widening switch keeps its catalog sentence visible in the row (it was the question before the click).
@@ -1089,7 +1109,7 @@
       // The one warning of this row: a checked model in use that no other folder holds. The fix is in the sentence
       // (uncheck it, or move it), and the checkbox and Move button are right above. The icon takes the kit's "warn"
       // tone (not a color of its own) so kit.settleMarkers sees it and keeps one marker for the whole framed part.
-      s.warn ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.icon("warning", { tone: "warn" }), el("span", { text: " " + blobsSay(ctx, s.warn) })]) : null,
+      s.warn ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: " " + blobsSay(ctx, s.warn) })]) : null,
       out ? el("div", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
         out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(out.logRef); } }) : null,
@@ -1202,9 +1222,11 @@
   }
 
   /** A button of the larger model's card: gray (the headline keeps the tab's one blue button, style guide 5.2). */
-  function llamaButton(ctx, b) {
+  // `hold` (optional) is the plain reason the button waits (the card's question is open or a step runs); the button is
+  // drawn disabled with that reason as its tooltip, so a warning never loses its fix while the card is locked (7.11).
+  function llamaButton(ctx, b, hold) {
     return kit.button({ label: ctx.t(b.label, b.params || {}), kind: "secondary", busyOnClick: false,
-      title: b.gate ? ctx.t("engines.gate." + b.gate) : null, icon: b.gate === "download" ? "cloud-download" : null,
+      disabled: Boolean(hold), title: hold || (b.gate ? ctx.t("engines.gate." + b.gate) : null), icon: b.gate === "download" ? "cloud-download" : null,
       onClick: function () { ctx.op(b.op, llamaArgs(b)); } });
   }
 
@@ -1216,7 +1238,7 @@
   function llamaSizeRow(ctx, size, locked) {
     // Style guide 3.3: a size is named in plain words with its download size, never by its file code (UD-IQ4_XS).
     const facts = [];
-    if (size.needGb !== null) { facts.push(ctx.t("engines.llamacpp.size.need", { need: size.needGb.toFixed(1) })); }
+    if (size.needGb !== null) { facts.push(ctx.t("engines.llamacpp.size.need", { need: gb(size.needGb) })); }
     facts.push(ctx.t(size.downloaded ? "engines.llamacpp.size.on_pc" : "engines.llamacpp.size.not_on_pc"));
     // A download size not yet compared with the published files is said to be the list's figure (owner: invent nothing).
     if (!size.downloadVerified) { facts.push(ctx.t("engines.llamacpp.size.download_listed")); }
@@ -1226,7 +1248,7 @@
     const pick = size.pick && !locked ? kit.button({ label: ctx.t(size.pick.label, size.pick.params || {}), kind: "secondary",
       busyOnClick: false, onClick: function () { ctx.op(size.pick.op, { quant: size.quant }); } }) : null;
     return el("li", { class: "engines-size", dataset: { quant: size.quant } }, [
-      el("div", { class: "engines-size-head" }, [el("strong", { text: ctx.t(SIZE_KEYS[size.quality], { size: size.downloadGb.toFixed(1) }) }),
+      el("div", { class: "engines-size-head" }, [el("strong", { text: ctx.t(SIZE_KEYS[size.quality], { size: gb(size.downloadGb) }) }),
         size.chosen ? el("span", { class: "engines-role", text: ctx.t("engines.llamacpp.size.chosen") }) : null, now].filter(Boolean)),
       el("span", { class: "engines-small", text: facts.join(" · ") }),
       pick].filter(Boolean));
@@ -1272,16 +1294,23 @@
     // A button offered by two facts is drawn once (the first fact that needs it).
     const drawn = {};
     const locked = Boolean(d.asked) || v.busy;
+    // Fix (review): while the card was locked (its question open, a step running) every fix button was dropped, so a
+    // warning stood with no fix (style guide 7.11). The buttons stay, disabled, and the reason is said in place.
+    const hold = !locked ? null : ctx.t(d.asked ? "engines.llamastatus.locked.asked" : "engines.llamastatus.locked.busy");
     const rows = v.facts.map(function (f) {
-      const fixes = locked ? [] : f.fixes.filter(function (b) {
+      // A fix an earlier fact already offers is not drawn twice; the fact says where it is instead of standing with none.
+      const above = [];
+      const fixes = f.fixes.filter(function (b) {
         const key = b.op + ":" + b.label;
-        if (drawn[key]) { return false; }
+        if (drawn[key]) { above.push(ctx.t(b.label, b.params || {})); return false; }
         drawn[key] = true;
         return true;
       });
       return el("div", { class: "engines-llamastatus-fact", dataset: { level: f.level } }, [
         el("p", { role: f.level === "problem" || f.level === "attention" ? "alert" : "status", text: ctx.t(f.key, f.params) }),
-        fixes.length ? el("div", { class: "kit-actions" }, fixes.map(function (b) { return llamaButton(ctx, b); })) : null]);
+        fixes.length ? el("div", { class: "kit-actions" }, fixes.map(function (b) { return llamaButton(ctx, b, hold); })) : null,
+        hold && fixes.length ? el("p", { class: "kit-muted", text: hold }) : null,
+        !fixes.length && above.length ? el("p", { class: "kit-muted", text: ctx.t("engines.llamastatus.fix_above", { action: above[0] }) }) : null]);
     });
     // The first read: no facts yet, so the spinner badge is joined by one plain line saying what is being read.
     if (!rows.length) { rows.push(el("p", { class: "kit-muted", role: "status", text: ctx.t("engines.llamastatus.checking") })); }
@@ -1308,7 +1337,10 @@
     const actions = function (buttons) {
       const fresh = buttons.filter(function (b) { return !drawnOps[b.op]; });
       fresh.forEach(function (b) { drawnOps[b.op] = true; });
-      return locked || !fresh.length ? null : el("div", { class: "kit-actions" }, fresh.map(function (b) { return llamaButton(ctx, b); }));
+      // Fix (review): a locked card (question open, step running) dropped every fix; the buttons stay, disabled, with the reason said beside them.
+      if (!fresh.length) { return null; }
+      const hold = locked ? ctx.t(asked ? "engines.llamastatus.locked.asked" : "engines.llamastatus.locked.busy") : null;
+      return el("div", { class: "kit-actions" }, fresh.map(function (b) { return llamaButton(ctx, b, hold); }).concat(hold ? [el("span", { class: "kit-muted", text: hold })] : []));
     };
     const body = [v.status ? el("p", { role: "status", text: ctx.t(v.status.key) }) : null];
     // Every warning with its fix directly under it (style guide 7.11).
@@ -1370,7 +1402,7 @@
       if (v.ollama.license) { out.push(muted(ctx.t("engines.llamacpp.license", { license: v.ollama.license }))); }
     }
     out.push(muted(ctx.t("engines.llamacpp.intro")));
-    out.push(el("p", { text: ctx.t("engines.llamacpp.needs", { ram: v.quant.ramGb.toFixed(1) }) }));
+    out.push(el("p", { text: ctx.t("engines.llamacpp.needs", { ram: gb(v.quant.ramGb) }) }));
     if (v.pc.ramGb !== null) { out.push(muted(ctx.t("engines.llamacpp.pc", { ram_gb: v.pc.ramGb }))); }
     // A program that is there but gives no build is not "not installed". When the default view warns about it (with
     // Install llama.cpp), the fact is not said again here; otherwise it is plain information.
@@ -1423,7 +1455,7 @@
           // A token button (Start Ollama) is the kit's own: its click gate, its note, and the mark that lets
           // the run bar's copy step aside. The others are this tab's own ops.
           if (b.token) { return kit.fixButton({ label: ctx.t(b.label), token: b.token, note: b.note }, ctx); }
-          return kit.button({ label: ctx.t(b.label), kind: "secondary", onClick: function () { ctx.op(b.op, b.args || null); } });
+          return kit.button({ label: ctx.t(b.label), kind: ROW_ACTION, busyOnClick: true, onClick: function () { ctx.op(b.op, b.args || null); } });
         })) : null,
         slot("signin")]);
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.signin.title") }, children.filter(Boolean));
@@ -2018,12 +2050,12 @@
         facts ? el("span", { class: "kit-muted", text: " " + facts }) : null,
         // A folder that does not exist yet is plain information with what to do, not a warning.
         r.missing ? el("p", { class: "kit-muted", text: ctx.t(r.missing) }) : null,
-        r.warning ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.icon("warning", { tone: "warn" }), el("span", { text: " " + ctx.t(r.warning) })]) : null,
+        r.warning ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: " " + ctx.t(r.warning) })]) : null,
         r.note ? el("p", { class: "kit-muted", text: ctx.t(r.note.key, r.note.params) }) : null,
         // While a step runs the buttons give way to its status line (one thing at a time on a row).
         r.busy ? el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.folderrow.working") })])
           : r.buttons.length ? el("div", { class: "kit-actions" }, r.buttons.map(function (b) {
-            return kit.button({ label: ctx.t(b.label), kind: "secondary", onClick: function () { ctx.op(b.op, b.args || null); } });
+            return kit.button({ label: ctx.t(b.label), kind: ROW_ACTION, busyOnClick: true, onClick: function () { ctx.op(b.op, b.args || null); } });
           })) : null,
         // What the last step did, right on the row: the result sentence, its log, and Undo for a reversible change.
         out ? el("p", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),

@@ -326,6 +326,18 @@ describe("screen host", () => {
     assert.deepEqual(r.checkRuns, ["prereq", "project"], "no Check button: opening the tab checked");
   });
 
+  // Review fix: an op that refused or changed nothing sent no state, so the control the page had already flipped stayed
+  // flipped and disabled. A click's answer always arrives.
+  it("an op that changes nothing still answers with the tab's state", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    const before = of(p.posted, "tab").length;
+    await p.send({ type: "op", tab: "problems", op: "nothing_changes", args: null });
+    assert.equal(of(p.posted, "tab").length, before + 1, "no state followed the click");
+  });
+
   it("drops messages for another screen's tab and commands off the allow-list", async () => {
     const r = rig();
     r.host.open("problems");

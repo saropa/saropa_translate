@@ -1628,7 +1628,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     for (const mine of [true, false]) {
       // No words from the helper are needed: the code alone decides.
       const l = draw({ phase: "blocked", why: "refused", problems: [], refusal: AGENT_SESSION }, "running", mine);
-      assert.ok(cardOf(l).textContent.includes("Press Restart Background Helper to start a clean one."), cardOf(l).textContent);
+      assert.ok(cardOf(l).textContent.includes("Press Restart Background Helper to start it again."), cardOf(l).textContent);
       assert.equal(buttons(l, "Try Again"), 0);
       // Owner bug: the line said "close VS Code" with no button. Restart Background Helper stops this window's own helper,
       // or one started elsewhere, and starts one with the agent markers removed; it replaces Stop for this line.
@@ -1644,7 +1644,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
       const state = rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state() as Any;
       assert.deepEqual([state.settings.idleSwitch.level, state.settings.idleSwitch.reasons], ["attention", ["idle_blocked"]]);
       const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state());
-      assert.ok(cardOf(l).textContent.includes("it was started from an AI agent session"), cardOf(l).textContent);
+      assert.ok(cardOf(l).textContent.includes("it was started from an AI coding tool"), cardOf(l).textContent);
       assert.ok(!cardOf(l).textContent.includes("Background helper running."));
       assert.equal(buttons(l, "Restart Background Helper"), 1);
     }
@@ -1920,6 +1920,32 @@ describe("settings screen: search, Needs attention, (i) and switches", () => {
     assert.equal(sw.getAttribute("aria-checked"), "false");
     assert.ok(row.textContent.includes("Saving…"));
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "toggle", args: { id: "B29", on: false } });
+  });
+
+  // Review fix: a refusal (or a click that changed nothing) sends a state whose section is unchanged, so nothing redrew the
+  // switch or list that had flipped and disabled itself; the next state now puts them back.
+  it("a switch and a pick the host did not change go back to their saved value on the next state", () => {
+    const state = rig().state();
+    const l = screen(state);
+    const row = l.root.findAll((e) => e.getAttribute("data-row") === "B29")[0];
+    const sw = row.findAll((e) => e.getAttribute("role") === "switch")[0];
+    sw.click();
+    assert.equal(sw.getAttribute("aria-checked"), "false");
+    assert.equal(sw.disabled, true);
+    l.send({ type: "tab", tab: "settings", version: 2, state });
+    const again = l.root.findAll((e) => e.getAttribute("data-row") === "B29")[0].findAll((e) => e.getAttribute("role") === "switch")[0];
+    assert.equal(again.getAttribute("aria-checked"), "true", "the switch stayed flipped after a refusal");
+    assert.equal(again.disabled, false);
+    assert.ok(!l.root.findAll((e) => e.getAttribute("data-row") === "B29")[0].textContent.includes("Saving"));
+    const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-B13")[0];
+    const before = select.value;
+    select.value = "2";
+    select.dispatch("change");
+    assert.equal(select.disabled, true);
+    l.send({ type: "tab", tab: "settings", version: 3, state });
+    const pick = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-B13")[0];
+    assert.equal(pick.disabled, false, "the list stayed disabled after a refusal");
+    assert.equal(pick.value, before);
   });
 
   it("a pick sends its position; a refused switch shows its reason with Open Log; a switch question stands in its row", async () => {

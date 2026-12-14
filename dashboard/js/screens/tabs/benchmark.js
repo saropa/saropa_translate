@@ -26,6 +26,14 @@
   // The gate verdicts of bench-report.v1; anything else reads as not complete.
   const VERDICTS = ["pass", "fail", "incomplete"];
 
+  /**
+   * A gigabyte figure with one decimal. Fix (review): the figure came straight from the host and was formatted with
+   * toFixed, which throws on a missing value and took the whole card down; a figure that is not a number says "?" instead.
+   */
+  function gb(value) {
+    return typeof value === "number" && isFinite(value) ? value.toFixed(1) : "?";
+  }
+
   /** A share (0 to 1) as a percent with one decimal, so 0.4% does not read as 0%. */
   function share(value, ctx) {
     if (typeof value !== "number") { return ctx.t("kit.not_tested"); }
@@ -157,12 +165,12 @@
       // Nothing on this PC can change it, so it is plain information that says what to do instead.
       const sized = typeof blocked.needGb === "number" && typeof blocked.cardGb === "number";
       return el("div", { class: "bench-line" }, el("span", { class: "kit-muted", text: sized
-        ? ctx.t("benchmark.model.too_big", { need: blocked.needGb.toFixed(1), card: blocked.cardGb.toFixed(1) })
+        ? ctx.t("benchmark.model.too_big", { need: gb(blocked.needGb), card: gb(blocked.cardGb) })
         : ctx.t("benchmark.model.too_big_plain") }));
     }
     // Temporary: closing other apps clears it, so the sentence says that first and gives both numbers.
     const known = typeof blocked.needGb === "number" && typeof blocked.freeGb === "number";
-    const text = known ? ctx.t("benchmark.model.memory", { need: blocked.needGb.toFixed(1), free: blocked.freeGb.toFixed(1) })
+    const text = known ? ctx.t("benchmark.model.memory", { need: gb(blocked.needGb), free: gb(blocked.freeGb) })
       : ctx.t("benchmark.model.memory_plain");
     return warning(text, checkAgain(ctx, "again-" + m.id, locked));
   }
@@ -196,9 +204,9 @@
     return el("span", { class: "bench-model-cells" }, [
       el("span", { class: "bench-model-name", text: ctx.t("benchmark.size.level." + s.quality) }),
       el("span", { class: "kit-muted bench-model-tag", text: s.quant, title: ctx.t("benchmark.size.code_why") }),
-      el("span", { class: "bench-model-size", text: ctx.t("benchmark.size.download", { size: s.downloadGb.toFixed(1) }) }),
+      el("span", { class: "bench-model-size", text: ctx.t("benchmark.size.download", { size: gb(s.downloadGb) }) }),
       // Memory is plain information here: closing apps clears it and the model still runs, so it is no warning.
-      typeof s.needGb === "number" ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.need", { need: s.needGb.toFixed(1) }) }) : null,
+      typeof s.needGb === "number" ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.need", { need: gb(s.needGb) }) }) : null,
       s.slowNow && !s.chosen ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.slow_now") }) : null]);
   }
 
@@ -215,7 +223,7 @@
   function sizeMemory(s, ctx, locked) {
     if (!s.chosen || !s.slowNow || s.state !== "downloaded") { return null; }
     const known = typeof s.needGb === "number" && typeof s.freeGb === "number";
-    return warning(known ? ctx.t("benchmark.size.slower", { need: s.needGb.toFixed(1), free: s.freeGb.toFixed(1) })
+    return warning(known ? ctx.t("benchmark.size.slower", { need: gb(s.needGb), free: gb(s.freeGb) })
       : ctx.t("benchmark.size.slower_plain"), checkAgain(ctx, "again-" + s.id, locked));
   }
 
@@ -237,7 +245,7 @@
     if (s.usePc) {
       // The value the button acts on is in its label, so it never reads as an orphan control.
       out.push(act("use-pc-" + s.id, ctx.t("benchmark.size.use_pc", { size: ctx.t("benchmark.size.level." + s.usePc.quality) + ", "
-        + s.usePc.downloadGb.toFixed(1) + " GB" }), locked, function () { ctx.op("useSize", { id: m.id + "@" + s.usePc.quant, at: s.id }); }));
+        + gb(s.usePc.downloadGb) + " GB" }), locked, function () { ctx.op("useSize", { id: m.id + "@" + s.usePc.quant, at: s.id }); }));
     }
     return out;
   }
@@ -658,7 +666,7 @@
       el("div", { class: "bench-picks" }, [pick("quick-model", t("benchmark.quick.model"),
         q.models.map(function (m) { return [m.tag, m.name]; }), q.chosen, locked, function (value) { ctx.op("trialModel", { tag: value }); })]),
       short ? warning(short.needGb !== null && short.freeGb !== null
-        ? t("benchmark.quick.memory", { model: short.name, need: short.needGb.toFixed(1), free: short.freeGb.toFixed(1) })
+        ? t("benchmark.quick.memory", { model: short.name, need: gb(short.needGb), free: gb(short.freeGb) })
         : t("benchmark.quick.memory_plain", { model: short.name }), checkAgain(ctx, "again-quick", locked)) : null,
       q.result ? el("p", { role: "status", text: t("benchmark.quick.result", { model: q.chosenName,
         new: kit.number(q.result.newPassed), old: kit.number(q.result.oldPassed), total: kit.number(q.result.total),

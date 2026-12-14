@@ -540,6 +540,33 @@
     scope.querySelectorAll("button.is-busy").forEach(function (b) { setBusy(b, false); });
   }
 
+  // Control -> the function that puts it back to what the last state said (see optimistic).
+  const optimisticReverts = new WeakMap();
+
+  /**
+   * A control that showed its new value at once (a switch flipped, a list disabled while "Saving" shows) registers
+   * how to put itself back. Fix (review): when the host refused the change or changed nothing, the tab's section
+   * signature was unchanged, so nothing redrew it and the control stayed flipped and disabled for good. The tab's
+   * next state (the host always sends one after a click) runs settleOptimistic, which calls revert for every control
+   * still on the page; a control the redraw replaced is gone from the page and needs no revert.
+   */
+  function optimistic(node, revert) {
+    optimisticReverts.set(node, revert);
+    node.classList.add("is-optimistic");
+  }
+
+  /** Put every optimistic control under scope back to the state it was drawn from (host.js, after a tab redraw). */
+  function settleOptimistic(scope) {
+    scope.querySelectorAll(".is-optimistic").forEach(function (node) {
+      const revert = optimisticReverts.get(node);
+      optimisticReverts.delete(node);
+      node.classList.remove("is-optimistic");
+      if (typeof revert !== "function") { return; }
+      // A revert that throws is reported and drawn in the control's card; the rest still run.
+      guard("kit optimistic revert", revert, function (report) { showError(node, report); })();
+    });
+  }
+
   // ---------------------------------------------------------------- chips
 
   /**
@@ -754,6 +781,9 @@
         counter.textContent = none ? "" : number(n.count);
         // The count is a pill named by its unit (n.countLabel, "4 models"), never a bare number.
         if (!none) { pill(counter, n.count, n.countLabel); }
+        // Fix (review): a fold that once showed a fact stayed marked countless after a count replaced it, so the
+        // "every header has a pill" check was blind to it. A count makes the header countable again; a fact below re-marks it.
+        if (!none) { node.removeAttribute("data-countless"); }
       }
       // A countless fold (form, free text) shows its one key fact in the same pill; the fact wins over a missing count.
       if (n.fact !== undefined && n.fact !== null && n.fact !== "") {
@@ -779,7 +809,7 @@
         fixesNode.hidden = !list.length;
         fixesNode.replaceChildren.apply(fixesNode, list.map(function (f) {
           return el("span", { class: "kit-fold-fix" }, [el("span", { text: f.text }),
-            f.label ? button({ label: f.label, onClick: f.onClick }) : null]);
+            f.label ? button({ label: f.label, onClick: f.onClick, busyOnClick: f.busyOnClick, disabled: f.disabled, title: f.title }) : null]);
         }));
       }
     }
@@ -2631,6 +2661,13 @@
     errorSink = typeof fn === "function" ? fn : null;
   }
 
+  /** The console line of a failure that could not reach the extension; never throws (a page may have no console). */
+  function trace(context, message) {
+    try {
+      if (root.console && typeof root.console.error === "function") { root.console.error("[saropa] " + context + ": " + message); }
+    } catch (inner) { /* nothing left to tell */ }
+  }
+
   /**
    * The page's twin of the extension's reportError: a tab script that catches a failure calls this so the failure
    * reaches the extension's log, Output channel and notification instead of being swallowed. It never throws and
@@ -2647,8 +2684,12 @@
       if (errorSink) {
         errorSink({ context: String(context || ""), message: message || "unknown error", stack: stack });
       }
+      // Fix (review): with no sink (before host.js wires it, or a page without a host) a report went nowhere at all.
+      // The console is the last place left, so the failure is never silent.
+      if (!errorSink) { trace(context, message); }
     } catch (inner) {
-      // Reporting must never throw a second error; the original is still in the console.
+      // Reporting must never throw a second error; the original goes to the console, where it is not lost.
+      trace(context, message);
     }
     return { context: String(context || ""), message: message, text: opts.what ? opts.what : message };
   }
@@ -2685,7 +2726,16 @@
    */
   function guardTick(context, fn, anchor) {
     let shown = "";
-    return guard(context, fn, function (report) {
+    // Fix (review): `shown` was never reset, so a tick that failed, recovered and then failed the same way again drew
+    // nothing the second time (the card had been redrawn without the line, and the text matched the old one). A tick
+    // that works clears it, so the next failure is drawn again; a promise result clears it when it resolves.
+    const recovered = function () { shown = ""; };
+    return guard(context, function () {
+      const out = fn.apply(this, arguments);
+      if (out && typeof out.then === "function") { return out.then(function (value) { recovered(); return value; }); }
+      recovered();
+      return out;
+    }, function (report) {
       if (report.message === shown) { return; }
       shown = report.message;
       const node = typeof anchor === "function" ? anchor() : anchor;
@@ -2721,7 +2771,9 @@
       box.appendChild(node);
       return node;
     } catch (inner) {
-      // Drawing must never throw a second error; the report already reached the extension.
+      // Drawing must never throw a second error; the report already reached the extension, and the console says
+      // the line could not be drawn (a failure that is neither drawn nor logged would be silent).
+      trace("kit showError", String((inner && inner.message) || inner));
       return null;
     }
   }
@@ -2733,7 +2785,7 @@
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,
     icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton, explain: explain,
-    setBusy: setBusy, clearBusy: clearBusy,
+    setBusy: setBusy, clearBusy: clearBusy, optimistic: optimistic, settleOptimistic: settleOptimistic,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
     groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections,
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
