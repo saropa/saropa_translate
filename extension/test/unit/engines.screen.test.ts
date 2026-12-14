@@ -605,6 +605,24 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.ok(fixLine(elsewhere, "not in the chosen folder").textContent.includes("Choose Folder"));
   });
 
+  it("an open Models header whose larger-model expander is closed keeps the warning's sentence and fix under the header", () => {
+    const l = showing("download", { llamacpp: llama({ disk: { kind: "ssd", warning: "not_nvme", free_gb: 400 } }) });
+    const models = section(l, "models");
+    const line = () => byClass(models, "engines-closed-line").find((f) => f.textContent.includes("not NVMe"))!;
+    assert.ok(line(), "the line exists");
+    // Open Models with the larger model's card open (it opens by itself on a warning): the card has the fix, so the line steps aside.
+    byClass(models, "kit-fold-head")[0].click();
+    assert.ok(isOpen(l, "models"));
+    assert.ok(!shown(line()), "card on screen: no second copy under the header");
+    // The person closes the larger model's expander: the header's mark must keep a reason and its button in view.
+    byClass(byClass(models, "engines-more")[0], "kit-fold-head")[0].click();
+    assert.ok(shown(line()), "card hidden: the sentence is under the header");
+    assert.ok(line().textContent.includes("Choose Folder"), line().textContent);
+    // The count beside the header is a pill named by its unit.
+    const pill = byClass(byClass(models, "kit-fold-head")[0], "kit-fold-count")[0];
+    assert.ok(pill.classList.contains("kit-pill") && /models?$/.test(pill.getAttribute("aria-label") || ""), pill.getAttribute("aria-label") || "");
+  });
+
   it("a failed llama.cpp step never offers the Ollama way's download as its retry", () => {
     const row = { ...ollamaRow(), fits: true, installed: false, inUse: false };
     const base = llama({}, [row]);

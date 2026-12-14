@@ -592,6 +592,25 @@ describe("kit: components", () => {
     assert.equal(still.node.textContent, "110");
   });
 
+  it("a fold header's count is a pill named by its unit, with a generic name when no unit is given", () => {
+    const { kit } = load();
+    const named = kit.fold({ id: "f1", title: "Models", count: 4, countLabel: "4 models" });
+    const pill = (named.node as FakeElement).findAll((el) => el.classList.contains("kit-fold-count"))[0];
+    assert.ok(pill.classList.contains("kit-pill"), "drawn as a pill");
+    assert.equal(pill.textContent, "4");
+    assert.equal(pill.getAttribute("aria-label"), "4 models");
+    assert.equal(pill.getAttribute("title"), "4 models");
+    // No unit given: still never a bare number for a screen reader.
+    const plain = kit.fold({ id: "f2", title: "Things", count: 1 });
+    const p2 = (plain.node as FakeElement).findAll((el) => el.classList.contains("kit-fold-count"))[0];
+    assert.equal(p2.getAttribute("aria-label"), "1 item");
+    plain.update({ count: 3 });
+    assert.equal(p2.getAttribute("aria-label"), "3 items");
+    // No count: the pill stays hidden.
+    const none = kit.fold({ id: "f3", title: "None" });
+    assert.ok((none.node as FakeElement).findAll((el) => el.classList.contains("kit-fold-count"))[0].hidden);
+  });
+
   it("the ring has four segments in fixed order, a clean percent and a spoken summary", () => {
     const { kit } = load();
     const r = kit.ring({ label: "German", clean: 90, warnings: 5, broken: 3, missing: 2, cleanPct: "90.0" });

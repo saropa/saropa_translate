@@ -1566,27 +1566,43 @@
     // How many fix lines the box holds; none means nothing to show under the header.
     let lines = 0;
     let fold = null;
-    /** The fixes show only while the section is closed; open, each warning's own control is on screen. */
-    function sync() { fixBox.hidden = !lines || fold.isOpen(); }
+    // One entry per fix line: its element and, when given, a test for "the warning's own card is on screen".
+    let drawnLines = [];
+    /**
+     * A fix line shows while the section is closed. Open, it is hidden only when the warning's own control is on
+     * screen (a line's `inside()` is true). Fix: the Models header kept its warning mark while the section was open
+     * and the larger model's expander inside it was closed, so the mark had no sentence and no button anywhere.
+     * A line with no `inside` keeps the old rule (hidden whenever the section is open).
+     */
+    function sync() {
+      const sectionOpen = fold.isOpen();
+      drawnLines.forEach(function (d) { d.node.hidden = sectionOpen && (!d.inside || d.inside()); });
+      fixBox.hidden = !lines || drawnLines.every(function (d) { return d.node.hidden; });
+    }
     fold = kit.fold({ id: "engines.fold." + name, title: title, class: "engines-fold", onToggle: sync });
     const node = el("div", { class: "engines-section engines-section-" + name }, [fold.node, fixBox]);
     /** Open without remembering it: a click elsewhere asked for something inside. */
     function open() { fold.reveal(); sync(); }
     node.engineReveal = open;
-    return { node: node, body: fold.body, open: open,
+    return { node: node, body: fold.body, open: open, sync: sync,
       defaultOpen: function (on) { fold.defaultOpen(on); sync(); },
-      /** Header level, count and note, and the closed fixes; the lines are rebuilt only when their data changed. */
+      /** Header level, count (a pill named by countLabel) and note, and the closed fixes; the lines are rebuilt only when their data changed. */
       update: function (spec) {
-        fold.update({ level: spec.level, count: spec.count, note: spec.note });
+        fold.update({ level: spec.level, count: spec.count, countLabel: spec.countLabel, note: spec.note });
         const key = sig(spec.fixes.map(function (f) { return [f.text, f.key]; }));
         if (key !== fixSig) {
           fixSig = key;
           fixBox.replaceChildren();
           lines = spec.fixes.length;
+          drawnLines = [];
           spec.fixes.forEach(function (f) {
-            kit.append(fixBox, el("div", { class: "engines-closed-line" }, [el("span", { text: f.text }), f.control ? f.control(open) : null]));
+            const lineNode = el("div", { class: "engines-closed-line" }, [el("span", { text: f.text }), f.control ? f.control(open) : null]);
+            drawnLines.push({ node: lineNode, inside: null });
+            kit.append(fixBox, lineNode);
           });
         }
+        // The tests are refreshed on every update (they are functions, so they are not part of the change key).
+        spec.fixes.forEach(function (f, i) { if (drawnLines[i]) { drawnLines[i].inside = f.inside || null; } });
         sync();
       } };
   }
@@ -1598,14 +1614,15 @@
    * content holds a warning, a question or a running step (style guide 7.11: a warning is never hidden from its
    * fix), and a person's own open or close is remembered by the kit's fold memory.
    */
-  function more(name) {
-    const fold = kit.fold({ id: "engines.more." + name, title: "", class: "engines-more" });
+  function more(name, onToggle) {
+    // onToggle lets the section around it recheck which of its fix lines are still needed under its header.
+    const fold = kit.fold({ id: "engines.more." + name, title: "", class: "engines-more", onToggle: onToggle });
     // A click elsewhere (a link, a question) that needs something inside opens it without remembering the choice.
-    fold.node.engineReveal = function () { fold.reveal(); };
-    return { node: fold.node, body: fold.body, open: function () { fold.reveal(); },
-      /** Header words, the count of what is inside, the worst level inside and whether to start open. */
+    fold.node.engineReveal = function () { fold.reveal(); if (onToggle) { onToggle(true); } };
+    return { node: fold.node, body: fold.body, isOpen: fold.isOpen, open: function () { fold.reveal(); if (onToggle) { onToggle(true); } },
+      /** Header words, the count of what is inside (a pill named by countLabel), the worst level inside and whether to start open. */
       update: function (spec) {
-        fold.update({ title: spec.title, count: spec.count === undefined ? null : spec.count, level: spec.level || null });
+        fold.update({ title: spec.title, count: spec.count === undefined ? null : spec.count, countLabel: spec.countLabel, level: spec.level || null });
         fold.defaultOpen(Boolean(spec.open));
       } };
   }
@@ -1626,8 +1643,10 @@
 
   /** The worst level of the fixes listed, or null: a closed header is marked only when something is wrong. */
   function warnLevel(fixes) {
-    if (fixes.some(function (f) { return f.level === "problem"; })) { return "problem"; }
-    return fixes.length ? "attention" : null;
+    // A line no button or sentence of "what to do" can clear is plain information, so it never raises a mark (style guide 7.11).
+    const marked = fixes.filter(function (f) { return !f.info; });
+    if (marked.some(function (f) { return f.level === "problem"; })) { return "problem"; }
+    return marked.length ? "attention" : null;
   }
 
   /** The fix of the Models section: the first model row with a warning, with the row's own fix. */
@@ -1670,7 +1689,11 @@
     } else if (!w && log) {
       control = closedButton(ctx.t("kit.run.open_log"), "secondary", function () { ctx.openRef(log); });
     }
-    return [{ level: "attention", text: text, key: [b, log, text], control: control }];
+    // The warning's own card is on screen only while the larger model's expander is open; closed (a choice the person
+    // made), the sentence and its button must stay under the Models header or the header's mark has no reason.
+    // With no button to press the sentence is information only: the card names the cause, no mark is raised.
+    // (The caller adds the "is the card on screen" test: only the tab's closure knows its expanders.)
+    return [{ level: "attention", text: text, key: [b, log, text], control: control, info: !control }];
   }
 
   /** The fix of the sign-in section: its state sentence with its first button. */
@@ -2020,9 +2043,15 @@
 
     /** Each section's visibility, header, default and closed-state fixes. */
     function updateSections(ctx, view, shownEngines) {
-      const modelLines = modelFixes(ctx, view).concat(llamaFixes(ctx, view.llamacpp));
+      // A line of the larger model's card is "inside" (its own sentence and button are on screen) only while that
+      // expander is open; closed, the line stays under the Models header so the header's mark keeps its reason.
+      const llamaLines = llamaFixes(ctx, view.llamacpp).map(function (f) {
+        return Object.assign({}, f, { inside: function () { return Boolean(mores.llama && mores.llama.isOpen()); } });
+      });
+      const modelLines = modelFixes(ctx, view).concat(llamaLines);
       sections.models.node.hidden = !view.models.length;
-      sections.models.update({ level: warnLevel(modelLines), count: view.models.length || null, note: "", fixes: modelLines });
+      sections.models.update({ level: warnLevel(modelLines), count: view.models.length || null,
+        countLabel: kit.tp("engines.count.models", view.models.length), note: "", fixes: modelLines });
       // Density limit: closed in every state. While setup is unfinished the Model step above carries its own
       // Download or Try buttons, and a model row with a warning shows its fix under this closed header.
       sections.models.defaultOpen(false);
@@ -2039,7 +2068,8 @@
       const online = onlineFixes(ctx, shownEngines, revealEngine);
       const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
       sections.online.node.hidden = !(shownEngines.length || view.keysNote || (view.hiddenEngines || []).length || switches);
-      sections.online.update({ level: warnLevel(online), count: shownEngines.length || null, note: "", fixes: online });
+      sections.online.update({ level: warnLevel(online), count: shownEngines.length || null,
+        countLabel: kit.tp("engines.count.services", shownEngines.length), note: "", fixes: online });
       const folders = folderFixes(ctx, view);
       sections.folders.node.hidden = !(view.flow.length || view.blobs);
       sections.folders.update({ level: warnLevel(folders), count: null, note: diskNote(ctx, view.blobs), fixes: folders });
@@ -2057,11 +2087,13 @@
           open: warns(llama.level) || Boolean(llama.busy) || Boolean(llama.outcome && !llama.outcome.ok) });
       }
       mores.settings.node.hidden = !settingRows.length;
-      mores.settings.update({ title: ctx.t("engines.models.settings_more"), count: settingRows.length || null, open: false });
+      mores.settings.update({ title: ctx.t("engines.models.settings_more"), count: settingRows.length || null,
+        countLabel: kit.tp("engines.count.models", settingRows.length), open: false });
       const hidden = (view.hiddenEngines || []).length;
       const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
       mores.online.node.hidden = !(laterEngines.length || hidden || switches);
       mores.online.update({ title: ctx.t("engines.online.more"), count: laterEngines.length || null,
+        countLabel: kit.tp("engines.count.services", laterEngines.length),
         level: warnLevel(onlineFixes(ctx, laterEngines, revealEngine)), open: false });
       const data = view.ollamaData || null;
       const program = view.program || null;
@@ -2244,7 +2276,8 @@
       const later = usable.filter(function (m) { return main.indexOf(m) < 0; });
       // The main group's header is hidden by the stylesheet (the "Models" section header is its title) and carries no
       // tone, since the section's own header is marked. No models: no group, so nothing says zero.
-      const groups = main.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: main.length, tone: null, rows: main.map(toRow) }] : [];
+      const groups = main.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: main.length,
+        countLabel: kit.tp("engines.count.models", main.length), tone: null, rows: main.map(toRow) }] : [];
       // Fix: the closed groups were in the main list, above the larger model's block, so that block read as a stray row
       // under "Too big for this PC". They are a second list now, last in the section.
       // One group instead of two: its title says what is inside; each row keeps its own "older" chip or "too big" fit line.
@@ -2252,7 +2285,7 @@
       const laterRows = later.concat(older, tooBig);
       if (laterRows.length) {
         folded.push({ id: "more", title: ctx.t("engines.models.more"), detail: ctx.t("engines.models.more_detail"), count: laterRows.length,
-          tone: null, collapsed: true, rows: laterRows.map(toRow) });
+          countLabel: kit.tp("engines.count.models", laterRows.length), tone: null, collapsed: true, rows: laterRows.map(toRow) });
       }
       models.update(groups);
       // No closed group: the whole part is left out, so it takes no space in the section.
@@ -2304,6 +2337,8 @@
       if (picker) { drawPicker(ctx); }
       updateSections(ctx, view, shownEngines);
       updateMores(ctx, view, laterEngines, settingRows);
+      // The expanders' default states are set just above, so the Models header's lines are checked once more against them.
+      sections.models.sync();
       drawSpeed(ctx, view);
       // A question inside a closed section opens it: the click that asked is answered in view.
       if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
@@ -2345,7 +2380,10 @@
         foldedModels = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.modelgroups" });
         // The service rows past the first few, inside the online expander (its own memory key).
         moreEngines = kit.groupedList({ label: ctx.t("engines.engines.title") });
-        ["llama", "settings", "online", "files", "cleanup", "about"].forEach(function (name) { mores[name] = more(name); });
+        ["llama", "settings", "online", "files", "cleanup", "about"].forEach(function (name) {
+          // The larger model's expander holds a warning the Models header can point to, so its open or close rechecks the header's line.
+          mores[name] = more(name, name === "llama" ? function () { if (sections.models) { sections.models.sync(); } } : undefined);
+        });
         sections.models = section("models", ctx.t("engines.models.title"));
         sections.signin = section("signin", ctx.t("engines.signin.title"));
         // Closed by default: the install checks run by themselves after a download.

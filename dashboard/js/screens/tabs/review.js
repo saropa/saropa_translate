@@ -213,6 +213,8 @@
         count: function (n) {
           count.hidden = n === null || n === undefined;
           count.textContent = count.hidden ? "" : kit.number(n);
+          // A pill named "N items", so the number beside the part's title never reads as part of the title.
+          if (!count.hidden) { kit.pill(count, n); }
         }
       };
     }

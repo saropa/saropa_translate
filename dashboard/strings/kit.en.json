@@ -66,6 +66,8 @@
   "kit.confirm.cancel": "Cancel",
   "kit.confirm.backup": "A backup is kept: {name}",
   "kit.chip.filters": "Filters",
+  "kit.count.items.one": "{count} item",
+  "kit.count.items.other": "{count} items",
   "kit.chip.remove": "Remove the filter {label}",
   "kit.list.select_row": "Select {row}",
   "kit.list.select_group": "Select every row in {group}",

@@ -55,11 +55,14 @@ A failed action now says so where it was clicked, and the steps before translati
 - A refusal of a run put in the helper's line, and of an Activity job control (Pause, Resume, Cancel, Run Now, Resume Line), is now said in the card that was clicked with its button, never at the top of the screen.
 - The agent-session refusal names no environment variable, ends in one period, and offers Open Settings; other refusals end in one period and offer Check Again instead of telling the person to "refresh status, then try again".
 - Notices that told the person to open Setup > Settings now carry Open Settings, and Activity's agent-session line offers Stop Background Helper instead of asking to close VS Code.
+- Every section header count (Setup > Engine "Models 4", "More models 2", fold headers, group headers and the sub-titles of Languages, Overview and Review) is now a pill named by what it counts ("4 models"), never a bare number that reads as part of the name.
+- The Models header on Setup > Engine kept its warning mark with no sentence and no button when the larger-model expander inside it was closed; the sentence and its fix now stay under the header while that expander is closed, and a warning no button can clear is plain information with no mark.
 
 ### Internal
 - `LlamaCppBackend.quant_override` and `RoutingClient(quant_override=)` carry the per-run size on the backend object only (engine settings are never written; `test_llamacpp_bench.py` asserts it); `run_meta.json` gains `quant`, which `bench.resume` compares.
 - `pageGate.withoutAgentMarkers` and `agentRefusalText` twins (`AGENT_REFUSAL_HELPER`, `AGENT_REFUSAL_TERMINAL`, `isAgentRefusal`) mirror `schema.agent_refusal`; `failureOutcome` returns a `fix` button, `TabContext.jobAction` returns a `JobFailure`, and Activity has a `jobs` run slot.
 - `RunState.userStarted` marks runs a person started (`startedByPerson`); `test/unit/refusalWords.test.ts` and `test/unit/runService.queue.test.ts` cover the project name, the mark and the failed-job card.
+- `kit.pill(node, count, label)` is the one count pill (kit.fold `countLabel`, grouped-list `countLabel`); `section()` fix lines take an `inside()` test, and `more()` takes `onToggle`; `screens.kit.test.ts` and `engines.screen.test.ts` cover them.
 
 ---
 

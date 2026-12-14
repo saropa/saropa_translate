@@ -828,7 +828,10 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
 .kit-group-toggle { gap: 4px; font-weight: 600; }
 .kit-chevron { transition: transform 150ms ease-out; }
 .kit-group.is-collapsed .kit-chevron { transform: rotate(-90deg); }
-.kit-group-head .kit-count {
+/* The one count pill (kit.pill): fold headers, group headers and the flat sub-titles share this look, so a count
+   never reads as part of a name ("Models 4"). */
+.kit-group-head .kit-count,
+.kit-pill {
   padding: 0 6px;
   border-radius: 11px;
   background: var(--badge-bg);
@@ -1129,7 +1132,7 @@ html:not(.codicons-ready) .codicon-ellipsis::before { content: "..."; line-heigh
 
 /* High contrast themes give most backgrounds no color, so anything marked only by a fill disappears;
    each gets an outline from the theme's contrast colors. */
-body.vscode-high-contrast :is(.kit-filter, .pr-tag, .kit-group-head .kit-count, .screen-tab-badge, .kit-skel) {
+body.vscode-high-contrast :is(.kit-filter, .pr-tag, .kit-group-head .kit-count, .kit-pill, .screen-tab-badge, .kit-skel) {
   outline: 1px solid var(--screen-contrast);
   outline-offset: -1px;
 }

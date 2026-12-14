@@ -120,7 +120,8 @@
   function section(titleKey, tip, children, count) {
     return el("div", { class: "lang-section" }, [
       el("h3", { class: "lang-sub" }, [el("span", { text: t(titleKey) }),
-        count === null || count === undefined ? null : el("span", { class: "kit-count", text: kit.number(count) }),
+        // The count is the kit's pill, named "N items" for a screen reader, not a bare number.
+        count === null || count === undefined ? null : kit.pill(el("span", { class: "kit-count", text: kit.number(count) }), count),
         tip ? infoTip(tip) : null])
     ].concat(children));
   }

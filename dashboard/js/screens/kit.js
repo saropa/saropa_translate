@@ -172,6 +172,22 @@
     return t(key, Object.assign({}, params || {}, { count: number(count) }));
   }
 
+  /**
+   * The one count pill of every section header (kit.fold, grouped lists, and the flat sub-titles of
+   * Languages, Overview and Review). Fix: a header count was a bare number ("Models 4") that read like part of the
+   * name (Qwen 4) and gave a screen reader only "4". The node is drawn as a pill and named by its unit ("4 models");
+   * with no unit given it still says "4 items", never a bare number. Returns the node for chaining.
+   */
+  function pill(node, count, label) {
+    node.classList.add("kit-pill");
+    const words = label || tp("kit.count.items", count);
+    // title for the pointer, aria-label + role img for the screen reader (a span has no name of its own).
+    node.setAttribute("title", words);
+    node.setAttribute("aria-label", words);
+    node.setAttribute("role", "img");
+    return node;
+  }
+
   /** A whole number with the language's thousands separators ("1,380"); null reads "unknown". */
   function number(value) {
     // "Unknown" is shown as a word, never as 0 (style guide 4).
@@ -644,7 +660,7 @@
 
   /**
    * A collapsible section on the native <details>, so Tab, Enter and Space work without extra code.
-   * spec: {id (remembered by it), title, count, level and word (the header's status, so a closed part
+   * spec: {id (remembered by it), title, count (drawn as a pill), countLabel (its unit, "4 models"), level and word (the header's status, so a closed part
    * never hides a warning), note (a short line on the header), open (default when the user never
    * chose; closed otherwise), class, titleClass, children, onToggle(open)}.
    * Returns {node, body, update(next), isOpen(), setOpen(open), reveal(), defaultOpen(open), restore()}.
@@ -690,6 +706,8 @@
         const none = n.count === null || n.count === undefined;
         counter.hidden = none;
         counter.textContent = none ? "" : number(n.count);
+        // The count is a pill named by its unit (n.countLabel, "4 models"), never a bare number.
+        if (!none) { pill(counter, n.count, n.countLabel); }
       }
       if ("level" in n) {
         badge.update({ level: n.level, word: n.word });
@@ -717,7 +735,7 @@
     // For the header's Expand All button (closedSections): the same act as a click, so a
     // later redraw cannot close the section again, and where the keyboard goes afterwards.
     node.saropaSection = { head: summary, closed: function () { return !isOpen(); }, open: function () { choose(true); } };
-    update({ title: s.title, count: s.count, level: s.level, word: s.word, note: s.note });
+    update({ title: s.title, count: s.count, countLabel: s.countLabel, level: s.level, word: s.word, note: s.note });
     restore();
     return { node: node, body: body, update: update, isOpen: isOpen, setOpen: setOpen,
       reveal: function () { setOpen(true); }, defaultOpen: defaultOpen, restore: restore };
@@ -1108,11 +1126,9 @@
         g.title.textContent = group.title;
         g.counter.set(group.count === undefined ? (group.rows || []).length : group.count);
         // The count's unit ("120 texts") as its tooltip: a bare number does not say what it counts.
-        if (group.countLabel) {
-          g.counter.node.setAttribute("title", group.countLabel);
-        } else {
-          g.counter.node.removeAttribute("title");
-        }
+        // Same pill as a fold header: a group with no unit of its own still reads "N items", not a bare number.
+        const shownCount = group.count === undefined ? (group.rows || []).length : group.count;
+        if (shownCount !== null) { pill(g.counter.node, shownCount, group.countLabel); }
         g.detail.textContent = group.detail || "";
         g.detail.hidden = !group.detail;
         drawFix(g, group);
@@ -2498,7 +2514,7 @@
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
     fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
-    number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
+    number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now
   };

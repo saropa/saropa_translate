@@ -1155,7 +1155,7 @@
         : el("ul", { class: "ov-source-list" }, places);
     return kit.statusFrame(el("li", { class: "ov-note ov-note-group" }, [
       el("div", { class: "ov-note-head" }, [kit.status({ level: g.level, compact: true }).node,
-        el("strong", { text: g.title }), many ? el("span", { class: "kit-count", text: String(g.items.length) }) : null]),
+        el("strong", { text: g.title }), many ? kit.pill(el("span", { class: "kit-count", text: String(g.items.length) }), g.items.length) : null]),
       // A single note says its own specifics; a group says only the kind (its notes differ in a number or a file).
       many ? null : el("p", { class: "kit-muted", text: g.items[0].detail }),
       // Fix: the fallback pointed at "the file named on this card" even for a note that names no file.
