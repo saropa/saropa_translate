@@ -115,6 +115,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The extension package ships the compiled translation memory service (`dart build cli`, the program and its SQLite library), so an installed extension can use the memory without the Dart SDK; packaging without the Dart SDK on PATH leaves it out with a warning.
 
 ### Fixed
+- Resolve Conflict: when the other side's "=1" replaces the kept "one" in a language where "one" also covers 0 (Bengali, French), the kept "one" text becomes "=0" so the merged text passes the exact-form check on its own and nothing needs a person (contacts app_bn.arb, 13 keys).
 - A run no longer writes translation files for languages the project's own language lists leave out (contacts: bg, el, fi, nb, sv were rejected by the project's commit check).
 
 - Problems: the reason beside each text that needs a person to choose after a merge conflict now uses fixed string keys (tie, neither, notes), so the strings-key check and the Problems screen test pass again.

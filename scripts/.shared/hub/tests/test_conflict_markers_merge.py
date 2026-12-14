@@ -113,8 +113,41 @@ class MergeTests(unittest.TestCase):
                 # No "one" beside "=1": that pair is one form in Flutter and fails the validator.
                 self.assertNotIn(" one{", value, value)
                 self.assertIn("other{", value, value)
-            # The explicit singular is first, as English writes it.
-            self.assertTrue(data["familyCount"].startswith("{count, plural, =1{"), data["familyCount"])
+            # familyCount: the kept "one" moved to "=0" (Bengali "one" also covers 0), "=1" follows it.
+            self.assertTrue(data["familyCount"].startswith("{count, plural, =0{"), data["familyCount"])
+            self.assertIn("} =1{", data["familyCount"])
+            # dayLabel: the kept side wrote no "one" at all, so there is nothing to move: "=1" stays first.
+            self.assertTrue(data["dayLabel"].startswith("{count, plural, =1{"), data["dayLabel"])
+
+    def _hard(self, key: str, value: str, locale: str = "bn") -> list[str]:
+        """Check ids of the HARD validator findings of *value* against the English text of *key*."""
+        from hub.validate import HARD, ValidateContext, validate
+        return [f.check_id for f in validate(ENGLISH[key], value, ValidateContext(locale=locale, profile="arb"))
+                if f.severity == HARD]
+
+    def test_fixed_number_singular_gets_zero_from_replaced_one_and_passes_validator(self):
+        """Real shape (13 contacts keys): the "=1" text names a fixed number ("one day"), Bengali "one" also covers 0.
+
+        Without the rule the merged "=1{one day} other{...}" is shown for 0 and the validator hard-fails it
+        (icu.exact_form_shared). The kept "one" text must become "=0" so 0 reads as before, "=1" is the other side's
+        singular, and no "one" stays beside "=1" (selector_overlap). Both orientations.
+        """
+        kept = '  "dayLabel": "{count, plural, one{{count} দিন} other{{count} দিনে}}",\n'
+        other = '  "dayLabel": "{count, plural, =1{এক দিন} one{{count} দিন} other{{count} দিনে}}",\n'
+        for a, b in ((kept, other), (other, kept)):
+            plan = self.plan(_arb(_conflict(a, b)), "bn")
+            value = json.loads(plan.updated)["dayLabel"]
+            self.assertEqual(value, "{count, plural, =0{{count} দিন} =1{এক দিন} other{{count} দিনে}}")
+            self.assertEqual(self._hard("dayLabel", value), [])
+            self.assertEqual(plan.needs_person, ())
+
+    def test_no_zero_added_where_one_is_not_shown_for_zero(self):
+        """German "one" is 1 only: the "=1" replaces "one" and no "=0" is invented (the rule needs a real spread)."""
+        ours = '  "dayLabel": "{count, plural, one{{count} Tag} other{{count} Tage}}",\n'
+        theirs = '  "dayLabel": "{count, plural, =1{ein Tag} one{{count} Tag} other{{count} Tage}}",\n'
+        merged = json.loads(self.plan(_arb(_conflict(ours, theirs)), "de").updated)["dayLabel"]
+        self.assertNotIn("=0{", merged)
+        self.assertIn("=1{ein Tag}", merged)
 
     def test_joiners_prefer_the_side_matching_english_whitespace(self):
         """Ours "," / ";" lose to theirs ", " / "; " (English has the trailing space); no person needed."""

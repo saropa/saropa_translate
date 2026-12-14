@@ -373,6 +373,18 @@ def _merge_plural(key: str, chosen: _Group, other: _Group, judge: _Judge) -> _Gr
         later = set(o_order[o_order.index(sel) + 1:])
         at = next((i for i, (s, _) in enumerate(merged) if s in later), len(merged))
         merged.insert(at, (sel, body))
+    # Bug (contacts app_bn.arb, 13 keys): in Bengali and French the kept "one" also serves 0, so once the explicit
+    # "=1" took its place Flutter showed the "=1" text (a fixed "one hour") for 0 and the validator hard-failed it
+    # (icu.exact_form_shared). Rule: when an incoming "=1" replaced the kept "one" and the merged block would show
+    # that "=1" text for other counts, the replaced "one" text becomes "=0" just before it. The kept text stays
+    # (lossless), 0 reads as before, and "=1" is then shown for 1 alone. "=0" and "one" are not twins, so there is no
+    # overlap. Only done when "=0"/"zero" is absent and the spread is real for this locale (flutter_exact_spread).
+    one_text = dict(c_split[2]).get("one")
+    selectors = tuple(s for s, _ in merged)
+    if ("one" in replaced and one_text is not None and "=0" not in selectors and "zero" not in selectors
+            and 0 in cldr_plurals.flutter_exact_spread(judge.locale, selectors).get("=1", ())):
+        at = next(i for i, (s, _) in enumerate(merged) if s == "=1")
+        merged.insert(at, ("=0", one_text))
     text = c_split[0] + c_split[1] + " ".join(f"{s}{{{b}}}" for s, b in merged) + "}" + c_split[3]
     if judge.passes(key, c_val) and not judge.passes(key, text):
         return chosen
