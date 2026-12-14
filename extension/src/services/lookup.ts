@@ -228,6 +228,27 @@ export function sharedClient(): LookupClient {
 }
 
 /**
+ * The extension folder, found by walking up from *start* to the nearest folder holding package.json.
+ * Why a walk and not a fixed count of "..": the code runs from out/src/services under tsc (the unit
+ * tests) but from the single bundle out/extension.js when packaged, so __dirname sits at a different
+ * depth in each. Falls back to the start folder's parent when none is found (never throws).
+ */
+export function extensionFolder(start: string, exists: (file: string) => boolean = fs.existsSync): string {
+  let folder = path.resolve(start);
+  for (;;) {
+    if (exists(path.join(folder, "package.json"))) {
+      return folder;
+    }
+    const parent = path.dirname(folder);
+    // Reached the filesystem root without a manifest: give up with the nearest sensible folder.
+    if (parent === folder) {
+      return path.resolve(start, "..");
+    }
+    folder = parent;
+  }
+}
+
+/**
  * The lookup context of a file in the window, from the settings. With no file given, the folder of
  * the active editor wins, then the first folder (a focused screen leaves no active editor). Null
  * without a folder or without the tool files.
@@ -243,8 +264,9 @@ export function vscodeContext(file?: unknown): LookupContext | null {
     return null;
   }
   const config = vscode.workspace.getConfiguration("saropaTranslate");
-  // out/src/services -> the extension folder.
-  const extensionPath = path.resolve(__dirname, "..", "..", "..");
+  // The extension folder. Fix: a fixed three-levels-up from __dirname broke in the single bundle
+  // (out/extension.js, one level below the extension folder) and would point at the wrong place.
+  const extensionPath = extensionFolder(__dirname);
   const repo = repoRoot(config.get<string>("repoPath", ""), extensionPath, fs.existsSync);
   if (!repo) {
     return null;

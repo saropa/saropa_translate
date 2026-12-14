@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { ChildProcess, SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
 
-import { LookupClient, LookupContext, LookupService } from "../../src/services/lookup";
+import { LookupClient, LookupContext, LookupService, extensionFolder } from "../../src/services/lookup";
 import { OWNER_GO_ENV } from "../../src/pageGate";
 import { FakeTimers } from "./fakeChild";
 
@@ -109,5 +109,19 @@ describe("lookup service", () => {
     assert.equal((await reply as { ok: boolean }).ok, true);
     service.dispose();
     assert.equal(calls[0].child.killed, true);
+  });
+});
+
+// Fix: the extension folder was three levels above __dirname, wrong in the single bundle (out/extension.js).
+describe("extensionFolder", () => {
+  const root = path.resolve("/ext");
+  const manifest = (file: string) => file === path.join(root, "package.json");
+  it("finds the folder from the tsc layout and from the bundle layout", () => {
+    assert.equal(extensionFolder(path.join(root, "out", "src", "services"), manifest), root);
+    assert.equal(extensionFolder(path.join(root, "out"), manifest), root);
+  });
+  it("falls back to the parent when no manifest is above", () => {
+    const start = path.resolve("/nowhere/out");
+    assert.equal(extensionFolder(start, () => false), path.resolve(start, ".."));
   });
 });

@@ -5,7 +5,8 @@ Run (from the repo root):
     py -3 scripts/build.py package
 
 Steps: remove ``extension/out`` (no stale compiled file can ship), ``npm test``
-(compile and unit tests), copy the root LICENSE next to the manifest and the
+(compile and unit tests), ``npm run bundle`` (esbuild writes the one shipped file,
+``out/extension.js``, that package.json ``main`` names), copy the root LICENSE next to the manifest and the
 Python tool (git-tracked files of ``scripts/`` and ``dashboard/``, plus the
 benchmark test set) into ``extension/tool`` for the duration of the packaging,
 builds the translation memory service into that copy (``build_service``: ``dart build cli``
@@ -13,7 +14,7 @@ in ``tm/`` when the Dart SDK is on PATH; without it the package is made without 
 root CHANGELOG.md), then open the .vsix and refuse it when it lacks the manifest, README
 or changelog, when that changelog differs from the root CHANGELOG.md, holds a file outside
 the allowlist, a local path or a secret, when a relative ``require`` in its
-compiled code names a file it does not hold, or when it does not activate in a
+bundle names a file outside it, when ``main`` is not the bundle, when other extension code ships, or when it does not activate in a
 throwaway VS Code (temp ``--user-data-dir`` and ``--extensions-dir``; needs
 VS Code's ``code`` command on PATH). A refused .vsix is deleted.
 
@@ -34,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath  # zip names are always forward slashes
 import re
 import shutil
 import subprocess
@@ -128,11 +130,10 @@ ALLOWED = (
     r"extension/media/(icon\.png|saropa-translate-activitybar\.svg)",
     # The Get Started walkthrough pages, a translated copy (name.<tag>.md) included.
     r"extension/media/walkthrough/[a-z]+(\.[A-Za-z-]+)?\.md",
-    # The top level and the screen rebuild's folders; without them every package was refused.
-    # Fix: "siblings" was missing here and in .vscodeignore, so 0.2.1 shipped suiteHost.js
-    # without the ./siblings/capture module it requires and the extension did not activate.
-    # Fix (0.5.0): "git" (Translate > Finish and the automatic commit) was missing on both lists too.
-    r"extension/out/src/((screens|checks|services|siblings|git)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
+    # The extension's code ships as ONE esbuild bundle (npm run bundle). Fix: the 147 separate compiled
+    # files under out/src made vsce warn "bundle your extension"; only the bundle is allowed now, so a
+    # stray out/src file, source map or out/test file is refused instead of shipped.
+    r"extension/out/extension\.js",
     # The one runtime dependency: the icon font the screens use, and its license.
     r"extension/node_modules/@vscode/codicons/(dist/codicon\.(css|ttf)|LICENSE)",
 )
@@ -327,17 +328,22 @@ def check_vsix(path: Path, user: str, repo: Path | None = None) -> list[str]:
 
 # ---- guards that the packaged extension can start ----------------------------------
 # Fix: 0.2.1 passed the content check above but did not activate, because a compiled
-# folder (out/src/siblings) was left out of the .vsix. The two guards below look at the
-# built file the way VS Code will: every relative require must resolve inside it, and the
-# extension must activate from it in a throwaway VS Code.
+# folder (out/src/siblings) was left out of the .vsix. The extension is now one bundle, so the
+# guards below look at the built file the way VS Code will: main must be that bundle, nothing
+# else of the extension's JavaScript may ship, and no relative require may point outside it.
 
-# require("./x") and require('../y') as tsc writes them; a non-relative name is a Node
-# built-in or "vscode", which the .vsix does not carry.
+# require("./x") and require('../y') as a bundler leaves them when it kept a module external by
+# mistake; a non-relative name is a Node built-in or "vscode", which the .vsix does not carry.
 REQUIRE = re.compile(r"""\brequire\(\s*(["'])(\.{1,2}/[^"']+)\1\s*\)""")
 # What Node tries for a relative require without an extension, in its order.
 REQUIRE_SUFFIXES = ("", ".js", ".json", "/index.js")
 # The compiled code inside the .vsix; the tool's dashboard scripts run in a webview, not Node.
 COMPILED_PREFIX = "extension/out/"
+# The one file of the extension's own code: package.json main must name it (same file the
+# "bundle" script in extension/package.json writes, and .vscodeignore lists).
+BUNDLE = "extension/out/extension.js"
+# The bundler step, run through the package.json script so the esbuild flags live in one place.
+BUNDLE_SCRIPT = "bundle"
 
 # Seconds. Installing unpacks thousands of tool files; the first start of a fresh profile is slow.
 INSTALL_LIMIT = 300
@@ -404,9 +410,12 @@ ACTIVATION_FAILED = r"Activating extension .?{id}.? failed"
 
 
 def unresolved_requires(path: Path) -> list[str]:
-    """Relative requires in the compiled code of a .vsix that point at no file inside it.
+    """Bundle problems in a .vsix: main is not the bundle, stray extension code, an escaping require.
 
-    Also checks package.json ``main``: a missing entry file fails the same way.
+    Fix: the old check followed every relative require between the 147 compiled files; in a
+    bundle none remain, so it would pass with nothing to verify. The failure it guarded against
+    (a module left out of the package, 0.2.1) is now: the bundle missing, main pointing elsewhere,
+    out/src files shipping beside it, or the bundler leaving a relative require external.
     """
     problems: list[str] = []
     with zipfile.ZipFile(path) as archive:
@@ -417,22 +426,30 @@ def unresolved_requires(path: Path) -> list[str]:
         # No main is a theme-only extension; this one always has it, so its absence is reported too.
         if not main or not _resolves("extension", main, names):
             problems.append(f"extension/package.json: main {main!r} is not in the package")
+        elif posixpath.normpath(posixpath.join("extension", main)) != BUNDLE:
+            # main resolving to some other file would activate unbundled code (or a stale file).
+            problems.append(f"extension/package.json: main {main!r} is not the bundle ./out/extension.js")
+        if BUNDLE not in names:
+            problems.append(f"{BUNDLE}: the bundle is missing from the package")
+        # Extension JavaScript outside the bundle: the out/src tree, or any other loose .js. The tool
+        # payload and the icon font package are not the extension's own code.
         for name in sorted(names):
-            # Only Node code is loaded with require; maps and data are not.
-            if not (name.startswith(COMPILED_PREFIX) and name.endswith(".js")):
-                continue
-            text = archive.read(name).decode("utf-8", errors="replace")
-            folder = name.rsplit("/", 1)[0]
+            if name.startswith("extension/") and name.endswith(".js") and name != BUNDLE \
+                    and not name.startswith(TOOL_PREFIX) and not name.startswith("extension/node_modules/"):
+                problems.append(f"{name}: extension code outside the bundle")
+        if BUNDLE in names:
+            text = archive.read(BUNDLE).decode("utf-8", errors="replace")
             for match in REQUIRE.finditer(text):
-                if not _resolves(folder, match.group(2), names):
+                # The bundle is the only extension file, so a relative require resolves to a file
+                # only when that file is in the package; one that does not escapes it.
+                if not _resolves("extension/out", match.group(2), names):
                     line = text.count("\n", 0, match.start()) + 1
-                    problems.append(f"{name}:{line}: require({match.group(2)!r}) is not in the package")
+                    problems.append(f"{BUNDLE}:{line}: require({match.group(2)!r}) escapes the package")
     return problems
 
 
 def _resolves(folder: str, spec: str, names: set[str]) -> bool:
     """True when the require *spec* written in *folder* names a file in *names* (zip paths)."""
-    import posixpath  # noqa: PLC0415 - zip names are always forward slashes
     target = posixpath.normpath(posixpath.join(folder, spec))
     # A require that climbs out of the extension folder can never be inside the package.
     if not target.startswith("extension/"):
@@ -687,6 +704,14 @@ def main() -> int:
     if _npm_test(npm, env):
         print("package: compile or unit tests failed", file=sys.stderr)
         return 1
+    # Bundle after the tests, which load the tsc output under out/test and out/src: those stay
+    # unshipped, and only this one file (package.json main) is listed in .vscodeignore.
+    if _run([npm, "run", BUNDLE_SCRIPT], env):
+        print("package: the esbuild bundle step failed", file=sys.stderr)
+        return 1
+    if not (EXTENSION / "out" / "extension.js").is_file():
+        print("package: the bundle step wrote no out/extension.js", file=sys.stderr)
+        return 1
     # The list of tool files comes from git; without it nothing safe can be bundled.
     try:
         tool_names = tracked_files(REPO)
@@ -737,7 +762,7 @@ def main() -> int:
         target.unlink()
         print("package: refused, the packaged extension does not start:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
-    print("package: every relative require resolves; the packaged extension activated and opened every tab")
+    print("package: main is the one bundle and nothing escapes it; the packaged extension activated and opened every tab")
     # Moved only now, so a refused package never reaches the project root.
     try:
         target.replace(final)

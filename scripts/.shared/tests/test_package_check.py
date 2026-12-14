@@ -41,7 +41,7 @@ class CheckVsixTests(unittest.TestCase):
         """Allowed names with ordinary text, URLs and environment names are clean."""
         self.assertEqual(self._problems({
             "extension/package.json": '{"url": "https://github.com/x/y.git"}',
-            "extension/out/src/extension.js": "const a = '%LOCALAPPDATA%'; // file:///x",
+            "extension/out/extension.js": "const a = '%LOCALAPPDATA%'; // file:///x",
         }), [])
 
     def test_icon_files_pass_and_icon_source_is_refused(self):
@@ -62,36 +62,33 @@ class CheckVsixTests(unittest.TestCase):
         lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("!media/walkthrough/*.md", lines)
 
-    def test_screen_folders_and_icon_font_pass(self):
-        """The compiled screen folders and the three icon font files ship; the rest of the package does not."""
+    def test_icon_font_passes(self):
+        """The three icon font files ship; the rest of the package does not."""
         self.assertEqual(self._problems({
-            "extension/out/src/screens/tabs/overview.js": "",
-            "extension/out/src/checks/kinds/prereq.js": "",
             "extension/node_modules/@vscode/codicons/dist/codicon.css": "",
             "extension/node_modules/@vscode/codicons/dist/codicon.ttf": "",
             "extension/node_modules/@vscode/codicons/LICENSE": "",
         }), [])
         self.assertEqual(len(self._problems({"extension/node_modules/@vscode/codicons/dist/codicon.html": ""})), 1)
 
-    def test_services_folder_passes(self):
-        """The third compiled subfolder ships too, nested files included."""
-        self.assertEqual(self._problems({
-            "extension/out/src/services/render.js": "",
-            "extension/out/src/screens/protocol.js": "",
-        }), [])
-
-    def test_siblings_folder_passes_and_is_listed(self):
-        """Fix: out/src/siblings was missing from both lists, so 0.2.1 could not load ./siblings/capture."""
-        self.assertEqual(self._problems({"extension/out/src/siblings/capture.js": ""}), [])
+    def test_only_the_bundle_ships_as_extension_code(self):
+        """The one bundle passes; the unbundled out/src tree and its source map are refused and not listed."""
+        self.assertEqual(self._problems({"extension/out/extension.js": ""}), [])
+        for name in ("extension/out/src/extension.js", "extension/out/src/screens/tabs/overview.js",
+                     "extension/out/src/siblings/capture.js", "extension/out/extension.js.map"):
+            self.assertEqual(len(self._problems({name: ""})), 1, name)
         lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
-        self.assertIn("!out/src/siblings/**/*.js", lines)
+        self.assertIn("!out/extension.js", lines)
+        self.assertFalse([l for l in lines if l.startswith("!out/src")], "out/src must not be listed")
 
-    def test_every_compiled_source_folder_is_shipped(self):
-        """Each folder under extension/src compiles into out/src; every one must be on both lists."""
-        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
-        for folder in sorted(p for p in (cmd_package.EXTENSION / "src").iterdir() if p.is_dir()):
-            self.assertIn(f"!out/src/{folder.name}/**/*.js", lines, folder.name)
-            self.assertEqual(self._problems({f"extension/out/src/{folder.name}/x.js": ""}), [], folder.name)
+    def test_bundle_is_the_manifest_main_and_the_script_writes_it(self):
+        """package.json main, the bundle script's outfile and cmd_package.BUNDLE name one file."""
+        manifest = json.loads((cmd_package.EXTENSION / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual("extension/" + manifest["main"].removeprefix("./"), cmd_package.BUNDLE)
+        script = manifest["scripts"][cmd_package.BUNDLE_SCRIPT]
+        self.assertIn("--outfile=" + manifest["main"].removeprefix("./"), script)
+        # vscode is provided by the host, never bundled.
+        self.assertIn("--external:vscode", script)
 
     def test_translated_manifest_text_ships(self):
         """Fix: package.nls.fr.json was on neither list, so the French manifest text never shipped."""
@@ -245,7 +242,7 @@ class CheckVsixTests(unittest.TestCase):
 
     def test_unlisted_file_is_refused(self):
         """Tests, source maps and private notes are not on the allowlist."""
-        for name in ("extension/out/test/unit/a.test.js", "extension/out/src/a.js.map", "extension/CLAUDE.md"):
+        for name in ("extension/out/test/unit/a.test.js", "extension/out/extension.js.map", "extension/CLAUDE.md"):
             self.assertEqual(len(self._problems({name: ""})), 1, name)
 
     def test_paths_secrets_and_user_name_are_refused(self):
@@ -258,10 +255,10 @@ class CheckVsixTests(unittest.TestCase):
 class StartGuardTests(unittest.TestCase):
     """The two guards that the packaged extension can start: requires resolve, activation reported."""
 
-    MANIFEST = '{"publisher": "p", "name": "n", "main": "./out/src/extension.js"}'
+    MANIFEST = '{"publisher": "p", "name": "n", "main": "./out/extension.js"}'
 
     def _unresolved(self, files: dict[str, str]) -> list[str]:
-        """Zip *files* and return the requires that point at nothing inside it."""
+        """Zip *files* and return the bundle problems of the package."""
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "x.vsix"
             with zipfile.ZipFile(path, "w") as archive:
@@ -269,33 +266,51 @@ class StartGuardTests(unittest.TestCase):
                     archive.writestr(name, text)
             return cmd_package.unresolved_requires(path)
 
-    def test_the_0_2_1_failure_is_found(self):
-        """suiteHost.js requiring ./siblings/capture with no such file is reported with its line."""
-        problems = self._unresolved({
-            "extension/package.json": self.MANIFEST,
-            "extension/out/src/extension.js": 'const s = require("./suiteHost");',
-            "extension/out/src/suiteHost.js": '"use strict";\nconst capture_1 = require("./siblings/capture");',
-        })
-        self.assertEqual(problems, ["extension/out/src/suiteHost.js:2: require('./siblings/capture') is not in the package"])
-
-    def test_resolving_requires_pass(self):
-        """A file, a .js, a .json, an index.js and a parent folder all resolve; Node built-ins are skipped."""
+    def test_a_clean_bundle_passes(self):
+        """main on the bundle, Node built-ins and vscode required, tool JavaScript and the icon font ignored."""
         self.assertEqual(self._unresolved({
             "extension/package.json": self.MANIFEST,
-            "extension/out/src/extension.js": "require('./a'); require(\"./b.json\"); require('./c'); require('fs'); require('vscode');",
-            "extension/out/src/a.js": "require('../src/a');",
-            "extension/out/src/b.json": "{}",
-            "extension/out/src/c/index.js": "",
+            "extension/out/extension.js": "const fs = require('fs'); require(\"vscode\");",
+            "extension/tool/dashboard/app.js": "require('./not-node');",
+            "extension/node_modules/@vscode/codicons/dist/x.js": "",
         }), [])
 
-    def test_missing_main_and_escaping_require_are_reported(self):
-        """package.json main must be in the package; a require above the extension folder never is."""
-        problems = self._unresolved({
-            "extension/package.json": self.MANIFEST,
-            "extension/out/x.js": "require('../../../outside');",
-        })
+    def test_missing_bundle_is_refused(self):
+        """Deliberate break: main names a file the package does not hold."""
+        problems = self._unresolved({"extension/package.json": self.MANIFEST})
         self.assertEqual(len(problems), 2, problems)
         self.assertIn("main", problems[0])
+        self.assertIn("bundle is missing", problems[1])
+
+    def test_main_on_another_file_is_refused(self):
+        """main resolving to a file that exists but is not the bundle would activate unbundled code."""
+        problems = self._unresolved({
+            "extension/package.json": '{"main": "./out/src/extension.js"}',
+            "extension/out/src/extension.js": "",
+            "extension/out/extension.js": "",
+        })
+        self.assertTrue(any("not the bundle" in p for p in problems), problems)
+        self.assertTrue(any("outside the bundle" in p for p in problems), problems)
+
+    def test_stray_out_src_file_is_refused(self):
+        """Deliberate break: an out/src file shipping beside the bundle."""
+        problems = self._unresolved({
+            "extension/package.json": self.MANIFEST,
+            "extension/out/extension.js": "",
+            "extension/out/src/suiteHost.js": "",
+        })
+        self.assertEqual(problems, ["extension/out/src/suiteHost.js: extension code outside the bundle"])
+
+    def test_external_relative_require_is_refused(self):
+        """Deliberate break: the bundler left a relative require (the 0.2.1 failure shape), reported with its line."""
+        problems = self._unresolved({
+            "extension/package.json": self.MANIFEST,
+            "extension/out/extension.js": '"use strict";\nconst c = require("./siblings/capture");\nrequire("../../../outside");',
+        })
+        self.assertEqual(problems, [
+            "extension/out/extension.js:2: require('./siblings/capture') escapes the package",
+            "extension/out/extension.js:3: require('../../../outside') escapes the package",
+        ])
 
     def test_activation_report(self):
         """Activation error, inactive, an unregistered command and a tab that failed are each named."""
@@ -381,7 +396,11 @@ class OutputLocationTests(unittest.TestCase):
             (repo / self.NAME).write_bytes(b"stale")
 
             def run(args: list[str], _env: dict[str, str]) -> int:
-                """Stand in for npm test and vsce; vsce writes the zip inside extension/."""
+                """Stand in for npm test, the bundle step and vsce; vsce writes the zip inside extension/."""
+                if args[1:3] == ["run", cmd_package.BUNDLE_SCRIPT]:
+                    # The bundle step must leave the one shipped file where main() looks for it.
+                    (extension / "out").mkdir(exist_ok=True)
+                    (extension / "out" / "extension.js").write_text("", encoding="utf-8")
                 if "--out" in args:
                     # The stale root file is gone before the build starts.
                     self.assertFalse((repo / self.NAME).exists())

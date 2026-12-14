@@ -1,6 +1,6 @@
 # BUG: VS Code extension package ships 994 files, 176 of them JavaScript, and vsce warns to bundle
 
-**Status: Open**
+**Status: Fixed**
 
 Created: 2026-12-14
 Area: Tooling
@@ -101,13 +101,13 @@ Approve adding a bundler dev dependency. No install happens until approved.
 
 ## Changes Made
 
-None yet.
+esbuild dev dependency; `npm run bundle` writes `out/extension.js`; `main` and `.vscodeignore` point at it; `build.py package` runs the bundle after the unit tests; the package check in `cmd_package.py` is bundle-aware; `lookup.ts` finds the extension folder with `extensionFolder`. Result: 848 files (was 994), one extension JavaScript file outside `tool/`, no vsce bundle warning, activation smoke test passed.
 
 ---
 
 ## Tests Added
 
-None yet.
+`scripts/.shared/tests/test_package_check.py` (bundle layout, missing bundle, main on another file, stray out/src file, external relative require); `extension/test/unit/lookup.service.test.ts` (`extensionFolder`).
 
 ---
 

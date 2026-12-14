@@ -18,19 +18,10 @@
 !media/saropa-translate-activitybar.svg
 # The pages of the optional Get Started walkthrough.
 !media/walkthrough/*.md
-!out/src/*.js
-# The rebuilt screens, checks and services (W1-A) compile into folders under out/src.
-!out/src/screens/**/*.js
-!out/src/checks/**/*.js
-!out/src/services/**/*.js
-# The sibling-extension bridge (suiteHost.js requires ./siblings/capture). Fix: 0.2.1 shipped
-# without this folder and failed to activate with "Cannot find module './siblings/capture'".
-# build.py package now also checks that every relative require in the .vsix resolves.
-!out/src/siblings/**/*.js
-# Git for Translate > Finish and the automatic commit (extension.js requires ./git/autoCommit,
-# ./git/finishModel and ./git/gitCli). Fix: the 0.5.0 package run stopped because this folder was
-# not listed, so the .vsix would have failed to activate as 0.2.1 did.
-!out/src/git/**/*.js
+# The extension's own code ships as ONE bundle (npm run bundle: esbuild over src/extension.ts, the
+# vscode module left external). package.json main points at it. The compiled out/src tree, the
+# out/test files and the source map stay out: ** above excludes them and nothing lists them.
+!out/extension.js
 # The Python tool, copied into tool/ only while build.py package runs. The copy step has
 # already left out caches, tests, research, bugs and reports.
 !tool/scripts/**/*.py
