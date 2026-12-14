@@ -51,6 +51,22 @@ describe("job panel", () => {
   });
 });
 
+describe("job panel cause words", () => {
+  // A failed job with a known cause code says the dashboard's plain sentence, not the helper's raw line.
+  it("a failed job with a known cause code shows the plain sentence", () => {
+    const panel = load().jobPanel({ ...JOB, state: "failed", cause: "raw helper line", cause_code: "ollama_not_running" }, false);
+    const shown = text(panel.node);
+    assert.ok(shown.includes("Ollama is not running."), shown);
+    assert.ok(!shown.includes("raw helper line"), shown);
+  });
+
+  // A code the dashboard has no sentence for keeps the helper's own line, so no cause is ever hidden.
+  it("an unknown cause code keeps the helper's own line", () => {
+    const panel = load().jobPanel({ ...JOB, state: "failed", cause: "raw helper line", cause_code: "no_such_code" }, false);
+    assert.ok(text(panel.node).includes("raw helper line"));
+  });
+});
+
 describe("states and times", () => {
   it("coverage tone follows the row, with no threshold", () => {
     const parts = load();

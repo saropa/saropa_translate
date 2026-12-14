@@ -1387,6 +1387,12 @@ async function applySingular(ctx: TabContext): Promise<void> {
         t("Put back the singular wording of {count} texts. The old texts are kept as a backup.", { count: applied.restored })),
       done: t("Undone: the texts are back as they were before the singular wording was put back."), locales });
   }
+  // The tool answered but wrote nothing (every text refused): without a line the click looked like it did nothing
+  // (code review: silent outcome). The line names the cause and the fix: read the backup again to see what is left.
+  if (applied && applied.restored === 0) {
+    notify(ctx, { tone: "warn", anchor: "restore",
+      text: t("Nothing was put back: every text was refused, usually because it changed after the backup. Press Read Backup Again to see what is left.") });
+  }
   // The texts changed, so the backup is read again; what was put back leaves the list.
   await loadRestore(ctx, m.restore.run);
 }

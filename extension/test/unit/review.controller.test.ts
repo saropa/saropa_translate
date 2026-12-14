@@ -1016,13 +1016,28 @@ describe("review tab: every project and restore", () => {
     assert.equal(r.runs[0].resultInTab, true, "the card says a failed read; the run bar does not repeat it");
     assert.equal(r.view().restore!.items!.length, 1);
     await controller.handle("restoreBackup", { ids: [], includeProtected: false }, r.ctx);
-    assert.equal(r.runs.length, 1);
+    // Opening reads the backup, then its dropped singular wording (two reads, nothing written).
+    assert.equal(r.runs.length, 2);
     assert.equal(r.confirms[0].action, "Restore 1 Text");
     await r.click();
-    assert.deepEqual(r.runs[1].args.slice(0, 4), ["restore", "my_app", "--run=r1", "--apply"]);
-    assert.ok(!r.runs[1].args.includes("--include-protected"));
-    // The preview, and its re-read after the restore, are the screen's own runs; the write is the user's.
-    assert.deepEqual(r.runs.map((x) => !!x.auto), [true, false, true]);
+    assert.deepEqual(r.runs[2].args.slice(0, 4), ["restore", "my_app", "--run=r1", "--apply"]);
+    assert.ok(!r.runs[2].args.includes("--include-protected"));
+    // The previews, and their re-reads after the restore, are the screen's own runs; the write is the user's.
+    assert.deepEqual(r.runs.map((x) => !!x.auto), [true, true, false, true, true]);
+  });
+
+  // Code review: a singular apply that the tool answers with zero restored texts must say so, not look like a dead click.
+  it("Restore Dropped Singular Wording says when nothing was written", async () => {
+    const data = { ...reviewData(), backups: [{ run: "r1", savedAt: AT, files: ["lib/l10n/app_de.arb"] }] };
+    const restorePreview = { schema: "restore.v1", run: "r1", refused: null, items: [] };
+    const singular = { schema: "restore.v1", kind: "singular", run: "r1", needs_words: [],
+      items: [{ resource: "lib/l10n/app_de.arb", key: "a", locale: "de", current: "x", after: "y" }] };
+    const applied = { schema: "restore.v1", kind: "singular", restore_run: "s1", restored: 0 };
+    const r = rig({ checks: { review: ok("review", data) }, answer: (run) =>
+      (run.args.includes("--apply") ? { ok: false, code: 1, json: applied } : { json: run.args.includes("--singular") ? singular : restorePreview }) });
+    await controller.handle("restoreOpen", {}, r.ctx);
+    await controller.handle("restoreSingular", {}, r.ctx);
+    assert.match(r.view().notice!.text, /Nothing was put back/);
   });
 
   // steps.ts: no run of the action starts after Stop, the backup's re-read included; the old preview goes and
@@ -1036,7 +1051,7 @@ describe("review tab: every project and restore", () => {
     await controller.handle("restoreOpen", {}, r.ctx);
     await controller.handle("restoreBackup", { ids: [], includeProtected: false }, r.ctx);
     await r.click();
-    assert.equal(r.runs.length, 2, "the preview and the stopped restore only");
+    assert.equal(r.runs.length, 3, "the two previews and the stopped restore only");
     const restore = r.view().restore!;
     assert.equal(restore.loading, false);
     assert.equal(restore.items, null);
