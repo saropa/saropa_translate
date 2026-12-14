@@ -126,6 +126,9 @@ describe("Ollama logs and downloads", () => {
     handleDataOp("dataClean", null, h.ctx);
     assert.equal(h.runs.length, 0);
     assert.ok(h.asked[0].text.includes("304 MB"));
+    // Irreversible (deleted files cannot be restored): the question is NOT direct, so the first click only asks and
+    // the card's confirm button is the go-ahead. Marking it direct would delete on the first click.
+    assert.notEqual(h.asked[0].direct, true);
     await runDataPending(h.asked[0].data as DataPending, h.ctx);
     assert.deepEqual(h.runs[0].args, ["engines", "ollama-data", "--clean", "--format", "json"]);
     assert.ok(!h.runs[0].ownerGo);
@@ -134,6 +137,8 @@ describe("Ollama logs and downloads", () => {
   it("Clear Current Log asks, then restarts Ollama with the go-ahead", async () => {
     const h = harness(() => ({}));
     handleDataOp("dataClearLog", null, h.ctx);
+    // Irreversible as well (the log is deleted): the first click asks, it never acts.
+    assert.notEqual(h.asked[0].direct, true);
     await runDataPending(h.asked[0].data as DataPending, h.ctx);
     assert.deepEqual(h.runs[0].args, ["engines", "ollama-data", "--clean", "--current-logs", "--format", "json"]);
     assert.equal(h.runs[0].ownerGo, true);
@@ -145,6 +150,8 @@ describe("Ollama logs and downloads", () => {
     assert.equal(h.asked.length, 0);
     handleDataOp("dataDeleteCopy", { path: BACKUP }, h.ctx);
     assert.ok(h.asked[0].text.includes(BACKUP));
+    // An irreversible delete keeps asking; it is never redeemed by the first click.
+    assert.notEqual(h.asked[0].direct, true);
   });
 
   it("an unfinished move offers Finish Recovery and nothing else that changes files", () => {

@@ -801,6 +801,9 @@ describe("engines controller: run bars, failures and confirmations belong to the
     // The host fills the anchor from controller.anchor; the controller itself leaves it unset.
     assert.equal(c.asked.length, 1);
     assert.equal(c.asked[0].action, "Update Ollama");
+    // Owner ruling: Update Ollama is reversible enough for one click, so its question is direct and the host
+    // redeems the click at once (no second card).
+    assert.equal(c.asked[0].direct, true);
   });
 
   it("the download question gives the size once and does not restate the model or the command", async () => {
@@ -1055,6 +1058,14 @@ describe("engines: the sign-in switch", () => {
     assert.equal(c.asked.length, 0);
     await controller.handle("signin", { mode: "on" }, c.ctx);
     assert.equal(c.runs.length, 0);
+    // Owner ruling: both directions are reversible (Turn On restores what Turn Off removes), so the question is
+    // direct: the host redeems the switch's click at once, with no second card.
+    assert.equal(c.asked.length, 1);
+    assert.equal(c.asked[0].direct, true);
+    const off = card(facts("on", ["off"]));
+    await controller.handle("signin", { mode: "off" }, off.ctx);
+    assert.equal(off.asked.length, 1);
+    assert.equal(off.asked[0].direct, true);
     assert.equal(controller.anchor!("signin", { mode: "on" }, c.ctx), "signin");
     for (const [mode, go] of [["on", true], ["off", false]] as const) {
       const k = card(facts("off", ["on"]), { clicked: true, data: { kind: "signin", mode } });

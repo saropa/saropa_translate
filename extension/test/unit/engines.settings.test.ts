@@ -119,6 +119,9 @@ describe("engines settings (settings UI plan step 7)", () => {
     await r.op("setting", { id: "B58", on: true });
     assert.equal(r.asked[0].text, "Any program that can set environment variables can then supply an access code.");
     assert.equal(r.runs.length, 0);
+    // Owner ruling: the switch's click is the go-ahead (reversible), so the question is direct; the host redeems it
+    // at once and the sentence is shown in the switch's own row. Without the mark a second card would be needed.
+    assert.equal(r.asked[0].direct, true);
     await r.click();
     assert.deepEqual(r.runs[0].args, ["settings", "set", "shared", "shared.keys_from_env", "true"]);
     await r.op("setting", { id: "B58", on: false });

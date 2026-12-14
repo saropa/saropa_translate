@@ -874,6 +874,56 @@ class ItemListCliTests(CliCase):
         self.assertEqual(code, 0, err)
         self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*.arb")}, before)
 
+    def _errors_log(self) -> str:
+        """The error log's text in a log folder private to this test (empty when nothing was written)."""
+        from hub import crash  # noqa: PLC0415
+
+        path = crash.errors_log_path()
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def test_failed_close_of_an_interrupted_removal_is_logged_and_the_answer_still_comes(self):
+        """The run close that follows a failed removal used to fail silently; now the failure is logged.
+
+        Pins both halves: the close error reaches errors.log (so the unverified run can be found by its id), and it
+        never replaces the original failure, which still produces the interrupted answer with Undo.
+        """
+        import log_layout  # noqa: PLC0415
+
+        self.add_keys({"spareKey": "Spare"}, {"spareKey": "Ersatz"})
+        self.register()
+        logs = self.tmp / "logs"
+        with mock.patch.dict("os.environ", {log_layout.LOG_DIR_ENV: str(logs)}), \
+                mock.patch("hub.cli.keyscan.c6_writer", self._fail_second_write()), \
+                mock.patch("hub.cli.keyscan.end_run", side_effect=OSError("close refused")):
+            code, out, err = self.items_run([{"resource": self.APP_EN, "key": "unusedKey"},
+                                             {"resource": self.APP_EN, "key": "spareKey"}])
+            text = self._errors_log()
+        self.assertEqual(code, 1, err)
+        doc = json.loads(out)
+        # The original failure (not the close failure) is what the answer reports.
+        self.assertIn("disk gone", doc["interrupted"])
+        self.assertTrue(doc["backup_run"])
+        self.assertIn("keyscan end_run keyscan-", text)
+        self.assertIn("close refused", text)
+
+    def test_failed_close_before_any_write_is_logged_and_the_original_error_goes_up(self):
+        """With nothing written the original error is raised unchanged, and the failed close is still on record."""
+        import log_layout  # noqa: PLC0415
+
+        self.register()
+
+        def boom(*_a, **_k):
+            raise RuntimeError("disk gone")
+        logs = self.tmp / "logs2"
+        with mock.patch.dict("os.environ", {log_layout.LOG_DIR_ENV: str(logs)}), \
+                mock.patch("hub.cli.keyscan.c6_writer", lambda *a, **k: boom), \
+                mock.patch("hub.cli.keyscan.end_run", side_effect=OSError("close refused")):
+            with self.assertRaises(RuntimeError) as caught:
+                self.items_run([{"resource": self.APP_EN, "key": "unusedKey"}])
+            text = self._errors_log()
+        self.assertEqual(str(caught.exception), "disk gone")
+        self.assertIn("close refused", text)
+
     def test_error_in_a_later_file_keeps_undo_for_the_files_written(self):
         """Review (keyscan_review): a stop before the last file was reached still leaves a working Undo.
 

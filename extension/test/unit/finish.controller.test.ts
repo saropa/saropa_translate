@@ -705,12 +705,12 @@ describe("finish: the commit check", () => {
   const FOLDER = path.resolve("proj");
 
   /** A context with the reports check's commit check data and recorded runs and questions; no Git, no child. */
-  function rig(guardChange = "guard.preview", outcome: Record<string, unknown> = {}) {
-    const asked: { text: string; action: string; data?: unknown; anchor?: string }[] = [];
+  function rig(guardChange: string | Record<string, unknown> = "guard.preview", outcome: Record<string, unknown> = {}) {
+    const asked: { text: string; action: string; data?: unknown; anchor?: string; direct?: boolean }[] = [];
     const runs: { args: string[]; writesProject?: boolean }[] = [];
     const requested: string[] = [];
     let data: unknown = null;
-    const reports = { folder: "r", toolReports: null, files: [], total: 0, guard: fixture("guard.absent"), guardChange: fixture(guardChange),
+    const reports = { folder: "r", toolReports: null, files: [], total: 0, guard: fixture("guard.absent"), guardChange: typeof guardChange === "string" ? fixture(guardChange) : guardChange,
       readme: null, gate: null, gateOptions: { everyProblem: false, missing: false, orphans: false } };
     const ctx = {
       t, tab: "finish", project: { name: "p", folder: FOLDER }, dev: false, translation: true, option: () => false,
@@ -740,6 +740,27 @@ describe("finish: the commit check", () => {
     assert.equal(r.runs[0].writesProject, true);
     assert.equal(r.state().guard.note?.code, "installed");
     assert.ok(r.requested.includes("reports"));
+  });
+
+  // Pins the one-click rule (owner ruling): adding or removing the hook is reversible by the opposite button, so the
+  // question is marked direct and the host redeems the first click at once; without the mark a second card would
+  // appear and the first click would do nothing visible.
+  it("the question for adding and for removing the commit check is direct: the first click is the go-ahead", async () => {
+    const add = rig();
+    await controller.handle("guardInstall", null, add.ctx);
+    assert.equal(add.asked.length, 1);
+    assert.equal(add.asked[0].direct, true);
+    // The redeemed click then writes the hook, as for a drawn card.
+    await add.click();
+    assert.deepEqual(add.runs[0].args, ["guard", FOLDER, "install", "--json"]);
+    const preview = fixture<{ preview: Record<string, unknown> }>("guard.preview");
+    const remove = rig({ ...preview, installed: true, preview: { ...preview.preview, action: "remove" } });
+    await controller.handle("guardRemove", null, remove.ctx);
+    assert.equal(remove.asked.length, 1);
+    assert.equal(remove.asked[0].action, "Remove Commit Check");
+    assert.equal(remove.asked[0].direct, true);
+    await remove.click();
+    assert.deepEqual(remove.runs[0].args, ["guard", FOLDER, "remove", "--json"]);
   });
 
   it("asks nothing when the tool would refuse, and shows the refusal before any click", async () => {

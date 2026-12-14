@@ -170,6 +170,12 @@ class ClientTests(_Base):
         self.assertIsNone(before.llamacpp_quant)
         self.assertEqual(sorted((p.name, p.read_bytes()) for p in hub_root.rglob("*") if p.is_file()), files_before)
 
+    def test_no_quant_override_leaves_the_backend_on_the_stored_choice(self):
+        """Without --quant the built backend is untouched: no override is set, so the stored or automatic size is used."""
+        c = self.client()
+        self.assertIsNone(c.quant_override)
+        self.assertIsNone(c._llama().quant_override)
+
     def test_unknown_quant_override_refuses_the_start(self):
         """A size the list lacks is a refusal (the model is skipped), never a silent fall back to another size."""
         with self.assertRaises(OllamaError):

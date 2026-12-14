@@ -138,6 +138,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Tests for the go-between under `-I` (`hub/tests/test_engines_detach_isolated.py`), the error log flood guard, fail-closed redaction and pipe handling (`hub/tests/test_crash.py`), the quiet app database (`hub/tests/test_active_store_quiet.py`), and the other fixes above in their own test files.
 
 ---
+- Tests for the one-click paths (commit check, switches, sign-in; irreversible deletes still ask), the failed process list report, the test-count child exit record, the safe_read sites (json_io, audit_coverage, followups, manifest migration, display parse, JSON scalar), the keyscan close-failure log and the no-override llama.cpp backend.
 
 ## [0.9.1] - 2026-12-14
 
