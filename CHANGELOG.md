@@ -166,6 +166,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Fix This Language: Check Result clears a halted flow only when that run checked every brief and the flow had made every planned brief; a stopped or failed check, or a part that was never made, keeps the halt and its Try Again note, and the unmade part is not counted as left for a translator.
 - Brief for AI Tool: a re-make passes the first run as the chain root only after the first brief was checked, a follow-up passes it too, a saved brief after a window reload restores the chain's first run, and a first run the hub no longer knows makes one fresh brief with a plain note saying Undo now covers only later edits.
 - Brief for AI Tool: Check Result is offered beside a withheld Undo only when reading again can clear it; a file edited since, a missing backup folder or an unchecked first brief keep their own Open File or Open Folder button instead.
+- Brief for AI Tool: Undo AI Edits stays available after a window reload for follow-up and re-made briefs (`handover list` now returns `root_run`), a re-made brief whose first brief was never checked records the first run at its first check so Undo works, and the "first brief never checked" text says what to do.
 
 ### Updated
 

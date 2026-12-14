@@ -77,7 +77,10 @@ def _listed(manifest: dict, hub: Path) -> dict:
             "locale": manifest["locale"], "language": manifest["language"], "part": manifest["part"],
             "parts": manifest["parts"], "items": len(manifest["items"]), "generated_at": manifest["generated_at"],
             "json": str(folder / store.BRIEF), "md": str(folder / store.MARKDOWN),
-            "backup_run": manifest["backup_run"], "last_check": store.last_check(hub, manifest["project"], manifest["id"])}
+            "backup_run": manifest["backup_run"],
+            # Fix: the list carried only backup_run, so a reloaded extension took a chained brief's own run as its
+            # Undo run while check names the chain's first run. root_run is that run: the manifest's, else its own.
+            "root_run": check.chain_run(manifest), "last_check": store.last_check(hub, manifest["project"], manifest["id"])}
 
 
 def _do_plan(plan: build.Plan, args) -> int:
@@ -127,7 +130,9 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
     made: list[dict] = []
     failure = None
     # A follow-up joins the chain of the brief it follows: one Undo (the first brief's run) for the whole chain.
-    chain = ({"follow_up_of": old["id"], "root_run": old.get("root_run") or old["backup_run"]}
+    # chain_run is the one rule shared with ``list``/``check``: the old brief's root_run, or for a legacy manifest
+    # without one (a chain of one) its own run. The extension passes the listed root_run, so both always agree.
+    chain = ({"follow_up_of": old["id"], "root_run": check.chain_run(old)}
              if args.from_brief else {})
     try:
         backup_root = Path(args.backup_root) if args.backup_root else default_root()

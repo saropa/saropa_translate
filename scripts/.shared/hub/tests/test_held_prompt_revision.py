@@ -73,9 +73,6 @@ class HeldAcrossPromptBumpTests(unittest.TestCase):
         self.assertFalse(runner._brand_probe(Config, PLAIN)())  # noqa: SLF001
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class PlainTextSetMaintainedTests(unittest.TestCase):
     """A PROMPT_VERSION bump must come with a review of PLAIN_TEXT_SAME_AS (fails until the reviewer says so)."""
@@ -91,3 +88,7 @@ class PlainTextSetMaintainedTests(unittest.TestCase):
     def test_current_version_is_never_listed_as_older(self):
         # The current version listed as "older" would release nothing and hide a wrong edit of the set.
         self.assertNotIn(PROMPT_VERSION, PLAIN_TEXT_SAME_AS)
+
+
+if __name__ == "__main__":
+    unittest.main()

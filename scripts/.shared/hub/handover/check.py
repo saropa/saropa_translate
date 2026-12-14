@@ -328,6 +328,9 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
     * any other hash is a hand edit (or an AI edit after this brief's check): Undo stays off and the file is
       named, as for a first brief, so it is never overwritten.
 
+    A first run with no record (never checked) is recorded by this brief's first check that finds a change (see
+    the comment in the body); without a change the reason says to check again after the AI tool edits.
+
     A first record that is missing or damaged cannot be advanced: Undo is withheld with a plain reason.
     """
     own, first = run_dir(manifest), run_dir(manifest, block["run_id"])
@@ -341,10 +344,20 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
             block["reason"] = t("handover.check.undo.chain_gone")
             return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
         if not (first / file_undo.WRITTEN).is_file():
-            # Split from "damaged": the first brief was simply never checked, so no record of what its edit left
-            # exists and the AI tool's edits cannot be told from hand edits.
-            block["reason"] = t("handover.check.undo.chain_unchecked")
-            return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
+            # The first brief was never checked (typical for a re-made brief: Try Again before any Check Result), so
+            # no record of what its edit left exists. Fix: this used to withhold Undo for good, because every later
+            # check found the same missing record. Now the first check of this brief that finds a change records the
+            # current state of its files into the first run, exactly as a first brief's first check does, so Undo
+            # restores the state before the first brief's edit and later checks have a record to compare with.
+            # The files the first run holds no copy of cannot be restored from it, so they are left out of the record.
+            keep = tuple(sorted(f for f in files if RunBackup(Path(manifest["backup_root"]), manifest["project"],
+                                                              block["run_id"]).path_for(f).is_file()))
+            if not changed or not keep:
+                # Nothing of this brief changed yet: there is nothing to record, so the reason says what to do.
+                block["reason"] = t("handover.check.undo.chain_unchecked")
+                return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
+            file_undo.finish(file_undo.FileRun(RunBackup(Path(manifest["backup_root"]), manifest["project"],
+                                                         block["run_id"]), root, keep))
         recorded, _outside = file_undo._written(first)  # noqa: SLF001 - same package; one reader of the format
         mine = file_undo._written(own)[0] if (own / file_undo.WRITTEN).is_file() else {}  # noqa: SLF001
     except (BackupError, OSError):

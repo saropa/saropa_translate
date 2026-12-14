@@ -94,6 +94,10 @@ such case and each `edited_after_check` set adds a warning with id `undo_record`
 is gone); the backup folder is therefore always a clickable action. `undone` is true when the first run (or this brief's own run) was undone. A follow-up made before
 this rule has no `root_run` and is treated as a chain of one.
 
+First run never checked (typical for a brief re-made with `--root-run` before Check Result ran on the first brief, or a follow-up of an unchecked brief): the first run has no `written.json`. The first check of the new brief that finds a change records the current hashes of its files into the first run (the same rule as a first brief's first check; files the first run holds no backup copy of are left out), so Undo is offered, names the first run and restores the state before the first brief's edit; later checks compare with that record. A hand edit made before that first check is attributed to the AI tool, as it is for any first brief. Until a change is found there is nothing to record: `available` is false and `reason` says to let the AI tool edit and then choose Check Result (warning `undo_record`, fix `open_folder`).
+
+Fallback for `make --from-brief` on a brief without `root_run` (made before chains existed): the new brief's `root_run` is the old brief's own `backup_run` (a chain of one). This is the same value `list` reports as that brief's `root_run`, which is what the extension passes back, so hub and extension agree; an explicit `--root-run` wins.
+
 | Field | Meaning |
 |---|---|
 | `verdict` | `all_fixed`, `some_open`, `nothing_changed` (every text untouched) or `undone` |
@@ -129,4 +133,6 @@ go-ahead).
 ## `list` -> `handover-list.v1`
 
 `briefs[]` newest first: `id`, `group`, `title`, `locale`, `language`, `part`, `parts`, `items`, `generated_at`,
-`json`, `md`, `backup_run`, `last_check` (`generated_at`, `verdict`, `counts`, `summary` of the newest check, or null).
+`json`, `md`, `backup_run`, `root_run`, `last_check` (`generated_at`, `verdict`, `counts`, `summary` of the newest check, or null).
+
+`root_run` is the run `check` names as the brief's Undo (`undo.run_id`): the manifest's `root_run` when present, otherwise the brief's own `backup_run`. A client that remembers a brief after a reload must take its Undo run from `root_run`, never from `backup_run`.

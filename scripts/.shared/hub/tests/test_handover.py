@@ -238,7 +238,7 @@ class MakeTests(_Base):
         self.assertEqual(doc["schema"], "handover-list.v1")
         self.assertEqual(len(doc["briefs"]), 3)
         self.assertEqual(list(doc["briefs"][0]), ["id", "group", "title", "locale", "language", "part", "parts",
-                                                  "items", "generated_at", "json", "md", "backup_run", "last_check"])
+                                                  "items", "generated_at", "json", "md", "backup_run", "root_run", "last_check"])
         self.assertIsNone(doc["briefs"][0]["last_check"])
 
 
@@ -452,21 +452,89 @@ class CheckTests(_Base):
         self.assertIsNone(result.refused)
         self.assertEqual((self.project / FR_FILE).read_bytes(), original)
 
-    def test_follow_up_chain_with_no_first_record_withholds_undo_with_a_reason(self):
-        """When the first run's record is gone, attribution is impossible: no Undo button, and the reason says so."""
-        follow, _original = self._follow_up()
+    def test_follow_up_chain_with_no_first_record_records_it_at_the_first_change(self):
+        """A first run never checked (no written.json) is recorded by the follow-up's first check that finds a change.
+
+        Bug: every check returned chain_unchecked, so Undo stayed off for good. Now the first change is recorded
+        into the first run, Undo names it, and it restores the state before the first brief's edit.
+        """
+        follow, original = self._follow_up()
         (self.backups / "my_app" / self.brand["backup_run"] / file_undo.WRITTEN).unlink()
         self.edit_french(brandLine="Saropa Lints est prêt")
         doc = self.check(follow)
+        self.assertTrue(doc["undo"]["available"], doc["undo"])
+        self.assertEqual(doc["undo"]["run_id"], self.brand["backup_run"])
+        self.assertTrue((self.backups / "my_app" / self.brand["backup_run"] / file_undo.WRITTEN).is_file())
+        # A later check keeps the record and still offers Undo; the command really restores the original.
+        self.assertTrue(self.check(follow)["undo"]["available"])
+        result = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertIsNone(result.refused)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), original)
+
+    def test_follow_up_chain_with_no_first_record_and_no_change_says_what_to_do(self):
+        """With no first record and nothing changed yet there is nothing to record: the reason says to check after the edit."""
+        follow, _original = self._follow_up()
+        (self.backups / "my_app" / self.brand["backup_run"] / file_undo.WRITTEN).unlink()
+        doc = self.check(follow)
         self.assertFalse(doc["undo"]["available"])
-        # Never-checked first brief reads differently from a damaged record, with no raw exception text.
-        self.assertIn("never checked", doc["undo"]["reason"])
+        self.assertIn("choose Check Result", doc["undo"]["reason"])
+        self.assertNotIn("follow-up", doc["undo"]["reason"])
         self.assertNotIn("undo", [a["id"] for a in doc["next_actions"]])
         # The backup folder is a clickable action with the same path as its warning.
         folder = str(self.backups / "my_app" / self.brand["backup_run"])
         self.assertIn(("open_folder", folder), {(a["id"], a.get("path")) for a in doc["next_actions"]})
         self.assertEqual([(w["fix"], w["path"]) for w in doc["warnings"] if w["id"] == "undo_record"],
                          [("open_folder", folder)])
+
+    def test_remade_brief_before_the_first_was_checked_can_still_undo(self):
+        """``make --root-run`` before the first brief was ever checked: the re-made brief's check arms Undo for the chain."""
+        original = (self.project / FR_FILE).read_bytes()
+        # The AI edit of the first brief happens, but nobody checks it; the brief is re-made against the first run.
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        again = self.make("--root-run", self.brand["backup_run"])["briefs"][0]
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(again)
+        self.assertTrue(doc["undo"]["available"], doc["undo"])
+        self.assertEqual(doc["undo"]["run_id"], self.brand["backup_run"])
+        result = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertIsNone(result.refused)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), original)
+
+    def test_list_returns_root_run_of_the_manifest_or_the_briefs_own_run(self):
+        """``list`` names the Undo run: root_run for a chained brief, its own backup_run when the manifest has none."""
+        follow, _original = self._follow_up()
+        rows = {r["id"]: r for r in self.run_json("list")["briefs"]}
+        self.assertEqual(rows[follow["id"]]["root_run"], self.brand["backup_run"])
+        self.assertEqual(rows[self.brand["id"]]["root_run"], self.brand["backup_run"])
+        # It is the same run the check names as Undo.
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        self.assertEqual(self.check(follow)["undo"]["run_id"], rows[follow["id"]]["root_run"])
+        # A legacy manifest without root_run lists its own run.
+        path = Path(follow["json"]).parent / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["root_run"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        rows = {r["id"]: r for r in self.run_json("list")["briefs"]}
+        self.assertEqual(rows[follow["id"]]["root_run"], follow["backup_run"])
+
+    def test_follow_up_of_a_legacy_brief_takes_the_legacy_brief_own_run_as_root(self):
+        """A follow-up of a manifest without root_run joins a chain of one: root_run is that brief's own backup_run.
+
+        The same value ``list`` reports as the brief's root_run, which is what the extension passes back, so the
+        hub fallback and the extension never disagree about which run Undo restores.
+        """
+        follow, _original = self._follow_up()
+        path = Path(follow["json"]).parent / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["root_run"], data["follow_up_of"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        listed = {r["id"]: r for r in self.run_json("list")["briefs"]}[follow["id"]]["root_run"]
+        # The old brief still has a problem to follow up on (it was never fixed).
+        third = self.make("--from-brief", follow["id"])["briefs"][0]
+        manifest = json.loads((Path(third["json"]).parent / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["root_run"], follow["backup_run"])
+        self.assertEqual(manifest["root_run"], listed)
+        self.assertEqual(manifest["follow_up_of"], follow["id"])
 
     def test_follow_up_chain_with_a_damaged_first_record_says_damaged_without_raw_text(self):
         """A record that exists but cannot be read is "damaged"; the card never shows the exception or a path."""

@@ -239,6 +239,21 @@ class HandoverEndToEnd(unittest.TestCase):
         self.assertEqual(len(done["files"]), 1)
         self.assertIn("1 file is back", done["summary"])
 
+    def test_remade_brief_of_an_unchecked_first_brief_listed_and_undone(self):
+        """Re-make against a never-checked first run: ``list`` names the first run and the re-made check's Undo restores it."""
+        original = (self.project / RU).read_bytes()
+        first = self.handover("make", "--group", "wrong_script")["briefs"][0]
+        self.edit(RU, open="Otkryt dokument")
+        again = self.handover("make", "--root-run", first["backup_run"], "--group", "wrong_script")["briefs"][0]
+        listed = {r["id"]: r for r in self.handover("list")["briefs"]}
+        self.assertEqual(listed[again["id"]]["root_run"], first["backup_run"])
+        self.edit(RU, open="Открыть файл")
+        checked = self.handover("check", "--brief", again["id"])
+        self.assertTrue(checked["undo"]["available"])
+        self.assertEqual(checked["undo"]["run_id"], listed[again["id"]]["root_run"])
+        self.restore(first["backup_run"])
+        self.assertEqual((self.project / RU).read_bytes(), original)
+
     def test_undo_refused_for_unapproved_project_writes_nothing(self):
         """The write gate: an unapproved project is never restored, even with a recorded brief run."""
         made = self.handover("make", "--group", "wrong_script")
