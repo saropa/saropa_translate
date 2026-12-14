@@ -105,6 +105,9 @@ import { offers } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 // The Failed translations card: the report for an AI made after every check, its Copy, Open and Paste Fixes.
 import { FAILED_ANCHOR, copyFailed, dismissFailed, failedView, pastedAnswer } from "./problemsFailed";
+// The Brief for AI Tool card: the texts no rule can fix, briefed for the developer's own AI coding tool, then checked.
+import { checkBrief, copyBrief, dismissBriefNote, handoverAnchor, handoverView, makeBrief, meaningLocales,
+  queueBrief, undoBrief } from "./problemsHandover";
 import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
 import { ImportOptions, prepareImport, reviewHooks } from "./review";
 import { issueOfRow, toolFixable } from "./issuesModel";
@@ -112,6 +115,9 @@ import { modelLabel, queueArgs, selectionJson } from "./reviewModel";
 // The History filter is the Issues record drawn inside this screen: its controller runs with a context of its own
 // (historyCtx), the way Overview's Repairs needed card does (cardCtx). Fix N Problems also runs its project-file step.
 import { controller as issuesTab, fixProjectFiles, issuesState } from "./issues";
+
+/** The ops of the Brief for AI Tool card; each names its card (`card`) so its lines stay in it. */
+const BRIEF_OPS = ["makeBrief", "followupBrief", "copyBrief", "checkBrief", "undoBrief", "queueBrief", "meaningBrief", "dismissBrief"];
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 // Edit, It's Fine, Allow This Difference, Add to Glossary and Check Meaning with Model moved to the For Translators tab
@@ -158,12 +164,22 @@ const CONTROLS: ControlSpec[] = [
   // A held answer that used the same words for one as for many, kept as it is on one click (backup and Undo).
   { fn: "set.accept_held", label: "Accept as Is", gate: "write" },
   // Plan 4.7a R-P1 to R-P3: every problem (or the shown or ticked ones) in one file for an AI; read only.
-  { fn: "problems_export", label: "Export for AI", gate: "read" },
+  { fn: "problems_export", label: "Brief for AI Tool", gate: "read" },
   // The Failed translations card (owner, 2026-12-13): the report is made by itself after every check; Copy for AI and
   // Open Report read it; Paste Fixes and Import Fixes bring the answers back through the same import as below.
   { fn: "failed_report", label: "Failed translations", gate: "auto" },
-  { fn: "failed_report", label: "Copy for AI", gate: "read" },
+  { fn: "failed_report", label: "Brief for AI Tool", gate: "read" },
   { fn: "failed_report", label: "Open Report", gate: "read" },
+  // The Brief for AI Tool card (plan non_native_fix_flow.md Decisions 5 and 6): the plan is made by itself after every
+  // check; making a brief backs up the listed files first (the hub's backup folder, never the project); Check Result
+  // reads the project again; Undo AI Edits restores the brief's backup run; Queue for Next Run only marks texts.
+  { fn: "handover.plan", label: "Texts for an AI tool", gate: "auto" },
+  { fn: "handover.make", label: "Brief for AI Tool", gate: "read" },
+  { fn: "handover.make", label: "Copy Brief", gate: "read" },
+  { fn: "handover.make", label: "Open Brief File", gate: "read" },
+  { fn: "handover.check", label: "Check Result", gate: "read" },
+  { fn: "restore", label: "Undo AI Edits", gate: "write" },
+  { fn: "levels.queue", label: "Queue for Next Run", gate: "write" },
   { fn: "import_overrides", label: "Paste Fixes", gate: "write" },
   { fn: "import_overrides", label: "Import Fixes", gate: "write" },
   // R-P10: the AI's answers come back through the same import as Review's, with who wrote them (--origin).
@@ -749,6 +765,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
     historyFocus: mem.historyFocus ?? null,
     // The Failed translations card: the newest report for an AI, made after every check, and its past reports.
     failed: failedView(ctx),
+    // The Brief for AI Tool card: one card per brief of the hub's plan, with its made brief and checked result.
+    handover: handoverView(ctx),
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -1783,7 +1801,7 @@ async function acceptAsTranslated(ctx: TabContext, token: string | null): Promis
  */
 function importOptions(ctx: TabContext): ImportOptions {
   return {
-    notFile: (file) => ctx.t("{file} is not a corrections file. Use Export for AI, fill its overrides list, then import it.", { file }),
+    notFile: (file) => ctx.t("{file} is not a corrections file. Use Brief for AI Tool, fill its overrides list, then import it.", { file }),
     empty: (file) => ctx.t("{file} has no corrected texts. Fill its overrides list, then import it again.", { file }),
     checked: (json) => {
       replaceRefused(memoryOf(ctx), refusedRows(json));
@@ -3472,6 +3490,50 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "dismissFailed":
       dismissFailed(ctx);
       return;
+    // The Brief for AI Tool card. Making a brief and checking a result write only into the tool's own folders (the
+    // backup and the saved brief), never the project, so neither needs the write gates; Undo AI Edits and Queue for
+    // Next Run write translation files or the queue, so they pass the same gates as every write here.
+    case "makeBrief":
+    case "followupBrief": {
+      const card = typeof record(args).card === "string" ? record(args).card as string : "";
+      await makeBrief(ctx, projectArg(ctx), card, op === "followupBrief");
+      return;
+    }
+    case "copyBrief":
+      await copyBrief(ctx, String(record(args).card ?? ""));
+      return;
+    case "checkBrief":
+      await checkBrief(ctx, projectArg(ctx), String(record(args).card ?? ""));
+      return;
+    case "undoBrief":
+      if (outdatedRefused(ctx) || writeBlocked(ctx)) {
+        return;
+      }
+      await undoBrief(ctx, projectArg(ctx), String(record(args).card ?? ""));
+      return;
+    case "queueBrief":
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      await queueBrief(ctx, projectArg(ctx), String(record(args).card ?? ""));
+      return;
+    case "meaningBrief": {
+      // A model run: the same question and go-ahead as Check Meaning with Model on a row (the click confirms it).
+      if (!ctx.translation) {
+        dismissBriefNote(ctx, String(record(args).card ?? ""));
+        setNotice(ctx, "neutral", ctx.t("This build of Saropa Translate runs no models, so Check Meaning with Model is not offered."));
+        return;
+      }
+      const locales = meaningLocales(ctx, String(record(args).card ?? ""));
+      if (locales.length) {
+        ask(ctx, ctx.t("Compare the meaning of {languages} with English? This runs a model on this PC and needs your go-ahead each time. Nothing is changed in the project.",
+          { languages: locales.join(", ") }), ctx.t("Check Meaning with Model"), { kind: "meaning", locales });
+      }
+      return;
+    }
+    case "dismissBrief":
+      dismissBriefNote(ctx, String(record(args).card ?? ""));
+      return;
     case "pasteFixes": {
       // Paste Fixes: the AI's answer from the clipboard, through the same check, write, refusals and Undo as Import
       // Corrections. The gate first, so a refused write never reads the clipboard.
@@ -3944,6 +4006,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     const a = record(args);
     const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
     // The Failed translations card's buttons (Copy for AI, Paste Fixes, Import Fixes): their lines stay in that card.
+    // The Brief for AI Tool card's buttons: their run bar, question and lines stay in that brief's own card.
+    if (BRIEF_OPS.includes(op) && typeof a.card === "string") {
+      return handoverAnchor(a.card);
+    }
     if (op === "copyFailed" || op === "pasteFixes" || op === "dismissFailed" || (op === "importCorrections" && a.from === FAILED_ANCHOR)) {
       return FAILED_ANCHOR;
     }

@@ -326,6 +326,15 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("brands.switch_off", "languages"),
   control("brands.switch_on", "languages"),
   control("brands.forget", "languages"),
+  // Problems' Brief for AI Tool card: the plan and the saved briefs are read by themselves after every check; a click
+  // makes a brief (a backup of the listed files first, the tool's own folders only) and Check Result reads the project
+  // again. Undo AI Edits is the restore below; Queue for Next Run is levels.queue.
+  auto("handover.plan", "problems", { by: "checks/kinds/handover.ts" }),
+  auto("handover.list", "problems", { by: "checks/kinds/handover.ts" }),
+  control("handover.make", "problems", { flags: [{ flag: "--group", by: "screens/tabs/problemsHandover.ts" },
+    { flag: "--locale", by: "screens/tabs/problemsHandover.ts" }, { flag: "--part", by: "screens/tabs/problemsHandover.ts" },
+    { flag: "--from-brief", by: "screens/tabs/problemsHandover.ts" }] }),
+  control("handover.check", "problems", { flags: [{ flag: "--brief", by: "screens/tabs/problemsHandover.ts" }] }),
   // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked
   // texts go on as --key, --locale and --resource, so one text can be put back alone.
   // Problems' Undo on a Fix result line restores that Fix run (plan 4.7a R-P13). Compare Models' Undo restores an
@@ -478,12 +487,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("daemon.signals", "settings", { dev: true }),
   // WS25: the MCP server is started by VS Code itself through the extension's server definition.
   // Hub backends whose screens are not built yet: pinned as known gaps so the list only shrinks (owner rule R34).
-  without("handover", null, "missing", "Brief for AI Tool: the command works, no screen offers it yet"),
   without("mcp", null, "none", "VS Code starts it for its agents through the extension's MCP server definition"),
   // Backend commands with no screen yet. "none" (not "missing") is the narrowest value the inventory test
   // accepts: "missing" would also need the pinned MISSING list and a docs/SIDEBAR_UNWIRED_FUNCTIONS.md row,
   // and no screen is invented here.
-  without("handover", null, "none", "no screen yet; writes briefs for an AI coding tool, backs up the listed files first, and never writes a translation file"),
 ];
 
 /** The row for an id, or undefined (a ControlSpec naming no row is a defect). */

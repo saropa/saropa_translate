@@ -199,7 +199,7 @@ interface Tab {
 
 /** Functions no screen offers. Adding one here needs a reason; wiring one removes it. */
 // Known gaps: commands whose hub backend exists and whose screen is not built yet.
-const MISSING: string[] = ["handover"];
+const MISSING: string[] = [];
 
 describe("screen controls (registry.TABS)", () => {
   const tabs = Object.values(loadRegistry().TABS as object) as Tab[];
@@ -289,7 +289,9 @@ describe("flags a screen passes (inventory flags)", () => {
     // import_overrides: Problems' Accept as Translated passes --accept-english.
     llamacpp: "llamacpp", import_overrides: "import_overrides",
     // repair: Problems' Revert to English passes --revert-script (wrong-script translations back to English).
-    repair: "repair" };
+    repair: "repair",
+    // handover: Problems' Brief for AI Tool passes --group, --locale, --part, --from-brief and --brief (problemsHandover.ts).
+    handover: "handover" };
   const flagged = INVENTORY.filter((e) => e.flags?.length);
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {
