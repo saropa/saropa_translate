@@ -211,12 +211,13 @@ class TagAndChatTests(unittest.TestCase):
 class DoubledWordTests(unittest.TestCase):
     """The report's doubled words reach review (garble.doubled, loop.doubled, soft)."""
 
-    def test_hindi_double_is_soft(self):
-        """A Hindi word written twice in a row is a warning, never a refusal."""
-        # Inside a longer sentence the repeat stays a warning (below half the text, so loop.echo does not apply).
+    def test_hindi_double_inside_a_sentence_is_refused(self):
+        """A Hindi word written twice in a row inside a longer sentence is the hard loop.adjacent (validator 18)."""
+        # Below half the text, so loop.echo does not apply; the English has no repeat, so the repeat is a defect.
         got = found("Remove this contact from the list now please", "इस संपर्क को हटाएं हटाएं कृपया अभी सूची", "hi")
-        self.assertEqual(got.get("loop.doubled"), SOFT)
+        self.assertEqual(got.get("loop.adjacent"), HARD)
         self.assertNotIn("loop.echo", got)
+        self.assertNotIn("loop.doubled", got)
 
     def test_hindi_word_twice_as_the_whole_text_is_refused(self):
         """Fix: "नहीं नहीं" for "No" is now the hard loop.echo (validator 14), which replaces the soft note."""

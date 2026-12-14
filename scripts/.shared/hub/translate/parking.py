@@ -60,7 +60,7 @@ HOLD_NUMBER_OUTSIDE = "plural_number_outside"
 # same request gives the same answer, so it is not sent again until the English, model or prompt changes.
 # Stable: stored in park records and compared as is; never reworded.
 HOLD_SINGULAR_KEPT = "plural_singular_kept"
-# The hold code of a text whose only hard findings are repeated words (loop.echo, loop.run), again after the retry
+# The hold code of a text whose only hard findings are repeated words (loop.echo, loop.run, loop.adjacent), again after the retry
 # that named the defect: the same request repeats the same loop. A person repairs it, keeps it as it is (a correct
 # text the check misreads) or asks again. Stable: stored in park records and compared as is; never reworded.
 HOLD_REPEAT = "repeated_words"
@@ -69,7 +69,7 @@ HOLD_CODES: frozenset[str] = frozenset({HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT,
 # The holds whose kept answer a person may write as it is (Accept as Is).
 ACCEPTABLE_HOLDS: frozenset[str] = frozenset({HOLD_SINGULAR_KEPT, HOLD_REPEAT})
 # The checks of a repeated-words hold.
-LOOP_IDS: frozenset[str] = frozenset({"loop.echo", "loop.run"})
+LOOP_IDS: frozenset[str] = frozenset({"loop.echo", "loop.run", "loop.adjacent"})
 # ``previous_hash`` of a park over a text the file did not hold, so Accept as Is can tell it is still absent.
 NO_TEXT = "none"
 # The check whose number-outside case is held.

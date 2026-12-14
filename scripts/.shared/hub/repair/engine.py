@@ -276,7 +276,7 @@ _HARD_CHECKS = frozenset(HARD_IDS)
 _MARKUP_TOKEN_CHECKS = frozenset({"parity.count", "parity.pair_order", "markup.spacing"})
 # The checks of a repeated-word or runaway answer: a garbage row with only these has nothing else wrong, so it is
 # either collapsed (repeat_fix) or reverted to English (revert.revertable_repeats), never left listed only.
-LOOP_CHECKS = frozenset({"loop.echo", "loop.run", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"})
+LOOP_CHECKS = frozenset({"loop.echo", "loop.run", "loop.adjacent", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"})
 
 
 def candidate(row: Row) -> fixes.Fix:

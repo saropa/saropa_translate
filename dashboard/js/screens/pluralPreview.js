@@ -57,7 +57,8 @@
     ["loop.repeat", "pluralPreview.problem.repeats"],
     // The two broken forms of the same fault read the same.
     ["loop.echo", "pluralPreview.problem.repeats"],
-    ["loop.run", "pluralPreview.problem.repeats"]
+    ["loop.run", "pluralPreview.problem.repeats"],
+    ["loop.adjacent", "pluralPreview.problem.repeats"]
   ];
   // Error reason keys from the reply -> the screen's own line.
   const REASONS = {

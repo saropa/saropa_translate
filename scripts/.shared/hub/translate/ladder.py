@@ -72,6 +72,7 @@ from hub.prompts import PROMPT_VERSION, builder, units
 from hub.prompts import encode as enc
 from hub.prompts import modes as md
 from hub.spans import IcuBlock, Parsed, Span
+from hub.translate import parking
 from hub.validate import HARD, Finding, ValidateContext, finding, validate
 from hub.validate.format import has_words
 from hub.validate.icu import outside_case
@@ -151,7 +152,8 @@ def _looped_answer(level, unit, outcome) -> str | None:
     hard = [f for f in outcome.findings if f.severity == HARD]
     if outcome.text is None or outcome.problems or not hard or len(level.units()) != 1:
         return None
-    if any(f.check_id not in ("loop.echo", "loop.run") for f in hard):
+    # Every repeated-word check (parking.LOOP_IDS is the one list of them), so a held text carries its answer.
+    if any(f.check_id not in parking.LOOP_IDS for f in hard):
         return None
     return units.assemble(level, {unit.path: outcome.text})
 

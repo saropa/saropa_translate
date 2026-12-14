@@ -46,6 +46,8 @@ PLAN_HARD = (
     "length.blowup",
     # Added after the plan: a space beside a [[x]] token dropped (validator version 16).
     "markup.spacing",
+    # Added after the plan: a word said twice in a row at any weight (validator version 18).
+    "loop.adjacent",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
              # Added after the plan: the owner's "extra form is noted" ruling.

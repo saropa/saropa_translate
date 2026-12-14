@@ -58,7 +58,7 @@ _BY_CHECK: dict[str, str] = {
     "empty": GARBAGE, "residue.mask": GARBAGE, "residue.qmark": GARBAGE, "leak.prompt": GARBAGE,
     "leak.think_token": GARBAGE, "invented.phrase": GARBAGE, "known_bad": GARBAGE, "loop.repeat": GARBAGE,
     # The two hard loop checks sit with the soft one they were split from.
-    "loop.echo": GARBAGE, "loop.run": GARBAGE,
+    "loop.echo": GARBAGE, "loop.run": GARBAGE, "loop.adjacent": GARBAGE,
     "length.ratio": GARBAGE, "length.blowup": GARBAGE, "label.infinitive": GARBAGE,
     "dnt.count": BRAND,
     "script.variant": SCRIPT, "script.foreign_letters": SCRIPT, "script.wrong": SCRIPT,

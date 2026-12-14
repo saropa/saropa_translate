@@ -17,6 +17,10 @@ Hard (the value can never be right; the English never has it):
 * ``loop.echo``: a word said twice in a row that takes half the text or more
   ("Dublin" -> "دبلن: دبلن"). Not ported from contacts: from its bug report
   ``contacts_mt_all_adjacent_word_repeat_loops``.
+* ``loop.adjacent``: a word said twice in a row at any share of the text, also across a real line
+  break, where the English does not repeat a word (validator version 18). It replaces the
+  equal-neighbor case of the soft ``loop.doubled`` (a new id: an id never moves between hard and
+  soft). The answer is held and asked again, never edited.
 
 Soft (reported for review, never blocking):
 
@@ -401,15 +405,22 @@ def _adjacent(text: str, left_end: int, right_start: int) -> bool:
     return bool(_ECHO_GAP.fullmatch(gap)) and not any(c in gap for c in _SENTENCE_END)
 
 
-def _after_span(text: str, start: int) -> bool:
-    """True when the word at *start* is glued to a protected span (a line end), as a suffix is."""
+def _after_span(text: str, start: int, span_char: str = "\n") -> bool:
+    """True when the word at *start* is glued to a protected span (a line end), as a suffix is.
+
+    *span_char* is what stands for a span in *text*: a line end for ``echo_span``, a marker
+    of its own for ``adjacent_span`` (where a line end is a real line break, not a span).
+    """
     head = text[:start]
     if head.endswith(_HYPHENS):
         head = head[:-1]
-    return head.endswith("\n")
+    # A marker of its own is padded with a space on each side (SPAN_MARK); the line end is not.
+    if span_char != "\n":
+        head = head.rstrip(" ")
+    return head.endswith(span_char)
 
 
-def _echo_excused(text: str, english: str, lang: str, first, second) -> bool:
+def _echo_excused(text: str, english: str, lang: str, first, second, span_char: str = "\n") -> bool:
     """True when this pair of equal words is correct in the value (the report's correct values)."""
     # The language's own reduplication ("sik sik", German "Sie sie").
     if _real_double(first[1].lower(), second[1], lang):
@@ -422,7 +433,7 @@ def _echo_excused(text: str, english: str, lang: str, first, second) -> bool:
     if letters <= _ACRONYM_LETTER_LEN and _ENGLISH_ACRONYM.search(english):
         return True
     # A case suffix on a placeholder followed by the same syllable as a word of its own.
-    return _after_span(text, first[2])
+    return _after_span(text, first[2], span_char)
 
 
 def echo_span(en_text: str, value_text: str, locale: str, english: str = "") -> tuple[int, int, int] | None:
@@ -481,6 +492,69 @@ def echo(en_text: str, value_text: str, locale: str, english: str = "") -> list[
         return []
     word = value_text[span[0]:span[1]]
     return [finding("loop.echo", f"the word {word!r} is said twice in a row")]
+
+
+# --- loop.adjacent (hard) -----------------------------------------------------
+# What stands for a protected span in the text ``adjacent_span`` reads: a control character no value
+# holds, with a space on each side so it is a token of its own. A real line break stays a line break,
+# so a word repeated across one ("Helse- og idrettsdag" / "Idrettsdag") is still found.
+SPAN_MARK = " \x00 "
+# The text allowed between two copies: spaces, line breaks and the echo separators. A comma or a
+# sentence end makes a list or two sentences, so those are not here.
+_ADJ_GAP = re.compile(rf"(?:\s|[{_ECHO_SEPARATORS}])+")
+
+
+def _joined_pairs(tokens: list, text: str) -> list[tuple]:
+    """The neighboring equal-word pairs of *tokens*: both words equal and only a gap between them."""
+    return [(a, b) for a, b in zip(tokens, tokens[1:])
+            if a[0] == b[0] and _ADJ_GAP.fullmatch(text[a[3]:b[2]])
+            and not any(c in text[a[3]:b[2]] for c in _SENTENCE_END)]
+
+
+def adjacent_span(en_text: str, value_text: str, locale: str, english: str = "") -> tuple[int, int, int] | None:
+    """Where the value says a word twice in a row, at any weight, and the English does not.
+
+    *value_text* is the translatable text with ``SPAN_MARK`` where each protected span stands
+    (``script.split_text(parsed, SPAN_MARK)``). Unlike ``echo_span`` this has no half-the-text
+    weight (a repeat inside a long sentence is a defect when the English has none) and it reads
+    across a real line break. Returns ``(start of the first copy, end of the first copy, end of
+    the second copy)`` or None. Languages without spaces between words return None, as echo does.
+    """
+    lang = language_of(locale)
+    # Without spaces between words, neighbors mean nothing.
+    if lang in _NO_SPACE:
+        return None
+    source = english or en_text
+    # English that repeats a word (any word, "Go go", "win-win", "bye bye") may be translated as it is.
+    if _is_repeat(_tokens(en_text)) or _joined_pairs(_echo_tokens(source), source):
+        return None
+    tokens = _echo_tokens(value_text)
+    # A joined English name written spaced ("Duck Duck Go") is the name, not a repeat.
+    joined = _join_names(source, value_text)
+    allowed = None
+    if joined != value_text:
+        left = _echo_tokens(joined)
+        allowed = {a[0] for a, _ in _joined_pairs(left, joined)}
+    for first, second in _joined_pairs(tokens, value_text):
+        # The pair vanished once the name was put back together.
+        if allowed is not None and first[0] not in allowed:
+            continue
+        # Two-letter Latin words ("la la", "da da") recur by right; other scripts' two-letter words are words.
+        if not _countable(first[0]):
+            continue
+        if _echo_excused(value_text, source, lang, first, second, SPAN_MARK.strip()):
+            continue
+        return first[2], first[3], second[3]
+    return None
+
+
+def adjacent(en_text: str, value_text: str, locale: str, english: str = "") -> list[Finding]:
+    """loop.adjacent (hard): a word said twice in a row that the English does not say twice."""
+    span = adjacent_span(en_text, value_text, locale, english)
+    if span is None:
+        return []
+    word = value_text[span[0]:span[1]]
+    return [finding("loop.adjacent", f"the word {word!r} is said twice in a row")]
 
 
 # --- label.sentence (contacts V7 and V12) -----------------------------------

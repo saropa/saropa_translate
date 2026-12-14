@@ -58,7 +58,9 @@ from typing import Literal
 #    hard; native language names and saropa_* names no longer count as foreign letters,
 #    wrong script or kept English; acronyms, codes and measurements are never judged as
 #    English copies
-VALIDATOR_VERSION: str = "17"
+# 18: a word said twice in a row that the English does not say twice is hard at any weight, also across
+#    a line break (loop.adjacent); it replaces the soft loop.doubled for equal neighbors
+VALIDATOR_VERSION: str = "18"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -87,6 +89,9 @@ HARD_IDS: tuple[str, ...] = (
     "length.blowup",
     # A space the English has beside a [[x]] token is missing (html_tm): repaired by markup_fix.
     "markup.spacing",
+    # A word said twice in a row at any weight (owner ruling): new id, because loop.doubled stays soft
+    # (an id never moves between hard and soft); it takes over the equal-neighbor case of loop.doubled.
+    "loop.adjacent",
 )
 # Hard check id -> the validator version that added or last tightened it, so
 # ``levels preview --since`` can pick the checks stored values have not met.
@@ -125,6 +130,8 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     "length.blowup": "15",
     # Added in 17: stored values with glued words beside a [[x]] token show up for repair.
     "markup.spacing": "17",
+    # Added in 18: stored values with a doubled word under half the text show up for retranslation.
+    "loop.adjacent": "18",
 }
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.

@@ -128,6 +128,8 @@
   "mcp.check.loop.echo.fix": "Write the word once, or translate the string again.",
   "mcp.check.loop.run.what": "A word or phrase is written three or more times in a row.",
   "mcp.check.loop.run.fix": "Write it once, or translate the string again.",
+  "mcp.check.loop.adjacent.what": "A word is written twice in a row where the English does not repeat it.",
+  "mcp.check.loop.adjacent.fix": "Write the word once, or translate the string again.",
   "mcp.check.length.blowup.what": "The text is far longer than the English, usually because the model repeated itself or wrote out its own instructions.",
   "mcp.check.length.blowup.fix": "Translate the string again; the long text is not kept.",
   "mcp.check.loop.repeat.what": "A word or phrase repeats in a loop.",

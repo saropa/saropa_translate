@@ -169,6 +169,12 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     ran = any(f.check_id == "loop.run" for f in loops)
     echoed = _garble.echo(en_text, split_text, ctx.locale, english) if no_icu and not ran else []
     hard += echoed
+    # A word said twice in a row at any weight, also across a real line break (loop.adjacent). Spans carry a
+    # marker of their own here, so a line break is not mistaken for one. One finding per defect: a loop or an
+    # echo already says it.
+    adjacent = (_garble.adjacent(en_text, _script.split_text(tr_parsed, _garble.SPAN_MARK), ctx.locale, english)
+                if no_icu and not ran and not echoed else [])
+    hard += adjacent
     # Soft findings raised inside the structural walk (unused plural forms) are
     # split off here: _order knows hard ids only.
     soft: list[Finding] = [f for f in hard if f.severity == SOFT]
@@ -181,7 +187,7 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     # repeat their words ("файл файла файлов") and inflate word counts, so ICU values are left out.
     if no_icu:
         # A loop finding already says it; the doubled check is for the lighter two-times case only.
-        if not loops and not echoed:
+        if not loops and not echoed and not adjacent:
             soft += _garble.doubled(en_text, split_text, ctx.locale, english)
         soft += _garble.label_sentence(en_text, tr_text, ctx.locale)
         soft += _garble.label_alternatives(en_text, split_text, ctx.locale)

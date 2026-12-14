@@ -62,8 +62,11 @@ def run_text(parsed: Parsed) -> str:
     return " ".join(parts)
 
 
-def split_text(parsed: Parsed) -> str:
-    """The top-level runs of *parsed* with a newline where a protected span stands.
+def split_text(parsed: Parsed, span_mark: str = "\n") -> str:
+    """The top-level runs of *parsed* with *span_mark* (a newline) where a protected span stands.
+
+    *span_mark* lets a check tell a typed line break from a span: ``loop.adjacent`` reads a repeat
+    across a real line break but never across a span, so it passes its own marker.
 
     For checks about neighboring words and commas: ``run_text`` closes the gap a
     placeholder, brand or tag leaves, which makes its two sides look adjacent.
@@ -74,7 +77,14 @@ def split_text(parsed: Parsed) -> str:
         if isinstance(item, Run):
             parts.append(item.text)
         elif isinstance(item, Span):
-            parts.append(" " if item.kind in ("lead_ws", "trail_ws") else "\n")
+            if item.kind in ("lead_ws", "trail_ws"):
+                parts.append(" ")
+            # The parser reads a line break as a span too; with a marker of the caller's own it stays a
+            # line break, so a repeat across it ("idrettsdag" / "Idrettsdag") is still seen as neighbors.
+            elif item.kind == "newline" and span_mark != "\n":
+                parts.append("\n")
+            else:
+                parts.append(span_mark)
     return "".join(parts)
 
 

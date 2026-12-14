@@ -23,7 +23,7 @@ from hub.health import kinds  # noqa: E402
 from hub.validate import HARD_CHECK_VERSIONS, VALIDATOR_VERSION, ValidateContext, is_hard_clean, validate  # noqa: E402
 
 # The ids this module owns; other checks' findings are ignored by the helper below.
-GARBLE = ("encoding.mojibake", "leak.commentary", "leak.code", "loop.doubled", "loop.echo", "label.sentence",
+GARBLE = ("encoding.mojibake", "leak.commentary", "leak.code", "loop.doubled", "loop.echo", "loop.adjacent", "label.sentence",
           "label.alternatives", "english.bracketed", "english.word_kept")
 
 
@@ -80,7 +80,8 @@ class DoubledTests(unittest.TestCase):
         """One phrase said twice, and a doubled neighbor word; soft, so the value may be written."""
         # A whole phrase said twice is a word echoed: hard since validator version 14 (loop.echo), not loop.doubled.
         self.assertEqual(found("Groups", "گروپس گروپس", "ur"), ["loop.echo"])
-        self.assertEqual(found("Add a new contact now", "Neuen Kontakt Kontakt jetzt hinzufügen"), ["loop.doubled"])
+        # An equal neighbor under half the text is hard since validator version 18 (loop.adjacent), not loop.doubled.
+        self.assertEqual(found("Add a new contact now", "Neuen Kontakt Kontakt jetzt hinzufügen"), ["loop.adjacent"])
         self.assertFalse(is_hard_clean(validate("Groups", "گروپس گروپس", ValidateContext("ur", "generic"))))
 
     def test_negative(self):
@@ -232,11 +233,12 @@ class StrayBoldTests(unittest.TestCase):
             with self.subTest(value=value):
                 # Hard since validator version 14: the echo is the one finding of a doubled word.
                 # A double the name's spelling excuses beside another stays the soft loop.doubled.
-                self.assertTrue({"loop.echo", "loop.doubled"} & set(found(english, value, "hi")))
+                # Validator version 18: a double under half the text is the hard loop.adjacent.
+                self.assertTrue({"loop.echo", "loop.doubled", "loop.adjacent"} & set(found(english, value, "hi")))
 
     def test_version(self):
         """Stored values are rechecked for the tightened check."""
-        self.assertEqual((VALIDATOR_VERSION, HARD_CHECK_VERSIONS["leak.commentary"]), ("17", "9"))
+        self.assertEqual((VALIDATOR_VERSION, HARD_CHECK_VERSIONS["leak.commentary"]), ("18", "9"))
 
 
 class KindTests(unittest.TestCase):
