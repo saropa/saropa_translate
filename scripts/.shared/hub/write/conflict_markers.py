@@ -269,6 +269,14 @@ def _decide(key: str, ours: _Group, theirs: _Group, judge: _Judge, line: int) ->
     # Same text, different notes: no text is at stake; the first side is kept and the difference is listed.
     if o_val == t_val and (ours.members.get(key) == theirs.members.get(key)):
         return "ours", REASON_NOTES
+    # Versions that differ only in edge whitespace (bug: narrativeListJoiner ", " lost its space and "ours" was kept):
+    # the side whose edge whitespace matches the English text wins, since a joiner's spacing is part of its meaning.
+    english = judge.english.get(key)
+    if (o_val is not None and t_val is not None and english is not None and o_val != t_val
+            and o_val.strip() == t_val.strip()):
+        o_fits, t_fits = _edge_ws(o_val) == _edge_ws(english), _edge_ws(t_val) == _edge_ws(english)
+        if o_fits != t_fits:
+            return ("ours", "") if o_fits else ("theirs", "")
     o_ok, t_ok = judge.passes(key, o_val), judge.passes(key, t_val)
     if o_ok and not t_ok:
         return "ours", ""
@@ -280,6 +288,95 @@ def _decide(key: str, ours: _Group, theirs: _Group, judge: _Judge, line: int) ->
             return ("theirs", "") if o_copy else ("ours", "")
         return "ours", REASON_TIE
     return "ours", REASON_NEITHER
+
+
+# ----- plural branches -------------------------------------------------------------------------------------------
+
+# The opening of an ICU plural/ordinal block: "{count, plural, " (with an optional "offset:N").
+_PLURAL_HEAD = re.compile(r"\{\s*(\w+)\s*,\s*(plural|selectordinal)\s*,\s*(?:offset:\s*\d+\s*)?")
+
+
+def _split_plural(value: str) -> tuple[str, str, list[tuple[str, str]], str] | None:
+    """``(prefix, head, branches, suffix)`` of a value holding one ICU plural block, else None.
+
+    *branches* is ``[(selector, body)]`` in written order. Brace matching only (no apostrophe quoting): a value this
+    cannot read whole returns None and is left to the whole-value rules.
+    """
+    match = _PLURAL_HEAD.search(value)
+    if match is None:
+        return None
+    pos = match.end()
+    branches: list[tuple[str, str]] = []
+    while True:
+        while pos < len(value) and value[pos].isspace():
+            pos += 1
+        if pos >= len(value):
+            return None
+        if value[pos] == "}":
+            break
+        sel = re.compile(r"[^\s{}]+").match(value, pos)
+        if sel is None:
+            return None
+        pos = sel.end()
+        while pos < len(value) and value[pos].isspace():
+            pos += 1
+        if pos >= len(value) or value[pos] != "{":
+            return None
+        depth, start = 0, pos
+        while pos < len(value):
+            if value[pos] == "{":
+                depth += 1
+            elif value[pos] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            pos += 1
+        if depth != 0:
+            return None
+        branches.append((sel.group(0), value[start + 1:pos]))
+        pos += 1
+    return value[:match.start()], match.group(0), branches, value[pos + 1:]
+
+
+def _merge_plural(key: str, chosen: _Group, other: _Group, judge: _Judge) -> _Group:
+    """*chosen* with the plural branches only *other* has added (bug: contacts' app_bn.arb lost the "=1" branch).
+
+    Choosing one whole value dropped a branch the kept side never had, e.g. the singular "=1" of the other side. Each
+    selector now comes from the side that has it (the chosen side's text wins when both have it). The merged text is
+    used only when the validators accept it, or when the chosen text already failed them, so a merge never turns a
+    passing value into a failing one.
+    """
+    c_val, o_val = chosen.value(), other.value()
+    if c_val is None or o_val is None:
+        return chosen
+    c_split, o_split = _split_plural(c_val), _split_plural(o_val)
+    # Both must be one plural block of the same argument and kind, or the branches are not comparable.
+    if c_split is None or o_split is None or c_split[1].split(",")[:2] != o_split[1].split(",")[:2]:
+        return chosen
+    c_sel = {s for s, _ in c_split[2]}
+    extras = [(s, b) for s, b in o_split[2] if s not in c_sel]
+    if not extras:
+        return chosen
+    merged = list(c_split[2])
+    o_order = [s for s, _ in o_split[2]]
+    for sel, body in extras:
+        # Keep the other side's order: insert before the first kept branch that follows it there, else append.
+        later = set(o_order[o_order.index(sel) + 1:])
+        at = next((i for i, (s, _) in enumerate(merged) if s in later), len(merged))
+        merged.insert(at, (sel, body))
+    text = c_split[0] + c_split[1] + " ".join(f"{s}{{{b}}}" for s, b in merged) + "}" + c_split[3]
+    if judge.passes(key, c_val) and not judge.passes(key, text):
+        return chosen
+    member_key = chosen.key
+    raw = f"{json.dumps(member_key, ensure_ascii=False)}: {json.dumps(text, ensure_ascii=False)}"
+    members = dict(chosen.members)
+    members[member_key] = (raw, json.dumps(text, ensure_ascii=False))
+    return _Group(chosen.key, members)
+
+
+def _edge_ws(text: str) -> tuple[str, str]:
+    """The leading and trailing whitespace of *text* (a joiner like ", " is only whitespace and punctuation)."""
+    return text[:len(text) - len(text.lstrip())], text[len(text.rstrip()):]
 
 
 def _shown(group: _Group) -> str:
@@ -308,7 +405,9 @@ def _merge_block(block: _Block, text: str, label: str, judge: _Judge, eol: str) 
             out.append(group)
         else:
             side, reason = _decide(group.key, group, other, judge, block.line)
-            out.append(group if side == "ours" else other)
+            # Keep the winner but add the plural branches only the loser has (e.g. the singular "=1").
+            out.append(_merge_plural(group.key, group, other, judge) if side == "ours"
+                       else _merge_plural(group.key, other, group, judge))
             choices.append(Choice(group.key, side, reason, _shown(group), _shown(other),
                                   judge.english.get(group.key, ""), block.line))
     only_theirs_groups = [g for g in t_groups if g.key not in ours_keys]
