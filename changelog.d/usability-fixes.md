@@ -1,5 +1,0 @@
-- Fixed `build.py package` refusing every package: the drive-path scan now accepts the documented example paths in compiled extension code, as `test_no_drive_paths.py` already did, and that test now judges each file under its packaged name so the two cannot drift apart again.
-- Packaging on a PC without the Dart SDK now makes the package without the translation memory service and prints a warning, instead of failing. Translating works without it; the memory shows as not installed.
-- Translate and Redo now run in the editor window when the background helper cannot be started or reached, with one plain notice per window, instead of failing every click.
-- Fixed two extension tests failing on main: Revert This Text to English on a mixed selection is now one stoppable action, and the Problems screenshot fixtures carry the new reverts count.
-- Fixed the hub write-scan test failing on main: the untracked-translation sample CSV is now written by its own small module (hub/health/sample_csv.py), so the module that reads catalogs writes no files.

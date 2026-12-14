@@ -34,7 +34,6 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
     Published version: "version" in extension/package.json.
 -->
-- `build.py test --changed-since <ref>` selects the test files covering what changed since a git ref (an agent's merge base), by path only, and lists the files not run; a test asserts every extension test that calls `readdirSync` is detected as a source-scanning guard
 
 ---
 
@@ -97,6 +96,17 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Review: Restore From Backup now offers Restore Dropped Singular Wording when a run dropped plural singular wording, listing the texts (now and after) and the texts with no digit that a person must write, then putting the wording back in one click with Undo in the same card
 - Problems shows one neutral info note, with no button, when the checker was updated since the last check (this check judged every text again, so the list may differ although no file changed); the note clears once a newer check is on screen
 - Problems now shows three setup checks, each with its fix in the same card: a translation folder inside an example, dependency or build folder gets **Point Resource at {folder}** (the folder holding the most language files), language files on disk that the project's list lacks get **Add {languages} to This Project**, and a listed language with no file says that translating creates it. Both buttons change only the tool's own settings copy, keep a backup, offer Undo and never start a translation.
+- The setting "Always remove broken translations" (Setup > Settings, off by default, asks to confirm when turned on). With it on, a translation that fails a hard check is removed as soon as a project check finds it (`levels remove-broken`), so the app shows US English there; approved, locked, outdated and hand-written translations are never removed this way, and only projects that allow changes are written (contract C12 points 1-2).
+- Every removed translation, by a click, by the setting or as a rejected meaning, is now counted per text and language (`levels removals`, project-check.v1 `removals`). Problems shows a Removed translations card and a "Removed before" line on each such row; a text removed twice or more keeps breaking, and its card offers Show Text, Choose Another Model, Edit and Add to Glossary.
+- Review rows have Reject Meaning (`levels reject`, C12 point 3): it asks first, removes the translation with a backup, records the rejection, and the next run translates the text again.
+- Check > Problems has a new "Failed translations" card: after every check the tool makes a report of the translations that failed (broken in the file now, held back by a run, or removed after failing), each with its US English, the failed value, why it failed, the placeholders and plural forms to keep, and the glossary terms (`failed_report`, contract failed-translations.v1). The report is saved with a Markdown page in the tool's own data folder, never in the project, only when the failures changed; the newest 10 are kept.
+- The card's Copy for AI puts the page on the clipboard for an AI chat; Open Report opens it; Paste Fixes imports the AI's answer from the clipboard and Import Fixes... from a file, both through the same check, backup and Undo as Import Corrections.
+- Import Corrections now skips rows whose new value is empty (a text not answered) and keeps a row's `resource`, so an answer lands only in the file it names.
+- The translation memory service `saropa_tm` (Dart, Drift) in `tm/`: the only writer of `tm.sqlite`, serving the six calls of `tm/API.md` over loopback HTTP with a per-start token, so the hub can reuse checked translations across projects.
+- Loud failure on open: a missing file while a manifest exists, an unreadable file, a failed `quick_check` or an unknown schema is refused with the reason and nothing is created; a row count more than 1% below the manifest stops writes.
+- The hub now uses the translation memory: every value it writes is stored there, exact matches from earlier translations are reused without asking the model (following each project's sharing setting), and answers the memory knows are wrong are held back.
+- While the memory's service is not running, its updates wait in an outbox in the hub folder and are sent in order once it is back, so the hub never blocks on the memory and never drops an update.
+- The helper (`translate.py daemon serve`) starts and stops the memory service and reports its state in its status document.
 
 ### Fixed
 
@@ -147,6 +157,16 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Review: the nothing-written line uses a tone the screen can draw and has its message in the string bundle; Reject Meaning answers in its own row; the Filter part no longer reopens on every refresh.
 - After Translating: a disabled step that changed shows Allow Step once, and a disabled step no longer carries a green marker beside Not allowed.
 - Review: a dropped singular text with no digit ("One contact") is restored word for word into an exact `=1` form shown for its own count alone; the `one` keyword and an `=1` that also shows for other counts (French 0, Russian 21) still go to a person, and the card says why
+- The full test run on main, which failed on Linux: the extension compiled again (a possibly-null llama.cpp card in a density test), and its unit tests, hub tests and tooling tests pass.
+- Folder and run names shown after an export, a fix, a plural fix or on Settings are taken from either separator, so a Windows path reported by the tool no longer prints whole.
+- The project-file step of Fix N Problems runs as one stepped action, so a Stop during its preview keeps the write from starting.
+- The Long texts limit line uses the muted screen token instead of a raw VS Code color.
+- Compare Models refusing Qwen 4 (the larger model split across the graphics card and system memory): a start was refused whenever free system memory was under what the model keeps there, so on a 32 GB PC with the editor and a browser open it could never be ticked or run. The model file is read from disk as needed, so it now starts when its size fits the PC's total memory and at least 2 GB is free; it is slower while other apps hold memory. Try a Model and translation runs follow the same rule.
+- Qwen 4 offering a 20 GB download of a smaller size, and a comparison refusing it as "not downloaded", while its files were already on this PC: the size on this PC is now kept when it fits the PC, instead of switching to a smaller size by the free memory of the moment.
+- Setup > Engine's note for Qwen 4 with little free memory now says it runs slower (not that it cannot run), a comparison's log and results say when Qwen 4 ran with less free memory than it wants, and each such start is written to the engine events log.
+- `build.py package` refusing every package: the drive-path scan now accepts the documented example paths in compiled extension code, as `test_no_drive_paths.py` already did, and that test now judges each file under its packaged name so the two cannot drift apart again.
+- Packaging on a PC without the Dart SDK now makes the package without the translation memory service and prints a warning, instead of failing. Translating works without it; the memory shows as not installed.
+- Translate and Redo now run in the editor window when the background helper cannot be started or reached, with one plain notice per window, instead of failing every click.
 
 ### Updated
 
@@ -165,6 +185,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - `levels reject` works: a translation whose meaning is wrong is removed, so the app shows US English and the next run translates it again; the reason is kept in the level history
 - Bare grammar fragments (article and joiner keys) are never sent to the engine; an empty value counts as done in Japanese, Chinese and Korean, and other languages write them with Edit.
 - The attempt ladder adds one relaxed-masking call (only product names masked) for a text with more than 18 stand-ins that failed the first steps.
+- Translate > Activity in the editor and the browser dashboard's Activity page now show the translation memory's state (working, starting, not running, not installed, refused, saving stopped or stopped), with the helper's details and how many translations wait to be saved.
 
 ### Internal
 
@@ -193,6 +214,16 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Tests for the repeat collapse, the repeats revert and the combining-mark loop check in `scripts/.shared/hub/tests/test_repair_repeats.py`, and for the row action and Fix N Problems step in `extension/test/unit/problems.revert.test.ts` and `extension/test/unit/problems.fixall.test.ts`
 - `hub.write.placeholder_cleanup` reuses `file_undo` and `duplicate_keys.Policy`; cause code `placeholders_cleaned` is a notice, never a failure reason; `ProjectConfig.identical_listed` added and `identical_ok` also covers the echo key classes; `ModeConfig.relaxed_for`; regression tests for each change above.
 - Tests: the helper job panel is pinned to say a failed job's plain cause sentence (and keep the helper's own line for an unknown code); the Review restore tests expect the singular read that opening a backup now makes.
+- The Recycle Bin drive check reads paths with Windows rules on every OS, so its tests exercise the real logic off Windows.
+- Golden corpus rows for length.blowup were added; hub tests that write a known-problems list or a run back up into their temp folder instead of LOCALAPPDATA; Windows-only path tests skip off Windows with a portable twin that runs everywhere.
+- Two extension tests failing on main: Revert This Text to English on a mixed selection is now one stoppable action, and the Problems screenshot fixtures carry the new reverts count.
+- The hub write-scan test failing on main: the untracked-translation sample CSV is now written by its own small module (hub/health/sample_csv.py), so the module that reads catalogs writes no files.
+- The memory's schema with a migration from version 1 to 2 (`translations.level` and the quality-level history on `events`, contract C12) and a backup of the file before any migration.
+- `import-levels`, which moves a project's interim `levels.jsonl` history into the memory (all-or-nothing, dry run, safe to repeat).
+- The `tm` test suite to `scripts/build.py test` (runs `dart test` in `tm/`; skipped and reported without the Dart SDK).
+- The Python reader now accepts schema version 2 (`tm_client.READER_SCHEMA_VERSIONS`).
+- Quality-level changes are also recorded in the memory's history (new `level_event` call, additive to API version 1).
+- `build.py test --changed-since <ref>` selects the test files covering what changed since a git ref (an agent's merge base), by path only, and lists the files not run; a test asserts every extension test that calls `readdirSync` is detected as a source-scanning guard
 
 ---
 

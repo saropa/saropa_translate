@@ -1,6 +1,0 @@
-- Fixed the full test run on main, which failed on Linux: the extension compiled again (a possibly-null llama.cpp card in a density test), and its unit tests, hub tests and tooling tests pass.
-- The Recycle Bin drive check reads paths with Windows rules on every OS, so its tests exercise the real logic off Windows.
-- Folder and run names shown after an export, a fix, a plural fix or on Settings are taken from either separator, so a Windows path reported by the tool no longer prints whole.
-- The project-file step of Fix N Problems runs as one stepped action, so a Stop during its preview keeps the write from starting.
-- The Long texts limit line uses the muted screen token instead of a raw VS Code color.
-- Golden corpus rows for length.blowup were added; hub tests that write a known-problems list or a run back up into their temp folder instead of LOCALAPPDATA; Windows-only path tests skip off Windows with a portable twin that runs everywhere.
