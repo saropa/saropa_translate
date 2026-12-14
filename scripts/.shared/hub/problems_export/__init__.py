@@ -9,6 +9,8 @@ export itself, by the command (``hub.cli.problems_export``).
 """
 from __future__ import annotations
 
-from .build import SCHEMA, ExportError, Filters, Snapshot, build, snapshot
+from .build import (SCHEMA, ExportError, Filters, Snapshot, build, glossary_of, register_of, snapshot,
+                    suggestions)
 
-__all__ = ["SCHEMA", "ExportError", "Filters", "Snapshot", "build", "snapshot"]
+__all__ = ["SCHEMA", "ExportError", "Filters", "Snapshot", "build", "glossary_of", "register_of", "snapshot",
+           "suggestions"]

@@ -185,8 +185,11 @@ def _unused_rows(snap: Snapshot, filters: Filters) -> list[dict]:
             for u in snap.unused if not u["dynamic"] and _found(filters.search, u["key"])]
 
 
-def _repairs(snap: Snapshot, rows: list[dict], hub: Path) -> tuple[dict[str, object], dict[str, str]]:
+def suggestions(snap: Snapshot, rows: list[dict], hub: Path) -> tuple[dict[str, object], dict[str, str]]:
     """``(problem id -> repair, problem id -> skip reason key)`` for the broken rows in *rows*.
+
+    Public since the AI brief (``hub.handover``) needs the same join: the texts a rule can fix are left out
+    of a brief, and one place decides which those are.
 
     Every broken row goes to the engine, not only the two kinds it repairs:
     the engine then names its own reason (no safe fix) for the others, so
@@ -233,7 +236,7 @@ def _counts(snap: Snapshot, rows: list[dict], unused: list[dict]) -> dict:
     return out
 
 
-def _register(config) -> dict | None:
+def register_of(config) -> dict | None:
     """``register``: the project's one register, or its rules (last matching rule wins); None without settings."""
     if config is None:
         return None
@@ -242,7 +245,7 @@ def _register(config) -> dict | None:
                       for r in config.register_rules]}
 
 
-def _glossary(hub: Path, name: str) -> list[dict]:
+def glossary_of(hub: Path, name: str) -> list[dict]:
     """The shared glossary with the project's own over it, as a translation run merges them; [] when unreadable."""
     # Imported here: the runner is only needed for its glossary merge (it runs no model).
     from hub import settings as hub_settings  # noqa: PLC0415
@@ -260,7 +263,7 @@ def _glossary(hub: Path, name: str) -> list[dict]:
 def build(snap: Snapshot, filters: Filters, *, generated_at: str, hub: Path) -> dict:
     """The ``problems-export.v1`` document of *snap* under *filters*."""
     rows = [row for row in snap.rows if _matches(row, filters)]
-    repairs, skipped = _repairs(snap, rows, hub)
+    repairs, skipped = suggestions(snap, rows, hub)
     unused = _unused_rows(snap, filters)
     config = snap.found.config
     name = config.name if config is not None else snap.found.name
@@ -268,8 +271,14 @@ def build(snap: Snapshot, filters: Filters, *, generated_at: str, hub: Path) -> 
             "validator_version": VALIDATOR_VERSION, "project": name, "scope": filters.scope,
             "filters": filters.as_dict(), "counts": _counts(snap, rows, unused),
             "instructions": [t(key) for key in INSTRUCTION_KEYS],
-            "glossary": _glossary(hub, snap.found.name), "register": _register(config),
+            "glossary": glossary_of(hub, snap.found.name), "register": register_of(config),
             "problems": [_problem(row, snap.names, repairs, skipped) for row in rows],
             "unused": unused,
             # The answers go here, in the format Import Corrections reads (write/import_overrides.py).
             "overrides": []}
+
+
+# Old private names, kept so a caller written before these helpers became public keeps working.
+_glossary = glossary_of
+_register = register_of
+_repairs = suggestions

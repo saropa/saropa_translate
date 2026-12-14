@@ -18,7 +18,7 @@ mcps/
 agent-transcripts/
 CODEBASE_INDEX.md
 CODE_INDEX.md
-handover/
+/handover/
 handovers/
 /docs/handover
 *.handover.md
