@@ -69,6 +69,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - `handover <project> make --root-run RUN` joins a new brief to the Undo chain of an existing first run, so a re-made brief keeps one Undo (documented in `docs/contracts/handover.v1.md`, with the fallback for manifests made before chains existed).
 
 ### Fixed
+- The reason shown beside a waiting button (Translate while another job runs) is sized from the 12 px small text token instead of a literal 0.92em, so it matches the type scale.
 - Buttons on Overview and Setup > Languages that wait for a running job now say so beside the button ("Waits for the current run to finish.") instead of just greying out.
 - The Translate settings row held by "changes not allowed" now has its own Allow Changes button instead of a sentence pointing at a switch elsewhere.
 - Check Result draws the Open Folder button for a warning about a deleted file (the screen dropped the hub's new open_folder action, leaving the warning with no fix), and a warning whose fix has no button now says what to do by hand

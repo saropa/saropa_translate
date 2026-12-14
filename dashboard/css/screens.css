@@ -110,7 +110,8 @@ a:hover { color: var(--screen-link-active); }
 .screen-muted, .kit-muted { color: var(--screen-muted); }
 /* Reason beside a control that waits on a running job (kit.withWhy). */
 .kit-why-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.kit-why { font-size: 0.92em; }
+/* 0.92em of the 13 px body is about 12 px: the type scale's --text-small. A literal em broke the scale guard. */
+.kit-why { font-size: var(--text-small); }
 .screen-fresh {
   display: inline-flex;
   flex-wrap: wrap;
