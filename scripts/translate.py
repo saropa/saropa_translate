@@ -240,6 +240,11 @@ COMMANDS: tuple[Command, ...] = (
             "projects"),
     Command("lookup", "hub", "lookup",
             "One text in every language of a project, for hover in code", "none (read only)", "projects"),
+    # Plan Phase 7, Decision 8: brand-word suggestions from the English texts; accept and reject write only the hub's
+    # own decision file. Runs no model.
+    Command("brands", "hub", "brands",
+            "Brand and do-not-translate words: suggest from the English texts, accept, reject",
+            "suggest is read only; accept and reject write the tool's data folder only", "projects"),
     # --- writes: commands that write translated values.
     # WS10: translate through the model (the plan's "run"); the disabled legacy
     # port that held the name is retired. "translate" stays as an alias. --dry-run
