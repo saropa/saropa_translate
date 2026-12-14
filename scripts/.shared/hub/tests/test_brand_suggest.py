@@ -133,14 +133,16 @@ class ProjectTests(unittest.TestCase):
     """The whole path on a temp project and a temp hub folder."""
 
     def setUp(self):
-        """A project whose English repeats JSON, NLLB and a listed term; its own hub folder."""
+        """A project whose English repeats AcmeKit, acme_helper.py and a listed term; its own hub folder."""
         self._tmp = tempfile.TemporaryDirectory(prefix="saropa_brand_suggest_test_")
         self.addCleanup(self._tmp.cleanup)
         base = Path(self._tmp.name)
         self.hub = base / "hub"
         self.hub.mkdir()
+        # Invented tokens on no shipped "kept" scope: real names such as JSON or NLLB are on the shipped list
+        # (commit 7daa08e4), so the suggester correctly skips them and cannot serve as candidates here.
         english = {f"k{i}": text for i, text in enumerate(
-            [f"Open JSON {i}" for i in range(4)] + [f"Run NLLB {i}" for i in range(3)]
+            [f"Open AcmeKit {i}" for i in range(4)] + [f"Run acme_helper.py {i}" for i in range(3)]
             + [f"Use DiceBear {i}" for i in range(3)] + ["Plain text"])}
         self.ref = wp.make_project(base, english, {"de": {k: "x" for k in english}}, name="my_app",
                                    dnt_terms=("DiceBear",))
@@ -157,38 +159,38 @@ class ProjectTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_json_lists_candidates_without_project_terms(self):
-        """JSON and NLLB are offered with counts; the project's own DiceBear is not; nothing is written."""
+        """AcmeKit and acme_helper.py are offered with counts; the project's own DiceBear is not; nothing is written."""
         before = sorted(p.name for p in self.root.rglob("*") if p.is_file())
         code, out, err = self.cli("suggest", str(self.root), "--json")
         self.assertEqual(code, 0, err)
         doc = json.loads(out)
         self.assertEqual(doc["schema"], "brand-suggestions.v1")
-        self.assertEqual([(s["term"], s["count"]) for s in doc["suggestions"]], [("JSON", 4), ("NLLB", 3)])
+        self.assertEqual([(s["term"], s["count"]) for s in doc["suggestions"]], [("AcmeKit", 4), ("acme_helper.py", 3)])
         # Read only: the project has the same files and the hub folder holds no decision file.
         self.assertEqual(before, sorted(p.name for p in self.root.rglob("*") if p.is_file()))
         self.assertFalse((self.hub / "settings" / brand_list.STATE_FILE).exists())
 
     def test_accept_and_reject_remove_the_word_from_later_suggestions(self):
-        """Accept JSON and reject NLLB: both leave the list; the stored file records each decision."""
-        code, out, err = self.cli("accept", str(self.root), "JSON")
+        """Accept AcmeKit and reject acme_helper.py: both leave the list; the stored file records each decision."""
+        code, out, err = self.cli("accept", str(self.root), "AcmeKit")
         self.assertEqual(code, 0, err)
         self.assertIn("Kept in English", out)
-        code, out, err = self.cli("reject", str(self.root), "NLLB")
+        code, out, err = self.cli("reject", str(self.root), "acme_helper.py")
         self.assertEqual(code, 0, err)
         code, out, _ = self.cli("suggest", str(self.root), "--json")
         self.assertEqual(json.loads(out)["suggestions"], [])
         stored = brand_list.state(self.hub)
         self.assertEqual((stored["accepted"], stored["rejected"]),
-                         ({"my_app": ["JSON"]}, {"my_app": ["NLLB"]}))
+                         ({"my_app": ["AcmeKit"]}, {"my_app": ["acme_helper.py"]}))
         # A repeat is reported as already recorded, not as a change.
-        code, out, _ = self.cli("accept", str(self.root), "JSON")
+        code, out, _ = self.cli("accept", str(self.root), "AcmeKit")
         self.assertIn("Already recorded", out)
 
     def test_text_output_and_bad_term(self):
         """The plain list names the word, its uses and a next step; a control character is refused with exit 2."""
         code, out, _ = self.cli("suggest", str(self.root))
         self.assertEqual(code, 0)
-        self.assertIn("JSON: 4 texts", out)
+        self.assertIn("AcmeKit: 4 texts", out)
         self.assertIn("brands accept", out)
         code, _, err = self.cli("accept", str(self.root), "bad\x01term")
         self.assertEqual(code, 2)

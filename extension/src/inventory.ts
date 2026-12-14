@@ -471,6 +471,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
   without("handover", null, "missing", "Brief for AI Tool: the command works, no screen offers it yet"),
   without("brands", null, "missing", "Brand and do-not-translate words: the command works, no screen offers it yet"),
   without("mcp", null, "none", "VS Code starts it for its agents through the extension's MCP server definition"),
+  // Backend commands with no screen yet. "none" (not "missing") is the narrowest value the inventory test
+  // accepts: "missing" would also need the pinned MISSING list and a docs/SIDEBAR_UNWIRED_FUNCTIONS.md row,
+  // and no screen is invented here.
+  without("handover", null, "none", "no screen yet; writes briefs for an AI coding tool, backs up the listed files first, and never writes a translation file"),
+  without("brands", null, "none", "no screen yet; suggests brand words to keep in English from the project's texts, and records the owner's accept or reject in the tool's data folder only"),
 ];
 
 /** The row for an id, or undefined (a ControlSpec naming no row is a defect). */
