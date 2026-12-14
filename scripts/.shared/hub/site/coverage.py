@@ -61,7 +61,8 @@ def tm_file(root: Path, cfg: SiteConfig, tag: str) -> Path:
 
 def _read_json_object(path: Path) -> dict:
     """A JSON object from a file; ``ValueError`` when it is not one. The caller adds the file name to the message."""
-    data = safe_read.loads(safe_read.read_bytes(path, "coverage._read_json_object").decode("utf-8-sig"), "coverage._read_json_object")
+    # The file path is passed to loads so a bad-JSON error names the file too (the read already does).
+    data = safe_read.loads(safe_read.read_bytes(path, "coverage._read_json_object").decode("utf-8-sig"), "coverage._read_json_object", path)
     if not isinstance(data, dict):
         raise ValueError("not a JSON object")
     return data

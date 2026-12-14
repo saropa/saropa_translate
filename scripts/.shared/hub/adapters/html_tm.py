@@ -179,7 +179,8 @@ def made_by_entry(root: Path, tm_path: str, key: str) -> object:
     # No made-by file: nothing was recorded for any key.
     if not path.is_file():
         return ABSENT
-    data = safe_read.loads(safe_read.read_bytes(path, "html_tm.made_by_entry").decode("utf-8-sig"), "html_tm.made_by_entry")
+    # Path passed to loads so a bad-JSON error names the file, not only the purpose.
+    data = safe_read.loads(safe_read.read_bytes(path, "html_tm.made_by_entry").decode("utf-8-sig"), "html_tm.made_by_entry", path)
     # A file that is not an object holds no per-key record.
     if not isinstance(data, dict):
         return ABSENT

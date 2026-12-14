@@ -94,7 +94,8 @@ def write_location(path: Path | str, folder: str, backup: Path | str | None = No
     path = Path(path)
     raw = safe_read.read_bytes(path, "legacy_settings.write_location")
     # utf-8-sig for the same reason as read_location (a byte-order mark).
-    data = safe_read.loads(raw.decode("utf-8-sig"), "legacy_settings.write_location")
+    # Path passed so a bad-JSON error names the settings file.
+    data = safe_read.loads(raw.decode("utf-8-sig"), "legacy_settings.write_location", path)
     # Only an object can carry the key; anything else is not the file this module knows.
     if not isinstance(data, dict):
         raise ValueError(f"{path} is not a JSON object")
