@@ -29,6 +29,7 @@ import functools
 from collections.abc import Sequence
 
 from hub.spans import IcuBlock, Parsed, SpanParseError, parse
+from hub.spans import brand_list
 from hub.spans.profiles import FLUTTER_PROFILES as _FLUTTER_PROFILES
 
 from . import format as _format
@@ -78,14 +79,18 @@ _PARSE_CACHE_SIZE = 65536
 
 
 @functools.lru_cache(maxsize=_PARSE_CACHE_SIZE)
-def _parse_cached(text: str, profile: str, dnt_terms: tuple[str, ...]) -> Parsed:
-    """One parse per (text, profile, terms); a SpanParseError is raised again each time, never cached."""
+def _parse_cached(text: str, profile: str, dnt_terms: tuple[str, ...], hub_list: str = "") -> Parsed:
+    """One parse per (text, profile, terms, hub list); a SpanParseError is raised again each time, never cached.
+
+    *hub_list* only keys the cache: the parser reads the tool-wide brand list itself, so a change of that list in a
+    long-running process (the background helper) must not be answered from a parse made under the old one.
+    """
     return parse(text, profile, dnt_terms)
 
 
 def _parse(text: str, ctx: ValidateContext) -> Parsed:
     """Parse with the context's profile and project terms (raises SpanParseError)."""
-    return _parse_cached(text, ctx.profile, ctx.dnt_terms)
+    return _parse_cached(text, ctx.profile, ctx.dnt_terms, brand_list.fingerprint())
 
 
 def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:

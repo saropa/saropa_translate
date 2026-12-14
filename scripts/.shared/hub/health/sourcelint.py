@@ -38,7 +38,7 @@ from hub.l10n import t
 from hub.locale_tags import language_of
 from hub.memory import provenance
 from hub.memory import StoreReadError
-from hub.spans.profiles import DEFAULT_DNT
+from hub.spans import brand_list
 
 from . import catalogs, store
 
@@ -124,9 +124,10 @@ def damaged_forms(term: str) -> list[str]:
 
 
 def brand_table(dnt_terms: tuple[str, ...] | list[str]) -> dict[str, list[str]]:
-    """Brand -> damaged forms for the shared list plus the project's own do-not-translate terms."""
+    """Brand -> damaged forms for the one brand list (shipped + tool-wide) plus the project's own terms."""
     table: dict[str, list[str]] = {}
-    for term in (*DEFAULT_DNT, *dnt_terms):
+    # The same resolver the parser reads, so the source lint and dnt.count agree on what a brand is.
+    for term in (*brand_list.effective(brand_list.SCOPE_PARSER), *dnt_terms):
         forms = damaged_forms(term)
         if forms:
             table[term] = forms

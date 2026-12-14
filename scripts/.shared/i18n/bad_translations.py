@@ -133,12 +133,11 @@ def _unexcused(rx: re.Pattern, en: str, loc: str) -> str | None:
 
 
 def _brand_terms() -> tuple[str, ...]:
-    """Do-not-translate terms, imported lazily so the CLI works without mt_fallback."""
-    try:
-        from mt_fallback import _DO_NOT_TRANSLATE
-        return tuple(_DO_NOT_TRANSLATE)
-    except Exception:  # noqa: BLE001 -- detector must degrade, never crash a run
-        return ("Saropa", "Dart", "Flutter", "VS Code", "GitHub")
+    """Do-not-translate terms: the one brand list, legacy-shield scope, the same terms the shield protects."""
+    # bad_translations imports target_paths above, so scripts/.shared is on sys.path and the hub list imports.
+    from hub.spans import brand_list  # noqa: PLC0415 - kept lazy so the CLI loads without the hub unless used
+
+    return brand_list.effective(brand_list.SCOPE_SHIELD)
 
 
 def _strip_literals(s: str) -> str:

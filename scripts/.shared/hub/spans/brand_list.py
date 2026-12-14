@@ -1,0 +1,343 @@
+"""The one brand / do-not-translate list: shipped defaults plus every stored layer (plan Phase 7, Decision 8).
+
+Before this module the tool had three unrelated lists (the parser's ``DEFAULT_DNT``, the legacy machine
+translation shield in ``i18n/mt_fallback.py`` and the whole-string passthrough list in ``i18n/dictionaries.py``)
+and the tool-wide ``do_not_translate`` setting reached none of them. Every reader now asks this module, so masking
+before a model call and the ``dnt.count`` check can never disagree about what a brand is.
+
+Layers, in the order they are added to the answer of :func:`effective`:
+
+1. Shipped defaults of one *scope* (``SHIPPED`` below), minus the ones switched off for the project.
+2. The tool-wide list: ``settings/shared.json`` ``shared.do_not_translate`` (the existing setting, one home).
+3. The project's own terms: ``dnt_terms`` of its config (passed in by the caller, which already holds it) and the
+   hub-side override ``settings/projects/<name>.json`` ``do_not_translate``.
+4. Terms the developer accepted from a suggestion (stored here, see below).
+
+Scopes, because the three old lists did different jobs and each must keep its exact behavior:
+
+``parser``
+    Terms the span parser finds as ``dnt`` spans: masked before the model call, counted by ``dnt.count``.
+``shield``
+    Terms the legacy MT shield masks with ``ZZ<n>ZZ``. Includes code identifiers (file names, config keys) that
+    the parser does not treat as brands. ORDER MATTERS here: the sentinel numbers follow the list order, and a
+    longer term must be masked before a shorter one inside it.
+``whole_string``
+    Source strings that stay identical in every locale (``generate_locales`` passthrough). Whole strings, not
+    words inside a sentence.
+
+Stored decisions: ``<hub root>/settings/brand_list.json`` (``brand-list.v1``), hub-side only. It never lives in a
+project's files or in the English library::
+
+    {"schema": "brand-list.v1",
+     "accepted": {"<project>": ["Term", ...]},      # suggestions the developer accepted
+     "rejected": {"<project>": ["Word", ...]},      # suggestions refused, never offered twice
+     "switched_off": {"*": ["Term"], "<project>": ["Term"]}}   # shipped terms turned off ("*" = tool-wide)
+
+This module reads files with the standard library only and imports nothing else of the hub at load time: the
+parser, the legacy shield and ``dictionaries`` all import it, some of them before the rest of the hub is on
+``sys.path``.
+"""
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+import data_paths
+
+SCOPE_PARSER = "parser"
+SCOPE_SHIELD = "shield"
+SCOPE_WHOLE_STRING = "whole_string"
+SCOPES = (SCOPE_PARSER, SCOPE_SHIELD, SCOPE_WHOLE_STRING)
+
+SCHEMA = "brand-list.v1"
+STATE_FILE = "brand_list.json"
+# The existing tool-wide and per-project settings sections (hub/settings/fields.py); spelled here once for readers.
+TOOL_WIDE_SETTING = "do_not_translate"
+# Key of the "all projects" entry in the switched-off table.
+ALL_PROJECTS = "*"
+
+_P, _S, _W = SCOPE_PARSER, SCOPE_SHIELD, SCOPE_WHOLE_STRING
+
+# Each shipped term is written ONCE with the scopes that use it. The relative order of the ``shield`` terms is the
+# order the legacy shield has always applied them in (longest / most specific first); do not reorder them.
+SHIPPED: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # --- shield: code identifiers MT had transliterated ("violations.json" -> Arabic, "dart analyze" -> "the
+    # projectile"). A code identifier is literal in every language. Longest / most specific first.
+    ("workspace.textDocuments", (_S,)),
+    ("analysis_options", (_S,)),
+    ("dev_dependencies", (_S,)),
+    ("violations.json", (_S,)),
+    ("pubspec.yaml", (_S,)),
+    ("pubspec.lock", (_S,)),
+    ("build_runner", (_S,)),
+    ("saropa_lints", (_S,)),
+    ("dart analyze", (_S,)),
+    ("dart format", (_S,)),
+    ("Drift Advisor", (_S,)),
+    ("Saropa Lints", (_P, _S)),
+    # Product names (owner ruling): kept in English in every locale. Matching is case-sensitive, so the generic
+    # phrases "code health" / "package vibrancy" are still translated.
+    ("Package Vibrancy", (_S,)),
+    ("Code Health", (_S,)),
+    ("VS Code", (_P, _S)),
+    ("pub.dev", (_P, _S)),
+    ("GitHub", (_P, _S)),
+    ("Flutter", (_P, _S)),
+    ("OWASP", (_S,)),
+    ("Daemon", (_S,)),
+    ("SPDX", (_S,)),
+    ("Dart", (_P, _S)),
+    ("RSS", (_S,)),
+    ("PID", (_S,)),
+    ("OSV", (_S,)),
+    ("Saropa", (_P, _S)),
+    # --- parser only (the shield above does not list them). The parser sorts its terms longest first itself, so
+    # the position of these rows does not matter. "Ordinary words that are also store names (Marketplace)" stay
+    # out: listing them here would force English in every project; a project adds them through dnt_terms.
+    ("Saropa Contacts", (_P,)),
+    ("Saropa Log Capture", (_P,)),
+    ("Saropa Drift Advisor", (_P,)),
+    ("Saropa Workspace", (_P,)),
+    ("Visual Studio Code", (_P,)),
+    ("Drift", (_P,)),
+    ("SQLite", (_P,)),
+    ("Ollama", (_P,)),
+    ("Google", (_P,)),
+    # Android tool name that was being translated (saropa-log-capture).
+    ("Logcat", (_P,)),
+    # --- whole_string: strings kept identical in every locale. Only add a string whose English value is a
+    # technical identifier, column header keyword or code-level token, never ordinary prose: an entry here
+    # silently suppresses translation of that exact string in EVERY locale.
+    ("Migration", (_W,)),
+    ("Mobile", (_W,)),
+    ("Web", (_W,)),
+    ("runtime_tier", (_W,)),
+    ("rule_name", (_W,)),
+    ("saropa_quality_gate.yaml thresholds", (_W,)),
+    ("saropa_tier", (_W,)),
+    ("{grade} · {score}/100", (_W,)),
+    # Product/SDK proper nouns and the Saropa feature name: one spelling worldwide.
+    ("Dart SDK", (_W,)),
+    ("Flutter SDK", (_W,)),
+    ("Flutter daemons", (_W,)),
+    ("Vibrancy", (_W,)),
+    # Dart analyzer comment directive: literal code syntax.
+    ("// ignore_for_file:", (_W,)),
+    # "saropa_lints" and "pubspec" are config-file / package identifiers, not prose.
+    ("saropa_lints: pubspec {version}", (_W,)),
+    # Memory readout: RSS and heap are process-metric terms, universally English.
+    ("{rss} RSS · {heap} / {heapTotal} heap", (_W,)),
+    # Product/protocol names and abbreviations written the same worldwide.
+    ("WASM", (_W,)),
+    ("GitHub Actions CI", (_W,)),
+    ("+docs", (_W,)),
+    ("N/A", (_W,)),
+    ("UPDATE", (_W,)),
+)
+
+
+def shipped(scope: str) -> tuple[str, ...]:
+    """The shipped default terms of *scope*, in table order (a typo in *scope* is an error, not an empty list)."""
+    if scope not in SCOPES:
+        raise ValueError(f"unknown brand list scope {scope!r}; expected one of {SCOPES}")
+    return tuple(term for term, scopes in SHIPPED if scope in scopes)
+
+
+# ----- reading the stored layers -------------------------------------------------------------------------------
+
+# Last read of each file: path -> ((mtime_ns, size), parsed object). The parser asks on every parse, so an
+# unchanged file must cost one stat and no JSON read.
+_file_cache: dict[str, tuple[tuple[int, int], object]] = {}
+# Hub root per (settings env, local app data): data_paths loads its path module from disk on every call, which is
+# too slow for the parser's hot path; the answer only changes when the environment does.
+_root_cache: dict[tuple[str, str], Path] = {}
+
+
+def hub_root() -> Path:
+    """The per-machine hub folder (same resolution as ``hub.settings.paths.hub_root``)."""
+    key = (os.environ.get("SAROPA_TRANSLATE_SETTINGS_DIR", ""), os.environ.get("LOCALAPPDATA", ""))
+    root = _root_cache.get(key)
+    if root is None:
+        root = _root_cache[key] = data_paths.hub_root()
+    return root
+
+
+def _read_object(path: Path) -> dict:
+    """The JSON object in *path*; ``{}`` for a missing, unreadable or wrongly shaped file.
+
+    A damaged settings file is reported by the settings screens (``SettingsError``). A reader on the translate
+    path must not crash on it and must not guess: it falls back to the shipped list, the same as no file.
+    """
+    try:
+        stat = path.stat()
+    except OSError:
+        return {}
+    key = (stat.st_mtime_ns, stat.st_size)
+    cached = _file_cache.get(str(path))
+    # Same file as the last read: reuse the parsed object.
+    if cached is not None and cached[0] == key:
+        return cached[1]  # type: ignore[return-value]
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raw = {}
+    obj = raw if isinstance(raw, dict) else {}
+    _file_cache[str(path)] = (key, obj)
+    return obj
+
+
+def _texts(value: object) -> tuple[str, ...]:
+    """The non-empty text items of a stored list; anything else is ignored rather than guessed at."""
+    if not isinstance(value, list):
+        return ()
+    return tuple(x.strip() for x in value if isinstance(x, str) and x.strip())
+
+
+def tool_wide(root: Path | None = None) -> tuple[str, ...]:
+    """The tool-wide list: ``shared.do_not_translate`` of ``settings/shared.json``."""
+    doc = _read_object((root or hub_root()) / "settings" / "shared.json")
+    shared = doc.get("shared")
+    return _texts(shared.get(TOOL_WIDE_SETTING)) if isinstance(shared, dict) else ()
+
+
+def _project_override(project: str, root: Path) -> tuple[str, ...]:
+    """The hub-side override list of one project: ``settings/projects/<name>.json`` ``do_not_translate``."""
+    doc = _read_object(root / "settings" / "projects" / f"{project}.json")
+    settings = doc.get("settings")
+    return _texts(settings.get(TOOL_WIDE_SETTING)) if isinstance(settings, dict) else ()
+
+
+def state(root: Path | None = None) -> dict:
+    """The stored decisions with every section present: ``accepted``, ``rejected`` and ``switched_off``."""
+    doc = _read_object((root or hub_root()) / "settings" / STATE_FILE)
+    out: dict = {"schema": SCHEMA}
+    for section in ("accepted", "rejected", "switched_off"):
+        raw = doc.get(section)
+        out[section] = {str(k): list(_texts(v)) for k, v in raw.items()} if isinstance(raw, dict) else {}
+    return out
+
+
+# ----- the answer ------------------------------------------------------------------------------------------------
+
+
+def _dedupe(terms: Iterable[str]) -> tuple[str, ...]:
+    """The terms without repeats, first occurrence kept, so a term in two layers is listed once."""
+    return tuple(dict.fromkeys(t for t in terms if t))
+
+
+# (scope, hub root) -> (file stamp, answer) for the tool-wide answer.
+_answer_cache: dict[tuple[str, str], tuple[tuple, tuple[str, ...]]] = {}
+
+
+def _stamp(root: Path) -> tuple:
+    """Modification time and size of the two files the tool-wide answer reads (None for a missing file)."""
+    out = []
+    for name in ("shared.json", STATE_FILE):
+        try:
+            st = (root / "settings" / name).stat()
+            out.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def effective(scope: str = SCOPE_PARSER, *, project: str | None = None, project_terms: Sequence[str] = (),
+              root: Path | None = None) -> tuple[str, ...]:
+    """The effective list for *scope*: shipped (minus switched off) + tool-wide + project + accepted.
+
+    *project* names the registered project whose hub-side layers (override list, accepted terms, switched-off
+    defaults) apply; None gives the tool-wide answer, which is what the parser uses on its own. *project_terms* is
+    the project's config ``dnt_terms``, passed in because the caller already holds the loaded config.
+    """
+    base = root or hub_root()
+    # The parser asks for the tool-wide answer on every parse: answer from memory while neither file changed.
+    stamp = _stamp(base) if project is None and not project_terms else None
+    if stamp is not None and (scope, str(base)) in _answer_cache and _answer_cache[(scope, str(base))][0] == stamp:
+        return _answer_cache[(scope, str(base))][1]
+    stored = state(base)
+    off = set(stored["switched_off"].get(ALL_PROJECTS, ()))
+    extras: list[str] = list(tool_wide(base))
+    if project is not None:
+        off |= set(stored["switched_off"].get(project, ()))
+        extras += _project_override(project, base)
+    extras += project_terms
+    if project is not None:
+        extras += stored["accepted"].get(project, ())
+    kept = [t for t in shipped(scope) if t not in off]
+    result = _dedupe([*kept, *extras])
+    # Only the legacy shield depends on order: a longer term must be masked before a shorter one inside it, or
+    # "Saropa" would shield the first half of an added "Saropa Translate". Sorted only when something was added,
+    # so the shipped-only answer keeps the exact order (and so the sentinel numbers) it always had.
+    if scope == SCOPE_SHIELD and extras:
+        result = tuple(sorted(result, key=len, reverse=True))
+    if stamp is not None:
+        _answer_cache[(scope, str(base))] = (stamp, result)
+    return result
+
+
+def fingerprint(scope: str = SCOPE_PARSER) -> str:
+    """Empty while the tool-wide answer equals the shipped list, otherwise the answer joined into one text.
+
+    For cache keys: a cache of parses or validation findings must not outlive a change of the list, but a key that
+    gains a part for everybody would throw away every stored entry once. Empty keeps the old keys valid.
+    """
+    now = effective(scope)
+    return "" if now == shipped(scope) else "\n".join(now)
+
+
+# ----- editing the stored decisions ------------------------------------------------------------------------------
+
+
+def _clean(term: str) -> str:
+    """The term trimmed; empty text or a control character is refused so a stray paste cannot enter the list."""
+    text = term.strip() if isinstance(term, str) else ""
+    if not text or any(ord(ch) < 32 for ch in text):
+        raise ValueError("a brand term must be non-empty text without control characters")
+    return text
+
+
+def _save(root: Path, doc: dict) -> None:
+    """Write the state atomically (a crash leaves the old file or the new one, never half)."""
+    # Imported here: hub.project_config pulls in the config schema, which the parser must not load at import time.
+    from hub.project_config._io import write_json_atomic  # noqa: PLC0415
+
+    write_json_atomic(root / "settings" / STATE_FILE, doc)
+
+
+def _edit(section: str, key: str, term: str, present: bool, root: Path | None) -> bool:
+    """Add or remove *term* in ``state[section][key]``; True when the stored file changed."""
+    base = root or hub_root()
+    doc = state(base)
+    items = doc[section].setdefault(key, [])
+    text = _clean(term)
+    # Already in the wanted state: write nothing, so a repeat click leaves the file untouched.
+    if (text in items) == present:
+        return False
+    if present:
+        items.append(text)
+    else:
+        items.remove(text)
+        # An emptied list is dropped so the file does not accumulate empty project entries.
+        if not items:
+            del doc[section][key]
+    _save(base, doc)
+    return True
+
+
+def accept(project: str, term: str, root: Path | None = None) -> bool:
+    """Record a suggestion the developer accepted; it also leaves the rejected list. True when the file changed."""
+    changed = _edit("rejected", project, term, False, root)
+    return _edit("accepted", project, term, True, root) or changed
+
+
+def reject(project: str, term: str, root: Path | None = None) -> bool:
+    """Record a refused suggestion so it is not offered twice; it also leaves the accepted list."""
+    changed = _edit("accepted", project, term, False, root)
+    return _edit("rejected", project, term, True, root) or changed
+
+
+def set_default_off(term: str, off: bool, project: str | None = None, root: Path | None = None) -> bool:
+    """Switch a shipped term off (or back on) for *project*, or for every project when it is None."""
+    return _edit("switched_off", ALL_PROJECTS if project is None else project, term, off, root)

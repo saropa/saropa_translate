@@ -30,6 +30,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from hub.spans import brand_list
+
 from .findings import HARD, Finding, ValidateContext
 
 # The record's file name inside the cache folder (git-ignored with the rest of that folder). The shared
@@ -91,8 +93,13 @@ def fingerprint() -> str:
 
 def _context_part(ctx: ValidateContext) -> bytes:
     """The context's share of a key: every field of *ctx*, as JSON so the parts stay apart."""
-    return json.dumps([ctx.locale, ctx.profile, list(ctx.dnt_terms), ctx.parity_exception,
-                       sorted(ctx.known_bad_values)], ensure_ascii=False).encode("utf-8")
+    parts = [ctx.locale, ctx.profile, list(ctx.dnt_terms), ctx.parity_exception, sorted(ctx.known_bad_values)]
+    # A change of the tool-wide brand list changes the findings, so it changes the key; while the list equals the
+    # shipped one nothing is added and every stored key stays valid.
+    hub_list = brand_list.fingerprint()
+    if hub_list:
+        parts.append(hub_list)
+    return json.dumps(parts, ensure_ascii=False).encode("utf-8")
 
 
 def _key(english: str, value: str, context_part: bytes) -> bytes:

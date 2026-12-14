@@ -11,22 +11,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import brand_list
 from .model import SPAN_KINDS
 
-# Shared brand and do-not-translate list. Source: the benchmark's ``BRANDS``
-# (scripts/.shared/bench/spans.py), copied, not imported, because the
-# benchmark is re-scored later with the hub code (WS15). Project additions
-# come in through ``parse(dnt_terms=...)``. Case-sensitive on purpose:
-# "dart analyze" in a code span is a command, not the brand.
-DEFAULT_DNT: tuple[str, ...] = (
-    "Saropa Lints", "Saropa Contacts", "Saropa Log Capture", "Saropa Drift Advisor",
-    "Saropa Workspace", "Saropa", "Visual Studio Code", "VS Code", "pub.dev",
-    "GitHub", "Flutter", "Dart", "Drift", "SQLite", "Ollama", "Google",
-    # Android tool name that was being translated (saropa-log-capture). Ordinary words
-    # that are also store names ("Marketplace") are left to a project's dnt_terms,
-    # because listing them here forces English in every project.
-    "Logcat",
-)
+# Shipped brand and do-not-translate list of the parser. The terms themselves live once, in
+# ``brand_list.SHIPPED`` (the one list the legacy shield and the whole-string passthrough read too); this name stays
+# for the readers that want the shipped defaults only. Project additions come in through ``parse(dnt_terms=...)``
+# and the tool-wide setting through ``brand_list.effective``. Case-sensitive on purpose: "dart analyze" in a code
+# span is a command, not the brand.
+DEFAULT_DNT: tuple[str, ...] = brand_list.shipped(brand_list.SCOPE_PARSER)
 
 # Kinds that only mean something inside ICU MessageFormat.
 _ICU_KINDS = frozenset({"icu", "icu_pound", "icu_quote"})

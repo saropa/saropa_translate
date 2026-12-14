@@ -30,6 +30,8 @@ _PLACEHOLDER_FULL = re.compile(r"\{[A-Za-z0-9_]+\}")
 # pointed at the lints extension folder; see docs/PROVENANCE.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
+# target_paths puts scripts/.shared on sys.path, so the hub's one brand list imports here.
+from hub.spans import brand_list  # noqa: E402
 
 # Cache folder: SAROPA_TRANSLATE_CACHE_DIR or .cache beside this package.
 _CACHE_DIR = target_paths.CACHE_DIR
@@ -47,51 +49,15 @@ _CACHE_PATH = _CACHE_DIR / "mt_strings.json"
 _SHIELD_OPEN = "ZZ"
 _SHIELD_CLOSE = "ZZ"
 
-# Brand / proper-noun terms MT must NEVER translate or transliterate. Each has one
-# spelling worldwide (like "Google" or "Apple"). Shielded exactly like placeholders
-# so the engine cannot touch it. MT had translated the *non-Saropa* half of the
-# product name ("Saropa Lints" -> "Saropa Fusseln/Pelusas/糸くず/…") and the tool
-# names ("VS Code" -> "VS Kodu/код VS", "pub.dev" -> "पब.डेव", "OWASP" -> "オワスプ")
-# across 300+ locale strings because only "Saropa" itself was on this list.
-# ORDER MATTERS: longest / most specific first, so a shorter term cannot shield
-# inside a longer one — "Saropa Lints" must be masked as a unit before bare
-# "Saropa" can grab the "Saropa" inside it.
-# Code identifiers (file names, config keys, package names, CLI invocations) are
-# ALSO included: MT had transliterated/translated them too — "violations.json" ->
-# "الانتهاكات.json", "saropa_lints" -> "सरोपा_लिंट्स", "dart analyze" -> "تحليل الأسهم"
-# ("dart" read as the projectile). A code identifier is literal in every language.
-_DO_NOT_TRANSLATE = (
-    # Longest / most specific first.
-    "workspace.textDocuments",
-    "analysis_options",
-    "dev_dependencies",
-    "violations.json",
-    "pubspec.yaml",
-    "pubspec.lock",
-    "build_runner",
-    "saropa_lints",
-    "dart analyze",
-    "dart format",
-    "Drift Advisor",
-    "Saropa Lints",
-    # Product names: owner ruling, kept in English in every locale. Matching is
-    # case-sensitive, so the generic phrases "code health" / "package vibrancy"
-    # are still translated. bad_translations.PRODUCT_NAMES enforces the result.
-    "Package Vibrancy",
-    "Code Health",
-    "VS Code",
-    "pub.dev",
-    "GitHub",
-    "Flutter",
-    "OWASP",
-    "Daemon",
-    "SPDX",
-    "Dart",
-    "RSS",
-    "PID",
-    "OSV",
-    "Saropa",
-)
+# Brand / proper-noun terms MT must NEVER translate or transliterate (each has one spelling worldwide, like
+# "Google" or "Apple"), shielded exactly like placeholders so the engine cannot touch it. MT had translated the
+# non-Saropa half of product names ("Saropa Lints" -> "Saropa Fusseln/Pelusas/..."), tool names ("VS Code" ->
+# "VS Kodu") and code identifiers ("violations.json" -> Arabic, "dart analyze" -> "the projectile").
+# The terms themselves live once, in hub/spans/brand_list.py (the one brand list); this is its ``shield`` scope plus
+# the tool-wide do_not_translate setting. ORDER MATTERS (longest / most specific first, so a shorter term cannot
+# shield inside a longer one); brand_list keeps that order, also for terms the developer adds.
+# Resolved once per process: a run must not change its shield mid-way.
+_DO_NOT_TRANSLATE = brand_list.effective(brand_list.SCOPE_SHIELD)
 # Detects leftover sentinel residue from this or any past shield scheme so cached
 # values poisoned by the old noncharacter/PUA shields get re-fetched: ASCII core
 # "ZZ<n>ZZ", PUA "q<n>q", and the raw marker code points.

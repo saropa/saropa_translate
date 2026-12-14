@@ -17,7 +17,7 @@ from pathlib import Path
 
 from hub.configcheck import files
 from hub.configcheck.runner import ConfigFinding, Rule, finding
-from hub.spans.profiles import DEFAULT_DNT
+from hub.spans import brand_list
 
 MANIFEST = "package.json"
 
@@ -65,7 +65,7 @@ def _is_literal(value: object) -> bool:
     # Empty or symbol-only strings have nothing to translate; a bare brand
     # name (category "Saropa Lints") is never translated anyway.
     return (isinstance(value, str) and any(c.isalpha() for c in value)
-            and not _REFERENCE.match(value.strip()) and value.strip() not in DEFAULT_DNT)
+            and not _REFERENCE.match(value.strip()) and value.strip() not in brand_list.effective(brand_list.SCOPE_PARSER))
 
 
 def _strings(node: object, where: str, in_views: bool, trail: tuple = ()) -> Iterator[tuple[str, str, tuple]]:

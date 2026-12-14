@@ -36,6 +36,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 - The extension's code is bundled into one `out/extension.js` with esbuild (new dev dependency) by `build.py package`, so the .vsix holds one extension JavaScript file instead of 147 and vsce's bundle warning is gone; the package check now requires `main` to be that bundle and refuses other extension code or a relative require left in it.
+- One brand and do-not-translate list: `hub/spans/brand_list.py` holds the shipped terms once (scopes parser, shield, whole_string) and returns shipped + tool-wide `do_not_translate` + project terms + accepted suggestions; the span parser, `mt_fallback`, `dictionaries`, `bad_translations`, source lint and the validate parse cache and memo key read it, so the tool-wide setting now reaches masking and `dnt.count`; decisions persist in `settings/brand_list.json`; `test_brand_list.py` covers it.
 
 ---
 

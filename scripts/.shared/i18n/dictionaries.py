@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Dict
 
+import target_paths  # noqa: F401  (puts scripts/.shared on sys.path so the hub package imports)
+from hub.spans import brand_list
+
 # Technical keywords that stay identical in every locale. Adding a string here
 # auto-generates a passthrough ("X" → "X") in every TRANSLATIONS locale, so the
 # coverage gate counts it as translated without duplicating the entry 19+ times.
@@ -14,36 +17,9 @@ from typing import Dict
 # appears as a standalone source string and is genuinely untranslatable in all
 # 24 locales. generate_locales.py runs _check_dnt_collisions() to catch cases
 # where the keyword is embedded in a longer translatable string.
-DO_NOT_TRANSLATE: list[str] = [
-    "Migration",
-    "Mobile",
-    "Web",
-    "runtime_tier",
-    "rule_name",
-    "saropa_quality_gate.yaml thresholds",
-    "saropa_tier",
-    "{grade} · {score}/100",
-    # Product/SDK proper nouns and the Saropa feature name — one spelling worldwide.
-    "Dart SDK",
-    "Flutter SDK",
-    "Flutter daemons",
-    "Vibrancy",
-    # Dart analyzer comment directive — literal code syntax, never translated.
-    "// ignore_for_file:",
-    # Version-source label: "saropa_lints" and "pubspec" are config-file / package
-    # identifiers, not prose. The "plugin route" and "pubspec + plugin" labels are
-    # NOT listed here: the owner ruled they get real translations, which live in
-    # manual_translations_gaps.py (_REPAIRS) for every locale.
-    "saropa_lints: pubspec {version}",
-    # Memory readout: RSS and heap are process-metric terms, universally English.
-    "{rss} RSS · {heap} / {heapTotal} heap",
-    # Product/protocol names and abbreviations written the same worldwide.
-    "WASM",
-    "GitHub Actions CI",
-    "+docs",
-    "N/A",
-    "UPDATE",
-]
+# The strings themselves live once, in hub/spans/brand_list.py (scope "whole_string"), together with every other
+# do-not-translate list; this is that scope plus the tool-wide do_not_translate setting.
+DO_NOT_TRANSLATE: list[str] = list(brand_list.effective(brand_list.SCOPE_WHOLE_STRING))
 
 # Words that are spelled identically in specific locales (cognates, loanwords,
 # shared technical terms). Unlike DO_NOT_TRANSLATE, these apply only to the

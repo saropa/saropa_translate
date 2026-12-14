@@ -49,6 +49,11 @@ def _hub_root() -> Path:
     return module.hub_root()
 
 
+def hub_root() -> Path:
+    """The per-machine hub folder (public name of ``_hub_root``), for readers that must not import the hub package."""
+    return _hub_root()
+
+
 # Settings UI ruling O-S5: the shared setting (``settings/shared.json`` ``shared.<name>``) that lists more
 # folders the tool must never change. Spelled here because target_paths reads it before the rest of the
 # tool is importable; hub.settings.fields and the catalog use this name.

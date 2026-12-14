@@ -21,10 +21,10 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from . import icu
+from . import brand_list, icu
 from .icu import SpanParseError
 from .model import IcuBlock, IcuBranch, Parsed, Run, Span
-from .profiles import DEFAULT_DNT, Profile, get_profile
+from .profiles import Profile, get_profile
 
 # Priority table for the single-token kinds (plan 3.5 order after ICU). The
 # markdown kinds sit between code and command_uri; they are paired, so the
@@ -220,13 +220,16 @@ def parse(text: str, profile: str = "generic", dnt_terms: Sequence[str] = ()) ->
     """Split *text* into runs and protected spans under *profile*.
 
     *dnt_terms* are project additions to the shared do-not-translate list
-    (``profiles.DEFAULT_DNT``). Raises ``SpanParseError`` when the profile is
+    (``brand_list.effective``: shipped list plus the tool-wide setting). Raises ``SpanParseError`` when the profile is
     ICU and the message is not valid ICU (never guess, plan 3.7 item 1), and
     ValueError for an unknown profile.
     """
     prof = get_profile(profile)
     patterns = tuple((k, p) for k, p in _PATTERNS if _kind_on(prof, k))
-    terms = (*DEFAULT_DNT, *dnt_terms) if "dnt" in prof.kinds else ()
+    # Fix: the tool-wide do_not_translate setting never reached the parser, so a term the developer added there was
+    # neither masked before a model call nor counted by dnt.count. The one resolver now supplies shipped defaults
+    # plus that setting; the project's own terms still come in through *dnt_terms*.
+    terms = (*brand_list.effective(brand_list.SCOPE_PARSER), *dnt_terms) if "dnt" in prof.kinds else ()
     ctx = _Ctx(prof, _dnt_index(terms), patterns)
     items = _scan(text, 0, len(text), ctx, in_plural=False)
     return Parsed(text, prof.name, items)
