@@ -64,3 +64,27 @@ The path from a click to a translation had links that failed without saying so: 
 - W4 (model rows to Models tab), W6 (How models run, Backup models, runtime status line), W8 (style guide 2.1, 2.3, 2.4, 2.9), W11 (This PC area, Background Helper, PC Settings, Project Settings): `plans/engine_model_screen_split_remaining.md`.
 - Event-listener trapping tail (helper, `safeSpawn.ts` and scheduler handlers): `plans/error_handling_audit.md`.
 - Code comments in `extension/src/screens/tabs/enginesLlamacpp.ts` still cite `plans/engine_model_screen_split.md` (now in history); update with the next code change there.
+
+## Final round (after the sections above)
+
+- Review-fix round: fixes from the code review of the work above, folded into the commits listed here.
+- Hardening: `0386ff03`.
+- W4 (model rows to the Models tab): `1e3df6f0`. Follow-up `c02566b6`: the project texts option shows only when a project is open (no picker); the compare tick moved onto the model's own row. Partial unification: the larger model's size list is still in the compare card.
+- W6 (How models run, Backup models, runtime status line): `5959debe`. Nothing to build; W4 delivered it.
+- W11 (This PC area, Background Helper, PC Settings, Project Settings): `91f15264`, `a2b2b541`, `75ce76d1`, `1d2e028d`. Sidebar sections: Translate, Check, Setup, This PC. Setup tabs: Languages, After Translating, Project Settings. This PC tabs: Engine, Models, Projects, Background Helper, PC Settings.
+- W8 (style guide 2.1, 2.3, 2.4, 2.9): `923be11a`. Section 2.8 now names the This PC gear for Developer functions, matching 2.9.
+- Leftovers: `854ee53b` (`kit.withWhy`; Allow Changes on the Translate row).
+- Final code review fix: `f3125f56`. `settings.js` shared state across tabs fixed via `createView`; five wrong tab targets fixed; l10n bundle regenerated.
+
+### Open items
+
+- No real translation was ever run. Owner steps: reload VS Code, check Translate readiness is green, click Translate once on a short run. Unverified until then.
+- fr and ar strings are missing for new and changed keys. Needs hub translation and the owner's "run it".
+- The checked-projects group is still in PC Settings for everyone.
+- Not built: Engine "This project: {name}" label; "This PC" label on Allow on this PC; current-model display on the Languages model row.
+- `kit.withWhy` repeats its waiting line beside each disabled button in a card: a minor no-repeated-text breach; needs a design choice.
+- `style.guards` fails on the `activity.ts` "scanning" string and the `screens.css` `0.92em` value (not this work). `markers.guards` fails on an existing CSS rule.
+- `contract.test` was not run in the review: unverified.
+- `handover` and `brands` commands have no screen (not requested).
+- `D:\tmp\st_w11` is an empty folder locked by another process.
+- `extension\node_modules` was emptied by an agent's `rm -rf` and restored with an owner-approved `npm ci`.

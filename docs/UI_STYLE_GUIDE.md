@@ -64,7 +64,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    Translate", takes the extension's diagnostics and every run's live output (owner ruling: "No output window"); it
    is never opened by itself and never replaces Open Log on a screen.
 7. **No mockups.** Screens are built in the extension and judged from real screenshots.
-8. **Developer functions** show only with the Setup gear option "Show tool developer functions".
+8. **Developer functions** show only with the This PC gear option "Show tool developer functions".
 9. **Scope areas.** Project Settings (Setup) is the open project's: its assistant choices first, then background
    runs. PC Settings (This PC) is tool-wide: one "Settings for all projects" area plus the catalog of checked
    projects. The This PC gear holds Developer functions and the daily online check. All sections are closed by
