@@ -677,7 +677,8 @@
           const where = t("review.restore.where", { language: languageName(need.locale), key: need.key });
           p.singularList.appendChild(el("li", { class: "review-restore-item" }, [
             el("span", { class: "review-id", text: where }),
-            need.file ? kit.button({ label: need.fileName, kind: "link", icon: "go-to-file", busyOnClick: false,
+            // Arrow-right marks a link that opens elsewhere (style guard: a link is a toggle or a navigation link).
+            need.file ? kit.button({ label: need.fileName, kind: "link", icon: "arrow-right", busyOnClick: false,
               onClick: function () { ctx.openRef(need.file); } }) : el("span", { class: "kit-muted", text: need.fileName })]));
         });
       }

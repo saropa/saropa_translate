@@ -397,7 +397,8 @@ describe("after translating screen", () => {
   // used to show the marker with Allow Step only inside the closed Details fold.
   it("a not-allowed step with a failed last run shows Allow Step in plain view, once, within the control limit", () => {
     const base = afterState(fakeCtx(withSteps()).ctx);
-    const failed = { status: "failed", result: "exit 1", seconds: 1.2, finished: "2026-12-04T15:00:00Z", log: "L", logRef: "ref" };
+    // A complete AfterRunRun (name, exit_code and started are required by the type) plus the screen's logRef.
+    const failed = { name: "regen", status: "failed" as const, exit_code: 1, result: "exit 1", started: "2026-12-04T14:59:59Z", seconds: 1.2, finished: "2026-12-04T15:00:00Z", log: "L", logRef: "ref" };
     const steps = base.afterRun.steps.map((x, i) => (i === 0 ? { ...x, enabled: false, last: failed } : x));
     const s = screen(stateFor({ afterRun: { ...base.afterRun, steps } }));
     assert.deepEqual(s.errors, []);

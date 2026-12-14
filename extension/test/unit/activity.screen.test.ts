@@ -127,8 +127,10 @@ describe("activity: the lists", () => {
   });
 
   it("folds finished rows after the first five and counts the rest", () => {
+    // Fix: the times sit at 12:00 UTC (the rig's "now") plus minutes, so they fall on the same local day in every time zone;
+    // hours 00-04 UTC fell on the previous local day west of UTC and the rows were dropped as "not today".
     const ended = Array.from({ length: FINISHED_SHOWN + 2 }, (_, i) =>
-      job({ job_id: `e${i}`, state: "done", updated_at: `2026-12-13T0${i}:00:00Z` }));
+      job({ job_id: `e${i}`, state: "done", updated_at: `2026-12-13T12:0${i}:00Z` }));
     const v = rig({ ended }).view();
     assert.equal(v.finished.length, FINISHED_SHOWN);
     assert.equal(v.finishedMore, 2);

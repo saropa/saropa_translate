@@ -70,3 +70,16 @@ All focused, by file, one process each, isolated cache, owner-go variables unset
 - After Translating: Allow Step shows once for a disabled step that changed, and a disabled step has no green marker beside "Not allowed". Review: the group sizes are counted once per draw, and the Filter part opens only when the language or the filters change.
 - Checker-updated note: the wording says the checker was updated, that the list may differ although no file changed, and that Re-check All Texts judges every text again with the updated checker and changes no file; it no longer claims a check ran. The note also hides once a check newer than the one it was shown on is on screen, so a check that cannot save its record cannot bring it back after every re-check.
 - Static read of the files changed this session: imports, exported names, string keys and handler names were checked by script and by reading. One missing bundle entry was found and added. Types beyond imports were not checked (no compiler run). Extension tests were written and not run: `extension/node_modules` does not exist.
+
+## Extension compile and tests
+
+- `npm ci` in `extension/` installed 239 packages from the lock file as is; `package.json` and `package-lock.json` unchanged; `node_modules` stays git-ignored.
+- `npx tsc -p .` found 1 type error (an `AfterRunRun` fixture in `after.tab.test.ts` missing `name`, `exit_code`, `started`); fixed, compile is clean.
+- Focused unit tests: 75 files run; 5 failures found and fixed, 0 left.
+  - `steps.guard`: Review's `loadRestore`, `applySingular` and `confirm` chain runs without `stepped(ctx)`; each now steps first.
+  - `style.guards`: the singular card's file link used a non-navigation icon; now the arrow-right navigation mark.
+  - `contract`: `bundle.l10n.json` regenerated with `node tools/l10n.js` (1606 texts).
+  - `problems.fixtures`: six Problems screenshot fixtures rewritten for the new controller output.
+  - `activity.screen`: the finished-rows fixture used 00-06 UTC times that fall on the previous local day west of UTC; moved to 12:00 UTC plus minutes.
+- `npx eslint` on `review.ts` and the two changed tests: 1 `no-fallthrough` error (a comment between stacked case labels), fixed; 0 left.
+- `scripts/build.py check`: PASS.

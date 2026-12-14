@@ -1291,6 +1291,9 @@ function askEvery(ctx: TabContext, what: EveryWhat, args: unknown): void {
 
 /** Read the preview of one backup (read only); the section asks by itself when opened or changed. */
 async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
+  // Fix: the backup read is followed by the singular-wording read, two runs in one action, so they share one Stop and
+  // a stopped first read starts no second one (steps.ts; the multi-step guard requires this).
+  ctx = stepped(ctx);
   const m = mem(ctx);
   const folder = ctx.project?.folder;
   const runs = dataOf(ctx.check<ReviewCheck>("review")).data?.backups ?? [];
@@ -1378,6 +1381,8 @@ async function loadSingular(ctx: TabContext, run: string): Promise<void> {
  * takes back exactly these texts and leaves the rest of the backup's run alone.
  */
 async function applySingular(ctx: TabContext): Promise<void> {
+  // Fix: the write is followed by the backup re-read (two reads), so all share the action's one Stop (steps.ts).
+  ctx = stepped(ctx);
   const t = ctx.t;
   const m = mem(ctx);
   const name = writeNameOf(ctx);
@@ -2138,6 +2143,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
 
 /** The click on the confirmation bar: run what it asked about. */
 async function confirm(_id: string, ctx: TabContext): Promise<void> {
+  // Fix: Undo then the backup re-read, or a confirmed change, is one action: one Stop covers all of its runs (steps.ts).
+  // Stepping first is what the multi-step guard requires; a stepped context handed on is used as is.
+  ctx = stepped(ctx);
   const data = ctx.confirmData() as Action | UndoData | null;
   if (!data || typeof data !== "object") {
     ctx.refresh();
@@ -2247,6 +2255,7 @@ export const controller: TabController = {
     const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
     const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
     switch (op) {
+      // Fix (code review): Reject Meaning had no card, so its question and run bar showed at the top of the tab.
       case "approve":
       case "lock":
       case "unlock":
@@ -2258,7 +2267,6 @@ export const controller: TabController = {
       case "edit":
       case "keepAsIs":
       case "glossary":
-      // Fix (code review): Reject Meaning had no card, so its question and run bar showed at the top of the tab.
       case "rejectMeaning":
         // The link under the list (a whole group at once) is in the more-actions section.
         if (a.from === "more") {
