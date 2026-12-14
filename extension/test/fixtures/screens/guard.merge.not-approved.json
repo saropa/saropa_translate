@@ -8,7 +8,7 @@
   "refused": [
     {
       "reason_key": "guard.refused.not_approved",
-      "reason": "Changes to this project are not approved yet."
+      "reason": "Writing into this project is not approved yet."
     }
   ]
 }

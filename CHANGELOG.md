@@ -255,6 +255,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The Python reader now accepts schema version 2 (`tm_client.READER_SCHEMA_VERSIONS`).
 - Quality-level changes are also recorded in the memory's history (new `level_event` call, additive to API version 1).
 - `build.py test --changed-since <ref>` selects the test files covering what changed since a git ref (an agent's merge base), by path only, and lists the files not run; a test asserts every extension test that calls `readdirSync` is detected as a source-scanning guard
+- Fixed the failures of the publish dry run: the scripts README and the command-table test now list `site`, `gates` and `legacy_import`; the Flutter finder names the system drive from `SystemDrive` instead of a literal drive path; the old-project import plans its overrides in memory instead of writing a temporary file; `.saropa/translate/config.yaml` lists the site, legacy-import and Website tab string files; the guard merge fixtures use the catalog texts and the contracts name their fixtures; the Website meter uses design tokens; the Resolve Conflict click tests use the language-prefixed key; the Problems screenshot fixtures are regenerated; the write-scan, language-list, package-check and project-mode tests match the code.
 - Regenerated extension/l10n/bundle.l10n.json from the t() calls with npm run l10n (five new texts for the new-language registration messages); French and Arabic bundles still fall back to English for 356 keys each until the owner approves a translation run.
 
 ---

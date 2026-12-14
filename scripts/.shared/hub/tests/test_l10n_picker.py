@@ -60,7 +60,15 @@ _ALLOWED = {("settings/fields.py", ("fr",)), ("l10n/resolve.py", ("zh",)),
             ("issues/setting_fixes.py", ("br", "pt")),
             # The "to" key of the busy result's detail dict (the folder a move was headed for): an
             # English word that only matches the two-letter tag shape, not a language list.
-            ("engines/llamacpp/relocate.py", ("to",))}
+            ("engines/llamacpp/relocate.py", ("to",)),
+            # The source language "en" the language-list finder always anchors on (and removes from its
+            # coverage count): the one fixed language of every project, not an offered target.
+            ("write/locale_detect.py", ("en",)),
+            # The website's region-free hreflang aliases (en-US also answers "en", pt-BR also answers "pt"):
+            # the site generators' documented default and the saropa.com sample config repeating it. They map
+            # two tags the site serves to their short forms, they are not a list of offered targets.
+            ("site/generators.py", ("en-US", "pt-BR")),
+            ("site/page_config.py", ("en-US", "pt-BR"))}
 # Packages of per-language rules (CLDR plural forms, scripts, number
 # formats): they say how a language behaves once it is chosen, never which
 # languages are offered, so they are not a language list.

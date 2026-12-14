@@ -44,7 +44,8 @@ def needed_tool(step: AfterRunStep) -> str | None:
     match = _FIRST_WORD.match(first)
     if not match:
         return None
-    # "C:\flutter\bin\flutter.bat" and "flutter" are the same program.
+    # A full path to flutter.bat and the bare word "flutter" are the same program (no drive letter is
+    # written here: the package check refuses shipped code that names one).
     base = re.split(r"[\\/]", match.group(1))[-1].lower()
     name = re.sub(r"\.(exe|bat|cmd)$", "", base)
     return name if name in TOOLS else None
@@ -57,7 +58,13 @@ def _candidates(tool: str, environ: Mapping[str, str], home: Path) -> list[Path]
         if environ.get(variable):
             roots.append(Path(environ[variable]))
     # The usual places a person unpacks Flutter; a folder that does not exist is simply skipped by the file test.
-    roots += [home / "flutter", home / "development" / "flutter", Path("C:/src/flutter"), Path("C:/flutter")]
+    roots += [home / "flutter", home / "development" / "flutter"]
+    # Fix: the system drive was written as a literal "C:" path, which the package check refuses in shipped code
+    # (and which was wrong on a PC whose Windows lives on another drive). SystemDrive names the real one, and is
+    # unset off Windows, where there is no such folder to look in.
+    system_drive = environ.get("SystemDrive")
+    if system_drive:
+        roots += [Path(system_drive + "/") / "src" / "flutter", Path(system_drive + "/") / "flutter"]
     folders = [root / "bin" for root in roots]
     # Dart ships inside Flutter's cache, and a stand-alone Dart SDK names its own root.
     if tool == "dart":

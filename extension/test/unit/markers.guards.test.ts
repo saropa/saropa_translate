@@ -44,6 +44,8 @@ const KNOWN = new Set<string>([
   "progress.css|.progress-swatch", "progress.css|.progress-arc",
   "tabs/overview.css|.ov-meter-part.tone-warn", "tabs/overview.css|.ov-meter-part.tone-bad",
   "tabs/benchmark.css|.bench-bar-fill.is-broken", "tabs/problems.css|.pr-mark",
+  // The Website tab's coverage meter: the fill length is the share translated (data), not a status marker.
+  "tabs/website.css|.web-meter-fill",
   // Detail inside an editor or list: says which typed text or which date is wrong.
   "pluralPreview.css|.pp-status.tone-bad", "pluralPreview.css|.pp-form.is-problem .pp-word",
   "pluralPreview.css|.pp-form.is-problem .pp-label", "pluralPreview.css|.pp-mark.tone-bad",

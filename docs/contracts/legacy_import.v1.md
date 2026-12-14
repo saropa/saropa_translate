@@ -101,3 +101,7 @@ that know the English text honor it; the existing key-based `identical_ok` rules
 - Undo per `runs[].run_id` through the existing restore action.
 - After a settings write with `needs_save`: a Save to Project action.
 - For `manual_overrides` after apply: an action running Import Corrections with `next_step`.
+
+## Fixtures
+
+`legacy-import.list.json`, `.preview.json`, `.preview.blocked.json`, `.apply.json`.

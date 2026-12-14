@@ -6,7 +6,7 @@
   "refused": [
     {
       "reason_key": "guard.refused.merge_uses_it",
-      "reason": "The merge check still calls the commit check, so the commit check cannot be removed yet. Remove the merge check first."
+      "reason": "The merge check runs this check script. Remove the merge check first."
     }
   ]
 }

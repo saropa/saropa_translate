@@ -115,9 +115,16 @@ class ResolveTests(_Project):
 
     def test_unreadable_language_file_stops_the_check(self) -> None:
         self.write("lib/l10n/app_de.arb", "{ not json")
-        for module in (vl, garbage, cr, bt):
+        # The three file checks still stop on a file that is not JSON: nothing is printed, exit 2.
+        for module in (vl, garbage, bt):
             code, out, _ = self.check(module, "--json")
             self.assertEqual((code, out), (2, ""), module.__name__)
+        # Fix: coverage_report counts through the hub audit, which since "no more stop on invalid JSON" leaves a
+        # damaged language file out of every count (project-check.v1 broken_files) instead of stopping. The test
+        # still expected exit 2 and failed; the right answer now is a table without the damaged language.
+        code, out, _ = self.check(cr, "--json")
+        self.assertEqual(code, 0, cr.__name__)
+        self.assertNotIn("de", [row["locale"] for row in json.loads(out)["locales"]])
 
 
 class VerifyTests(_Project):

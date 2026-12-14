@@ -81,4 +81,4 @@ Further reasons: `guard.refused.merge_uses_it`.
 
 ## Fixtures
 
-`guard.absent.json`, `.installed.json`, `.preview.json`, `.refused.json`, `.no-git.json`; publish target: `guard.publish.absent.json`, `.publish.installed.json`, `.publish.by-hand.json`.
+`guard.absent.json`, `.installed.json`, `.preview.json`, `.refused.json`, `.no-git.json`; publish target: `guard.publish.absent.json`, `.publish.installed.json`, `.publish.by-hand.json`. Merge target: `guard.merge.absent.json`, `.merge.installed.json`, `.merge.not-approved.json`, `.merge.no-commit-check.json`; `guard.merge-uses-it.json`.

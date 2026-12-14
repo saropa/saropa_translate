@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
 from pathlib import Path
 
 from hub.adapters.base import AdapterError
@@ -102,11 +101,9 @@ def _dry_run(ctx: Context, converted: list[dict], tally: Tally) -> dict | None:
     """Run the import command's planner without writing; counts every planned item. A ``blocked`` marker or None."""
     try:
         project = _project.project_ref(ctx)
-        # The planner reads a file; the converted rows go to a temporary one outside the project and the data folder.
-        with tempfile.TemporaryDirectory(prefix="saropa-legacy-") as temp:
-            path = Path(temp) / OUTPUT_NAME
-            path.write_text(json.dumps({"overrides": converted}, ensure_ascii=False), encoding="utf-8")
-            items = planner.plan(project, planner.load(path))
+        # The converted rows are planned straight from memory (no temporary file: this module knows the catalog
+        # formats, so it must not write files).
+        items = planner.plan(project, planner.decisions_from_data({"overrides": converted}, OUTPUT_NAME))
     except _project.ProjectUnavailable as exc:
         return blocked("dry_run_project_unavailable", exc.detail)
     except (AdapterError, ConfigError, planner.OverrideFileError, OSError, ValueError, RuntimeError) as exc:

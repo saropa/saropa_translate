@@ -449,7 +449,9 @@ class ServiceTests(unittest.TestCase):
         for name in ("tm/build/bundle/bin/other.exe", "tm/build/bundle/lib/x.pdb", "tm/lib/src/store.dart",
                      "tm/build/bundle/lib/../bin/saropa_tm"):
             self.assertFalse(cmd_package.service_file(name), name)
-        problems = self._problems({"extension/tool/tm/build/bundle/lib/x.pdb": b"x"}, Path("/r"))
+        # An absolute repo path: on Windows Path("/r") has no drive, so it is relative and as_uri() refuses it.
+        problems = self._problems({"extension/tool/tm/build/bundle/lib/x.pdb": b"x"},
+                                  Path(tempfile.gettempdir()) / "r")
         self.assertEqual(problems, ["extension/tool/tm/build/bundle/lib/x.pdb: not on the allowlist"])
 
     def test_vscodeignore_lists_the_service(self):

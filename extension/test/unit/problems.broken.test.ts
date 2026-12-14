@@ -10,6 +10,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
+import { resolveConflictKey } from "../../src/causes";
 import { BrokenFile, ProjectCheck } from "../../src/checks/types";
 import { controller } from "../../src/screens/tabs/problems";
 import { ProblemsState } from "../../src/screens/tabs/problemsModel";
@@ -18,6 +19,9 @@ import { DASHBOARD } from "./helpers";
 import { fixture, passed, rig } from "./problemsFixtures";
 
 const FILE = "lib/l10n/app_bn.arb";
+// Fix: a Resolve Conflict one-click key carries the language ahead of the file (resolveConflictKey), so the tests
+// must ask for that key; the old bare "resolveConflict:<file>" was never handed out and the click assertion failed.
+const KEY = resolveConflictKey(FILE, "bn");
 
 /** A project check with the contacts case: Bengali left with conflict markers, German with a grammar error. */
 function checkWithBroken(): ProjectCheck {
@@ -46,8 +50,8 @@ describe("Problems: broken files (controller)", () => {
         decided: [1, 2, 3, 4, 5], needs_person: [1, 2], refused: null, backup_run: "resolve-conflict-1" } }) });
     s.state();
     // The host works out where the click's line opens (controller.anchor) before it redeems the token.
-    (s.ctx as { anchor?: string }).anchor = controller.anchor!("oneClick", `resolveConflict:${FILE}`, s.ctx) ?? undefined;
-    await s.clickOneClick(`resolveConflict:${FILE}`);
+    (s.ctx as { anchor?: string }).anchor = controller.anchor!("oneClick", KEY, s.ctx) ?? undefined;
+    await s.clickOneClick(KEY);
     assert.equal(s.runs.length, 1);
     assert.deepEqual(s.runs[0].args.slice(0, 5), ["resolve_conflict", "my_app", "--file", FILE, "--apply"]);
     // The file changed: the project is checked again.
@@ -64,8 +68,8 @@ describe("Problems: broken files (controller)", () => {
       outcome: () => ({ ok: false, code: 1, json: { schema: "resolve-conflict.v1", file: FILE, locale: "bn", applied: true, written: false, blocks: 0,
         decided: [], needs_person: [], refused: "Nothing was changed: the merged file would still not be valid JSON", backup_run: null } }) });
     s.state();
-    (s.ctx as { anchor?: string }).anchor = controller.anchor!("oneClick", `resolveConflict:${FILE}`, s.ctx) ?? undefined;
-    await s.clickOneClick(`resolveConflict:${FILE}`);
+    (s.ctx as { anchor?: string }).anchor = controller.anchor!("oneClick", KEY, s.ctx) ?? undefined;
+    await s.clickOneClick(KEY);
     const view = s.state();
     assert.equal((view.undos || []).length, 0);
     assert.match(view.notice!.text, /would still not be valid JSON/);

@@ -507,6 +507,126 @@
       }
     },
     {
+      "name": "hub_legacy_import",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/legacy_import.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/legacy_import.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
+      "name": "hub_site_build",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/site_build.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/site_build.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
+      "name": "hub_site_cli",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/site_cli.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/site_cli.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
+      "name": "hub_site_extract",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/site_extract.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/site_extract.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
+      "name": "hub_site_generators",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/site_generators.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/site_generators.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
+      "name": "hub_site_test",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/site_test.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/site_test.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
       "name": "hub_coverage",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/coverage.json",
@@ -811,6 +931,26 @@
       "adapter": "web_json",
       "source": "dashboard/strings/pluralPreview.en.json",
       "pattern": "dashboard/strings/pluralPreview.{file_tag}.json",
+      "key_scan": {
+        "sources": [
+          "dashboard/js/**/*.js"
+        ],
+        "functions": [
+          "t",
+          "ctx.t",
+          "kit.t"
+        ],
+        "plural_functions": [
+          "tp",
+          "kit.tp"
+        ]
+      }
+    },
+    {
+      "name": "dashboard_website",
+      "adapter": "web_json",
+      "source": "dashboard/strings/website.en.json",
+      "pattern": "dashboard/strings/website.{file_tag}.json",
       "key_scan": {
         "sources": [
           "dashboard/js/**/*.js"

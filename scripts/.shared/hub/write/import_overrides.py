@@ -197,9 +197,19 @@ def load(path: Path) -> list[Decision]:
         if isinstance(exc, OverrideFileError):
             raise
         raise OverrideFileError(f"cannot read {Path(path).name}: {exc}") from exc
+    return decisions_from_data(data, Path(path).name)
+
+
+def decisions_from_data(data: object, name: str) -> list[Decision]:
+    """Check an already-parsed answer document and fold its rows into decisions.
+
+    Split out of ``load`` so a caller holding the rows in memory (the old-project import's dry run) can plan
+    them without writing a temporary file: code outside ``hub/write`` must not write files while it knows the
+    catalog formats (the write-source scan enforces this). *name* only labels errors.
+    """
     rows = data.get("overrides") if isinstance(data, dict) else None
     if not isinstance(rows, list):
-        raise OverrideFileError(f"{Path(path).name}: 'overrides' must be a list")
+        raise OverrideFileError(f"{name}: 'overrides' must be a list")
     folded: dict[tuple[str, str], Decision] = {}
     for number, row in enumerate(rows):
         # One bad row stops everything: a partial import would look complete.

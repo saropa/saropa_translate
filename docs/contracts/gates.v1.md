@@ -79,3 +79,7 @@ Optional `gates` block of `.saropa/translate/config.yaml` (`hub.project_config.s
 `{"literals": {"include": [...], "exclude": [...]}, "cdn_urls": {"files": [...], "patterns": [...]}}`. Unknown
 blocks and keys, globs outside the project and patterns that do not compile are refused. Settings that do not
 validate leave the gates on their defaults.
+
+## Fixtures
+
+`gates.run.ok.json`, `.run.failed.json`, `.run.mixed.json`; accept: `gates.accept.ok.json`, `.accept.refused.json`, `.accept.protected.json`.

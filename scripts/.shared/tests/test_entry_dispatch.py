@@ -126,6 +126,12 @@ class TranslateTableTests(unittest.TestCase):
                 "failed_report",
                 # UI plan 9.6: the project's own steps after a translation run.
                 "after_run",
+                # A website's page texts and pages (saropa.com migration).
+                "site",
+                # The project's own checks run together (docs/contracts/gates.v1.md).
+                "gates",
+                # One-time imports from an old project's data files (docs/contracts/legacy_import.v1.md).
+                "legacy_import",
                 }
 
     def test_commands_present_once(self):

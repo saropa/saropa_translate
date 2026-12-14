@@ -71,7 +71,14 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "health/store.py": "project check cache and change-note record in the hub folder (W2-13); never a catalog",
     "health/outdated.py": "project check's outdated record (hashes per text) in the hub folder; never a catalog",
     "health/sample_csv.py": "sample list of suspect untracked translations (CSV) in the hub folder; never a catalog",
-    "mcp/server.py": "the MCP protocol stream on this process's own stdout (WS25); never a file",
+    # Fix: these modules arrived without their rows, so this scan failed on the merged tree.
+    "cli/_engines_checks.py": "the log of one engine install check, in the hub reports folder; never a catalog",
+    "imports/_settings.py": "the hub's settings copy (backed up, undoable) when an old project's data is imported; never a catalog",
+    "translate/gpu_lock.py": "the GPU lock file naming the process that holds it, in the hub folder; never a catalog",
+    "site/catalogs.py": "a website's page-text catalog (the site's own file, atomic replace), written only by site extract --apply; never a language catalog",
+    "site/page_io.py": "a website's localized page files (atomic replace), written only by site build --apply; never a language catalog",
+    "site/generators.py": "a website's generated pages and feed (atomic replace), written only by site generators --apply; never a language catalog",
+    "mcp/server.py":"the MCP protocol stream on this process's own stdout (WS25); never a file",
     "mcp/requests.py": "agent requests, proposals, results and log under <hub>/agents (WS25); never a catalog",
     # Fix: the program-folder move and the old-settings-file repair arrived without their rows, so this scan failed.
     "engines/program_move.py": "Ollama program-folder move: its recovery journal, the downloaded installer and the "

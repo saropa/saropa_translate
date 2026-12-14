@@ -19,7 +19,7 @@
 .web-meter { position: relative; display: inline-block; flex: 1 1 120px; min-width: 40px; max-width: 240px; height: 4px; border-radius: 2px; background: var(--skeleton); }
 .web-meter-fill { position: absolute; inset-block: 0; inset-inline-start: 0; width: 0; border-radius: 2px; background: var(--state-warn); transition: width 260ms ease-out; }
 .web-meter-fill.is-ok { background: var(--state-ok); }
-.web-meter-mark { position: absolute; top: -3px; width: 1px; height: 10px; background: var(--vscode-foreground); }
+.web-meter-mark { position: absolute; top: -3px; width: 1px; height: 10px; background: var(--color-text); }
 
 /* Written files: a plain list of paths, quiet, wrapping on a narrow panel. */
 .web-file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }

@@ -196,7 +196,8 @@
         "allowDiff",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -236,7 +237,8 @@
         "allowDiff",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -273,7 +275,8 @@
         "allowDiff",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -325,7 +328,8 @@
         "fine",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -361,7 +365,8 @@
         "fine",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -398,7 +403,8 @@
         "allowDiff",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -438,7 +444,8 @@
         "fine",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -480,7 +487,8 @@
         "keepWord",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -517,7 +525,8 @@
         "glossary",
         "revertEnglish",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -553,7 +562,8 @@
         "fine",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -588,7 +598,8 @@
         "keepWord",
         "allowDiff",
         "glossary",
-        "remove"
+        "remove",
+        "meaning"
       ],
       "issue": null
     },
@@ -629,7 +640,8 @@
         "allowDiff",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
@@ -666,7 +678,8 @@
         "fine",
         "glossary",
         "remove",
-        "where"
+        "where",
+        "meaning"
       ],
       "issue": null
     },
