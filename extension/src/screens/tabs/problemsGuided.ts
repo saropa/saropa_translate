@@ -109,6 +109,8 @@ interface Flow {
   undoId: string | null;
   /** The card keys of the briefs this flow made. */
   keys: string[];
+  /** How many briefs the plan asked this flow to make (0 until the plan is read): `keys.length < planned` means a part was never made. */
+  planned: number;
   /** The flow's own line (an error or a stop, with its fix), or null. */
   note: CardNote | null;
 }
@@ -228,8 +230,11 @@ function countsOf(ctx: TabContext, f: Flow): { fixed: number; needAi: number; fo
   // loaded language as "at least" and blanked its translator count. The two numbers are not like for like, so a plan that
   // holds more than the rows only raises the floor of `total`; "at least" is true only when the rows were cut (`complete`).
   const atLeast = !f.complete;
+  // A planned brief that was never made holds texts the flow has not handled: they are not "left for a translator", so the
+  // translator count cannot be told either (null) until Try Again makes the missing part.
+  const unmade = f.keys.length < f.planned;
   // The translator count is a real number only when the whole list was counted; else it cannot be told (null).
-  return { fixed: f.ruleFixed + aiFixed, needAi: briefItems - aiFixed, forTranslator: atLeast ? null : total - handled, checked, briefItems, total, atLeast };
+  return { fixed: f.ruleFixed + aiFixed, needAi: briefItems - aiFixed, forTranslator: atLeast || unmade ? null : total - handled, checked, briefItems, total, atLeast };
 }
 
 /** The card's view: a row per language with problems, and one block per flow started in this window. */
@@ -328,7 +333,7 @@ export async function guidedStart(ctx: TabContext, project: string, locale: stri
   }
   // The flow is its own marker while it reads the language's full list (that read can take a moment).
   const f: Flow = { locale, language: deps.name(locale), total: 0, complete: true, startedAt: new Date().toISOString(), segmentSince: null,
-    workMs: 0, rules: "waiting", briefs: "waiting", check: "waiting", ruleFixed: 0, undoId: null, keys: [], note: null };
+    workMs: 0, rules: "waiting", briefs: "waiting", check: "waiting", ruleFixed: 0, undoId: null, keys: [], planned: 0, note: null };
   // The older flow's briefs go back to the Brief for AI Tool card: this flow owns only what it makes itself.
   flows(ctx)[locale] = f;
   begin(f);
@@ -427,6 +432,8 @@ async function stepBriefs(ctx: TabContext, project: string, f: Flow): Promise<vo
     fix: tryAgain(ctx) };
     return;
   }
+  // The flow's own promise: every planned brief is made. A halt may only be cleared when all of them were (see guidedCheck).
+  f.planned = planned.length;
   // Nothing left for an AI tool: the flow is finished (the rules fixed what a rule can, the rest is for a translator).
   if (!planned.length) {
     f.briefs = "none";
@@ -447,8 +454,11 @@ async function stepBriefs(ctx: TabContext, project: string, f: Flow): Promise<vo
     }
     if (end === "ok") {
       f.keys.push(key);
-      // The flow says once that the backup was made; the block's own line would repeat it for every brief.
-      dismissBriefNote(ctx, key);
+      // The flow says once that the backup was made; the block's own line would repeat it for every brief. Only that plain
+      // "ok" line goes: a neutral line (the first backup was gone, so Undo covers less) changes what Undo does and stays.
+      if (cardNoteOf(ctx, key)?.tone !== "neutral") {
+        dismissBriefNote(ctx, key);
+      }
     } else if (!failedNote) {
       // The block's own line says what failed and why (with its log); the flow keeps it, since a brief that was not made
       // has no block to carry it.
@@ -479,9 +489,17 @@ export async function guidedCheck(ctx: TabContext, project: string, locale: stri
   begin(f);
   ctx.refresh();
   try {
+    // Whether THIS run checked every brief successfully. Fix: the halt was cleared when every brief's card held a result, but
+    // a card keeps an older result when a check is stopped or fails, so a stopped or failed Check Result cleared the halt on
+    // a stale result. The outcome of each check of this run decides.
+    let checkedAll = true;
     for (const key of f.keys) {
+      const end = await checkBrief(ctx, project, key);
+      if (end !== "ok") {
+        checkedAll = false;
+      }
       // Stop ends the loop: the next brief's check must not start (the card's own line says the check was stopped).
-      if (await checkBrief(ctx, project, key) === "canceled") {
+      if (end === "canceled") {
         if (!endedEarly(f)) {
           f.note = { tone: "neutral", text: ctx.t("Stopped while the briefs were checked. Press Check Result to check them again."),
             path: null, ref: null, logRef: null, fix: null };
@@ -490,9 +508,11 @@ export async function guidedCheck(ctx: TabContext, project: string, locale: stri
       }
     }
     // Fix: a halted flow (a stop or a failed brief) kept its halted stage for good, so it never showed a verdict even after
-    // every brief it made was checked. A Check Result that ran through every brief is the developer finishing the flow by
-    // hand, so the halt and its Try Again note are cleared and the verdict shows.
-    if (f.keys.length && f.keys.every((k) => !!cardOf(ctx, k)?.result)) {
+    // every brief it made was checked. A Check Result that checked every brief is the developer finishing the flow by hand,
+    // so the halt and its Try Again note are cleared and the verdict shows. Fix: that holds only when the flow also MADE
+    // every brief the plan asked for; a flow whose part 2 was never made is not finished by checking part 1, and clearing
+    // the halt would count part 2's texts as "left for a translator". It keeps its Try Again note instead.
+    if (checkedAll && f.keys.length > 0 && f.keys.length >= f.planned) {
       if (f.rules === "stopped" || f.rules === "failed") {
         f.rules = "done";
       }

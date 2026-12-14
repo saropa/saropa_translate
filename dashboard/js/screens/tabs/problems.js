@@ -2237,12 +2237,20 @@
         .map(function (a) { return briefAction(card, a, left); }).filter(Boolean);
       if (buttons.length) { out.push(el("div", { class: "kit-actions" }, buttons)); }
       // Hide nothing: why Undo is not offered, and what the checks cannot tell.
-      // Fix (style guide 7.11): the reason is a sentence about a state the person cannot change by reading, so it carries the
-      // button that reads the edits again (Check Result), in the same line.
+      // Fix (style guide 7.11): the reason is a sentence about a state the person cannot change by reading. Check Result is its
+      // fix only when reading the edits again can clear it (nothing changed yet, or the Undo of another brief). Fix: it was
+      // drawn for every reason, including a file edited since the check, a first backup that is gone and a first brief never
+      // checked, which a new read cannot clear: the button did nothing and the real fix was missing. Those reasons come with
+      // warnings that carry their own Open File / Open Folder button just above, so that button is the fix and this line stays a
+      // plain sentence (a second button here would repeat it).
       if (!r.undo.available && !r.undo.undone && r.undo.reason) {
-        out.push(el("div", { class: "pr-line" }, [el("span", { class: "kit-muted pr-text", text: r.undo.reason }),
-          kit.button({ label: t("problems.brief.check"), icon: "checklist", kind: "secondary", title: t("problems.brief.check_tip"),
-            onClick: function () { ctx.op("checkBrief", { card: card.key }); } })]));
+        const warnedWithFix = r.warnings.some(function (w) { return w.fix === "open_file" || w.fix === "open_folder"; });
+        const line = [el("span", { class: "kit-muted pr-text", text: r.undo.reason })];
+        if (!warnedWithFix) {
+          line.push(kit.button({ label: t("problems.brief.check"), icon: "checklist", kind: "secondary", title: t("problems.brief.check_tip"),
+            onClick: function () { ctx.op("checkBrief", { card: card.key }); } }));
+        }
+        out.push(el("div", { class: "pr-line" }, line));
       }
       if (r.meaningNote) { out.push(el("p", { class: "kit-muted", text: r.meaningNote })); }
       return out;

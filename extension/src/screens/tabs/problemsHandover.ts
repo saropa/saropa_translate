@@ -293,8 +293,12 @@ export function parseResult(ctx: TabContext, json: unknown): ResultView | null {
 
 /** A saved brief (handover-list.v1) as a memory record. */
 function recOfSaved(b: SavedBrief): Rec {
+  // Fix: the record's `backupRun` is the run Undo restores, the FIRST brief's run. The list's `backup_run` is the brief's own
+  // run, which differs for a follow-up or a re-made brief, so after a window reload `undoMatched` compared the hub's Undo run
+  // (the chain's root) with the brief's own and hid Undo. The hub's `root_run` (manifest root_run, else its own run) is that
+  // first run; a list without the field (an older hub) keeps the brief's own run, as before.
   return { id: b.id, group: b.group, title: b.title, locale: b.locale, language: b.language, part: b.part, parts: b.parts,
-    items: b.items, madeAt: b.generated_at, md: b.md, json: b.json, backupRun: b.backup_run, markdown: null, files: [],
+    items: b.items, madeAt: b.generated_at, md: b.md, json: b.json, backupRun: b.root_run || b.backup_run, markdown: null, files: [],
     backedUp: false, result: null, earlier: b.last_check };
 }
 
@@ -447,17 +451,18 @@ function recOf(ctx: TabContext, key: string): Rec | null {
 export type StepEnd = "ok" | "canceled" | "failed";
 
 /**
- * The one place that builds the `handover make` arguments. A follow-up passes `--from-brief` (the hub chains it to the
- * first run itself); a re-make of a card that already holds a live first brief passes `--root-run <first run id>`; a first
- * make passes neither. Adjust the flag names here only.
+ * The one place that builds the `handover make` arguments. A follow-up passes `--from-brief` and, when the extension knows
+ * the true first run of the chain, `--root-run` too (the hub's own fallback for a manifest without root_run is its own run,
+ * which is wrong for a brief that was re-made before root_run existed); a re-make of a card whose first brief was checked
+ * passes `--root-run <first run id>`; a first make passes neither. Adjust the flag names here only.
  */
-function makeArgs(project: string, how: { fromBrief: string } | { plan: PlanBrief; rootRun: string | null }): string[] {
+function makeArgs(project: string, how: { fromBrief: string; rootRun: string | null } | { plan: PlanBrief; rootRun: string | null }): string[] {
+  const root = how.rootRun ? ["--root-run", how.rootRun] : [];
   if ("fromBrief" in how) {
-    return ["handover", project, "make", "--from-brief", how.fromBrief, "--json"];
+    return ["handover", project, "make", "--from-brief", how.fromBrief, ...root, "--json"];
   }
-  const { plan, rootRun } = how;
-  return ["handover", project, "make", "--group", plan.group, "--locale", plan.locale, "--part", String(plan.part),
-    ...(rootRun ? ["--root-run", rootRun] : []), "--json"];
+  const { plan } = how;
+  return ["handover", project, "make", "--group", plan.group, "--locale", plan.locale, "--part", String(plan.part), ...root, "--json"];
 }
 
 /**
@@ -480,10 +485,26 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
   }
   // A re-make (not a follow-up) of a card whose first brief is still live must tell the hub which run is the first one,
   // else the hub treats it as a fresh brief and reports its own run as the Undo run (Undo hidden every time).
+  // Fix: a record with no result was never checked, so nothing proves its backup run can chain (the hub refuses a run it
+  // cannot chain, and the check that arms Undo has not run): only a CHECKED, not undone first brief is kept; anything else
+  // makes a fresh brief with its own backup.
   const earlier = recs(ctx)[key];
-  const keepFirst = !!earlier && earlier.result?.verdict !== "undone" && !!earlier.backupRun;
-  const args = makeArgs(project, followup ? { fromBrief: from!.id } : { plan: plan!, rootRun: keepFirst ? earlier!.backupRun : null });
-  const outcome = await ctx.run({ label: ctx.t("Making the brief and a backup"), script: "translate", args, log: "onFailure", resultInTab: true });
+  const keepFirst = !!earlier && !!earlier.result && earlier.result.verdict !== "undone" && !!earlier.backupRun;
+  // A follow-up passes the first run the extension knows too: the hub's fallback for a manifest without root_run is the
+  // follow-up's source brief's own run, which is not the first run when that brief was itself a re-make.
+  const rootRun = followup ? (from!.backupRun || null) : keepFirst ? earlier!.backupRun : null;
+  const makeWith = (root: string | null): Promise<RunOutcome> => ctx.run({ label: ctx.t("Making the brief and a backup"), script: "translate",
+    args: makeArgs(project, followup ? { fromBrief: from!.id, rootRun: root } : { plan: plan!, rootRun: root }), log: "onFailure", resultInTab: true });
+  let outcome = await makeWith(rootRun);
+  // Fix: the stored first run is trusted, but the hub exits 2 for a root run that is gone (undone, removed or never a run of
+  // this project). That left the card failing on every Try Again. The stored record is dropped and the brief is made once
+  // more as a fresh one; the card then says what happened (no raw ids, the hub's own text stays in the log).
+  let restarted = false;
+  if (rootRun && !outcome.ok && outcome.code === 2 && outcome.reason !== "cancel") {
+    delete recs(ctx)[key];
+    restarted = true;
+    outcome = await makeWith(null);
+  }
   const doc = obj(outcome.json);
   const brief = list(doc.briefs)[0];
   const rec = brief ? recOfMade(brief, new Date().toISOString()) : null;
@@ -500,12 +521,18 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
   // briefs". A brief already made for this card and not undone keeps its FIRST backup run (the files as they were before
   // any edit); an undone brief starts over, since its files are back as they were.
   // (`earlier` and `keepFirst` were read before the run, above: the run must not see a record this click is about to replace.)
-  const firstRun = followup && from ? from.backupRun : keepFirst ? earlier!.backupRun : rec.backupRun;
+  // (After a restart the first run is gone, so the fresh brief's own run is the one Undo restores.)
+  const firstRun = restarted ? rec.backupRun : followup && from ? from.backupRun : keepFirst ? earlier!.backupRun : rec.backupRun;
   // A follow-up keeps the address of the brief it follows, so the card stays one card. It also keeps the FIRST brief's
   // backup run: the follow-up's own backup holds the state after round one, so Undo AI Edits restoring it would leave
   // round one's edits in place while the card says the files are back as they were before the edits.
   recs(ctx)[key] = { ...rec, group: plan?.group ?? rec.group, locale: plan?.locale ?? rec.locale, part: plan?.part ?? rec.part,
     backupRun: firstRun };
+  if (restarted) {
+    // Neutral, not ok: Fix This Language drops its "backup made" line, and this one must stay (it changes what Undo covers).
+    say(ctx, key, { tone: "neutral", text: ctx.t("The first backup of this brief is no longer available, so a new brief and a new backup were made. Undo AI Edits will take back only the edits made after this point. Paste the new brief into your AI coding tool, then press Check Result.") });
+    return "ok";
+  }
   say(ctx, key, { tone: "ok", text: ctx.t("Backup made. Undo AI Edits is available once Check Result has seen the edits.") });
   return "ok";
 }

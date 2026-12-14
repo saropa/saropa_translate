@@ -227,7 +227,7 @@ describe("Brief for AI Tool buttons", () => {
     await controller.handle("makeBrief", { card: FR }, r.ctx);
     await controller.handle("checkBrief", { card: FR }, r.ctx);
     await controller.handle("followupBrief", { card: FR }, r.ctx);
-    assert.deepEqual(r.runs[2].args, ["handover", "my_app", "make", "--from-brief", "b1", "--json"]);
+    assert.deepEqual(r.runs[2].args, ["handover", "my_app", "make", "--from-brief", "b1", "--root-run", "run-1", "--json"]);
     const card = r.state().handover!.cards[0];
     assert.equal(card.stage, "made");
     assert.equal(card.brief!.id, "b2");
@@ -275,6 +275,66 @@ describe("Brief for AI Tool buttons", () => {
     await controller.handle("undoBrief", { card: FR }, r.ctx);
     // run-1 is the backup taken before any AI edit; run-2 holds the state after round one.
     assert.deepEqual(r.runs.find((x) => x.args[0] === "restore")!.args, ["restore", "my_app", "--run=run-1", "--apply", "--json"]);
+  });
+
+  it("a brief saved after a follow-up restores the chain's root run: Undo stays offered after a reload", async () => {
+    // The list names the brief's own run (run-5) and the chain's first run (root_run run-0): Undo restores run-0.
+    const saved = { id: "fu", group: "brand_names", title: "Brand names", locale: "fr", language: "French", part: 1, parts: 1, items: 3,
+      generated_at: "2026-12-13T09:00:00Z", json: "/h/o.json", md: "/h/o.md", backup_run: "run-5", root_run: "run-0", last_check: null };
+    const r = rig({ checks: { handover: passed("handover", data({ saved: [saved] })) },
+      outcome: (req) => (req.args[0] === "restore"
+        ? { json: { schema: "restore.v1", kind: "files", files: ["lib/l10n/app_fr.arb"] } }
+        : { json: result({ undo: { available: true, run_id: "run-0", undone: false, reason: null, command: "x" } }) }) });
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    const card = r.state().handover!.cards[0];
+    assert.equal(card.result!.undo.available, true, "the hub's Undo run equals the record's first run");
+    assert.ok(card.result!.actions.some((a) => a.id === "undo"));
+    await controller.handle("undoBrief", { card: FR }, r.ctx);
+    assert.deepEqual(r.runs.find((x) => x.args[0] === "restore")!.args, ["restore", "my_app", "--run=run-0", "--apply", "--json"]);
+  });
+
+  it("a re-make passes --root-run only after the first brief was checked", async () => {
+    let n = 0;
+    const r = hubRig({ "handover make": () => ({ json: { briefs: [made({ id: `b${++n}`, backup_run: `run-${n}` })] } }), "handover check": () => ({ json: result() }) });
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    // Never checked: nothing proves run-1 can chain, so the second make is a fresh brief.
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    const makes = () => r.runs.filter((x) => x.args[2] === "make").map((x) => x.args);
+    assert.ok(!makes()[1].includes("--root-run"), "an unchecked first brief is not chained");
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    const third = makes()[2];
+    assert.deepEqual(third.slice(third.indexOf("--root-run"), third.indexOf("--root-run") + 2), ["--root-run", "run-2"]);
+  });
+
+  it("a follow-up passes the first run it knows as --root-run beside --from-brief", async () => {
+    let n = 0;
+    const r = hubRig({ "handover make": () => ({ json: { briefs: [made({ id: `b${++n}`, backup_run: `run-${n}` })] } }), "handover check": () => ({ json: result() }) });
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    await controller.handle("followupBrief", { card: FR }, r.ctx);
+    const follow = r.runs.filter((x) => x.args[2] === "make")[1].args;
+    assert.deepEqual(follow.slice(follow.indexOf("--from-brief"), follow.indexOf("--from-brief") + 4), ["--from-brief", "b1", "--root-run", "run-1"]);
+  });
+
+  it("a root run the hub no longer knows (exit 2) drops the stored first run and makes a fresh brief once, saying so", async () => {
+    let n = 0;
+    const r = hubRig({ "handover make": (args) => (args.includes("--root-run")
+      ? { ok: false, code: 2, json: null }
+      : { json: { briefs: [made({ id: `b${++n}`, backup_run: `run-new-${n}` })] } }),
+    "handover check": () => ({ json: result() }) });
+    // First make has no root run; check arms the record; the re-make passes it and the hub refuses it.
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    const makes = r.runs.filter((x) => x.args[2] === "make").map((x) => x.args);
+    assert.equal(makes.length, 3, "one refused make and exactly one retry");
+    assert.ok(makes[1].includes("--root-run"));
+    assert.ok(!makes[2].includes("--root-run"), "the retry is a fresh make");
+    const card = r.state().handover!.cards[0];
+    assert.equal(card.stage, "made", "the dropped record's old result is gone");
+    assert.equal(card.note!.tone, "neutral");
+    assert.match(card.note!.text, /first backup of this brief is no longer available/);
+    assert.doesNotMatch(card.note!.text, /run-/);
   });
 
   it("a refused Undo of a brief saved before a window reload still names a clickable file to open", async () => {

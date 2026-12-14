@@ -1357,6 +1357,7 @@
   "The files before the change are kept as one backup.": "The files before the change are kept as one backup.",
   "The files before this run are kept, so it can be taken back.": "The files before this run are kept, so it can be taken back.",
   "The files in this project are changed.": "The files in this project are changed.",
+  "The first backup of this brief is no longer available, so a new brief and a new backup were made. Undo AI Edits will take back only the edits made after this point. Paste the new brief into your AI coding tool, then press Check Result.": "The first backup of this brief is no longer available, so a new brief and a new backup were made. Undo AI Edits will take back only the edits made after this point. Paste the new brief into your AI coding tool, then press Check Result.",
   "The folder could not be opened. Open it in File Explorer: {path}": "The folder could not be opened. Open it in File Explorer: {path}",
   "The folder of installed extensions could not be read.": "The folder of installed extensions could not be read.",
   "The folder or file changed since the button was drawn, so nothing was written. Press the button again.": "The folder or file changed since the button was drawn, so nothing was written. Press the button again.",

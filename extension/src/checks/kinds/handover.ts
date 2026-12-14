@@ -54,6 +54,8 @@ export interface SavedBrief {
   json: string;
   md: string;
   backup_run: string;
+  /** The first brief's run of the chain (manifest root_run, else the brief's own run): the run Undo restores. Absent in an older hub's list. */
+  root_run?: string | null;
   last_check: LastCheck | null;
 }
 
