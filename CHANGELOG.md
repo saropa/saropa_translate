@@ -117,6 +117,9 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The extension package ships the compiled translation memory service (`dart build cli`, the program and its SQLite library), so an installed extension can use the memory without the Dart SDK; packaging without the Dart SDK on PATH leaves it out with a warning.
 - Meaning checks and whole-estate checks no longer need developer functions: Check Meaning with Model (Problems row menu; asks for your go-ahead on every run), Check Every Project and Export All Projects Report (Reports), the Projects picker and old-generator warning (Review, inside Filter the list) and the checked-projects list (Setup > Settings) show for everyone; the reported-bugs card stays developer only
 - The saropa.com page generators (`scripts/.shared/hub/site/generators.py`) write localized emergency pages, article pages (with the English hreflang and switcher update), carousel and news feed JSON from each language's translation memory: dry run, byte-stable atomic writes, a per-locale count of texts kept English, and warnings that each carry their fix
+- Translate > Finish: the commit check card can also add a merge check (`pre-merge-commit`), so a conflict-free merge that combines two sides into broken translations is checked too; removing the commit check is refused while the merge check uses it, with the fix in the same card.
+- Translate > Finish: a closed Project Checks fold runs the project's own checks together (hardcoded text in Dart code against the accepted counts, and the download address matching everywhere it is written); each failed check lists its files and its fix, such as Accept Current Counts (`translate.py gates <folder> run|accept`).
+- Setup > Languages: a closed Bring In Old Project Data fold brings an old project's known-bad list, manual corrections, allowed-identical lists, English variant lists, glossary and brand names into the tool: list, preview, apply, with Undo; the old project is only read (`translate.py legacy_import <project> <old-folder> list|preview|apply`).
 
 ### Fixed
 - A word said twice in a row in an answer where the English does not repeat it ("Neuen Kontakt Kontakt", "idrettsdag" at the end of one line and the start of the next) is now refused at any share of the text, not only at half or more (new hard check `loop.adjacent`, validator version 18): the answer is held and asked again with each word written once, never written to the translation files; English that repeats a word ("bye bye") and languages written without spaces are unchanged, and `levels preview` lists texts already written.
@@ -252,6 +255,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Regenerated extension/l10n/bundle.l10n.json from the t() calls with npm run l10n (five new texts for the new-language registration messages); French and Arabic bundles still fall back to English for 356 keys each until the owner approves a translation run.
 
 ---
+- Project settings gain `gates` (file globs and patterns for the hardcoded-text and download-address checks) and `identical_allowed_values` (texts allowed to match English, matched on the English text); Save to Project carries both. Cognate suffix rules and damaged brand spellings of the old project have no destination and are reported as left out.
 
 ## [0.8.0] - 2026-12-11
 
