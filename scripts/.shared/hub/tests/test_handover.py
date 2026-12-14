@@ -316,7 +316,7 @@ class CheckTests(_Base):
         ids = {w["id"] for w in doc["warnings"]}
         self.assertEqual({"key_removed", "other_keys_changed"} - ids, set())
         for warning in doc["warnings"]:
-            self.assertEqual(list(warning), ["id", "file", "path", "fix", "text"])
+            self.assertEqual(list(warning), ["id", "file", "path", "fix", "text", "detail"])
             self.assertEqual(warning["fix"], "undo")
 
     def test_hand_edit_after_first_check_is_not_recorded_and_blocks_undo(self):
@@ -479,6 +479,8 @@ class CheckTests(_Base):
         self.assertFalse(doc["undo"]["available"])
         self.assertIn("choose Check Result", doc["undo"]["reason"])
         self.assertNotIn("follow-up", doc["undo"]["reason"])
+        # The screen needs the reason's id: Check Result clears this one, so the card keeps that button beside the folder fix.
+        self.assertEqual(doc["undo"]["reason_code"], "chain_unchecked")
         self.assertNotIn("undo", [a["id"] for a in doc["next_actions"]])
         # The backup folder is a clickable action with the same path as its warning.
         folder = str(self.backups / "my_app" / self.brand["backup_run"])
@@ -629,6 +631,78 @@ class CheckTests(_Base):
         (self.project / FR_FILE).write_text("{ not json", encoding="utf-8")
         doc = self.check(self.brand)
         self.assertEqual([w["id"] for w in doc["warnings"]], ["file_unreadable"])
+
+    def test_unreadable_file_says_it_in_plain_words_and_keeps_the_parser_text_in_detail(self):
+        """No raw parser text in prose: the warning and the item say what failed, why and what to do, with Open File.
+
+        Bug: the card showed the adapter's message ("arb: lib/...: invalid JSON: Expecting property name...") as the
+        sentence. Now prose is plain; the raw message is kept only in the ``detail`` field (for the log).
+        """
+        (self.project / FR_FILE).write_text("{ not json", encoding="utf-8")
+        doc = self.check(self.brand)
+        warning = doc["warnings"][0]
+        item = doc["items"][0]
+        for prose in (warning["text"], item["why_now"]):
+            self.assertNotIn("Expecting", prose)
+            self.assertNotIn("invalid JSON", prose)
+            self.assertNotIn("arb:", prose)
+            self.assertIn("cannot be read", prose)
+        self.assertIn("fix or restore", item["why_now"].lower())
+        self.assertIn("Expecting", warning["detail"])
+        self.assertIn("Expecting", item["detail"])
+        # The fix on the file is a clickable Open File action with that file's path.
+        opens = [a for a in doc["next_actions"] if a["id"] == "open_file"]
+        self.assertEqual([a["path"] for a in opens], [str(self.project / FR_FILE)])
+
+    def test_follow_up_whose_own_backup_is_gone_names_that_reason_not_the_first_record(self):
+        """The follow-up's own backup folder is missing while the first run is fine: say so, with its own fix.
+
+        Bug: the reason claimed the first brief's backup record could not be read, which is false and sent the
+        person to the wrong folder.
+        """
+        import shutil
+        follow, _original = self._follow_up()
+        own = self.backups / "my_app" / follow["backup_run"]
+        shutil.rmtree(own, ignore_errors=True)
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(follow)
+        self.assertFalse(doc["undo"]["available"])
+        self.assertNotIn("first brief's backup record", doc["undo"]["reason"])
+        self.assertIn("follow-up brief's own backup", doc["undo"]["reason"])
+        self.assertEqual(doc["undo"]["reason_code"], "chain_own_gone")
+        mine = [w for w in doc["warnings"] if w["id"] == "undo_own_backup"]
+        self.assertEqual([w["fix"] for w in mine], ["open_folder"])
+        # The folder to open is where the missing backup was (its nearest existing parent), not the first run's.
+        self.assertEqual(mine[0]["path"], str(own.parent))
+        self.assertEqual([w["id"] for w in doc["warnings"] if w["id"] == "undo_record"], [])
+
+    def _case_insensitive(self) -> bool:
+        """True when the disk treats "Foo" and "foo" as one folder (Windows, macOS); the collision test needs it."""
+        (self.hub / "CaseProbe").mkdir()
+        return (self.hub / "caseprobe").exists()
+
+    def test_case_variant_project_never_reads_another_projects_handover_or_backup_folder(self):
+        """Projects "Foo" and "foo" share a folder on a case-insensitive disk; the second must not use the first's.
+
+        Same class of bug as the brand-list override file stem: safe_name accepts both spellings.
+        """
+        if not self._case_insensitive():
+            self.skipTest("this disk keeps Foo and foo apart")
+        from hub.handover import check as check_mod, store
+        from hub.write.backup import BackupError, RunBackup
+        (self.hub / "handovers" / "Foo" / "b1").mkdir(parents=True)
+        (self.hub / "handovers" / "Foo" / "b1" / "manifest.json").write_text("{}", encoding="utf-8")
+        with self.assertRaises(store.StoreError):
+            store.folder_for(self.hub, "foo", "b1")
+        self.assertEqual(store.listed(self.hub, "foo"), [])
+        # The owner of the folder still reaches it by its exact spelling.
+        self.assertEqual(store.folder_for(self.hub, "Foo", "b1").name, "b1")
+        (self.backups / "Foo" / "r1").mkdir(parents=True)
+        with self.assertRaises(BackupError):
+            RunBackup(self.backups, "foo", "r1")
+        self.assertFalse(check_mod.run_can_chain(self.backups, "foo", "r1"))
+        manifest = {"backup_root": str(self.backups), "project": "foo", "backup_run": "r1"}
+        self.assertFalse(check_mod.run_dir(manifest).is_dir())
 
     def test_damaged_manifest_is_not_a_brief_and_never_a_traceback(self):
         """A manifest a person damaged by hand (missing parts, wrong types) reads as no brief: exit 2, no crash.

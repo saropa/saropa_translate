@@ -45,6 +45,21 @@ def default_root() -> Path:
     return Path(base) / APP_FOLDER / BACKUP_FOLDER
 
 
+def case_collision(parent: Path, name: str) -> bool:
+    """True when *name* is not a folder of *parent* by its exact spelling, yet *parent* opens it (another spelling owns it).
+
+    Why: ``safe_name`` accepts "Foo" and "foo" as two projects, but on a case-insensitive disk (Windows, macOS) both
+    open one folder, so the second project would read (and write into) the first one's backups or briefs. The
+    folder's own name list is compared with the exact name and ``exists`` decides, so on a case-sensitive disk,
+    where the two folders really are apart, there is no collision.
+    """
+    try:
+        return name not in os.listdir(parent) and (Path(parent) / name).exists()
+    except OSError:
+        # A missing or unreadable parent holds no other project's folder.
+        return False
+
+
 def safe_name(value: str, what: str) -> str:
     """*value* when it is a safe single folder name, else BackupError."""
     # A separator or ".." in a project name or run id would write outside the root.
@@ -91,6 +106,10 @@ class RunBackup:
         safe_name(self.project, "project name")
         safe_name(self.run_id, "run id")
         self.root = Path(self.root)
+        # Fix: "Foo" and "foo" opened one backup folder on a case-insensitive disk, so a run of one project wrote
+        # into (and an Undo read from) the other's. The folder belongs to the spelling that made it.
+        if case_collision(self.root, self.project):
+            raise BackupError(f"the backup folder for {self.project!r} belongs to a project spelled differently")
 
     @property
     def folder(self) -> Path:

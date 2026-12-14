@@ -113,7 +113,9 @@ export interface ResultView {
   warnings: ResultWarning[];
   actions: ResultAction[];
   /** `runId`: the backup run the hub's Undo belongs to (null when the answer names none); the card compares it with the run its button restores. */
-  undo: { available: boolean; undone: boolean; reason: string | null; runId: string | null };
+  undo: { available: boolean; undone: boolean; reason: string | null; runId: string | null;
+    /** The hub's id for the reason (handover.v1 `undo.reason_code`): lets the card tell reasons a new check clears from those it cannot. */
+    reasonCode: string | null };
   meaningNote: string;
   /** When the hub made this answer. */
   at: string;
@@ -286,7 +288,8 @@ export function parseResult(ctx: TabContext, json: unknown): ResultView | null {
       ref: str(w.path) ? ctx.ref(str(w.path)) : null, path: str(w.path) || null })),
     actions: list(doc.next_actions).filter((a) => ACTION_IDS.includes(str(a.id))).map((a) => ({
       id: str(a.id) as ResultAction["id"], ref: str(a.path) ? ctx.ref(str(a.path)) : null, path: str(a.path) || null })),
-    undo: { available: undo.available === true, undone: undo.undone === true, reason: str(undo.reason) || null, runId: str(undo.run_id) || null },
+    undo: { available: undo.available === true, undone: undo.undone === true, reason: str(undo.reason) || null, runId: str(undo.run_id) || null,
+      reasonCode: str(undo.reason_code) || null },
     meaningNote: str(doc.meaning_note),
   };
 }
@@ -633,6 +636,21 @@ export async function undoBrief(ctx: TabContext, project: string, key: string): 
     say(ctx, key, { tone: changed ? "warn" : "neutral", text: str(reply.summary) || (changed
       ? ctx.t("A language file changed after the check, so the edits were not undone and nothing was overwritten. Open the file, review the change, then press Check Result.")
       : ctx.t("There is nothing to undo for this brief.")), path: changed ? first : null, ref: changed && first ? ctx.ref(first) : null });
+    // Fix: "already" means the card's result is stale (another window or an earlier click undid this run), so it kept the
+    // old result and its Undo button after the refusal line. Read the brief's state again so the card shows the undone
+    // result and the button goes away; the refusal line is put back after the read (a check clears the card's line).
+    // Only "already" re-reads: "changed" must not run a second check (its line names the file to open).
+    if (str(reply.refused_reason) === "already") {
+      const line = notes(ctx)[key];
+      const again = await checkBrief(ctx, project, key);
+      if (again === "canceled") {
+        return "canceled";
+      }
+      if (again === "ok" && line) {
+        notes(ctx)[key] = line;
+        ctx.refresh();
+      }
+    }
     return "failed";
   }
   const done = restoreResult(outcome.json);

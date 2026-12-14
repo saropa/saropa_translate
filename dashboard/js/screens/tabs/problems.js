@@ -2246,7 +2246,12 @@
       if (!r.undo.available && !r.undo.undone && r.undo.reason) {
         const warnedWithFix = r.warnings.some(function (w) { return w.fix === "open_file" || w.fix === "open_folder"; });
         const line = [el("span", { class: "kit-muted pr-text", text: r.undo.reason })];
-        if (!warnedWithFix) {
+        // Fix: for "chain_unchecked" (nothing was checked after an edit yet) the hub's backup-folder warning made
+        // warnedWithFix true and so hid Check Result, yet a new check is exactly what clears that reason: it records what
+        // the AI tool left and offers Undo. The folder fix stays on its own warning line; Check Result sits beside this
+        // reason. Every other reason keeps the rule above (a read cannot clear it).
+        const checkClears = r.undo.reasonCode === "chain_unchecked";
+        if (!warnedWithFix || checkClears) {
           line.push(kit.button({ label: t("problems.brief.check"), icon: "checklist", kind: "secondary", title: t("problems.brief.check_tip"),
             onClick: function () { ctx.op("checkBrief", { card: card.key }); } }));
         }

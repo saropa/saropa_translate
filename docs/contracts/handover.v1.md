@@ -104,10 +104,10 @@ Fallback for `make --from-brief` on a brief without `root_run` (made before chai
 | `counts` | `total`, `fixed`, `still_open`, `other_problem`, `untouched`, `key_removed` |
 | `summary` | One plain sentence for the card |
 | `reasons[]` | `state`, `count`, `text` for each state that has texts |
-| `items[]` | `id`, `key`, `locale`, `file`, `was_kind`, `now_kind`, `from_value`, `now_value`, `why_now`, `state`, `next` |
+| `items[]` | `id`, `key`, `locale`, `file`, `was_kind`, `now_kind`, `from_value`, `now_value`, `why_now`, `detail` (the tool's raw message for a log, empty unless the file cannot be read), `state`, `next` |
 | `files[]` | `file`, `path`, `exists`, `changed`, `keys_removed`, `keys_added` |
-| `warnings[]` | `id`, `file`, `path`, `fix` (the `next_actions` id that clears it), `text` |
-| `undo` | `available`, `run_id`, `undone`, `reason` (why not available), `command` |
+| `warnings[]` | `id`, `file`, `path`, `fix` (the `next_actions` id that clears it), `text`, `detail` (raw message for a log; never shown as prose) |
+| `undo` | `available`, `run_id`, `undone`, `reason` (why not available), `reason_code` (the reason's id: `done`, `nothing`, `record`, `edited_since`, `chain_own_gone`, `chain_gone`, `chain_unchecked`, `chain_record`; null when available), `command` |
 | `next_actions[]` | `id`, `label`, `command` (arguments of `translate.py`, or null), `note`, `path` |
 | `meaning_note` | "Checks passed. They cannot confirm the meaning." |
 

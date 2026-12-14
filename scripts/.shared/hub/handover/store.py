@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 
 from hub.write.atomic import atomic_write_bytes
-from hub.write.backup import BackupError, safe_name
+from hub.write.backup import BackupError, case_collision, safe_name
 
 # The folder under the hub folder that holds every project's briefs.
 FOLDER = "handovers"
@@ -31,6 +31,10 @@ def folder_for(hub: Path, project: str, brief_id: str | None = None) -> Path:
     """``<hub>/handovers/<project>[/<brief id>]``; StoreError when a name cannot be a folder name."""
     try:
         base = Path(hub) / FOLDER / safe_name(project, "project name")
+        # Fix: "Foo" and "foo" opened one briefs folder on a case-insensitive disk, so one project listed, checked and
+        # wrote the other's briefs. The folder belongs to the spelling that made it; any other spelling has none.
+        if case_collision(base.parent, base.name):
+            raise BackupError(f"the briefs folder for {project!r} belongs to a project spelled differently")
         # A brief id comes from a command line: it must be a plain folder name, never a path out of the folder.
         return base if brief_id is None else base / safe_name(brief_id, "brief id")
     except BackupError as exc:

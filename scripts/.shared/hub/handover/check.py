@@ -32,7 +32,7 @@ from hub.audit import utc_stamp
 from hub.health import kinds as K
 from hub.l10n import t
 from hub.write import file_undo
-from hub.write.backup import MANIFEST, BackupError, RunBackup, safe_name
+from hub.write.backup import MANIFEST, BackupError, RunBackup, case_collision, safe_name
 
 from . import build
 
@@ -55,8 +55,13 @@ _NEXT = {FIXED: "handover.check.next.fixed", STILL_OPEN: "handover.check.next.st
 
 def run_dir(manifest: dict, run_id: str | None = None) -> Path:
     """The backup run's folder of a brief (where ``written.json`` and ``undone.json`` live); *run_id* names another run."""
-    return (Path(manifest["backup_root"]) / safe_name(manifest["project"], "project name")
-            / safe_name(run_id or manifest["backup_run"], "run id"))
+    root = Path(manifest["backup_root"])
+    project = safe_name(manifest["project"], "project name")
+    # Fix: "Foo" and "foo" opened one backup folder on a case-insensitive disk; a project whose spelling does not
+    # own the folder gets a path that does not exist, so it never reads (or restores from) another project's run.
+    if case_collision(root, project):
+        project = "-other-project-owns-this-folder"
+    return root / project / safe_name(run_id or manifest["backup_run"], "run id")
 
 
 def chain_run(manifest: dict) -> str:
@@ -90,6 +95,9 @@ def run_can_chain(backup_root: Path, project: str, run_id: str, files: tuple[str
         return False
     if not folder.is_dir() or (folder / file_undo.UNDONE).is_file():
         return False
+    # A run in a folder another project's spelling owns is not this project's run (see run_dir).
+    if case_collision(Path(backup_root), safe_name(project, "project name")):
+        return False
     if not files:
         return True
     try:
@@ -98,6 +106,16 @@ def run_can_chain(backup_root: Path, project: str, run_id: str, files: tuple[str
         # A run whose own list of copies is missing or damaged proves nothing about its files.
         return False
     return all(Path(f).as_posix() in saved for f in files)
+
+
+def _withhold(block: dict, code: str) -> None:
+    """Set the Undo block's plain reason and its machine-readable ``reason_code`` (the l10n key's last part).
+
+    Why the code: a screen must tell the reasons that a new Check Result clears (``chain_unchecked``, ``nothing``)
+    from those it cannot, and cannot do that by matching the sentence. One helper keeps text and code in step.
+    """
+    block["reason"] = t(f"handover.check.undo.{code}")
+    block["reason_code"] = code
 
 
 def _backup_warning(warning_id: str, folder: Path, text: str) -> dict:
@@ -124,10 +142,13 @@ def _item_state(item: dict, snap: pe.Snapshot, values: build.Values, rows_by_id:
     """One item of the result: its state, the value now and the plain sentence for the reason."""
     file, locale, key = item["file"], item["locale"], item["key"]
     out = {"id": item["id"], "key": key, "locale": locale, "file": file, "was_kind": item["kind"],
-           "now_kind": None, "from_value": item["from_value"], "now_value": None, "why_now": "", "state": ""}
+           "now_kind": None, "from_value": item["from_value"], "now_value": None, "why_now": "", "detail": "",
+           "state": ""}
     if file in values.unreadable:
         # An edit that broke the file (invalid JSON, conflict markers) is a new problem, never "fixed".
-        out.update(state=OTHER_PROBLEM, now_kind=FILE_UNREADABLE, why_now=values.unreadable[file])
+        # Plain sentence in the card; the parser's raw message is kept in ``detail`` for a log, never as prose.
+        out.update(state=OTHER_PROBLEM, now_kind=FILE_UNREADABLE, why_now=t("handover.check.why.file_unreadable"),
+                   detail=values.unreadable[file])
         return out
     entry = values.texts.get((file, locale, key))
     if entry is None or entry[0] is None:
@@ -158,9 +179,13 @@ def _item_state(item: dict, snap: pe.Snapshot, values: build.Values, rows_by_id:
     return out
 
 
-def _warning(warning_id: str, file: str, path: Path, fix: str, text: str) -> dict:
-    """One ``warnings[]`` item; *fix* is the id of the next action that clears it (never a warning without one)."""
-    return {"id": warning_id, "file": file, "path": str(path), "fix": fix, "text": text}
+def _warning(warning_id: str, file: str, path: Path, fix: str, text: str, detail: str = "") -> dict:
+    """One ``warnings[]`` item; *fix* is the id of the next action that clears it (never a warning without one).
+
+    *detail* is the tool's raw message (a parser error), kept apart from *text* because the card shows only plain
+    words; a log or a developer reads the detail.
+    """
+    return {"id": warning_id, "file": file, "path": str(path), "fix": fix, "text": text, "detail": detail}
 
 
 def _files(manifest: dict, snap: pe.Snapshot, values: build.Values, listed: set[tuple[str, str]]) -> tuple:
@@ -201,8 +226,9 @@ def _files(manifest: dict, snap: pe.Snapshot, values: build.Values, listed: set[
         if not exists:
             warnings.append(_warning("file_missing", file, path, "undo", t("handover.check.warn.file_missing", file=file)))
         elif file in values.unreadable:
+            # Plain words in the card (what failed, why, what to do); the parser's own message goes to ``detail`` only.
             warnings.append(_warning("file_unreadable", file, path, "undo",
-                                     t("handover.check.warn.file_unreadable", file=file, error=values.unreadable[file])))
+                                     t("handover.check.warn.file_unreadable", file=file), values.unreadable[file]))
         if removed and exists:
             warnings.append(_warning("key_removed", file, path, "undo",
                                      t("handover.check.warn.key_removed", count=removed, file=file)))
@@ -288,14 +314,14 @@ def _undo(manifest: dict, changed: list[str], undone: bool, snap: pe.Snapshot, f
     # A follow-up brief's Undo is the chain's first run, never its own (which holds only the state after round one).
     run_id = chain_run(manifest)
     command = f"restore {name} --run {run_id} --apply"
-    block = {"available": False, "run_id": run_id, "undone": undone, "reason": None, "command": None}
+    block = {"available": False, "run_id": run_id, "undone": undone, "reason": None, "reason_code": None, "command": None}
     if undone:
-        block["reason"] = t("handover.check.undo.done")
+        _withhold(block, "done")
         return block, []
     if run_id != manifest["backup_run"]:
         return _undo_chain(manifest, changed, block, command, files, root)
     if not changed:
-        block["reason"] = t("handover.check.undo.nothing")
+        _withhold(block, "nothing")
         return block, []
     folder = run_dir(manifest)
     try:
@@ -312,7 +338,7 @@ def _undo(manifest: dict, changed: list[str], undone: bool, snap: pe.Snapshot, f
     except (BackupError, OSError):
         # No raw exception text in the card (it names paths and library messages): the cause is that the record
         # of what the edit left could not be saved, and the fix is the backup folder the person can open.
-        block["reason"] = t("handover.check.undo.record")
+        _withhold(block, "record")
         return block, [_backup_warning("undo_record", folder, t("handover.check.warn.backup_folder"))]
     block.update(available=True, command=command)
     return block, []
@@ -324,7 +350,7 @@ def _edited_since(block: dict, drifted: list[str], root: Path, backup: Path) -> 
     Why: Undo would overwrite the later edit, so it stays off. The fix for each file is opening it; the way back
     to before the brief is copying from the backup folder, which is therefore offered as a clickable action.
     """
-    block["reason"] = t("handover.check.undo.edited_since")
+    _withhold(block, "edited_since")
     warnings = [_warning("edited_after_check", f, root / f, "open_file",
                          t("handover.check.warn.edited_after_check", file=f)) for f in drifted]
     warnings.append(_backup_warning("undo_backup", backup, t("handover.check.warn.backup_folder")))
@@ -352,6 +378,12 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
     A first record that is missing or damaged cannot be advanced: Undo is withheld with a plain reason.
     """
     own, first = run_dir(manifest), run_dir(manifest, block["run_id"])
+    if changed and not own.is_dir():
+        # Fix: this brief's OWN backup folder is gone while the first run is fine. The record of what round two left
+        # cannot be made, and the old code failed inside it and blamed the first brief's record. Name the real cause
+        # and offer its own folder (or the nearest one that still exists) as the fix.
+        _withhold(block, "chain_own_gone")
+        return block, [_backup_warning("undo_own_backup", own, t("handover.check.warn.backup_folder"))]
     try:
         if changed and not (own / file_undo.WRITTEN).is_file():
             # This brief's own record, made once at the first check that finds a change (as for a first brief).
@@ -359,7 +391,7 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
                                                          manifest["backup_run"]), root, tuple(sorted(files))))
         if not first.is_dir():
             # The first brief's backup folder is gone: nothing can be attributed or restored from it.
-            block["reason"] = t("handover.check.undo.chain_gone")
+            _withhold(block, "chain_gone")
             return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
         if not (first / file_undo.WRITTEN).is_file():
             # The first brief was never checked (typical for a re-made brief: Try Again before any Check Result), so
@@ -372,7 +404,7 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
                                                               block["run_id"]).path_for(f).is_file()))
             if not changed or not keep:
                 # Nothing of this brief changed yet: there is nothing to record, so the reason says what to do.
-                block["reason"] = t("handover.check.undo.chain_unchecked")
+                _withhold(block, "chain_unchecked")
                 return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
             file_undo.finish(file_undo.FileRun(RunBackup(Path(manifest["backup_root"]), manifest["project"],
                                                          block["run_id"]), root, keep))
@@ -380,7 +412,7 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
         mine = file_undo._written(own)[0] if (own / file_undo.WRITTEN).is_file() else {}  # noqa: SLF001
     except (BackupError, OSError):
         # The record exists but cannot be read or written; no raw exception text in the card.
-        block["reason"] = t("handover.check.undo.chain_record")
+        _withhold(block, "chain_record")
         return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
     drifted, moved = [], {}
     for f in sorted(recorded):
@@ -403,7 +435,7 @@ def _undo_chain(manifest: dict, changed: list[str], block: dict, command: str, f
         if moved:
             file_undo.advance(first, moved)
     except (BackupError, OSError):
-        block["reason"] = t("handover.check.undo.chain_record")
+        _withhold(block, "chain_record")
         return block, [_backup_warning("undo_record", first, t("handover.check.warn.backup_folder"))]
     block.update(available=True, command=command)
     return block, []
@@ -430,7 +462,10 @@ def _actions(project: str, brief_id: str, counts: dict, undo: dict, files: list[
     # missing (a stale English text leaves the translation file untouched); one button per path.
     shown = {a["path"] for a in actions if a["id"] == "open_file"}
     for w in warnings:
-        if w["fix"] == "open_file" and w["path"] not in shown:
+        # An unreadable file always gets Open File beside its warning, even while Undo is offered as the main fix:
+        # the person may prefer to repair the file by hand, and a file that cannot be read needs eyes on it.
+        if (w["fix"] == "open_file" or w["id"] == "file_unreadable") and w["path"] not in shown \
+                and Path(w["path"]).is_file():
             shown.add(w["path"])
             actions.append({"id": "open_file", "label": t("handover.action.open_file"), "command": None,
                             "path": w["path"]})

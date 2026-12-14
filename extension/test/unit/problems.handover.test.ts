@@ -282,6 +282,25 @@ describe("Brief for AI Tool buttons", () => {
     assert.equal(r.runs.filter((x) => x.args[0] === "restore").length, 1);
   });
 
+  it("a second Undo from a stale window is refused as already undone, and the card re-reads so its Undo button goes away", async () => {
+    // The first check still offers Undo (the window is stale); the hub's restore says the run was undone before, and the
+    // check after it reports the undone state.
+    const r = hubRig({ "handover make": () => ({ json: { briefs: [made()] } }),
+      "handover check": () => ({ json: r.runs.some((x) => x.args[0] === "restore") ? result({ verdict: "undone", summary: "Undone.",
+        undo: { available: false, undone: true, reason: "Already undone.", command: null }, next_actions: [], warnings: [] }) : result() }),
+      restore: () => ({ json: { schema: "restore.v1", refused_reason: "already", summary: "This run was already undone." } }) });
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    assert.ok(r.state().handover!.cards[0].result!.actions.some((a) => a.id === "undo"), "the stale card offers Undo");
+    await controller.handle("undoBrief", { card: FR }, r.ctx);
+    const card = r.state().handover!.cards[0];
+    assert.equal(card.result!.verdict, "undone");
+    assert.ok(!card.result!.actions.some((a) => a.id === "undo"), "the Undo button is gone");
+    // The refusal line stays on the card (the click is answered), and the restore ran once.
+    assert.equal(card.note!.text, "This run was already undone.");
+    assert.equal(r.runs.filter((x) => x.args[0] === "restore").length, 1);
+  });
+
   it("Undo AI Edits after a follow-up brief restores the FIRST brief's backup run, not the follow-up's", async () => {
     const r = hubRig({ "handover make": (args) => ({ json: { briefs: [args.includes("--from-brief") ? made({ id: "b2", items: 3, backup_run: "run-2" }) : made()] } }),
       "handover check": () => ({ json: result() }),
@@ -561,6 +580,39 @@ describe("Brief for AI Tool screen", () => {
     const before = s.posted.filter((m) => m.type === "openRef").length;
     open[0].click();
     assert.equal(s.posted.filter((m) => m.type === "openRef").length, before + 1);
+  });
+
+  /** A result whose Undo is withheld for `code`, with the hub's backup-folder warning (open_folder) beside it. */
+  function withheld(code: string, text: string): Record<string, unknown> {
+    return result({ warnings: [{ id: "undo_record", file: "", path: "/b/my_app/run-1", fix: "open_folder", text: "The copies are kept in this folder." }],
+      next_actions: [{ id: "open_folder", label: "x", command: null, path: "/b/my_app/run-1" }],
+      undo: { available: false, run_id: "run-1", undone: false, reason: text, reason_code: code, command: null } });
+  }
+
+  /** The line of the card that holds `text`, with the buttons drawn in it. */
+  function lineWith(card: FakeElement, text: string): FakeElement {
+    return card.findAll((el) => el.classList.contains("pr-line") && el.textContent.includes(text))[0];
+  }
+
+  it("chain_unchecked keeps Check Result beside its reason although the folder warning has its own fix; other reasons do not get it", async () => {
+    for (const [code, expectCheck] of [["chain_unchecked", true], ["chain_gone", false]] as const) {
+      const reason = `Undo AI Edits is off (${code}).`;
+      const r = hubRig({ "handover make": () => ({ json: { briefs: [made()] } }), "handover check": () => ({ json: withheld(code, reason) }) });
+      await controller.handle("makeBrief", { card: FR }, r.ctx);
+      await controller.handle("checkBrief", { card: FR }, r.ctx);
+      const s = screen();
+      s.show(r.state());
+      const card = s.panel().findAll((el) => el.classList.contains("pr-brief-fold"))[0];
+      const line = lineWith(card, reason);
+      assert.ok(line, code);
+      assert.equal(buttons(line, "Check Result").length, expectCheck ? 1 : 0, code);
+      // The warning keeps its folder fix in every case (one Open Folder button, none repeated below).
+      assert.equal(buttons(card, "Open Folder").length, 1, code);
+      if (expectCheck) {
+        buttons(line, "Check Result")[0].click();
+        assert.deepEqual(s.ops().map((m) => m.op), ["checkBrief"]);
+      }
+    }
   });
 
   it("an open_folder warning still gets its button when the hub listed no action for it", async () => {
