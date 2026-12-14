@@ -313,6 +313,8 @@ describe("Setup > Languages project choices (controller)", () => {
     const r = lgRig();
     await r.op("runSetting", { id: "C5", on: true });
     assert.equal(r.asked[0].text, "This project's texts may then be sent to online translation services.");
+    // Owner ruling: the switch's click is the go-ahead, so the host redeems the question at once.
+    assert.equal(r.asked[0].direct, true);
     assert.equal(r.runs.length, 0);
     // The question is drawn in the row: the state names its id.
     assert.equal(lgState(r).runSettings!.confirmId, "c1");
@@ -690,8 +692,8 @@ describe("project choices (screens)", () => {
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D8", locale: "de", value: "informal" });
     row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].click();
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "C5", on: true });
-    // A switch that asks first does not flip before the answer.
-    assert.equal(row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].getAttribute("aria-checked"), "false");
+    // Owner ruling: the click is the go-ahead, so a widening switch flips at once too (the host redeems its question).
+    assert.equal(row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].getAttribute("aria-checked"), "true");
     // C12 widens nothing, so its switch flips at once and sends its op.
     const nearbySwitch = row(l.root, "C12").findAll((e) => e.getAttribute("role") === "switch")[0];
     assert.equal(nearbySwitch.getAttribute("aria-checked"), "true");

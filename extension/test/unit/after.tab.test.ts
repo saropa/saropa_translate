@@ -108,6 +108,8 @@ describe("after translating: after translation finishes", () => {
     await controller.handle("afterAllow", { name: "regen" }, ctx);
     assert.equal(rec.runs.length, 0);
     assert.equal(rec.confirms[0].action, "Allow Step");
+    // Owner ruling: allowing is reversible, so the button's click is the go-ahead (the host redeems the question).
+    assert.equal(rec.confirms[0].direct, true);
     assert.equal(rec.confirms[0].anchor, "after:regen");
     assert.match(rec.confirms[0].text, /python regen\.py/);
     const click = fakeCtx(withSteps(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
@@ -126,6 +128,8 @@ describe("after translating: after translation finishes", () => {
     const { ctx, rec } = fakeCtx(withSteps(), { memory });
     await controller.handle("afterRun", { name: "publish" }, ctx);
     assert.match(rec.confirms[0].text, /^Uploads without asking\./);
+    // An irreversible step keeps its question: the click only asks.
+    assert.notEqual(rec.confirms[0].direct, true);
     const click = fakeCtx(withSteps(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
     await controller.confirm!("c1", click.ctx);
     assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "run", "publish", "--confirm-irreversible", "--json"]);

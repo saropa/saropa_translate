@@ -220,6 +220,8 @@ export async function speedHandle(op: string, args: unknown, ctx: TabContext, da
       text: ctx.t("Send {count} requests to the model on this PC and time each setting? A failed answer is asked again.", { count: total }),
       action: ctx.t("Send {count} Requests", { count: total }),
       data: { kind: "speed", args: exact } satisfies SpeedPending,
+      // Owner ruling: the button's click is the go-ahead for a reversible timing run (progress and Stop in the card).
+      direct: true,
     });
     return;
   }

@@ -71,9 +71,12 @@
     return c && c.anchor === anchor(name) ? ctx.confirmBar({ id: c.id, text: c.text, label: c.action }) : null;
   }
 
-  /** True while a question is open anywhere on the tab: the buttons wait for its answer. */
-  function asking(state) {
-    return Boolean(state.confirm);
+  /**
+   * True while a question is open in the card *name*: only that card's own buttons wait for its answer. Owner
+   * ruling: a question open in another card never greys these sibling buttons.
+   */
+  function asking(state, name) {
+    return Boolean(state.confirm && state.confirm.anchor === anchor(name));
   }
 
   /** A file name as plain code (the host turns an existing path into a link). */
@@ -185,7 +188,7 @@
    * no single forward step to make blue. The write is disabled while changes are not allowed, with the reason on the line above.
    */
   function actions(state, name, labels, ctx) {
-    const wait = asking(state);
+    const wait = asking(state, name);
     const writable = state.approval.state === "ok_or_unknown";
     return el("div", { class: "kit-actions" }, [
       kit.button({ label: t(labels.preview), kind: "secondary", disabled: wait, title: t("website.preview_tip"),
@@ -263,7 +266,7 @@
     const r = state.results.build || null;
     const box = el("input", { type: "checkbox", id: "website-update-source" });
     box.checked = Boolean(state.updateSource);
-    box.disabled = asking(state);
+    box.disabled = asking(state, "build");
     box.addEventListener("change", function () { box.disabled = true; ctx.op("updateSource", { on: box.checked }); });
     // The checkbox's explanation is the tooltip and the muted sentence under it: nothing is hidden, nothing is repeated.
     const option = el("label", { class: "lang-tick web-option", title: t("website.build.update_tip") }, [box, el("span", { text: t("website.build.update") })]);
@@ -309,7 +312,8 @@
     const name = t("website.scope.switch", { file: file.stem });
     const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(file.skipped), "aria-label": name, title: name },
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
-    sw.disabled = blocked || asking(state);
+    // The scope switch has no question of its own, so no open question greys it.
+    sw.disabled = blocked;
     sw.addEventListener("click", function () {
       // The pressed state is the 100 ms answer; the redraw after the saved choice shows the real value.
       sw.disabled = true;
@@ -376,7 +380,7 @@
     const test = state.test;
     const plan = test.plan;
     if (!plan) { return null; }
-    const run = test.canRun ? kit.button({ label: t("website.test.run", { language: plan.name }), kind: "secondary", disabled: asking(state),
+    const run = test.canRun ? kit.button({ label: t("website.test.run", { language: plan.name }), kind: "secondary", disabled: asking(state, "test"),
       onClick: function () { ctx.op("runTest"); } }) : null;
     const ended = test.ended;
     return el("div", { class: "web-plan" }, [
@@ -386,7 +390,7 @@
       sentence(t("website.test.never"), true),
       el("code", { class: "kit-path lang-command web-command", text: plan.command }),
       el("div", { class: "kit-actions" }, [kit.fixButton({ label: t("website.test.copy"), copy: plan.command }, ctx), run,
-        kit.button({ label: t("website.test.check"), kind: "secondary", disabled: asking(state), onClick: function () { ctx.op("verifyTest"); } })]),
+        kit.button({ label: t("website.test.check"), kind: "secondary", disabled: asking(state, "test"), onClick: function () { ctx.op("verifyTest"); } })]),
       test.waiting ? sentence(test.waiting, true) : null,
       barFor(state, "test", ctx), kit.runSlot(anchor("test")),
       ended ? noteLine(ended.ok ? "ok" : "problem", ended.line, logButton(ended.logRef, ctx)) : null, verdictBlock(test, ctx)]);
@@ -406,7 +410,7 @@
       sentence(t("website.test.about")),
       el("div", { class: "lang-field-row" }, [el("label", { class: "lang-field" }, [el("span", { text: t("website.test.page") }), pick]),
         el("label", { class: "lang-field" }, [el("span", { text: t("website.test.count") }), count]),
-        kit.button({ label: t("website.test.plan_button"), kind: "secondary", disabled: asking(state) || !test.stems.length,
+        kit.button({ label: t("website.test.plan_button"), kind: "secondary", disabled: asking(state, "test") || !test.stems.length,
           onClick: function () { ctx.op("planTest", { stem: pick.value, count: Number(count.value) }); } })]),
       test.planFailed ? noteLine("problem", test.planFailed.line, logButton(test.planFailed.logRef, ctx)) : null,
       planBlock(state, ctx), test.plan ? null : [barFor(state, "test", ctx), kit.runSlot(anchor("test"))]]);

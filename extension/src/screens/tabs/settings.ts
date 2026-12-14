@@ -2415,7 +2415,11 @@ function ask(ctx: TabContext, at: string, text: string, action: string, data: Pe
   memoryOf(ctx).confirmItem = data.op === "fix" || data.op === "toggle" || data.op === "vscode" || data.op === "project" ? data.id
     : data.op === "fixFolders" ? ALL_FOLDERS : null;
   memoryOf(ctx).notice = null;
-  ctx.askConfirm({ text, action, data });
+  // Owner ruling: every question here is reversible (a setting, a fix, a test file that is deleted afterwards, a dev
+  // build), so the control's click is the go-ahead and the host redeems the question at once. The sentence of a
+  // widening switch or cap is shown in its row by the page (settings.js drawRow), so it is not lost. A re-ask
+  // outside an op handler is still drawn as a card.
+  ctx.askConfirm({ text, action, data, direct: true });
 }
 
 /** The fix button's words, saying what the click does. */
@@ -2689,10 +2693,6 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     }
     ctx.refresh();
     return;
-  } else if (op === "helperStop") {
-    // The background card's Stop, offered only with the idle switch off. There is no Start: the switch starts it.
-    // A failed stop is said on the card, under the button that was pressed.
-    memoryOf(ctx).stopFailed = !(await helperStop(ctx));
   } else if (op === "helperRestart") {
     // Restart Background Helper: stop the helper that refuses jobs as an agent session and start a clean one. With a job
     // running the first press only says so (nothing is stopped); the second press, answered by the same card, restarts.
@@ -2701,6 +2701,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     // A failed restart is said by the card's own restart note (helper.restartNote), not the failed-stop line.
     ctx.refresh();
     return;
+  } else if (op === "helperStop") {
+    // The background card's Stop, offered only with the idle switch off. There is no Start: the switch starts it.
+    // A failed stop is said on the card, under the button that was pressed.
+    memoryOf(ctx).stopFailed = !(await helperStop(ctx));
     ctx.refresh();
     return;
   } else if (op === "release" && ctx.dev) {
@@ -2882,11 +2886,11 @@ export const controller: TabController = {
       case "release":
         return "section:dev";
       case "helperStop":
+      case "helperRestart":
         // The button is on the Background and idle runs card.
         return "section:" + BACKGROUND_SECTION;
       case "approve":
         // The open project's own button runs in the "This project" section's approval slot. No other
-      case "helperRestart":
         // project can be approved here (UI plan 4.3b P9).
         return a.open === true ? OPEN_APPROVAL_KEY : null;
       case "oneClick":

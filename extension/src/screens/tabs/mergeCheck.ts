@@ -88,11 +88,12 @@ export function askMerge(ctx: TabContext, action: "install" | "remove", anchor?:
   ctx.memory[PENDING] = kind;
   ctx.memory[NOTE] = null;
   const file = change.preview.file;
+  // Owner ruling: adding or removing the hook is reversible (the opposite button restores it), so the click acts.
   ctx.askConfirm(action === "install"
-    ? { text: ctx.t("Add the merge check to {file}?", { file }), action: ctx.t("Add Merge Check"), data: { kind }, anchor }
+    ? { text: ctx.t("Add the merge check to {file}?", { file }), action: ctx.t("Add Merge Check"), data: { kind }, anchor, direct: true }
     // The hook belongs to the repository, so removing it stops the check for every project that uses it.
     : { text: ctx.t("Remove the merge check from {file}? It stops for every project in this repository.", { file }),
-      action: ctx.t("Remove Merge Check"), data: { kind }, anchor });
+      action: ctx.t("Remove Merge Check"), data: { kind }, anchor, direct: true });
 }
 
 /** The confirmed change: one run that writes the repository's hook file, then a fresh look. */

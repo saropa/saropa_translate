@@ -88,9 +88,10 @@ export function askGuard(ctx: TabContext, action: "install" | "remove", anchor?:
   ctx.memory[PENDING] = kind;
   ctx.memory[NOTE] = null;
   const file = change.preview.file;
+  // Owner ruling: adding or removing the hook is reversible (the opposite button restores it), so the click acts.
   ctx.askConfirm(action === "install"
-    ? { text: ctx.t("Add the commit check to {file}?", { file }), action: ctx.t("Add Commit Check"), data: { kind }, anchor }
-    : { text: ctx.t("Remove the commit check from {file}?", { file }), action: ctx.t("Remove Commit Check"), data: { kind }, anchor });
+    ? { text: ctx.t("Add the commit check to {file}?", { file }), action: ctx.t("Add Commit Check"), data: { kind }, anchor, direct: true }
+    : { text: ctx.t("Remove the commit check from {file}?", { file }), action: ctx.t("Remove Commit Check"), data: { kind }, anchor, direct: true });
 }
 
 /** The confirmed change: one run that writes the project's hook file, then a fresh look. */

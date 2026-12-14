@@ -833,7 +833,9 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
   switch (op) {
     case "afterAllow":
       ask(ctx, step.name, { text: ctx.t("Allow {step} to run on this PC? It runs: {command}", { step: step.name, command: shownCommand(ctx, step) }),
-        action: ctx.t("Allow Step"), data: clickData(step, "enable"), anchor: "after:" + step.name });
+        // Owner ruling: allowing is reversible (Stop Allowing undoes it), so the button's click is the go-ahead.
+        // The command the card lists is the step's own description, so nothing the question said is lost.
+        action: ctx.t("Allow Step"), data: clickData(step, "enable"), anchor: "after:" + step.name, direct: true });
       return true;
     case "afterDisallow":
       // Taking the permission back only stops something from running, so no question.
@@ -851,14 +853,17 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
       ask(ctx, step.name, { text: (step.when === "before"
         ? ctx.t("{note} Run {step} by itself before every translation run? If it fails, the translation does not start.", { note: step.note || "", step: step.name })
         : ctx.t("{note} Run {step} by itself every time translations are written?", { note: step.note || "", step: step.name })).trim(),
-        action: ctx.t("Turn On"), data: clickData(step, "auto"), anchor: "after:" + step.name });
+        // Owner ruling: switching on is reversible, so the click acts. An irreversible step keeps its question,
+        // because the opt-in is then the only consent each automatic run gets and the note must be read first.
+        action: ctx.t("Turn On"), data: clickData(step, "auto"), anchor: "after:" + step.name, direct: !step.irreversible });
       return true;
     case "afterRun":
       // An irreversible step asks with its note; one that can be undone runs from its one-click token (confirm()).
       ask(ctx, step.name, { text: step.irreversible
         ? ctx.t("{note} Run {step} now?", { note: step.note || "", step: step.name }).trim()
         : ctx.t("Run {step} now? It runs: {command}", { step: step.name, command: shownCommand(ctx, step) }),
-      action: ctx.t("Run Now"), data: clickData(step, "run"), anchor: "after:" + step.name });
+      // Owner ruling: a step that can be undone runs on the click; an irreversible one keeps its question.
+      action: ctx.t("Run Now"), data: clickData(step, "run"), anchor: "after:" + step.name, direct: !step.irreversible });
       return true;
     case "afterRemove":
       ask(ctx, step.name, { text: ctx.t("Remove {step} from this project's steps after translation?", { step: step.name }),
@@ -952,7 +957,8 @@ async function choosePython(ctx: TabContext, step: AfterRunStep, choice: string)
     return;
   }
   ask(ctx, step.name, { text: ctx.t("Run {step} with the Python at {path}?", { step: step.name, path }),
-    action: ctx.t("Use This Python"), data: { ...clickData(step, "python"), path }, anchor: "after:" + step.name });
+    // Owner ruling: choosing a Python is reversible (pick another), so the file pick plus the click is the go-ahead.
+    action: ctx.t("Use This Python"), data: { ...clickData(step, "python"), path }, anchor: "after:" + step.name, direct: true });
 }
 
 /** What the steps before a translation run left: ok to translate, or the line that says why not, with its log. */

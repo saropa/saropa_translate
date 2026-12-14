@@ -1505,7 +1505,9 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
         : step === "install" ? t("Download and install Ollama with {command}?", { command: line })
           : t("Download and install the newest Ollama with {command}?", { command: line });
       const action = step === "start" ? t("Start Ollama") : step === "install" ? t("Install Ollama") : t("Update Ollama");
-      return { text, action, data: { kind: "ollama", step } satisfies Pending };
+      // Owner ruling: Start/Install/Update is cancelable and reversible, so the button's click is the go-ahead
+      // (the command it runs is shown on the row; progress and Stop show in the card).
+      return { text, action, data: { kind: "ollama", step } satisfies Pending, direct: true };
     }
     case "download": {
       if (!row) {
@@ -1514,7 +1516,8 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
       const size = row.download_text || gbText(row.installed_size_bytes) || "";
       // The card holding the button names the model; the in-place question gives the size once.
       return { text: size ? t("Download {size} to this PC?", { size }) : t("Download to this PC?"),
-        action: t("Download"), data: { kind: "download", tag: row.tag, update: !!(args as { update?: unknown })?.update } satisfies Pending };
+        // Owner ruling: a download is cancelable (Stop) and the row shows its size, so the click starts it at once.
+        action: t("Download"), data: { kind: "download", tag: row.tag, update: !!(args as { update?: unknown })?.update } satisfies Pending, direct: true };
     }
     // makeDefault has no confirmation: it applies on one click (applyDefault) and offers Undo instead.
     // goBack has no confirmation either: it applies on one click (applyGoBack) and offers Undo.
@@ -1539,7 +1542,8 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
         return null;
       }
       return { text: t("Store the service key for {service} on this PC? It is never shown again.", { service: serviceName(engine) }), action: t("Store Service Key"),
-        data: { kind: "keySet", engine, key: key.trim() } satisfies Pending };
+        // Owner ruling: storing a key is reversible (Replace or Delete Key), so the click on Store is the go-ahead.
+        data: { kind: "keySet", engine, key: key.trim() } satisfies Pending, direct: true };
     }
     case "keyDelete": {
       const engine = engineId(args);

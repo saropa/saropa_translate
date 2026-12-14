@@ -360,7 +360,8 @@ export function askAppUpdate(ctx: TabContext): void {
   }
   ctx.askConfirm({ text: step.irreversible ? ctx.t("{note} Run {step} now?", { note: step.note || "", step: step.name }).trim()
     : ctx.t("Run {step} now? It runs: {command}", { step: step.name, command: step.command }),
-  action: ctx.t("Run Update"), data: updateData(step), anchor: REPAIR_CARD });
+  // Owner ruling: the Update click is the go-ahead for a step that can be undone; an irreversible one keeps its question.
+  action: ctx.t("Run Update"), data: updateData(step), anchor: REPAIR_CARD, direct: !step.irreversible });
 }
 
 /** Close the card's app-files lines: the result, and the plain note of a project with no update step. */

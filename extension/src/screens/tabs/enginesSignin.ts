@@ -143,11 +143,13 @@ export function signinConfirm(args: unknown, signin: CliSignin | undefined, t: T
   }
   const data: SigninPending = { kind: "signin", mode };
   if (mode === "off") {
-    return { text: t("Remove this tool's sign-in entry? It will no longer start Ollama."), action: t("Turn Off"), data };
+    // Owner ruling: the entry is one registry value that Turn On restores, so the switch's click is the go-ahead.
+    return { text: t("Remove this tool's sign-in entry? It will no longer start Ollama."), action: t("Turn Off"), data, direct: true };
   }
   return { text: t("Add one sign-in entry for your account that starts {command} with no window and notes whether Ollama answered? No model is loaded.",
     { command: signin.runs || signin.command || "" }),
-    action: signin.state === "on_stale" ? t("Update Entry") : t("Turn On"), data };
+    // Owner ruling: reversible (Turn Off removes it); the card already shows the command the entry runs.
+    action: signin.state === "on_stale" ? t("Update Entry") : t("Turn On"), data, direct: true };
 }
 
 /** Run the confirmed change, then read the entries again. Called from the controller's confirm(). */

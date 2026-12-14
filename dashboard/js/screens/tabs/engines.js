@@ -635,15 +635,17 @@
     node.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
     node.addEventListener("click", function () {
       const next = !s.on;
-      if (!(s.confirm && next)) {
-        node.setAttribute("aria-checked", String(next));
-        status.replaceChildren(kit.spinner(), el("span", { text: ctx.t("engines.settings.saving") }));
-        node.disabled = true;
-      }
+      // Owner ruling: the click is the go-ahead even for a widening switch, so it always shows Saving at once
+      // (the host redeems the question; there is no second card to wait for).
+      node.setAttribute("aria-checked", String(next));
+      status.replaceChildren(kit.spinner(), el("span", { text: ctx.t("engines.settings.saving") }));
+      node.disabled = true;
       ctx.op(op, Object.assign({}, args, { on: next }));
     });
+    // A widening switch keeps its catalog sentence visible in the row (it was the question before the click).
     return el("div", { class: "set-setting engines-setting", dataset: { row: s.id } }, [
-      el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" }, [status, node])]), name.about]);
+      el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" }, [status, node])]),
+      s.confirm ? el("p", { class: "kit-muted engines-setting-widens", text: s.confirm }) : null, name.about]);
   }
 
   /**
@@ -2119,7 +2121,9 @@
      * so the counted requests are the ones sent.
      */
     function drawSpeed(ctx, view) {
-      const locked = Boolean(view.confirm) || running(ctx);
+      // Owner ruling: only this section's own open question (Replace Judging Sheets, anchored "speed") locks its
+      // choices; a question open elsewhere (a key, a model) never greys these sibling controls.
+      const locked = confirming(view, "speed") || running(ctx);
       sections.speed.node.hidden = !view.speed;
       redraw("speed", view.speed ? { speed: view.speed, locked: locked } : null, function (d) {
         return root.SaropaBench.speed(d.speed, ctx, d.locked);

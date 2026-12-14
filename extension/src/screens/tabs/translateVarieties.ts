@@ -495,7 +495,8 @@ export async function handleVarietyFix(args: unknown, ctx: TabContext,
         : items.length === 1 ? t("Translate 1 text of {language} again? The engine runs. A backup is kept.", { language: lang.name })
           : t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name });
       ctx.askConfirm({ text, action: t("Translate Again"), anchor: VARIETY_ANCHOR,
-        data: { kind: "variety", what: "translateAgain", scope: [code], count: items.length } satisfies VarietyRunData });
+        // Owner ruling: a backup is kept, so the Translate Again click is the go-ahead.
+        data: { kind: "variety", what: "translateAgain", scope: [code], count: items.length } satisfies VarietyRunData, direct: true });
       return;
     }
     default:
@@ -514,7 +515,8 @@ export function askAdapt(ctx: TabContext, locales?: string[]): void {
   const names = scope.map((l) => view.languages.find((x) => x.locale === l)?.name || l).join(", ");
   ctx.askConfirm({ text: ctx.t("Adapt the regional texts of {languages} with the model? The model runs. A backup is kept.", { languages: names }),
     action: ctx.t("Adapt with the Model"), anchor: VARIETY_ANCHOR,
-    data: { kind: "variety", what: "adapt", scope, count: view.adapt.candidates } satisfies VarietyRunData });
+    // Owner ruling: a backup is kept, so the Adapt click is the go-ahead.
+    data: { kind: "variety", what: "adapt", scope, count: view.adapt.candidates } satisfies VarietyRunData, direct: true });
 }
 
 /** The command line of one variety run (exported for the tests that pin each flag). */

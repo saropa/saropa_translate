@@ -48,6 +48,13 @@ export interface ConfirmRequest {
   anchor?: string;
   /** Anything the controller wants back when the click arrives (kept in the extension, never sent). */
   data?: unknown;
+  /**
+   * Owner ruling: the click on the action's own button IS the go-ahead for a reversible action, so no second
+   * "are you sure" card. A direct request asked from an op handler is redeemed by the host at once, as the
+   * confirm click, so ctx.clicked is true in confirm() and the owner go-ahead reaches that one child. Never set
+   * it for a destructive action (deletes, data loss): those keep their question.
+   */
+  direct?: boolean;
 }
 
 /**

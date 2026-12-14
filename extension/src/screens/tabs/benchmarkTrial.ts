@@ -226,6 +226,8 @@ export function askProjectCompare(ctx: TabContext, models: ComparedModel[], proj
         { count: PREVIEW_SIZE, models: names }),
     action: ctx.t("Compare"),
     data: { kind: "trialPreview", models, project, locale } satisfies TrialPending,
+    // Owner ruling: nothing is written to the project, so the button's own click is the go-ahead.
+    direct: true,
   });
 }
 
@@ -419,6 +421,8 @@ export async function trialHandle(op: string, args: unknown, ctx: TabContext): P
           { version: pick.name, count: TRIAL_SIZE }),
         action: ctx.t("Try {version}", { version: pick.name }),
         data: { kind: "trial", tag: pick.tag } satisfies TrialPending,
+        // Owner ruling: the description above the button says nothing is saved, so its click starts the trial at once.
+        direct: true,
       });
       return true;
     }

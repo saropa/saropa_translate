@@ -394,7 +394,9 @@ export function askLegacyApply(ctx: TabContext, kind: unknown, anchor?: string):
   m.pending = { kind: "apply", kinds: one ? [one.id] : chosen.map((k) => k.id) };
   m.note = null;
   ctx.askConfirm({ text: ctx.t("Bring in the previewed data from {folder}? A backup is kept, and the old project is not changed.",
-    { folder: m.source }), action: ctx.t("Bring In Data"), data: { kind: "legacy_apply", kinds: m.pending.kinds } satisfies LegacyConfirm, anchor });
+    { folder: m.source }), action: ctx.t("Bring In Data"), data: { kind: "legacy_apply", kinds: m.pending.kinds } satisfies LegacyConfirm, anchor,
+    // Owner ruling: a backup is kept and Undo is offered, so the button's click is the go-ahead.
+    direct: true });
 }
 
 /** The backup run's Undo text and done line, from what it wrote and the kinds' titles. */
@@ -458,7 +460,8 @@ export function askLegacyCorrections(ctx: TabContext, anchor?: string): void {
   m.pending = { kind: "corrections" };
   m.note = null;
   ctx.askConfirm({ text: ctx.t("Import the converted manual corrections? A backup is kept."), action: ctx.t("Import Corrections"),
-    data: { kind: "legacy_corrections" } satisfies LegacyConfirm, anchor });
+    // Owner ruling: a backup is kept and Undo is offered, so the click acts at once.
+    data: { kind: "legacy_corrections" } satisfies LegacyConfirm, anchor, direct: true });
 }
 
 /** The confirmed import: the existing Import Corrections with the document's `next_step`, then its Undo. */

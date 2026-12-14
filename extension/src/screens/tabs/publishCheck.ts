@@ -132,9 +132,10 @@ export function askPublish(ctx: TabContext, action: "install" | "remove", anchor
   ctx.memory[PENDING] = kind;
   ctx.memory[NOTE] = null;
   const file = change.preview.file;
+  // Owner ruling: adding or removing the publish step is reversible (the opposite button restores it), so the click acts.
   ctx.askConfirm(action === "install"
-    ? { text: ctx.t("Add the publish check to {file}?", { file }), action: ctx.t("Add Publish Check"), data: { kind }, anchor }
-    : { text: ctx.t("Remove the publish check from {file}?", { file }), action: ctx.t("Remove Publish Check"), data: { kind }, anchor });
+    ? { text: ctx.t("Add the publish check to {file}?", { file }), action: ctx.t("Add Publish Check"), data: { kind }, anchor, direct: true }
+    : { text: ctx.t("Remove the publish check from {file}?", { file }), action: ctx.t("Remove Publish Check"), data: { kind }, anchor, direct: true });
 }
 
 /** The confirmed change: one run that writes the project's publish step, then a fresh look. */

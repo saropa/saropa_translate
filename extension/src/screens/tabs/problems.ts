@@ -1120,7 +1120,9 @@ async function shrinkKnown(ctx: TabContext): Promise<void> {
 
 /** Ask the inline confirmation for a write; the screen shows the bar, the click arrives as confirm(). */
 function ask(ctx: TabContext, text: string, action: string, data: Pending): void {
-  ctx.askConfirm({ text, action, data });
+  // Owner ruling: every question here keeps a backup (with Undo) or changes nothing, so the button's click is the
+  // go-ahead. Run Again's re-ask outside an op handler still draws as a card.
+  ctx.askConfirm({ text, action, data, direct: true });
 }
 
 /**

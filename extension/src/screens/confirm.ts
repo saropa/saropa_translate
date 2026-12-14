@@ -51,6 +51,15 @@ export class ConfirmStore {
     return p.request;
   }
 
+  /**
+   * The id of the tab's open question when it is a direct one (ConfirmRequest.direct), else null. The host
+   * redeems it right after the op handler that asked it, so the button's own click is the go-ahead.
+   */
+  directId(tab: TabId): string | null {
+    const p = this.open.get(tab);
+    return p && p.request.direct ? p.id : null;
+  }
+
   /** Cancel: close the tab's bar when the id matches. True when something closed. */
   cancel(tab: TabId, id: string): boolean {
     const p = this.open.get(tab);

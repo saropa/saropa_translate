@@ -289,7 +289,8 @@ export interface TranslateSettingsView {
   tone: ToneView | null;
   /** C12: nearby texts sent as examples with each text (default on; off only on an explicit false). */
   nearby: (RowBase & { on: boolean; off: OffReason | null }) | null;
-  cloud: (RowBase & { on: boolean; off: OffReason | null }) | null;
+  /** `widens`: the catalog sentence of what turning it on allows; shown in the row now that the click acts at once. */
+  cloud: (RowBase & { on: boolean; off: OffReason | null; widens: string | null }) | null;
   reuse: (RowBase & { value: "exact" | "off"; off: OffReason | null }) | null;
   reuseLocales: (RowBase & { items: (NamedLanguage & { value: "same" | "exact" | "off" })[]; off: OffReason | null }) | null;
   active: (RowBase & { on: boolean }) | null;
@@ -589,7 +590,8 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
       maxTone: typeof config?.config.register_max === "number" ? config.config.register_max : 0 } : null,
     // Default on (the catalog's default): only a saved false shows off, as the tool reads it (nearby.enabled).
     nearby: c12 && entry ? { ...base(ctx, c12), on: shownSwitch(ctx, c12.id, entry.settings.nearby_texts !== false), off } : null,
-    cloud: c5 && entry ? { ...base(ctx, c5), on: shownSwitch(ctx, c5.id, entry.settings.allow_cloud_engines === true), off } : null,
+    cloud: c5 && entry ? { ...base(ctx, c5), on: shownSwitch(ctx, c5.id, entry.settings.allow_cloud_engines === true), off,
+      widens: c5.confirm || null } : null,
     reuse: c6 && entry ? { ...base(ctx, c6), value: share, off } : null,
     reuseLocales: c7 && entry && listed.length ? { ...base(ctx, c7), items: listed.map((l) => ({ ...l, value: reuseOf(l.locale) })), off } : null,
     // Only an explicit true shows on: a project is out of background runs until the owner includes it.
@@ -1093,10 +1095,11 @@ export async function handleTranslateSetting(args: unknown, ctx: TabContext): Pr
       if (notAllowed("C5")) {
         return;
       }
-      // Widening (on) asks inline first with the catalog's sentence; only its click saves.
+      // Widening (on) goes through the confirm path with the catalog's sentence. Owner ruling: the switch's click is
+      // the go-ahead (reversible), so the question is direct; the sentence stays visible in the row (view.cloud.widens).
       if (on && row.confirm) {
         ctx.memory["projectSettings.confirmId"] = ctx.askConfirm({ text: row.confirm, action: ctx.t("Turn On"),
-          data: { kind: "projectSetting", id: "C5", value: true } satisfies ProjectSettingPending });
+          data: { kind: "projectSetting", id: "C5", value: true } satisfies ProjectSettingPending, direct: true });
         ctx.refresh();
         return;
       }

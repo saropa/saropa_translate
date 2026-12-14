@@ -348,10 +348,12 @@ export async function handleSettingOp(op: string, args: unknown, ctx: TabContext
     const row = id === KEYS_FROM_ENV || id === THINK_OFF ? rowOf(data, id) : null;
     // Thinking off is developer view only (plan 4.4); a value must be a real true or false.
     if (row?.set_path && typeof on === "boolean" && (!row.developer || ctx.dev) && (id !== THINK_OFF || ctx.dev)) {
-      // Widening (anything but the default) on a confirm-marked row asks first (the rule settings set applies).
+      // Widening (anything but the default) on a confirm-marked row goes through the confirm path (the rule settings
+      // set applies). Owner ruling: the switch's click is the go-ahead (reversible), so the question is direct; its
+      // sentence is shown in the switch's own row (engines.js switchRow) so the widening stays visible.
       if (row.confirm && !same(on, row.default)) {
         const request: ConfirmRequest = { text: row.confirm, action: on ? ctx.t("Turn On") : ctx.t("Turn Off"),
-          data: { kind: "setting", id: row.id, value: on } satisfies SettingPending };
+          data: { kind: "setting", id: row.id, value: on } satisfies SettingPending, direct: true };
         ctx.askConfirm(request);
         ctx.refresh();
         return true;

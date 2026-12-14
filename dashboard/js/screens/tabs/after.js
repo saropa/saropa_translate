@@ -328,7 +328,8 @@
     pick.value = chosen ? chosen.id : "";
     // The tab's one blue button, only while there is no step yet and a choice is ready; an open question takes it over.
     const go = kit.button({ label: t("after.preset_add"), kind: primary && chosen && !asking(state) ? "primary" : "secondary",
-      disabled: !chosen || asking(state), onClick: function () { ctx.op("afterAddPreset", { id: pick.value }); } });
+      // Owner ruling: an open question on a step never greys this sibling button (it only gives up the blue look).
+      disabled: !chosen, onClick: function () { ctx.op("afterAddPreset", { id: pick.value }); } });
     pick.addEventListener("change", function () {
       pickedPreset = pick.value || null;
       // Add Steps waits for a choice: the placeholder is not a set of steps.

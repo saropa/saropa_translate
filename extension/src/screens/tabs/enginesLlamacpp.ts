@@ -697,7 +697,8 @@ export function llamaConfirm(ctx: TabContext, act: "install" | "download", ancho
   if (act === "install") {
     return { anchor, action: ctx.t("Install llama.cpp"),
       text: ctx.t("Download the latest llama.cpp release for this graphics card from GitHub and install it for this tool. Nothing else on this PC changes."),
-      data: { kind: "llamacpp", act, quant: null } satisfies LlamaPending };
+      // Owner ruling: install is cancelable (Stop in the card) and changes nothing else, so the click acts at once.
+      data: { kind: "llamacpp", act, quant: null } satisfies LlamaPending, direct: true };
   }
   // The folder is under the closed Advanced section, so the question names it before anything is downloaded.
   const size = gb(q.download_gb);
@@ -706,7 +707,8 @@ export function llamaConfirm(ctx: TabContext, act: "install" | "download", ancho
       ? ctx.t("Download {size} of model files from Hugging Face to {folder}. A stopped download continues where it stopped.",
         { size, folder: s.folder })
       : ctx.t("Download {size} of model files from Hugging Face. A stopped download continues where it stopped.", { size }),
-    data: { kind: "llamacpp", act, quant: q.quant } satisfies LlamaPending };
+    // Owner ruling: a download continues where it stopped and can be stopped, so the click starts it at once.
+    data: { kind: "llamacpp", act, quant: q.quant } satisfies LlamaPending, direct: true };
 }
 
 /** An outcome with its log, when one was written, both as the Open Log token and as the path in words. */

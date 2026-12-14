@@ -1277,7 +1277,9 @@ function askEvery(ctx: TabContext, what: EveryWhat, args: unknown): void {
       t("Mark {count} texts (projects: {projects}) to be translated again? Only projects you allowed changes to are changed.", values),
       pl(n, t("Mark 1 Text"), t("Mark {count} Texts", values))],
   }[what];
-  ctx.askConfirm({ text: pl(n, one, many), action, data: { op: "every", what, chip, ids } as Action });
+  // Owner ruling: every one of these changes keeps a backup or is undone by its opposite action, so the button's
+  // click is the go-ahead (direct). The sentence about allowed projects is the approval line's own message.
+  ctx.askConfirm({ text: pl(n, one, many), action, data: { op: "every", what, chip, ids } as Action, direct: true });
 }
 
 /** Read the preview of one backup (read only); the section asks by itself when opened or changed. */
@@ -1470,7 +1472,9 @@ function askRestore(ctx: TabContext, args: unknown): void {
   }
   ctx.askConfirm({ text: pl(count, t("Put back 1 text as it was before that run? A backup of the current text is kept."),
     t("Put back {count} texts as they were before that run? A backup of the current texts is kept.", { count })),
-  action: pl(count, t("Restore 1 Text"), t("Restore {count} Texts", { count })), data: { op: "restoreBackup", calls, count, locales } as Action });
+  action: pl(count, t("Restore 1 Text"), t("Restore {count} Texts", { count })), data: { op: "restoreBackup", calls, count, locales } as Action,
+  // Owner ruling: a backup of the current text is kept, so the Restore click is the go-ahead.
+  direct: true });
 }
 
 /** The language names of rows, for a confirmation ("German and French", or "5 languages"). */
@@ -1606,7 +1610,10 @@ async function askRedo(ctx: TabContext, name: string, chosen: Row[], options: ()
   }
   const before = Object.fromEntries(chosen.map((r) => [r.id, rowStamp(r)]));
   ctx.askConfirm({ text, action: pl(count, t("Redo 1 Text"), t("Redo {count} Texts", { count })),
-    data: { op: "redo", ids: chosen.map((r) => r.id), model, narrow, count, before } });
+    data: { op: "redo", ids: chosen.map((r) => r.id), model, narrow, count, before },
+    // Owner ruling: the old text stays until the new one passes every check, so the Redo click is the go-ahead.
+    // Run Again's re-ask (outside an op handler) is still drawn as a card.
+    direct: true });
   return true;
 }
 
@@ -1919,7 +1926,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const n = unmarkedEnglishChanged(everyData(ctx)?.levels ?? null);
       ctx.askConfirm({ text: pl(n, t("Mark 1 text whose English changed as needing a new translation, in every project you allowed changes to?"),
         t("Mark {count} texts whose English changed as needing a new translation, in every project you allowed changes to?", { count: n })),
-      action: pl(n, t("Mark 1 Text"), t("Mark {count} Texts", { count: n })), data: { op: "everyDetect" } as Action });
+      // Owner ruling: marking only flags texts for the next run (reversible), so the click acts at once.
+      action: pl(n, t("Mark 1 Text"), t("Mark {count} Texts", { count: n })), data: { op: "everyDetect" } as Action, direct: true });
     } else {
       // Keep, edit, export and the rest belong to one project: the tab is only sent again.
       ctx.refresh();
@@ -2004,7 +2012,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       ctx.askConfirm({ text: pl(n, t("Reject the meaning of 1 text? Its translation is removed so the app shows US English, the rejection is recorded, and the next run translates it again. A backup is kept."),
         t("Reject the meaning of {count} texts? Their translations are removed so the app shows US English, the rejection is recorded, and the next run translates them again. A backup is kept.", { count: n })),
       action: pl(n, t("Reject 1 Text"), t("Reject {count} Texts", { count: n })),
-      data: { op: "level", what: "reject", ids: chosen.map((r) => r.id) } as Action });
+      // Owner ruling: a backup is kept, so the Reject click is the go-ahead (the row menu's label says what it does).
+      data: { op: "level", what: "reject", ids: chosen.map((r) => r.id) } as Action, direct: true });
       return;
     }
     case "approve":
@@ -2029,7 +2038,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       if (what === "clear") {
         ctx.askConfirm({ text: pl(n, t("Remove the translation of 1 text so the app shows English? A backup is kept."),
           t("Remove the translation of {count} texts so the app shows English? A backup is kept.", { count: n })),
-        action: pl(n, t("Use English for 1 Text"), t("Use English for {count} Texts", { count: n })), data: action });
+        // Owner ruling: a backup is kept, so the click acts at once (Undo puts the translation back).
+        action: pl(n, t("Use English for 1 Text"), t("Use English for {count} Texts", { count: n })), data: action, direct: true });
         return;
       }
       const words = {
@@ -2070,7 +2080,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const n = chosen.length;
       ctx.askConfirm({ text: pl(n, t("Put back the old text of 1 text? The new text is kept in the backup."),
         t("Put back the old text of {count} texts? The new text is kept in the backup.", { count: n })),
-      action: pl(n, t("Restore 1 Old Text"), t("Restore {count} Old Texts", { count: n })), data: { op: "restore", ids: chosen.map((r) => r.id) } });
+      // Owner ruling: the new text is kept in the backup, so the click acts at once.
+      action: pl(n, t("Restore 1 Old Text"), t("Restore {count} Old Texts", { count: n })), data: { op: "restore", ids: chosen.map((r) => r.id) }, direct: true });
       return;
     }
     case "edit": {

@@ -321,12 +321,12 @@
     if (row.disabled) { return [node, row.reason ? el("span", { class: "set-note", text: row.reason }) : null]; }
     node.addEventListener("click", function () {
       const next = !row.on;
-      const asks = Boolean(row.confirm) && next;
-      if (!asks) {
-        node.setAttribute("aria-checked", String(next));
-        status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
-        node.disabled = true;
-      }
+      // Owner ruling: the click is the go-ahead even for a switch that widens what the tool may do, so it always
+      // flips and says Saving at once (the host redeems the question itself). The widening sentence stays visible
+      // in the row (drawRow), so nothing the old question told the person is lost.
+      node.setAttribute("aria-checked", String(next));
+      status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
+      node.disabled = true;
       context.op("toggle", { id: row.id, on: next });
     });
     return node;
@@ -366,12 +366,10 @@
         context.op("pick", { id: row.id, index: Number(select.value) });
         return;
       }
-      // A confirm-marked cap asks first, so only a plain choice says "Saving" at once.
-      const value = row.options[Number(select.value)];
-      if (!(row.confirm && value !== null)) {
-        status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
-        select.disabled = true;
-      }
+      // Owner ruling: a confirm-marked cap saves on the choice too (the host redeems the question), so every
+      // choice says "Saving" at once; the cap's sentence stays visible in the row (drawRow).
+      status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
+      select.disabled = true;
       context.op("projectPick", { id: row.id, index: Number(select.value) });
     });
     return [select, row.disabled && row.reason ? el("span", { class: "set-note", text: row.reason }) : null];
@@ -1034,11 +1032,11 @@
       h.openProjects ? kit.button({ label: t("settings.dev.open_projects"), icon: "go-to-file", busyOnClick: false,
         onClick: openProjects }) : null,
       // The act that clears the warning is the blue one (UI guide 5.2).
+      h.retry ? kit.button({ label: t(again ? "settings.idle.retry" : "settings.helper.try_again"), kind: !again ? "action" : "secondary",
+        icon: "refresh", disabled: h.busy, onClick: function () { context.op("idleRetry"); } }) : null,
       // The act that clears the agent-session warning: stops the helper and starts a clean one.
       h.restart ? kit.button({ label: t("settings.helper.restart"), kind: "secondary", icon: "refresh",
         onClick: function () { context.op("helperRestart"); } }) : null,
-      h.retry ? kit.button({ label: t(again ? "settings.idle.retry" : "settings.helper.try_again"), kind: !again ? "action" : "secondary",
-        icon: "refresh", disabled: h.busy, onClick: function () { context.op("idleRetry"); } }) : null,
       h.stop ? kit.button({ label: t("settings.helper.stop"), kind: "secondary", icon: "debug-stop",
         onClick: function () { context.op("helperStop"); } }) : null,
       // Fix (7.11): missing tool files are cleared by naming the tool folder, so the button opens that folder
@@ -1052,10 +1050,10 @@
         busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } }) : null
     ].filter(Boolean);
     if (buttons.length) { parts.push(el("div", { class: "set-row" }, buttons)); }
-    // What the last restart left to say: restarted by itself, or a job runs so nothing was stopped, or it failed.
-    if (h.restartNote) { parts.push(el("p", { class: "set-row", text: t("settings.helper.restart_" + h.restartNote) })); }
     // A Stop that did not work says so here, under its button, with what to do.
     if (h.stopFailed) { parts.push(el("p", { class: "set-row", role: "alert", text: t("settings.helper.stop_failed") })); }
+    // What the last restart left to say: restarted by itself, or a job runs so nothing was stopped, or it failed.
+    if (h.restartNote) { parts.push(el("p", { class: "set-row", text: t("settings.helper.restart_" + h.restartNote) })); }
     return parts;
   }
 
@@ -1187,6 +1185,9 @@
       // The save note stands beside the control (small, borderless), not in a line of its own below.
       el("span", { class: "set-setting-control" }, [status, control])]),
       info.about,
+      // What turning this on or raising it allows: the catalog's sentence, always visible now that the click acts at
+      // once (it used to be the confirmation question).
+      row.confirm && row.kind !== "protected" ? el("p", { class: "set-note", text: row.confirm }) : null,
       below,
       row.override ? overrideLine(row.override) : null,
       // The same for a PC variable's command: say what it is for before offering Copy.

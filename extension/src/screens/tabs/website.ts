@@ -417,7 +417,9 @@ function askTest(ctx: TabContext): void {
   }
   const data: ConfirmData = { kind: "test", project: plan.project, locale: plan.locale, args: plan.runArgs };
   ctx.askConfirm({ text: ctx.t("Translate {count} texts into {language} with the model? A backup is kept, and Undo This Run on Translate takes the run back.",
-    { count: plan.keys.length, language: plan.name }), action: ctx.t("Run {language} Test", { language: plan.name }), anchor: cardAnchor("test"), data });
+    { count: plan.keys.length, language: plan.name }), action: ctx.t("Run {language} Test", { language: plan.name }), anchor: cardAnchor("test"), data,
+    // Owner ruling: a backup is kept and Undo This Run takes the run back, so the button's click is the go-ahead.
+    direct: true });
 }
 
 /**
@@ -562,7 +564,8 @@ export const controller: TabController = {
         }
         const updateSource = card === "build" && mem.updateSource;
         const question = questionOf(ctx, card, updateSource);
-        ctx.askConfirm({ ...question, anchor: cardAnchor(card), data: { kind: "write", card, updateSource } satisfies ConfirmData });
+        // Owner ruling: the written files are listed afterward and Git takes them back, so the click is the go-ahead.
+        ctx.askConfirm({ ...question, anchor: cardAnchor(card), data: { kind: "write", card, updateSource } satisfies ConfirmData, direct: true });
         return;
       }
       case "updateSource":

@@ -204,7 +204,8 @@ function confirmRequest(ctx: TabContext, act: "move" | "recover"): ConfirmReques
     const u = cli?.program_move?.unfinished;
     return u ? { anchor: PROGRAM_ANCHOR, action: ctx.t("Finish Recovery"),
       text: ctx.t("Stop Ollama and start it again from {new} if it was fully installed there, else from {old}.", { new: u.target, old: u.old_dir }),
-      data: { kind: "program", act, target: null } satisfies ProgramPending } : null;
+      // Owner ruling: recovery only restarts Ollama from a folder that already exists, so the click acts at once.
+      data: { kind: "program", act, target: null } satisfies ProgramPending, direct: true } : null;
   }
   // Only a target whose check said ready, with no unfinished move, can be confirmed.
   if (!m.target || !m.check?.ok || cli?.program_move?.unfinished) {
@@ -213,7 +214,9 @@ function confirmRequest(ctx: TabContext, act: "move" | "recover"): ConfirmReques
   return { anchor: PROGRAM_ANCHOR, action: ctx.t("Move Ollama"),
     text: ctx.t("Download the official Ollama installer ({size}), stop Ollama, install it in {new}, then start and check it. Model folders stay where they are; the old program files stay in {old}.",
       { size: m.check.download || "", new: m.target, old: cli?.ollama_install?.install_dir || "" }),
-    data: { kind: "program", act, target: m.target } satisfies ProgramPending };
+    // Owner ruling: the old program files are kept, so Move is reversible and the click acts at once; the card
+    // already shows the chosen folder and its check result.
+    data: { kind: "program", act, target: m.target } satisfies ProgramPending, direct: true };
 }
 
 /** Handle one of this part's ops; false when *op* is not one of them. */
