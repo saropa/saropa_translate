@@ -126,6 +126,7 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
     }
 
     if (o.timeoutMs && o.timeoutMs > 0) {
+      // The timer callback is already trapped: its only call (kill) sits in a try, so nothing here can escape the timer.
       timer = setTimeout(() => {
         // Flag first: the close event that follows the kill is then read as a timeout, not as a plain exit.
         timedOut = true;
@@ -139,6 +140,7 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
 
     child.stdout?.setEncoding?.("utf8");
     child.stderr?.setEncoding?.("utf8");
+    // The data listeners only concatenate capped strings (String() of a chunk and a slice); they have no failure to report.
     child.stdout?.on("data", (d: string | Buffer) => { stdout = capped(stdout + String(d)); });
     child.stderr?.on("data", (d: string | Buffer) => { stderr = capped(stderr + String(d)); });
 

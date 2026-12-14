@@ -17,6 +17,7 @@
  *   - keys.set never has its value in an answer, an error or a log (C13, R26).
  */
 import { ACTIONS, NEVER_ECHOED, VIEWS } from "./contract";
+import { reportError, t } from "./errorReport";
 import { Action, Backend, HubError, LoadRequest } from "./types";
 
 /** A message from the webview transport. */
@@ -129,6 +130,11 @@ export class Bridge {
       const result = msg.type === "load" ? await this.load(msg.request) : await this.act(msg.request);
       return { type: "answer", id: msg.id, ok: true, result: clean(result) };
     } catch (err) {
+      // A HubError is a refusal or an offline helper: routine, and the page shows it. Anything else is an unexpected bug
+      // that only reached the page as a bare message, so it also goes to the log (quiet: the page card is the notice).
+      if (!(err instanceof HubError)) {
+        reportError(`bridge ${String(msg.type)}`, err, { what: t("A request from the page failed unexpectedly."), quiet: true });
+      }
       return { type: "answer", id: msg.id, ok: false, error: errorFields(err) };
     }
   }

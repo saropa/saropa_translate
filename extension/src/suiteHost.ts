@@ -18,6 +18,7 @@ import * as vscode from "vscode";
 import { cacheFile } from "./checks/cache";
 import { CHECK_KINDS, CheckKind, CheckResult, ProjectCheck } from "./checks/types";
 import { DEEP_LINKS, isTab, parseFinding, parsePage, parseProject, parseRun, resolveProject } from "./deepLinks";
+import { reportError, safe, safeHandler, t } from "./errorReport";
 import { buildEnvelope, relativeFile, writeEnvelope } from "./envelope";
 import { isProtectedFolder } from "./logFile";
 import { CAPTURE_EXTENSIONS, MAX_LOG_BYTES, captureProvider, usableCapture } from "./siblings/capture";
@@ -96,8 +97,17 @@ export class SuiteHost {
     this.journal = new DayJournal({
       read: () => readOrNull(path.join(storage, JOURNAL_FILE)),
       write: (body) => {
-        fs.mkdirSync(storage, { recursive: true });
-        fs.writeFileSync(path.join(storage, JOURNAL_FILE), body, "utf8");
+        try {
+          fs.mkdirSync(storage, { recursive: true });
+          fs.writeFileSync(path.join(storage, JOURNAL_FILE), body, "utf8");
+        } catch (err) {
+          // DayJournal swallows a failed write (the journal stays in memory), so the failure is reported here, with the
+          // file named, then rethrown for DayJournal's own handling. A warning in the log only: the day journal is a convenience.
+          reportError("day journal write", err, { what: deps.t("The daily activity journal could not be saved."),
+            todo: deps.t("Free disk space or fix the folder rights; past days are lost after a restart until it saves."),
+            paths: [path.join(storage, JOURNAL_FILE)], severity: "warning", quiet: true });
+          throw err;
+        }
       },
     });
     this.api = createSuiteApi({
@@ -121,8 +131,11 @@ export class SuiteHost {
     try {
       const parsed = body ? JSON.parse(body) : null;
       return isResult(parsed, kind) ? parsed as CheckResult<T> : null;
-    } catch {
-      // A damaged cache file is no result.
+    } catch (err) {
+      // A damaged cache file is no result (the next check rewrites it); the file is named in the log.
+      reportError("check cache read", err, { what: this.deps.t("A saved check result could not be read."),
+        todo: this.deps.t("It is checked again; no action is needed."), paths: [cacheFile(this.deps.data(), folder, kind)],
+        severity: "warning", quiet: true });
       return null;
     }
   }
@@ -232,6 +245,9 @@ export class SuiteHost {
     } catch (err) {
       // A read-only folder or a locked file: the Problems tab still has everything.
       this.deps.log(`envelope ${folder}: ${String((err as Error)?.message || err)}`);
+      reportError("findings envelope write", err, { what: this.deps.t("The findings file for other tools could not be written."),
+        todo: this.deps.t("The Problems tab still shows everything; fix the folder rights to share the findings."),
+        paths: [folder], severity: "warning", quiet: true });
     }
   }
 
@@ -239,6 +255,7 @@ export class SuiteHost {
 
   /** Register the public deep-link commands (openDashboard and openPage are registered by the extension). */
   registerCommands(register: (id: string, fn: (...args: unknown[]) => unknown) => void): void {
+    // register is the extension's safeCommand wrapper, so a throw in a link handler already reports.
     register(DEEP_LINKS.openFinding, (args) => this.openFinding(args));
     register(DEEP_LINKS.openProject, (args) => this.openProject(args));
     register(DEEP_LINKS.prepareRun, (args) => this.prepareRun(args));
@@ -264,7 +281,7 @@ export class SuiteHost {
   private openFinding(args: unknown): void {
     const link = parseFinding(args);
     if (!link) {
-      void vscode.window.showWarningMessage(this.deps.t("This link does not name a text to open. Find the text on the Problems page."));
+      void safe("suite open finding link", () => vscode.window.showWarningMessage(this.deps.t("This link does not name a text to open. Find the text on the Problems page.")));
       return;
     }
     if (this.useProject(link.project)) {
@@ -275,7 +292,7 @@ export class SuiteHost {
   private openProject(args: unknown): void {
     const link = parseProject(args);
     if (!link) {
-      void vscode.window.showWarningMessage(this.deps.t("This link does not name a project. Open the project folder in this window."));
+      void safe("suite open project link", () => vscode.window.showWarningMessage(this.deps.t("This link does not name a project. Open the project folder in this window.")));
       return;
     }
     if (this.useProject(link.folder)) {
@@ -288,7 +305,7 @@ export class SuiteHost {
   private prepareRun(args: unknown): void {
     const link = parseRun(args);
     if (!link) {
-      void vscode.window.showWarningMessage(this.deps.t("This link does not name a project. Open the project folder in this window."));
+      void safe("suite prepare run link", () => vscode.window.showWarningMessage(this.deps.t("This link does not name a project. Open the project folder in this window.")));
       return;
     }
     if (this.useProject(link.folder)) {
@@ -308,12 +325,12 @@ export class SuiteHost {
     }
     const exists = path.isAbsolute(project) && fs.existsSync(project);
     const open = this.deps.t("Open Folder");
-    void vscode.window.showInformationMessage(this.deps.t("The project {project} is not open in this window.", { project }),
+    void safe("suite project not open notice", () => vscode.window.showInformationMessage(this.deps.t("The project {project} is not open in this window.", { project }),
       ...(exists ? [open] : [])).then((pick) => {
       if (pick === open) {
-        void vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(project), { forceNewWindow: true });
+        void safe("suite open project folder", () => vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(project), { forceNewWindow: true }));
       }
-    });
+    }));
     return false;
   }
 
@@ -321,8 +338,9 @@ export class SuiteHost {
 
   /** Join every sibling that is installed now, and again whenever extensions change. */
   connectSiblings(): void {
-    void this.join();
-    this.disposables.push(vscode.extensions.onDidChange(() => void this.join()));
+    // join never rejects for one bad sibling (joinOne reports it), but the loop around it is trapped too.
+    void safe("suite join siblings", () => this.join());
+    this.disposables.push(vscode.extensions.onDidChange(safeHandler("suite extensions changed", () => void safe("suite join siblings", () => this.join()))));
   }
 
   /** One pass over the siblings; each is joined once and left when it is uninstalled. */
@@ -369,6 +387,8 @@ export class SuiteHost {
     } catch (err) {
       // A sibling that fails to start or refuses the call is left alone; nothing changes here.
       this.deps.log(`suite: ${id}: ${String((err as Error)?.message || err)}`);
+      reportError(`suite join ${id}`, err, { what: this.deps.t("A companion extension could not be connected."),
+        todo: this.deps.t("Saropa Translate works without it; reload the window to try again."), severity: "warning", quiet: true });
     }
   }
 
@@ -394,8 +414,12 @@ async function readTail(file: string, max: number): Promise<string | null> {
     } finally {
       await handle.close();
     }
-  } catch {
-    // A log moved or deleted at session end: nothing to match.
+  } catch (err) {
+    // A log moved or deleted at session end: nothing to match (not reported). Any other failure (rights, a damaged disk) is.
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== "ENOENT") {
+      reportError("capture log tail read", err, { what: t("A captured log could not be read."), paths: [file], severity: "warning", quiet: true });
+    }
     return null;
   }
 }

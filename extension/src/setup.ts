@@ -12,6 +12,7 @@
  */
 import * as path from "path";
 
+import { reportError, t as tr } from "./errorReport";
 import { Translate } from "./types";
 
 /** One setup item as `setup check --json` writes it (hub.setup SetupItem.as_dict). */
@@ -34,15 +35,23 @@ const ATTENTION = new Set(["fixable", "instructions"]);
 
 /** Parse the check's output; null when it is not the list of items (a crash, a missing profile). */
 export function parseItems(stdout: string): SetupItem[] | null {
+  let failure: unknown = null;
   try {
     const data = JSON.parse(stdout);
     // Every entry must name its item and state, or the page would show items nobody checked.
     if (Array.isArray(data) && data.every((i) => i && typeof i.item_id === "string" && typeof i.state === "string")) {
       return data as SetupItem[];
     }
-  } catch {
+    failure = new Error("setup check output is not a list of items");
+  } catch (err) {
     // Not JSON: the check printed a message instead (for example no stored PC profile yet).
+    failure = err;
   }
+  // Either way the caller shows "setup unavailable" with no reason; the head of what the check printed goes to the log.
+  // Quiet: that line in the setup card is the person's notice, so no second notification.
+  reportError("setup check output", failure, {
+    what: tr("The setup check printed something that could not be read."),
+    todo: tr("Open the log to see what it printed."), stderrTail: stdout.slice(0, 2000), severity: "warning", quiet: true });
   return null;
 }
 

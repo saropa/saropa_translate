@@ -43,7 +43,7 @@ import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, ex
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { causeText } from "./causes";
-import { configureErrorReporting, errorLogFile, installGlobalSafetyNet, reportError, safeCommand, safeHandler } from "./errorReport";
+import { configureErrorReporting, errorLogFile, installGlobalSafetyNet, reportError, safe, safeCommand, safeHandler } from "./errorReport";
 import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
@@ -155,6 +155,35 @@ const runner: Runner = (file, args, env, timeoutMs) => new Promise((resolve, rej
     });
 });
 
+/**
+ * Report a file-system failure that is not "the file or folder is not there" (that is a normal state for logs, caches
+ * and removed-folder lists). Used inside catch blocks that already return a safe fallback, so a real problem (no right to
+ * read, a damaged disk) leaves a log entry with the path named instead of vanishing.
+ */
+function reportFsFailure(context: string, err: unknown, file: string, what: string): void {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "ENOENT" || code === "ENOTDIR") {
+    return;
+  }
+  reportError(context, err, { what, todo: t("Check that the folder exists and Saropa Translate may read it."), paths: [file],
+    severity: "warning", quiet: true });
+}
+
+/**
+ * The one central check of a hub command's end: a non-zero exit code is reported with the command line, the exit code and
+ * the stderr tail (owner: errors trapped and reported everywhere). Quiet: the caller already shows its own notification
+ * or card, so the report adds the log entry and nothing else. `accepted` lists exit codes that are answers, not failures.
+ */
+function reportExit(context: string, file: string, args: readonly string[], result: { code: number | null; stdout: string; stderr: string },
+  accepted: readonly number[] = [0]): void {
+  if (result.code !== null && accepted.includes(result.code)) {
+    return;
+  }
+  reportError(context, new Error((result.stderr || result.stdout || `exit code ${result.code}`).trim().split(/\r?\n/).filter((l) => l.trim()).pop() || `exit code ${result.code}`), {
+    quiet: true, severity: "warning", command: [file, ...args].join(" "), exitCode: result.code,
+    stderrTail: (result.stderr || result.stdout || "").split(/\r?\n/).filter((l) => l.trim()).slice(-20).join("\n") });
+}
+
 /** Everything one activation holds. */
 class Extension {
   private readonly bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
@@ -177,7 +206,7 @@ class Extension {
       return !!folder && !isProtectedFolder(folder, this.repo(), this.python());
     },
     now: () => new Date(),
-    available: (on) => void vscode.commands.executeCommand("setContext", CAPTURE_LOG_CONTEXT, on),
+    available: (on) => void safe("extension capture log context", () => vscode.commands.executeCommand("setContext", CAPTURE_LOG_CONTEXT, on)),
     note: (line) => this.log.appendLine(line),
   });
   private readonly log = {
@@ -284,7 +313,7 @@ class Extension {
       toast: (severity, text, labels) => (severity === "warning" ? vscode.window.showWarningMessage(text, ...labels)
         : vscode.window.showErrorMessage(text, ...labels)),
       showOutput: () => this.channel.show(true),
-      openLog: (file) => void this.openFile(file),
+      openLog: (file) => void safe("extension open errors log", () => this.openFile(file)),
     }) });
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
     this.limiter = new ToastLimiter(this.limits(), () => Date.now(), t);
@@ -318,23 +347,43 @@ class Extension {
       definitions: KINDS,
       context: (kind, progress, previous) => this.checkContext(kind, progress, previous),
       cache: new CheckCache({ read: readOrNull, write: (file, body) => {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, body, "utf8");
+        // A cache that cannot be written only costs a re-check next time, so it is a warning with the file named, not a
+        // failure thrown into the check that produced the result.
+        try {
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, body, "utf8");
+        } catch (err) {
+          reportError("check cache write", err, { what: t("A check result could not be saved."),
+            todo: t("The check runs again next time. Free disk space or fix the folder rights, then check again."),
+            paths: [file], severity: "warning" });
+        }
       },
       // Exclusive create makes the in-flight lock: only one window gets it.
       create: (file, body) => {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
         try {
+          fs.mkdirSync(path.dirname(file), { recursive: true });
           fs.writeFileSync(file, body, { encoding: "utf8", flag: "wx" });
           return true;
         } catch (err) {
+          // Another window holds the lock: the normal answer, not a failure.
           if ((err as NodeJS.ErrnoException)?.code === "EEXIST") {
             return false;
           }
+          // Any other failure is reported, then rethrown: the cache's caller decides what a failed lock means.
+          reportError("check lock create", err, { what: t("A check lock file could not be created."),
+            todo: t("Free disk space or fix the folder rights, then check again."), paths: [file], severity: "warning", quiet: true });
           throw err;
         }
       },
-      remove: (file) => { fs.rmSync(file, { force: true }); } }, () => this.data(), () => this.projectFolder(), this.buildStamp()),
+      remove: (file) => {
+        try {
+          fs.rmSync(file, { force: true });
+        } catch (err) {
+          // A stale lock that cannot be removed delays the next check; the file is named so it can be deleted by hand.
+          reportError("check lock remove", err, { what: t("A check lock file could not be removed."),
+            todo: t("Delete the file by hand, then check again."), paths: [file], severity: "warning" });
+        }
+      } }, () => this.data(), () => this.projectFolder(), this.buildStamp()),
       timers: REAL_TIMERS,
       now: () => new Date(),
       // A window in the background does no start-up checks; they wait for its first focus.
@@ -363,7 +412,7 @@ class Extension {
       // offered only in the project it belongs to.
       kept: {
         get: (key) => context.globalState.get<unknown>(`runService.${key}`),
-        set: (key, value) => void context.globalState.update(`runService.${key}`, value),
+        set: (key, value) => void safe("extension save run setting", () => context.globalState.update(`runService.${key}`, value)),
       },
       project: () => this.projectFolder(),
       // W6: a model run waits while the background helper translates the open project (one model on the card).
@@ -372,7 +421,7 @@ class Extension {
       // Activity plan Step 5: a translation or redo a person clicks joins the helper's line. Not in fixture mode (no
       // run starts there) or the report build (no helper).
       ...(TRANSLATION_FEATURES && fixtures === null ? { queue: this.runQueue() } : {}),
-      fallbackNotice: (text) => void vscode.window.showWarningMessage(text),
+      fallbackNotice: (text) => void safe("extension fallback notice", () => vscode.window.showWarningMessage(text)),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       // The restart decision reads the helper's last status (idle_check.refused, running jobs).
@@ -384,7 +433,7 @@ class Extension {
       owned: () => this.helperService.owned(),
       starting: () => this.helperService.starting(),
       now: () => Date.now(),
-      poll: () => void this.refresh(false),
+      poll: () => void safe("extension poll refresh", () => this.refresh(false)),
       asking: () => this.idleRuns.checkUnderWay(),
       changed: () => this.screens.sendTab("settings", true),
     });
@@ -395,7 +444,7 @@ class Extension {
       enabled: () => fixtures === null && this.config().get<boolean>("run.backgroundWhenIdle", false) === true,
       helper: this.helperService,
       act: (action) => this.client.act(action),
-      poll: () => void this.refresh(false),
+      poll: () => void safe("extension poll refresh", () => this.refresh(false)),
       // Offered on the card when this window has no log file of its own.
       logFolder: () => this.helperLogFolder(),
       silent: () => this.helperMonitor.silent(),
@@ -411,7 +460,7 @@ class Extension {
     // One store for the screens and the automatic commit, so Finish shows what the automatic commit did.
     const screenKept: KeptStore = {
       get: (key) => context.globalState.get<unknown>(`screenKept.${key}`),
-      set: (key, value) => void context.globalState.update(`screenKept.${key}`, value),
+      set: (key, value) => void safe("extension save kept screen state", () => context.globalState.update(`screenKept.${key}`, value)),
     };
     this.autoCommit = new AutoCommit({
       t, kept: screenKept, git: () => gitRunner(), folder: () => this.projectFolder(),
@@ -466,7 +515,7 @@ class Extension {
       }),
       project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
       // A click that wrote translations has ended: the commit and the steps that waited for it may go on.
-      writesEnded: () => { void this.autoCommit.attempt(); this.afterRun.startPutOff(); },
+      writesEnded: () => { void safe("extension auto commit after writes", () => this.autoCommit.attempt()); this.afterRun.startPutOff(); },
       // A repair write asks fresh; a frame takes the last answer, so drawing never reads the disk.
       outdated: (fresh) => (fresh ? this.checkOutdated() : this.outdated),
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
@@ -476,8 +525,8 @@ class Extension {
       // Open or closed sections are the user's choice for every project, kept across restarts.
       folds: {
         all: () => context.globalState.get<Record<string, boolean>>("screenFolds", {}),
-        set: (id, open) => void context.globalState.update("screenFolds",
-          { ...context.globalState.get<Record<string, boolean>>("screenFolds", {}), [id]: open }),
+        set: (id, open) => void safe("extension save section fold", () => context.globalState.update("screenFolds",
+          { ...context.globalState.get<Record<string, boolean>>("screenFolds", {}), [id]: open })),
       },
       // Values a tab keeps across reloads (the last unused-files scan): the same global state as the folds, under
       // one prefix so a tab's key can never collide with another stored value.
@@ -648,6 +697,8 @@ class Extension {
   private screenStrings(): Record<string, string> {
     const repo = this.repo();
     // Without the tool files the screens show the prerequisite card, whose words the screen kit carries.
+    // pageStrings catches a missing or damaged fragment itself (a locale with no file is normal and must not report), so
+    // no per-read trap is needed here.
     return repo ? pageStrings(dashboardFolder(repo), vscode.env.language, (f) => fs.readFileSync(f, "utf8")) : {};
   }
 
@@ -788,7 +839,7 @@ class Extension {
     const file = this.captureLog.logFile();
     // Capture opens its log with the first line, so right after start-up there may be none.
     if (!(file instanceof vscode.Uri)) {
-      void vscode.window.showInformationMessage(t("Saropa Log Capture has no log yet. One starts with the next check."));
+      void safe("extension openCaptureLog", () => vscode.window.showInformationMessage(t("Saropa Log Capture has no log yet. One starts with the next check.")));
       return;
     }
     await vscode.commands.executeCommand("vscode.open", file);
@@ -853,19 +904,21 @@ class Extension {
         // Trapped: a throw in the message handler must not leave the click with nothing said.
         panel.webview.onDidReceiveMessage(safeHandler(`screen ${section} message`, events.message));
         this.panels.set(section, panel);
-        panel.onDidDispose(() => {
+        // Both editor events are wrapped: a throw in the screen's own teardown or visibility hook reports, and the
+        // listener stays registered for the next event.
+        panel.onDidDispose(safeHandler(`screen ${section} dispose`, () => {
           this.panels.delete(section);
           events.disposed();
           // With no screen left the status bar takes over the activity line.
           this.queueView();
-        });
-        panel.onDidChangeViewState((e) => {
+        }));
+        panel.onDidChangeViewState(safeHandler(`screen ${section} view state`, (e: vscode.WebviewPanelOnDidChangeViewStateEvent) => {
           events.visibility(e.webviewPanel.visible);
           // The bar says the activity only while no screen is on view.
           this.queueView();
-        });
+        }));
         return {
-          post: (message) => void panel.webview.postMessage(message),
+          post: (message) => void safe("extension post to screen", () => panel.webview.postMessage(message)),
           // Same column, and focus kept when the caller asks (style guide 7.16).
           reveal: (preserveFocus) => panel.reveal(undefined, preserveFocus === true),
           get visible() { return panel.visible; },
@@ -931,7 +984,7 @@ class Extension {
     }
     // Ticks the matching Get Started step. Only a tab counts: a section id names no single step.
     if (isTabId(id)) {
-      void vscode.commands.executeCommand("setContext", openedContext(id), true);
+      void safe("extension openScreen", () => vscode.commands.executeCommand("setContext", openedContext(id), true));
     }
   }
 
@@ -956,7 +1009,7 @@ class Extension {
     if (!started) {
       await this.screens.press("translate", "translate");
     }
-    void vscode.commands.executeCommand("setContext", openedContext("translate"), true);
+    void safe("extension translateNow", () => vscode.commands.executeCommand("setContext", openedContext("translate"), true));
   }
 
   /**
@@ -1209,7 +1262,7 @@ class Extension {
     });
     if (on !== this.multiLanguage) {
       this.multiLanguage = on;
-      void vscode.commands.executeCommand("setContext", MULTI_LANGUAGE_RUN_CONTEXT, on);
+      void safe("extension multiLanguageContext", () => vscode.commands.executeCommand("setContext", MULTI_LANGUAGE_RUN_CONTEXT, on));
     }
     // Keep Going in the Run menu only while a run waits to pause after its language (as on the run bar).
     const pending = (["setup", "audit", "run"] as SectionId[]).some((s) => {
@@ -1218,7 +1271,7 @@ class Extension {
     });
     if (pending !== this.pauseAfterLanguage) {
       this.pauseAfterLanguage = pending;
-      void vscode.commands.executeCommand("setContext", PAUSE_AFTER_LANGUAGE_CONTEXT, pending);
+      void safe("extension multiLanguageContext", () => vscode.commands.executeCommand("setContext", PAUSE_AFTER_LANGUAGE_CONTEXT, pending));
     }
   }
 
@@ -1234,7 +1287,7 @@ class Extension {
     this.queueView();
     // Before the return below: a successful run counts whether or not its screen is visible. Not
     // awaited, and it never rejects, so it cannot delay or change what follows.
-    void this.rate.runChanged(run);
+    void safe("extension runChanged", () => this.rate.runChanged(run));
     // A run a click started (not a screen's own preview) that ended is kept, so a later new-broken notice
     // can name it if it ended between two checks.
     if (!run.auto && run.phase !== "running" && run.phase !== "paused") {
@@ -1267,13 +1320,13 @@ class Extension {
     if (run.phase === "failed" && run.log) {
       const file = run.log;
       // `void`: a notice action returns nothing, and openFile catches and logs its own errors.
-      actions.unshift({ label: t("Open Log"), run: () => void this.openFile(file) });
+      actions.unshift({ label: t("Open Log"), run: () => void safe("extension open log from notice", () => this.openFile(file)) });
     }
     // Fix (owner report 2026-12-04): "Do not show again" on a failed run's notice silenced every later
     // failure too. Only a successful run's notice offers it; the sidebar gear turns it back on.
     if (run.phase !== "failed") {
       // `void`: turnOffRunNotice reports a failed save to the person itself, so nothing is left to catch.
-      actions.push({ label: t("Do not show again"), run: () => void this.stopRunNotices() });
+      actions.push({ label: t("Do not show again"), run: () => void safe("extension stop run notices", () => this.stopRunNotices()) });
     }
     this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions });
   }
@@ -1293,7 +1346,7 @@ class Extension {
     // A failed run's full output is in its own log; offered beside the jump, never instead of it.
     if (run.log) {
       const file = run.log;
-      actions.push({ label: t("Open Log"), run: () => void this.openFile(file) });
+      actions.push({ label: t("Open Log"), run: () => void safe("extension open log from notice", () => this.openFile(file)) });
     }
     this.notices.offer({ text: runEndedText(run, t), severity: "hard", actions });
   }
@@ -1325,6 +1378,11 @@ class Extension {
       fs.renameSync(partial, file);
     } catch (err) {
       this.log.appendLine(`tool record: ${String((err as Error)?.message || err)}`);
+      // The line above is the old diagnostic; the report adds the log-file entry with the path, as a warning (the commit
+      // check falls back to its own lookup when the record is missing).
+      reportError("tool record write", err, { what: t("The tool location record could not be written."),
+        todo: t("Free disk space or fix the folder rights; the commit check then finds the tool."), paths: [file],
+        severity: "warning", quiet: true });
     }
   }
 
@@ -1332,7 +1390,15 @@ class Extension {
   private checkOutdated(): OutdatedWindow | null {
     const running = String(this.context.extension?.packageJSON?.version || "");
     const next = running ? outdatedWindow(this.context.extensionPath, running, this.hostStartedAt, {
-      list: (folder) => fs.readdirSync(folder),
+      list: (folder) => {
+        try {
+          return fs.readdirSync(folder);
+        } catch (err) {
+          // outdatedWindow treats a throw as "nothing newer is known"; the real cause is logged first.
+          reportFsFailure("extensions folder list", err, folder, t("The folder of installed extensions could not be read."));
+          throw err;
+        }
+      },
       read: (file) => {
         try {
           return fs.readFileSync(file, "utf8");
@@ -1459,7 +1525,7 @@ class Extension {
   private async openLogFolder(about: string): Promise<void> {
     const folder = this.logFolder(about);
     if (!fs.existsSync(folder)) {
-      void vscode.window.showInformationMessage(t("No log has been written yet."));
+      void safe("extension openLogFolder", () => vscode.window.showInformationMessage(t("No log has been written yet.")));
       return;
     }
     await vscode.env.openExternal(vscode.Uri.file(folder));
@@ -1470,7 +1536,15 @@ class Extension {
     // The project's own reports folder (any project tab's runs log there; W9: "translate" stands for them now that
     // Overview is gone) and the tool's.
     return [...new Set([this.logFolder("translate"), this.logFolder("engines")])]
-      .flatMap((folder) => logFiles(folder, (dir) => fs.readdirSync(dir)));
+      .flatMap((folder) => logFiles(folder, (dir) => {
+        try {
+          return fs.readdirSync(dir);
+        } catch (err) {
+          // logFiles treats a throw as "no logs from there"; an unreadable (not missing) folder is logged first.
+          reportFsFailure("log folder list", err, dir, t("A log folder could not be read."));
+          throw err;
+        }
+      }));
   }
 
   /** The newest log of a repair run, in an editor tab. */
@@ -1491,7 +1565,7 @@ class Extension {
       }
     });
     if (!log) {
-      void vscode.window.showInformationMessage(t("No repair log has been written yet."));
+      void safe("extension openLastRepairLog", () => vscode.window.showInformationMessage(t("No repair log has been written yet.")));
       return;
     }
     await this.openFile(log);
@@ -1501,7 +1575,7 @@ class Extension {
   private async openLastLog(): Promise<void> {
     const log = newestLog(this.allLogs());
     if (!log) {
-      void vscode.window.showInformationMessage(t("No log has been written yet."));
+      void safe("extension openLastLog", () => vscode.window.showInformationMessage(t("No log has been written yet.")));
       return;
     }
     await this.openFile(log);
@@ -1510,7 +1584,14 @@ class Extension {
   /** The tool's own data folder, in the file manager. */
   private async openDataFolder(): Promise<void> {
     const folder = this.data();
-    fs.mkdirSync(folder, { recursive: true });
+    try {
+      fs.mkdirSync(folder, { recursive: true });
+    } catch (err) {
+      // A folder that cannot be made cannot be shown: say so with the path, then stop (the command does not go on to open nothing).
+      reportError("open data folder", err, { what: t("The tool's data folder could not be created."),
+        todo: t("Check the data folder setting and the folder rights."), paths: [folder] });
+      return;
+    }
     await vscode.env.openExternal(vscode.Uri.file(folder));
   }
 
@@ -1533,13 +1614,20 @@ class Extension {
     const name = this.currentName();
     // The project is recorded by its first check; before that there is nothing to report.
     if (!name) {
-      void vscode.window.showInformationMessage(t("No report yet. This project has not been checked."));
+      void safe("extension openReport", () => vscode.window.showInformationMessage(t("No report yet. This project has not been checked.")));
       // W9: the home runs the project check that records the project (Overview did before).
       this.openScreen("translate");
       return;
     }
     const out = path.join(this.context.globalStorageUri.fsPath, "report");
-    fs.mkdirSync(out, { recursive: true });
+    try {
+      fs.mkdirSync(out, { recursive: true });
+    } catch (err) {
+      // No folder, no report: say so with the path instead of letting the command fail with a bare error.
+      reportError("report folder", err, { what: t("The report could not be written."), why: t("Its folder could not be created."),
+        todo: t("Free disk space or fix the folder rights, then write the report again."), paths: [out] });
+      return;
+    }
     const python = this.python();
     const dir = this.config().get<string>("dataPath", "").trim();
     const args = [...python.slice(1), path.join(repo, "scripts", "translate.py"), "report", "--format", "html", "--projects", name,
@@ -1549,7 +1637,8 @@ class Extension {
     try {
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window,
         title: t("Saropa: writing the report") }, () => runner(python[0], args, childEnv(this.childBase()), 120_000));
-      // Exit 1 still writes the page, in its error state.
+      // Exit 1 still writes the page, in its error state; any other exit goes to the central log with its stderr.
+      reportExit("report command", python[0], args, result, [0, 1]);
       if (result.code === 0 || result.code === 1) {
         await vscode.env.openExternal(vscode.Uri.file(path.join(out, "report.html")));
         return;
@@ -1557,6 +1646,7 @@ class Extension {
       code = result.code;
       problem = [result.stdout, result.stderr].filter((x) => (x || "").trim()).join("\n--- messages ---\n").trim();
     } catch (err) {
+      // The runner already reported why the command could not run (spawn, timeout, output size); the text goes to the card log.
       problem = String((err as Error)?.message || err);
     }
     this.log.error(`report failed (exit ${code ?? "none"}): ${problem.slice(-2000)}`);
@@ -1567,12 +1657,13 @@ class Extension {
     const open = t("Open Log");
     // What failed and why, then what to do; the Open Log button holds the whole output.
     const failed = last ? t("The report could not be written: {reason}", { reason: last }) : t("The report could not be written.");
-    void vscode.window.showWarningMessage(linkNotification(`${failed} ${t("Open the log for the cause, then write the report again.")}`,
+    // The notice and its button callback are trapped: a failing opener reports instead of vanishing.
+    void safe("extension openReport notice", () => vscode.window.showWarningMessage(linkNotification(`${failed} ${t("Open the log for the cause, then write the report again.")}`,
       this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
       if (choice === open && file) {
-        void this.openFile(file);
+        void safe("extension openReport", () => this.openFile(file));
       }
-    });
+    }));
   }
 
   // ---- project of this window ----------------------------------------------------
@@ -1618,8 +1709,9 @@ class Extension {
       known = hasTranslationFiles(folder, (dir): DirEntry[] | null => {
         try {
           return fs.readdirSync(dir, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() }));
-        } catch {
-          // An unreadable folder has nothing to find.
+        } catch (err) {
+          // An unreadable folder has nothing to find; a folder that exists but cannot be read is logged.
+          reportFsFailure("translation folder scan", err, dir, t("A folder could not be scanned for translation files."));
           return null;
         }
       });
@@ -1699,7 +1791,7 @@ class Extension {
       if (pick) {
         this.openScreen(pick.tab);
       } else {
-        void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+        void safe("extension openPage", () => vscode.window.showInformationMessage(t("Cancelled; nothing changed.")));
       }
       return;
     }
@@ -1708,7 +1800,7 @@ class Extension {
       this.openScreen(tab);
       return;
     }
-    void vscode.window.showWarningMessage(t("That page does not exist. Open Saropa Translate from the activity bar."));
+    void safe("extension openPage", () => vscode.window.showWarningMessage(t("That page does not exist. Open Saropa Translate from the activity bar.")));
   }
 
   // ---- settings and paths --------------------------------------------------
@@ -1794,14 +1886,14 @@ class Extension {
     // because the extension runs Python from it.
     const found = suggestedRepo(this.openFolders(), fs.existsSync);
     const use = found ? t("Use Found Tool") : t("Locate Tool");
-    void vscode.window.showWarningMessage(found
+    void safe("extension promptForRepo", () => vscode.window.showWarningMessage(found
       ? linkNotification(t("The Saropa Translate tool was found at {folder}. This sets where the tool is, not your project.", { folder: found }))
       : t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project."), use).then((choice) => {
       // A dismissed message changes nothing; the status bar keeps showing that the tool is needed.
       if (choice === use) {
-        void (found ? this.useRepoFolder(found) : this.chooseRepoFolder());
+        void safe("extension promptForRepo choice", () => (found ? this.useRepoFolder(found) : this.chooseRepoFolder()));
       }
-    });
+    }));
   }
 
   /** Pick the checkout folder and store it in the user settings, refusing a folder that is not one. */
@@ -1814,7 +1906,7 @@ class Extension {
       canSelectMany: false, title: t("Locate the Saropa Translate tool (the saropa_translate download), not your project. Python code from it will run on this PC."),
       openLabel: t("Use as Tool Folder"), defaultUri: start ? vscode.Uri.file(start) : undefined });
     if (!picked || !picked.length) {
-      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      void safe("extension chooseRepoFolder", () => vscode.window.showInformationMessage(t("Cancelled; nothing changed.")));
       return;
     }
     await this.useRepoFolder(picked[0].fsPath);
@@ -1841,12 +1933,12 @@ class Extension {
       use, t("Cancel"));
     // Dismissed, cancelled or gone meanwhile: nothing is saved.
     if (choice !== use || !isRepo(folder, fs.existsSync)) {
-      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      void safe("extension useRepoFolder", () => vscode.window.showInformationMessage(t("Cancelled; nothing changed.")));
       return;
     }
     // The setting is machine scoped, so it is written to the user (global) settings.
     await this.config().update("repoPath", folder, vscode.ConfigurationTarget.Global);
-    void vscode.window.showInformationMessage(linkNotification(t("Saropa Translate tool folder set to {folder}.", { folder })));
+    void safe("extension useRepoFolder", () => vscode.window.showInformationMessage(linkNotification(t("Saropa Translate tool folder set to {folder}.", { folder }))));
     // A later problem with the new folder deserves its own single notice.
     this.repoNotice.reset();
     this.projectChanged();
@@ -1966,24 +2058,24 @@ class Extension {
     // The button of a run card refused as an agent session: stop the helper and start a clean one (Restart Background Helper).
     register("saropaTranslate.restartHelper", () => this.restartHelperByClick());
     // A tool inside the extension is never "located" by hand, so its menu entries hide.
-    void vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBundled());
+    void safe("extension start", () => vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBundled()));
     this.startChecks();
     this.registerAgents();
     // The palette hides the translation commands until this key is true (package.json menus).
-    void vscode.commands.executeCommand("setContext", TRANSLATION_CONTEXT, TRANSLATION_FEATURES);
+    void safe("extension start", () => vscode.commands.executeCommand("setContext", TRANSLATION_CONTEXT, TRANSLATION_FEATURES));
     if (TRANSLATION_FEATURES) {
       this.registerTranslation(register);
     }
     // The log channel goes with the window; the session log gets its footer so the Logs list reads it as ended well.
     this.context.subscriptions.push(this.channel, { dispose: () => this.sessionLog?.close({ reason: "exit", code: 0 }) });
     this.context.subscriptions.push(this.bar, { dispose: () => this.stop() }, ...this.sidebar.disposables,
-      vscode.workspace.onDidChangeConfiguration((e) => this.settingsChanged(e)),
+      vscode.workspace.onDidChangeConfiguration(safeHandler("settings changed", (e: vscode.ConfigurationChangeEvent) => this.settingsChanged(e))),
       // A folder opened or closed can change which folder is the project.
-      vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      vscode.workspace.onDidChangeWorkspaceFolders(safeHandler("workspace folders changed", () => {
         this.translated.clear();
         this.projectChanged();
-      }),
-      vscode.window.onDidChangeActiveTextEditor((editor) => this.editorChanged(editor)));
+      })),
+      vscode.window.onDidChangeActiveTextEditor(safeHandler("active editor changed", (editor: vscode.TextEditor | undefined) => this.editorChanged(editor))));
     // The editor already open at start decides the project, before the first drawing from the cache.
     this.editorChanged(vscode.window.activeTextEditor);
     this.queueView();
@@ -1991,7 +2083,7 @@ class Extension {
     if (TRANSLATION_FEATURES) {
       this.schedule();
     }
-    void this.refresh(false);
+    void safe("extension start", () => this.refresh(false));
     // First run of an installed copy: the folder is unset, so offer the picker.
     if (!this.repo()) {
       this.promptForRepo();
@@ -2007,7 +2099,8 @@ class Extension {
     // Every file event of the window goes to the watch, which keeps only the project's relevant ones.
     this.scheduler.watch.attach((onChange) => {
       const watcher = vscode.workspace.createFileSystemWatcher("**/*");
-      const changed = (uri: vscode.Uri) => onChange(uri.fsPath);
+      // Wrapped: this runs for every file event in the window, so one bad event must not stop the watch.
+      const changed = safeHandler("file watch event", (uri: vscode.Uri) => onChange(uri.fsPath), { severity: "warning" });
       return vscode.Disposable.from(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed));
     });
     this.seedBroken();
@@ -2021,7 +2114,7 @@ class Extension {
       this.panel.onResult(stored, this.projectFolder());
     }
     // Counts, icons, badge and status bar follow every check, whether or not a screen is open.
-    const results = this.scheduler.onResult((result) => {
+    const results = this.scheduler.onResult(safeHandler("check result", (result: CheckResult) => {
       this.startQueuedWork(result);
       this.panel?.onResult(result, this.projectFolder());
       // New tool settings may change the job notification switches (B30-B32), so the limits follow them.
@@ -2042,32 +2135,35 @@ class Extension {
       // A Git step settled by hand (Finish's Commit, or the automatic commit turned off) releases the waiting steps.
       this.afterRun.checkDone(result);
       this.queueView();
-    });
+    }));
     // The git program VS Code's own Git uses, found once its extension is up; until then "git" on the PATH.
-    void this.gitApi();
-    const progress = this.scheduler.onProgress(() => this.queueView());
+    void safe("extension startChecks", () => this.gitApi());
+    const progress = this.scheduler.onProgress(safeHandler("check progress", () => this.queueView(), { severity: "warning" }));
     this.context.subscriptions.push(results, progress,
       { dispose: () => { if (this.viewQueued) { clearImmediate(this.viewQueued); } } },
       { dispose: () => this.stopActivityTick() },
       // A Python installed meanwhile is noticed when the window comes back (plan 4.2, no "check again" button).
-      vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.scheduler.focus(); } }),
+      vscode.window.onDidChangeWindowState(safeHandler("window focus checks", (state: vscode.WindowState) => { if (state.focused) { this.scheduler.focus(); } })),
       // An update installed in this window, or in another one while this was in the background (R-P16).
-      vscode.extensions.onDidChange(() => { this.checkOutdated(); }),
-      vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.checkOutdated(); } }),
+      vscode.extensions.onDidChange(safeHandler("extensions changed outdated check", () => { this.checkOutdated(); })),
+      vscode.window.onDidChangeWindowState(safeHandler("window focus outdated check", (state: vscode.WindowState) => { if (state.focused) { this.checkOutdated(); } })),
       ...hoverProviders(), ...panel.disposables,
-      { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); this.helperService.dispose(); } },
-      { dispose: () => this.suite.dispose() });
+      // A dispose that throws must not stop the others (VS Code disposes the subscriptions in turn).
+      { dispose: () => { safe("dispose screens", () => this.screens.dispose()); safe("dispose runs", () => this.runs.dispose());
+        safe("dispose scheduler", () => this.scheduler.dispose()); safe("dispose helper service", () => this.helperService.dispose()); } },
+      { dispose: () => safe("dispose suite", () => this.suite.dispose()) });
     // Siblings are joined after start-up settles too: none of it is needed for the first drawing.
-    const timer = setTimeout(() => {
+    // The delayed start-up body is wrapped: a throw in the first check start must report, not vanish inside a timer.
+    const timer = setTimeout(safeHandler("start-up checks", () => {
       this.scheduler.start();
       this.recheckSettings();
       // An update installed between the window's start and this activation shows at once (R-P16).
       this.checkOutdated();
       this.suite.connectSiblings();
       // Found now so Open Captured Log shows before the first line; installs and removals are followed.
-      void this.captureLog.connect();
-      this.context.subscriptions.push(vscode.extensions.onDidChange(() => this.captureLog.extensionsChanged()));
-    }, STARTUP_DELAY_MS);
+      void safe("extension startChecks", () => this.captureLog.connect());
+      this.context.subscriptions.push(vscode.extensions.onDidChange(safeHandler("capture log extensions changed", () => this.captureLog.extensionsChanged())));
+    }), STARTUP_DELAY_MS);
     this.context.subscriptions.push({ dispose: () => clearTimeout(timer) });
   }
 
@@ -2091,11 +2187,11 @@ class Extension {
       },
       clear: () => collection.clear(),
     }, t);
-    this.context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument((doc) => {
+    this.context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(safeHandler("settings file saved", (doc: vscode.TextDocument) => {
       if (this.settingsMarks?.needsCheck(this.projectFolder(), doc.uri.fsPath, !this.scheduler.watch.isSuspended)) {
         this.scheduler.request("projconf", "settings file saved");
       }
-    }));
+    })));
   }
 
   /** Check the settings again when the kept answer says they are damaged, so the line is marked again. */
@@ -2218,13 +2314,13 @@ class Extension {
       return;
     }
     if (!proposals.length) {
-      void vscode.window.showInformationMessage(t("No agent proposal is waiting."));
+      void safe("extension reviewProposals", () => vscode.window.showInformationMessage(t("No agent proposal is waiting.")));
       return;
     }
     const pick = await vscode.window.showQuickPick(proposals.map((p) => proposalItem(p, t)),
       { placeHolder: t("Choose a proposal to approve or reject"), matchOnDetail: true });
     if (!pick) {
-      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      void safe("extension reviewProposals", () => vscode.window.showInformationMessage(t("Cancelled; nothing changed.")));
       return;
     }
     const approve = t("Approve");
@@ -2232,7 +2328,7 @@ class Extension {
     // A second pick, not a modal (UI rule): the proposal's text stays on screen as the title.
     const choice = (await vscode.window.showQuickPick([approve, reject], { title: pick.label, placeHolder: pick.detail }));
     if (choice !== approve && choice !== reject) {
-      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      void safe("extension reviewProposals", () => vscode.window.showInformationMessage(t("Cancelled; nothing changed.")));
       return;
     }
     try {
@@ -2240,11 +2336,11 @@ class Extension {
         request_id: pick.id }) as { state?: string; job_id?: string; problems?: string[] };
       const text = decisionText(result || {}, t);
       if (result?.state === "refused") {
-        void vscode.window.showErrorMessage(text);
+        void safe("extension reviewProposals", () => vscode.window.showErrorMessage(text));
       } else {
-        void vscode.window.showInformationMessage(text);
+        void safe("extension reviewProposals", () => vscode.window.showInformationMessage(text));
       }
-      void this.refresh(false);
+      void safe("extension reviewProposals", () => this.refresh(false));
     } catch (err) {
       this.showFailure(this.failOutcome(err));
     }
@@ -2278,7 +2374,7 @@ class Extension {
     }
     // The screens read the gear options and the developer flag at init, so they start again.
     this.screens.optionsChanged();
-    void this.refresh(false);
+    void safe("extension settingsChanged", () => this.refresh(false));
   }
 
   /** (Re)start the status poll and the toast flush timers. */
@@ -2333,7 +2429,7 @@ class Extension {
     this.lastStatus = doc;
     // A helper that refuses jobs as an agent session is replaced by itself, once per window, when no job runs.
     this.helperService.statusSeen(doc);
-    void this.autoRestartRefusedHelper();
+    void safe("extension refresh", () => this.autoRestartRefusedHelper());
     this.tellFollowers(doc);
     this.suite.statusChanged(doc);
     // W7: the home's "Also running" follows the helper's jobs (an unchanged list posts nothing).
@@ -2343,12 +2439,12 @@ class Extension {
     // A job this window waits for whose helper is gone must end in words, never sit "running" for good.
     void this.recoverFollowers();
     // Idle runs follow every poll: a helper that went away, a switch just turned on, a due ask for jobs.
-    void this.idleRuns.tick(doc);
+    void safe("extension refresh", () => this.idleRuns.tick(doc));
     const model = statusModel(doc, failure, t, this.reasons());
     this.queueView();
     if (fromCommand) {
       if (doc) {
-        void vscode.window.showInformationMessage(t("Status refreshed: {state}.", { state: model.state }));
+        void safe("extension refresh", () => vscode.window.showInformationMessage(t("Status refreshed: {state}.", { state: model.state })));
       } else {
         // The words name the switch in Setup > Settings, so the notice carries the button that opens it.
         this.showFailure({ severity: "info", fix: { label: t("Open Settings"), tab: "settings" },
@@ -2390,7 +2486,7 @@ class Extension {
             await bridge.handle({ type: "act", id: 0, request: { kind: "jobs.run_now", job_id: id } });
           }
           // Read at once, so Activity lists the job without waiting for the next poll.
-          void this.refresh(false);
+          void safe("extension runQueue", () => this.refresh(false));
           return { jobId: id };
         }
         // Fix: the helper's validator strings ("scope.project: must be ...") were shown to the person as they came;
@@ -2406,7 +2502,7 @@ class Extension {
         // A job read already (the poll that answered the submit) is told at once.
         this.tellFollowers(this.lastStatus);
       }),
-      stop: (jobId) => void this.sendJobAction({ kind: "jobs.cancel", job_id: jobId }, t("Stop"), true),
+      stop: (jobId) => void safe("extension stop job", () => this.sendJobAction({ kind: "jobs.cancel", job_id: jobId }, t("Stop"), true)),
     };
   }
 
@@ -2478,9 +2574,10 @@ class Extension {
       ...(log ? [{ label: t("Open Log"), run: () => this.openFile(log) }] : []),
       { label: t("Show findings"), run: () => this.openScreen("problems") },
       { label: t("Snooze 24 h"), run: () => this.snooze() },
-      { label: t("Pause automatic actions"), run: () => this.config()
+      // Wrapped: a settings write that fails (read-only settings file) reports instead of leaving the click silent.
+      { label: t("Pause automatic actions"), run: () => safe("extension pauseAutomaticActions", () => this.config()
         .update("corruption.pauseAutomaticActions", true, vscode.ConfigurationTarget.Global)
-        .then(() => vscode.window.showInformationMessage(t("Automatic actions are paused."))) },
+        .then(() => vscode.window.showInformationMessage(t("Automatic actions are paused.")))) },
     ] });
   }
 
@@ -2511,7 +2608,7 @@ class Extension {
     if (TRANSLATION_FEATURES) {
       this.limiter.unsnooze();
     }
-    void vscode.window.showInformationMessage(t("Alerts are back on: new wrong translations and helper notifications will be shown."));
+    void safe("extension turnAlertsOn", () => vscode.window.showInformationMessage(t("Alerts are back on: new wrong translations and helper notifications will be shown.")));
   }
 
   /**
@@ -2526,7 +2623,7 @@ class Extension {
     // The notice offers Show Details only for a run that wrote texts, so its counts exist; this guards a run whose
     // record changed meanwhile, and still says something rather than opening an empty list.
     if (!rows.length) {
-      void vscode.window.showInformationMessage(t("No per-language counts were reported for this run."));
+      void safe("extension showRunDetails", () => vscode.window.showInformationMessage(t("No per-language counts were reported for this run.")));
       return;
     }
     const picked = await vscode.window.showQuickPick(rows, {
@@ -2545,7 +2642,7 @@ class Extension {
       this.openScreen("problems", { locale: action.locale });
     } else if (action.kind === "log" && run.log) {
       // Not awaited: nothing follows the open, and openFile catches and logs its own errors.
-      void this.openFile(run.log);
+      void safe("extension showRunDetails", () => this.openFile(run.log));
     } else if (action.kind === "translate" || action.kind === "log") {
       this.openScreen("translate");
     } else {
@@ -2571,14 +2668,15 @@ class Extension {
     actions.push({ label: t("Open Review"), run: () => this.openScreen("review") },
       { label: t("Show Details"), run: () => this.showRunDetails(run) },
       { label: t("Do not show again"), run: () => this.stopRunNotices() });
+    // The click's action is wrapped: a failing action reports; a notice that failed to show is not worth a report.
     void vscode.window.showInformationMessage(notice.text, ...actions.map((a) => a.label))
-      .then((label) => actions.find((a) => a.label === label)?.run(), () => undefined);
+      .then((label) => safe("extension finished notice action", () => actions.find((a) => a.label === label)?.run()), () => undefined);
   }
 
   /** Copy Path of a notification: the path on the clipboard, and a short line that says so. */
   private async copyPath(path: string): Promise<void> {
     await vscode.env.clipboard.writeText(path);
-    void vscode.window.showInformationMessage(t("Path copied: {path}", { path }));
+    void safe("extension copyPath", () => vscode.window.showInformationMessage(t("Path copied: {path}", { path })));
   }
 
   /**
@@ -2631,7 +2729,7 @@ class Extension {
     try {
       const url = await this.client.openUrl();
       await vscode.env.openExternal(vscode.Uri.parse(url));
-      void vscode.window.showInformationMessage(t("The dashboard opened in the browser."));
+      void safe("extension openInBrowser", () => vscode.window.showInformationMessage(t("The dashboard opened in the browser.")));
     } catch (err) {
       // A failed palette or status-menu command: no card exists, so the button rides in the notification.
       const failed = this.failOutcome(err);
@@ -2655,7 +2753,7 @@ class Extension {
       act: async (request) => (await this.bridge()?.handle({ type: "act", id: 0, request })) ?? null,
       // The status bar menu has no screen card, so its notice carries the button for the step its words name.
       notify: (severity, text, fix) => this.showFailure({ severity, text, fix }),
-      refresh: () => { void this.refresh(false); },
+      refresh: () => { void safe("extension refresh from sidebar", () => this.refresh(false)); },
     });
   }
 
@@ -2742,14 +2840,14 @@ class Extension {
     if (answer?.ok) {
       // The job's own words, never the action's id ("jobs.pause"), which means nothing to a person.
       if (!quiet) {
-        void vscode.window.showInformationMessage(t("Done: {job}.", { job: label }));
+        void safe("extension sendJobAction", () => vscode.window.showInformationMessage(t("Done: {job}.", { job: label })));
       }
-      void this.refresh(false);
+      void safe("extension sendJobAction", () => this.refresh(false));
       return;
     }
     const failed = failureOutcome(answer, t, this.helperLogPlace());
     // A lost answer may hide a change, so the status is read again either way.
-    void this.refresh(false);
+    void safe("extension sendJobAction", () => this.refresh(false));
     if (inCard) {
       return { text: failed.text, ...(failed.fix ? { fix: failed.fix } : {}) };
     }
@@ -2780,7 +2878,12 @@ class Extension {
       // Fix: only stdout was kept, so the traceback that says why (on stderr) was lost.
       output = [result.stdout, result.stderr].filter((x) => (x || "").trim()).join("\n--- messages ---\n");
       items = parseItems(result.stdout);
+      // A non-zero exit with no readable list: parseItems reported the output; this adds the exit code and stderr tail.
+      if (!items) {
+        reportExit("setup check command", cmd.file, cmd.args, result);
+      }
     } catch (err) {
+      // The runner already reported why the command could not run; the text goes to the notice below.
       output = String((err as Error)?.message || err);
     }
     if (!items) {
@@ -2793,12 +2896,12 @@ class Extension {
         ? t("The translation setup could not be checked: {reason}", { reason: last })
         : t("The translation setup could not be checked.");
       const open = t("Open Log");
-      void vscode.window.showWarningMessage(linkNotification(`${text} ${t("Open the log for the cause, then check the setup again.")}`,
+      void safe("extension checkSetup notice", () => vscode.window.showWarningMessage(linkNotification(`${text} ${t("Open the log for the cause, then check the setup again.")}`,
         this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
         if (choice === open && file) {
-          void this.openFile(file);
+          void safe("extension checkSetup", () => this.openFile(file));
         }
-      });
+      }));
       return null;
     }
     this.setupItems = items;
@@ -2807,15 +2910,15 @@ class Extension {
       const fix = t("Fix now");
       const show = t("Show setup");
       const buttons = fixable(attention).length ? [fix, show] : [show];
-      void vscode.window.showWarningMessage(attentionText(attention, t), ...buttons).then((choice) => {
+      void safe("extension setup attention notice", () => vscode.window.showWarningMessage(attentionText(attention, t), ...buttons).then((choice) => {
         if (choice === fix) {
-          void this.fixSetupItem();
+          void safe("extension checkSetup", () => this.fixSetupItem());
         } else if (choice === show) {
           this.openScreen("settings");
         }
-      });
+      }));
     } else if (fromCommand) {
-      void vscode.window.showInformationMessage(t("The translation setup is ready."));
+      void safe("extension checkSetup", () => vscode.window.showInformationMessage(t("The translation setup is ready.")));
     }
     return items;
   }
@@ -2840,20 +2943,20 @@ class Extension {
   private async fixSetupItem(): Promise<void> {
     const items = fixable(this.setupItems || (await this.checkSetup(false)) || []);
     if (!items.length) {
-      void vscode.window.showInformationMessage(t("No setup item can be fixed with a click right now."));
+      void safe("extension fixSetupItem", () => vscode.window.showInformationMessage(t("No setup item can be fixed with a click right now.")));
       return;
     }
     const pick = await vscode.window.showQuickPick(items.map((i) => ({ label: i.item_id, detail: i.preview.join(" "), item: i })),
       { placeHolder: t("Choose a setup item to fix") });
     if (!pick) {
-      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      void safe("extension fixSetupItem", () => vscode.window.showInformationMessage(t("Cancelled; nothing changed.")));
       return;
     }
     const apply = t("Apply fix");
     // The preview (and the download size) is shown before anything changes (WS22, R30).
     const choice = await vscode.window.showWarningMessage(consentText(pick.item, t), apply);
     if (choice !== apply) {
-      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      void safe("extension fixSetupItem", () => vscode.window.showInformationMessage(t("Cancelled; nothing changed.")));
       return;
     }
     const bridge = this.bridge();
@@ -2862,7 +2965,7 @@ class Extension {
         request: { kind: "setup.apply", item_id: pick.item.item_id, confirmed_by: "click" } });
       const result = answer?.result as { applied?: boolean; text?: string } | undefined;
       if (answer?.ok && result?.applied) {
-        void vscode.window.showInformationMessage(result.text || t("The setup fix was applied."));
+        void safe("extension fixSetupItem", () => vscode.window.showInformationMessage(result.text || t("The setup fix was applied.")));
       } else {
         const error = answer?.error;
         // A request the helper could not handle names the next step and the log, not its raw words alone. Fix: the
@@ -2870,10 +2973,10 @@ class Extension {
         const problems = (error?.problems || []).join("; ");
         const notFixed = problems ? t("Not fixed: {problems}. Check the translation setup again.", { problems })
           : t("Not fixed, and no reason was given. Check the translation setup again.");
-        void vscode.window.showErrorMessage(linkNotification(result?.text || (error && isBrokenRequest(error.code)
-          ? brokenRequestText(error, this.helperLogPlace(), t) : notFixed)));
+        void safe("extension fixSetupItem failure notice", () => vscode.window.showErrorMessage(linkNotification(result?.text || (error && isBrokenRequest(error.code)
+          ? brokenRequestText(error, this.helperLogPlace(), t) : notFixed))));
       }
-      void this.checkSetup(false);
+      void safe("extension fixSetupItem", () => this.checkSetup(false));
       return;
     }
     // Without the daemon the CLI applies the fix only after its own typed "yes", so the command is
@@ -2898,6 +3001,7 @@ class Extension {
       () => ensureHelper({
         answers: () => this.client.status().then(() => true, () => false),
         start: () => this.helperService.start(),
+        // A bare delay: the callback only resolves, so it has nothing that can throw and nothing to report.
         pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         // The wait is bounded by the clock too: a hung helper's checks are slow ones.
         now: () => Date.now(),
@@ -2958,12 +3062,12 @@ class Extension {
       return;
     }
     if (result.result === "failed") {
-      void vscode.window.showErrorMessage(t("The background helper could not be restarted. Press Stop Background Helper in Setup > Settings, then start the job again."));
+      void safe("extension restartHelperByClick", () => vscode.window.showErrorMessage(t("The background helper could not be restarted. Press Stop Background Helper in Setup > Settings, then start the job again.")));
       return;
     }
     if (result.result === "restarted") {
       await this.refresh(false);
-      void vscode.window.showInformationMessage(t("The background helper was restarted. Start the job again."));
+      void safe("extension restartHelperByClick", () => vscode.window.showInformationMessage(t("The background helper was restarted. Start the job again.")));
     }
   }
 
@@ -2986,7 +3090,7 @@ class Extension {
     }
     this.log.appendLine(`queued jobs wait (${String(report?.waiting_jobs)}): starting the background helper`);
     // The same start a job action uses: progress while it comes up, and Try Again and Open Log when it does not.
-    void this.helperUp();
+    void safe("extension startQueuedWork", () => this.helperUp());
   }
 
   /** Where the helper's logs are written (services/helper.ts and cmd_daemon.py both use the hub's reports folder). */
@@ -3027,7 +3131,7 @@ class Extension {
     void show(linkNotification(outcome.text), ...(fix ? [fix.label] : [])).then((picked) => {
       if (fix && picked === fix.label) {
         // A command (Check Again) or a tab (Open Settings): the same two kinds a screen's fix button has.
-        void (fix.command ? vscode.commands.executeCommand(fix.command) : this.openScreen(fix.tab));
+        void safe("extension showFailure fix", () => (fix.command ? vscode.commands.executeCommand(fix.command) : this.openScreen(fix.tab)));
       }
     }, () => undefined);
   }

@@ -10,6 +10,7 @@ import * as fs from "fs";
 import * as http from "http";
 
 import { SESSION_SCHEMA, STATUS_SCHEMAS, TOKEN_HEADER } from "./contract";
+import { reportError, t } from "./errorReport";
 import { Action, HubError, LoadRequest, Session, StatusDoc } from "./types";
 
 /** One HTTP exchange, as the client needs it. */
@@ -46,11 +47,23 @@ const LOOPBACK_URL = /^http:\/\/127\.0\.0\.1:(\d{1,5})$/;
  * A file that names any other host is refused: the token must never leave this PC.
  */
 export function readSession(file: string, read: (f: string) => string = (f) => fs.readFileSync(f, "utf8")): Session | null {
+  let text: string;
+  try {
+    text = read(file);
+  } catch {
+    // No daemon has written the file (ENOENT) or it cannot be read: treat as not running. This is the normal "no helper"
+    // case and polls hit it often, so it is not an error to report.
+    return null;
+  }
   let data: unknown;
   try {
-    data = JSON.parse(read(file));
-  } catch {
-    // No daemon has written the file, or it is half written: treat as not running.
+    data = JSON.parse(text);
+  } catch (err) {
+    // The file exists but is not JSON (half written, or damaged). Not running is still the answer, but a damaged session
+    // file keeps the helper unreachable, so it is reported once (the facility throttles repeats) with the file named.
+    reportError("daemon session file", err, {
+      what: t("The background helper's session file could not be read."),
+      todo: t("Restart the background helper; it writes a new session file."), paths: [file], severity: "warning" });
     return null;
   }
   return checkSession(data);
@@ -78,6 +91,8 @@ export const nodeRequest: HttpRequest = (call) => new Promise((resolve, reject) 
   // refused every action. The length is in bytes, not characters, so non-ASCII text is not cut short.
   const headers = call.body === undefined ? call.headers
     : { ...call.headers, "Content-Length": String(Buffer.byteLength(call.body)) };
+  // Trapped by the Promise executor: a throw here (bad URL, bad header) rejects, and DaemonClient.call turns every
+  // rejection into an "offline" HubError that the screens report in their own card.
   const req = http.request(call.url, { method: call.method, headers, timeout: call.timeoutMs ?? TIMEOUT_MS }, (res) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -168,12 +183,25 @@ export class DaemonClient {
       throw new HubError("offline", "offline", [String((err as Error)?.message || err)]);
     }
     let parsed: unknown = null;
+    let unreadable = false;
     try {
       parsed = answer.body ? JSON.parse(answer.body) : null;
-    } catch {
+    } catch (err) {
       parsed = null;
+      unreadable = true;
+      // A body that is not JSON: the head of it goes to the log, so a proxy page or a crashed server is recognizable.
+      reportError(`daemon answer ${method} ${route.split("?")[0]}`, err, {
+        what: t("The background helper sent an answer that could not be read."),
+        todo: t("Restart the background helper; if it keeps happening, open the log for what it sent."),
+        stderrTail: answer.body.slice(0, 2000), severity: "warning",
+        // The caller gets a HubError either way and shows it in its own card; the log entry is the extra.
+        quiet: true });
     }
     if (answer.status >= 200 && answer.status < 300) {
+      // A 2xx with an unreadable body is not data: handing the caller null would read as an empty answer.
+      if (unreadable) {
+        throw new HubError("bad-answer", "invalid", ["answer: not JSON"], answer.status, `${method} ${session.url}${route.split("?")[0]}`);
+      }
       return parsed;
     }
     // The full request, for the screens: which address was asked and, for an action, which one. No token in it.

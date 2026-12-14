@@ -490,6 +490,8 @@ export function installGlobalSafetyNet(proc: ProcessLike, belongs: (err: unknown
       reportError("uncaught exception", err, { what: sinks?.t("Something in Saropa Translate stopped unexpectedly.") });
     }
   };
+  // These two ARE the last-resort listeners: each body guards itself with safeCall and reportError never throws, so a
+  // listener that wraps them again would only hide this module's own bugs.
   proc.on("unhandledRejection", onRejection);
   proc.on("uncaughtException", onException);
   return () => {

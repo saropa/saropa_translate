@@ -12,6 +12,7 @@
  */
 import { REAL_TIMERS, Timers } from "./checks/watch";
 import { LookupContext, LookupReply, LookupValue, MAX_KEY, sharedClient, vscodeContext } from "./services/lookup";
+import { reportError } from "./errorReport";
 import { diagnostic } from "./logFile";
 import { Translate } from "./types";
 
@@ -244,6 +245,7 @@ export interface HoverDeps {
 
 /** The answered reply for `id`, or null when there is nothing to show or the pointer moved on. */
 export async function hoverReply(deps: HoverDeps, file: unknown, id: string, cancel: Cancel): Promise<LookupReply | null> {
+  // A bare delay: the callback only resolves, so there is nothing in it that can throw.
   await new Promise<void>((resolve) => { deps.timers.setTimeout(() => resolve(), HOVER_DELAY_MS); });
   if (cancel.isCancellationRequested) {
     return null;
@@ -259,6 +261,8 @@ export async function hoverReply(deps: HoverDeps, file: unknown, id: string, can
   } catch (err) {
     // A pointer over code must not raise messages; the reason goes to the developer console.
     deps.log(`hover: ${String((err as Error)?.message || err)}`);
+    // Log file only (quiet): a hover fires on every pointer rest, so a notification each time would be a flood.
+    reportError("hover lookup", err, { what: "A text lookup for the hover failed." /* log only (quiet), never shown */, severity: "warning", quiet: true });
     return null;
   }
 }
@@ -277,20 +281,31 @@ export function hoverProviders(): HoverRegistration[] {
     log: (line) => diagnostic(line),
   };
   const selector = HOVER_LANGUAGES.map((language) => ({ language, scheme: "file" }));
+  // Built apart from the provider so the provider can trap it: a throw would show VS Code's generic "hover provider
+  // failed" and no cause. The failure goes to the log (quiet) and the hover simply shows nothing.
+  const build = async (document: import("vscode").TextDocument, position: import("vscode").Position,
+    token: import("vscode").CancellationToken) => {
+    const found = textIdAt((n) => document.lineAt(n).text, position.line, position.character, document.languageId);
+    if (!found) {
+      return null;
+    }
+    const reply = await hoverReply(deps, document.uri, found.id, token);
+    if (!reply) {
+      return null;
+    }
+    const body = new vscode.MarkdownString(hoverMarkdown(reply, t), true);
+    // Only the one command of the Problems link may run from the hover.
+    body.isTrusted = { enabledCommands: [PROBLEMS_COMMAND] };
+    return new vscode.Hover(body, new vscode.Range(position.line, found.start, position.line, found.end));
+  };
   const registration = vscode.languages.registerHoverProvider(selector, {
     async provideHover(document, position, token) {
-      const found = textIdAt((n) => document.lineAt(n).text, position.line, position.character, document.languageId);
-      if (!found) {
+      try {
+        return await build(document, position, token);
+      } catch (err) {
+        reportError("hover provider", err, { what: t("The hover could not be built."), severity: "warning", quiet: true });
         return null;
       }
-      const reply = await hoverReply(deps, document.uri, found.id, token);
-      if (!reply) {
-        return null;
-      }
-      const body = new vscode.MarkdownString(hoverMarkdown(reply, t), true);
-      // Only the one command of the Problems link may run from the hover.
-      body.isTrusted = { enabledCommands: [PROBLEMS_COMMAND] };
-      return new vscode.Hover(body, new vscode.Range(position.line, found.start, position.line, found.end));
     },
   });
   // The children stop with the extension, whether or not a screen was ever opened.

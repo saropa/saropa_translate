@@ -9,6 +9,10 @@ import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 
+// Cyclic with errorReport (it uses redact/stripAnsi from here): both sides use the other only inside functions, so the
+// cycle is safe at load time.
+import { reportError, t } from "./errorReport";
+
 export const LOG_FOLDER = "reports";
 
 /** Remove console color and cursor codes, so a log reads as plain text. */
@@ -77,7 +81,8 @@ export function logFolders(o: LogPlace): string[] {
 /** Runs the rule's script; throws on any exit code but 0, as execFileSync does. */
 export type RuleRunner = (file: string, args: string[]) => void;
 const runRule: RuleRunner = (file, args) =>
-  void execFileSync(file, args, { windowsHide: true, timeout: 10_000, stdio: "ignore" });
+  // stderr is piped (not ignored) so a failure other than the rule's own "protected" exit can be reported with its text.
+  void execFileSync(file, args, { windowsHide: true, timeout: 10_000, stdio: ["ignore", "ignore", "pipe"] });
 
 /** Answers already given, so a project is asked about once. */
 const answers = new Map<string, boolean>();
@@ -104,6 +109,15 @@ export function isProtectedFolder(folder: string, tool: string | null, python: s
     // Exit 3 is the rule's own "protected"; other failures are not remembered, so they are retried.
     if ((err as { status?: number }).status === 3) {
       answers.set(key, true);
+    } else {
+      // Not the rule's answer: Python missing, a crash or a timeout. Writing into the project is refused (safe side), but
+      // the person was told nothing, so the failure is reported (identical repeats are throttled by the facility).
+      const stderr = (err as { stderr?: Buffer | string }).stderr;
+      reportError("protected-folder check", err, {
+        what: t("Saropa Translate could not tell whether this folder is protected, so it writes no logs there."),
+        todo: t("Check that Python is installed and the tool folder is set; the log has what it printed."),
+        command: [python[0], ...python.slice(1)].join(" "), paths: [folder], severity: "warning",
+        stderrTail: stderr ? String(stderr).split(/\r?\n/).filter((l) => l.trim()).slice(-20).join("\n") : undefined });
     }
     return true;
   }
@@ -181,6 +195,8 @@ export function slug(what: string): string {
  */
 export function logPath(reportsFolder: string, what: string, now: Date): string {
   const folder = path.join(reportsFolder, dayOf(now));
+  // A folder that cannot be made throws on purpose: every caller (run start, check log, export) reports it in the card
+  // of the action that needed the log, so a report here would show the same failure twice.
   fs.mkdirSync(folder, { recursive: true });
   const base = `${stamp(now)}_${slug(what)}`;
   for (let n = 1; ; n += 1) {
