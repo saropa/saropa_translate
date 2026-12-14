@@ -39,7 +39,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.9.1] - Unreleased
+## [0.9.1] - 2026-12-14
 
 A release run no longer stops on a branch behind origin or on notes in the tree, and no longer hangs on a test that reads the keyboard. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-1)
 
