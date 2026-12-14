@@ -7,7 +7,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { CheckCache, cacheFile, projectHash, sharedFile } from "../../src/checks/cache";
+import { CheckCache, LOCK_MAX_AGE_MS, cacheFile, lockFile, projectHash, sharedFile } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
 import { kind as appFilesKind } from "../../src/checks/kinds/appFiles";
@@ -843,5 +843,85 @@ describe("app files check follows the project check", () => {
     project.resolve();
     await flush();
     assert.equal(appFiles.runs, before + 1);
+  });
+});
+
+describe("focus gate and in-flight lock", () => {
+  const MIN = 60_000;
+  /** A file store with exclusive create, shared by the windows of one test. */
+  function store() {
+    const files = new Map<string, string>();
+    return { files, fsx: {
+      read: (f: string) => files.get(f) ?? null,
+      write: (f: string, b: string) => { files.set(f, b); },
+      create: (f: string, b: string) => { if (files.has(f)) { return false; } files.set(f, b); return true; },
+      remove: (f: string) => { files.delete(f); },
+    } };
+  }
+  const env = (pid: number, alive: (p: number) => boolean = () => true, now = () => 0) => ({ pid, alive, now });
+
+  it("a background window runs no start-up check until it is focused", async () => {
+    const pc = new ManualKind("project", { startup: true, maxAgeMs: MIN }, false);
+    let focused = false;
+    const { s } = make([pc.def], { focused: () => focused });
+    s.start();
+    await flush();
+    assert.equal(pc.runs, 0);
+    assert.equal(s.deferred("project"), true, "neutral note shown only while no result exists");
+    focused = true;
+    s.focus();
+    await flush();
+    assert.equal(pc.runs, 1, "first focus runs it");
+    assert.equal(s.deferred("project"), false);
+  });
+
+  it("a window in front still runs start-up checks", async () => {
+    const k = new ManualKind("project", { startup: true }, false);
+    const { s } = make([k.def], { focused: () => true });
+    s.start();
+    await flush();
+    assert.equal(k.runs, 1);
+  });
+
+  it("a second window waits for the lock holder's result instead of running", async () => {
+    const { fsx } = store();
+    const open = (pid: number) => {
+      const k = new ManualKind("engines", { startup: true, maxAgeMs: 5 * MIN }, false);
+      k.def.machineWide = () => true;
+      const timers = new FakeTimers();
+      const { s } = make([k.def], { cache: new CheckCache(fsx, () => "D", () => "f", null, env(pid)), timers, now: () => new Date(timers.now) });
+      return { s, k, timers };
+    };
+    const a = open(1);
+    const b = open(2);
+    a.s.request("prereq", "t");
+    b.s.request("prereq", "t");
+    await flush();
+    a.s.request("engines", "t");
+    b.s.request("engines", "t");
+    await flush();
+    assert.equal(a.k.runs, 1);
+    assert.equal(b.k.runs, 0, "held by the first window");
+    a.k.resolve({ from: "a" });
+    await flush();
+    b.timers.advance(3000);
+    await flush();
+    assert.equal(b.k.runs, 0, "took the shared result");
+    assert.deepEqual(b.s.get("engines")?.data, { from: "a" });
+  });
+
+  it("a lock whose process is gone, or that is too old, is taken over", () => {
+    const { files, fsx } = store();
+    const dead = new CheckCache(fsx, () => "D", () => "f", null, env(1));
+    assert.equal(dead.tryLock("pc"), "got");
+    assert.ok(files.has(lockFile("D", "pc")));
+    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, env(2)).tryLock("pc"), "held");
+    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, env(2, (p) => p !== 1)).tryLock("pc"), "got", "dead pid");
+    assert.equal(new CheckCache(fsx, () => "D", () => "f", null, env(3, () => true, () => LOCK_MAX_AGE_MS + 1)).tryLock("pc"), "got", "old lock");
+    // Only the owner removes a lock.
+    new CheckCache(fsx, () => "D", () => "f", null, env(9)).unlock("pc");
+    assert.ok(files.has(lockFile("D", "pc")));
+    new CheckCache(fsx, () => "D", () => "f", null, env(3)).unlock("pc");
+    assert.equal(files.has(lockFile("D", "pc")), false);
   });
 });

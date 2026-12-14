@@ -302,9 +302,25 @@ class Extension {
       cache: new CheckCache({ read: readOrNull, write: (file, body) => {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, body, "utf8");
-      } }, () => this.data(), () => this.projectFolder(), this.buildStamp()),
+      },
+      // Exclusive create makes the in-flight lock: only one window gets it.
+      create: (file, body) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        try {
+          fs.writeFileSync(file, body, { encoding: "utf8", flag: "wx" });
+          return true;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code === "EEXIST") {
+            return false;
+          }
+          throw err;
+        }
+      },
+      remove: (file) => { fs.rmSync(file, { force: true }); } }, () => this.data(), () => this.projectFolder(), this.buildStamp()),
       timers: REAL_TIMERS,
       now: () => new Date(),
+      // A window in the background does no start-up checks; they wait for its first focus.
+      focused: () => vscode.window.state.focused,
       folder: () => this.projectFolder(),
       failureLog: (kind, text) => this.checkFailureLog(kind, text),
       // The checks' lines go to this extension's log and, when installed, to Saropa Log Capture.

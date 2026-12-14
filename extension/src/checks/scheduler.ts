@@ -200,6 +200,8 @@ export interface SchedulerDeps {
   mark?(text: string): void;
   /** Fixture mode: these results are served and nothing ever runs. */
   frozen?: ReadonlyMap<CheckKind, CheckResult> | null;
+  /** True while this window is in front. Absent: always in front (tests, older callers). */
+  focused?(): boolean;
   /** The debounce delay; the default is plan 4A.4's 2 seconds. */
   debounceMs?: number;
 }
@@ -212,6 +214,9 @@ export function prereqReady(result: CheckResult | null): boolean {
   const data = result?.ok ? (result.data as PrereqData | null) : null;
   return !!data && data.python.ok && data.tool.found;
 }
+
+/** How often a window waiting on another window's machine-wide check looks again. */
+const LOCK_POLL_MS = 3000;
 
 export class Scheduler {
   private readonly defs = new Map<CheckKind, CheckDefinition>();
@@ -229,6 +234,10 @@ export class Scheduler {
   private readonly repeats = new Map<CheckKind, unknown>();
   /** Bumped when the project changes, so results of the old project are dropped. */
   private generation = 0;
+  /** Start-up kinds a background window held back; they run at its first focus. */
+  private readonly deferredStart = new Set<CheckKind>();
+  /** Machine-wide kinds another window is running now, each with the timer that looks again. */
+  private readonly lockWaits = new Map<CheckKind, unknown>();
   /**
    * Time of the newest file change (ms) per kind, counting only files that match that kind's
    * patterns (plan 4A.1 staleness). Fix: one time for every kind made any change stale for all of
@@ -352,9 +361,39 @@ export class Scheduler {
         return;
       }
     }
+    // A machine-wide kind runs in one window at a time: while another window holds the lock, this one
+    // waits for that window's shared result instead of running a second copy.
+    const cache = this.deps.cache;
+    const locked = !!def.machineWide && !!cache;
+    if (locked && cache!.tryLock(kind) === "held") {
+      this.waitForLock(def, reason);
+      return;
+    }
+    // Any run of the kind answers a start-up check that was waiting.
+    this.deferredStart.delete(kind);
     this.deps.mark?.(`check ${kind} started`);
     this.deps.log?.(`check ${kind}: started (${reason})`);
-    void this.run(def);
+    // The lock is released when the run ends, whatever way it ends.
+    void this.run(def).finally(() => { if (locked) { cache!.unlock(kind); } });
+  }
+
+  /**
+   * Another window runs this machine-wide kind. Look again in a few seconds: its fresh result is taken
+   * (useShared), else the lock is gone or stale and this window runs it (request takes the lock itself).
+   */
+  private waitForLock(def: CheckDefinition, reason: string): void {
+    const kind = def.kind;
+    // One look-again timer per kind, however many triggers arrive meanwhile.
+    if (this.lockWaits.has(kind)) {
+      return;
+    }
+    this.deps.log?.(`check ${kind}: another window is running it, waiting for its result`);
+    this.lockWaits.set(kind, this.deps.timers.setTimeout(() => {
+      this.lockWaits.delete(kind);
+      if (!this.useShared(def)) {
+        this.request(kind, reason);
+      }
+    }, LOCK_POLL_MS));
   }
 
   /** Run a kind only when its cached result is stale (a tab opened). */
@@ -396,7 +435,28 @@ export class Scheduler {
 
   /** Extension start: every kind marked startup (after start-up settled; the caller waits). */
   start(): void {
+    // Fix (owner report: four windows open): every window ran every start-up check on open, including
+    // reading the project in windows nobody was using. A window in the background now runs none of
+    // them: a kind whose result is on disk and still good needs no run, and any other waits for focus().
+    if (this.deps.focused && !this.deps.focused() && !this.deps.frozen) {
+      for (const def of this.defs.values()) {
+        if (def.triggers.startup && (!this.get(def.kind) || this.isStale(def.kind))) {
+          this.deferredStart.add(def.kind);
+        }
+      }
+      this.deps.log?.(`checks: window in the background, ${this.deferredStart.size} start-up check(s) wait for focus`);
+      return;
+    }
     this.byTrigger((d) => !!d.triggers.startup, "startup");
+  }
+
+  /**
+   * True when a start-up check was held back because this window is not in front and it has no result to show.
+   * A screen says "Will check when this window is in front" from it, as neutral info; a kept older result
+   * needs no note.
+   */
+  deferred(kind: CheckKind): boolean {
+    return this.deferredStart.has(kind) && !this.get(kind);
   }
 
   /**
@@ -412,6 +472,16 @@ export class Scheduler {
     // Fixture mode never runs anything, and must not take another window's result either.
     if (this.deps.frozen) {
       return;
+    }
+    // The checks a background window held back run now that the window is in front (a machine-wide one
+    // another window finished meanwhile is taken from it instead).
+    const held = [...this.deferredStart];
+    this.deferredStart.clear();
+    for (const kind of held) {
+      const def = this.defs.get(kind);
+      if (def && !this.useShared(def)) {
+        this.request(kind, "first focus");
+      }
     }
     for (const def of this.defs.values()) {
       // A run under way answers this focus; a focus is not news that would make its result out of date.
@@ -460,6 +530,8 @@ export class Scheduler {
   }
 
   dispose(): void {
+    this.lockWaits.forEach((handle) => this.deps.timers.clearTimeout(handle));
+    this.lockWaits.clear();
     this.setVisible([]);
     this.watch.dispose();
     this.progressCbs.clear();
