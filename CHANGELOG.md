@@ -57,6 +57,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Notices that told the person to open Setup > Settings now carry Open Settings, and Activity's agent-session line offers Stop Background Helper instead of asking to close VS Code.
 - Every section header count (Setup > Engine "Models 4", "More models 2", fold headers, group headers and the sub-titles of Languages, Overview and Review) is now a pill named by what it counts ("4 models"), never a bare number that reads as part of the name.
 - The Models header on Setup > Engine kept its warning mark with no sentence and no button when the larger-model expander inside it was closed; the sentence and its fix now stay under the header while that expander is closed, and a warning no button can clear is plain information with no mark.
+- The editor's Problems panel entries now follow Saropa Lints: `code` is a readable snake_case rule name per problem kind (`wrong_writing_system`, `english_left_untranslated`, `plural_forms_broken` and so on, all listed in `extension/src/diagnosticCodes.ts`) instead of the internal `p-...` hash, `source` is `saropa_translate`, and every message starts with `[code]`; the hash stays the internal id for the quick fix.
 
 ### Internal
 - `LlamaCppBackend.quant_override` and `RoutingClient(quant_override=)` carry the per-run size on the backend object only (engine settings are never written; `test_llamacpp_bench.py` asserts it); `run_meta.json` gains `quant`, which `bench.resume` compares.

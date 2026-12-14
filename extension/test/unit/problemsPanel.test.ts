@@ -11,6 +11,7 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
+import { ruleOfKind, ruleOfNote } from "../../src/diagnosticCodes";
 import { DEFAULT_CHOICES, FINDING_LINK, PAGE_LINK, PanelChoices, PanelController, PanelEntry, PanelLevel, REMAINDER_CODE,
   byFile, panelEntries, readChoices } from "../../src/problemsPanel";
 import { buildRows, listedProblems } from "../../src/screens/tabs/problemsModel";
@@ -76,7 +77,7 @@ describe("problems panel: entries per level", () => {
     assert.ok(!entries.find((e) => e.code === "p-0000000000000001")!.message.includes("not known"));
     assert.ok(entries.find((e) => e.code === "publish.no_l10n")!.message.includes("names the whole file"));
     assert.deepEqual(entries.find((e) => e.code === "unused:leftover")!.tags, ["unnecessary"]);
-    assert.ok(entries.find((e) => e.code === "p-0000000000000001")!.message.startsWith("Placeholder changed in German: greeting"));
+    assert.ok(entries.find((e) => e.code === "p-0000000000000001")!.message.startsWith("[placeholder_changed] Placeholder changed in German: greeting"));
   });
 
   it("error plus warning entries equal the Problems screen's listed broken and warning rows (same filter)", () => {
@@ -103,7 +104,7 @@ describe("problems panel: cap and remainder", () => {
     assert.equal(remainder.length, 1);
     assert.equal(remainder[0].file, "lib/l10n/app_en.arb");
     assert.equal(remainder[0].severity, "information");
-    assert.ok(remainder[0].message.startsWith("1,200 more problems"));
+    assert.ok(remainder[0].message.startsWith("[more_problems_not_listed] 1,200 more problems"));
     assert.deepEqual(remainder[0].target, { command: PAGE_LINK, args: { page: "problems", project: FOLDER } });
   });
 
@@ -152,6 +153,26 @@ describe("problems panel: controller", () => {
     assert.ok(c.targetOf("p-0000000000000001"));
   });
 
+  it("finds the quick fix of a shown diagnostic by its line and message, since the code is a shared rule name", () => {
+    const { c } = make();
+    c.onResult(ok(), FOLDER);
+    const entry = panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t).find((e) => e.code === "p-0000000000000001")!;
+    assert.deepEqual(c.targetAt(entry.line, entry.message), entry.target);
+    assert.equal(c.targetAt(entry.line, "[placeholder_changed] other text"), null);
+  });
+
+  it("every entry shows a readable snake_case rule, a matching message prefix, and never the hash id", () => {
+    for (const e of panelEntries(doc(), choices("everything"), FOLDER, t)) {
+      assert.match(e.rule, /^[a-z][a-z0-9_]*$/, e.code);
+      assert.ok(e.message.startsWith(`[${e.rule}] `), e.message);
+    }
+    assert.equal(ruleOfKind("script_wrong"), "wrong_writing_system");
+    assert.equal(ruleOfKind("english_left"), "english_left_untranslated");
+    assert.equal(ruleOfKind("made_up_kind"), "translation_problem");
+    assert.equal(ruleOfNote("arb.template_key_no_metadata"), "arb_template_key_no_metadata");
+    assert.equal(ruleOfNote(""), "settings_note");
+  });
+
   it("a failed result keeps the entries; other kinds are ignored", () => {
     const { c, calls } = make();
     c.onResult(ok(), FOLDER);
@@ -195,7 +216,7 @@ describe("problems panel: controller", () => {
 
 describe("problems panel: helpers", () => {
   it("byFile joins the folder; readChoices falls back on an unknown level and follows the settings-check gear option", () => {
-    const map = byFile([{ file: "a/b.arb", line: 1, severity: "error", message: "m", code: "c", tags: [], target: { command: PAGE_LINK, args: { page: "problems", project: "p" } } }], FOLDER);
+    const map = byFile([{ file: "a/b.arb", line: 1, severity: "error", message: "m", rule: "r", code: "c", tags: [], target: { command: PAGE_LINK, args: { page: "problems", project: "p" } } }], FOLDER);
     assert.deepEqual([...map.keys()], [path.join(FOLDER, "a", "b.arb")]);
     const values: Record<string, unknown> = { "problemsPanel.level": "loud", "audit.includeSettingsCheck": false };
     const get = <T>(key: string, def: T): T => (key in values ? values[key] as T : def);

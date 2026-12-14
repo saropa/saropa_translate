@@ -30,6 +30,7 @@ import * as vscode from "vscode";
 import { MCP_PROVIDER_ID, OPEN_FINDING_TOOL, Proposal, SHOW_PAGE_TOOL, decisionText, findingLine, openFindingTarget,
   proposalItem, serverSpec, showPageTarget } from "./agents";
 import { Bridge } from "./bridge";
+import { DIAGNOSTIC_SOURCE, RULE_SETTINGS_UNREADABLE } from "./diagnosticCodes";
 import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
@@ -2027,13 +2028,16 @@ class Extension {
    * watch cannot see it. Wired before any check runs, so the first answer is marked too.
    */
   private markSettings(): void {
-    const collection = vscode.languages.createDiagnosticCollection("saropaTranslate.settings");
+    // Its own owner name (source + ".settings"): two collections under one owner would clear each other's marks.
+    const collection = vscode.languages.createDiagnosticCollection(`${DIAGNOSTIC_SOURCE}.settings`);
     this.settingsMarks = new SettingsMarks({
       set: (file, line, message) => {
         // The whole line: the reader's column can be past the end of the line it names.
         const range = new vscode.Range(line - 1, 0, line - 1, Number.MAX_SAFE_INTEGER);
         const mark = new vscode.Diagnostic(range, message, vscode.DiagnosticSeverity.Error);
-        mark.source = "Saropa Translate";
+        // One source name and the readable rule as the code, same as the Problems panel entries.
+        mark.source = DIAGNOSTIC_SOURCE;
+        mark.code = RULE_SETTINGS_UNREADABLE;
         collection.clear();
         collection.set(vscode.Uri.file(file), [mark]);
       },

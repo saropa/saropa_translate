@@ -12,6 +12,7 @@ import * as path from "path";
 
 import type { CheckResult, ProjectConfig, SettingsProblem } from "./checks/types";
 import { samePath } from "./project";
+import { RULE_SETTINGS_UNREADABLE, withRule } from "./diagnosticCodes";
 import type { Translate } from "./types";
 import { PROJECT_FOLDER } from "./projectFolder";
 
@@ -57,8 +58,9 @@ export class SettingsMarks {
       this.port.clear();
       return;
     }
-    this.port.set(file, place.line, this.t("This settings file cannot be read: {problem} (column {column}). Correct it and save; saving checks it again.",
-      { problem: error.problems?.[0] || error.reason, column: String(place.column) }));
+    // The message carries the "[rule] " prefix like every other diagnostic; extension.ts sets the same rule as the code.
+    this.port.set(file, place.line, withRule(RULE_SETTINGS_UNREADABLE, this.t("This settings file cannot be read: {problem} (column {column}). Correct it and save; saving checks it again.",
+      { problem: error.problems?.[0] || error.reason, column: String(place.column) })));
   }
 
   /**

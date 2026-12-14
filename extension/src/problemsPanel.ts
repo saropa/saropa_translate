@@ -19,12 +19,13 @@
 import * as path from "path";
 
 import { CheckResult, ProjectCheck } from "./checks/types";
+import { DIAGNOSTIC_SOURCE, RULE_MORE_PROBLEMS, ruleOfKind, ruleOfNote, withRule } from "./diagnosticCodes";
 import { kindLabel } from "./envelope";
 import { listedProblems } from "./screens/tabs/problemsModel";
 import { Translate } from "./types";
 
-/** The collection's name and every entry's source, so the quick fix knows its own entries. */
-export const PANEL_SOURCE = "Saropa Translate";
+/** The collection's name and every entry's source, so the quick fix knows its own entries (one constant, diagnosticCodes.ts). */
+export const PANEL_SOURCE = DIAGNOSTIC_SOURCE;
 /** The contract's cap per severity (project-check.v1 "Limit"); also the most rows of one severity the panel lists. */
 export const PANEL_CAP = 500;
 /** The quick fix's command for a text: the public deep link that opens its row on the Problems screen. */
@@ -62,14 +63,17 @@ export interface PanelEntry {
   /** 1-based line. */
   line: number;
   severity: PanelSeverity;
+  /** The text the person reads, already prefixed "[rule] " (Saropa Lints style). */
   message: string;
-  /** The problem id (`p-...`), the unused text's id, the settings rule id, or the remainder's id: the dedupe and link key. */
+  /** The readable snake_case rule name shown as the diagnostic's code (never a hash, never empty). */
+  rule: string;
+  /** The internal id (`p-...` hash, the unused text's id, the settings rule id, or the remainder's id): the dedupe and link key, never shown. */
   code: string;
   tags: ("unnecessary")[];
   target: ShowTarget;
 }
 
-/** The remainder entry's code (one per check at most). */
+/** The remainder entry's internal id (one per check at most); its shown rule is RULE_MORE_PROBLEMS. */
 export const REMAINDER_CODE = "saropa.more";
 
 /** Rank of each panel severity, most severe first; a level lists ranks up to its own. */
@@ -144,8 +148,10 @@ export function panelEntries(doc: ProjectCheck, choices: PanelChoices, project: 
     if (!line) {
       parts.push(t("Its line is not known; it is shown on line 1."));
     }
-    out.push({ file: forward(p.file || p.resource), line: line || 1, severity, message: parts.filter(Boolean).join(" "), code: p.id,
-      tags: [], target: { command: FINDING_LINK, args: { project, key: p.key, locale: p.locale, problemId: p.id } } });
+    // The kind decides the readable rule; the hash stays the internal id for dedupe and the quick fix.
+    const rule = ruleOfKind(p.kind);
+    out.push({ file: forward(p.file || p.resource), line: line || 1, severity, message: withRule(rule, parts.filter(Boolean).join(" ")),
+      rule, code: p.id, tags: [], target: { command: FINDING_LINK, args: { project, key: p.key, locale: p.locale, problemId: p.id } } });
   }
   addUnused(out, doc, choices, project, t);
   addNotes(out, doc, choices, project, t);
@@ -180,8 +186,8 @@ function addUnused(out: PanelEntry[], doc: ProjectCheck, choices: PanelChoices, 
     if (!line) {
       parts.push(t("Its line is not known; it is shown on line 1."));
     }
-    out.push({ file: forward(u.file || u.resource), line: line || 1, severity: "hint", message: parts.join(" "),
-      code: `unused:${u.key}`, tags: ["unnecessary"], target: { command: FINDING_LINK, args: { project, key: u.key } } });
+    out.push({ file: forward(u.file || u.resource), line: line || 1, severity: "hint", message: withRule(ruleOfKind("unused"), parts.join(" ")),
+      rule: ruleOfKind("unused"), code: `unused:${u.key}`, tags: ["unnecessary"], target: { command: FINDING_LINK, args: { project, key: u.key } } });
   }
 }
 
@@ -204,8 +210,10 @@ function addNotes(out: PanelEntry[], doc: ProjectCheck, choices: PanelChoices, p
     if (!line) {
       parts.push(t("The note names the whole file; it is shown on line 1."));
     }
-    out.push({ file: forward(n.file), line: line || 1, severity, message: parts.filter(Boolean).join(" "), code: n.rule_id,
-      tags: [], target: { command: PAGE_LINK, args: { page: "languages", project } } });
+    // The tool's dotted rule id becomes a snake_case name; the dotted id stays the internal key.
+    const rule = ruleOfNote(n.rule_id);
+    out.push({ file: forward(n.file), line: line || 1, severity, message: withRule(rule, parts.filter(Boolean).join(" ")),
+      rule, code: n.rule_id, tags: [], target: { command: PAGE_LINK, args: { page: "languages", project } } });
   }
 }
 
@@ -233,8 +241,8 @@ function addRemainder(out: PanelEntry[], doc: ProjectCheck, choices: PanelChoice
     return;
   }
   out.push({ file: forward(english), line: 1, severity: "information",
-    message: t("{count} more problems are not listed here. Open the Problems screen to see them all.", { count: more.toLocaleString("en-US") }),
-    code: REMAINDER_CODE, tags: [], target: { command: PAGE_LINK, args: { page: "problems", project } } });
+    message: withRule(RULE_MORE_PROBLEMS, t("{count} more problems are not listed here. Open the Problems screen to see them all.", { count: more.toLocaleString("en-US") })),
+    rule: RULE_MORE_PROBLEMS, code: REMAINDER_CODE, tags: [], target: { command: PAGE_LINK, args: { page: "problems", project } } });
 }
 
 /** The entries grouped by absolute file, the shape a DiagnosticCollection takes. */
@@ -253,6 +261,11 @@ export function byFile(entries: readonly PanelEntry[], folder: string): Map<stri
   return map;
 }
 
+/** The lookup key of an entry by what the person sees: its line and its message (U+001F cannot occur in either). */
+function placeKey(line: number, message: string): string {
+  return `${line}\x1f${message}`;
+}
+
 /** What the controller writes to: the collection, behind a seam so tests need no vscode. */
 export interface PanelSink {
   replace(files: Map<string, PanelEntry[]>): void;
@@ -267,6 +280,11 @@ export class PanelController {
   private folder: string | null = null;
   /** The quick fix's target per entry code, for the newest entries. */
   private targets = new Map<string, ShowTarget>();
+  /**
+   * The same targets by where the person sees the entry (line and message). The diagnostic's code is now the shared
+   * rule name, so it no longer identifies one entry; the quick fix finds its entry by place and text instead.
+   */
+  private byPlace = new Map<string, ShowTarget>();
 
   constructor(private readonly sink: PanelSink, private readonly choices: () => PanelChoices, private readonly t: Translate) {}
 
@@ -298,6 +316,7 @@ export class PanelController {
     }
     const entries = panelEntries(doc, choices, folder, this.t);
     this.targets = new Map(entries.map((e) => [e.code, e.target]));
+    this.byPlace = new Map(entries.map((e) => [placeKey(e.line, e.message), e.target]));
     this.sink.replace(byFile(entries, folder));
   }
 
@@ -325,8 +344,14 @@ export class PanelController {
     return this.targets.get(code) || null;
   }
 
+  /** The quick fix of a shown diagnostic, by its 1-based line and message; null when it is not (any more) one of this panel's. */
+  targetAt(line: number, message: string): ShowTarget | null {
+    return this.byPlace.get(placeKey(line, message)) || null;
+  }
+
   private clear(): void {
     this.targets.clear();
+    this.byPlace.clear();
     this.sink.clear();
   }
 }
@@ -367,7 +392,8 @@ export function registerProblemsPanel(choices: () => PanelChoices, t: Translate)
           const at = new vscode.Range(e.line - 1, 0, e.line - 1, Number.MAX_SAFE_INTEGER);
           const d = new vscode.Diagnostic(at, e.message, level[e.severity]);
           d.source = PANEL_SOURCE;
-          d.code = e.code;
+          // The readable rule name, never the internal hash id.
+          d.code = e.rule;
           // Unused texts are drawn faded, as VS Code draws unused code.
           if (e.tags.includes("unnecessary")) {
             d.tags = [vscode.DiagnosticTag.Unnecessary];
@@ -389,8 +415,8 @@ export function registerProblemsPanel(choices: () => PanelChoices, t: Translate)
         if (d.source !== PANEL_SOURCE) {
           continue;
         }
-        const code = typeof d.code === "object" && d.code ? String(d.code.value) : String(d.code ?? "");
-        const target = controller.targetOf(code);
+        // The code is the shared rule name now, so the entry is found by its place and text.
+        const target = controller.targetAt(d.range.start.line + 1, d.message);
         // An entry from an older result (the list was replaced meanwhile) has no target: no dead action.
         if (!target) {
           continue;
