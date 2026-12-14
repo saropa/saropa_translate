@@ -4,6 +4,170 @@ For the latest changes see [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 
+## [0.6.6] - 2026-12-08
+
+Every language in the language table has its flag and name, and the table's columns line up. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-6)
+
+### Fixed
+
+- Bulgarian, Greek, Finnish and 16 other languages showed a code badge ("BG") instead of a flag and their code ("bg") instead of their name in the language table; all 53 supported languages now have both.
+- Translating to Finnish, Bulgarian, Greek and 16 other languages with an Index-Translate model stopped with "no language name for locale"; every supported language now has its name in that model's prompt too, and a project's own language name is put into that prompt in Chinese when it is spelled as the language picker writes it ("Persian", "Filipino") or with accents ("Norwegian Bokmål"). The plural-form check still skips these 19 languages until their plural rules are added.
+- Settings > language flags: choosing Catalonia (Catalan's flag) was dropped without a word, and the pick showed the raw code "ES-CT"; it now saves and reads "Catalonia".
+- Run > Review on a large project (contacts) spun for ten minutes and more, with the status bar stuck on "Checking stored texts against newer checks": three of its steps judged every stored text again on each check. Unchanged texts are now judged once and remembered, so on contacts the slow steps take about 40 seconds each instead of about three minutes, and a check command that runs past 10 minutes (was 30) is stopped and shown as failed instead of spinning.
+
+### Updated
+
+- Language table: the row links are short (**Fix 3**, **Translate**, **Translate 4**, **Check 2**), with the language still named on hover and for screen readers, and every row uses the same column widths so bars, percents, counts, status and buttons line up; "N to translate" no longer wraps.
+- Language table: two buttons in a row (**Fix 1,234** and **Translate 11,764**) no longer cover the **...** menu, and a larger editor font wraps the rows instead of scrolling the page sideways; Serbian is named "Serbian (Cyrillic)" in translation prompts, matching the script check.
+- Running translation: its progress, percent bar, start time, elapsed time, speed and expected end, with Pause, Pause After This Language, Keep Going, Resume and Stop, moved from the Translate page into the sidebar's Translate section, so it is always in view and the page no longer jumps when a run starts, pauses or ends; with nothing running the section says "No translation running".
+
+### Internal
+
+- Added 21 flag-icons 7.6.0 flags (`dashboard/flags/`) and 19 language names to `hub.prompts.languages.ENGLISH_NAMES`; `test_locale_list_sync.py` now fails when a target language has no flag or no name.
+- Review fixes: flag codes accept a subdivision (`es-ct`) in `settings.ts`; the language rows share one subgrid column template on the list with a `@container` switch; `test_locale_list_sync.py` checks prompt names against `schema.LANGUAGE_NAMES` and Serbian's script; the overview test finds Translate Only by its accessible name; the CSS guard parser enters `@container`.
+- New `hub.validate.memo`: hard findings kept in `validate_memo.sqlite3` in the cache folder, keyed by every input of `validate` and emptied when the validator code, its phrase table or Python changes; used by `audit.levels.collect` and `preview`. The check scheduler logs each check command with its end and duration, and has tests for a command that never answers.
+
+---
+
+## [0.6.5] - 2026-12-07
+
+One language file that cannot be read no longer stops every language: that language is skipped and named with its fix, and a file that lists a text twice is fixed with one button. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-5)
+
+### Added
+
+- Translate and Problems: **Remove Duplicate Texts** fixes a language file that lists a text more than once: copies that agree are kept once, texts whose copies differ are removed with their `@` entry and translated again on the next run; a backup is kept and **Undo** takes it back (command line: `translate.py duplicate_keys <project> --file PATH --apply`).
+
+### Fixed
+
+- A language file that cannot be read (a duplicate text, a missing comma) no longer stops the translation count, the run, Repair or the Review list for every language: only that language is skipped, its row says why with its fix, and the run's result names the skipped languages.
+- **Repair N Texts** says a failure once in its card, with the fix button beside it, instead of the same sentence twice.
+- A project check that cannot read a translation file now offers the fix in its failure card (**Remove Duplicate Texts** for a duplicate, else **Open File**).
+- The Background Helper no longer fails a whole job or its idle queue over one unreadable language file: it translates the other languages, and the job's line under **Also running** names the skipped language and where to fix it.
+- A language file that lists a text more than once is no longer skipped: Translate, Repair and the Background Helper fix it first (copies that agree kept once, copies that differ removed and translated again), keep a backup, and show the result with **Undo** on that language. Only a project whose changes are not allowed skips it, with Allow Changes as the fix. A run narrowed to other files or languages leaves the file alone, a refused run still reports the fix and its Undo, texts of different types (true and 1) are no longer treated as the same, and a duplicate nested inside a text's details is shown as a file to correct by hand instead of offering a fix that cannot work. A Background Helper job's removal line and **Undo** stay on the language's row after the job ends, a one-language run that fails after removing duplicates shows both the failure and the removal with its **Undo**, and the helper's line names the language's row instead of saying "below". The removal line says "on the next run" when the run or job failed or was stopped, keeps its **Undo** when Ollama comes back after a failed one-language run, and does not come back after a restart once it was undone or closed; the helper's line says one sentence per language, by its name.
+
+### Internal
+
+- New cause codes `duplicate_keys` and `languages_skipped`; `run --dry-run --json`, `repair --preview/--apply --json` gain an additive `unreadable` list; new contract `duplicate-keys.v1`.
+- Background helper: new journal event `job_skipped`, an additive `skipped` list on each `jobs.v1` job row, and a `skipped` hook on the daemon's run parts.
+- New cause codes `duplicate_keys_not_allowed` and `duplicates_fixed`; `repair --apply --json` gains an additive `duplicates_fixed` list; `jobs.v1` job rows gain an additive `fixed` list; `hub.write.duplicate_keys.settle` is the one place a run fixes such a file; `RunRefused` carries the fixes made before a refusal; the idle queue queues a duplicate language only when its fix can succeed; a fix that finds the file changed leaves no backup behind; job fixes are de-duplicated by file and backup run.
+- The no-language-lists guard test no longer fails the build on the `"to"` key of the llama.cpp folder move's busy result, a word that only looks like a language tag.
+- The all-projects "stop before any write" test damages the English file instead of a language file, since a damaged language file now only skips that language.
+
+---
+
+## [0.6.4] - 2026-12-05
+
+The larger model's files now download beside your Ollama models, and its card lets you choose the folder. A release now stops before anything is published when there is no install file. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-4)
+
+### Added
+
+- Setup > Engine, larger model card: says which folder the model files go in, with **Choose Folder…** and **Use Default Folder**; a drive without room or not NVMe is fixed from the same card (command line: `llamacpp folder`).
+- Setup > Engine, larger model card: **Move llama.cpp** brings an installed llama.cpp into the same folder as the model files (copy, check, then remove the old copy; never while its server runs), and a failed move or a left-over old copy is fixed from the card (command line: `translate.py llamacpp move`).
+
+### Fixed
+
+- Setup > Engine says each fact once: one check time (in the header), no repeated "OK", "Up to date" or next-step sentences, and the model in use states its size, build and date only on the Model step.
+- Setup > Engine lists the larger model once: one card holds both ways to run it (split with llama.cpp, whole model in Ollama) under one name, with the way recommended for this PC first; its drive warning also shows with its fix while Models is closed.
+- The larger model's files no longer default to the system drive: they go in a `saropa-llamacpp` folder inside the model folder Ollama uses, unless a folder was chosen; files already downloaded or started in the old place are still found.
+- llama.cpp itself no longer stays on the system drive: it installs into the same folder as the larger model's files, moves along when that folder is changed, and the card says where both are; a move that cannot follow is said in the card (the command exits with an error), a failed move names the step that failed, and a move whose record cannot be written is taken back instead of reported as not moved while the new copy was already in use.
+- Installing or moving llama.cpp never replaces or deletes a `bin`, `bin.old`, `bin.new` or `bin.moving` folder of your own: a folder holding one is refused by **Choose Folder…**, and the install or move stops before changing anything.
+- The larger model's files are still found after the model folder changes (a chosen folder, or Ollama's moving), so the download is not offered again; when they are used from another folder than the chosen one, the card names that folder with **Choose Folder…** and **Use Default Folder**, and a removed folder or unplugged drive is skipped.
+- A larger model chosen for translating whose files are not found, or whose llama.cpp is missing, now says so in its card with **Stop Using** or the install button as the fix.
+- With Models closed, a failed llama.cpp move or a left-over old copy now shows its own sentence with **Move llama.cpp** or **Remove Old Copy**, not an empty line with another button.
+- **Remove Old Copy** says what it removed or why it could not, naming that button, and removes the old copies of every earlier move, not only the last; it is offered only once llama.cpp is in its folder, so it never starts a copy.
+- A running llama.cpp is recognized in folders whose names have letters outside English, so it is never moved or removed while it runs.
+
+### Internal
+
+- `llamacpp status` writes nothing: the folders holding the larger model's files are noted by `llamacpp download`, `folder` and `move` instead.
+- `publish.py full` no longer uploads, commits, tags or creates a GitHub release without this run's release `.vsix`: after an ignored package failure those steps are BLOCKED, a rerun keeps the applied version, and the `gh workflow run` hint appears only when the release exists.
+
+---
+
+## [0.6.3] - 2026-12-05
+
+Version 0.6.2 was tagged but never published; this release brings its changes.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-3)
+
+### Internal
+
+- The llama.cpp install log is written by its own module (`hub.engines.llamacpp.install_log`), so the one-write-path source scan passes without exempting the `llamacpp` command.
+- Save App Details runs as one multi-step action (`stepped`), so its second write cannot start after Stop; the multi-step guard test passes again.
+
+---
+
+## [0.6.2] - 2026-12-05
+
+Install llama.cpp now recognizes the llama.cpp it installs, and says what happened and where the log is.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-2)
+
+### Added
+
+- Setup > Languages, "How this project is translated", has What this app is and Who uses it: every translation request then says what the app is and who uses it instead of only "a software product". The box starts with a suggestion read from the project's pubspec.yaml, package.json or README (marked not saved yet), Save App Details keeps the change, and Save to Project writes it to the project's settings file (`context.description`, `context.audience`). Left empty, requests are worded as before and existing translations are not marked out of date.
+- Each text is now translated with up to three finished texts from the same screen and their translations, shown to the model as examples only, so wording stays the same across a screen; a plural form or a long text split into sentences also sees its whole English message. Only trusted translations are shown (never failed, out-of-date, rejected, held back or doubtful ones), texts written earlier in the same run join in, and an answer that copies an example is refused and asked again. On by default; Setup > Languages > How this project is translated has the "Show nearby texts as examples" switch. Existing translations are not marked out of date.
+
+### Fixed
+
+- Install llama.cpp said only "Finished." and the card went on saying llama.cpp was not installed: newer llama.cpp releases print their version in another form, which was not read. Both forms are read now, an installed program that reports no build number is a failure and no longer "Finished.", every install attempt writes its own log (`logs/llamacpp-install-<time>.log` in the tool's data folder), and the card shows the tool's sentence, the log's full path and Open Log after a success as well as a failure.
+- A failed llama.cpp install or model download (including too little room on the drive) now says what to do next.
+- The model is now told what each placeholder holds: the type, sample value and description in an ARB file (for example `{name}`, type String, sample value "Math"), and VS Code comments, which were not sent before. Existing translations stay as they are; only texts held for review are asked for once more on the next run.
+- Languages could get no tone instruction without any sign of it: a regional language such as Mexican Spanish ignored the tone set for Spanish, and tones written in a project's own words showed as Not set. Setup > Languages now shows every language's tone in force (own words included, kept as written), offers Formal, Informal (the language's default marked), Own words, or Same as the base language or project, and Fill Missing Tones gives languages without one their default in one change. A regional language now takes its base language's tone until it has its own. Tone changes apply to texts translated later; nothing is marked out of date.
+
+### Internal
+
+- Prompt version 9 (placeholder element notes, the project's product description and audience lines, nearby texts and whole-message reference blocks, `hub.translate.nearby`, project setting `nearby_texts`, catalog row C12); the blocks are dropped from a call whenever they alone would make `num_ctx` grow, and `test_nearby_texts.py` covers picking, prompts, copy refusal, batches, the Chinese template and the run.
+- `test_nearby_texts.py` ComposedTests checks that the app description, the inherited tone, placeholder notes and nearby texts appear together in single, retry, ICU branch, split sentence, batch and Chinese-template prompts, and that `num_ctx` is sized from the full prompt.
+
+## [0.6.1] - 2026-12-05
+
+Qwen4-35B-A3B through llama.cpp installs again and can be compared with the other models, and removing unused texts from the Problems tab works again.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-1)
+
+### Added
+
+- Compare Models lists Qwen 4, 35B-A3B (split across card and memory, llama.cpp) beside the other models: a comparison starts the tool's own llama.cpp server for it, runs it split across the graphics card and system memory instead of skipping it, and stops the server after its turn. Try a Model offers it once llama.cpp and its files are on this PC, and Use as Default chooses it the same way as the Engine card.
+- Translate > Commit: a damaged settings file is checked again each time it is saved, its failing line is marked in the editor, and the card names the line, column and problem, or says that no line is known (`project-config.v1` `error` gained `problems`, `line` and `column`).
+- Problems: an imported answer left out only because it is the same as the English (such as "No" in Spanish or "{time}?" in German) is no longer a dead end: its row offers Accept as Translated, and Accept All as Translated keeps every such row at once. The answer is still checked for everything else, is kept as your own decision, and later checks no longer flag it; a backup is kept and Undo takes it back. On the command line this is `translate.py import <project> <file> --accept-english all` (or row numbers).
+
+### Fixed
+
+- Translate > Finish said "No translation files to commit. Every translation file matches the last commit" while Git showed changed and new translation files: it listed only the layouts the tool can guess from file names, not the files the project settings name. It now lists both, shows `parked.jsonl` with the tool history files, and no longer says the files match while the settings are not read, a translation is still writing (including a background job on a project registered under another name, and the gaps of a row-by-row change), or Git has not been read since writing ended. A file such as `app.json` or `manifest.json` beside the language files is not listed (only real language tags and tags the project declares are), a background job that ran while the tab was closed is followed by a new Git read, a damaged settings file opens with Open Settings File or Open Tool's Copy, and push, undo and commit check failures on the tab say what to do next.
+- Install llama.cpp said "no Windows CUDA build in the release": llama.cpp now marks its numbered builds as pre-releases, so GitHub's latest release is a version with no Windows files. The install now reads the recent releases and takes the newest build with a Windows CUDA archive your driver runs.
+- Problems: removing unused texts stopped with "No resource named lib/l10n/app_en.arb"; `translate.py keyscan remove --resource` now takes a resource's name or the path of its English file, and when the settings list neither, the card names the settings file to correct instead of saying to press the button again.
+- Problems: importing an AI's answers said "The run did not finish, and gave no reason." although the answers were written: an import that leaves some rows out ended with no sentence of its own. The import now reports how many answers were written and how many were left out, the card shows that result alone, each left-out row names its exact cause (a placeholder missing in a plural form, an answer equal to the English) instead of "failed a check", and an import stopped part-way says what stopped it.
+- Problems: where two resources list one English file, removing an unused text now removes it from the language files of each of them in one run with one Undo, instead of stopping; a text one of them still reads, or may read, is no longer listed as unused and is refused, a text both leave unused is listed once, a resource whose key scan is off is left alone, and a resource whose files cannot be listed now reports that fault instead of an unknown resource.
+- Problems: removing a text that is no longer unused (the code or catalog changed since the last check) told the person to press the button again, which could not help; it now says which texts were not removed and offers Check Again.
+- Unused texts and resources that share files: the project check, `keyscan scan`, the audit report, `keyscan remove` (by resource name or English file) and the dashboard's removal now apply one rule, so a text a sharing resource reads or may read, through the same English file or language file, is unused in none of them, including a text written in two English files; a removal names any sharing resource whose key scan is off so its code can be searched first, `keyscan scan` and the audit say why their list differs from the check's count, and settings that read one language file in two formats stop the removal with the file to change.
+- Problems: removing an unused text no longer deletes a translation another text still needs: in VS Code extensions whose language files are keyed by the English, two texts with the same English share one translation, and a resource sharing the language file may still show it; such a translation now stays, the preview and result say which texts keep it, it is not counted as removed, and picking both texts removes it once.
+- Problems: Remove Unused Texts now removes every picked text in one run (`keyscan remove --item FILE KEY`), so two unused texts of two English files that share one translation can be removed together; a text unused by every resource sharing its language file is removed with it instead of being kept forever; the count and Undo cover only texts whose translations left, a kept text is said to be kept and stays listed, and notes come only from the removal that ran; a resource whose files cannot be listed stops the removal, a removal of a second resource's text on a shared language file is no longer refused as unknown, a blocked text sharing a translation keeps it for every text, and texts only a resource with its key scan off lists say to turn the scan on in the settings file instead of offering Check Again.
+- Problems: Remove Unused Texts sends the picked texts as one list on stdin (`keyscan remove --items -`), so hundreds of texts and IDs starting with "-" work; one blocked translation no longer turns every row red and drops the Undo (only that row is red, with its fix, and the others are counted with Undo); rows are matched by English file and ID, so two texts with one ID are told apart; a project whose changes are not allowed keeps its rows and says to allow changes instead of saying the texts were removed; an answer that cannot be read claims nothing; and an ID written in two English files with different English has each of its translations removed or reported.
+- Problems: the progress, result, errors and Undo of Export for AI, Import Corrections and the other buttons above the list showed in the block at the top of the screen; they now open directly under the clicked button, a failed export or import is said once with what to press, and the top block keeps only what its own buttons start.
+- Translate: on a large project (contacts) the home kept saying "The texts to translate could not be counted" with no Translate button after updating, because a failed count from the older version was kept and shown again; a new version now counts afresh, and the count never blocks Translate: while it runs, after it fails, or before it ever ran, Translate Texts stays on (blue, without a number) and the run finds its own texts, the sidebar's play icon and the Command Palette do the same, and the failure still shows its reason with Count Again and Open Log.
+- Translate: a language row's Translate {n} Texts did nothing while the count had failed, and a row with wrong translations showed only Fix in Problems; every row with texts not translated yet now has Translate Only {language} on the row itself (beside Fix in Problems), it starts that language on one click with backup and Undo This Run, and when it cannot start, the reason and what to do show on that row.
+- Translate: a click on Translate Texts just as the count finished or ran again could start nothing and say the button was out of date; the button now starts the run as it stands at the click.
+- Translate: while the first count was still running, a stopped Ollama turned Translate off with "Finish the engine checklist first." but showed no step to fix it; the numbered steps with Start Ollama (or the missing step's fix) now stand where the button is.
+- Translate: when the engine check could not be read, the home hid Translate behind a one-step list while the sidebar's play icon still started a run; the check that could not be read is now information only, so Translate stays, and it is listed with Check Again only beside a step that really blocks.
+- Translate: a Translate refused because another model run was going removed the earlier run's Undo This Run; the earlier run can still be taken back after the refusal.
+- Review: a redo stopped part-way, then settled by a later redo command, recorded texts changed since by hand or by another run as its own, so Undo This Run could overwrite those later changes; only what the stopped redo wrote itself is recorded now.
+- Problems: a failure of Keep in English, Hide Known Problems, Remove Bad Translations or Check Meaning with Model showed twice in the clicked card, on the run bar and on the line under it; each is said once now (Check Meaning on its run bar, the others on their line with Open Log), and Stop on them reads as stopped, not as a failure.
+- Problems: Accept as Translated stopped part-way by an error removed the rows it never reached and said "Kept as translated" in green; those rows now stay listed with their button and the line says what stopped it. A list closed while it ran no longer comes back, Undo no longer lists rows again whose text changed since, and Stop on Import Corrections or Accept as Translated reads as stopped, not as a red failure.
+- Problems: while a walk-through was open, the result line of a row clicked in the list below went to the top block; it now opens under the action bar, and only the walk-through's own rows keep their lines in the block.
+- Import: when every row left out only matched the English, the summary still said to change those rows in the file; it now says to accept them as translated.
+- Problems: Stop during Import Corrections or Accept as Translated offered no Undo for the texts already written; the line now says how many were written before the stop and offers Undo, or says nothing was written, and accepted rows written before the stop leave the list while the rest stay.
+- Problems: Accept as Translated now lists the rows the run still refused even when an Undo changed the list while it ran, names the rows the file already held instead of dropping them silently, and tells apart two files that hold the same text ID in one language.
+- Problems: a failure whose cause has its own fix button no longer ends with "Press the same button to try again."; the line says that cause's fix.
+- Problems: during a walk-through, a row clicked again from the list after moving on no longer reports its result in the top block.
+- Messages about removing unused texts use plain words, and the one about a file never checked for unused texts names the setting to turn on.
+
+### Internal
+
+- `import_overrides` takes `--run-id ID` (a new, safe backup run name; a used one is refused) so a caller can undo a run stopped part-way with `restore --run`; `docs/contracts/import.v1.md` documents it and the row identity (locale, path, key) the Problems tab relies on, pinned by a contract test.
+- The tool's message lookup gained `Localizer.has(key)`; the import's per-check sentences use it, so a check with no sentence no longer adds a false "missing in English" entry to the missing-key report; `Localizer.literal(key)` shows a sentence that names a placeholder as an example (such as `{name}`) without a false "missing parameter" entry.
+- The extension's packaging tool now resolves `minimatch` 11.0.10 instead of 11.0.9, fixing security alert GHSA-3924-r96c-gp9w in a development-only dependency.
+- The screen fixture test reads a settings-file error's `line` and `column` as a position (whole numbers from 1) instead of comparing the line number with the reason's catalog text, which failed the publish test run.
+
+---
+
 ## [0.6.0] - 2026-12-05
 
 A translation of a large project can be started and watched again: the Translate tab counts the texts on any project, and the status bar shows the run with its expected end and opens it on a click.
