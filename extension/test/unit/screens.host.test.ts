@@ -615,8 +615,11 @@ describe("screen host", () => {
     assert.ok(lines.includes("screen audit script error: x is not defined (logs.js:4)"));
     await p.send({ type: "openLog", runId: "gone" });
     const bar = of(p.posted, "frame").pop()!.frame.run!;
-    assert.match(bar.summary!, /The log of this run is gone/);
-    assert.deepEqual(bar.fix, { label: "Open Logs", tab: "logs" });
+    // The line is said in place: no "Open the Logs tab" pointer, no fix that switches screen, and not a job.
+    assert.match(bar.summary!, /This log was just removed or moved/);
+    assert.doesNotMatch(bar.summary!, /Logs tab/);
+    assert.equal(bar.fix, undefined);
+    assert.equal(bar.reported, true);
     assert.ok(lines.some((l) => l.includes("Open Log for run gone")));
     await p.send({ type: "openRef", ref: "stale" });
     assert.match(of(p.posted, "frame").pop()!.frame.run!.summary!, /This link is out of date/);
@@ -634,7 +637,7 @@ describe("screen host", () => {
     // Open Log of a run whose log is gone.
     await p.send({ type: "openLog", runId: "gone", anchor: "card-boom" });
     const bar = of(p.posted, "frame").pop()!.frame.run!;
-    assert.match(bar.summary!, /The log of this run is gone/);
+    assert.match(bar.summary!, /This log was just removed or moved/);
     assert.equal(bar.anchor, "card-boom");
   });
 

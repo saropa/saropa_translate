@@ -276,6 +276,8 @@ export class ScreenHost {
   readonly confirms: ConfirmStore;
   /** Standing tokens of one-click actions (Allow Changes and its undo); redeemed like a confirm. */
   readonly oneClicks: OneClickStore;
+  /** Tabs whose op handler is running now: a direct question asked there is redeemed at once, not drawn. */
+  private readonly directOps = new Set<TabId>();
   readonly refs: RefStore;
   private readonly subscriptions: { dispose(): void }[] = [];
 
@@ -700,7 +702,9 @@ export class ScreenHost {
       const tab = "tab" in m ? m.tab : screen.active;
       // Reported in the card of the clicked control, not at the top of the screen. The card carries
       // the error's own line (cleaned) and what to do; the full text stays in the extension log above.
-      const anchor = m.type === "op" ? this.anchorOf(m.tab, m.op, m.args) : null;
+      // An open (log or link) that threw is said in the card of the link clicked (the screen names it), not at the top.
+      const anchor = m.type === "op" ? this.anchorOf(m.tab, m.op, m.args)
+        : m.type === "openLog" || m.type === "openRef" ? m.anchor ?? null : null;
       const detail = ended(cleanDetail(line));
       this.deps.runs.report(tab, this.deps.t("Action"), detail
         ? this.deps.t("The action did not finish: {detail} Press the button again.", { detail })
@@ -764,12 +768,14 @@ export class ScreenHost {
           await this.deps.openFile(log);
           return;
         }
-        // Fix (owner: "no toasts even pointing to logs, nothing"): a run the service no longer holds (forgotten as
-        // older runs were dropped, or a log never written) opened nothing and said nothing. The click now gets a line
-        // on the screen's run bar with the one place that still lists every log: the Logs tab.
+        // Fix: the screen no longer offers Open Log on a row whose log file is gone (activity.ts logGone), so this is
+        // only a race (the file went between the draw and the click). The line is said in the clicked row (m.anchor),
+        // never as a job and never sending the person to another screen: the tab is drawn again, and the row then shows
+        // "Log removed or moved" with the logs that remain listed under it.
         this.deps.log(`screen ${screen.section}: Open Log for run ${m.runId}, which has no log any more`);
-        this.reportGone(screen, this.deps.t("The log of this run is gone (removed or moved). Open the Logs tab to see the logs that remain."),
-          m.anchor ?? null, { label: this.deps.t("Open Logs"), tab: "logs" });
+        this.reportGone(screen, this.deps.t("This log was just removed or moved, so it did not open. The row now lists the logs that remain."),
+          m.anchor ?? null);
+        this.sendTab(screen.active);
         return;
       }
       case "openRef": {
@@ -802,7 +808,29 @@ export class ScreenHost {
       case "op": {
         // The anchor names the card that owns the control: its run bar and confirmation open there.
         const ctx = this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args));
-        await this.act(ctx, () => this.controller(m.tab).handle(m.op, m.args, ctx));
+        // While this op runs, a direct question is not drawn: it is redeemed below, so showing it would flash a card.
+        const heldBefore = this.confirms.directId(m.tab);
+        this.directOps.add(m.tab);
+        try {
+          await this.act(ctx, () => this.controller(m.tab).handle(m.op, m.args, ctx));
+        } catch (err) {
+          // The question was not drawn while the op ran; draw it now so a failed op never leaves a hidden prompt.
+          this.directOps.delete(m.tab);
+          this.sendTab(m.tab);
+          throw err;
+        } finally {
+          this.directOps.delete(m.tab);
+        }
+        // Owner ruling: a reversible action's button click is the go-ahead. The op asked a direct question, so it
+        // is redeemed now as the confirm click (id issued by this host, used once); the run bar shows progress and
+        // Stop in the card. A failed handler leaves any direct question open and drawn (never a hidden prompt).
+        const directId = this.confirms.directId(m.tab);
+        // Only a question this op asked: an older direct one (re-asked by Run Again) waits for its own click.
+        if (directId && directId !== heldBefore && this.controller(m.tab).confirm) {
+          await this.dispatch(screen, { type: "confirm", tab: m.tab, confirmId: directId });
+        } else if (directId) {
+          this.sendTab(m.tab);
+        }
         return;
       }
       case "confirm": {
@@ -1391,6 +1419,10 @@ export class ScreenHost {
       stopNote: (runId, note) => { this.deps.runs.stopNote?.(runId, note); },
       askConfirm: (request) => {
         const id = this.confirms.issue(tab, { ...request, anchor: request.anchor ?? anchor ?? undefined });
+        // A direct question asked by an op is redeemed at once by the host (no card): drawing it would only flash.
+        if (request.direct && this.directOps.has(tab)) {
+          return id;
+        }
         this.sendTab(tab);
         // A run bar's Run Again steps aside while its question is open.
         this.sendFrame(sectionOf(tab));

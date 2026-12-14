@@ -1115,7 +1115,9 @@ export function checkAllView(ctx: TabContext): { dev: boolean; result: ResultLin
 /** Ask the inline confirmation for a pending action, remembering which part of the tab asked. */
 function ask(ctx: TabContext, pending: Pending, text: string, action: string): void {
   mem(ctx).confirmFor = pending.target;
-  ctx.askConfirm({ text, action, data: pending });
+  // Owner ruling: every question here keeps a backup (and Undo), so the button's click is the go-ahead. A direct
+  // question asked outside an op handler (Run Again's re-ask) is still drawn as a card, which is acceptable.
+  ctx.askConfirm({ text, action, data: pending, direct: true });
 }
 
 /** How many files an add-resources value names (one per line, blanks left out), for its result sentence. */
@@ -1215,7 +1217,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     if (!ids.length && !retranslate) {
       // A no-op says that nothing changed, why, and what to do instead.
-      setResult(ctx, target, { level: "attention", ...log, line: toCheck
+      // The sentence sends the person to Problems; the button opens it from this card (a pointer to another screen
+      // without a way to get there was the defect), so no tab hunt is needed.
+      setResult(ctx, target, { level: "attention", ...log, fixOf: { label: ctx.t("Open Problems"), tab: "problems" }, line: toCheck
         ? ctx.t("Nothing was changed. Each suggested fix for {languages} needs your check: use Accept on its row in Problems.",
           { languages: nameList(ctx, locales) })
         : ctx.t("Nothing was changed. No rule can fix the wrong translations in {languages}. Edit them on the Problems tab.",

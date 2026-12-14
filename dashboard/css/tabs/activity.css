@@ -54,3 +54,8 @@
 .activity-other { display: grid; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
 .activity-note-line { margin: 0 var(--space-2); font-size: var(--text-small); overflow-wrap: anywhere; }
 .activity-note-line[hidden] { display: none; }
+/* A row whose log is gone: plain neutral text and the folded list of the logs that remain, no box of its own. */
+.activity-gone { margin: 0 var(--space-2); font-size: var(--text-small); }
+.activity-gone[hidden] { display: none; }
+.activity-gone-line { margin: 0; overflow-wrap: anywhere; }
+.activity-logs-left { margin: 0; padding: 0; list-style: none; }

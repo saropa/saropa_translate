@@ -47,7 +47,7 @@ function run(over: Partial<RunState>): RunState {
 }
 
 /** A fake context over the given runs and jobs that records job actions and redraws. */
-function rig(o: { runs?: RunState[]; jobs?: JobRow[]; ended?: JobRow[]; runLog?: string; helper?: boolean; memory?: unknown }) {
+function rig(o: { runs?: RunState[]; jobs?: JobRow[]; ended?: JobRow[]; runLog?: string; helper?: boolean; memory?: unknown; logFolders?: string[] }) {
   const actions: [string, string, Record<string, unknown> | undefined][] = [];
   let redraws = 0;
   const ctx = {
@@ -61,6 +61,7 @@ function rig(o: { runs?: RunState[]; jobs?: JobRow[]; ended?: JobRow[]; runLog?:
     log: () => undefined,
     allRuns: () => o.runs ?? [],
     runLog: () => o.runLog ?? null,
+    logFolders: () => o.logFolders ?? [],
     jobs: () => o.jobs ?? [],
     endedJobs: () => o.ended ?? [],
     helperStatus: o.helper === false ? undefined : { doc: () => (o.memory === undefined ? {} : { memory: o.memory }) },
@@ -274,6 +275,79 @@ function viewOf(o: Parameters<typeof rig>[0]): ActivityView {
   return rig(o).view();
 }
 
+describe("activity: a log that is gone", () => {
+  /** A reports folder holding one dated log, so "the logs that remain" has something to list. */
+  function reports(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saropa-activity-left-"));
+    made.push(dir);
+    fs.mkdirSync(path.join(dir, "20261213"));
+    fs.writeFileSync(path.join(dir, "20261213", "20261213_090000_saropa_translate.log"), "x\n", "utf8");
+    return dir;
+  }
+  const missing = path.join(os.tmpdir(), "saropa-activity-no-such-dir", "run.log");
+
+  it("offers no Open Log on an ended run or job whose file is gone, and lists the logs that remain", () => {
+    const folder = reports();
+    const v = rig({ runs: [run({ id: "r9", phase: "failed", endedAt: "2026-12-13T11:00:00Z" })], runLog: missing, logFolders: [folder],
+      ended: [job({ job_id: "g", state: "done", log: missing, updated_at: "2026-12-13T11:00:00Z" })] }).view();
+    for (const row of v.finished) {
+      assert.equal(row.logGone, true, row.id);
+      assert.ok(!row.actions.includes("openLog"), row.id);
+      assert.equal(row.logRef, null, row.id);
+      assert.equal(row.logsLeft.length, 1, row.id);
+      assert.match(row.logsLeft[0].ref, /^ref:/);
+    }
+  });
+
+  it("keeps Open Log where the file exists, and drops it for an ended run that wrote none", () => {
+    const ok = rig({ runs: [run({ id: "r1", phase: "done", endedAt: "2026-12-13T11:00:00Z" })], runLog: logFile("x\n") }).view();
+    assert.equal(ok.finished[0].logGone, false);
+    assert.deepEqual(ok.finished[0].logsLeft, []);
+    assert.ok(ok.finished[0].actions.includes("openLog"));
+    const none = rig({ runs: [run({ id: "r2", phase: "done", endedAt: "2026-12-13T11:00:00Z" })] }).view();
+    assert.equal(none.finished[0].logGone, false);
+    assert.ok(!none.finished[0].actions.includes("openLog"));
+  });
+
+  // Owner: a failed Open was listed as a Failed job named "Open".
+  it("never lists a reported line (a line about a click, RunService.report) as a job", () => {
+    const v = rig({ runs: [run({ id: "n1", label: "Open", phase: "failed", reported: true, endedAt: "2026-12-13T11:00:00Z" })] }).view();
+    assert.deepEqual([...v.now, ...v.waiting, ...v.finished], []);
+  });
+
+  it("draws 'Log removed or moved' as plain info with a count pill and the remaining logs, and no Open Log button", () => {
+    const folder = reports();
+    const s = screen(viewOf({ runs: [run({ id: "r9", phase: "failed", endedAt: "2026-12-13T11:00:00Z" })], runLog: missing, logFolders: [folder] }));
+    assert.ok(s.root.textContent.includes("Log removed or moved"));
+    assert.equal(s.button("Open Log"), undefined);
+    const pill = s.root.findAll((n) => (n.getAttribute("class") || "").includes("kit-pill"))[0];
+    assert.equal(pill.getAttribute("aria-label"), "1 log");
+    // Opening a listed log goes by its token, never a path, with no switch of screen.
+    const logsFold = s.root.findAll((n) => n.tagName === "details" && (n.getAttribute("data-fold") || "").startsWith("activity-logs-left"))[0];
+    const entry = logsFold.findAll((n) => n.tagName === "button")[0];
+    entry.click();
+    assert.match(String(s.posted.at(-1)!.ref), /^ref:/);
+    assert.equal(s.posted.at(-1)!.type, "openRef");
+    // The row has its own run slot, so a failed open is answered in this row.
+    assert.ok(s.root.findAll((n) => (n.getAttribute("class") || "").includes("run-slot")).some((n) => (n as FakeElement).dataset?.anchor === "row:run:r9"));
+  });
+
+  it("says when no other log remains", () => {
+    const s = screen(viewOf({ runs: [run({ id: "r9", phase: "failed", endedAt: "2026-12-13T11:00:00Z" })], runLog: missing }));
+    assert.ok(s.root.textContent.includes("No other logs remain on this PC."));
+  });
+
+  it("keeps finished rows beyond the first five in place, in a fold, instead of pointing to the Logs tab", () => {
+    const ended = Array.from({ length: FINISHED_SHOWN + 2 }, (_, i) => job({ job_id: `e${i}`, state: "done", updated_at: `2026-12-13T12:0${i}:00Z` }));
+    const v = viewOf({ ended });
+    assert.equal(v.finishedRest.length, 2);
+    const s = screen(v);
+    assert.ok(s.root.textContent.includes("More finished today"));
+    assert.ok(!s.root.textContent.includes("Logs tab"));
+    assert.equal(s.rows().length, FINISHED_SHOWN + 2);
+  });
+});
+
 describe("activity: the screen", () => {
   it("lists the rows with who started them and why they wait, and sends a window run's Stop to the run service", () => {
     const s = screen(viewOf({ runs: [run({ id: "r1", pausable: true, done: 2, total: 8 })], jobs: [job({ job_id: "a", consent: null })] }));
@@ -308,7 +382,8 @@ describe("activity: the screen", () => {
 
   it("opening Also on this PC reads the processes once and lists them", () => {
     const s = screen({ ...viewOf({}), others: null });
-    const fold = s.root.findAll((n) => n.tagName === "details")[0];
+    // The Also on this PC fold, not the More finished fold that comes before it.
+    const fold = s.root.findAll((n) => n.tagName === "details" && (n.getAttribute("class") || "").includes("activity-others"))[0];
     (fold as unknown as { open: boolean }).open = true;
     fold.dispatch("toggle");
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "processes", args: null });

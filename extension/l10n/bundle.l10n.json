@@ -1182,7 +1182,7 @@
   "The log file could not be written: {reason}": "The log file could not be written: {reason}",
   "The log folder could not be opened. It is made by the first step that runs: run a step, then press Open Log Folder again.": "The log folder could not be opened. It is made by the first step that runs: run a step, then press Open Log Folder again.",
   "The log folder could not be opened. It is made when the helper first starts: turn on Translate when the PC is idle, then press Open Log Folder again.": "The log folder could not be opened. It is made when the helper first starts: turn on Translate when the PC is idle, then press Open Log Folder again.",
-  "The log of this run is gone (removed or moved). Open the Logs tab to see the logs that remain.": "The log of this run is gone (removed or moved). Open the Logs tab to see the logs that remain.",
+  "This log was just removed or moved, so it did not open. The row now lists the logs that remain.": "This log was just removed or moved, so it did not open. The row now lists the logs that remain.",
   "The model folder could not be read from Ollama's log. Try Re-check again.": "The model folder could not be read from Ollama's log. Try Re-check again.",
   "The model is not on this PC.": "The model is not on this PC.",
   "The model is too big for the graphics card.": "The model is too big for the graphics card.",

@@ -93,13 +93,56 @@
       el("span", { class: "activity-line" }, [label, mark.node, project, by]),
       progress.node, detail, pace
     ]);
-    const node = el("li", { class: "kit-row activity-row" }, [pick, note, actions]);
+    // A row whose log file is gone says so here, in place, as neutral information (nothing the person did failed, and
+    // no button can bring the file back), with the logs that remain one click away. It is built on first need.
+    const gone = el("div", { class: "activity-gone", role: "status" });
+    gone.hidden = true;
+    const node = el("li", { class: "kit-row activity-row" }, [pick, note, actions, gone]);
     let item = null;
     let controlsKey = null;
+    let goneKey = null;
+    let goneFold = null;
+    let goneSlot = null;
     // Selecting a row shows its log beside the list; clicking it again goes back to the running row's.
     pick.addEventListener("click", function () {
       if (item) { ctx.op("select", { id: item.id }); }
     });
+    /**
+     * "Log removed or moved" with the logs that remain, in the row. The run slot is kept (once made) so a click that
+     * still finds nothing says why in this row (the frame places the line in the slot named by the row's id).
+     */
+    function drawGone(next) {
+      if (!goneSlot) {
+        // One slot per row, always present: an open that fails after a race is answered here, never at the top.
+        goneSlot = kit.runSlot("row:" + next.id);
+        node.appendChild(goneSlot);
+      }
+      gone.hidden = !next.logGone;
+      if (!next.logGone) { goneKey = null; return; }
+      const left = Array.isArray(next.logsLeft) ? next.logsLeft : [];
+      const key = JSON.stringify(left);
+      if (key === goneKey) { return; }
+      goneKey = key;
+      gone.replaceChildren(el("p", { class: "kit-muted activity-gone-line", text: t("activity.tab.log_gone") }));
+      if (!left.length) {
+        // Nothing remains: the sentence says so, there is nothing to expand.
+        gone.appendChild(el("p", { class: "kit-muted activity-gone-line", text: t("activity.tab.logs_left.none") }));
+        return;
+      }
+      const list = el("ul", { class: "kit-rows activity-logs-left" });
+      kit.append(list, left.map(function (l) {
+        const when = l.at && !Number.isNaN(Date.parse(l.at)) ? new Date(l.at).toLocaleString() : "";
+        return el("li", { class: "kit-row" }, [
+          kit.button({ label: l.label, kind: "link", busyOnClick: false,
+            title: t("activity.tab.logs_left.open", { name: l.label }), onClick: function () { ctx.openRef(l.ref); } }),
+          when ? el("span", { class: "kit-muted", text: when }) : null
+        ]);
+      }));
+      // The shared fold and count pill (style guide 7.14); closed until the person opens it, remembered by row.
+      goneFold = kit.fold({ id: "activity-logs-left:" + next.id, title: t("activity.tab.logs_left.title"), children: [list] });
+      goneFold.update({ count: left.length, countLabel: kit.tp("activity.tab.logs_left.count", left.length) });
+      gone.appendChild(goneFold.node);
+    }
     return {
       node: node,
       /** Bring the row to a new state, changing only what changed. */
@@ -119,6 +162,7 @@
         kit.statusFrame(note, next.note && next.noteLevel === "attention" ? "attention" : null);
         pick.setAttribute("aria-pressed", next.id === selectedId ? "true" : "false");
         node.classList.toggle("is-selected", next.id === selectedId);
+        drawGone(next);
         const key = next.actions.join(",");
         if (key !== controlsKey) {
           controlsKey = key;
@@ -178,11 +222,6 @@
       }
     });
     parts[name].empty.hidden = items.length > 0;
-  }
-
-  /** The line under Finished when more ended today than are shown. */
-  function moreLine(count) {
-    return count > 0 ? t("activity.tab.finished_more", { n: kit.number(count) }) : "";
   }
 
   // Memory state to status level: working green, starting a spinner, a refusal or stop red, saving stopped amber.
@@ -322,8 +361,14 @@
       // The translation memory: one line for its state, a details line for the helper's reason, and the outbox count.
       parts.memory = memorySection();
       parts.note = el("p", { class: "activity-note", role: "status" });
-      parts.more = el("p", { class: "kit-muted activity-more" });
-      parts.finished.node.appendChild(parts.more);
+      // The rows beyond the first five finished today stay in this screen, in a fold under the list (the old line sent
+      // the person to the Logs tab). They are drawn like any other finished row, so Open Log and selection work.
+      parts.finishedRest = { list: el("ul", { class: "kit-rows activity-rows" }), empty: el("p", { hidden: true }) };
+      rows.finishedRest = new Map();
+      parts.moreFold = kit.fold({ id: "activity-finished-more", title: t("activity.tab.finished_more.title"),
+        children: [parts.finishedRest.list] });
+      parts.moreFold.node.hidden = true;
+      parts.finished.node.appendChild(parts.moreFold.node);
       parts.logTitle = el("h3", { class: "activity-title" });
       parts.logActions = el("div", { class: "kit-actions" });
       parts.logCut = el("p", { class: "kit-muted", text: t("activity.tab.log_cut") });
@@ -350,8 +395,10 @@
       parts.memory.update(state.memory || null);
       parts.note.textContent = noteLine(state.note);
       parts.note.hidden = !state.note;
-      parts.more.textContent = moreLine(state.finishedMore || 0);
-      parts.more.hidden = !state.finishedMore;
+      drawList("finishedRest", state.finishedRest || [], selectedId, ctx);
+      const more = state.finishedMore || 0;
+      parts.moreFold.node.hidden = !more;
+      if (more) { parts.moreFold.update({ count: more, countLabel: kit.tp("activity.tab.finished_more.count", more) }); }
       parts.others.update(state.others || null);
       drawLog(state.log, ctx);
       schedule(!!(state.log && state.log.live), ctx);

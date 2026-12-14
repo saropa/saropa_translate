@@ -19,7 +19,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { readFrom } from "../../logFile";
+import { describeLog, findLogs, readFrom } from "../../logFile";
 import { processRows } from "../../running";
 import { JobRow } from "../../types";
 import { nothingSet } from "../../services/afterRunAuto";
@@ -75,6 +75,13 @@ export interface ActivityItem {
   verdict: string | null;
   /** The token that opens the row's log (ctx.ref), or null when it has none. */
   logRef: string | null;
+  /**
+   * True when the row had a log file and it is no longer on disk (removed or moved). The row then has no Open Log and
+   * says so in place; `logsLeft` lists the logs that remain.
+   */
+  logGone: boolean;
+  /** The newest logs still on disk (only on a row whose own log is gone), each opened by its token. */
+  logsLeft: LogLeft[];
   /** Place in the line (0 is next), for a waiting helper job. */
   position: number | null;
   /**
@@ -85,6 +92,19 @@ export interface ActivityItem {
   /** The note's level: attention while a language is left out, else neutral information. */
   noteLevel: "attention" | "neutral";
 }
+
+/** One log that remains on disk, listed under a row whose own log is gone. */
+export interface LogLeft {
+  /** What ran, as the log's header says it. */
+  label: string;
+  /** Start time (ISO) or the file's write time. */
+  at: string;
+  /** The open token (ctx.ref): the screen never names a path. */
+  ref: string;
+}
+
+/** Most remaining logs listed under a row; the Logs tab holds the rest. */
+export const MAX_LOGS_LEFT = 10;
 
 /** The selected row's log beside the list. */
 export interface ActivityLog {
@@ -104,6 +124,8 @@ export interface ActivityView {
   finished: ActivityItem[];
   /** Finished rows beyond FINISHED_SHOWN today: they stay in the fold. */
   finishedMore: number;
+  /** Those rows themselves, drawn in a fold under Finished so nothing sends the person to the Logs tab. */
+  finishedRest: ActivityItem[];
   /** The background helper: whether it answers, and whether its line waits for Resume Line after it stopped. */
   helper: { known: boolean; held: boolean };
   /** The translation memory line: null while the helper reports none (not running, or older than the field). */
@@ -185,8 +207,11 @@ function todayStart(nowMs: number): number {
 }
 
 /** A row of one window run (the run service's RunState). */
-function fromRun(run: RunState): ActivityItem {
+function fromRun(run: RunState, ctx: TabContext, logsOf: () => LogLeft[]): ActivityItem {
   const state = run.phase === "running" ? "running" : run.phase === "paused" ? "paused" : run.phase;
+  // The run's log file, checked once per state build (a cheap stat): a file that is gone gets no Open Log link.
+  const file = ctx.runLog?.(run.id) ?? null;
+  const logGone = !!file && !fs.existsSync(file);
   const translation = !!run.pausable;
   const actions: string[] = [];
   if (state === "running") {
@@ -201,7 +226,11 @@ function fromRun(run: RunState): ActivityItem {
   } else if (state === "paused") {
     actions.push("resume", "stop");
   }
-  actions.push("openLog");
+  // Open Log only where it can open: never for a log that is gone, and never for an ended run that wrote none
+  // (a click on it could only fail). A run still going may not have opened its log yet, so it keeps the button.
+  if (!logGone && (file || state === "running" || state === "paused")) {
+    actions.push("openLog");
+  }
   // The speed the run service measured (texts and words over working time): no figure until it has one.
   const speed = state === "running" ? run.speed : undefined;
   const perMinute = speed && speed.ms > 0 ? (speed.words > 0 ? speed.words : speed.texts) * 60_000 / speed.ms : 0;
@@ -215,7 +244,8 @@ function fromRun(run: RunState): ActivityItem {
     item: run.text && run.textLanguage ? `${run.textLanguage}: ${run.text}` : run.step ?? null,
     startedAt: run.startedAt ?? null, endedAt: run.endedAt ?? null,
     pace: perMinute > 0 ? { perMinute: Math.round(perMinute), unit: speed!.words > 0 ? "words" : "texts", endsAt } : null,
-    translation, actions, verdict: run.summary ?? null, logRef: null, position: null, note: null, noteLevel: "neutral",
+    translation, actions, verdict: run.summary ?? null, logRef: null, logGone, logsLeft: logGone ? logsOf() : [],
+    position: null, note: null, noteLevel: "neutral",
   };
 }
 
@@ -233,7 +263,9 @@ function startedByOf(job: JobRow): StartedBy {
 }
 
 /** A row of one background helper job (jobs.v2, or an older helper's jobs.v1). */
-function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
+function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => LogLeft[]): ActivityItem {
+  // A job's log that is no longer on disk: no Open Log link, the row says so in place (see fromRun).
+  const logGone = !!job.log && !fs.existsSync(job.log);
   const state = (["running", "queued", "paused", "done", "failed", "stopped"].includes(job.state) ? job.state : "queued") as ActivityItem["state"];
   const kind = job.kind ?? "strings";
   const translation = kind === "strings" || kind === "translate" || kind === "redo";
@@ -256,7 +288,7 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
   } else if (state === "paused") {
     actions.push("resume", "up", "down", "cancel");
   }
-  if (job.log) {
+  if (job.log && !logGone) {
     actions.push("openLog");
   }
   // Why it waits: the helper's line held, the go-ahead missing, paused by the person, next, or a background job.
@@ -282,15 +314,40 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean): ActivityItem {
     done, total, item, startedAt: job.started_at ?? null, endedAt: ENDED.has(state) ? job.updated_at ?? null : null,
     pace, translation, actions,
     verdict: state === "failed" ? job.cause ?? null : result?.verdict ?? null,
-    logRef: job.log ? ctx.ref(job.log) : null, position: state === "queued" || state === "paused" ? job.position ?? null : null,
+    logRef: job.log && !logGone ? ctx.ref(job.log) : null, logGone, logsLeft: logGone ? logsOf() : [], position: state === "queued" || state === "paused" ? job.position ?? null : null,
     note: [skipped, tried].filter(Boolean).join(" ") || null, noteLevel: job.skipped?.length ? "attention" : "neutral",
   };
 }
 
+/**
+ * The newest logs still on disk (the same folders the Logs tab reads), each with its open token. Listed under a row whose
+ * own log is gone, so the person sees what remains without leaving the row. A read that fails lists none.
+ */
+function remainingLogs(ctx: TabContext): LogLeft[] {
+  try {
+    return findLogs(ctx.logFolders?.() ?? [], MAX_LOGS_LEFT).map((file) => {
+      const info = describeLog(file);
+      return { label: info.what, at: info.at, ref: ctx.ref(file) };
+    });
+  } catch (err) {
+    ctx.log?.(`activity: listing the remaining logs failed: ${String((err as Error)?.message || err)}`);
+    return [];
+  }
+}
+
 /** Every row from both sources, before they are split into Now, Waiting and Finished. */
 function allItems(ctx: TabContext): ActivityItem[] {
-  // A run that went into the helper's line (Activity plan Step 5) is listed once, as its helper job.
-  const runs = (ctx.allRuns?.() ?? []).filter((run) => !run.jobId).map(fromRun);
+  // The logs that remain on disk, listed once per build and only when some row's own log is gone.
+  let remaining: LogLeft[] | null = null;
+  const left = (): LogLeft[] => {
+    if (!remaining) {
+      remaining = remainingLogs(ctx);
+    }
+    return remaining;
+  };
+  // A run that went into the helper's line (Activity plan Step 5) is listed once, as its helper job. A reported line (a line
+  // about a click that did not finish, RunService.report) is not a job and is never listed.
+  const runs = (ctx.allRuns?.() ?? []).filter((run) => !run.jobId && !run.reported).map((run) => fromRun(run, ctx, left));
   const open = ctx.jobs?.() ?? [];
   // The first queued job in run order is "Next"; the rest wait behind it.
   const firstQueued = [...open].filter((j) => j.state === "queued").sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
@@ -298,7 +355,7 @@ function allItems(ctx: TabContext): ActivityItem[] {
   // and leaves no row, as it left no bar when it ran in the window (afterRunAuto.nothingSet).
   const ended = (ctx.endedJobs?.() ?? []).filter((j) => !(j.kind === "after_run" && j.state === "done"
     && nothingSet((j.result as { json?: unknown } | null | undefined)?.json)));
-  const jobs = [...open, ...ended].map((j) => fromJob(j, ctx, j === firstQueued));
+  const jobs = [...open, ...ended].map((j) => fromJob(j, ctx, j === firstQueued, left));
   // A job listed twice (open, then ended between two reads) shows once, as its newest state.
   const seen = new Set<string>();
   return [...runs, ...jobs].filter((item) => !seen.has(item.id) && !!seen.add(item.id));
@@ -371,6 +428,7 @@ export function activityView(ctx: TabContext, nowMs: number = Date.now()): Activ
   const known = !!doc;
   return {
     now, waiting, finished: finished.slice(0, FINISHED_SHOWN), finishedMore: Math.max(finished.length - FINISHED_SHOWN, 0),
+    finishedRest: finished.slice(FINISHED_SHOWN),
     helper: { known, held: waiting.some((i) => i.why === "held") },
     memory: memoryLine(doc?.memory),
     log: logView(ctx, logRow(ctx, items)),

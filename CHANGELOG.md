@@ -47,6 +47,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
 
 ### Fixed
+- Activity: a run or job whose log file is gone no longer shows Open Log; the row says "Log removed or moved" in place with the logs that remain listed under a count pill, a failed open is said in the clicked row and never becomes a Failed job row or a top banner, the rows past the first five finished today open in a fold instead of pointing to the Logs tab, and Repair's "edit them on the Problems tab" result gets an Open Problems button.
 - Compare Models now lists each smaller Qwen 4 build that is not on this PC and fits it (for example UD-Q3_K_XL, 30.9 GB) as its own row under Not downloaded, with a one-click Download for exactly that build.
 - Regional English no longer reads as Not set up when regional English files exist in the project but not in its settings: the card says Found on disk, not set up and offers Add Found Regional English (or, for a folder no file set covers, says to add that folder on Setup > Languages)
 - Setup > Settings now shows the background helper's refusal (started from an AI agent session) even with the idle switch off, with Stop Background Helper beside it, instead of "Background helper running" and "Ready. Nothing needs attention."

@@ -179,6 +179,11 @@ export interface RunState {
    * for Resume (kept across editor restarts by the run service).
    */
   phase: "running" | "done" | "failed" | "stopped" | "paused";
+  /**
+   * True for a line that only says a click did not finish or found nothing to open (RunService.report). It is shown
+   * in the clicked card but is not a job: Activity never lists it as a Failed row.
+   */
+  reported?: boolean;
   /** The run can be paused (a real translation run): the run bar offers Pause beside Stop. */
   pausable?: boolean;
   /** Pause was pressed; the run is finishing the texts already sent to the model. */

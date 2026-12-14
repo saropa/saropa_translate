@@ -1382,7 +1382,9 @@ export class RunService {
     }
     const now = this.deps.now().toISOString();
     const id = this.deps.newId();
-    const state: RunState = { id, tab, label, phase: "failed", startedAt: now, endedAt: now, summary };
+    // notice: a line about a click, not a job. Fix: it was listed in Activity as a Failed row named after the click
+    // ("Open"); Activity skips notices, while the bar still draws it in the clicked card.
+    const state: RunState = { id, tab, label, phase: "failed", startedAt: now, endedAt: now, summary, reported: true };
     // A click that threw is still reported in the card of the control that was clicked.
     if (anchor) {
       state.anchor = anchor;
