@@ -969,6 +969,8 @@ export class ScreenHost {
     this.sendTab("activity", true);
     // Finish says when a helper job is writing this project's files, so it follows the jobs too.
     this.sendTab("finish", true);
+    // Setup > Projects badges the row whose job is running (jobs.v2 project), so it follows the same polls.
+    this.sendTab("projects", true);
   }
 
   /** The installed version changed under this window: every open screen takes its header and tab again. */

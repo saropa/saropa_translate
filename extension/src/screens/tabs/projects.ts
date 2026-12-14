@@ -19,7 +19,8 @@
  *   - idle runs on but unable to start: one line with Open Settings, where the idle card names the cause;
  *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open (another project) or
  *     Open Languages (this window's), where it is fixed.
- * Off, and idle runs being off, are neutral: nothing is wrong.
+ * Off, idle runs being off, and a row's "Running" badge (a helper job of that project is at work) are neutral:
+ * nothing is wrong, so none has a fix.
  *
  * No vscode import: the host hands in openProject (extension.ts) and the tests a fake.
  */
@@ -47,6 +48,13 @@ export interface ProjectRow {
    * waiting: an idle job waits; nothing: nothing to translate; blocked_*: no job could be made (fix: Open).
    */
   idle: "waiting" | "nothing" | "blocked_changes" | "blocked_unreadable" | null;
+  /**
+   * True while a helper job of this project is running (jobs.v2 `project` equals the registry name, the same
+   * match Activity shows). Neutral info: nothing is wrong, so it carries no fix.
+   */
+  running: boolean;
+  /** The running job's current item (the text Activity shows beside its row), or null when it has none. */
+  runningItem: string | null;
 }
 
 /** The result line of the last click on a row (codes the screen turns into words; `text` is the tool's reason). */
@@ -176,6 +184,21 @@ function idleOf(ctx: TabContext, name: string, on: boolean): ProjectRow["idle"] 
   }
 }
 
+/**
+ * The running helper job of one project, or null. The match is the job's `project` against the registry name,
+ * as Activity labels its rows; only state "running" counts (queued and paused jobs are not at work).
+ */
+function runningJobOf(ctx: TabContext, name: string): { item: string | null } | null {
+  const job = (ctx.jobs?.() ?? []).find((j) => j.state === "running" && j.project === name);
+  if (!job) {
+    return null;
+  }
+  // The same current-item text Activity builds from progress.item (text and key); no bar, pace or percent here
+  // (style guide 2.6: progress lives on Activity only).
+  const item = job.progress?.item ? [job.progress.item.text, job.progress.item.key].filter(Boolean).join(": ") || null : null;
+  return { item };
+}
+
 /** The view model. */
 function state(ctx: TabContext): ProjectsView {
   const idleSetting = ctx.setting ? ctx.setting(IDLE_SETTING) : undefined;
@@ -203,8 +226,10 @@ function state(ctx: TabContext): ProjectsView {
   // The tool lists projects in priority order already; the rank it sends is kept, the position is the fallback.
   const rows = list.projects.map((p, i): ProjectRow => {
     const on = activeOf(ctx, p);
+    const job = runningJobOf(ctx, p.name);
     return { name: p.name, folder: p.path, rank: typeof p.rank === "number" ? p.rank : i + 1, on,
-      here: here !== null && projectKey(p.path) === here, canUp: i > 0, canDown: i < n - 1, idle: idleOf(ctx, p.name, on) };
+      here: here !== null && projectKey(p.path) === here, canUp: i > 0, canDown: i < n - 1, idle: idleOf(ctx, p.name, on),
+      running: !!job, runningItem: job?.item ?? null };
   });
   return { ...base, status: "ok", checkedAt: list.at, error: list.error, lastGood: !list.ok, retrying, rows };
 }
@@ -340,8 +365,9 @@ export const controller: TabController = {
   checks: ["prereq", "settings"],
   controls,
   state,
-  // No number in the sidebar or the tab strip (style guide 2.2 counts four tabs only).
-  count: () => null,
+  // The number of registered projects: the sidebar's Projects entry shows it as a plain count pill (sidebarModel
+  // COUNTED_TABS, unit in its tooltip). Null while the list is unread or failed, so a failed read shows no 0.
+  count: (ctx) => listOf(ctx).projects?.length || null,
   handle,
   /** Every click's result line is drawn in the row that owns it, so no anchor is needed for a run bar. */
   anchor: () => null,

@@ -29,6 +29,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    default. Entries are icon plus name. The only extra text is:
    - a count that asks for attention (Translate, Review, Commit, Problems), with its unit in the
      tooltip (Commit counts the translation files changed since the last commit; Problems has the error icon);
+   - plain information, never a warning: the Projects entry's count of registered projects (tool-wide, shown with no folder open);
    - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
      sentence in the tooltip; the click opens the home, where the fix button is;
    - the **Activity** entry at the top of the Translate section, which opens Translate > Activity (the one

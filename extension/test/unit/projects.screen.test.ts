@@ -168,4 +168,17 @@ describe("projects screen", () => {
     sw.click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "include", args: { name: "a", on: true } });
   });
+
+  it("draws a neutral Running badge only on the row whose job runs, with its current item", () => {
+    const rows = [
+      { name: "b", folder: "D:\\src\\b", rank: 1, on: true, here: false, canUp: false, canDown: true, idle: null, running: true, runningItem: "Hallo: greeting" },
+      { name: "a", folder: "D:\\src\\a", rank: 2, on: false, here: true, canUp: true, canDown: false, idle: null, running: false, runningItem: null },
+    ];
+    const s = show(view({ rows }));
+    const badges = s.screen.findAll((e) => e.getAttribute("class") === "projects-running");
+    assert.deepEqual(badges.map((b) => b.textContent), ["Running"]);
+    assert.ok(s.screen.textContent.includes("Hallo: greeting"));
+    // Neutral info: no status icon or warning marker rides on the badge, so it needs no fix button.
+    assert.equal(s.screen.findAll((e) => /attention|problem/.test(e.getAttribute("class") || "")).length, 0);
+  });
 });

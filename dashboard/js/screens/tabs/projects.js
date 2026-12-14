@@ -125,7 +125,10 @@
         el("span", { class: "projects-name" }, [
           el("span", { class: "kit-muted projects-rank", text: t("projects.row.rank", { rank: row.rank }) }),
           el("strong", { text: row.name }),
-          row.here ? el("span", { class: "kit-muted", text: t("projects.row.here") }) : null
+          row.here ? el("span", { class: "kit-muted", text: t("projects.row.here") }) : null,
+          // Neutral info while a helper job of this project runs: the badge, then the job's current item when Activity has one.
+          row.running ? el("span", { class: "projects-running", title: t("projects.row.running_tip"), text: t("projects.row.running") }) : null,
+          row.running && row.runningItem ? el("span", { class: "kit-muted", text: row.runningItem }) : null
         ]),
         switchOf(row, state, ctx),
         el("span", { class: "projects-moves" }, [up, down,

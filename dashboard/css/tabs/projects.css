@@ -20,6 +20,15 @@
 .projects-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .projects-name { display: inline-flex; flex: 1 1 200px; align-items: baseline; gap: 8px; min-width: 0; }
 .projects-rank { min-width: 24px; }
+/* The "Running" badge: neutral info in the same quiet look as the count pill (muted text on a faint fill), never a status color. */
+.projects-running {
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--screen-hover);
+  color: var(--screen-muted);
+  font-size: var(--text-label);
+  line-height: 16px;
+}
 /* A folder path reads as code and breaks anywhere, so a long path never scrolls the page sideways. */
 .projects-path { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
 .projects-switch { display: inline-flex; align-items: center; gap: 8px; }

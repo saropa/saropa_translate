@@ -562,12 +562,14 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.deepEqual([open.level, open.count], ["attention", ""]);
   });
 
-  it("only Translate, Review, Commit and Problems show a number, each with its unit in the tooltip", () => {
-    assert.deepEqual([...COUNTED_TABS].sort(), ["finish", "problems", "review", "translate"]);
+  it("only Translate, Review, Commit, Problems and Projects show a number, each with its unit in the tooltip", () => {
+    assert.deepEqual([...COUNTED_TABS].sort(), ["finish", "problems", "projects", "review", "translate"]);
     // Every tab offers a number; only the five counted ones may show it.
     const tabs = TAB_IDS.map((id) => ({ id, count: 1 }));
     const s = sidebarState(input({ project: totals(1, 0, 0) }, { tabs }), t).entries;
-    assert.deepEqual(TAB_IDS.filter((id) => s[id].count).sort(), ["finish", "problems", "review", "translate"]);
+    assert.deepEqual(TAB_IDS.filter((id) => s[id].count).sort(), ["finish", "problems", "projects", "review", "translate"]);
+    // Projects counts the registered projects, named in its tooltip (plain info: no status, no fix).
+    assert.match(s.projects.tooltip, /\n1 registered project(\n|$)/);
     // UX redesign 7.1 ("Commit 3"): the Commit row's unit is the translation files waiting for a commit.
     assert.match(s.finish.tooltip, /\n1 translation file changed since the last commit(\n|$)/);
     // One of each has its own sentence ("1 texts" is wrong English), and no language count is shown unknown.

@@ -79,7 +79,7 @@ export function sections(t: Translate): Section[] {
       // What the project does once translations are written (publish, code generation): off until the owner turns a step on.
       { tab: "after", icon: "tasklist", label: t("After Translating") },
       { tab: "settings", icon: "settings-gear", label: t("Settings") },
-      // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. No number.
+      // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. Its count pill is the registered projects.
       { tab: "projects", icon: "list-ordered", label: t("Projects") },
       // Optional; the tooltip says so (plan 4.1). W10 (UX redesign 7.6): last, after the steps every setup needs; it
       // sat third, between Languages and Settings, and read as a required step.
@@ -328,7 +328,8 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
  * else gets a number: a Settings or Overview count in a unit nobody could name read as noise.
  */
 // Fix (UX redesign 7.1, "Commit 3"): Commit joins the counted tabs with the translation files waiting for a commit.
-export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "finish", "problems"];
+// Projects joins with the number of registered projects: plain information, so no status and no fix.
+export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "finish", "problems", "projects"];
 
 /**
  * The tooltip line that names a number's unit, so "499" beside Translate is never a guess. One text has
@@ -354,6 +355,9 @@ function unitLine(tab: TabId, count: number, languages: number | undefined, warn
       // The Commit row's unit: translation files changed since the last commit (UX redesign 7.3 wording).
       return count === 1 ? t("1 translation file changed since the last commit")
         : t("{count} translation files changed since the last commit", { count: n });
+    case "projects":
+      // The Projects row's unit: projects in the tool-wide registry.
+      return count === 1 ? t("1 registered project") : t("{count} registered projects", { count: n });
     case "problems":
       // With the gear option on, the number also holds texts that may be wrong, and the unit says so.
       if (warnings) {
@@ -399,8 +403,9 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     // Fix (plan 2.3): Translate showed the project's missing slots summed over every language (190,740),
     // while its tab showed what the next run does (499); the row now shows the tab's number.
     let count: number | null = !COUNTED_TABS.includes(tab) ? null : tab === "problems" ? problems : own?.count ?? null;
-    // Without a folder there is no project, so no number may linger from the last one.
-    if (!input.folder) {
+    // Without a folder there is no project, so no number may linger from the last one. Projects is tool-wide
+    // (the registry, not the open folder), so its count stands with no folder open.
+    if (!input.folder && tab !== "projects") {
       count = null;
     }
     let judged: Judged | null = null;

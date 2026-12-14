@@ -13,6 +13,8 @@
   "projects.row.here": "This window",
   "projects.row.switch": "Background runs",
   "projects.row.switch_name": "Background runs for {name}",
+  "projects.row.running": "Running",
+  "projects.row.running_tip": "A background job for this project is running. Activity shows its progress.",
   "projects.row.on": "On",
   "projects.row.off": "Off",
   "projects.row.saving": "Saving...",

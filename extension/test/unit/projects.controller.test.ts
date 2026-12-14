@@ -37,7 +37,7 @@ function settings(projects: ListedProject[] | null, ok = true): CheckResult<Sett
 
 /** The controller's context with a fake run, a fake Open and an optional idle view. */
 function harness(options: { list?: CheckResult<SettingsData> | null; outcome?: Partial<RunOutcome>; idle?: IdleRunsView;
-  idleSetting?: boolean; open?: boolean } = {}) {
+  idleSetting?: boolean; open?: boolean; jobs?: unknown[] } = {}) {
   const runs: string[][] = [];
   const opened: string[] = [];
   const requested: string[] = [];
@@ -52,6 +52,7 @@ function harness(options: { list?: CheckResult<SettingsData> | null; outcome?: P
     },
     askConfirm: () => "c1", confirmData: () => null, clicked: false,
     ref: (file) => "ref:" + file, refresh: () => undefined, memory: {},
+    ...(options.jobs ? { jobs: () => options.jobs as never[] } : {}),
     setting: (key) => (key === "run.backgroundWhenIdle" ? options.idleSetting ?? false : undefined),
     ...(options.idle ? { idleRuns: { view: () => options.idle as IdleRunsView, retry: async () => undefined } } : {}),
     ...(options.open === false ? {} : { openProject: async (p: string) => { opened.push(p); return true; } }),
@@ -122,6 +123,25 @@ describe("projects tab", () => {
     // b got its job (no reason); c cannot (fix: Open); a is off, so the row says nothing about idle runs.
     assert.deepEqual(s.rows.map((r) => [r.name, r.idle]), [["b", "waiting"], ["a", null], ["c", "blocked_changes"]]);
     assert.equal(s.idleOn, true);
+  });
+
+  it("marks the project whose helper job is running, from the job's project name", () => {
+    const jobs = [
+      { job_id: "j1", project: "c", state: "running", progress: { item: { text: "Hallo", key: "greeting" } } },
+      // Queued and finished jobs are not at work; another project's name matches nothing here.
+      { job_id: "j2", project: "b", state: "queued" },
+      { job_id: "j3", project: "a", state: "done" },
+    ];
+    const s = harness({ jobs }).state();
+    assert.deepEqual(s.rows.map((r) => [r.name, r.running, r.runningItem]), [["b", false, null], ["a", false, null], ["c", true, "Hallo: greeting"]]);
+    // Without a helper (no jobs source) nothing runs.
+    assert.deepEqual(harness().state().rows.map((r) => r.running), [false, false, false]);
+  });
+
+  it("counts the registered projects for the sidebar pill, and none while the list is unread or failed", () => {
+    assert.equal(controller.count(harness().ctx), 3);
+    assert.equal(controller.count(harness({ list: null }).ctx), null);
+    assert.equal(controller.count(harness({ list: settings(null, false) }).ctx), null);
   });
 
   it("claims no idle state while idle runs cannot start", () => {
