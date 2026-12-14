@@ -323,7 +323,9 @@ export interface TranslateState {
     /** How the last Add Found Regional English ended, shown in the regional card; absent until one ran. */
     foundNote?: { level: "ok" | "problem"; line: string; logRef?: string | null };
     /** True while Add Found Regional English runs, so the button cannot be pressed twice. */
-    foundBusy?: boolean }) | null;
+    foundBusy?: boolean;
+    /** Opaque open tokens of the uncovered folders (key: project-relative folder), so the card can link them. */
+    folderRefs?: Record<string, string> }) | null;
   regionalError: LogView | null;
   /**
    * WS27: regional versions of other languages (translateVarieties.ts): per language and version the notes
@@ -1190,6 +1192,7 @@ export function translateState(ctx: TabContext): TranslateState {
       ...(facts.regional.found?.length ? { found: facts.regional.found } : {}),
       ...(ctx.memory.regionalFoundNote ? { foundNote: ctx.memory.regionalFoundNote as NonNullable<TranslateState["regional"]>["foundNote"] } : {}),
       ...(ctx.memory.regionalFoundBusy ? { foundBusy: true } : {}),
+      ...folderRefsOf(ctx, facts.regional.found),
       ...(varietyTags(facts).region.length || varietyTags(facts).script.length ? { otherLanguages: true } : {}) } : null,
     varieties: varietiesView(ctx),
     varietyRefusal: varietyRefusal(ctx),
@@ -2028,6 +2031,122 @@ async function addFoundRegional(ctx: TabContext): Promise<void> {
   }
 }
 
+/**
+ * Open tokens for the folders no file set covers, so the card links each one (they open in the file manager). The
+ * screen never sees a path: it only names a token this tab issued. Empty without a project folder or such folders.
+ */
+function folderRefsOf(ctx: TabContext, found: { folder: string; covered: boolean }[] | undefined): { folderRefs?: Record<string, string> } {
+  const root = ctx.project?.folder;
+  const loose = (found || []).filter((f) => !f.covered);
+  if (!root || !loose.length) {
+    return {};
+  }
+  const base = root.replace(/[\\/]+$/, "");
+  const refs: Record<string, string> = {};
+  for (const f of loose) {
+    // "" is the project's top folder, keyed "." as the card draws it.
+    refs[f.folder || "."] = ctx.ref(f.folder ? `${base}/${f.folder}` : base);
+  }
+  return { folderRefs: refs };
+}
+
+/**
+ * Set Up This Folder: regional English files sit in a folder no file set reads. One `projconf change --op
+ * add-folder-set` adds a file set for that folder (file-name shape from the folder's files or the project's own
+ * sets) and the found languages, then the settings are saved to the project when it has its own settings file.
+ * The change and the save each keep a backup run; the card offers one Undo that takes both back, newest first
+ * (reversible actions run on the click, never behind a confirm: plan 6b and 9.8). The folder comes from the click
+ * but is only accepted when the tool's own scan reports it found and uncovered, so a stale or forged value
+ * changes nothing and the card says so. Every ending sets a note, so the click is never silent.
+ */
+async function setUpFoundFolder(args: unknown, ctx: TabContext): Promise<void> {
+  const root = ctx.project?.folder;
+  const asked = (args as { folder?: unknown } | null)?.folder;
+  const folder = typeof asked === "string" ? asked : "";
+  const found = (dataOf(ctx.check<TranslateFacts>("flutter"))?.regional?.found || []).filter((f) => !f.covered && f.folder === folder);
+  const locales = found.map((f) => f.locale);
+  const where = folder ? ctx.t("the folder {folder}", { folder }) : ctx.t("the project's top folder");
+  const note = (level: "ok" | "problem", line: string, logRef?: string | null): void => {
+    ctx.memory.regionalFoundNote = { level, line, ...(logRef ? { logRef } : {}) };
+  };
+  // A stale button: the folder was set up meanwhile or its files are gone. The card says so; nothing runs.
+  if (!root || !locales.length) {
+    note("problem", ctx.t("This folder has no regional English waiting to be set up. The screen is read again."));
+    ctx.requestCheck("flutter", "regional English folder");
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.regionalFoundBusy = true;
+  delete ctx.memory.regionalFoundNote;
+  clearUndo(ctx, VARIETY_ANCHOR);
+  ctx.refresh();
+  // try/finally: a run that throws must not leave the busy flag set, which would keep the button disabled for good.
+  try {
+    const project = dataOf(ctx.check<TranslateFacts>("flutter"))?.project || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx);
+    const changed = await ctx.run({ label: ctx.t("Setting up {folder}", { folder: folder || "." }), script: "translate",
+      args: ["projconf", root, "change", "--op", "add-folder-set", "--value", folder || ".", "--json"], log: "onFailure", resultInTab: true });
+    // Stopped by the person: nothing changed and the card reads as before.
+    if (changed.reason === "cancel") {
+      return;
+    }
+    const change = changed.json as ProjectConfigChange | null;
+    let failure: { line: string; log?: string | null } | null = null;
+    const runs: string[] = [];
+    if (change?.refused?.length) {
+      // The generic "invalid value" says nothing here; the card gives what failed, why and what to do in its own words.
+      const r = change.refused[0];
+      failure = { line: r.reason_key === "projconf.refused.invalid_value"
+        ? ctx.t("{where} could not be set up: no file set can be made from its files, or it was set up already. Open Languages and add the file set there.", { where })
+        : r.reason };
+    } else if (!changed.ok) {
+      failure = { line: changed.summary || ctx.t("{where} could not be set up. Open the log, then try again.", { where }), log: changed.log };
+    } else if (change?.backup_run) {
+      runs.push(change.backup_run);
+    }
+    // The change lives in the tool's copy until saved; a project with its own settings file needs the save.
+    if (!failure && change?.needs_save) {
+      const saved = await ctx.run({ label: ctx.t("Saving the project's languages"), script: "translate",
+        args: ["projconf", root, "save", "--apply", "--json"], log: "onFailure", resultInTab: true });
+      const doc = saved.json as { refused?: { reason: string }[]; backup_run?: string } | null;
+      if (doc?.refused?.length) {
+        failure = { line: doc.refused[0].reason };
+      } else if (!saved.ok) {
+        failure = { line: saved.summary || ctx.t("{where} was set up but not saved to the project. Open the log, then try again.", { where }), log: saved.log };
+      } else if (doc?.backup_run) {
+        // Newest first: the save is taken back before the change it saved.
+        runs.unshift(doc.backup_run);
+      }
+    }
+    if (failure) {
+      note("problem", failure.line, failure.log ? ctx.ref(failure.log) : null);
+    } else {
+      const known = languageNames(ctx);
+      const named = locales.map((l) => {
+        try {
+          return known.get(l) || new Intl.DisplayNames(["en"], { type: "language" }).of(l) || l;
+        } catch {
+          // A tag the platform cannot read shows as itself.
+          return l;
+        }
+      });
+      note("ok", ctx.t("Set up {where} and added {languages}. Regional English now follows the spelling rules for them.", { where, languages: named.join(", ") }));
+    }
+    // Whatever was written can be taken back, also when a later step failed.
+    if (runs.length) {
+      offerUndo(ctx, VARIETY_ANCHOR, { run: runs[0], project, parts: runs, recheck: ["flutter", "projconf", "project"],
+        // Only the tool's own copy changed when no save followed: Undo then needs no project approval.
+        ...(change?.needs_save ? {} : { toolCopyOnly: true as const }),
+        text: ctx.t("The project's settings before this change are kept as a backup."),
+        done: ctx.t("Undone: the file set and the languages are removed again.") });
+    }
+    ctx.requestCheck("projconf", "regional English folder set up");
+    ctx.requestCheck("flutter", "regional English folder set up");
+  } finally {
+    ctx.memory.regionalFoundBusy = false;
+    ctx.refresh();
+  }
+}
+
 /** The card (data-anchor) of the Flutter text list: its update, Undo and run bar show there. */
 const LIST_CARD = "list";
 /** The one-click key of Update Flutter Text List. */
@@ -2469,6 +2588,7 @@ export const controller: TabController = {
         return "translate";
       case "regional":
       case "regionalAddFound":
+      case "regionalSetUpFolder":
         return "regional";
       case "manifest":
       case "manifestFolder":
@@ -2594,6 +2714,8 @@ export const controller: TabController = {
       ctx.refresh();
     } else if (op === "regionalAddFound") {
       await addFoundRegional(ctx);
+    } else if (op === "regionalSetUpFolder") {
+      await setUpFoundFolder(args, ctx);
     } else if (op === "manifestFolder" || op === "manifestTemplate") {
       // The shared store (manifestPlace.ts): the same choice Setup > Languages shows and changes.
       await pickManifestPlace(ctx, op === "manifestFolder");

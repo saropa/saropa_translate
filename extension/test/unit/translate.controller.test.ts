@@ -2317,3 +2317,61 @@ describe("registered languages carry an Undo button", () => {
     assert.equal(undoLine(c, "lang:bg"), null);
   });
 });
+
+describe("regional English found on disk: Set Up This Folder", () => {
+  /** Regional files in a folder no file set reads, invented names; the project has no regional language yet. */
+  const loose = () => facts([["de", "missing", 1]], { regional: { locales: [], writes: 0, create: [], changes: [], errors: 0,
+    found: [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "assets/words", covered: false }] } });
+
+  it("shows one Set Up This Folder per folder, with a link to the folder", async () => {
+    const r = await rig({ facts: loose });
+    const found = r.state().regional!;
+    assert.deepEqual(found.found!.map((f) => f.folder), ["assets/words", "assets/words"]);
+    assert.deepEqual(Object.keys(found.folderRefs!), ["assets/words"]);
+  });
+
+  it("changes the settings in one command, saves, and offers one Undo for both backups", async () => {
+    const r = await rig({ facts: loose });
+    const done = r.op("regionalSetUpFolder", { folder: "assets/words" });
+    await flush(30);
+    assert.deepEqual(r.spawn.last.args.slice(1), ["projconf", FOLDER, "change", "--op", "add-folder-set", "--value", "assets/words", "--json"]);
+    r.spawn.last.child.out(JSON.stringify({ schema: "project-config-change.v1", applied: true, op: "add-folder-set", value: "assets/words",
+      refused: [], needs_save: true, backup_run: "projconf-change-1", view: {} }));
+    r.spawn.last.child.close(0);
+    await flush(30);
+    assert.deepEqual(r.spawn.last.args.slice(1), ["projconf", FOLDER, "save", "--apply", "--json"]);
+    r.spawn.last.child.out(JSON.stringify({ schema: "project-config-save.v1", diff: [], written: "c", refused: [], backup_run: "projconf-save-2" }));
+    r.spawn.last.child.close(0);
+    await done;
+    await flush(30);
+    const state = r.state();
+    assert.match(state.regional!.foundNote!.line, /Set up the folder assets\/words and added .*English \(UK\).*Regional English now follows/);
+    assert.equal(state.regional!.foundNote!.level, "ok");
+    // One Undo: the save is taken back first, then the change it saved.
+    assert.ok(state.regionalUndo, "the card offers Undo");
+  });
+
+  it("a refusal says what failed and what to do in the card, and offers no Undo", async () => {
+    const r = await rig({ facts: loose });
+    const done = r.op("regionalSetUpFolder", { folder: "assets/words" });
+    await flush(30);
+    r.spawn.last.child.out(JSON.stringify({ schema: "project-config-change.v1", applied: false, op: "add-folder-set", value: "x",
+      refused: [{ reason_key: "projconf.refused.invalid_value", reason: "That value is not valid." }], view: {} }));
+    r.spawn.last.child.close(1);
+    await done;
+    await flush(30);
+    const note = r.state().regional!.foundNote!;
+    assert.equal(note.level, "problem");
+    assert.match(note.line, /could not be set up.*Open Languages/);
+    assert.equal(r.state().regionalUndo ?? null, null);
+  });
+
+  it("a stale click for a folder the tool did not report runs nothing", async () => {
+    const r = await rig({ facts: loose });
+    const before = r.spawn.calls.length;
+    await r.op("regionalSetUpFolder", { folder: "not/reported" });
+    await flush(30);
+    assert.equal(r.spawn.calls.length, before);
+    assert.equal(r.state().regional!.foundNote!.level, "problem");
+  });
+});

@@ -102,7 +102,7 @@ from hub.settings import lock, paths, register, registry
 # ``show`` reports which plural checks each language gets (Setup > Languages), read from the validator's own tables.
 from hub.validate import cldr_plurals
 # The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
-from hub.variants import settings_rows
+from hub.variants import ondisk, settings_rows
 from hub.write import file_undo
 from hub.write.backup import BackupError, default_root
 
@@ -135,6 +135,9 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # Setup checks (Problems): point a resource that sits in an example or dependency folder at the
               # project's own folder, and add the languages found on disk to the project's list; each one change.
               "point-resource", "add-locales",
+              # Regional English files found in a folder no resource reads: add a file set for that folder and
+              # the found languages in one change (one backup run, one Undo).
+              "add-folder-set",
               # What the product is and who uses it, sent in every translation request (``context``).
               "set-app-description", "set-app-audience",
               # A website project: the catalogs a translation run skips (resource ``exclude_catalogs``).
@@ -208,7 +211,8 @@ CHANGE_RUN_PREFIX = "projconf-change"
 # tool's copy of the settings, so a whole-file backup of that copy takes them back exactly.
 # add-resource and add-resources joined them (plan 9.8): Add to Settings and Add All asked first although the
 # change is the same kind of tool-copy edit.
-UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources", "point-resource", "add-locales")
+UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources", "point-resource", "add-locales",
+                   "add-folder-set")
 # The project's level history (project-relative), which a save that marks texts outdated appends to.
 SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
@@ -1013,6 +1017,41 @@ def _add_resource(data: dict, value: str, found: list[detect.Detected]) -> None:
     data["resources"] = [*data.get("resources", []), entry]
 
 
+def _add_folder_set(data: dict, value: str, folder: Path) -> None:
+    """``FOLDER``: add a file set for a folder of regional English files no resource reads, and those languages.
+
+    Only a folder the tool itself reports as found and uncovered (``ondisk.folder_set``) is accepted, so a typo or
+    any other path is refused rather than written into the settings. The set takes the file-name shape of what is
+    on disk or of the project's own resources, and reads only the found languages: the project's other resources
+    are given their current language list first, so the new languages are not also made in their folders.
+    """
+    config = project_config.parse(data, str(data.get("name") or "project"), label=NAME)
+    spec = ondisk.folder_set(folder, config, value.strip())
+    # Not found, already covered, or no file-name shape to copy: nothing to add.
+    if spec is None:
+        raise _Invalid(value)
+    item = detect.Detected(spec.adapter, spec.source, spec.pattern, dict(spec.file_tags), spec.label, spec.catalogs)
+    entry = _resource_entry(item)
+    # The set's name: the detected naming rule, then the folder's own name, then a number, so two never clash.
+    taken = {r.get("name") for r in data.get("resources", [])}
+    base = detect._resource_names([item])[0]
+    if base in taken and spec.folder:
+        suffix = re.sub(r"[^A-Za-z0-9_.-]", "_", PurePosixPath(spec.folder).name).strip("._-")
+        base = f"{base}_{suffix}" if suffix else base
+    entry["name"], number = base, 2
+    while entry["name"] in taken:
+        entry["name"], number = f"{base}_{number}", number + 1
+    # The new set reads only the found languages; every other set keeps the languages it had.
+    previous = list(data.get("locales", []))
+    if previous:
+        for resource in data.get("resources", []):
+            resource.setdefault("locales", list(previous))
+    entry["locales"] = list(spec.locales)
+    data["resources"] = [*data.get("resources", []), entry]
+    have = {fold(x) for x in previous}
+    data["locales"] = [*previous, *(tag for tag in spec.locales if fold(tag) not in have)]
+
+
 def _pair(value: str) -> tuple[str, str]:
     """``TAG=TEXT`` split at the first ``=``; both trimmed (the text may be empty)."""
     tag, sep, text = value.partition("=")
@@ -1616,6 +1655,8 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         # All or nothing, like add-resources: one tag that is neither a known language nor on disk refuses the lot.
         for tag in tags:
             _add_locale(data, tag, found)
+    elif op == "add-folder-set":
+        _add_folder_set(data, value, folder)
     elif op == "point-resource":
         _point_resource(data, value, found)
     elif op == "remove-locale":

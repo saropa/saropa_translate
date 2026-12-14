@@ -103,6 +103,31 @@ class OnDiskTests(unittest.TestCase):
         config = _config([self.resource], ["de"], english_variants={"enabled": False})
         self.assertEqual(ondisk.found_regional(self.root, config), ())
 
+    def test_folder_set_borrows_the_shape_and_english_file_of_the_matching_resource(self):
+        """A folder with only regional files becomes a set with the resource's adapter, English file and name shape."""
+        for tag in ("en_NZ", "en_IE"):
+            _touch(self.root, f"lonely/words_{tag}.arb")
+        config = _config([self.resource], ["de", "en-GB"])
+        spec = ondisk.folder_set(self.root, config, "lonely")
+        self.assertEqual((spec.adapter, spec.source, spec.pattern, spec.folder),
+                         ("arb", "one/words_en.arb", "lonely/words_{file_tag}.arb", "lonely"))
+        self.assertEqual(set(spec.locales), {"en-NZ", "en-IE"})
+        self.assertEqual(spec.file_tags["en-NZ"], "en_NZ")
+
+    def test_folder_set_uses_a_detected_set_with_its_own_english_file(self):
+        """A folder holding its own English file keeps that file and its detected pattern."""
+        for tag in ("en", "en_AU"):
+            _touch(self.root, f"deep/msgs_{tag}.arb")
+        config = _config([self.resource], ["de", "en-GB"])
+        spec = ondisk.folder_set(self.root, config, "deep")
+        self.assertEqual((spec.source, spec.pattern), ("deep/msgs_en.arb", "deep/msgs_{file_tag}.arb"))
+
+    def test_folder_set_refuses_covered_unknown_and_root_escape_folders(self):
+        """Only a folder reported as found and uncovered gives a set."""
+        config = _config([self.resource], ["de"])
+        for folder in ("one", "nowhere", "../x"):
+            self.assertIsNone(ondisk.folder_set(self.root, config, folder), folder)
+
 
 if __name__ == "__main__":
     unittest.main()

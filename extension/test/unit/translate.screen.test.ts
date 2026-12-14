@@ -492,13 +492,20 @@ describe("translate screen states", () => {
     button(covered.panel, "Add Found Regional English").click();
     const sent = covered.posted[covered.posted.length - 1];
     assert.deepEqual([sent.type, sent.tab, sent.op], ["op", "translate", "regionalAddFound"]);
-    // A folder no resource covers: a plain sentence and Open Languages, no add button.
+    // A folder no resource covers: its sentence, the folder, and Set Up This Folder (no Open Languages before a failure).
     const loose = show("ready", { regional: { ...empty, found: [{ locale: "en-AU", folder: "some/folder", covered: false }] } });
     assert.match(loose.panel.textContent, /no file set in this project's settings covers/);
     assert.match(loose.panel.textContent, /some\/folder/);
     assert.throws(() => button(loose.panel, "Add Found Regional English"));
-    button(loose.panel, "Open Languages").click();
-    assert.deepEqual(loose.posted[loose.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.throws(() => button(loose.panel, "Open Languages"));
+    button(loose.panel, "Set Up This Folder").click();
+    const sent2 = loose.posted[loose.posted.length - 1];
+    assert.deepEqual([sent2.type, sent2.tab, sent2.op, sent2.args], ["op", "translate", "regionalSetUpFolder", { folder: "some/folder" }]);
+    // After a failed set-up the card also offers Open Languages, where the file set is added by hand.
+    const failed = show("ready", { regional: { ...empty, found: [{ locale: "en-AU", folder: "some/folder", covered: false }],
+      foundNote: { level: "problem", line: "some/folder could not be set up." } } });
+    button(failed.panel, "Open Languages").click();
+    assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 
   it("after Add Found Regional English succeeds the normal card still says which languages were added", () => {
