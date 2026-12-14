@@ -90,6 +90,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - `RunState.userStarted` marks runs a person started (`startedByPerson`); `test/unit/refusalWords.test.ts` and `test/unit/runService.queue.test.ts` cover the project name, the mark and the failed-job card.
 - `kit.pill(node, count, label)` is the one count pill (kit.fold `countLabel`, grouped-list `countLabel`); `section()` fix lines take an `inside()` test, and `more()` takes `onToggle`; `screens.kit.test.ts` and `engines.screen.test.ts` cover them.
 - `kit.fold` takes `fixes` (reason and button per warning, shown only while the section is closed); `projconf._refresh_stale_copy`, `_mark_removals` and the reserved `removed_keys` key keep a removal apart from a part an older tool copy never held (`test_projconf.py`); `languagesHarness.screen` takes the remembered fold choices.
+- `brand_list.effective(project=)` now reaches the parser (`parse(project=)`, `ValidateContext.project`), the verdict memo, repair, variants, write, audit, lookup, failed report, source lint, old checks and the saved-translation judge, so a project's accepted terms and switched-off defaults change masking and `dnt.count`; `mt_fallback.use_project_brands` selects them for the legacy shield; `test_brand_list_project_wiring.py` covers it.
 
 ---
 
