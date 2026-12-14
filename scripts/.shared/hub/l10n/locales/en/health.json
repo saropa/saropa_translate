@@ -26,6 +26,8 @@
   "health.summary.not_counted": "not counted",
   "health.summary.ready": "Ready to release.",
   "health.summary.not_ready": "Not ready to release.",
+  "health.summary.broken_file_conflict": "  {locale} cannot be read: {file} still holds git merge conflict markers. Run resolve_conflict on it, then finish or abort the git merge and stage the file.",
+  "health.summary.broken_file_json": "  {locale} cannot be read: {file} is not valid JSON. There is no automatic fix: correct that place by hand, then check again.",
   "health.summary.audit_file": "Audit file: {file}",
   "health.summary.failed": "{name}: the check stopped. {line} Fix that file, then check again.",
   "health.summary.settings_none": "Project settings: no notes.",

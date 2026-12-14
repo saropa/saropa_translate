@@ -288,6 +288,12 @@ export interface ProjectCheck {
    * history could not be read (never shown as "nothing removed"). Absent from an older tool.
    */
   removals?: RemovalsBlock;
+  /**
+   * Language files left out of every count because they are not valid JSON (project-check.v1 `broken_files`): a file with
+   * git merge-conflict markers (`kind` "conflict", `resolve` the Resolve Conflict preview) or any other invalid JSON
+   * (`kind` "invalid_json", `resolve` null: no automatic fix). Absent from an older tool.
+   */
+  broken_files?: BrokenFile[];
   /** Keys a language file holds that no English file has (`count` exact, `items` capped). */
   extra_keys?: { count: number; items: { resource: string; locale: string; key: string;
     /** The language file and the key's line in it (null when unknown); absent from older tool versions. */
@@ -304,6 +310,33 @@ export interface ProjectCheck {
    * written in code that belong in a catalog. Absent when Lints found none.
    */
   not_in_catalog?: NotInCatalog[];
+}
+
+/** One language file that cannot be read as JSON (project-check.v1 `broken_files`). */
+export interface BrokenFile {
+  resource: string;
+  path: string;
+  locale: string;
+  kind: "conflict" | "invalid_json" | string;
+  /** The language's name ("Bengali"); absent from a document made before the check named it. */
+  name?: string;
+  /** The first marker's line (conflict) or where the reader gave up (invalid JSON); null when unknown. */
+  line: number | null;
+  column: number | null;
+  /** Conflict blocks in the file (0 for other invalid JSON). */
+  blocks: number;
+  detail: string;
+  /** Resolve Conflict's preview (resolve-conflict.v1 in short); null for invalid JSON, which has no automatic fix. */
+  resolve: {
+    blocks: number;
+    decided: number;
+    needs_person_count: number;
+    /** The texts a person must choose, the first side already kept; both versions shown (at most 200). */
+    needs_person: { key: string; reason: string; chosen: string; ours: string; theirs: string; english: string; line: number }[];
+    truncated: boolean;
+    /** Why the fix cannot run (plain words), or null. */
+    refused: string | null;
+  } | null;
 }
 
 /** repair.v1 (`translate.py repair <project> --preview --json`). */

@@ -125,6 +125,11 @@ def _state_summary(doc: dict) -> None:
     for lang in doc["languages"]:
         print(t("health.summary.language", name=lang["name"], locale=lang["locale"], clean=lang["clean"],
                 total=lang["total"], broken=lang["broken"], warnings=lang["warnings"], missing=lang["missing"]))
+    # A language file that cannot be read is named with its place and what to do: it is in no count above.
+    for item in doc.get("broken_files") or []:
+        where = f"{item['path']}:{item['line']}" if item.get("line") else item["path"]
+        key = "health.summary.broken_file_conflict" if item["kind"] == "conflict" else "health.summary.broken_file_json"
+        print(t(key, file=where, locale=item["locale"]))
     print(t("health.summary.ready") if doc["release"]["ready"] else t("health.summary.not_ready"))
     # Only a written (or reused) audit file has a path worth naming.
     if doc["audit_file"]:

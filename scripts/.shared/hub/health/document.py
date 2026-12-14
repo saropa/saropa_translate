@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from hub.audit.run import MISSING_FILE_RULE
+from hub.audit.run import MISSING_FILE_RULE, UNREADABLE_FILE_RULE
 from hub.memory._common import value_hash
 from hub.report.numbers import floor_share
 from hub.validate import HARD
@@ -50,7 +50,7 @@ def base_document(*, generated_at: str, project: dict, state: str) -> dict:
             "checker": {"version": "", "last_version": None},
             "extra_keys": {"count": 0, "items": []}, "saved_translations": None, "outdated_tracking": None,
             "incremental": {"reread": 0, "reused": 0}, "audit_file": None, "report_left_out": [],
-            "removals": empty_removals()}
+            "removals": empty_removals(), "broken_files": []}
 
 
 # The removed texts a document lists at most (repeats first); the totals stay exact.
@@ -282,8 +282,12 @@ def unused_groups(unused_count: int | None) -> list[dict]:
     return _groups([], unused_count)
 
 
-def _release(rows: list[dict], unused_count: int | None) -> dict:
-    """Strict release rule: broken, missing and unused block; warnings never do."""
+def _release(rows: list[dict], unused_count: int | None, broken_files: int = 0) -> dict:
+    """Strict release rule: broken, missing and unused block; warnings never do.
+
+    A language file that cannot be read (*broken_files*) is not judged at all, so the project is not ready,
+    exactly as when the unused scan could not run: not ready, with no kind to point at.
+    """
     counts: dict[str, int] = {}
     for row in rows:
         # Warnings are for review, not a reason to hold a release.
@@ -293,7 +297,7 @@ def _release(rows: list[dict], unused_count: int | None) -> dict:
         counts[K.UNUSED] = unused_count
     blockers = [{"kind": kind, "count": counts[kind]} for kind in K.KIND_ORDER if counts.get(kind)]
     # An unused scan that could not run is not "none unused": not ready, with nothing to point at.
-    return {"ready": not blockers and unused_count is not None, "blockers": blockers}
+    return {"ready": not blockers and unused_count is not None and not broken_files, "blockers": blockers}
 
 
 def counts_by_kind(rows: list[dict], unused_count: int | None) -> dict[str, int]:
@@ -373,7 +377,9 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     extra = extra_keys(catalogs)
     # The count stays exact; only the listed keys are cut.
     doc["extra_keys"] = {"count": len(extra), "items": extra[:ROW_LIMIT]}
-    doc["release"] = _release(rows, unused_count)
+    # Additive to project-check.v1: the language files that could not be read, each with its card's facts.
+    doc["broken_files"] = list(catalogs.broken)
+    doc["release"] = _release(rows, unused_count, len(catalogs.broken))
     doc["report_left_out"] = report_left_out()
     # Without --incremental nothing was reused, by definition.
     doc["incremental"] = {"reread": len(catalogs.reread), "reused": len(catalogs.reused) if incremental else 0}
@@ -441,6 +447,12 @@ def c5_block(name: str, catalogs: Catalogs, order: list[str]) -> dict:
             config_findings.append({"rule_id": MISSING_FILE_RULE, "severity": "high", "evidence": pair.path,
                                     "detail": f"resource {pair.resource}: configured locale {pair.locale} "
                                               "has no file"})
+    # A language file that cannot be read is one high finding in the audit file too (as ``audit`` words it).
+    for item in catalogs.broken:
+        where = f":{item['line']}" if item["line"] else ""
+        config_findings.append({"rule_id": UNREADABLE_FILE_RULE, "severity": "high", "evidence": item["path"] + where,
+                                "detail": f"resource {item['resource']}: language {item['locale']} cannot be read: "
+                                          f"{item['detail']}"})
     locales = []
     rank = {tag: i for i, tag in enumerate(order)}
     for locale in sorted(rows, key=lambda t: (rank.get(t, len(rank)), t)):

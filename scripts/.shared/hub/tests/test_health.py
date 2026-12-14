@@ -153,12 +153,15 @@ class StateTests(_Base):
         self.assertIn("cannot be read", err)
 
     def test_unreadable_file_fails(self):
-        """A language file that is not JSON stops the check instead of reading as clean or missing."""
+        """A language file that is not JSON is listed in ``broken_files``, never read as clean or missing; the check goes on."""
         self.flutter()
         (self.project / "lib" / "l10n" / "app_de.arb").write_text("{broken", encoding="utf-8")
         code, out, _err = self.cli(str(self.project), "--json")
         doc = json.loads(out)
-        self.assertEqual((code, doc["state"], doc["error"]["reason_key"]), (1, "failed", "health.error.unreadable"))
+        self.assertEqual((code, doc["state"], doc["error"]), (0, "ok", None))
+        self.assertEqual([(b["path"], b["kind"]) for b in doc["broken_files"]], [("lib/l10n/app_de.arb", "invalid_json")])
+        self.assertNotIn("de", [lang["locale"] for lang in doc["languages"]])
+        self.assertFalse(doc["release"]["ready"])
 
 
 class OkTests(_Base):
@@ -761,10 +764,10 @@ class SettingsInEveryStateTests(_Base):
         self.assert_nothing_written()
 
     def test_language_file_failure_keeps_its_error(self):
-        """A language file that does not load in a full project: failed, its error, and the notes."""
+        """A language file listing one text twice does not load in a full project: failed, its error, and the notes."""
         self.flutter()
         (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
-        (self.project / "lib" / "l10n" / "app_de.arb").write_text("{broken", encoding="utf-8")
+        (self.project / "lib" / "l10n" / "app_de.arb").write_text('{"@@locale": "de", "a": "x", "a": "y"}', encoding="utf-8")
         code, out, _err = self.cli(str(self.project), "--json", "--doctor")
         doc = json.loads(out)
         self.assertEqual((code, doc["state"], doc["error"]["reason_key"]), (1, "failed", "health.error.unreadable"))
@@ -835,14 +838,15 @@ class SettingsInEveryStateTests(_Base):
         self.assertIn("Project settings:", out)
         self.assertIn("Next: fix the critical and high notes first", out)
 
-    def test_text_summary_of_a_failure_names_it(self):
-        """A failed check names the stop instead of printing zero counts that read as clean."""
+    def test_text_summary_names_a_file_that_cannot_be_read(self):
+        """The text summary names the unreadable file, its place and what to do, instead of counting it clean."""
         self.flutter()
         (self.project / "lib" / "l10n" / "app_de.arb").write_text("{broken", encoding="utf-8")
         code, out, _err = self.cli(str(self.project), "--doctor")
-        self.assertEqual(code, 1)
-        self.assertIn("the check stopped. A translation file cannot be read.", out)
-        self.assertNotIn("Broken 0", out)
+        self.assertEqual(code, 0)
+        self.assertIn("de cannot be read: lib/l10n/app_de.arb", out)
+        self.assertIn("There is no automatic fix", out)
+        self.assertIn("Not ready to release.", out)
         self.assertIn("Project settings:", out)
 
 

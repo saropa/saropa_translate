@@ -20,7 +20,8 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from hub.adapters.base import AdapterReadError, AdapterRenderError, DuplicateKeysError
+from hub.adapters.base import (AdapterReadError, AdapterRenderError, ConflictMarkersError, DuplicateKeysError,
+                               InvalidJsonError)
 
 BOM = "﻿"
 # Default indentation step when a file shows none (an empty or one-line file).
@@ -208,6 +209,22 @@ def _duplicates_by_depth(text: str) -> tuple[list[str], list[str]]:
     return [], [key for found in calls for key in found]
 
 
+# A git conflict marker: seven of "<", "=" or ">" at a line start, then a space and a label or the end of the line.
+_MARKER = re.compile(r"^(<{7}|={7}|>{7})(?: .*)?$", re.MULTILINE)
+
+
+def conflict_marker_lines(text: str) -> list[tuple[int, str]]:
+    """``(1-based line, "<" | "=" | ">")`` of every conflict marker line of *text*, in file order.
+
+    Only a full line counts, so a text that merely contains "=======" is not taken for a marker. The scan
+    follows the editor's line count (CRLF, LF or a lone CR each end a line), so a line number matches the one
+    the editor shows for the same position.
+    """
+    # Normalized once: every offset below counts LF only, so the line of a match is its LF count plus one.
+    flat = text.replace("\r\n", "\n").replace("\r", "\n")
+    return [(flat.count("\n", 0, m.start()) + 1, m.group(1)[0]) for m in _MARKER.finditer(flat)]
+
+
 @dataclass
 class JsonDoc:
     """A parsed JSON file that renders changes as minimal text edits."""
@@ -241,7 +258,18 @@ class JsonDoc:
                 raise AdapterReadError(f"{label}: invalid JSON: duplicate key {(nested or [exc.key])[0]!r}") from exc
             raise DuplicateKeysError(f"{label}: invalid JSON: {exc}", key=exc.key) from exc
         except ValueError as exc:  # JSONDecodeError (grammar errors)
-            raise AdapterReadError(f"{label}: invalid JSON: {exc}") from exc
+            # Fix (owner bug report, contacts): a file left with git conflict markers was one more "invalid JSON" with
+            # no way out. A raw line break cannot sit inside a JSON string, so a marker line at a line start is
+            # outside any string: the file is a half-finished merge, and its own error class lets the screens offer
+            # Resolve Conflict. Looked at only after the grammar failed, so a valid file never pays for the scan.
+            markers = conflict_marker_lines(text)
+            if markers:
+                raise ConflictMarkersError(
+                    f"{label}: invalid JSON: git merge conflict markers at line {markers[0][0]}",
+                    line=markers[0][0], blocks=sum(1 for _, kind in markers if kind == "<")) from exc
+            # Any other grammar error keeps the reader's own words and now also its position, for the card.
+            raise InvalidJsonError(f"{label}: invalid JSON: {exc}", line=getattr(exc, "lineno", 0),
+                                   column=getattr(exc, "colno", 0)) from exc
         parser = _Parser(text)
         return cls(bom, text, parser.value())
 

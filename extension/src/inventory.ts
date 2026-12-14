@@ -131,6 +131,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("plural_forms.apply", "problems"),
   // Remove Duplicate Texts: a skipped language's row on Translate, and the Repairs needed card on Problems.
   control("duplicate_keys", "translate", { also: ["problems"] }),
+  // Resolve Conflict: a language file left with git conflict markers, in its own card on Problems (preview in the card).
+  control("resolve_conflict", "problems"),
   // Texts a stopped run left unsaved: the status reads itself; each fix is a button on the Translate home's card.
   auto("holding", "translate"),
   control("holding.write", "translate"),

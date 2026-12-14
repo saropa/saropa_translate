@@ -2348,6 +2348,7 @@
   "rowsCut": null,
   "rowsFailed": null,
   "removals": null,
+  "brokenFiles": [],
   "path": {
     "level": "broken",
     "total": 9,

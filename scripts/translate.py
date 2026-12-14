@@ -297,6 +297,12 @@ COMMANDS: tuple[Command, ...] = (
             "Remove duplicate texts from one language file; without --apply nothing is written",
             "--apply writes one language file, with a backup, into an approved project; never the English file; no model",
             "writes"),
+    # Owner bug report (contacts): a language file left with git conflict markers cannot be read. This keeps one side
+    # of each conflict by rule and lists what a person must still decide; the git merge itself stays the person's.
+    Command("resolve_conflict", "hub", "resolve_conflict",
+            "Resolve git conflict markers in one language file; without --apply nothing is written",
+            "--apply writes one language file, with a backup, into an approved project; never the English file; no model",
+            "writes"),
     Command("guard", "hub", "guard",
             "The check before every commit of a project: status, install, remove",
             "install and remove write a git hook in an approved project", "writes"),

@@ -66,6 +66,7 @@
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
 import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
+import { brokenCard, brokenFilesView, isResolveConflict, RESOLVE_CONFLICT_KEY_PREFIX, ResolveConflictData, resolveConflict, resolveUndoText } from "../conflicts";
 import { duplicatesUndoText, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
 import { controller as overview, partCtx, repairCards, setTargetLine, shownResult } from "./overview";
@@ -147,6 +148,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "plural_forms.apply", label: "Fix Plural Texts", gate: "write" },
   // Owner report (Repair N Texts): a skipped language's file that lists a text twice, fixed in the Repairs needed card.
   { fn: "duplicate_keys", label: "Remove Duplicate Texts", gate: "write" },
+  // Owner report (contacts' app_bn.arb): a language file left with git conflict markers, resolved in its own card.
+  { fn: "resolve_conflict", label: "Resolve Conflict", gate: "write" },
   // The notice's button when changes are not allowed yet: the same control and wording as Review's.
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   // A held text sent once more on purpose (run for one named key; the hold does not apply to named keys).
@@ -329,7 +332,7 @@ type Undo =
    * A whole-file run (Fix Plural Texts, Remember Known Problems): restore puts the files back, or refuses when
    * one changed since. `what` picks the sentence; `locales` are the languages the files hold (none for the list).
    */
-  | { kind: "files"; run: string; what: "plurals" | "known" | "unused" | "duplicates"; locales: string[] | "all";
+  | { kind: "files"; run: string; what: "plurals" | "known" | "unused" | "duplicates" | "conflict"; locales: string[] | "all";
     /**
      * Remove Unused Texts writes one whole-file run per English file: every run, oldest first (absent for one,
      * `run`). Undo restores them newest first, and what it did not reach stays the Undo.
@@ -779,7 +782,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
         logRef: log ? ctx.ref(log) : null, cause: causeCard(ctx, result.error?.cause) },
     };
   }
-  const open = filled.rows.length > 0;
+  // A language file that cannot be read is something to act on even when no text has a problem.
+  const open = filled.rows.length > 0 || (filled.brokenFiles?.length ?? 0) > 0;
   // The checker was updated since the check before: the card draws one neutral info note (no button; the automatic
   // check already judged every text again). Read from the result itself (the hub stamps both versions), so the note
   // clears when a later result carries equal ones.
@@ -899,6 +903,9 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
       missing: Math.max(0, (l.missing || 0) - all.filter((r) => gone.has(r.id) && r.severity === "missing" && r.locale === l.locale).length) })),
     groups, rows, known,
     removals: removalsView(data.removals, data.languages || []),
+    // Language files that are not valid JSON: each is its own card with its fix in it (never counted as clean or missing).
+    brokenFiles: brokenFilesView(data.broken_files, new Map((data.languages || []).map((l) => [l.locale, l.name])),
+      (file, line) => refFor(ctx, mem, file, line), ctx.oneClick?.bind(ctx)),
     path: pathOf(mem, data, checkRows, rows, heldBroken),
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
     canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
@@ -1899,6 +1906,22 @@ async function removeDuplicatesHere(ctx: TabContext, data: RemoveDuplicatesData)
     locales: result.locale ? [result.locale] : "all" } : null, "", result.log);
 }
 
+/**
+ * Resolve Conflict on this tab. The result (what was resolved, who still has to choose, the git step) and its Undo open in
+ * the broken file's own card, whose anchor is the file; a refusal says why and what to do in the same place.
+ */
+async function resolveConflictHere(ctx: TabContext, data: ResolveConflictData): Promise<void> {
+  const result = await resolveConflict(ctx, data, projectArg(ctx));
+  const tone = result.level === "ok" ? "ok" : result.level === "neutral" ? "neutral" : result.level === "attention" ? "warn" : "bad";
+  // Changes not allowed yet: the line carries Allow Changes beside it, in the file's card, so the refusal is never a dead end.
+  if (result.approve) {
+    setNotice(ctx, "warn", result.line, true);
+    return;
+  }
+  setResult(ctx, tone, result.line, result.run ? { kind: "files", run: result.run, what: "conflict",
+    locales: data.locale ? [data.locale] : "all" } : null, "", result.log);
+}
+
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
 async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   // The fixes, then the known-problems tidy: Stop on the fixes keeps the tidy from starting (steps.ts).
@@ -2227,6 +2250,8 @@ async function undoFiles(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, 
     ? ctx.t("Undone: the plural texts are back as they were.")
     : undo.what === "duplicates"
       ? duplicatesUndoText(ctx.t).done
+    : undo.what === "conflict"
+      ? resolveUndoText(ctx.t).done
     : undo.what === "unused"
       ? ctx.t("Undone: the unused texts are back in every language file.")
       : ctx.t("Undone: the known-problems list is gone, so every problem shows again."));
@@ -4002,6 +4027,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         if (typeof args === "string" && args.startsWith(REMOVE_DUPLICATES_KEY_PREFIX)) {
           return duplicatesCard(ctx);
         }
+        // Resolve Conflict: the run bar, result and Undo open in the broken file's own card.
+        if (typeof args === "string" && args.startsWith(RESOLVE_CONFLICT_KEY_PREFIX)) {
+          return brokenCard(args.slice(RESOLVE_CONFLICT_KEY_PREFIX.length));
+        }
         // Run Update's one click: its run bar and result open in the Repairs needed card.
         if (typeof args === "string" && args.startsWith(APP_UPDATE_KEY_PREFIX)) {
           return REPAIR_CARD;
@@ -4037,6 +4066,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     // Remove Duplicate Texts (owner report, Repair N Texts): a skipped language's file, fixed where the problem shows.
     if (isRemoveDuplicates(data)) {
       await removeDuplicatesHere(ctx, data);
+      return;
+    }
+    // Resolve Conflict (owner report, contacts): the broken file's one click, its result and Undo in its own card.
+    if (isResolveConflict(data)) {
+      await resolveConflictHere(ctx, data);
       return;
     }
     // The History filter's questions (a file fix, Fix All of the record, Allow Changes, Close Fixed Reports) and Undo

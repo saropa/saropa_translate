@@ -104,14 +104,18 @@ class SeededAuditTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
-    """Unreadable input stops the audit."""
+    """An unreadable language file is a finding; a missing English file stops the audit."""
 
-    def test_unreadable_locale_file_raises(self):
-        """Truncated JSON in app_de.arb raises AuditError naming the file."""
+    def test_unreadable_locale_file_is_one_high_finding(self):
+        """Truncated JSON in app_de.arb is one high finding naming the file; the audit goes on (owner bug report, contacts)."""
         config = project_config.load(UNREADABLE)
-        with self.assertRaises(audit.AuditError) as caught:
-            audit.audit_project(UNREADABLE, config)
-        self.assertIn("lib/l10n/app_de.arb", str(caught.exception))
+        block = audit.audit_project(UNREADABLE, config)
+        found = [f for f in block["config_findings"] if f["rule_id"] == "audit.locale_file_unreadable"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("lib/l10n/app_de.arb", found[0]["evidence"])
+        self.assertEqual(found[0]["severity"], "high")
+        # An unreadable file counts as neither clean nor missing: it has no locale row at all.
+        self.assertNotIn("de", [r["locale"] for r in block["locales"]])
 
     def test_missing_english_file_raises(self):
         """No English source: nothing to compare, so the audit stops instead of reporting 0 keys."""
@@ -121,13 +125,14 @@ class FailureTests(unittest.TestCase):
         with self.assertRaises(audit.AuditError):
             audit.audit_project(SEEDED, dataclasses.replace(config, resources=(resource,)))
 
-    def test_cli_exits_1_and_writes_nothing(self):
-        """``audit`` on the unreadable fixture exits 1, writes no audit file."""
+    def test_cli_reports_the_file_and_still_writes_the_audit(self):
+        """``audit`` on the unreadable fixture exits 0 and writes the audit with the high finding."""
         with tempfile.TemporaryDirectory() as tmp:
-            code, _, err = run_cli("--settings-dir", tmp, "audit", str(UNREADABLE))
-            self.assertEqual(code, 1)
-            self.assertIn("cannot be read", err)
-            self.assertEqual(list(Path(tmp).rglob("*")), [])
+            code, _, _err = run_cli("--settings-dir", tmp, "audit", str(UNREADABLE))
+            self.assertEqual(code, 0)
+            written = list(Path(tmp).rglob("audit-*.json"))
+            self.assertEqual(len(written), 1)
+            self.assertIn("audit.locale_file_unreadable", written[0].read_text(encoding="utf-8"))
 
 
 class CliAuditTests(unittest.TestCase):

@@ -379,6 +379,9 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
                                on_locale=lambda tag, done, total: progress(STEP_LOCALE, done, total, tag,
                                                                            names.get(tag, tag)),
                                history=history)
+        # Each conflicted language file carries its Resolve Conflict preview, so the card shows the choices (and every
+        # text a person must decide, with both versions) before the click. Read only: nothing is written here.
+        _add_resolve_previews(found, config, judged.broken)
         known = _baseline.load(_baseline.baseline_path(found.folder))
         # Dismissed warnings leave before anything is counted, so every screen agrees.
         labels.drop_dismissed(judged, found.folder, hub)
@@ -460,6 +463,22 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         outcome.notes.append(f"cache: {exc}")
     progress(STEP_SAVE, 1, 1, None, None)
     return outcome
+
+
+def _add_resolve_previews(found: project.Found, config, broken: list[dict]) -> None:
+    """Set ``resolve`` on each broken file (in place): the conflict preview, or None for other invalid JSON.
+
+    Only a file with git conflict markers has a fix; any other invalid JSON has none, and its card says so.
+    """
+    from hub.write import conflict_markers  # noqa: PLC0415 - only a check that found a broken file needs it
+    from hub.write.commit import ProjectRef  # noqa: PLC0415
+
+    ref = ProjectRef(config.name, Path(found.folder), config, None)
+    names = _language_names(config)
+    for item in broken:
+        # The language's name, since a language whose only file is broken has no row in ``languages`` to take it from.
+        item["name"] = names.get(item["locale"], item["locale"])
+        item["resolve"] = conflict_markers.preview_row(ref, item["path"]) if item["kind"] == "conflict" else None
 
 
 def _add_removals(doc: dict, hub: Path, found: project.Found, notes: list[str]) -> None:

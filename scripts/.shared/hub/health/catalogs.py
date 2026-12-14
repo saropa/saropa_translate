@@ -36,6 +36,28 @@ class ReadError(RuntimeError):
     """A translation file could not be read or parsed; the check stops instead of guessing."""
 
 
+class _Broken(Exception):
+    """Internal: a language file is not valid JSON; carries the adapter's error from ``_judge`` to ``read``."""
+
+    def __init__(self, error: base.AdapterError):
+        """Keep the adapter's own error for the card's sentence."""
+        super().__init__(str(error))
+        self.error = error
+
+
+def _note_broken(out: "Catalogs", res: "_Resource", ref: base.ResourceRef, error: base.AdapterError) -> None:
+    """Add one language file to ``out.broken`` (once: several English files can be read against one language file)."""
+    if any(b["path"] == ref.path for b in out.broken):
+        return
+    conflict = isinstance(error, base.ConflictMarkersError)
+    out.broken.append({"resource": res.resource.name, "path": ref.path, "locale": ref.locale,
+                       "kind": "conflict" if conflict else "invalid_json",
+                       "line": getattr(error, "line", 0) or None, "column": getattr(error, "column", 0) or None,
+                       "blocks": getattr(error, "blocks", 0) if conflict else 0, "detail": str(error),
+                       # Filled by the check (Resolve Conflict's preview); None until then and for other invalid JSON.
+                       "resolve": None})
+
+
 @dataclass
 class _Resource:
     """One configured resource with its adapter and files."""
@@ -66,6 +88,9 @@ class Catalogs:
     reread: set[str] = field(default_factory=set)         # files read this time
     reused: set[str] = field(default_factory=set)         # files answered from the cache
     cache: dict = field(default_factory=dict)             # entries to store for the next check
+    # Language files left out because they are not valid JSON (conflict markers or a grammar error), one dict each:
+    # resource, path, locale, kind ("conflict" | "invalid_json"), line, column, blocks. Never read as clean or missing.
+    broken: list[dict] = field(default_factory=list)
 
 
 def _key(*parts: str) -> str:
@@ -265,7 +290,17 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
             if sig[1] is not None:
                 out.reused.add(ref.path)
         else:
-            result = _judge(res, source, ref, root, config, english_of, memo, old, held, history)
+            try:
+                result = _judge(res, source, ref, root, config, english_of, memo, old, held, history)
+            except _Broken as broken:
+                # Fix (owner bug report, contacts): one language file with git conflict markers stopped the whole check
+                # with "invalid JSON at line 26724" and no fix. The file is now one entry of ``broken`` (a card with its
+                # fix) and every other language is still judged. It adds no pair and no cache entry, so it counts
+                # neither as clean nor as missing, and is read again at the next check.
+                _note_broken(out, res, ref, broken.error)
+                if on_locale is not None and (index + 1 == len(pairs) or pairs[index + 1][2].locale != ref.locale):
+                    on_locale(ref.locale, locales.index(ref.locale) + 1, len(locales))
+                continue
             if sig[1] is not None:
                 out.reread.add(ref.path)
         out.cache[key] = {"sig": sig, "result": result}
@@ -289,6 +324,9 @@ def _judge(res: _Resource, source: base.ResourceRef, ref: base.ResourceRef, root
     except base.MissingResourceError:
         # Configured language without a file: every text is missing, and it is said once as a note.
         return evaluate(config, res.resource, ref, english_of(res, source), file_missing=True, memo=memo)
+    except (base.ConflictMarkersError, base.InvalidJsonError) as exc:
+        # Not fatal for the project: ``read`` records the file and goes on with the other languages.
+        raise _Broken(exc) from exc
     except base.AdapterError as exc:
         raise ReadError(f"{res.resource.name}: {exc}") from exc
     result = evaluate(config, res.resource, ref, entries, memo=memo, old=old, history=history)

@@ -116,6 +116,36 @@ class DuplicateKeysLockedError(DuplicateKeysError):
     """
 
 
+class ConflictMarkersError(AdapterReadError):
+    """A JSON catalog still holds git merge-conflict markers (``<<<<<<<``, ``=======``, ``>>>>>>>``).
+
+    Owner bug report (contacts, app_bn.arb after a ``git stash pop``): the file is not JSON, so every reader
+    stopped with "invalid JSON" and no fix. Its own class (a subclass of :class:`AdapterReadError`, so every
+    caller that stops on an unreadable file still stops) lets the screens offer Resolve Conflict
+    (``hub.write.conflict_markers``). *line* is the 1-based line of the first marker, *blocks* the number of
+    conflict blocks in the file.
+    """
+
+    def __init__(self, message: str, line: int = 0, blocks: int = 0):
+        """Keep the message as every reader shows it, and the position for the fix."""
+        super().__init__(message)
+        self.line = line
+        self.blocks = blocks
+
+
+class InvalidJsonError(AdapterReadError):
+    """A JSON catalog is not valid JSON for a reason the tool cannot repair (no automatic fix exists).
+
+    *line* and *column* are 1-based and name where the reader gave up, so the screen says where to look.
+    """
+
+    def __init__(self, message: str, line: int = 0, column: int = 0):
+        """Keep the message as every reader shows it, and the position for the card."""
+        super().__init__(message)
+        self.line = line
+        self.column = column
+
+
 class MissingResourceError(AdapterReadError):
     """A configured file does not exist.
 

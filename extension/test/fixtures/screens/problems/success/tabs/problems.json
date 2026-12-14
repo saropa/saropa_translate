@@ -201,6 +201,7 @@
   "rowsCut": null,
   "rowsFailed": null,
   "removals": null,
+  "brokenFiles": [],
   "path": null,
   "removeUnusedClick": null,
   "fixAll": null,

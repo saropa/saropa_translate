@@ -86,12 +86,16 @@ class ScanTests(_HubFolder):
         doc = json.loads(out)
         self.assertEqual([r["locale"] for r in doc["projects"][0]["locales"]], ["de"])
 
-    def test_named_inactive_unreadable_project_fails_the_scan(self):
-        """Naming the inactive project scans it; it is unreadable, so exit 1 and no file."""
+    def test_named_inactive_unreadable_project_is_scanned_with_a_finding(self):
+        """Naming the inactive project scans it; its unreadable German file is one high finding, not a stop."""
         code, _, err = self.cli("scan", "--project", "seeded_app", "--project", "unreadable_app")
-        self.assertEqual(code, 1)
-        self.assertIn("unreadable_app", err)
-        self.assertFalse((self.root / "audits").exists())
+        self.assertEqual(code, 0, err)
+        (written,) = (self.root / "audits").glob("audit-*.json")
+        doc = audit.c5.read(written)
+        blocks = {p["name"]: p for p in doc["projects"]}
+        self.assertEqual(set(blocks), {"seeded_app", "unreadable_app"})
+        rules = [f["rule_id"] for f in blocks["unreadable_app"]["config_findings"]]
+        self.assertIn("audit.locale_file_unreadable", rules)
 
     def test_unavailable_scopes_are_named(self):
         """cache and database print a note; catalogs are still scanned."""

@@ -248,6 +248,8 @@
     // True while the top block holds the tab's one primary button: the action bar, the bulk bar and the Missing view
     // then add none (style guide: one primary per tab).
     let blockPrimary = false;
+    // The broken-file cards' last drawn data (JSON), so they are rebuilt only when that changes (drawBrokenFiles).
+    let brokenShown = null;
     // The Failed translations card's last drawn data (JSON), so it is rebuilt only when that changes (drawFailed).
     let failedShown = null;
     // The kind the top block states ("broken", "warning", "missing", "unused"), so the totals under it do not say
@@ -365,6 +367,9 @@
       parts.bad = el("div", { class: "pr-bad-slot" });
       // C12 points 1-2: every removed translation counted, the texts that keep breaking with their help.
       parts.removals = el("div", { class: "pr-removals-slot" });
+      // Language files that are not valid JSON (git conflict markers or a grammar error): each card holds its own fix.
+      parts.broken = el("div", { class: "pr-broken-slot" });
+      brokenShown = null;
       // The Failed translations card (owner, 2026-12-13): the report for an AI, made after every check.
       parts.failed = el("div", { class: "pr-failed-slot" });
       failedShown = null;
@@ -430,7 +435,7 @@
         // What is inside, in plain words, so nothing behind the toggle is a surprise.
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.checker, parts.notice, parts.confirm, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.checker, parts.notice, parts.confirm, parts.broken, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
         parts.causes.node]);
       kit.append(parts.causes.body, [parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
@@ -626,6 +631,8 @@
       drawOutdatedAlone();
       drawHistoryBar();
       drawTotals(status);
+      // The broken-file cards first: nothing below them can be trusted while a language file cannot be read.
+      drawBrokenFiles();
       // Before the notice: an import or paste line names this card's slot, which must exist when the line is placed.
       drawFailed();
       drawNotice();
@@ -1821,6 +1828,73 @@
         level: f.state === "failed" ? "problem" : f.items ? "attention" : null, open: f.items > 0, class: "pr-failed",
         children: children });
       parts.failed.appendChild(card.node);
+    }
+
+    /**
+     * Language files that cannot be read (owner bug report, contacts' app_bn.arb): one card per file, never counted as
+     * clean or missing. A file with git conflict markers shows what Resolve Conflict will do (conflicts, the texts a
+     * person must choose with both versions) and its button in the same card (style guide 7.11); any other invalid JSON
+     * says where the reader gave up and that no automatic fix exists. The run bar, result and Undo open in the card's
+     * slot (7.14). Information is never hidden: every text left for a person is in the closed section under the button.
+     */
+    function drawBrokenFiles() {
+      const files = state.brokenFiles || [];
+      const key = JSON.stringify(files);
+      if (key === brokenShown) { return; }
+      brokenShown = key;
+      parts.broken.replaceChildren();
+      if (!files.length) { return; }
+      const cards = files.map(function (f) {
+        const where = f.line ? { line: kit.number(f.line), column: f.column ? kit.number(f.column) : "" } : null;
+        const kids = [];
+        if (f.kind === "conflict") {
+          kids.push(el("p", { text: tp("problems.broken.conflict", f.blocks || 1, { language: f.language, line: where ? where.line : "" }) }));
+        } else {
+          kids.push(el("p", { text: t(f.column ? "problems.broken.json_column" : "problems.broken.json",
+            { language: f.language, line: where ? where.line : "", column: where ? where.column : "" }) }));
+        }
+        kids.push(el("div", { class: "pr-line pr-path" }, [el("code", { class: "kit-path", text: f.file }),
+          f.ref ? kit.button({ label: t("problems.broken.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            ariaLabel: t("problems.broken.open_aria", { file: f.file }), onClick: function () { ctx.openRef(f.ref); } }) : null]));
+        if (f.kind !== "conflict") {
+          // No fix exists for a grammar error: the card says so and where to look (style guide 7.11, a sentence instead).
+          kids.push(el("p", { class: "kit-muted", text: t("problems.broken.json_fix") }));
+        } else if (f.refused) {
+          kids.push(el("p", { text: t("problems.broken.refused", { reason: f.refused }) }));
+          kids.push(el("p", { class: "kit-muted", text: t("problems.broken.refused_fix") }));
+        } else {
+          // Nothing left for a person: one sentence; else the count of texts to choose, in its plural form.
+          kids.push(el("p", { class: "kit-muted", text: f.needsPersonCount
+            ? tp("problems.broken.preview", f.needsPersonCount, { decided: kit.number(f.decided) })
+            : t("problems.broken.preview_clear", { decided: kit.number(f.decided) }) }));
+          if (f.token) {
+            kids.push(el("div", { class: "kit-actions" }, [
+              kit.button({ label: t("problems.broken.resolve"), icon: "git-merge",
+                ariaLabel: t("problems.broken.resolve_aria", { file: f.file }),
+                onClick: function () { ctx.confirm(f.token); } })]));
+          }
+          // The next step stays with the person: the tool edits the file only, git's merge is theirs to finish.
+          kids.push(el("p", { class: "kit-muted", text: t("problems.broken.after") }));
+          if (f.needsPersonCount) {
+            // Both versions of every undecided text, one row each; nothing is cut except past the tool's list limit.
+            const rows = f.needsPerson.map(function (p) {
+              return el("div", { class: "pr-broken-person" }, [
+                el("div", {}, [el("code", { class: "kit-path", text: p.key }), " ", el("span", { class: "kit-muted", text: t("problems.broken.person_" + p.reason) })]),
+                p.english ? el("div", { class: "kit-muted", text: t("problems.broken.person_english", { text: p.english }) }) : null,
+                el("div", { text: t("problems.broken.person_kept", { text: p.ours }) }),
+                el("div", { text: t("problems.broken.person_other", { text: p.theirs }) })]);
+            });
+            if (f.truncated) { rows.push(el("p", { class: "kit-muted", text: tp("problems.broken.person_more", f.needsPersonCount - f.needsPerson.length) })); }
+            kids.push(kit.fold({ id: "fold.problems.broken.person." + f.file, title: t("problems.broken.person_title"),
+              count: f.needsPersonCount, level: "attention", class: "engines-more", children: rows }).node);
+          }
+        }
+        // The run bar, the result and Undo open here, under the button (style guide 7.14).
+        kids.push(kit.runSlot("broken:" + f.file));
+        return el("div", { class: "pr-broken" }, kids);
+      });
+      parts.broken.appendChild(kit.fold({ id: "fold.problems.broken", title: t("problems.broken.title"), count: files.length,
+        level: "problem", open: true, class: "pr-failed", children: cards }).node);
     }
 
     /**

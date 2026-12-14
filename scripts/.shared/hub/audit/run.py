@@ -54,6 +54,8 @@ from . import c5
 # head. Open item for the owner: where the hub version is defined.
 HUB_VERSION = "0.0.0-dev"
 MISSING_FILE_RULE = "audit.locale_file_missing"
+# A language file that is not valid JSON (git conflict markers or a grammar error): one high finding, never a stop.
+UNREADABLE_FILE_RULE = "audit.locale_file_unreadable"
 DUPLICATE_KEY_RULE = "audit.duplicate_key"
 ORPHAN_KEY_RULE = "audit.orphan_key"
 # Orphan keys named in one finding; the count beside them stays exact.
@@ -161,19 +163,28 @@ def _audit_resource(root: Path, config: ProjectConfig, resource: Resource, wante
                 bundle = (resource.cfg.get("pattern"), entry.key)
                 keys.defined.setdefault(bundle, {})[source.path] = entry.english
         for ref in targets:
-            row = rows.setdefault(ref.locale, _LocaleTotals())
-            row.total += len(english)
             try:
                 entries = adapter.read(root, ref, source)
             except base.MissingResourceError:
+                row = rows.setdefault(ref.locale, _LocaleTotals())
+                row.total += len(english)
                 # Configured locale without a file: every key is missing, and
                 # the gap is a config finding (config audit: locale gates that
                 # list folders pass when a file is absent). Reported once per file.
                 row.missing += len(english)
                 _missing_file(config_findings, ref, resource.name)
                 continue
+            except (base.ConflictMarkersError, base.InvalidJsonError) as exc:
+                # Fix (owner bug report, contacts): one language file left with git conflict markers stopped the audit
+                # for every language ("invalid JSON at line 26724") and said nothing else. The file is now one high
+                # finding that names it and its line, and the other languages are still counted. The file adds no
+                # row or count at all: an unreadable file must count neither as clean nor as missing (invariant 3).
+                _unreadable_file(config_findings, ref, exc, resource.name)
+                continue
             except base.AdapterError as exc:
                 raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
+            row = rows.setdefault(ref.locale, _LocaleTotals())
+            row.total += len(english)
             _count_entries(config, resource, ref, entries, row, findings, accepted)
             # Union over sources: one locale file may serve several English files.
             keys.expected.setdefault(ref.path, set()).update(base.file_key(e) for e in entries)
@@ -191,6 +202,27 @@ def _read(adapter, root: Path, ref: base.ResourceRef, source: base.ResourceRef, 
         return adapter.read(root, ref, source)
     except base.AdapterError as exc:
         raise AuditError(f"{project}/{resource}: {exc}") from exc
+
+
+def _unreadable_file(config_findings: list[dict], ref: base.ResourceRef, exc: base.AdapterError, resource: str) -> None:
+    """Record a language file that cannot be read as JSON once (several English sources share one language file).
+
+    The evidence is ``path:line`` (the form every other config finding uses, so the screens open the file at that
+    line); the detail says in plain words what is wrong and what to do.
+    """
+    line = getattr(exc, "line", 0)
+    evidence = f"{ref.path}:{line}" if line else ref.path
+    # One finding per file: a second English file against the same language file reads the same error.
+    if any(f["rule_id"] == UNREADABLE_FILE_RULE and f["evidence"] == evidence for f in config_findings):
+        return
+    if isinstance(exc, base.ConflictMarkersError):
+        detail = (f"resource {resource}: language {ref.locale} cannot be read: the file holds {exc.blocks} unresolved git "
+                  f"merge conflict(s), first at line {exc.line}. Resolve Conflict keeps one side of each, or fix it by hand")
+    else:
+        where = f" at line {exc.line}, column {exc.column}" if exc.line else ""
+        detail = (f"resource {resource}: language {ref.locale} cannot be read: the file is not valid JSON{where}. "
+                  "There is no automatic fix: correct that place by hand, then check again")
+    config_findings.append({"rule_id": UNREADABLE_FILE_RULE, "severity": "high", "evidence": evidence, "detail": detail})
 
 
 def _missing_file(config_findings: list[dict], ref: base.ResourceRef, resource: str) -> None:

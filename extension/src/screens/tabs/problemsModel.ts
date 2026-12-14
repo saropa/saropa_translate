@@ -25,6 +25,8 @@ import { TextDiff, foldRanges, textDiff, textDirection } from "./textDiff";
 import type { SuggestionCard } from "./overview";
 import type { ApprovalState, ApprovalSwitch } from "../approval";
 import type { IssuesState } from "./issuesModel";
+// Type only (erased): the broken-file cards (Resolve Conflict).
+import type { BrokenFileView } from "../conflicts";
 
 /** One problem row of project-check.v1 (`checks` is in the contract; checks/types.ts predates it). */
 export type Problem = ProjectCheck["problems"][number] & { checks?: string[] };
@@ -414,6 +416,11 @@ export interface ProblemsState {
   failed?: FailedView | null;
   /** The Removed translations card (C12 points 1-2); null or absent when it has nothing to say. */
   removals?: RemovalsView | null;
+  /**
+   * Language files that are not valid JSON (project-check.v1 `broken_files`), one card each: a conflicted file offers
+   * Resolve Conflict with its preview in the same card; any other invalid JSON says there is no automatic fix.
+   */
+  brokenFiles?: BrokenFileView[];
   /** Fix N Problems: the counts the one primary button covers (null until the first check). */
   fixAll?: FixAllView | null;
   /**
