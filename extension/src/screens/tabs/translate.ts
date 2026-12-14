@@ -1975,45 +1975,46 @@ async function addFoundRegional(ctx: TabContext): Promise<void> {
   ctx.memory.regionalFoundBusy = true;
   delete ctx.memory.regionalFoundNote;
   ctx.refresh();
-  const label = ctx.t("Adding {languages}", { languages: locales.join(", ") });
-  const added = await ctx.run({ label, script: "translate",
-    args: ["projconf", folder, "change", "--op", "add-locales", "--value", locales.join("\n"), "--json"], log: "onFailure", resultInTab: true });
-  const change = added.json as ProjectConfigChange | null;
-  let failure: { line: string; log?: string | null } | null = null;
-  if (added.reason === "cancel") {
-    // Stopped by the person: nothing changed and the card reads as before.
-    failure = null;
+  // try/finally: a run that throws must not leave the busy flag set, which would keep the button disabled for good.
+  try {
+    const label = ctx.t("Adding {languages}", { languages: locales.join(", ") });
+    const added = await ctx.run({ label, script: "translate",
+      args: ["projconf", folder, "change", "--op", "add-locales", "--value", locales.join("\n"), "--json"], log: "onFailure", resultInTab: true });
+    const change = added.json as ProjectConfigChange | null;
+    let failure: { line: string; log?: string | null } | null = null;
+    if (added.reason === "cancel") {
+      // Stopped by the person: nothing changed and the card reads as before.
+      return;
+    }
+    if (change?.refused?.length) {
+      // The tool's own reason, in plain words (what failed and why).
+      failure = { line: change.refused[0].reason };
+    } else if (!added.ok) {
+      failure = { line: added.summary || ctx.t("The languages could not be added. Open the log, then try again."), log: added.log };
+    }
+    // The settings change lives in the tool's copy until saved; a project with its own settings file needs the save.
+    if (!failure && change?.needs_save) {
+      const saved = await ctx.run({ label: ctx.t("Saving the project's languages"), script: "translate",
+        args: ["projconf", folder, "save", "--apply", "--json"], log: "onFailure", resultInTab: true });
+      const doc = saved.json as { refused?: { reason: string }[] } | null;
+      if (doc?.refused?.length) {
+        failure = { line: doc.refused[0].reason };
+      } else if (!saved.ok) {
+        failure = { line: saved.summary || ctx.t("The languages were added but not saved to the project. Open the log, then try again."), log: saved.log };
+      }
+    }
+    if (failure) {
+      note("problem", failure.line, failure.log ? ctx.ref(failure.log) : null);
+    } else {
+      note("ok", ctx.t("Added {languages}. Regional English now follows the spelling rules for them.", { languages: locales.join(", ") }));
+    }
+    // The languages and the regional preview both change with the settings.
+    ctx.requestCheck("projconf", "regional English added");
+    ctx.requestCheck("flutter", "regional English added");
+  } finally {
     ctx.memory.regionalFoundBusy = false;
     ctx.refresh();
-    return;
   }
-  if (change?.refused?.length) {
-    // The tool's own reason, in plain words (what failed and why).
-    failure = { line: change.refused[0].reason };
-  } else if (!added.ok) {
-    failure = { line: added.summary || ctx.t("The languages could not be added. Open the log, then try again."), log: added.log };
-  }
-  // The settings change lives in the tool's copy until saved; a project with its own settings file needs the save.
-  if (!failure && change?.needs_save) {
-    const saved = await ctx.run({ label: ctx.t("Saving the project's languages"), script: "translate",
-      args: ["projconf", folder, "save", "--apply", "--json"], log: "onFailure", resultInTab: true });
-    const doc = saved.json as { refused?: { reason: string }[] } | null;
-    if (doc?.refused?.length) {
-      failure = { line: doc.refused[0].reason };
-    } else if (!saved.ok) {
-      failure = { line: saved.summary || ctx.t("The languages were added but not saved to the project. Open the log, then try again."), log: saved.log };
-    }
-  }
-  ctx.memory.regionalFoundBusy = false;
-  if (failure) {
-    note("problem", failure.line, failure.log ? ctx.ref(failure.log) : null);
-  } else {
-    note("ok", ctx.t("Added {languages}. Regional English now follows the spelling rules for them.", { languages: locales.join(", ") }));
-  }
-  // The languages and the regional preview both change with the settings.
-  ctx.requestCheck("projconf", "regional English added");
-  ctx.requestCheck("flutter", "regional English added");
-  ctx.refresh();
 }
 
 /** The card (data-anchor) of the Flutter text list: its update, Undo and run bar show there. */

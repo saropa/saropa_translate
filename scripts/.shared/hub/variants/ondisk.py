@@ -77,13 +77,17 @@ def found_regional(root: Path, config) -> tuple[FoundRegional, ...]:
     # The English files and folders the settings already read, to tell a covered set from an uncovered one.
     covered_sources = {str(res.cfg.get("source", "")).replace("\\", "/") for res in config.resources}
     patterns = _patterns(config)
-    covered_folders = {folder for folder, _p, _s in patterns}
     found: dict[str, FoundRegional] = {}
 
     def keep(tag: str, source: str, folder: str, covered: bool) -> None:
         """Record *tag* once, unless it is not a rule locale, is configured, or an earlier set already named it."""
         canonical = english.rule_locale(tag)
-        if canonical is None or fold(tag) in configured or fold(tag) in found:
+        if canonical is None or fold(tag) in configured:
+            return
+        # An earlier set named it: keep that one, unless this one is covered and the earlier was not (a covered
+        # set is the one the Add button can act on, so it must win over an uncovered duplicate).
+        earlier = found.get(fold(tag))
+        if earlier is not None and (earlier.covered or not covered):
             return
         found[fold(tag)] = FoundRegional(canonical, source, folder, covered)
 
@@ -94,7 +98,9 @@ def found_regional(root: Path, config) -> tuple[FoundRegional, ...]:
             continue
         for pfolder, prefix, suffix in patterns:
             for tag in detect._tags(files, prefix, suffix):  # noqa: SLF001
-                keep(tag, "", folder, folder in covered_folders)
+                # Covered only by the pattern whose own folder this is: another resource's file-name shape that
+                # happens to match here does not mean a resource reads this folder.
+                keep(tag, "", folder, folder == pfolder)
     for item in detect.detect(root):
         # Vendored, example and build folders hold copies the project does not own.
         if vendored.vendored_part(item.source) is not None:

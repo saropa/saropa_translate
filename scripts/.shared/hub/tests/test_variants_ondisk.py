@@ -73,6 +73,15 @@ class OnDiskTests(unittest.TestCase):
         self.assertEqual({(f.locale, f.folder, f.covered) for f in found},
                          {("en-NZ", "lonely", False), ("en-IE", "lonely", False)})
 
+    def test_file_name_shape_of_another_resource_does_not_make_a_folder_covered(self):
+        """A file matching resource A's name shape inside resource B's folder is not covered by A or B."""
+        other = {"name": "two", "adapter": "arb", "source": "two/other_en.arb", "pattern": "two/other_{file_tag}.arb"}
+        _touch(self.root, "two/other_en.arb")
+        _touch(self.root, "two/words_en_AU.arb")
+        config = _config([self.resource, other], ["de", "en-GB"])
+        found = ondisk.found_regional(self.root, config)
+        self.assertEqual([(f.locale, f.folder, f.covered) for f in found], [("en-AU", "two", False)])
+
     def test_configured_locale_is_not_reported(self):
         """A regional locale already in the settings is not a finding (case and separator folded)."""
         config = _config([self.resource], ["de", "en-gb"])
