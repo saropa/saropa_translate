@@ -269,10 +269,27 @@ class CatalogTests(unittest.TestCase):
         words = re.compile(r"[A-Za-z]{2,} [A-Za-z]{2,}")
         # Class name prefixes such as "badge badge-" are code, not text.
         css_prefix = re.compile(r"^[a-z]+ [a-z]+-$")
+        # Fix: the dashboard's failure trap (commit 4ef991bf) added English context labels such as
+        # "levels: apply the action". They are developer log labels (console and host error hook), never drawn
+        # to a person, so they are not catalog text. A literal counts as a label only when it is the context
+        # argument of one of the trap's own calls; any other two-word literal is still UI text and still fails.
+        label_call = re.compile(
+            r"(?:\b(?:reportFailure|reportError|guard|failed)\([^\n\"]*?"
+            r"|\blisten\(\w+, \"[a-z]+\", "
+            r"|\|\| )$")
+        # The only two-word English literals allowed as text, each with its reason. The first two run before the
+        # catalog can load (or are the technical reason inside an error the catalog card wraps), so t() is
+        # unavailable there; app.js falls back to English only when the catalog is missing.
+        pre_catalog = ("The dashboard could not start.", ". Reload the page to try again.",
+                       "The embedded data block ", " is not valid JSON.", "unknown error")
         for path in JS:
             with self.subTest(file=path.name):
-                found = [lit for lit in literal.findall(js_without_comments(path))
-                         if words.search(lit) and lit != "use strict" and not css_prefix.match(lit)]
+                source = js_without_comments(path)
+                found = [m.group(1) for m in re.finditer(literal, source)
+                         if words.search(m.group(1)) and m.group(1) != "use strict"
+                         and not css_prefix.match(m.group(1))
+                         and m.group(1) not in pre_catalog
+                         and not label_call.search(source[max(0, m.start() - 80):m.start()])]
                 self.assertEqual(found, [])
 
     def test_no_percentages_or_language_lists_in_templates(self):

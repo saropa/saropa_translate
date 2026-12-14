@@ -44,6 +44,9 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/signin_launch.py": "the record of the last sign-in start, beside the launcher's copy; never a catalog",
     "memory/_jsonl.py": "hub state stores under .saropa/translate/: protected, known_bad, provenance, levels (WS09)",
     "memory/tm_sync.py": "the translation memory outbox tm_outbox.jsonl in the hub folder; never a catalog",
+    # Fix: these two modules arrived without their rows, so this scan failed on origin/main.
+    "crash.py": "the hub's errors log (appended, rotated to <name>.1) in the hub logs folder; never a catalog",
+    "spans/brand_list.py": "the brand-term list state file under the hub settings folder; never a catalog",
     "project_folder.py": "moves the hub's folder to .saropa/translate/ and keeps its .gitignore rule; never a catalog",
     "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
     "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",

@@ -146,7 +146,9 @@ class ScreensError(Exception):
 def tab_ids(source: str) -> list[str]:
     """The tab ids listed in protocol.ts ``TAB_IDS``, in its order."""
     found = re.search(r"export const TAB_IDS = \[([^\]]*)\]", source)
-    ids = re.findall(r'"([a-z]+)"', found.group(1)) if found else []
+    # Fix: ids are camelCase since "projectSettings" joined the list; the old [a-z]+ pattern skipped it, so that
+    # tab silently got no screenshot.
+    ids = re.findall(r'"([A-Za-z]+)"', found.group(1)) if found else []
     # An empty list would "succeed" with no screenshot, so it is a failure.
     if not ids:
         raise ScreensError(f"no tab list found in {PROTOCOL}")

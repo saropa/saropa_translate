@@ -29,7 +29,9 @@ class DropRuleLocalesTests(unittest.TestCase):
 
     def test_generate_locales_uses_it(self) -> None:
         """The translation entry point filters its locale list before any engine runs."""
-        self.assertIn("drop_rule_locales(split_locales(", inspect.getsource(g.main))
+        # Fix: main() became a thin wrapper that releases the project brand layers; the locale filter lives in
+        # _main(), so the check reads that body.
+        self.assertIn("drop_rule_locales(split_locales(", inspect.getsource(g._main))
 
 
 if __name__ == "__main__":

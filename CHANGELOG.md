@@ -235,6 +235,7 @@ Problems gains a Brief for AI Tool and a one-button Fix This Language for develo
 - Tests for the one-click paths (commit check, switches, sign-in; irreversible deletes still ask), the failed process list report, the test-count child exit record, the safe_read sites (json_io, audit_coverage, followups, manifest migration, display parse, JSON scalar), the keyscan close-failure log and the no-override llama.cpp backend.
 - Models tab hosts the Engine controller for the moved parts (`engine:` op prefix, per-variant anchors in engines.js `create("models")`), with tests for every moved confirmation anchor.
 - UI style guide 2.1, 2.3, 2.4 and 2.9 reworded to the shipped structure: sidebar sections Translate, Check, Setup, This PC, their tabs, the This PC header label and the scope areas.
+- Seven failing guard tests fixed: the translators strings file joins the hub's translation config, crash.py and brand_list.py are listed as non-catalog writers, the dashboard script guard exempts error-log context labels, the test selector ignores folders a test makes itself, the screens command reads camelCase tab ids (projectSettings), and the locale-filter check reads _main.
 
 ## [0.9.1] - 2026-12-14
 
