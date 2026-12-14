@@ -43,7 +43,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.9.2] - Unreleased
 
-A failed action now says so where it was clicked, and the steps before translation no longer fail with a raw error.
+Problems gains a Brief for AI Tool and a one-button Fix This Language for developers who do not read the language, a new For Translators tab holds the manual tools, brand words can be managed on Setup > Languages, more problems are fixed by automatic rule repairs with Undo, problem codes in the editor are readable names, and a failed action now says so where it was clicked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-2)
 
 ### Added
 - A guard test fails when a check kind's declared steps (ids, indexes, total) differ from the commands it runs or a multi-command kind declares none; the Steps-after-translating, Brand words, Handover and Project settings checks now name their steps in the header.
