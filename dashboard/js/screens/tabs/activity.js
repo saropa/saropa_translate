@@ -141,7 +141,8 @@
         ]);
       }));
       // The shared fold and count pill (style guide 7.14); closed until the person opens it, remembered by row.
-      goneFold = kit.fold({ id: "activity-logs-left:" + next.id, title: t("activity.tab.logs_left.title"), children: [list] });
+      goneFold = kit.fold({ id: "activity-logs-left:" + next.id, title: t("activity.tab.logs_left.title"),
+        count: left.length, countLabel: kit.tp("activity.tab.logs_left.count", left.length), children: [list] });
       goneFold.update({ count: left.length, countLabel: kit.tp("activity.tab.logs_left.count", left.length) });
       gone.appendChild(goneFold.node);
     }
@@ -304,9 +305,12 @@
     const list = el("ul", { class: "kit-rows activity-rows" });
     const line = el("p", { class: "kit-muted activity-empty", role: "status" });
     const again = kit.button({ label: t("activity.tab.others_again"), kind: "secondary", onClick: function () { ctx.op("processes"); } });
-    const node = el("details", { class: "activity-section activity-others" }, [
-      el("summary", { class: "activity-title", text: t("activity.tab.title.others") }),
-      el("p", { class: "kit-muted", text: t("activity.tab.others_intro") }), line, list, again]);
+    // The shared fold (style guide 7.17: every collapsible header shows a pill): the pill counts the processes read, "0" until
+    // the first opening reads them. The old CSS class stays so the summary's pointer style and the section spacing still apply.
+    const fold = kit.fold({ id: "activity-others", title: t("activity.tab.title.others"), class: "activity-section activity-others",
+      count: 0, countLabel: kit.tp("activity.tab.others.count", 0),
+      children: [el("p", { class: "kit-muted", text: t("activity.tab.others_intro") }), line, list, again] });
+    const node = fold.node;
     let asked = false;
     node.addEventListener("toggle", function () {
       // The first opening reads the processes; later openings show the last read until Look Again.
@@ -323,6 +327,8 @@
         if (key === shown) { return; }
         shown = key;
         const rows = others ? others.rows : [];
+        // The header pill follows the rows read (0 while nothing is read yet), so a closed fold still says what is inside.
+        fold.update({ count: rows.length, countLabel: kit.tp("activity.tab.others.count", rows.length) });
         line.textContent = !others ? "" : others.reading ? t("activity.tab.others_reading")
           : rows.length ? "" : t("activity.tab.others_none");
         line.hidden = !line.textContent;
@@ -368,6 +374,8 @@
       parts.finishedRest = { list: el("ul", { class: "kit-rows activity-rows" }), empty: el("p", { hidden: true }) };
       rows.finishedRest = new Map();
       parts.moreFold = kit.fold({ id: "activity-finished-more", title: t("activity.tab.finished_more.title"),
+        // 0 until update() counts the rows (the fold is hidden while 0), so the header never exists without its pill.
+        count: 0, countLabel: kit.tp("activity.tab.finished_more.count", 0),
         children: [parts.finishedRest.list] });
       parts.moreFold.node.hidden = true;
       parts.finished.node.appendChild(parts.moreFold.node);
