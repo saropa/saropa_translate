@@ -206,6 +206,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Internal
 
+- `hub.site.catalogs` and `hub.site.sources` (saropa.com website build): extract every page catalog and the emergency, article, preview and carousel catalogs from the project's `site` config, write them byte-for-byte as the site does (line ending of an existing file kept, never blanking a stored catalog), report a dry run per catalog (count, added, removed keys), and resolve the per-catalog scope (default skips the article catalog, redirect pages refused); the `html_tm` adapter honors `exclude_catalogs` so a normal run skips named catalogs; `test_site_keys.py` pins every catalog key to the site's own.
 - `engines check-model TAG` (`hub.engines.install_checks`, `hub.cli._engines_checks`) runs the install checks; `pull` and `llamacpp download` chain it after a finished download, and `engines status` carries the results as `install_checks` (documented in `docs/ENGINES_CLI.md`). Tests use fake engines only.
 - The function inventory now names the check that runs the failed-translations report (`failed_report`) and pins `--singular` as a flag Review passes to `restore`, so `inventory.test.ts` matches the screens.
 - Public release preparation (WS19 tasks 1-3): license and third-party notice review in `docs/RELEASE.md`; drive-letter folders live only in `scripts/.shared/machine_defaults.py`, which the package check exempts by name, and a test refuses them anywhere else in shipped code
