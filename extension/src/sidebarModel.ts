@@ -535,7 +535,6 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
       option("audit.problemBadge", t("Show the problem count")),
       option("audit.warningsAsProblems", t("Count warnings as problems")),
     ],
-    // W11: This PC has no gear: its options are the Setup gear's (the update check and developer functions are machine-wide).
     // W11: the machine-wide options moved here from the Setup gear: the daily online check and developer functions are the same
     // for every project. The keys are unchanged, so every saved choice holds.
     pc: [

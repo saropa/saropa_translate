@@ -54,7 +54,7 @@ export type ReadyId = "guard" | "helper" | "project" | "engine" | "graphics" | "
  *   reload          Reload Window (the window then starts every process from a fresh environment)
  */
 export interface ReadyFix {
-  act: "restart_helper" | "recheck" | "engine" | "projects" | "settings" | "reload";
+  act: "restart_helper" | "recheck" | "engine" | "projects" | "settings" | "helper" | "reload";
 }
 
 /** One link as the screen draws it. */

@@ -36,11 +36,12 @@ function startsLine(t: Translate): string {
 
 /**
  * The line that restarts the helper. It holds for a helper started anywhere: with idle translation off, the
- * Settings card offers Stop Background Helper for it. Kept short: it can be the status menu's one-line heading.
+ * Background Helper card offers Stop Background Helper for it. Kept short: it can be the status menu's one-line heading.
  */
 function restartLine(t: Translate): string {
   // No Start button exists: idle translation, or the next job action, starts a new one once this one is gone.
-  return t("In Settings, turn off idle runs, then press Stop Background Helper.");
+  // Fix: the line said "In Settings", but the idle switch and Stop Background Helper moved to This PC > Background Helper.
+  return t("On Background Helper, turn off idle runs, then press Stop.");
 }
 
 /** A wait's next-step lines, the one line that heads the status menu, and whether it is only information. */

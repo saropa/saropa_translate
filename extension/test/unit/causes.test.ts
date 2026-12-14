@@ -229,7 +229,7 @@ describe("failure causes: a run that fails", () => {
   });
 
   it("a scan that chose no project is not a finished check: attention bar, and the button that clears it", async () => {
-    for (const [code, tab] of [["none_included", "projects"], ["none_registered", "settings"]] as const) {
+    for (const [code, tab] of [["none_included", "projects"], ["none_registered", "projectSettings"]] as const) {
       const { s, spawn } = service();
       const run = s.start({ tab: "reports", label: "A", script: "translate", args: ["scan"], log: "onFailure" });
       spawn.last.child.err(`saropa-cause: {"v":1,"code":"${code}"}

@@ -2515,8 +2515,9 @@ class Extension {
       if (doc) {
         void safe("extension refresh", () => vscode.window.showInformationMessage(t("Status refreshed: {state}.", { state: model.state })));
       } else {
-        // The words name the switch in Setup > Settings, so the notice carries the button that opens it.
-        this.showFailure({ severity: "info", fix: { label: t("Open Settings"), tab: "settings" },
+        // The words name the switch on This PC > Background Helper, so the notice carries the button that opens that page
+        // (it opened PC Settings, which no longer holds the switch).
+        this.showFailure({ severity: "info", fix: { label: t("Open Background Helper"), tab: "helper" },
           text: t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in This PC > Background Helper.") });
       }
     }

@@ -1222,12 +1222,12 @@ describe("translate screen: readiness review fixes", () => {
     assert.equal(fixes.length, 1, "the header has no reason for the problem");
   });
 
-  it("a failed restart names Settings as a button, not only in a sentence", () => {
+  it("a failed restart names Background Helper as a button, not only in a sentence", () => {
     const readiness = { level: "problem", summary: "problem", blocking: null, restartNote: "failed", items: [item("helper", "problem", "agent_session", "restart_helper")] };
     const l = show("ready", { readiness });
-    assert.match(l.panel.textContent, /could not be restarted\. Open Settings to see why/);
-    button(l.panel, "Open Settings").click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "settings" });
+    assert.match(l.panel.textContent, /could not be restarted\. Open Background Helper to see why/);
+    button(l.panel, "Open Background Helper").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "helper" });
   });
 
   it("the readiness words use no agent-session or clean-environment jargon", () => {

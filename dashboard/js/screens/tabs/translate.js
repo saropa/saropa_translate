@@ -182,6 +182,8 @@
       engine: openEngines,
       projects: function () { ctx.command("saropaTranslate.openScreen", "projects"); },
       settings: function () { ctx.command("saropaTranslate.openScreen", "settings"); },
+      // The Background Helper page (This PC): its card says why a restart failed.
+      helper: function () { ctx.command("saropaTranslate.openScreen", "helper"); },
       reload: function () { ctx.command("workbench.action.reloadWindow"); }
     }[fix.act] || openEngines;
   }
@@ -227,8 +229,8 @@
           item.fix ? el("span", { class: "translate-step-fix" }, readyFixButton(item.fix)) : null]),
         // A restart that found a job running says so in this card, never at the top of the screen.
         item.id === "helper" && r.restartNote ? el("p", { class: "kit-muted", role: "status", text: t("translate.ready.restart." + r.restartNote) }) : null,
-        // A failed restart points at Settings; the place is a button here, never only a name in a sentence.
-        item.id === "helper" && r.restartNote === "failed" ? el("div", { class: "kit-actions" }, readyFixButton({ act: "settings" })) : null]);
+        // A failed restart points at Background Helper (the helper moved off Settings); the place is a button here, never only a name in a sentence.
+        item.id === "helper" && r.restartNote === "failed" ? el("div", { class: "kit-actions" }, readyFixButton({ act: "helper" })) : null]);
     });
     view.readyList.replaceChildren(el("ul", { class: "translate-ready-list", "aria-label": t("translate.ready.title") }, rows));
     // Closed when everything is green; open while something needs attention, so the reason and fix are never hidden.

@@ -285,6 +285,8 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   // Model choice, sizes and downloads live on Setup > Models; Engine keeps only the runtime (Ollama, llama.cpp, keys).
   const models = () => open("benchmark", t("Open Models"));
   const settings = () => open("settings", t("Open Settings"));
+  // Allow Changes is on Setup > Project Settings (the sentences name it), not on PC Settings.
+  const projectSettings = () => open("projectSettings", t("Open Project Settings"));
   const review = () => open("review", t("Open Review"));
   const problems = () => open("problems", t("Open Problems"));
   const openFile = (): Fix | undefined => (file ? { label: t("Open File"), file,
@@ -403,10 +405,10 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Close the editor and open it from the Start menu.")));
     case "changes_not_allowed":
       return made(t("Changes to this project are not allowed yet."),
-        then(t("Press Allow Changes on Setup > Project Settings.")), settings());
+        then(t("Press Allow Changes on Setup > Project Settings.")), projectSettings());
     case "project_not_registered":
       return made(t("This project is not set up for changes yet."),
-        then(t("Press Allow Changes on Setup > Project Settings.")), settings());
+        then(t("Press Allow Changes on Setup > Project Settings.")), projectSettings());
     case "project_protected":
       return made(t("This project is protected and is never changed."), t("Open a different project folder to make changes."),
         { label: t("Open Folder"), command: "vscode.openFolder" });
@@ -454,7 +456,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(file ? (name ? t("{file} lists the text {name} more than once.", { file, name }) : t("{file} lists a text more than once.", { file }))
         : t("A translation file lists a text more than once."),
       t("Changes to this project are not allowed, so that language is skipped. Press Allow Changes on Setup > Project Settings, then translate again."),
-      settings());
+      projectSettings());
     }
     case "duplicates_fixed": {
       // A file a run fixed before translating. The tab shows it on its language with Undo (duplicates.ts fixedLine);
@@ -605,7 +607,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // A duplicate the run may not fix (changes not allowed): Allow Changes lets the next run fix and translate it.
       if (reason === "duplicate_keys_not_allowed") {
         return made(t("Not translated: {languages}. Its translation file lists a text more than once, and changes to this project are not allowed.", { languages }),
-          t("Press Allow Changes on Setup > Project Settings, then translate again."), settings());
+          t("Press Allow Changes on Setup > Project Settings, then translate again."), projectSettings());
       }
       // A duplicate still skipped after a writing run is one whose fix failed (no backup, a held file): the button
       // tries the same fix again on its own.
@@ -662,7 +664,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // An empty list has no switch to turn on: allowing changes in an open project is what registers it.
       // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.
       return made(t("Nothing was checked: there are no projects yet."),
-        then(t("Open a project folder and press Allow Changes on Setup > Project Settings.")), settings());
+        then(t("Open a project folder and press Allow Changes on Setup > Project Settings.")), projectSettings());
     case "run_cleanup": {
       // Owner decision (2026-12-13): every run that ended well fixes by rule what it can by itself (hub cli.run
       // clean_up_after) and writes what still fails to the hand-over file. The file's full path is in the line and

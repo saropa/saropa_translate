@@ -70,6 +70,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - A "This PC" area in the sidebar holds what is the same for every project (Engine, Models, Projects, Background Helper, PC Settings); Setup now holds only the open project (Languages, After Translating, Project Settings). Settings is split in two, the helper and idle card has its own Background Helper screen, the developer-only list of all projects moved to Projects, and each language has its own model row on Languages with Undo.
 
 ### Fixed
+- PC Settings, Project Settings and Background Helper no longer share one set of screen state: opening the second This PC tab left the first stale or drawn as the wrong view. Messages and buttons that named the old Settings place now open the right page: Allow Changes causes open Project Settings, the helper notice and a failed restart open Background Helper, and the status menu hint names Background Helper.
 - The reason shown beside a waiting button (Translate while another job runs) is sized from the 12 px small text token instead of a literal 0.92em, so it matches the type scale.
 - Buttons on Overview and Setup > Languages that wait for a running job now say so beside the button ("Waits for the current run to finish.") instead of just greying out.
 - The Translate settings row held by "changes not allowed" now has its own Allow Changes button instead of a sentence pointing at a switch elsewhere.

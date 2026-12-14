@@ -567,7 +567,7 @@ describe("settings controller", () => {
 // ---- the screen --------------------------------------------------------------------
 
 /** Load the real screen scripts, send init and one settings state. */
-function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}, tab = "settings") {
+function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}, tab = "settings", extra: string[] = []) {
   const win = new FakeWindow();
   win.useFakeTimers();
   const doc = win.document;
@@ -592,7 +592,8 @@ function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Reco
   // folds: the open, closed and ticked choices the extension kept from an earlier visit.
   // W11: PC Settings and Background Helper are on the "pc" screen, Project Settings on "setup".
   send({ type: "init", section: tab === "projectSettings" ? "setup" : "pc", active: tab, strings, features: {}, dev: true, folds,
-    tabs: [{ id: "engines", label: "Engines", count: null }, { id: tab, label: "Settings", count: null }],
+    tabs: [{ id: "engines", label: "Engines", count: null }, { id: tab, label: "Settings", count: null },
+      ...extra.map((id) => ({ id, label: id, count: null }))],
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [], ...frame } });
   if (state) {
     send({ type: "tab", tab, version: 1, state });
@@ -611,6 +612,25 @@ const helperScreen = (state: unknown, frame: Record<string, unknown> = {}, folds
 const projectScreen = (state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}) => screen(state, frame, folds, "projectSettings");
 
 describe("settings screen", () => {
+  it("PC Settings and Background Helper mounted in the same page each keep their own view", () => {
+    // Bug: the three views shared one set of script variables, so mounting the second tab of the This PC page reset the
+    // first and drew the wrong view into it.
+    const state = rig({ results: { pc: good("pc", pcData("setup-check.ok.json")) } }).state();
+    const warned = rig({ results: { pc: good("pc", pcData("setup-check.items.json")) } }).state();
+    const l = screen(state, {}, {}, "settings", ["helper"]);
+    l.send({ type: "activate", tab: "helper" });
+    l.send({ type: "tab", tab: "helper", version: 1, state });
+    // A later state for PC Settings (a warning arrives) must still redraw PC Settings in its own panel.
+    l.send({ type: "tab", tab: "settings", version: 2, state: warned });
+    const panel = (id: string) => l.root.findAll((e) => e.getAttribute("id") === "panel-" + id)[0];
+    const sections = (id: string) => panel(id).findAll((e) => e.tagName === "details" && e.getAttribute("data-section") !== null)
+      .map((d) => d.getAttribute("data-section"));
+    assert.deepEqual(sections("helper"), ["background"], "Background Helper holds only its own card");
+    assert.ok(sections("settings").length > 1 && !sections("settings").includes("background"), "PC Settings holds the app-wide sections, not the helper card");
+    const setup = panel("settings").findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "setup")[0];
+    assert.ok(setup.classList.contains("level-attention") || setup.classList.contains("level-problem"), "the later PC Settings state reached its own panel");
+  });
+
   it("draws every section, with no Save Changes or Discard Changes at any time", async () => {
     const r = rig({ dev: true });
     const clean = screen(r.state());

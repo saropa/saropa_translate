@@ -14,6 +14,13 @@
 (function (root) {
   "use strict";
 
+  /*
+   * Bug fix: the three tabs this file draws (PC Settings, Project Settings, Background Helper) used to share ONE set of
+   * module variables (holder, sections, slots, view, ...). PC Settings and Background Helper are tabs of the same This PC
+   * page and a tab stays mounted once shown, so mounting the second reset the first one's state and drew the wrong view
+   * into it. Each tab now gets its own copy of the whole script body (createView), so nothing is shared between them.
+   */
+  function createView(view, tabId) {
   const kit = root.SaropaKit;
   const i18n = root.SaropaI18n;
   const t = i18n.t;
@@ -34,7 +41,6 @@
   // W11: this file draws three screens from one view model. "pc" is PC Settings (machine-wide: everything but the two
   // cards below); "project" is Project Settings (only the open project's section); "helper" is Background Helper (only the
   // idle switch, the helper's line and the overnight window). The tab id picks the view at mount.
-  let view = "pc";
   /** The one section a single-card view draws, or null for PC Settings. */
   function ownSection() { return view === "helper" ? BACKGROUND : view === "project" ? PROJECT : null; }
   // Density limit (UI density audit): the sections of the "all projects" fold are grouped by the task a person
@@ -2061,10 +2067,9 @@
   }
 
   /** One tab of this file: the same screen code, a different view (W11). */
-  function registerView(tab, which) { root.SaropaScreen.register(tab, {
+  root.SaropaScreen.register(tabId, {
     mount: function (node, ctx) {
       context = ctx;
-      view = which;
       signatures = {};
       sections = {};
       slots = {};
@@ -2137,8 +2142,9 @@
     destroy: function () {
       if (holder) { holder.remove(); }
     }
-  }); }
-  registerView("settings", "pc");
-  registerView("projectSettings", "project");
-  registerView("helper", "helper");
+  });
+  }
+  createView("pc", "settings");
+  createView("project", "projectSettings");
+  createView("helper", "helper");
 })(typeof window !== "undefined" ? window : globalThis);
