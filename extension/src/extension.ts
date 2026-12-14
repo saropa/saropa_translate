@@ -2422,9 +2422,13 @@ class Extension {
     const action = this.orphans.heard(this.helperMonitor.state(), this.followers.size);
     if (action === "restart") {
       this.log.appendLine(`helper gone while ${this.followers.size} job(s) are followed: starting it again`);
-      await this.helperUp();
+      // The one error facility records a start that throws; the card of the followed job says the outcome (below).
+      await this.helperUp().catch((err) => reportError("helper restart for followed jobs", err, { quiet: true, severity: "warning" }));
     } else if (action === "give_up") {
-      this.log.appendLine(`helper still gone: ending ${this.followers.size} followed job(s) as failed`);
+      // Logged with the one error facility; the followed jobs below end in their own cards (quiet: no second notice).
+      reportError("followed job", new Error(`the background helper is gone and did not return; ending ${this.followers.size} followed job(s)`),
+        { quiet: true, severity: "warning", what: t("The background helper stopped while a translation was running."),
+          why: t("It did not come back when it was started again."), todo: t("Press Translate again to continue; everything already written is kept.") });
       for (const [id, follower] of [...this.followers]) {
         this.followers.delete(id);
         follower.done({ state: "failed", updated_at: new Date().toISOString(), result: { code: null },
