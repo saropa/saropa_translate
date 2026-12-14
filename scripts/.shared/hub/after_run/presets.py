@@ -33,6 +33,14 @@ _CONTACTS_MARKER = ("scripts", "l10n", "setup_arb_translate.py")
 _SITE_SCRIPT = "scripts/setup_arb_translate.py"
 # The site's page-text extractor: present only in saropa.com, so its presence suggests the site's preset.
 _SITE_MARKER = ("scripts", "modules", "i18n", "i18n_extract.py")
+# Contacts' CI guard on the generated Dart entry file: present only where the lookup split exists, so its presence
+# suggests the Dart checks preset. The other Dart tools of the project (split, strip, remote class) are run by its
+# regen script, which the first Contacts preset already wires; they are not offered a second time.
+_CONTACTS_DART_MARKER = ("scripts", "audit", "ci", "ci_guard_l10n_orchestrator_not_en_only.py")
+# Contacts' static JSON bundle audit; its presence suggests the bundle checks preset.
+_CONTACTS_BUNDLE_MARKER = ("scripts", "l10n", "tools", "audit_static_bundles.py")
+# A Flutter project's own generator settings: its presence suggests the plain gen-l10n step.
+_FLUTTER_MARKER = "l10n.yaml"
 # The site's own switch that skips its branch-and-commit, so the tool's Commit tab commits instead.
 _SITE_NO_GIT = "--no-git"
 
@@ -108,6 +116,42 @@ def _site_steps() -> list[dict]:
     ]
 
 
+def _contacts_dart_steps() -> list[dict]:
+    """Contacts' two Dart commit guards, each a project script run before the commit (its own exit 1 refuses)."""
+    return [
+        {"name": t("after_run.preset.contactsdart.orchestrator.name"),
+         "script": "scripts/audit/ci/ci_guard_l10n_orchestrator_not_en_only.py", "when": "before_commit",
+         "note": t("after_run.preset.contactsdart.orchestrator.note"),
+         "exit_codes": {"1": t("after_run.preset.contactsdart.code1")}},
+        {"name": t("after_run.preset.contactsdart.overrides.name"),
+         "script": "scripts/audit/ci/ci_guard_dependency_overrides_sync.py", "when": "before_commit",
+         "note": t("after_run.preset.contactsdart.overrides.note"),
+         "exit_codes": {"1": t("after_run.preset.contactsdart.code1")}},
+    ]
+
+
+def _contacts_bundle_steps() -> list[dict]:
+    """Contacts' static JSON bundle value gate: the audit before a commit, and the strip as a button-only step."""
+    return [
+        {"name": t("after_run.preset.bundles.audit.name"), "script": "scripts/l10n/tools/audit_static_bundles.py",
+         "args": ["--fail-on-hard"], "when": "before_commit", "note": t("after_run.preset.bundles.audit.note"),
+         "exit_codes": {"1": t("after_run.preset.contactsdart.code1")}},
+        # Writes the bundles and the ledger: only when the owner presses Run, never by itself around a run.
+        {"name": t("after_run.preset.bundles.strip.name"), "script": "scripts/l10n/tools/strip_static_bundle_rejects.py",
+         "args": ["--apply"], "when": "manual", "note": t("after_run.preset.bundles.strip.note")},
+    ]
+
+
+def _flutter_steps() -> list[dict]:
+    """``flutter gen-l10n`` as a plain command: the Dart files the app reads are rebuilt from the new translations.
+
+    A command, not a script: it is Flutter's own tool, so there is no project script to wire. The runner checks
+    that Flutter exists before starting and says what to do when it does not (``toolchain``).
+    """
+    return [{"name": t("after_run.preset.flutter.gen.name"), "command": "flutter gen-l10n", "when": "after",
+             "note": t("after_run.preset.flutter.gen.note")}]
+
+
 def _about(steps: list[dict], keys: list[str]) -> dict[str, str]:
     """One plain sentence per step, keyed by the step's name: what it does and why it is offered.
 
@@ -121,14 +165,31 @@ def _about(steps: list[dict], keys: list[str]) -> dict[str, str]:
 
 def presets(folder: Path) -> list[dict]:
     """Every preset: ``{"id", "name", "suggested", "steps", "about"}``; ``suggested`` when *folder* looks like its project."""
-    contacts = Path(folder).joinpath(*_CONTACTS_MARKER).is_file()
-    site = Path(folder).joinpath(*_SITE_MARKER).is_file()
+    root = Path(folder)
+    contacts = root.joinpath(*_CONTACTS_MARKER).is_file()
+    site = root.joinpath(*_SITE_MARKER).is_file()
     contacts_steps = _contacts_steps()
     site_steps = _site_steps()
+    dart_steps = _contacts_dart_steps()
+    bundle_steps = _contacts_bundle_steps()
+    flutter_steps = _flutter_steps()
+    # A project whose own regen script already runs gen-l10n (with its staging folder) must not also get a bare
+    # gen-l10n: Contacts' l10n.yaml sends the output to a staging folder on purpose.
+    plain_flutter = root.joinpath(_FLUTTER_MARKER).is_file() and not contacts
     return [{"id": "saropa_contacts_upload", "name": t("after_run.preset.contacts.name"),
              "suggested": contacts, "steps": contacts_steps,
              "about": _about(contacts_steps, ["after_run.preset.contacts.regen.about", "after_run.preset.contacts.baseline.about",
                                                       "after_run.preset.contacts.publish.about"])},
             {"id": "saropa_com_pages", "name": t("after_run.preset.site.name"),
              "suggested": site, "steps": site_steps,
-             "about": _about(site_steps, ["after_run.preset.site.refresh.about", "after_run.preset.site.build.about"])}]
+             "about": _about(site_steps, ["after_run.preset.site.refresh.about", "after_run.preset.site.build.about"])},
+            {"id": "saropa_contacts_dart_checks", "name": t("after_run.preset.contactsdart.name"),
+             "suggested": root.joinpath(*_CONTACTS_DART_MARKER).is_file(), "steps": dart_steps,
+             "about": _about(dart_steps, ["after_run.preset.contactsdart.orchestrator.about",
+                                          "after_run.preset.contactsdart.overrides.about"])},
+            {"id": "saropa_contacts_static_bundles", "name": t("after_run.preset.bundles.name"),
+             "suggested": root.joinpath(*_CONTACTS_BUNDLE_MARKER).is_file(), "steps": bundle_steps,
+             "about": _about(bundle_steps, ["after_run.preset.bundles.audit.about", "after_run.preset.bundles.strip.about"])},
+            {"id": "flutter_gen_l10n", "name": t("after_run.preset.flutter.name"),
+             "suggested": plain_flutter, "steps": flutter_steps,
+             "about": _about(flutter_steps, ["after_run.preset.flutter.gen.about"])}]

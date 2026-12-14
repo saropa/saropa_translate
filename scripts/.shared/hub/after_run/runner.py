@@ -52,6 +52,7 @@ from hub.l10n import t
 from hub.project_config import AfterRunStep
 
 from . import steps as _steps
+from . import toolchain as _toolchain
 
 # Lines of output a result document carries; the whole output is in the log.
 TAIL_LINES = 200
@@ -114,6 +115,21 @@ def child_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     # A Python step writes UTF-8, so its output reads back the same on every code page; the step's own
     # choice wins when it already set one.
     env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
+
+
+def _step_env(step: AfterRunStep, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """:func:`child_env`, with the folder of a Dart or Flutter SDK found off the PATH put first on the PATH.
+
+    Why: an SDK named by ``FLUTTER_ROOT`` (or unpacked in a usual place) but missing from the PATH the editor was
+    started with is found by ``toolchain.locate``; without this the step would fail where the check passed.
+    """
+    env = child_env(environ)
+    folder = _toolchain.extra_path(step, environ)
+    if folder:
+        # The variable's own spelling is kept: Windows calls it "Path", and a second "PATH" key would be ignored.
+        key = next((k for k in env if k.upper() == "PATH"), "PATH")
+        env[key] = _toolchain.path_with(folder, env.get(key, ""))
     return env
 
 
@@ -278,6 +294,11 @@ def plan(hub: Path, project: _steps.Project, step: AfterRunStep) -> tuple[list[s
     if not _inside(project.folder, cwd):
         return None, project.folder, t("after_run.result.outside", path=step.cwd)
     if step.script is None:
+        # A step that starts flutter or dart needs that program on this PC: said before it starts, with the fix,
+        # instead of the shell's "not recognized" line in a log (survey gap 4, Dart and Flutter discovery).
+        missing = _toolchain.problem_words(step)
+        if missing is not None:
+            return None, cwd, missing
         return shell_argv(step.command), cwd, None
     script = project.folder.joinpath(*step.script.split("/"))
     if not script.is_file():
@@ -353,7 +374,7 @@ def run_step(hub: Path, project: _steps.Project, step: AfterRunStep, sink: Calla
             # start_new_session (POSIX): the step leads its own process group, so stopping it reaches every
             # process it started (kill_tree); on Windows the tree is found by taskkill instead.
             proc = subprocess.Popen(argv, cwd=str(cwd), stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=child_env(environ),
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=_step_env(step, environ),
                                     creationflags=flags, start_new_session=os.name != "nt")
         except _Blocked as exc:
             status, words = NOT_STARTED, str(exc)
