@@ -220,7 +220,7 @@ describe("registry", () => {
     assert.deepEqual(registryProblems(), []);
     // Setup 5 (Engine, Languages, Compare Models, Settings, Projects), Translate 4 (Translate, Review, Finish, Website), Check 3
     // (Problems, Issues, Reports: W9 merged Overview into the Translate home), plus Check > Logs (the dated run logs) and Setup > After Translating.
-    assert.equal(TABS.length, 15);
+    assert.equal(TABS.length, 16);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));
@@ -316,7 +316,7 @@ describe("screen host", () => {
     assert.equal(init.section, "audit");
     assert.equal(init.active, "problems");
     // W9: Overview left the Check screen; Problems is its first tab.
-    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Reports", "Logs"]);
+    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Reports", "Logs", "For Translators"]);
     assert.equal(init.tabs[0].count, 4);
     assert.deepEqual(init.frame.project, { name: "proj", folder: FOLDER });
     assert.equal(init.strings?.["kit.title"], "Saropa Translate");

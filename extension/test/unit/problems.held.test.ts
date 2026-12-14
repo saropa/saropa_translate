@@ -278,7 +278,7 @@ describe("held texts: the tab", () => {
     await controller.handle("retry", { id: held.state().rows.find((x) => x.kind === HELD)!.id }, held.ctx);
     await held.click();
     assert.equal(held.state().notice?.tone, "warn");
-    assert.match(held.state().notice!.text, /Write it with Edit\.$/);
+    assert.match(held.state().notice!.text, /Write it by hand in For Translators\.$/);
     // Any other reason: the cause's own line and fix.
     const refused = rig({ checks: { flutter: plan() }, outcome: () => ({ ok: true, code: 0, summary: "Done.",
       cause: { code: "writes_refused", line: "Every new text was refused before writing.", fix: "Clear the reason given." } }) });

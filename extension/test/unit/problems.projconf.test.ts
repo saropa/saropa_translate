@@ -94,10 +94,10 @@ describe("Problems: Allow This Difference and Add to Glossary", () => {
     const s = rig({ checks: { settings: settingsCheck() } }).state();
     const row = (id: string) => s.rows.find((r) => r.id === id)!;
     assert.equal(row(PARITY_ROW).allow, "parity");
-    assert.ok(row(PARITY_ROW).actions.includes("allowDiff") && row(PARITY_ROW).actions.includes("glossary"));
+    assert.ok(row(PARITY_ROW).translatorActions!.includes("allowDiff") && row(PARITY_ROW).translatorActions!.includes("glossary"));
     assert.equal(row(IDENTICAL_ROW).allow, "identical");
-    assert.ok(!row(PLURAL_ROW).actions.includes("allowDiff"));
-    assert.ok(!row(MISSING_ROW).actions.includes("allowDiff"));
+    assert.ok(!row(PLURAL_ROW).translatorActions!.includes("allowDiff"));
+    assert.ok(!row(MISSING_ROW).translatorActions!.includes("allowDiff"));
     assert.equal(s.settings.parity!.id, "D4");
     // The settings check is watched, never started by this tab.
     assert.ok(!controller.checks.includes("settings") && controller.watches!.includes("settings"));

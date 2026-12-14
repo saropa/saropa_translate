@@ -97,7 +97,7 @@ describe("sections (R36)", () => {
     // so it is last, after Projects. W10 (D4): Finish is named Commit.
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Activity", "Translate", "Review", "Commit", "Website"],
       // W9: no Overview row; its language table is the Translate home's.
-      ["Problems", "Reports", "Logs"], ["Engine", "Languages", "After Translating", "Settings", "Projects", "Compare Models"]]);
+      ["Problems", "Reports", "Logs", "For Translators"], ["Engine", "Languages", "After Translating", "Settings", "Projects", "Compare Models"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);
@@ -111,7 +111,7 @@ describe("sections (R36)", () => {
     // exactly the screen tabs.
     for (const e of s.flatMap((x) => x.entries)) {
       // After Translating is named for the task the owner could not find otherwise (owner request).
-      assert.match(e.label, e.tab === "benchmark" ? /^Compare Models$/ : e.tab === "after" ? /^After Translating$/ : /^[A-Z][a-z]+$/);
+      assert.match(e.label, e.tab === "benchmark" ? /^Compare Models$/ : e.tab === "after" ? /^After Translating$/ : e.tab === "translators" ? /^For Translators$/ : /^[A-Z][a-z]+$/);
       assert.ok(e.icon);
     }
     assert.deepEqual(s.flatMap((x) => x.entries.map((e) => e.tab)).sort(), [...TAB_IDS].sort());

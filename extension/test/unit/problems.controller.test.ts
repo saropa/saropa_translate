@@ -204,7 +204,9 @@ describe("Problems view model", () => {
     assert.deepEqual(s.groups.slice(-2).map((g) => [g.id, g.count]), [["unused:unused", 1], ["unused:maybe_used", 1]]);
     const row = s.rows.find((x) => x.id === "p-d68b22b2b420118f")!;
     assert.equal(row.repair!.after, "{count} Kontakte");
-    assert.deepEqual(row.actions.slice(0, 3), ["fix", "edit", "fine"]);
+    // Edit and It's Fine moved to For Translators: the main flow keeps the rule fix, then Remove and Where.
+    assert.deepEqual(row.actions.slice(0, 3), ["fix", "remove", "where"]);
+    assert.deepEqual(row.translatorActions!.slice(0, 2), ["edit", "fine"]);
     assert.equal(row.where[0].label, "lib/views/home_view.dart:42");
     // The token names the file inside the project; the screen never sees the path.
     assert.ok(r0Refs(row.where[0].ref));
@@ -264,12 +266,13 @@ describe("Problems view model", () => {
     assert.ok(!broken.actions.includes("keepWord"));
     const missing = s.rows.find((x) => x.severity === "missing")!;
     // A missing text can still get a glossary entry (settings UI plan 4.5); it has no difference to allow.
-    assert.deepEqual(missing.actions.filter((a) => a !== "where"), ["edit", "keepText", "glossary"]);
+    assert.deepEqual(missing.actions.filter((a) => a !== "where"), ["keepText"]);
+    assert.deepEqual(missing.translatorActions, ["edit", "glossary"]);
   });
 
   it("offers Check Meaning to everyone where model runs are allowed (gap 18: no longer developer only)", () => {
-    assert.ok(rig().state().rows[0].actions.includes("meaning"));
-    assert.ok(rig({ dev: true }).state().rows[0].actions.includes("meaning"));
+    assert.ok(rig().state().rows[0].translatorActions!.includes("meaning"));
+    assert.ok(rig({ dev: true }).state().rows[0].translatorActions!.includes("meaning"));
   });
 
   it("is green when nothing is left", () => {
@@ -404,7 +407,7 @@ describe("Problems actions", () => {
       undoing = true;
       await controller.handle("undo", {}, r.ctx);
       assert.equal(r.state().notice!.tone, "warn");
-      assert.match(r.state().notice!.text, /Not undone: 1, changed since the fix\. Edit those texts by hand\./);
+      assert.match(r.state().notice!.text, /Not undone: 1, changed since the fix\. Edit those texts by hand in For Translators\./);
     } finally {
       sel.restore();
     }
@@ -418,7 +421,8 @@ describe("Problems actions", () => {
       manifestError: null } as unknown);
     const r = rig({ checks: { repairs: passed("repairs", repairsData({ skipped })), flutter } });
     const row = r.state().rows.find((x) => x.id === "p-07a8a3536d3d47fe")!;
-    assert.deepEqual(row.actions.slice(0, 2), ["edit", "retry"]);
+    assert.deepEqual(row.actions.slice(0, 1), ["retry"]);
+    assert.ok(row.translatorActions!.includes("edit"));
     await controller.handle("retry", { id: row.id }, r.ctx);
     assert.match(r.confirms[0].text, /^Send greetingName in German to Qwen .* once more\?/);
     // Without model runs the row offers Edit alone.
@@ -443,11 +447,11 @@ describe("Problems actions", () => {
     assert.equal(level.runs[0].ownerGo, undefined);
     assert.equal(level.runs[0].writesProject, undefined);
     assert.equal(level.state().notice?.tone, "warn");
-    assert.match(level.state().notice!.text, /only texts that are missing or marked as failed\. Write it with Edit\.$/);
+    assert.match(level.state().notice!.text, /only texts that are missing or marked as failed\. A person who reads the language can write it in For Translators\.$/);
     // Left out for another reason: still said with Edit.
     const other = dry(empty({ blocked: 1 }));
     await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, other.ctx);
-    assert.match(other.state().notice!.text, /the run leaves this text out\. Write it with Edit\.$/);
+    assert.match(other.state().notice!.text, /the run leaves this text out\. A person who reads the language can write it in For Translators\.$/);
     // No model chosen: the fix is Setup > Engine.
     const noModel = dry({ schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: null }] });
     await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, noModel.ctx);
@@ -532,7 +536,7 @@ describe("Problems actions", () => {
     // No safe fix stays a warning because its sentence says what to do.
     await controller.handle("fix", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
     assert.equal(r.state().notice!.tone, "warn");
-    assert.match(r.state().notice!.text, /Edit them or mark them as fine/);
+    assert.match(r.state().notice!.text, /open For Translators/);
   });
 
   // Plan 6b and 9.8: Write Text keeps a backup and offers Undo, so it writes on its click with no question.
@@ -918,7 +922,7 @@ describe("Problems: suspicious short labels", () => {
   it("are one group with the check's count, and each row can be marked as fine", () => {
     const s = rig({ checks: checks() }).state();
     assert.equal(s.groups.find((g) => g.kind === "short_label")!.count, 3);
-    assert.ok(s.rows.filter((r) => r.kind === "short_label").every((r) => r.actions.includes("fine")));
+    assert.ok(s.rows.filter((r) => r.kind === "short_label").every((r) => r.translatorActions!.includes("fine")));
   });
 
   it("one is dismissed with its own command and undone the same way", async () => {
@@ -939,7 +943,7 @@ describe("Problems: suspicious short labels", () => {
   // Review: Stop on the short labels' run must not go on to mark the other rows one by one.
   it("Stop during It's Fine on short labels marks no other row", async () => {
     const r = rig({ checks: checks(), outcome: (req) => (req.args[1] === "accept" ? { ok: false, reason: "cancel", summary: "Stopped." } : {}) });
-    const other = r.state().rows.find((x) => x.kind !== "short_label" && x.actions.includes("fine"))!;
+    const other = r.state().rows.find((x) => x.kind !== "short_label" && x.translatorActions?.includes("fine"))!;
     assert.ok(other, "a row of another check is marked row by row");
     await controller.handle("fine", { ids: ["p-label-ok", other.id], reason: "correct" }, r.ctx);
     assert.deepEqual(r.runs.map((x) => x.args.slice(0, 2)), [["findings", "accept"]]);
@@ -953,7 +957,7 @@ describe("Problems: suspicious short labels", () => {
     // The host's stopNote (steps.ts): the summary that replaces the stopped run bar's "Stopped.".
     const notes: Array<[string, string]> = [];
     (r.ctx as { stopNote?: (id: string, note: string) => void }).stopNote = (id, note) => { notes.push([id, note]); };
-    const rows = r.state().rows.filter((x) => x.kind !== "short_label" && x.actions.includes("fine")).slice(0, 2);
+    const rows = r.state().rows.filter((x) => x.kind !== "short_label" && x.translatorActions?.includes("fine")).slice(0, 2);
     assert.equal(rows.length, 2);
     await controller.handle("fine", { ids: rows.map((x) => x.id), reason: "correct" }, r.ctx);
     const before = r.runs.length;
@@ -987,7 +991,7 @@ describe("Problems: suspicious short labels", () => {
       const r = rig({ checks: { project: passed("project", check) },
         outcome: () => ({ json: { schema: "dismiss.v1", check: "text.outdated",
           items: [{ resource: "lib/l10n/app_de.arb", key: "bye", locale: "de" }] } }) });
-      assert.ok(r.state().rows.find((x) => x.id === "p-old-bye")!.actions.includes("fine"));
+      assert.ok(r.state().rows.find((x) => x.id === "p-old-bye")!.translatorActions!.includes("fine"));
       await controller.handle("fine", { ids: ["p-old-bye"], reason: "correct" }, r.ctx);
       assert.deepEqual(r.runs[0].args.slice(0, 6), ["findings", "accept", "--select", "SELECT.json", "--check", "text.outdated"]);
       await controller.handle("undo", {}, r.ctx);
@@ -1262,7 +1266,7 @@ describe("Problems export for AI and import", () => {
       assert.deepEqual(removed, ["CORR.json"]);
       const s = r.state();
       // Item 10: each left-out row names the listed problem row of the same text and language, when one is listed.
-      const listed = s.rows.find((x) => x.locale === "fr" && x.key === "appTitle" && x.actions.includes("edit"));
+      const listed = s.rows.find((x) => x.locale === "fr" && x.key === "appTitle" && x.translatorActions!.includes("edit"));
       assert.deepEqual(s.importRefused, [{ label: "fr · appTitle", reason: "The text changed since the export.", id: listed ? listed.id : null }]);
       assert.equal(s.undos.length, 1);
       assert.match(s.undos[0].text, /Corrections imported: 1\. Not imported: 1/);
@@ -2049,7 +2053,7 @@ describe("Problems walk fixes", () => {
 
   it("Check Meaning with Model is offered only where it can run, and a forged click in a build without models says why", async () => {
     // A build without model runs never offers it, developer functions or not.
-    assert.ok(!rig({ dev: true, translation: false }).state().rows[0].actions.includes("meaning"));
+    assert.ok(!rig({ dev: true, translation: false }).state().rows[0].translatorActions!.includes("meaning"));
     const none = rig({ translation: false });
     await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, none.ctx);
     assert.match(none.state().notice!.text, /runs no models/);

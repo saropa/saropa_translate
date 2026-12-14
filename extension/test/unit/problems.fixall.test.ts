@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { HIDDEN_TABS, SECTION_TABS, visibleTabs } from "../../src/screens/protocol";
 import { controller } from "../../src/screens/tabs/problems";
-import { needsRetranslation, problemActions, Problem } from "../../src/screens/tabs/problemsModel";
+import { needsRetranslation, translatorActions, Problem } from "../../src/screens/tabs/problemsModel";
 import { ProjectCheck } from "../../src/checks/types";
 import { fixture, passed, repairsData, rig } from "./problemsFixtures";
 
@@ -54,7 +54,8 @@ describe("Retranslate", () => {
     assert.ok(needsRetranslation({ kind: "garbage", locale: "he", value: "x x x" }));
     assert.ok(!needsRetranslation({ kind: "garbage", locale: "he", value: null }));
     assert.ok(!needsRetranslation({ kind: "markup_broken", locale: "he", value: "x" }));
-    assert.ok(problemActions(garbled(), null, false).includes("edit"));
+    // Edit moved to For Translators; the row still offers it there, and the main flow keeps Retranslate.
+    assert.ok(translatorActions(garbled(), false).includes("edit"));
   });
 
   it("only marks the texts for the next run: the queue command, no model go-ahead", async () => {
