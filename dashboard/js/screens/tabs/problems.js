@@ -410,7 +410,7 @@
       parts.listTitle = el("h3", { class: "pr-section-title", text: t("problems.list.title"), hidden: true });
       // Owner: the list of causes is "too detailed for a dashboard. Should expand for that level of detail". The causes,
       // their buttons and rows sit in one fold, closed by default, whose header says the totals in one line.
-      parts.causes = kit.fold({ id: "fold.problems.causes", title: t("problems.list.title"), class: "pr-causes" });
+      parts.causes = kit.fold({ id: "fold.problems.causes", title: t("problems.list.title"), count: 0, class: "pr-causes" }); // 0 until the causes are counted: the header never exists without its pill
       // The known problems' own show or hide link (drawKnown), under the filters.
       parts.known = el("div", { class: "pr-known", hidden: true });
       // The action bar's run bar, question and result line (export, import, fix many, remove many, hide known) appear
@@ -1564,7 +1564,7 @@
       if (f.more > 0) {
         children.push(el("p", { class: "kit-muted", text: tp("problems.plurals.more", f.more) }));
       }
-      return kit.fold({ id: "fold.problems.plurals." + f.file, title: f.file, count: f.texts, class: "pr-plurals-file",
+      return kit.fold({ id: "fold.problems.plurals." + f.file, title: f.file, count: Number(f.texts) || 0, class: "pr-plurals-file",
         children: children }).node;
     }
 
@@ -1714,8 +1714,9 @@
       children.push(kit.runSlot("long"));
       const spec = { id: "fold.problems.long", title: t("problems.long.title"), open: true, class: "pr-long", children: children };
       // The header's warning only while a text is left to accept; the emptied card holding the result line has none.
+      // The pill is always there (style guide 7.17): "0" while the card only holds a result line, the number of texts otherwise.
+      spec.count = all.length;
       if (all.length) {
-        spec.count = all.length;
         spec.level = "attention";
       }
       parts.long.appendChild(kit.fold(spec).node);
@@ -1824,7 +1825,7 @@
           class: "engines-more", children: rows }).node);
       }
       // Open while texts failed (it holds the step to fix them); a quiet closed header otherwise.
-      const card = kit.fold({ id: "fold.problems.failed", title: t("problems.failed.title"), count: f.items || null,
+      const card = kit.fold({ id: "fold.problems.failed", title: t("problems.failed.title"), count: Number(f.items) || 0,
         level: f.state === "failed" ? "problem" : f.items ? "attention" : null, open: f.items > 0, class: "pr-failed",
         children: children });
       parts.failed.appendChild(card.node);
@@ -1892,7 +1893,7 @@
             });
             if (f.truncated) { rows.push(el("p", { class: "kit-muted", text: tp("problems.broken.person_more", f.needsPersonCount - f.needsPerson.length) })); }
             kids.push(kit.fold({ id: "fold.problems.broken.person." + f.file, title: t("problems.broken.person_title"),
-              count: f.needsPersonCount, level: "attention", class: "engines-more", children: rows }).node);
+              count: Number(f.needsPersonCount) || 0, level: "attention", class: "engines-more", children: rows }).node);
           }
         }
         // The run bar, the result and Undo open here, under the button (style guide 7.14).
@@ -1944,7 +1945,7 @@
               onClick: function () { ctx.command("saropaTranslate.openScreen", "engines"); } })]));
         });
       }
-      parts.removals.appendChild(kit.fold({ id: "fold.problems.removals", title: t("problems.removals.title"), count: r.texts,
+      parts.removals.appendChild(kit.fold({ id: "fold.problems.removals", title: t("problems.removals.title"), count: Number(r.texts) || 0,
         level: r.repeats || r.unreadable ? "attention" : null, class: "pr-removals", children: children }).node);
     }
 
@@ -2145,7 +2146,7 @@
       const parts_ = [];
       if (totals.broken) { parts_.push(tp("problems.causes.broken", totals.broken, { count: kit.number(totals.broken), causes: kit.number(causes("broken")) })); }
       if (totals.warnings) { parts_.push(tp("problems.causes.warnings", totals.warnings, { count: kit.number(totals.warnings), causes: kit.number(causes("warning")) })); }
-      parts.causes.update({ note: parts_.join(" ") || null, count: causes("broken") + causes("warning") || null });
+      parts.causes.update({ note: parts_.join(" ") || null, count: causes("broken") + causes("warning") });
       if (filtered()) { parts.causes.reveal(); }
     }
 

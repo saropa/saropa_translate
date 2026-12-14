@@ -140,7 +140,9 @@
     const last = step.last;
     const long = step.note && step.note.trim() !== step.about ? step.note : null;
     const pythonBad = Boolean(step.python && !step.python.ok);
-    const fold = kit.fold({ id: "after.details." + step.name, title: t("after.details"), class: "after-details", children: [
+    // Style guide 7.17: the header's pill is the step's last-run result in words (the content is buttons and text, not countable).
+    const lastFact = !last ? t("after.fact.not_run") : t(last.status === "done" ? "after.fact.last_done" : "after.fact.last_failed");
+    const fold = kit.fold({ id: "after.details." + step.name, title: t("after.details"), class: "after-details", fact: lastFact, children: [
       el("div", { class: "kit-actions" }, [main,
         step.enabled ? text(t("after.disallow"), function () { ctx.op("afterDisallow", { name: step.name }); }) : null,
         last ? text(t("kit.run.open_log"), function () { ctx.openRef(last.logRef); }) : null,
@@ -287,8 +289,10 @@
     showKind();
     const editing = Boolean(d.editing);
     const typed = Boolean(a.draft);
+    // The form is not countable: its pill names the one fact that matters, which step is being edited, else that a draft is typed or empty.
+    const formFact = editing ? t("after.fact.editing", { step: String(d.editing) }) : t(typed ? "after.fact.draft" : "after.fact.new");
     const form = kit.fold({ id: "after.add", title: t(editing ? "after.edit_title" : "after.add_title"),
-      class: "lang-add", open: typed, children: [
+      class: "lang-add", open: typed, fact: formFact, children: [
         el("p", { class: "kit-muted", text: t("after.add_about") }),
         field(t("after.add_name"), name),
         field(t("after.kind"), kind),
@@ -416,12 +420,18 @@
     // Owner: at most six visible controls before any toggle is opened. Steps show one toggle each; adding steps is one
     // toggle (open by itself while there is no step, since adding is then the only thing to do); the log folder and the
     // app's files share one "More" toggle.
-    const add = kit.fold({ id: "after.addsteps", title: t("after.add_steps_title"), class: "after-add", open: empty, children: [
+    // The pill counts the ready-made sets still offered (0 once every set is added), so a closed header says what is inside.
+    const offered = (a.presets || []).filter(function (p) { return !p.added; }).length;
+    const add = kit.fold({ id: "after.addsteps", title: t("after.add_steps_title"), class: "after-add", open: empty,
+      count: offered, countLabel: kit.tp("after.count.presets", offered), children: [
       presetPicker(state, ctx, empty),
       addForm(state, ctx)
     ] });
     if (empty || a.draft) { add.setOpen(true); }
-    const more = a.logFolder || a.appFiles ? kit.fold({ id: "after.more", title: t("after.more"), class: "after-more", open: Boolean(a.appFiles && a.appFiles.ask), children: [
+    // The pill counts what is inside: the log folder line (1) plus one row per set of the app's translation files.
+    const moreCount = (a.logFolder ? 1 : 0) + (a.appFiles && a.appFiles.choices ? a.appFiles.choices.length : 0);
+    const more = a.logFolder || a.appFiles ? kit.fold({ id: "after.more", title: t("after.more"), class: "after-more",
+      open: Boolean(a.appFiles && a.appFiles.ask), count: moreCount, countLabel: kit.tp("after.count.items", moreCount), children: [
       a.logFolder ? el("p", { class: "kit-muted" }, [t(a.approved ? "after.logs" : "after.logs_tool"), " ",
         el("code", { class: "kit-path", text: a.logFolder }),
         // The folder is text only unless this window can open it; then Open Log Folder shows it. Secondary, not a link: it

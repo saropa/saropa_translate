@@ -105,5 +105,15 @@
   "after.state_on_before": "On: runs by itself before translating.",
   "after.state_off": "Off.",
   "after.python_bad": "Its Python needs fixing: choose another in the Python list below.",
-  "after.more": "More"
+  "after.more": "More",
+  "after.fact.not_run": "Not run yet",
+  "after.fact.last_done": "Last run done",
+  "after.fact.last_failed": "Last run failed",
+  "after.fact.editing": "Editing {step}",
+  "after.fact.draft": "Draft",
+  "after.fact.new": "New step",
+  "after.count.presets.one": "{count} step to add",
+  "after.count.presets.other": "{count} steps to add",
+  "after.count.items.one": "{count} item",
+  "after.count.items.other": "{count} items"
 }

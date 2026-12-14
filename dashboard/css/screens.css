@@ -839,11 +839,16 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
 .kit-pill {
   padding: 0 6px;
   border-radius: 11px;
-  background: var(--badge-bg);
-  color: var(--badge-fg);
+  /* Quiet by design (owner): small, muted text on a faint neutral fill, not the loud badge colors. */
+  background: var(--screen-hover);
+  color: var(--screen-muted);
   font-size: 11px;
-  line-height: 18px;
+  font-weight: normal;
+  line-height: 16px;
 }
+/* Items that carry status: the worst level tints only the pill's text (never a filled badge). */
+:is(.level-attention, .level-problem) > .kit-fold-head .kit-pill,
+:is(.level-attention, .level-problem) > .kit-group-head .kit-count { color: var(--status-color); }
 /* A group's name keeps the normal text color (plan 5.4: no colored name); its icon says the level. */
 .kit-group-detail { color: var(--screen-muted); flex: 1 1 240px; min-width: 0; }
 /* Rows are list items: hover fill, a hairline between rows, nothing around the list. */

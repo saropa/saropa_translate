@@ -846,20 +846,25 @@
       if (items[number]) { return items[number]; }
       const head = slot("is-head");
       const body = slot("is-body");
-      const summary = el("summary", { class: "list-btn is-row" }, [kit.icon("chevron-right", { class: "is-chevron" }), head.node]);
-      const details = el("details", { class: "is-issue", dataset: { number: String(number) } }, [summary, body.node]);
-      // A click (also Enter and Space) is applied here, at once, and told to the extension; the browser's
-      // own toggle is stopped so the two never undo each other.
-      summary.addEventListener("click", function (event) {
-        if (event && event.preventDefault) { event.preventDefault(); }
-        const opening = !details.hasAttribute("open");
-        if (opening) { details.setAttribute("open", ""); } else { details.removeAttribute("open"); }
-        ctx.op(opening ? "select" : "collapse", { number: number });
-      });
+      // Style guide 7.17: every collapsible header shows a pill, so the expander is the shared kit.fold. The row's own header
+      // content (icon, number, title, tags, count) is placed in the fold's title span, and the pill carries the status word
+      // (an issue's content is not a countable list). The fold's own click opens or closes it; onToggle tells the extension, which
+      // keeps the open state (the earlier hand-written click handler did the same two steps).
+      const fold = kit.fold({ id: "issues.item." + number, title: "", class: "is-issue", children: [body.node],
+        // A placeholder fact until drawItem sets the real status word (the row is built before its data is known).
+        fact: t("issues.row.fact_initial"),
+        onToggle: function (opening) { ctx.op(opening ? "select" : "collapse", { number: number }); } });
+      const details = fold.node;
+      // The row number stays on the node: the list, the tests and Open Issue find an issue by it.
+      details.setAttribute("data-number", String(number));
+      const summary = details.children[0];
+      // The old row look (full-width flat button) still applies to the header.
+      summary.className = summary.className + " list-btn is-row";
+      summary.children[1].appendChild(head.node);
       // The outcome of a click, shown under the header while the card is collapsed.
       const after = slot("is-after");
       // A div, since the grouped list's row is already the list item.
-      items[number] = { node: el("div", { class: "is-item" }, [details, after.node]), details: details, summary: summary, head: head,
+      items[number] = { node: el("div", { class: "is-item" }, [details, after.node]), details: details, fold: fold, summary: summary, head: head,
         body: body, after: after };
       return items[number];
     }
@@ -870,13 +875,15 @@
       const open = (state.open || []).indexOf(row.number) >= 0;
       if (open) { item.details.setAttribute("open", ""); } else { item.details.removeAttribute("open"); }
       const title = titleOf(row);
+      // The header's pill: the issue's status word (what is inside is one issue's card, not a list to count).
+      item.fold.update({ fact: levelWord(row) });
       item.summary.setAttribute("aria-label", t("issues.row.aria", { number: kit.number(row.number), title: title }));
       item.head.draw([row.status, row.severity, title, row.count], function () {
         return [rowIcon(row),
           el("span", { class: "is-num kit-muted", text: t("issues.row.number", { number: kit.number(row.number) }) }),
           el("span", { class: "is-row-title", text: title }),
           row.status === "reopened" ? el("span", { class: "is-tag", text: t("issues.row.back") }) : null,
-          row.status === "ignored" ? el("span", { class: "is-tag", text: t("issues.row.ignored") }) : null,
+          // No "Ignored" tag: the header's pill already says it (one signal per status).
           el("span", { class: "is-row-meta kit-muted", text: countWords(row) })];
       });
       const d = (state.details || []).find(function (x) { return x.number === row.number; });
@@ -1189,6 +1196,8 @@
         field(t("issues.form.text"), form.text), field(t("issues.form.what"), form.what), field(t("issues.form.note"), form.note),
         el("div", { class: "kit-actions" }, form.send)]);
       const fold = kit.fold({ id: "issues.form", title: t("issues.form.title"), titleClass: "is-title", class: "is-card is-form",
+        // A form has nothing to count: the pill says what the section starts: a new report.
+        fact: t("issues.form.fact"),
         children: [el("p", { class: "kit-muted", text: t("issues.form.about") }), form.none, form.fields,
           // Adding's progress, failure and result appear under its button.
           kit.runSlot("form"), slots.formNote.node] });

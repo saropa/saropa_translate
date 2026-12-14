@@ -239,7 +239,8 @@
       // One mark per fact: a failed read outranks a refusal.
       const level = restoreMark === "problem" || pastMark === "problem" ? "problem" : restoreMark || pastMark || null;
       // The header mark is the signal; the fold is not forced open (a failed read is asked again by the user's own opening).
-      p.moreFold.update({ note: note, level: level });
+      // The pill counts the tool sections actually drawn (hidden ones are not counted), so it matches the note's list.
+      p.moreFold.update({ note: note, level: level, count: parts.length, countLabel: kit.tp("review.tools.count", parts.length) });
     }
 
     // ---------------------------------------------------------------- parts made once
@@ -375,7 +376,9 @@
       p.actionsSection = toolSection("review-actions-section", t("review.more.title"), [p.moreHint, p.more, p.moreSlot]);
       // The one closed fold that holds every rarely used part. Its header lists what is inside and shows
       // the worst mark of anything inside (drawTools), so a closed fold never hides a failure.
-      p.moreFold = kit.fold({ id: "review.tools", title: t("review.tools.title"), class: "review-tools", children: [
+      p.moreFold = kit.fold({ id: "review.tools", title: t("review.tools.title"), class: "review-tools",
+        // Starts at 0 tools; drawTools sets the real number before the fold is shown.
+        count: 0, countLabel: kit.tp("review.tools.count", 0), children: [
         p.stepsSection.node, p.redoSection.node, p.actionsSection.node, p.restore, p.past],
         onToggle: function (open) {
           // Opening asks again for the two previews that load by themselves (they were folds of their own).
@@ -864,6 +867,8 @@
       // Density limit: "Filter the list" also holds the Projects picker (every project, shown to everyone) and the
       // Language picker (a filter too), so the default state shows one header instead of pickers and a fold. The note says what is inside while it is closed.
       p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), note: t("review.narrow.note"), class: "review-narrow",
+        // A filter group has nothing to count as items: its pill is how many filters narrow the list (drawNarrow).
+        fact: t("review.narrow.filters_none"),
         children: [p.scopeBox, p.languageBox, filters] });
       p.narrow.node.hidden = true;
     }
@@ -894,6 +899,11 @@
       if ((state.language || state.scope === "every") && reveal) { p.narrow.reveal(); }
       // Without filters (every project) the filter rows are hidden and only the picker remains.
       p.narrowFilters.hidden = !narrowOn;
+      // The header's pill names how many filters narrow the list now, so a closed fold never hides an active one.
+      // The chosen language and the every-project view count too (they narrow the list as the checks do).
+      const activeFilters = [state.language, state.scope === "every", narrowOn && n.hasFinding, narrowOn && n.sourceChanged,
+        narrowOn && n.since, narrowOn && n.check].filter(Boolean).length;
+      p.narrow.update({ fact: activeFilters ? kit.tp("review.narrow.filters", activeFilters) : t("review.narrow.filters_none") });
       if (!narrowOn) { return; }
       p.nFinding.box.checked = Boolean(n.hasFinding);
       p.nChanged.box.checked = Boolean(n.sourceChanged);

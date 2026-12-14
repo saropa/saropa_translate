@@ -612,7 +612,9 @@
     const level = g.state === "running" ? "checking" : g.worst === "failed" ? "problem" : g.worst === "ok" ? "ok" : null;
     const word = g.worst === "failed" ? tp("finish.gates.failed_word", failed, { count: kit.number(failed) })
       : g.worst === "ok" ? t("finish.gates.passed") : null;
+    // Style guide 7.17: the header's pill is the number of checks inside (0 before the first read lists them).
     const fold = kit.fold({ id: "finish.gates", title: t("finish.gates.title"), class: "kit-card finish-gates",
+      count: g.gates.length, countLabel: kit.tp("finish.gates.count", g.gates.length),
       level: level, word: word, note: g.worst === null && g.state !== "running" ? t("finish.gates.not_run") : "",
       children: [
         el("p", { class: "kit-muted", text: t("finish.gates.about") }),

@@ -317,3 +317,113 @@ describe("speed test section", () => {
     assert.deepEqual(s.sent, ["speedCheck"]);
   });
 });
+
+/*
+ * The sizes of a llama.cpp model as sub-rows (Compare tick, Download, Use This Size) and the verdict on the sizes
+ * compared. The state is built by hand from the shapes benchmarkModels.ts and benchmark.ts send.
+ */
+describe("benchmark screen: sizes and the verdict", () => {
+  const size = (quant: string, quality: string, extra: Record<string, unknown> = {}) => ({
+    id: "Q4@" + quant, modelId: "Q4", quant, quality, downloadGb: 23.4, needGb: 22.1, freeGb: 6, state: "downloaded", chosen: false, fits: true,
+    slowNow: false, selected: false, canTick: true, canUse: true, get: null, usePc: null, ...extra });
+  /** The success fixture with Qwen 4 carrying these sizes. */
+  const withSizes = (sizes: unknown[], tooBig: unknown[] = [], over: Record<string, unknown> = {}) => {
+    const state = fixture("success");
+    state.models = state.models.map((m: { id: string }) => (m.id === "Q4" ? { ...m, blocked: null, sizes, tooBig } : m));
+    return { ...state, ...over };
+  };
+  const rowText = (s: ReturnType<typeof show>, quant: string) => s.all("bench-size").find((r) => r.textContent.includes(quant) && r.tagName === "li")!;
+
+  it("each size is a sub-row with its plain name, exact name, download size, memory as plain information and a Compare tick", () => {
+    const s = show(withSizes([size("UD-IQ2_XXS", "low", { slowNow: true, canUse: true })]));
+    const row = rowText(s, "UD-IQ2_XXS");
+    assert.match(row.textContent, /Lower quality/);
+    assert.match(row.textContent, /23\.4 GB download/);
+    assert.match(row.textContent, /needs about 22\.1 GB of memory/);
+    assert.match(row.textContent, /slower while memory is short/);
+    // A size that is not the chosen one shows memory as plain information: no warning mark, no Check Again.
+    assert.equal(row.findAll((e) => e.classList.contains("kit-status")).length, 0);
+    assert.equal(row.findAll((e) => e.tagName === "button" && e.textContent === "Check Again").length, 0);
+    const box = row.findAll((e) => e.tagName === "input")[0];
+    box.checked = true;
+    box.fire("change");
+    assert.deepEqual(s.last(), op("size", { id: "Q4@UD-IQ2_XXS", on: true }));
+    row.findAll((e) => e.tagName === "button" && e.textContent === "Use This Size")[0].click();
+    assert.deepEqual(s.last(), op("useSize", { id: "Q4@UD-IQ2_XXS", at: "Q4@UD-IQ2_XXS" }));
+  });
+
+  it("the chosen size that is short of memory runs slower and offers Check Again", () => {
+    const s = show(withSizes([size("UD-IQ4_XS", "best", { chosen: true, slowNow: true, canUse: false })]));
+    const row = rowText(s, "UD-IQ4_XS");
+    assert.match(row.textContent, /Chosen/);
+    assert.match(row.textContent, /Runs slower now: needs 22\.1 GB of free memory, 6\.0 GB is free\./);
+    row.findAll((e) => e.tagName === "button" && e.textContent === "Check Again")[0].click();
+    assert.deepEqual(s.last(), op("checkAgain"));
+  });
+
+  it("a chosen size that is not on this PC says so, with Download and the size that is here", () => {
+    const s = show(withSizes([size("UD-IQ4_XS", "best", { chosen: true, state: "not_downloaded", canTick: false, canUse: false, get: "download",
+      downloadGb: 32, usePc: { quant: "UD-IQ2_XXS", quality: "low", downloadGb: 23.4 } }), size("UD-IQ2_XXS", "low")]));
+    const row = rowText(s, "UD-IQ4_XS");
+    assert.match(row.textContent, /Chosen, not on this PC/);
+    assert.equal(row.findAll((e) => e.tagName === "input").length, 0, "a size that is not here has no tick");
+    row.findAll((e) => e.tagName === "button" && e.textContent === "Download")[0].click();
+    assert.deepEqual(s.last(), op("download", { id: "Q4@UD-IQ4_XS" }));
+    row.findAll((e) => e.tagName === "button" && e.textContent === "Use the size on this PC (Lower quality, 23.4 GB)")[0].click();
+    assert.deepEqual(s.last(), op("useSize", { id: "Q4@UD-IQ2_XXS", at: "Q4@UD-IQ4_XS" }));
+    // The model's own row keeps no second Download for the same file.
+    const model = rowOf(s, "Qwen 4");
+    assert.equal(model.findAll((e) => e.tagName === "button" && e.textContent === "Download").length, 1);
+  });
+
+  it("sizes too big for this PC sit in one folded section with a count pill", () => {
+    const s = show(withSizes([size("UD-IQ2_XXS", "low")], [size("UD-Q8_0", "best", { fits: false, canTick: false, canUse: false, get: "no_fit" })]));
+    const fold = s.screen.findAll((e) => e.tagName === "details" && e.textContent.includes("Too big for this PC"))[0];
+    assert.ok(!fold.hasAttribute("open"));
+    assert.ok(fold.findAll((e) => e.classList.contains("kit-pill") && e.textContent === "1").length, "the count pill");
+    assert.match(fold.textContent, /UD-Q8_0/);
+  });
+
+  it("with the project's texts the sizes say they are compared on the sample texts", () => {
+    const s = show(withSizes([size("UD-IQ2_XXS", "low", { canTick: false })], [], { textsFrom: "project" }));
+    assert.match(s.screen.textContent, /Sizes are compared on the sample texts/);
+  });
+
+  /** A verdict as benchmark.ts sends it. */
+  const verdict = (over: Record<string, unknown> = {}) => ({ state: "ready", texts: 40,
+    subject: { name: "Qwen 4", quality: "lowest", quant: "UD-IQ1_S" },
+    comparisons: [{ other: { name: "Qwen 3.5", quality: null, quant: null }, relation: "worse" }],
+    scores: [{ name: "Qwen 4", quality: "lowest", quant: "UD-IQ1_S", broken: 0.05, best: false },
+      { name: "Qwen 3.5", quality: null, quant: null, broken: 0.02, best: true }],
+    next: "keep_other", winner: { name: "Qwen 3.5", quality: null, quant: null, tag: "qwen3.5:9b", use: "qwen3.5:9b", inUse: false }, ...over });
+
+  it("one plain verdict card names both, the texts, the scores, what to do and Use This Model", () => {
+    const s = show({ ...fixture("success"), verdict: verdict() });
+    const card = s.all("bench-verdict")[0];
+    assert.ok(!card.hidden);
+    assert.match(card.textContent, /Qwen 4 lowest size is worse than Qwen 3\.5 on 40 texts\./);
+    assert.match(card.textContent, /5%/);
+    assert.match(card.textContent, /Best score/);
+    assert.match(card.textContent, /Qwen 3\.5 scored best/);
+    card.findAll((e) => e.tagName === "button" && e.textContent === "Use This Model")[0].click();
+    assert.deepEqual(s.last(), op("useDefault", { tag: "qwen3.5:9b", at: "verdict" }));
+    assert.equal(card.findAll((e) => e.classList.contains("kit-status")).length, 0, "plain, no warning mark");
+  });
+
+  it("a winning size carries its size to Use This Model; better and about the same read plainly", () => {
+    for (const [relation, word] of [["better", /is better than/], ["same", /is about the same as/]] as const) {
+      const s = show({ ...fixture("success"), verdict: verdict({ comparisons: [{ other: { name: "Qwen 3.5", quality: null, quant: null }, relation }],
+        next: "use_size", winner: { name: "Qwen 4", quality: "lowest", quant: "UD-IQ1_S", tag: "q4@llama.cpp", use: "q4@llama.cpp", inUse: false } }) });
+      const card = s.all("bench-verdict")[0];
+      assert.match(card.textContent, word);
+      card.findAll((e) => e.tagName === "button" && e.textContent === "Use This Model")[0].click();
+      assert.deepEqual(s.last(), op("useDefault", { tag: "q4@llama.cpp", at: "verdict", quant: "UD-IQ1_S" }));
+    }
+  });
+
+  it("an incomplete compare says there is no verdict and to press Compare; with no verdict the card is hidden", () => {
+    const s = show({ ...fixture("success"), verdict: { state: "incomplete", reason: "stopped" } });
+    assert.match(s.all("bench-verdict")[0].textContent, /did not finish, so there is no verdict\. Press Compare to run it again\./);
+    assert.ok(show(fixture("success")).all("bench-verdict")[0].hidden);
+  });
+});

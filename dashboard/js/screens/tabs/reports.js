@@ -47,9 +47,11 @@
    * A closed card: title, count and status stay in view. level: the worst thing inside, so a closed
    * card never hides a warning or an error.
    */
-  function card(id, title, level, count, children) {
-    return kit.fold({ id: "reports." + id, title: title, titleClass: "reports-title", level: level, count: count,
-      class: "reports-card", children: children }).node;
+  function card(id, title, level, pill, children) {
+    // Style guide 7.17: every header carries a pill. pill is {count, countLabel} for a list, or {fact} while the list is still being
+    // read (nothing to count yet), so no caller can draw a card without one.
+    return kit.fold({ id: "reports." + id, title: title, titleClass: "reports-title", level: level, count: pill.count,
+      countLabel: pill.countLabel, fact: pill.fact, class: "reports-card", children: children }).node;
   }
 
   /**
@@ -321,7 +323,7 @@
         return tick(t("reports.include." + id), Boolean(x.include[id]), function (on) { ctx.op("include", { part: id, on: on }); });
       })),
       x.pageLanguages.length ? el("label", { class: "reports-tick" }, [el("span", { text: t("reports.include.language") }), select]) : null
-    ]);
+    ], false, { count: INCLUDES.length, countLabel: kit.tp("reports.include.count", INCLUDES.length) });
   }
 
   /** The release-check rules as ticks, with what the check says under them. */
@@ -349,7 +351,7 @@
         // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
         el("div", { class: "kit-actions" }, kit.button({ label: t("reports.gate.open_problems"), kind: "secondary", busyOnClick: false,
           onClick: function () { goTo(ctx, "problems"); } }))] : null
-    ]);
+    ], false, { count: GATE_RULES.length, countLabel: kit.tp("reports.gate.rules.count", GATE_RULES.length) });
   }
 
   /**
@@ -375,7 +377,7 @@
 
   /** The past reports and logs; a failed listing keeps the last good list below its line. */
   function files(f, ctx) {
-    if (f.state === "loading") { return card("files", t("reports.files.title"), "checking", null, kit.skeleton("list", 3)); }
+    if (f.state === "loading") { return card("files", t("reports.files.title"), "checking", { fact: t("reports.loading.fact") }, kit.skeleton("list", 3)); }
     const list = f.rows.length
       ? [el("ul", { class: "reports-list" }, f.rows.map(function (row) { return fileRow(row, ctx); })),
         f.total > f.rows.length ? el("p", { class: "kit-muted",
@@ -389,7 +391,9 @@
       onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null,
       retry: { label: t("reports.next.recheck"), onClick: function () { ctx.op("recheckReports"); } } })) : null;
     // Only a failed listing marks the header; old runs that failed belong to their own run cards (plan 6).
-    return card("files", t("reports.files.title"), f.state === "failed" ? "problem" : null, f.total || f.rows.length,
+    return card("files", t("reports.files.title"), f.state === "failed" ? "problem" : null,
+      // 0 shows as "0": a failed or empty listing still says how many files it holds.
+      { count: f.total || f.rows.length, countLabel: kit.tp("reports.files.count", f.total || f.rows.length) },
       [failure, f.state === "failed" && !f.rows.length ? null : list]);
   }
 
@@ -397,9 +401,11 @@
    * One part of the shared card, closed until opened, with its status on the header. reveal: open it
    * now (it holds the answer to a click).
    */
-  function part(id, title, level, word, children, reveal) {
+  function part(id, title, level, word, children, reveal, pill) {
+    // The header pill (style guide 7.17): the number of items in the part, or a key fact when none can be counted.
+    const p = pill || {};
     const made = kit.fold({ id: "reports." + id, title: title, titleClass: "reports-subtitle", level: level, word: word,
-      class: "reports-part", children: children });
+      count: p.count, countLabel: p.countLabel, fact: p.fact, class: "reports-part", children: children });
     if (reveal) { made.reveal(); }
     return made.node;
   }
@@ -423,7 +429,7 @@
   function readme(state, ctx) {
     const r = state.readme;
     const title = t("reports.readme.title");
-    if (r.state === "loading") { return part("readme", title, "checking", undefined, kit.skeleton("list", 1)); }
+    if (r.state === "loading") { return part("readme", title, "checking", undefined, kit.skeleton("list", 1), false, { fact: t("reports.loading.fact") }); }
     // A protected folder and an unread table are neutral: nothing is wrong that this card can clear.
     const protectedFolder = r.state === "refused" && refusedFor(r.refused, "protected");
     const level = r.state === "current" ? "ok" : r.state === "unknown" || protectedFolder ? "neutral" : "attention";
@@ -436,6 +442,8 @@
       // The table the button would write, closed until asked for. It was drawn only inside a confirm bar
       // that the one-click write (with Undo) no longer opens, so it could never be seen.
       r.state === "outdated" && r.after ? kit.fold({ id: "reports.readme.table", title: t("reports.readme.new_table"),
+        // The table is one block of text, not a list: the pill names the file it is written into.
+        fact: r.file || t("reports.readme.table_fact"),
         children: [el("p", { class: "kit-muted", text: t("reports.readme.new_table_file", { file: r.file || "" }) }),
           el("pre", { class: "reports-preview", tabindex: "0", text: r.after })] }).node : null,
       change ? el("div", { class: "kit-actions" }, change) : null,
@@ -446,7 +454,7 @@
       note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") }, ctx),
       // The shared Undo of the last write (plan 6b and 9.8): gray Undo, or how the Undo ended.
       kit.undoLine(r.undo || null, ctx)
-    ], Boolean(r.note));
+    ], Boolean(r.note), { count: 1, countLabel: kit.tp("reports.readme.count", 1) });
   }
 
   /** The card shown instead of everything when a prerequisite is missing. */

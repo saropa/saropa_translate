@@ -43,10 +43,24 @@
    * result or a question (the person's own close is then overridden, as everywhere on these screens: an expander starts open
    * while its content holds a question); `soft` makes `open` only the default, for the Languages card that is the answer.
    */
-  function card(id, title, note, open, children, soft) {
-    const fold = kit.fold({ id: "website." + id, title: title, note: note || null, open: Boolean(open), class: "web-card", children: children });
+  function card(id, title, note, open, children, soft, pill) {
+    // Style guide 7.17: every card header carries a pill. `pill` is {count, countLabel} for what the card lists, or {fact} for
+    // a card whose content is buttons and a result (its state in words); the screen never draws the pill itself, kit.fold does.
+    const p = pill || {};
+    const fold = kit.fold({ id: "website." + id, title: title, note: note || null, open: Boolean(open), class: "web-card", children: children,
+      count: p.count, countLabel: p.countLabel, fact: p.fact });
     if (open && !soft) { fold.setOpen(true); }
     return fold;
+  }
+
+  /**
+   * The one key fact of a preview-and-write card or generator, as the header pill's words: an open question first (it needs
+   * the person), then the last result (refused, preview or written), else that nothing ran yet.
+   */
+  function runFact(state, name, r) {
+    if (asking(state, name)) { return t("website.fact.asking"); }
+    if (!r) { return t("website.fact.not_run"); }
+    return t(r.refused ? "website.fact.failed" : r.preview ? "website.fact.preview" : "website.fact.written");
   }
 
   /** One sentence of plain text. */
@@ -220,7 +234,7 @@
     return card("texts", t("website.texts.title"), null, open, [
       sentence(t("website.texts.about")), waitsLine(state),
       actions(state, "texts", { preview: "website.texts.preview", write: "website.texts.write" }, ctx),
-      barFor(state, "texts", ctx), kit.runSlot(anchor("texts")), resultBlock(r, ctx, "texts", false)]);
+      barFor(state, "texts", ctx), kit.runSlot(anchor("texts")), resultBlock(r, ctx, "texts", false)], false, { fact: runFact(state, "texts", r) });
   }
 
   /** The bar of one language: its share, with the publish bar marked on the track. Drawn here (a run's bar is Activity's alone). */
@@ -248,7 +262,9 @@
     const g = state.gate;
     const rows = g.rows;
     const noneYet = state.read.state === "ready" && !rows.length;
-    return card("gate", t("website.gate.title"), rows.length ? tp("website.gate.count", rows.filter(function (r) { return r.ships; }).length, { total: rows.length }) : null,
+    // The count that used to ride the note ("2 of 3 ship") is the header pill now: files that ship, named by its "of total" words.
+    const shipping = rows.filter(function (r) { return r.ships; }).length;
+    return card("gate", t("website.gate.title"), null,
       true, [
         sentence(t("website.gate.about", { bar: g.bar })),
         state.read.state === "loading" ? kit.skeleton("list", 2) : null,
@@ -258,7 +274,8 @@
           icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.op("openTranslate", {}); } })]) : null,
         g.problems.length ? [problemList(g.problems), el("div", { class: "kit-actions" }, kit.button({ label: t("website.recheck"), kind: "secondary",
           onClick: function () { ctx.op("recheck"); } }))] : null,
-        kit.runSlot(anchor("gate"))], true);
+        kit.runSlot(anchor("gate"))], true,
+      { count: shipping, countLabel: tp("website.gate.count", shipping, { total: rows.length }) });
   }
 
   /** Card 3: build the localized pages. */
@@ -274,7 +291,7 @@
     return card("build", t("website.build.title"), null, open, [
       sentence(t("website.build.about")), option, sentence(t("website.build.update_tip"), true), waitsLine(state),
       actions(state, "build", { preview: "website.build.preview", write: "website.build.write" }, ctx),
-      barFor(state, "build", ctx), kit.runSlot(anchor("build")), resultBlock(r, ctx, "build", false)]);
+      barFor(state, "build", ctx), kit.runSlot(anchor("build")), resultBlock(r, ctx, "build", false)], false, { fact: runFact(state, "build", r) });
   }
 
   /** Card 4: the sitemap. */
@@ -284,14 +301,16 @@
     return card("sitemap", t("website.sitemap.title"), null, open, [
       sentence(t("website.sitemap.about")), waitsLine(state),
       actions(state, "sitemap", { preview: "website.sitemap.preview", write: "website.sitemap.write" }, ctx),
-      barFor(state, "sitemap", ctx), kit.runSlot(anchor("sitemap")), resultBlock(r, ctx, "sitemap", false)]);
+      barFor(state, "sitemap", ctx), kit.runSlot(anchor("sitemap")), resultBlock(r, ctx, "sitemap", false)], false, { fact: runFact(state, "sitemap", r) });
   }
 
   /** One generator: its own small fold with a preview and a write, open while it holds a result or a question. */
   function generatorBlock(state, name, ctx) {
     const r = state.results[name] || null;
     const open = Boolean(r) || (state.confirm && state.confirm.anchor === anchor(name));
-    const fold = kit.fold({ id: "website.gen." + name, title: t("website.gen." + name + ".title"), open: Boolean(open), class: "web-gen", children: [
+    // The generator's content is buttons and a result, so its pill is the state in words (style guide 7.17).
+    const fold = kit.fold({ id: "website.gen." + name, title: t("website.gen." + name + ".title"), open: Boolean(open), class: "web-gen",
+      fact: runFact(state, name, r), children: [
       sentence(t("website.gen." + name + ".about"), true),
       actions(state, name, { preview: "website.gen." + name + ".preview", write: "website.gen." + name + ".write" }, ctx),
       barFor(state, name, ctx), kit.runSlot(anchor(name)), resultBlock(r, ctx, name, true)] });
@@ -302,8 +321,10 @@
   /** Card 5: the generators. */
   function generatorsCard(state, ctx) {
     const any = ["emergency", "articles", "carousel", "feed"].some(function (n) { return Boolean(state.results[n]) || (state.confirm && state.confirm.anchor === anchor(n)); });
+    // The pill counts the generators inside.
     return card("generators", t("website.gen.title"), null, any, [sentence(t("website.gen.about")), waitsLine(state),
-      ["emergency", "articles", "carousel", "feed"].map(function (n) { return generatorBlock(state, n, ctx); })]);
+      ["emergency", "articles", "carousel", "feed"].map(function (n) { return generatorBlock(state, n, ctx); })], false,
+    { count: 4, countLabel: tp("website.gen.count", 4) });
   }
 
   /** The switch of one translation file (the same switch as every setting: role switch, one click, answers in the card). */
@@ -339,14 +360,17 @@
     const s = state.scope;
     const n = s.note;
     const open = Boolean(n) || s.state === "unavailable";
-    return card("scope", t("website.scope.title"), s.state === "ready" ? tp("website.scope.count", s.files.filter(function (f) { return f.skipped; }).length, { total: s.files.length }) : null, open, [
+    // The count that used to ride the note ("1 of 3 files skipped") is the header pill now; 0 of 0 while the files are not read yet.
+    const skipped = s.files.filter(function (f) { return f.skipped; }).length;
+    return card("scope", t("website.scope.title"), null, open, [
       sentence(t("website.scope.about")), s.state === "ready" ? waitsLine(state) : null,
       s.state === "loading" ? kit.skeleton("list", 2) : null,
       // Not readable: the sentence the tool gave (or the generic one) and its fix, in this card.
       s.state === "unavailable" ? [noteLine("attention", s.refused || t("website.scope.unavailable")), sentence(t("website.scope.unavailable_fix"), true),
         el("div", { class: "kit-actions" }, kit.button({ label: t("website.recheck"), kind: "secondary", onClick: function () { ctx.op("recheck"); } }))] : null,
       s.files.length ? el("ul", { class: "lang-list web-scope" }, s.files.map(function (f) { return scopeRow(f, state, ctx); })) : null,
-      n ? noteLine(n.ok ? "ok" : "problem", n.line, logButton(n.logRef, ctx)) : null, kit.runSlot(anchor("scope"))]);
+      n ? noteLine(n.ok ? "ok" : "problem", n.line, logButton(n.logRef, ctx)) : null, kit.runSlot(anchor("scope"))], false,
+    { count: skipped, countLabel: tp("website.scope.count", skipped, { total: s.files.length }) });
   }
 
   /** One text of the plan: its English, and its id small and gray. */
@@ -406,6 +430,9 @@
     count.value = String(pickCount === null ? test.count : pickCount);
     count.addEventListener("change", function () { pickCount = Number(count.value); });
     const open = Boolean(test.plan || test.planFailed || test.ended || (state.confirm && state.confirm.anchor === anchor("test")));
+    // The test card holds a form and a plan, so its pill is its state in words.
+    const testFact = asking(state, "test") ? t("website.fact.asking") : test.planFailed ? t("website.fact.plan_failed")
+      : test.plan ? t("website.fact.plan_ready") : test.ended ? t("website.fact.finished") : t("website.fact.not_run");
     return card("test", t("website.test.title"), null, open, [
       sentence(t("website.test.about")),
       el("div", { class: "lang-field-row" }, [el("label", { class: "lang-field" }, [el("span", { text: t("website.test.page") }), pick]),
@@ -413,7 +440,7 @@
         kit.button({ label: t("website.test.plan_button"), kind: "secondary", disabled: asking(state, "test") || !test.stems.length,
           onClick: function () { ctx.op("planTest", { stem: pick.value, count: Number(count.value) }); } })]),
       test.planFailed ? noteLine("problem", test.planFailed.line, logButton(test.planFailed.logRef, ctx)) : null,
-      planBlock(state, ctx), test.plan ? null : [barFor(state, "test", ctx), kit.runSlot(anchor("test"))]]);
+      planBlock(state, ctx), test.plan ? null : [barFor(state, "test", ctx), kit.runSlot(anchor("test"))]], false, { fact: testFact });
   }
 
   /** Python or the tool is missing: the same unavailable card as every tab, with its one fix button. */

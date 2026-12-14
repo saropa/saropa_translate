@@ -92,11 +92,17 @@
 
   /**
    * A collapsible card: the title and status badge stay in view when closed. open: its default, true
-   * only while it holds the tab's next step.
+   * only while it holds the tab's next step. pill: every header carries one (style guide 7.17): a number
+   * (0 included) counts what is inside, with its unit in pillLabel; a string is the key fact of a card whose
+   * content cannot be counted (a failure, a skeleton, a notice).
    */
-  function card(id, title, level, word, children, open, count) {
+  function card(id, title, level, word, children, open, pill, pillLabel) {
+    // Fix: a missing or null count drew no pill, so a card closed with nothing on its header; a string now
+    // goes to the fact slot, a number to the count slot (0 is shown as "0").
+    const isFact = typeof pill === "string";
     return kit.fold({ id: "translate." + id, title: title, titleClass: "translate-title", level: level, word: word, open: open,
-      count: count === undefined ? null : count, class: "kit-card translate-card", children: children }).node;
+      count: isFact ? undefined : pill, countLabel: isFact ? undefined : pillLabel, fact: isFact ? pill : undefined,
+      class: "kit-card translate-card", children: children }).node;
   }
 
   /** "Full log: <path>" for a card about something that failed; null when no log was written. */
@@ -471,7 +477,10 @@
     const said = [];
     if (rows.length) { said.push(languagesText(rows)); }
     if (state.modelLine) { said.push(modelText(state.modelLine)); }
-    view.runFold.update({ note: said.join(" \u00b7 ") });
+    // The pill: how many texts the run would translate, or that the count is not in yet (state.total is not a number
+    // while counting or after a failed count), so the fact is never a guessed number.
+    const runFact = typeof state.total === "number" ? kit.tp("translate.count.texts", state.total) : t("translate.fact.counting");
+    view.runFold.update({ note: said.join(" \u00b7 "), fact: runFact });
   }
 
   /**
@@ -992,7 +1001,7 @@
     if (!r) {
       if (state.regionalError) {
         view.regional.appendChild(card("regional", t("translate.regional.title"), "problem", undefined,
-          partFailure(t("translate.regional.failed"), state.regionalError), false));
+          partFailure(t("translate.regional.failed"), state.regionalError), false, t("translate.fact.failed")));
       }
       return;
     }
@@ -1020,7 +1029,7 @@
           onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })) : null,
         // How the last add ended: a problem names what failed, why and what to do; a log opens from its button.
         foundNoteNodes(note),
-        kit.runSlot("regional")], true));
+        kit.runSlot("regional")], true, t("translate.fact.found")));
       return;
     }
     if (!r.locales.length) {
@@ -1031,7 +1040,7 @@
       view.regional.appendChild(card("regional", t("translate.regional.title"), "neutral", t("translate.regional.word_none"), [
         el("p", { class: "kit-muted", text: t("translate.regional.none") }),
         el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add"), busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } }))], false));
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } }))], false, t("translate.regional.word_none")));
       return;
     }
     const waiting = r.writes > 0 || r.create.length > 0;
@@ -1100,7 +1109,8 @@
       // Progress and failure of Create Regional English and of its Undo appear here, under its button.
       kit.runSlot("regional")
       // With nothing to translate, a waiting regional update is the next step, so it opens.
-    ], waiting && state.total === 0, level === "attention" ? r.writes || null : null));
+      // The pill counts the changes the rules would write (0 included), not only while attention is raised.
+    ], waiting && state.total === 0, changes.length, kit.tp("translate.count.changes", changes.length)));
   }
 
   /**
@@ -1204,7 +1214,7 @@
     if (!p) { return; }
     const title = t("translate.diff.title");
     if (p.status === "checking") {
-      view.differences.appendChild(card("differences", title, "checking", undefined, [kit.skeleton("list", 3)], false));
+      view.differences.appendChild(card("differences", title, "checking", undefined, [kit.skeleton("list", 3)], false, t("translate.fact.checking")));
       return;
     }
     if (p.status === "failed") {
@@ -1212,7 +1222,7 @@
       view.differences.appendChild(card("differences", title, "problem", undefined, [
         el("p", { text: t("translate.diff.failed") }), el("p", { class: "kit-muted", text: t("translate.failed.part_fix") }), logPath(p.log),
         el("div", { class: "kit-actions" }, [countAgain(), p.logRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
-          busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null])], false));
+          busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null])], false, t("translate.fact.failed")));
       return;
     }
     const picked = p.tags.filter(function (x) { return x.tag === p.picked; })[0] || p.tags[0];
@@ -1256,7 +1266,7 @@
     body.push(kit.runSlot("differences"));
     // Neutral: the card shows what a run would write; the write and its warning are on the card above.
     view.differences.appendChild(card("differences", title, total ? "neutral" : "ok",
-      total ? t("translate.diff.word_preview") : undefined, body, false, total || null));
+      total ? t("translate.diff.word_preview") : undefined, body, false, total, kit.tp("translate.count.differences", total)));
   }
 
   /** The Flutter text list: up to date, or what differs and Update. */
@@ -1269,7 +1279,7 @@
       // A project that is not Flutter has neither a list nor an error: nothing shows.
       if (state.manifestError) {
         view.textList.appendChild(card("list", t("translate.list.title"), "problem", undefined,
-          partFailure(t("translate.list.failed"), state.manifestError), false));
+          partFailure(t("translate.list.failed"), state.manifestError), false, t("translate.fact.failed")));
       }
       return;
     }
@@ -1326,7 +1336,7 @@
         kit.undoLine(state.listUndo || null, ctx),
         // Progress and failure of Update Flutter Text List and of its Undo appear here, under its button.
         kit.runSlot("list")
-      ], m.stale && state.total === 0 && !regionalWaits, listLevel === "attention" ? m.differences.length : null));
+      ], m.stale && state.total === 0 && !regionalWaits, m.differences.length, kit.tp("translate.count.differences", m.differences.length)));
   }
 
   // ------------------------------------------------------------ texts waiting to be saved
@@ -1643,6 +1653,7 @@
         s.reuse ? choiceRow(s.reuse, null, segments(s.reuse, reuse)) : null,
         // The per-language choice is background to the one above, so it sits in a closed disclosure.
         s.reuseLocales ? kit.fold({ id: "translate.settings.reuse_locales", title: s.reuseLocales.label, class: "translate-details",
+          count: s.reuseLocales.items.length, countLabel: kit.tp("translate.count.languages", s.reuseLocales.items.length),
           children: choiceRow(s.reuseLocales, null, el("div", { class: "translate-setting-picks" }, s.reuseLocales.items.map(function (i) {
             return settingPick(s.reuseLocales.id, i.locale, i.name, perLanguage, i.value,
               s.reuseLocales.off || (s.reuseLocales.outcome && s.reuseLocales.outcome.phase === "saving"));
@@ -1822,7 +1833,7 @@
       view.tableFailure = el("div", { class: "translate-table-failure" });
       // The table sits in a closed section (its header carries the worst status); the failure card stays outside it.
       view.tableHolder = el("div", { class: "translate-table-holder" });
-      view.langFold = kit.fold({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "translate-title",
+      view.langFold = kit.fold({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "translate-title", count: 0,
         class: "kit-card translate-card", children: view.tableHolder });
       view.langFold.node.hidden = true;
       view.languages = el("div", { class: "translate-languages" }, [view.tableFailure, view.langFold.node]);
@@ -1841,7 +1852,10 @@
       view.actions = el("div", { class: "translate-actions" }, [
         el("div", { class: "kit-actions" }, [view.go, view.engineFix]), view.goLine]);
       // Preview Texts moved into "This run": it shows what the run would translate, so it belongs with the run's settings.
+      // The run's pill is its key fact (a form-like section: languages, model, engine), set by drawSummary; until the
+      // first draw it says the count is still being made, so the header never shows without a pill.
       view.runFold = kit.fold({ id: "translate.run", title: t("translate.summary.title"), titleClass: "translate-title",
+        fact: t("translate.fact.counting"),
         class: "kit-card translate-card", children: [view.summary, el("div", { class: "kit-actions" }, view.previewButton), view.engine] });
       // The translation's run bar (progress, Stop, failure) and its question open here, under Translate. Fix:
       // the slot sat inside the actions box, which is hidden with nothing counted, hiding the run with it.

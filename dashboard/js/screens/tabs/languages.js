@@ -620,8 +620,9 @@
     const todo = fixes.length;
     const fold = kit.fold({ id: "languages.files", title: t("languages.more.title"), class: "kit-card lang-fold",
       level: level, fixes: (chosen === undefined ? wantOpen : chosen) ? [] : fixes,
-      // The count pill: how many things the section holds to fix (nothing to count is no pill).
-      count: todo || null, countLabel: todo ? tp("languages.more.count", todo, { count: kit.number(todo) }) : null,
+      // The count pill (style guide 7.17): how many things the section holds to fix; 0 is shown as "0 things to fix", never hidden,
+      // so a healthy project's closed header still carries its pill.
+      count: todo, countLabel: tp("languages.more.count", todo, { count: kit.number(todo) }),
       open: wantOpen,
       children: [files.node, notes ? notes.node : null, elsewhereSection(state, ctx), changesPart(state, ctx), gitSection(state, ctx),
         afterSection(state, ctx), legacy ? legacy.node : null] });

@@ -156,5 +156,7 @@
   "finish.gates.failed_log_fix": "Open the log for the cause, then run the project checks again.",
   "finish.gates.refused": "The counts could not be accepted.",
   "finish.gates.refused_fix": "Clear what it says, then try again.",
-  "finish.no_git.get": "Get Git"
+  "finish.no_git.get": "Get Git",
+  "finish.gates.count.one": "{count} check",
+  "finish.gates.count.other": "{count} checks"
 }

@@ -30,14 +30,16 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { CheckResult, PrereqData } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { ollamaBlocked } from "../ollamaStart";
+import { RunOutcome } from "../runService";
 import { plan, stepped } from "../steps";
 import { TabContext, TabController } from "../tab";
 import { isUndoData, runUndo } from "../undo";
-import { DownloadPending, Facts, Note, chosenModels, downloadRequest, enginesData, factsNow, inUseTag, modelCard, modelViews,
-  readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
+import { DownloadPending, Facts, ModelView, Note, SizeView, chosenModels, downloadRequest, enginesData, factsNow, inUseTag, modelCard,
+  modelIdOf, modelViews, readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
 import { ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
   projectName, quickView, resultCard, trialAnchor, trialChoose, trialConfirm, trialHandle } from "./benchmarkTrial";
-import { isLlamaPending, isLlamaTag, llamaUseArgs, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
+import { handleLlamaOp, isLlamaPending, isLlamaTag, llamaOutcome, llamaStatus, llamaUseArgs, releaseLlamaModel, runLlamaPending,
+  sizeQuality } from "./enginesLlamacpp";
 
 /** The developer choices, each with the flag it becomes and the values offered (the first is the standard). */
 export const DEV_LISTS = {
@@ -66,6 +68,11 @@ export interface Selection {
   size: BenchSize;
   /** null: every listed model that can run, with its usual settings. */
   models: string[] | null;
+  /**
+   * Size rows ticked for Compare (`<model id>@<size code>`). Per compare only: a size here is passed to `bench_run
+   * --quant` and never saved to any setting.
+   */
+  sizes: string[];
   /** Ticked developer values; an empty list means the standard. */
   lists: Record<ListKey, string[]>;
   languages: string[];
@@ -78,7 +85,7 @@ export interface Selection {
 
 /** What a confirm click of this file carries back (kept in the extension, never sent to the screen). */
 type Pending =
-  | { kind: "compare"; args: string[] }
+  | { kind: "compare"; passes: string[][] }
   | { kind: "sheets" | "report" | "rescore" | "send"; run: string };
 
 type Tool = "sheets" | "report" | "rescore" | "send";
@@ -92,11 +99,26 @@ interface Memory {
   counted?: { signature: string; total: number };
   /** Raised each time another screen asks for Advanced to be open. */
   openAdvanced?: number;
+  /** The last compare that fixed a size: its results folders and what each pass ran, for the verdict card. */
+  compared?: Compared;
+}
+
+/** One `bench_run` of a compare: the contestants and the size fixed for any of them (never saved to a setting). */
+export interface Pass {
+  ids: string[];
+  quants: Record<string, string>;
+}
+
+/** A compare that ran sizes: the results folder of each pass, in order, and whether every pass ended well. */
+export interface Compared {
+  runs: string[];
+  passes: Pass[];
+  failed: boolean;
 }
 
 /** The starting choices: the 40 sample texts, in German, with every model that can run. */
 export function blank(): Selection {
-  return { textsFrom: "sample", language: DEFAULT_LANGUAGE, size: "small", models: null,
+  return { textsFrom: "sample", language: DEFAULT_LANGUAGE, size: "small", models: null, sizes: [],
     lists: { modes: [], outputs: [], phases: [] }, languages: [], picks: {}, set: "", fullCombo: {} };
 }
 
@@ -140,8 +162,16 @@ function chosenNow(ctx: TabContext, data: BenchData): string[] {
  * The `bench_run` arguments of these choices, without --dry-run, --out or the run flag, so the preview
  * and the real run cannot differ. Developer choices count only while developer functions are shown.
  */
-export function benchArgs(sel: Selection, dev: boolean, chosen: readonly string[], lang: string = sel.language): string[] {
+export function benchArgs(sel: Selection, dev: boolean, chosen: readonly string[], lang: string = sel.language,
+  quants: Readonly<Record<string, string>> = {}): string[] {
   const args = ["bench_run", "--size", sel.size, "--candidates", chosen.join(",")];
+  // A size fixed for one contestant for this run only (`bench_run --quant ID=SIZE`); the tool never writes it to the
+  // engine settings. Only contestants of this run can carry one, so a stale entry never reaches the command.
+  for (const id of chosen) {
+    if (quants[id]) {
+      args.push("--quant", `${id}=${quants[id]}`);
+    }
+  }
   const devLanguages = dev && sel.languages.length > 0;
   // The small comparison is German by itself; the full one tests every language, and developer ticks win.
   if (sel.size === "small" && lang !== DEFAULT_LANGUAGE && !devLanguages) {
@@ -193,6 +223,84 @@ export function knownRequests(sel: Selection, dev: boolean, data: BenchData, cho
     return null;
   }
   return chosen.reduce((sum, id) => sum + counts[id], 0);
+}
+
+/** The size rows ticked for Compare that can run now (the sample texts only; a size has no meaning for a project's texts). */
+function tickedSizes(views: readonly ModelView[]): SizeView[] {
+  return views.flatMap((m) => m.sizes || []).filter((s) => s.selected && s.canTick);
+}
+
+/** The model views with the current choices applied, sizes included. */
+function viewsNow(ctx: TabContext, data: BenchData): ModelView[] {
+  const sel = selectionOf(ctx);
+  return modelViews(ctx, data, sel.size, chosenNow(ctx, data), sel.sizes, sel.textsFrom === "sample");
+}
+
+/**
+ * The `bench_run` runs one compare needs. A listed model runs once at its usual size; a ticked size of a llama.cpp
+ * model is its own contestant, and one run holds one size per model, so a second size of the same model is a later
+ * run of its own. The first run has every other contestant. Sizes only apply to the sample texts.
+ */
+export function passesOf(ctx: TabContext, data: BenchData): Pass[] {
+  const sel = selectionOf(ctx);
+  const models = chosenNow(ctx, data);
+  const sizes = sel.textsFrom === "sample" ? tickedSizes(viewsNow(ctx, data)) : [];
+  const chosenSize = new Map(viewsNow(ctx, data).map((m) => [m.id, (m.sizes || []).find((s) => s.chosen)?.quant]));
+  // Per model: null is its usual size, a string is a fixed size. A size equal to the usual one is the same contestant.
+  const variants = new Map<string, (string | null)[]>();
+  for (const id of CANDIDATE_IDS) {
+    const own = sizes.filter((s) => s.modelId === id && !(models.includes(id) && s.quant === chosenSize.get(id)));
+    const list: (string | null)[] = [...(models.includes(id) ? [null] : []), ...own.map((s) => s.quant)];
+    if (list.length) {
+      variants.set(id, list);
+    }
+  }
+  const total = Math.max(0, ...[...variants.values()].map((v) => v.length));
+  const passes: Pass[] = [];
+  for (let at = 0; at < total; at += 1) {
+    const pass: Pass = { ids: [], quants: {} };
+    for (const [id, list] of variants) {
+      if (at < list.length) {
+        pass.ids.push(id);
+        const quant = list[at];
+        if (quant) {
+          pass.quants[id] = quant;
+        }
+      }
+    }
+    passes.push(pass);
+  }
+  return passes;
+}
+
+/** The exact `bench_run` arguments of every pass, without --dry-run, --out or the run flag. */
+function passArgs(ctx: TabContext, data: BenchData, passes: readonly Pass[]): string[][] {
+  const sel = selectionOf(ctx);
+  return passes.map((p) => benchArgs(sel, ctx.dev, p.ids, language(ctx, data, sel), p.quants));
+}
+
+/** The text a counted preview is remembered by: the one arguments list as before, else the list of them. */
+const signatureOf = (args: readonly string[][]): string => JSON.stringify(args.length === 1 ? args[0] : args);
+
+/** The request count of these passes known without running anything, or null (see knownRequests). */
+function requestsNow(ctx: TabContext, data: BenchData, passes: readonly Pass[], counted?: Memory["counted"]): number | null {
+  const sel = selectionOf(ctx);
+  if (!passes.length) {
+    return null;
+  }
+  if (counted && counted.signature === signatureOf(passArgs(ctx, data, passes))) {
+    return counted.total;
+  }
+  const lang = language(ctx, data, sel);
+  let sum = 0;
+  for (const p of passes) {
+    const n = knownRequests(sel, ctx.dev, data, p.ids, lang);
+    if (n === null) {
+      return null;
+    }
+    sum += n;
+  }
+  return sum;
 }
 
 /** A contestant's name on this screen: the model's plain name, and what differs for a variant. */
@@ -307,7 +415,11 @@ function view(ctx: TabContext): object {
   const run = shownRun(ctx, data);
   const chosen = chosenNow(ctx, data);
   const engines = enginesState(ctx);
-  const models = modelViews(ctx, data, sel.size, chosen).map((m) => ({ ...m, name: m.quant ? m.name : nameOf(ctx, m.id, m.tag) }));
+  const models = modelViews(ctx, data, sel.size, chosen, sel.sizes, sel.textsFrom === "sample").map((m) => ({ ...m, name: nameOf(ctx, m.id, m.tag) }));
+  // Every contestant of the compare: the ticked models plus the ticked sizes (a size is a contestant of its own).
+  const passes = passesOf(ctx, data);
+  const contestants = passes.reduce((sum, p) => sum + p.ids.length, 0);
+  const sizesOnPc = models.some((m) => (m.sizes || []).some((s) => s.canTick));
   const offered = languagesFor(ctx, data, sel);
   const lang = language(ctx, data, sel);
   const hasProject = !!projectName(ctx);
@@ -317,8 +429,9 @@ function view(ctx: TabContext): object {
       : engines.state !== "ready" ? "unchecked"
         // Nothing known to be downloaded but some not checked: the list says so with Check Again, and "download one"
         // would be a guess.
-        : !models.some((m) => m.state === "downloaded") ? (models.some((m) => m.state === "unknown") ? "unchecked" : "none_downloaded")
-          : !chosen.length ? "tick" : null;
+        // A size on this PC counts as downloaded: its model may sit under "Not downloaded" while another size is here.
+        : !models.some((m) => m.state === "downloaded") && !sizesOnPc ? (models.some((m) => m.state === "unknown") ? "unchecked" : "none_downloaded")
+          : !contestants ? "tick" : null;
   return {
     status: "ready",
     // A failed recheck keeps the last good results on screen, marked with their own time.
@@ -332,15 +445,16 @@ function view(ctx: TabContext): object {
     listed: !!(data.plans.small || data.plans.full),
     models: models.filter((m) => !m.variant),
     variants: models.filter((m) => m.variant),
-    selected: chosen.length,
+    selected: contestants,
     why,
-    requests: sel.textsFrom === "sample" ? knownRequests(sel, ctx.dev, data, chosen, lang, memory.counted) : null,
+    requests: sel.textsFrom === "sample" ? requestsNow(ctx, data, passes, memory.counted) : null,
     full: sel.size === "full",
     previewSize: PREVIEW_SIZE,
     previews: previewViews(ctx, inUseTag(enginesData(ctx))),
     quick: quickView(ctx),
     runs: data.runs.map((r) => ({ name: r.name, started: r.started, size: r.size, rescored: r.rescored })),
     result: run ? resultView(ctx, run) : null,
+    verdict: verdictView(ctx, data),
     dev: devView(ctx, data, sel),
     openAdvanced: memory.openAdvanced || 0,
     note: memory.note || null,
@@ -369,6 +483,9 @@ function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, 
     sel.size = on ? "full" : "small";
   } else if (op === "model" && (CANDIDATE_IDS as readonly string[]).includes(id)) {
     sel.models = toggle(chosenNow(ctx, data), id);
+  } else if (op === "size" && viewsNow(ctx, data).some((m) => (m.sizes || []).some((s) => s.id === id && s.canTick))) {
+    // Only a size row that can run now is ticked; the screen's id is untrusted.
+    sel.sizes = toggle(sel.sizes, id);
   } else if (op === "devList" && Object.prototype.hasOwnProperty.call(DEV_LISTS, key)
     && (DEV_LISTS[key as ListKey].values as readonly string[]).includes(value)) {
     sel.lists[key as ListKey] = toggle(sel.lists[key as ListKey], value);
@@ -389,29 +506,33 @@ function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, 
   }
 }
 
-const CHOICE_OPS = ["textsFrom", "language", "full", "model", "devList", "devLanguage", "devPick", "devSet", "devCombo"];
+const CHOICE_OPS = ["textsFrom", "language", "full", "model", "size", "devList", "devLanguage", "devPick", "devSet", "devCombo"];
 
 /**
  * Run the preview of the current choices and return its total, or null (with the reason in `card`).
  * Its full list goes to the log, which the run bar offers to open.
  */
 async function count(ctx: TabContext, files: BenchFiles, data: BenchData, card: string): Promise<number | null> {
-  const sel = selectionOf(ctx);
-  const chosen = chosenNow(ctx, data);
-  if (!chosen.length) {
+  const passes = passesOf(ctx, data);
+  if (!passes.length) {
     say(ctx, { level: "attention", key: "benchmark.note.no_models", card });
     return null;
   }
-  const args = benchArgs(sel, ctx.dev, chosen, language(ctx, data, sel));
-  const outcome = await ctx.run({ label: ctx.t("Counting the requests"), script: "translate", args: [...args, "--dry-run"], log: "always" });
-  const total = outcome.ok && outcome.log ? parseTotal(files.read(outcome.log) || "") : null;
-  if (total === null || total <= 0) {
-    // A refused start (another run under way) has its own sentence; anything else means no count.
-    say(ctx, outcome.ok ? { level: "problem", key: "benchmark.note.no_count", card }
-      : { level: "problem", key: "benchmark.note.not_counted", params: { reason: outcome.summary }, card });
-    return null;
+  const all = passArgs(ctx, data, passes);
+  let total = 0;
+  // One preview per run (a second size of one model is a run of its own); the sum is what the question names.
+  for (const args of all) {
+    const outcome = await ctx.run({ label: ctx.t("Counting the requests"), script: "translate", args: [...args, "--dry-run"], log: "always" });
+    const one = outcome.ok && outcome.log ? parseTotal(files.read(outcome.log) || "") : null;
+    if (one === null || one <= 0) {
+      // A refused start (another run under way) has its own sentence; anything else means no count.
+      say(ctx, outcome.ok ? { level: "problem", key: "benchmark.note.no_count", card }
+        : { level: "problem", key: "benchmark.note.not_counted", params: { reason: outcome.summary }, card });
+      return null;
+    }
+    total += one;
   }
-  memoryOf(ctx).counted = { signature: JSON.stringify(args), total };
+  memoryOf(ctx).counted = { signature: signatureOf(all), total };
   return total;
 }
 
@@ -439,7 +560,7 @@ async function compare(ctx: TabContext, files: BenchFiles, data: BenchData): Pro
   }
   say(ctx, null);
   const sel = selectionOf(ctx);
-  if (!chosenNow(ctx, data).length) {
+  if (!passesOf(ctx, data).length) {
     say(ctx, { level: "attention", key: "benchmark.note.no_models", card: "setup" });
     return;
   }
@@ -454,29 +575,43 @@ async function compare(ctx: TabContext, files: BenchFiles, data: BenchData): Pro
     askProjectCompare(ctx, comparedModels(ctx, data), project, listed ? lang : null, listed ? listed.name : null);
     return;
   }
-  const chosen = chosenNow(ctx, data);
-  const exact = benchArgs(sel, ctx.dev, chosen, language(ctx, data, sel));
+  const passes = passesOf(ctx, data);
+  const exact = passArgs(ctx, data, passes);
   const total = await count(ctx, files, data, "setup");
   // No count, no question: nothing can be started without the number having been shown.
   if (total === null) {
     return;
   }
   const tags = tagsOf(data, sel.size);
-  const names = chosen.map((id) => nameOf(ctx, id, tags[id] || "")).join(", ");
+  // A fixed size is named beside its model, so the question says which size is sent.
+  const names = passes.flatMap((p) => p.ids.map((id) => p.quants[id] ? `${nameOf(ctx, id, tags[id] || "")} ${p.quants[id]}` : nameOf(ctx, id, tags[id] || ""))).join(", ");
   ctx.askConfirm({
     text: ctx.t("Send {count} requests to models on this PC? Models: {models}. A failed answer is asked once more.",
       { count: total, models: names }),
     action: ctx.t("Send {count} Requests", { count: total }),
-    data: { kind: "compare", args: exact } satisfies Pending,
+    data: { kind: "compare", passes: exact } satisfies Pending,
     // Owner ruling: Compare's own click is the go-ahead; progress and Stop show in its card (nothing is written).
     direct: true,
   });
 }
 
+/** The card of the verdict on sizes: its Use This Model, run bar and note open there. */
+export const VERDICT_CARD = "verdict";
+
+/**
+ * Two scores closer than this (a share of texts, 0 to 1) read as "about the same": one percentage point is inside the
+ * noise of a few dozen texts, so calling it better or worse would claim more than the numbers show.
+ */
+export const SAME_MARGIN = 0.01;
+
 /** The card a "Use This Model" button says it is in: the results table, one model's project result, or the trial. */
 function useCard(at: unknown): string {
   if (at === QUICK_CARD) {
     return QUICK_CARD;
+  }
+  // The verdict card of a compare that ran sizes has its own Use This Model.
+  if (at === VERDICT_CARD) {
+    return VERDICT_CARD;
   }
   return typeof at === "string" && at.startsWith(resultCard("")) && listedModel(at.slice(resultCard("").length)) ? at : "results";
 }
@@ -507,13 +642,27 @@ async function useModel(ctx: TabContext, data: BenchData, a: Record<string, unkn
     return;
   }
   const name = usedName(ctx, data, tag);
-  if (facts.inUse) {
+  // A size that won a comparison: the model is used at that size, so the size is chosen first (the same setting as Use
+  // This Size). Only a size the status lists as on this PC and not chosen yet is switched to.
+  const wanted = typeof a.quant === "string" ? a.quant : "";
+  const status = wanted && isLlamaTag(tag) ? llamaStatus(ctx) : null;
+  const switchSize = !!status && status.model === tag && status.quants.some((q) => q.quant === wanted && q.downloaded && !q.chosen);
+  // A model in use at the size asked for has nothing to change; in use at another size it still has the size to switch.
+  if (facts.inUse && !switchSize) {
     say(ctx, { level: "neutral", key: "benchmark.note.already_used", params: { model: name }, card });
     return;
   }
   const llamaInUse = enginesData(ctx)?.llamacpp?.in_use === true;
   // An earlier note must not stand while the choice is saved.
   say(ctx, null);
+  if (switchSize) {
+    await handleLlamaOp("llamaQuant", { quant: wanted }, ctx);
+    // A refused size is on the run bar of this card and in the llama.cpp outcome: the model is then not switched.
+    const refused = llamaOutcome(ctx);
+    if (refused && !refused.ok) {
+      return;
+    }
+  }
   let outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: name }), script: "translate",
     // A llama.cpp model is chosen through the engine's model setting, as its Engine card does.
     args: isLlamaTag(tag) ? llamaUseArgs(tag) : ["engines", "make-default", tag, "--format", "json"], log: "always" });
@@ -526,6 +675,97 @@ async function useModel(ctx: TabContext, data: BenchData, a: Record<string, unkn
   ctx.requestCheck("engines", "makeDefault");
   // A failure is already on the run bar beside the button, so only success adds a line.
   say(ctx, outcome.ok ? { level: "ok", key: "benchmark.note.default", params: { model: name }, card } : null);
+}
+
+/**
+ * Use This Size: make a size on this PC the one translations run (the engine's size setting, as Setup > Engine does).
+ * The screen's ids are untrusted: only a size the engine status lists as on this PC, fitting and not chosen is stored.
+ * Its run bar and any refusal open in the row the click was in (`at`).
+ */
+async function useSize(ctx: TabContext, data: BenchData, a: Record<string, unknown>): Promise<void> {
+  const id = typeof a.id === "string" ? a.id : "";
+  const size = viewsNow(ctx, data).flatMap((m) => m.sizes || []).find((s) => s.id === id && s.canUse);
+  if (!size) {
+    // The status changed since the screen was drawn (the size became the chosen one, or left this PC): redraw only.
+    ctx.refresh();
+    return;
+  }
+  say(ctx, null);
+  await handleLlamaOp("llamaQuant", { quant: size.quant }, ctx);
+}
+
+/** The plain size name of a size code of the llama.cpp model with this tag, from the model list's order; null when unknown. */
+function qualityOfQuant(ctx: TabContext, tag: string, quant: string | null): ReturnType<typeof sizeQuality> | null {
+  const status = llamaStatus(ctx);
+  const at = quant && status && status.model === tag ? status.quants.findIndex((q) => q.quant === quant) : -1;
+  return at >= 0 && status ? sizeQuality(at, status.quants.length) : null;
+}
+
+/** One contestant of a size comparison as the verdict names it. */
+interface Entered {
+  id: string;
+  tag: string;
+  name: string;
+  quant: string | null;
+  broken: number | null;
+  sample: number;
+}
+
+/**
+ * The one verdict of a compare that fixed a size: the first fixed size against every other contestant, the scores,
+ * what to do next and the Use This Model of the best. Null while the results are not read yet or when no size was
+ * compared. An ended, failed or stopped compare says it is not complete (no guessed verdict).
+ */
+function verdictView(ctx: TabContext, data: BenchData): object | null {
+  const done = memoryOf(ctx).compared;
+  if (!done) {
+    return null;
+  }
+  if (done.failed) {
+    return { state: "incomplete", reason: "stopped" };
+  }
+  const runs = done.runs.map((name) => data.runs.find((r) => r.name === name));
+  // The results are not read yet (the check runs right after the compare ends): nothing to say.
+  if (runs.length < done.passes.length || runs.some((r) => !r?.report)) {
+    return null;
+  }
+  const entered: Entered[] = [];
+  runs.forEach((run, at) => {
+    for (const m of run?.report?.models || []) {
+      if (!done.passes[at]?.ids.includes(m.id)) {
+        continue;
+      }
+      // The size the run fixed: the report's own record first, else what this click asked for.
+      const quant = m.quant?.quant || done.passes[at].quants[m.id] || null;
+      entered.push({ id: m.id, tag: m.tag, name: nameOf(ctx, m.id, m.tag), quant, broken: m.broken_rate, sample: m.sample });
+    }
+  });
+  const subject = entered.find((e) => e.quant);
+  const others = entered.filter((e) => e !== subject);
+  if (!subject || !others.length || entered.some((e) => e.broken === null)) {
+    return { state: "incomplete", reason: "unscored" };
+  }
+  const label = (e: Entered) => ({ name: e.name, quality: qualityOfQuant(ctx, e.tag, e.quant), quant: e.quant });
+  const compared = others.map((o) => {
+    // Fewer broken texts is better; closer than SAME_MARGIN is about the same.
+    const gap = (o.broken as number) - (subject.broken as number);
+    return { other: label(o), relation: gap > SAME_MARGIN ? "better" : gap < -SAME_MARGIN ? "worse" : "same" };
+  });
+  const lowest = [...others].sort((a, b) => (a.broken as number) - (b.broken as number))[0];
+  // The size wins unless another contestant beat it; then the best other one is what to use.
+  const winner = compared.some((c) => c.relation === "worse") ? lowest : subject;
+  const facts = factsNow(ctx, winner.tag);
+  const chosenQuant = llamaStatus(ctx)?.quants.find((q) => q.chosen)?.quant || null;
+  const inUse = facts.inUse && (!winner.quant || winner.quant === chosenQuant);
+  return {
+    state: "ready",
+    texts: Math.min(...entered.map((e) => e.sample)),
+    subject: label(subject),
+    comparisons: compared,
+    scores: entered.map((e) => ({ ...label(e), broken: e.broken as number, best: e === winner })),
+    next: winner === subject ? "use_size" : "keep_other",
+    winner: { ...label(winner), tag: winner.tag, use: usable(facts) && !inUse ? winner.tag : null, inUse },
+  };
 }
 
 /** Run one offline tool step on a results folder; true when it worked (else the reason is on screen). */
@@ -593,9 +833,13 @@ function sameModels(ctx: TabContext, data: BenchData, asked: readonly ComparedMo
 }
 
 /** True when the sample comparison would still send what the question counted. */
-function sameArgs(ctx: TabContext, data: BenchData, asked: readonly string[]): boolean {
-  const sel = selectionOf(ctx);
-  return JSON.stringify(benchArgs(sel, ctx.dev, chosenNow(ctx, data), language(ctx, data, sel))) === JSON.stringify(asked);
+function sameArgs(ctx: TabContext, data: BenchData, asked: readonly (readonly string[])[]): boolean {
+  return JSON.stringify(passArgs(ctx, data, passesOf(ctx, data))) === JSON.stringify(asked);
+}
+
+/** The name of one run of a compare that needs several (a second size of one model is a run of its own). */
+function stepName(ctx: TabContext, index: number, total: number): string {
+  return ctx.t("Comparing models, run {step} of {total}", { step: index + 1, total });
 }
 
 /** Build the controller over a set of file reads and a clock (the real ones in the extension). */
@@ -616,6 +860,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "llamacpp.download", label: "Download", gate: "download" },
       // The same make-default as the Engine tab, offered on the results.
       { fn: "engines.make_default", label: "Use This Model", gate: "write" },
+      // Use This Size stores the llama.cpp model's size setting (no download, no model run), as Setup > Engine does.
+      { fn: "llamacpp.quant", label: "Use This Size", gate: "write" },
       // The shared Undo of used translations (restore --run of their backup).
       { fn: "restore", label: "Undo", gate: "write" },
       { fn: "bench_run.dry_run", label: "Preview Requests", gate: "read" },
@@ -636,7 +882,13 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         case "checkAgain":
           return "setup";
         case "download":
-          return typeof a.id === "string" && listedModel(a.id) ? modelCard(a.id) : null;
+          // A size's row id is `<model id>@<size code>`: its card is its own row.
+          return typeof a.id === "string" && listedModel(modelIdOf(a.id)) ? modelCard(a.id) : null;
+        case "useSize": {
+          // The click may sit in another row of the same model (the chosen size that is not on this PC).
+          const at = typeof a.at === "string" && listedModel(modelIdOf(a.at)) ? a.at : a.id;
+          return typeof at === "string" && listedModel(modelIdOf(at)) ? modelCard(at) : null;
+        }
         case "preview":
           return "count";
         case "sheets":
@@ -710,6 +962,10 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         await useModel(ctx, data, a);
         return;
       }
+      if (op === "useSize") {
+        await useSize(ctx, data, a);
+        return;
+      }
       if (op === "show") {
         memory.run = data.runs.find((r) => r.name === a.value)?.name;
         say(ctx, null);
@@ -755,7 +1011,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     repeat(request, ctx) {
       const pending = request.data as Pending | TrialPending;
       const data = dataOf(ctx);
-      const changed = !!data && ((pending.kind === "compare" && !sameArgs(ctx, data, pending.args))
+      const changed = !!data && ((pending.kind === "compare" && !sameArgs(ctx, data, pending.passes))
         || (pending.kind === "trialPreview" && !sameModels(ctx, data, pending.models)));
       if (changed) {
         say(ctx, { level: "attention", key: "benchmark.note.changed", card: "setup" });
@@ -801,25 +1057,48 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         return;
       }
       // The count shown was for these arguments; different choices need a new count.
-      if (!sameArgs(ctx, data, pending.args) || !ctx.translation) {
+      if (!sameArgs(ctx, data, pending.passes) || !ctx.translation) {
         say(ctx, { level: "attention", key: "benchmark.note.changed", card: "setup" });
         return;
       }
       memoryOf(ctx).note = null;
-      const out = path.join(data.root, stamp(now()));
-      const outcome = await ctx.run({
-        label: ctx.t("Comparing models"), script: "translate", args: [...pending.args, "--out", out, "--i-said-run-it"],
-        // The click on this bar is the owner's go-ahead, for this one process.
-        ownerGo: true, repeat: "confirm", log: "always",
-      });
+      const base = path.join(data.root, stamp(now()));
+      const passes = pending.passes;
+      // The contestants and sizes of each run, so the verdict card can name them once the results are read.
+      const current = passesOf(ctx, data);
+      const ran: Compared = { runs: [], passes: current, failed: false };
+      // Named first, so a Stop on one run lists the runs not yet done (steps.ts).
+      if (passes.length > 1) {
+        plan(ctx, passes.map((_p, i) => ({ id: `pass-${i}`, name: stepName(ctx, i, passes.length) })));
+      }
+      let outcome: RunOutcome | null = null;
+      for (const [index, args] of passes.entries()) {
+        // The first run keeps the usual folder name; a later run of the same click (another size of one model) adds a number.
+        const out = index === 0 ? base : `${base}_${index + 1}`;
+        outcome = await ctx.run({
+          label: ctx.t("Comparing models"), script: "translate", args: [...args, "--out", out, "--i-said-run-it"],
+          // The click on this bar is the owner's go-ahead, for this one process.
+          ownerGo: true, repeat: "confirm", log: "always",
+          ...(passes.length > 1 ? { item: { id: `pass-${index}`, name: stepName(ctx, index, passes.length) } } : {}),
+        });
+        ran.runs.push(path.basename(out));
+        // A failed or stopped run ends the click: the later runs would be compared with nothing.
+        if (!outcome.ok) {
+          ran.failed = true;
+          break;
+        }
+      }
+      // Only a compare that fixed a size gets a verdict card; any other keeps the results table alone.
+      memoryOf(ctx).compared = passes.some((_p, i) => Object.keys(ran.passes[i]?.quants || {}).length) ? ran : undefined;
       // Show the newest folder again: the one this run wrote.
       memoryOf(ctx).run = undefined;
       ctx.requestCheck("bench", "comparison ended");
       // A stopped Ollama is said on the run bar alone (ollamaBlocked), and so is a start refused because another model
       // run goes (model_busy): the bar carries its line and Show It, and a note here would say it twice.
-      say(ctx, outcome.ok ? { level: "ok", key: "benchmark.note.compared", card: "setup" }
-        : ollamaBlocked(outcome) || outcome.cause?.code === "model_busy" ? null
-          : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary }, card: "setup" });
+      const last = outcome as RunOutcome;
+      say(ctx, last.ok ? { level: "ok", key: "benchmark.note.compared", card: "setup" }
+        : ollamaBlocked(last) || last.cause?.code === "model_busy" ? null
+          : { level: "problem", key: "benchmark.note.step_failed", params: { reason: last.summary }, card: "setup" });
     },
   };
 }

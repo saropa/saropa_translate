@@ -65,6 +65,8 @@
   "activity.tab.log_label": "Log of {name}",
   "activity.tab.title.others": "Also on this PC",
   "activity.tab.others_intro": "The Saropa programs running on this PC, from any window: the tool, Ollama and NLLB. Only information; nothing here stops them.",
+  "activity.tab.others.count.one": "{count} program",
+  "activity.tab.others.count.other": "{count} programs",
   "activity.tab.others_again": "Look Again",
   "activity.tab.others_reading": "Reading the programs on this PC...",
   "activity.tab.others_none": "No Saropa program is running on this PC."

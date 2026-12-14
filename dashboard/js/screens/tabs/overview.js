@@ -1017,7 +1017,9 @@
     // The card of the left-out files is gone once its last file is added; its outcome then shows under the
     // list, so an Add to Settings click never ends with nothing on screen.
     const orphaned = !groups.some(function (g) { return g.key === MANIFEST_NOT_LISTED; });
-    return kit.fold({ id: "fold.overview.notes", title: tp("overview.notes.title", notes.length), level: level, class: "ov-notes",
+    return kit.fold({ id: "fold.overview.notes", title: t("overview.notes.title"), level: level, class: "ov-notes",
+      // The note count is the header's pill (0 shown as "0"), not part of the title text (style guide 7.17).
+      count: notes.length, countLabel: tp("overview.notes.count", notes.length),
       // The header pill carries its fix too (no warning without its fix): one line, visible while the part is closed.
       note: notes.length ? t("overview.notes.next") : "",
       children: [
@@ -1107,7 +1109,9 @@
         { count: kit.number(plan.keys.length) }) }));
       // A long list is one closed part with its count, so the card stays short.
       parts.push(rows.length > MANIFEST_ROWS_OPEN
-        ? kit.fold({ id: "fold.overview.manifest_text", title: t("overview.manifest_text.show_all", { count: kit.number(rows.length) }),
+        ? kit.fold({ id: "fold.overview.manifest_text", title: t("overview.manifest_text.show_all"),
+          // The number of changed lines is the pill; the title only says what opens.
+          count: rows.length, countLabel: tp("overview.manifest_text.lines", rows.length),
           class: "ov-mt-changes", children: el("ul", { class: "ov-mt-list" }, rows) }).node
         : el("ul", { class: "ov-mt-list" }, rows));
       if (plan.skipped.length) {
@@ -1164,7 +1168,9 @@
     // Few places are listed in the card; many go behind a closed part with their count.
     const placesNode = !places.length ? null
       : (many && !canAdd && places.length > 3)
-        ? kit.fold({ id: "fold.overview.notes." + g.key, title: tp("overview.notes.places", places.length), class: "ov-note-places",
+        ? kit.fold({ id: "fold.overview.notes." + g.key, title: t("overview.notes.places"),
+          // The place count is the pill, so the title carries no number.
+          count: places.length, countLabel: tp("overview.notes.places_count", places.length), class: "ov-note-places",
           children: el("ul", { class: "ov-source-list" }, places) }).node
         : el("ul", { class: "ov-source-list" }, places);
     return kit.statusFrame(el("li", { class: "ov-note ov-note-group" }, [
@@ -1765,7 +1771,8 @@
     v.progressHolder = el("div", { class: "ov-progress" });
     v.progressKey = null;
     v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
-      class: "ov-progress-section", children: v.progressHolder });
+      // The pill counts the languages the chart draws; updateProgress sets it (0 until there is a history).
+      count: 0, countLabel: tp("overview.progress.charted", 0), class: "ov-progress-section", children: v.progressHolder });
     // The section's own act, beside its title: the home's separate "Languages:" line (a repeat of these rows)
     // held it before.
     v.changeLanguages = el("span", { class: "ov-change-languages" });
@@ -1872,6 +1879,9 @@
     v.progressKey = key;
     const names = {};
     state.languages.forEach(function (row) { names[row.locale] = row.name; });
+    // The header pill: how many languages the chart opens on (none without a history to draw).
+    const charted = history ? worstLanguages(state.languages, CHART_WORST).length : 0;
+    v.progressFold.update({ count: charted, countLabel: tp("overview.progress.charted", charted) });
     if (!root.SaropaProgress) {
       // Without the chart script the section says there is no history to show, never a blank box.
       v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));

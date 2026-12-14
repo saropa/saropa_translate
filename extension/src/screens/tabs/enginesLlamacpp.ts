@@ -426,12 +426,19 @@ function notReadyFor(s: CliLlama, step: LlamaButton | null, stop: LlamaButton): 
   return { key: "engines.llamacpp.in_use_no_files", params: { folder: s.folder || "" }, button: stop };
 }
 
+/**
+ * The plain name of the size at *index* of *count* sizes listed best first. One place for the rule, so Compare Models
+ * names a size exactly as the Engine picker does.
+ */
+export function sizeQuality(index: number, count: number): LlamaQuality {
+  return QUALITIES[count < 2 ? 0 : Math.round(index * (QUALITIES.length - 1) / (count - 1))];
+}
+
 /** The picker rows: every size this PC holds, then the ones too big for it (folded on the screen). */
 function sizesFor(s: CliLlama): LlamaView["sizes"] {
   // The tool lists sizes best first, so a size's place in the list names its quality. Fewer or more than five
   // sizes spread over the same names, the first always "best" and the last "lowest".
-  const named = (i: number): LlamaQuality =>
-    QUALITIES[s.quants.length < 2 ? 0 : Math.round(i * (QUALITIES.length - 1) / (s.quants.length - 1))];
+  const named = (i: number): LlamaQuality => sizeQuality(i, s.quants.length);
   const rows = s.quants.map((q, i): LlamaSize & { fits: boolean } => ({
     quality: named(i),
     quant: q.quant, downloadGb: q.download_gb, downloadVerified: q.download_verified === true,

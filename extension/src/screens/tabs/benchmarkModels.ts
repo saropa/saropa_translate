@@ -16,7 +16,7 @@ import { BenchData, BenchSize, CANDIDATE_IDS, MODELS, listedModel } from "../../
 import { EnginesData } from "../../checks/kinds/engines";
 import { CheckResult } from "../../checks/types";
 import { ConfirmRequest, TabContext } from "../tab";
-import { isLlamaTag, llamaConfirm, llamaOutcome } from "./enginesLlamacpp";
+import { LlamaQuality, isLlamaTag, llamaConfirm, llamaOutcome, sizeQuality } from "./enginesLlamacpp";
 import { offloadTags } from "./enginesSettings";
 
 /** The line a click leaves in its card: a catalog key of benchmark.en.json with its values. */
@@ -180,53 +180,125 @@ export interface ModelView extends Facts {
   /** What the last llama.cpp step of this row said when it failed, with its log. */
   failed: { text: string; logRef: string | null } | null;
   /**
-   * Set only on a row for one smaller or larger build (quant) of a llama.cpp model that is not on this PC. The row is
-   * display-only for ticking and comparing; its Download fetches exactly this build.
+   * Set only on the stand-in row built for one size of a llama.cpp model (see `sizeAsRow`), so a size's Download
+   * and install use the model row's own flow. Never set on a row the screen draws.
    */
   quant?: string;
+  /** The sizes of a llama.cpp model that this PC can hold, best first; absent for any other model. */
+  sizes?: SizeView[];
+  /** The sizes this PC cannot hold, shown folded under the model (hide nothing); absent when there are none. */
+  tooBig?: SizeView[];
+}
+
+/** One size (quant) of a llama.cpp model as its sub-row draws it. */
+export interface SizeView {
+  /** `<model id>@<size code>`: the row's id for its download, Use This Size and tick. */
+  id: string;
+  modelId: string;
+  /** The size's exact name (the file code); the plain quality word is `quality`. */
+  quant: string;
+  /** The size's place from best to lowest, which names it on screen. */
+  quality: LlamaQuality;
+  downloadGb: number;
+  /** Free memory a load needs, GB (an estimate); null when the tool gave none. */
+  needGb: number | null;
+  /** Free memory now, GB; null when it was not read. */
+  freeGb: number | null;
+  state: "downloaded" | "not_downloaded";
+  /** The size the engine setting (or its automatic rule) picks for translations. */
+  chosen: boolean;
+  /** False when the size is too big for this PC at all. */
+  fits: boolean;
+  /** True when the free memory now is short for it: it still runs, slower. */
+  slowNow: boolean;
+  /** Ticked for Compare. */
+  selected: boolean;
+  /** A compare contestant: on this PC, with its program ready, fitting, and only for the sample texts. */
+  canTick: boolean;
+  /** Use This Size: on this PC, fitting and not the chosen one. */
+  canUse: boolean;
+  /** What a size that is not on this PC offers (same words as a model row's). */
+  get: Facts["get"];
+  /** Only on the chosen size that is not on this PC: the size that is, as the one click to use it. */
+  usePc: { quant: string; quality: LlamaQuality; downloadGb: number } | null;
 }
 
 /** The separator between a model's id and a quant name in a quant row's id (a quant name never contains it). */
 const QUANT_SEP = "@";
 
+/** The model id inside a row id: a size's row id is `<model id>@<size code>`, a model's row id is its own id. */
+export const modelIdOf = (rowId: string): string => rowId.split(QUANT_SEP)[0];
+
 /**
- * One row per other build of a llama.cpp model: not on disk, not the chosen one, and fitting this PC. Lets a person
- * find a smaller build (lower quality, faster, less memory) of a model whose chosen build is too big or too slow.
+ * The size sub-rows of a llama.cpp model: every size the model list has for this PC, with what is on disk, what the
+ * chosen one is and what each needs. Null when the status describes another model or this PC cannot run any size.
+ * `ticked` holds the size ids ticked for Compare; `sampleTexts` is false while the project's texts are compared,
+ * which have no size choice (a size is then shown without a tick).
  */
-function quantRows(ctx: TabContext, base: ModelView): ModelView[] {
+function sizeRows(ctx: TabContext, base: ModelView, ticked: readonly string[], sampleTexts: boolean): { fit: SizeView[]; tooBig: SizeView[] } | null {
   const status = enginesData(ctx)?.llamacpp;
-  // Only the model the llama.cpp status describes has these builds; a status for another model says nothing here.
-  if (!status || status.model !== base.tag || status.next === "no_fit") {
-    return [];
+  // Only the model the llama.cpp status describes has these sizes; a status for another model says nothing here.
+  if (!status || status.model !== base.tag || status.next === "no_fit" || !status.quants.length) {
+    return null;
   }
-  return status.quants
-    // fits === false means the build is too big for this PC; an older tool leaves it unset, which is not a refusal.
-    .filter((q) => !q.downloaded && !q.chosen && q.fits !== false)
-    .map((q): ModelView => ({
-      ...base, id: `${base.id}${QUANT_SEP}${q.quant}`, name: `${base.name} ${q.quant}`, quant: q.quant,
-      state: "not_downloaded", bytes: q.download_gb * 1e9, inUse: false, blocked: null, selected: false, variant: false,
-      ownFiles: false, older: base.older,
-      // The program may still be missing: then the row offers its install first, exactly as the model's own row does.
-      get: status.next === "install" || status.next === "upgrade" ? "program" : status.disk?.enough === false ? "no_disk" : "download",
-      // The last step's failure is said once, on the model's own row, not under every build.
-      failed: null,
-    }));
+  const ready = status.next === "ready";
+  const free = status.ram?.free_gb ?? null;
+  // The tool lists sizes best first: the first one on this PC that fits is what "the size on this PC" means.
+  const onPc = status.quants.find((q) => q.downloaded === true && q.fits !== false) || null;
+  const rows = status.quants.map((q, i): SizeView => {
+    const downloaded = q.downloaded === true;
+    const fits = q.fits !== false;
+    const id = `${base.id}${QUANT_SEP}${q.quant}`;
+    return {
+      id, modelId: base.id, quant: q.quant, quality: sizeQuality(i, status.quants.length), downloadGb: q.download_gb,
+      needGb: typeof q.need_now_gb === "number" ? q.need_now_gb : typeof q.ram_need_gb === "number" ? q.ram_need_gb : null,
+      freeGb: free, state: downloaded ? "downloaded" : "not_downloaded", chosen: q.chosen === true, fits,
+      // fits_now is the load's check against the free memory of the moment; a size that does not fit at all is
+      // "too big", not "slower".
+      slowNow: fits && q.fits_now === false,
+      selected: ticked.includes(id),
+      canTick: sampleTexts && downloaded && ready && fits,
+      canUse: downloaded && fits && q.chosen !== true,
+      // A size that is on disk offers nothing to get; one that is not follows the model row's own rules.
+      get: downloaded ? null : status.next === "install" || status.next === "upgrade" ? "program"
+        : !fits ? "no_fit" : status.disk?.enough === false ? "no_disk" : "download",
+      // The chosen size is what translations would run; when its files are missing but another size is here, one click
+      // makes that size the chosen one (owner report: the panel said "Chosen" for a size that was not on this PC).
+      usePc: q.chosen === true && !downloaded && onPc
+        ? { quant: onPc.quant, quality: sizeQuality(status.quants.indexOf(onPc), status.quants.length), downloadGb: onPc.download_gb } : null,
+    };
+  });
+  // A size the PC cannot hold stays reachable (folded), and the chosen one is never folded away.
+  return { fit: rows.filter((r) => r.fits || r.chosen), tooBig: rows.filter((r) => !r.fits && !r.chosen) };
 }
 
-/** The listed models and their variants, each with its facts. */
-export function modelViews(ctx: TabContext, data: BenchData, size: BenchSize, chosen: readonly string[]): ModelView[] {
+/** The stand-in model row of one size, so its Download and install go through the model row's own flow. */
+function sizeAsRow(base: ModelView, size: SizeView): ModelView {
+  return {
+    ...base, id: size.id, name: `${base.name} ${size.quant}`, quant: size.quant, state: size.state, bytes: size.downloadGb * 1e9,
+    inUse: false, blocked: null, selected: false, variant: false, ownFiles: false, get: size.get, failed: null,
+    sizes: undefined, tooBig: undefined,
+  };
+}
+
+/**
+ * The listed models and their variants, each with its facts. A llama.cpp model carries its sizes as sub-rows;
+ * `ticked` lists the size ids ticked for Compare and `sampleTexts` says whether sizes can be compared now.
+ */
+export function modelViews(ctx: TabContext, data: BenchData, size: BenchSize, chosen: readonly string[],
+  ticked: readonly string[] = [], sampleTexts = true): ModelView[] {
   const tags = tagsOf(data, size);
   const llama = llamaOutcome(ctx);
   const rows = modelViewsBase(ctx, tags, llama, chosen);
-  const out: ModelView[] = [];
   for (const row of rows) {
-    out.push(row);
-    // Other builds sit after their model's own row, only for a model's main row, never for a setting variant.
-    if (!row.variant && isLlamaTag(row.tag)) {
-      out.push(...quantRows(ctx, row));
+    // Sizes belong to a model's main row only, never to a setting variant of it.
+    const sizes = !row.variant && isLlamaTag(row.tag) ? sizeRows(ctx, row, ticked, sampleTexts) : null;
+    if (sizes) {
+      row.sizes = sizes.fit;
+      row.tooBig = sizes.tooBig;
     }
   }
-  return out;
+  return rows;
 }
 
 /** The listed models and their variants, without the other builds. */
@@ -264,7 +336,10 @@ export const modelCard = (id: string): string => `model-${id}`;
  * neither now. The screen's id is untrusted, so only what the facts offer is asked.
  */
 export function downloadRequest(ctx: TabContext, data: BenchData, size: BenchSize, id: unknown): ConfirmRequest | null {
-  const view = modelViews(ctx, data, size, []).find((m) => m.id === id);
+  const views = modelViews(ctx, data, size, []);
+  // A size's id is `<model id>@<size code>`: its stand-in row carries the same download flow as its model's row.
+  const view = views.find((m) => m.id === id)
+    || views.flatMap((m) => [...(m.sizes || []), ...(m.tooBig || [])].map((s) => sizeAsRow(m, s))).find((m) => m.id === id);
   if (!view) {
     return null;
   }
