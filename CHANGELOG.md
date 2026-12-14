@@ -47,6 +47,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
 
 ### Fixed
+- Add Found Regional English now confirms in the card once the languages are added, naming them in plain words, instead of showing nothing after they leave the found list
 - A model's Download, Try on 20 Texts, Compare and every other reversible action now start on the first click with progress and Stop in their own card; the second confirm card is gone and no button is greyed by an open prompt, while deletes and data moves keep their question
 - A download refused before it started (another run on the screen, tool files missing) now says why in the model's own row instead of doing nothing; rows show the exact model name and explain Older, General and Translation only in tooltips
 - A background helper that refuses every job as an AI agent session (started before the fix, or from a window opened by an agent) is now restarted by itself once per window when no job runs, and a Restart Background Helper button in the helper card and in the refused run or notice stops it and starts a clean one; a running job is named and only restarted on a second press.

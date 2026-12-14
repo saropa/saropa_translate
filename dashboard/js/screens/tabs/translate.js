@@ -969,6 +969,20 @@
     }).join(", ");
   }
 
+  /**
+   * How the last Add Found Regional English ended, as card children (the sentence, plus Open Log for a failure with a log).
+   * Shared by both branches of the regional card. Fix: after a successful add the languages left the found list, the card
+   * switched to its normal branch and the "Added ..." sentence was never drawn, so the click showed no outcome.
+   */
+  function foundNoteNodes(note) {
+    if (!note) { return null; }
+    return el("div", { role: "status" }, [
+      el("p", { class: note.level === "problem" ? "" : "kit-muted", text: note.line }),
+      note.logRef ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+        busyOnClick: false, onClick: function () { ctx.openRef(note.logRef); } })) : null
+    ]);
+  }
+
   /** Regional English: its state, a before-and-after, and the button. */
   function drawRegional() {
     view.regional.replaceChildren();
@@ -1005,9 +1019,7 @@
         loose.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.open_languages"), busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })) : null,
         // How the last add ended: a problem names what failed, why and what to do; a log opens from its button.
-        note ? el("p", { class: note.level === "problem" ? "" : "kit-muted", text: note.line }) : null,
-        note && note.logRef ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
-          busyOnClick: false, onClick: function () { ctx.openRef(note.logRef); } })) : null,
+        foundNoteNodes(note),
         kit.runSlot("regional")], true));
       return;
     }
@@ -1081,6 +1093,8 @@
       varietyNotes.node,
       varietyRefusal(),
       view.regionalButton || adapt ? el("div", { class: "kit-actions" }, [view.regionalButton, adapt]) : null,
+      // The outcome of Add Found Regional English: its languages are listed now, so this branch must say they were added.
+      foundNoteNodes(r.foundNote || null),
       // Undo of the last rules run (Create, Remake, Replace With Rules), or how the Undo ended (shared kit.undoLine).
       kit.undoLine(state.regionalUndo || null, ctx),
       // Progress and failure of Create Regional English and of its Undo appear here, under its button.

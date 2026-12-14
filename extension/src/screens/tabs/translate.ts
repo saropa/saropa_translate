@@ -2006,7 +2006,18 @@ async function addFoundRegional(ctx: TabContext): Promise<void> {
     if (failure) {
       note("problem", failure.line, failure.log ? ctx.ref(failure.log) : null);
     } else {
-      note("ok", ctx.t("Added {languages}. Regional English now follows the spelling rules for them.", { languages: locales.join(", ") }));
+      // Plain names ("English (Australia)") instead of tags: the note is read by people. The project's own names win;
+      // a tag it does not list yet (just added) falls back to the platform's name, then to the tag itself.
+      const known = languageNames(ctx);
+      const named = locales.map((l) => {
+        try {
+          return known.get(l) || new Intl.DisplayNames(["en"], { type: "language" }).of(l) || l;
+        } catch {
+          // A tag the platform cannot read shows as itself.
+          return l;
+        }
+      });
+      note("ok", ctx.t("Added {languages}. Regional English now follows the spelling rules for them.", { languages: named.join(", ") }));
     }
     // The languages and the regional preview both change with the settings.
     ctx.requestCheck("projconf", "regional English added");

@@ -500,6 +500,20 @@ describe("translate screen states", () => {
     button(loose.panel, "Open Languages").click();
     assert.deepEqual(loose.posted[loose.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
+
+  it("after Add Found Regional English succeeds the normal card still says which languages were added", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    // The languages left the found list (no `found`), so the card is in its normal branch; the note must still draw.
+    const done = show("ready", { regional: { ...base.regional, found: undefined,
+      foundNote: { level: "ok", line: "Added English (Australia). Regional English now follows the spelling rules for them." } } });
+    assert.match(done.panel.textContent, /Added English \(Australia\)\./);
+    // A failure note keeps its Open Log in the normal branch too.
+    const failed = show("ready", { regional: { ...base.regional, found: undefined,
+      foundNote: { level: "problem", line: "The languages could not be added.", logRef: "ref-add" } } });
+    assert.match(failed.panel.textContent, /could not be added/);
+    button(failed.panel, "Open Log").click();
+    assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "openRef", ref: "ref-add" });
+  });
 });
 
 describe("translate screen: regional ticks and the text list place", () => {
