@@ -589,6 +589,8 @@ function offered(data: SettingsData, path: string): number[] {
 /** The catalog places drawn on this tab: everyone's groups, then the developer groups (plan 4.2, 4.3). */
 const PLACE_SETTINGS = "settings";
 const PLACE_DEVELOPER = "settings_developer";
+/** The catalog group of the read-only checked-projects list; shown only with developer functions on. */
+const CHECKED_PROJECTS_GROUP = "checked_projects";
 
 /**
  * Rows whose control is a part this tab already had (language chips, kept words, the folder picks, the
@@ -1315,7 +1317,10 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
   return catalog.groups
     .filter((g) => (g.place === PLACE_SETTINGS || (ctx.dev && g.place === PLACE_DEVELOPER))
       // Automatic actions: only while they are paused and this host can resume them (plan 4.2 group 9).
-      && (g.id !== AUTOMATIC_GROUP || (vscodeValue(ctx, PAUSED_SETTING) === true && !!ctx.updateSetting)))
+      && (g.id !== AUTOMATIC_GROUP || (vscodeValue(ctx, PAUSED_SETTING) === true && !!ctx.updateSetting))
+      // W11 leftover: the read-only checked-projects list is a developer view now that the all-projects list lives on
+      // This PC > Projects; without developer functions the group is not drawn at all (not an empty shell).
+      && (g.id !== CHECKED_PROJECTS_GROUP || ctx.dev))
     .map((g) => {
       // The idle switch and the overnight window are drawn on the "Background and idle runs" card
       // (idleSwitchView), not in their group.
@@ -2007,6 +2012,10 @@ function developer(ctx: TabContext) {
  * settings check has answered, so the section says so instead of showing an empty list as fact.
  */
 function checkedProjects(ctx: TabContext) {
+  // Developer functions only (matches catalogView, which drops the group); nothing is sent for everyone else.
+  if (!ctx.dev) {
+    return null;
+  }
   const projects = shown(ctx.check<SettingsData>("settings"))?.projects ?? null;
   return projects ? projects.map((p) => ({ name: p.name, path: p.path, approved: p.migration_approved,
     protected: p.protected === true })) : null;

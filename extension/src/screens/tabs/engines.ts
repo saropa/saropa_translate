@@ -113,6 +113,11 @@ export interface FlowNode {
   /** Why the last confirmed Start Ollama of this step started nothing; absent otherwise. */
   note?: string;
   /**
+   * The open project's name, set only on the Translation files step (the one step about a project's own text) and only
+   * while a project is open. The card then says "This project: {name}" so the scope is clear on a This PC screen.
+   */
+  projectName?: string;
+  /**
    * The inline action that clears a warning which has no step of its own (Re-check, open the folder, go to
    * the list that holds the fix). Owner rule: a warning without a control in the same card is not a
    * warning. Never the tab's primary step.
@@ -707,15 +712,17 @@ function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData
       detail: project && !project.ok ? "engines.node.files.failed_detail" : "engines.node.files.checking_detail", params: {} };
   }
   const kindKey = `engines.files.kind.${data.project?.kind || "unknown"}`;
+  // Scope label: only with a project open (the no_folder case returned above) and a name to show.
+  const projectName = data.project?.name ? { projectName: data.project.name } : {};
   const params = { kind: kindKey, source: data.source?.locale || "", languages: data.totals?.languages ?? 0 };
   if (data.state === "no_files" || data.state === "failed") {
     // No files yet is a warning; files that could not be read are a failure. Both stop the chain.
-    return { ...base, level: setupLevel(`files.${data.state}`), blocks: true, word: `engines.node.files.${data.state}`, detail: `engines.node.files.${data.state}_detail`, params };
+    return { ...base, level: setupLevel(`files.${data.state}`), blocks: true, word: `engines.node.files.${data.state}`, detail: `engines.node.files.${data.state}_detail`, params, ...projectName };
   }
   if (data.state === "only_english") {
-    return { ...base, level: "attention", word: "engines.node.files.only_english", detail: "engines.node.files.only_english_detail", params };
+    return { ...base, level: "attention", word: "engines.node.files.only_english", detail: "engines.node.files.only_english_detail", params, ...projectName };
   }
-  return { ...base, level: "ok", word: "engines.node.files.found", detail: "engines.node.files.found_detail", params };
+  return { ...base, level: "ok", word: "engines.node.files.found", detail: "engines.node.files.found_detail", params, ...projectName };
 }
 
 /**

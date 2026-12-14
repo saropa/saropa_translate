@@ -302,6 +302,9 @@
     const body = [
       el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: title }), levelBadge(ctx, node.level, node.word)]),
       node.version ? el("p", { class: "engines-node-version", text: node.version }) : null,
+      // Scope label: the Translation files step is about the open project's text, while the screen is machine-wide.
+      // Drawn only when the host sent a project name (a project is open); other steps are PC-wide and get none.
+      node.projectName ? el("p", { class: "kit-muted engines-node-scope", text: ctx.t("engines.node.files.scope", { name: node.projectName }) }) : null,
       node.model ? modelFacts(ctx, node.model, Boolean(node.version) && node.version !== node.model.tag) : null,
       // An out-of-date block states the same fact with both versions, so the short sentence is left out.
       // A sentence that is empty restates the badge or heading (each fact once per card), so no line is drawn.

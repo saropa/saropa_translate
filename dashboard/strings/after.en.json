@@ -5,6 +5,7 @@
   "after.remove": "Remove {step}",
   "after.not_allowed": "Off. Not allowed on this PC yet.",
   "after.changed": "Changed since it was allowed. Allow it again before it runs.",
+  "after.scope": "This PC",
   "after.allow": "Allow Step",
   "after.disallow": "Stop Allowing Step",
   "after.run": "Run Now",

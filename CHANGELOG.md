@@ -29,7 +29,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     [log](https://saropa.com/developers/saropa-translate/changelog/<major>.x/#vX-Y-Z),
     the open section included. Untagged older versions with no link stay as they are.
 
-    Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
+    Groups, in this order: ### Added, ### Fixed, ### Updated, then
+- This PC > Engine labels the Translation files step "This project: {name}" while a project is open; the Allow Step controls in After Translating are labeled "This PC"; the read-only Checked projects list in PC Settings shows only with developer functions on.
+
+### Internal for changes no
 - Error audit groups G3, G5 and G6 closed: timers, void promises, listener bodies and child processes in screens, checks, services, git and siblings now report through the one error facility, and non-JSON check output, an unreadable Python probe, bad lookup and render reply lines, a failed process list, git start failures and a failing Chats lookup are reported with their source named; tests in `extension/test/unit/errorCoverage.test.ts`.
 - Resolve Conflict now merges plural branches (the other side's "=1" singular is no longer dropped when one side is kept) and, for texts differing only in edge whitespace, keeps the side matching English (joiners ", " and "; ").
     user would notice. Sections are separated by a --- line.

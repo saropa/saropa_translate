@@ -151,7 +151,9 @@
     // Style guide 7.17: the header's pill is the step's last-run result in words (the content is buttons and text, not countable).
     const lastFact = !last ? t("after.fact.not_run") : t(last.status === "done" ? "after.fact.last_done" : "after.fact.last_failed");
     const fold = kit.fold({ id: "after.details." + step.name, title: t("after.details"), class: "after-details", fact: lastFact, children: [
-      el("div", { class: "kit-actions" }, [main,
+      // W11 leftover: Allow Step / Stop Allowing is remembered per PC, not in the project, so the group says "This PC"
+      // (style guide 2.9 scope areas). Drawn only when a control of that group is on screen.
+      el("div", { class: "kit-actions" }, [step.enabled || main ? el("span", { class: "kit-muted after-scope", text: t("after.scope") }) : null, main,
         step.enabled ? text(t("after.disallow"), function () { ctx.op("afterDisallow", { name: step.name }); }) : null,
         last ? text(t("kit.run.open_log"), function () { ctx.openRef(last.logRef); }) : null,
         text(t("after.edit_short"), function () { ctx.op("afterEdit", { name: step.name }); }),

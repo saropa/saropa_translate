@@ -9,6 +9,7 @@
   "engines.node.ollama.title": "Ollama",
   "engines.node.models.title": "Model",
   "engines.node.files.title": "Translation files",
+  "engines.node.files.scope": "This project: {name}",
   "engines.node.ready.title": "Ready to translate",
   "engines.node.checking": "Checking",
   "engines.node.waiting": "Waiting",

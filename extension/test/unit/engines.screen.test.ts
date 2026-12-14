@@ -298,6 +298,24 @@ describe("engines screen: node detail lines", () => {
     assert.ok(node.textContent.includes("Source language English; 8 languages."), node.textContent);
   });
 
+  // W11 leftover: scope label on the one step about the open project's text, and only there.
+  it("the Files step says which project it is about when a project is open", () => {
+    const node = withNode("files", { projectName: "My App" });
+    assert.ok(node.textContent.includes("This project: My App"), node.textContent);
+  });
+
+  it("the Files step shows no project label when no project name is sent (no folder open)", () => {
+    const node = withNode("files", { projectName: undefined });
+    assert.ok(!node.textContent.includes("This project:"), node.textContent);
+  });
+
+  it("the Ollama and Model steps are PC-wide and never carry the project label", () => {
+    const ollama = withNode("ollama", {});
+    assert.ok(!ollama.textContent.includes("This project:"), ollama.textContent);
+    const model = withNode("models", {});
+    assert.ok(!model.textContent.includes("This project:"), model.textContent);
+  });
+
   it("an empty detail string draws no detail line (the old-model sentence is empty)", () => {
     const node = withNode("models", { detail: "engines.node.models.old_detail", params: {} });
     assert.equal(byClass(node, "engines-node-detail").length, 0);

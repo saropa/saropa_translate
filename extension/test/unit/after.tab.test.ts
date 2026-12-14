@@ -339,6 +339,15 @@ function screen(state: unknown) {
 describe("after translating screen", () => {
   const stateFor = (over: Partial<AfterState> = {}) => ({ ...afterState(fakeCtx(withSteps()).ctx), ...over, confirm: null });
 
+  // W11 leftover: the allow controls carry the "This PC" scope label (allowing is remembered per PC).
+  it("each step's allow controls are labeled This PC, once per step", () => {
+    const base = afterState(fakeCtx(withSteps()).ctx);
+    const s = screen(stateFor({ afterRun: { ...base.afterRun } }));
+    const tags = s.root.findAll((e) => e.className.split(" ").includes("after-scope"));
+    assert.equal(tags.length, base.afterRun.steps.length);
+    assert.ok(tags.every((e) => e.textContent === "This PC"));
+  });
+
   it("After Translating: Allow Step, Run Now by token, the switch and the ready-made picker send their own messages", () => {
     const base = afterState(fakeCtx(withSteps()).ctx);
     const steps = base.afterRun.steps.map((x, i) => (i === 0 ? x : { ...x, enabled: false, changed: true }));

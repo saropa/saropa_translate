@@ -65,8 +65,8 @@ Translating, Project Settings (tab id `projectSettings`). This PC tabs: Engine, 
 - Wording sweep DONE: the strings and messages that named Setup > Settings, Engine, Models or Projects name the new places.
 
 Leftovers (not done):
-- The read-only "Checked projects" catalog group stays in PC Settings for everyone (it shows which projects allow changes); only the developer list moved.
-- Section 14 rows not built: Engine "Translation files" step labeled "This project: {name}", the "This PC" label on "Allow on this PC" in After Translating, and the Languages background-runs line wording.
+- DONE: the read-only "Checked projects" group in PC Settings shows only with developer functions on.
+- DONE: Engine "Translation files" step labeled "This project: {name}" (open project only); the "This PC" label on the Allow Step controls in After Translating. Not built: the Languages background-runs line wording.
 - Translated copies (Arabic, French) of messages whose English changed keep the old English-keyed text until the translations are redone.
 - The new model row on Languages does not show which model a language uses now (the tool status does not expose it); it only sets and undoes.
 - `docs/UI_STYLE_GUIDE.md` 2.1, 2.3, 2.4, 2.9 reworded to the shipped structure (W8 done).
