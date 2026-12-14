@@ -72,4 +72,6 @@ export const kind: CheckDefinition<PcData> = {
   run: runPc,
   triggers: { startup: true, maxAgeMs: 24 * 60 * 60 * 1000 },
   needsFolder: false,
+  // Hardware, tool setup and helper state hold for the whole PC: one window's result serves the others.
+  machineWide: () => true,
 };

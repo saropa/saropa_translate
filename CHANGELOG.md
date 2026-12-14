@@ -47,6 +47,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
 
 ### Fixed
+- Windows left in the background no longer run start-up checks on open; they wait for the first time the window is in front, and PC-wide checks (engines, this PC) run in one window at a time while the others take its result
 - The steps before and after translation sent the project's folder to the background helper as its project name, which the helper refused with a raw validator line ("scope.project: must be null or a registry project name") appended to the failure; only a registry-shaped name is sent now, and the folder stays in the command.
 - A refusal from the background helper no longer shows its validator lines as they are: each becomes a plain sentence (`services/refusalWords.ts`).
 - A job a person started that ended failed in the background helper's line was drawn in the screen header and counted as an automatic run; it now ends in the card that was clicked, with its cause and fix button, like a run of this window.

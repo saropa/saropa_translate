@@ -27,6 +27,43 @@ export const MACHINE = "machine";
 export interface CacheFs {
   read(file: string): string | null;
   write(file: string, body: string): void;
+  /** Create a file only when it does not exist (the lock); false when it already does. Absent: no locking. */
+  create?(file: string, body: string): boolean;
+  /** Delete a file; a missing one is not an error. */
+  remove?(file: string): void;
+}
+
+/** A lock older than this is abandoned whatever its pid says (a window that hung, or a pid reused by another program). */
+export const LOCK_MAX_AGE_MS = 10 * 60 * 1000;
+
+/** What the lock check needs from the outside, so tests need no real processes or clock. */
+export interface LockEnv {
+  /** True while a process with this id runs. */
+  alive(pid: number): boolean;
+  /** The clock in milliseconds. */
+  now(): number;
+  /** This window's process id. */
+  pid: number;
+}
+
+/** The real environment: signal 0 only tests that the process exists. */
+export const REAL_LOCK_ENV: LockEnv = {
+  alive: (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (err) {
+      // EPERM means it exists but belongs to someone else, which is still alive.
+      return (err as NodeJS.ErrnoException)?.code === "EPERM";
+    }
+  },
+  now: () => Date.now(),
+  pid: process.pid,
+};
+
+/** The in-flight lock file of one machine-wide kind, next to its shared result. */
+export function lockFile(data: string, kind: CheckKind): string {
+  return path.join(data, CACHE_FOLDER, MACHINE, `${kind}.lock`);
 }
 
 /**
@@ -72,7 +109,76 @@ function isResult(value: unknown, kind: CheckKind): value is CheckResult {
  */
 export class CheckCache {
   constructor(private readonly fsx: CacheFs, private readonly data: () => string, private readonly folder: () => string | null,
-              private readonly build: string | null = null) {}
+              private readonly build: string | null = null,
+              private readonly env: LockEnv = REAL_LOCK_ENV) {}
+
+  /**
+   * Take the in-flight lock of a machine-wide kind. "got": this window runs the check and must unlock after.
+   * "held": another live window runs it now; wait for its shared result instead of running a second copy.
+   * Why: windows opened together each started the same PC-wide check, tripling the work and the process load.
+   * A lock whose process is gone, or that is older than LOCK_MAX_AGE_MS, is removed so a crash never blocks
+   * the check for good. Without file support (or when the file cannot be made) the answer is "got": a
+   * broken lock must never stop a check from running.
+   */
+  tryLock(kind: CheckKind): "got" | "held" {
+    const create = this.fsx.create;
+    if (!create) {
+      return "got";
+    }
+    const file = lockFile(this.data(), kind);
+    const body = JSON.stringify({ pid: this.env.pid, at: this.env.now() });
+    try {
+      // Two tries: the second follows the removal of a stale lock.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (create(file, body)) {
+          return "got";
+        }
+        if (!this.lockStale(file)) {
+          return "held";
+        }
+        this.fsx.remove?.(file);
+      }
+    } catch {
+      return "got";
+    }
+    return "held";
+  }
+
+  /** Release a lock this window took. Only its own lock is removed, never another window's. */
+  unlock(kind: CheckKind): void {
+    const file = lockFile(this.data(), kind);
+    try {
+      const held = this.readLock(file);
+      if (held && held.pid === this.env.pid) {
+        this.fsx.remove?.(file);
+      }
+    } catch {
+      // A lock that cannot be removed ages out by LOCK_MAX_AGE_MS.
+    }
+  }
+
+  /** The lock's owner and time, or null when missing or unreadable. */
+  private readLock(file: string): { pid: number; at: number } | null {
+    const body = this.fsx.read(file);
+    if (body === null) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(body) as { pid?: unknown; at?: unknown };
+      return typeof parsed.pid === "number" && typeof parsed.at === "number" ? { pid: parsed.pid, at: parsed.at } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** True when the lock's owner is gone, it is too old, or it cannot be read (a half-written file is junk). */
+  private lockStale(file: string): boolean {
+    const held = this.readLock(file);
+    if (!held) {
+      return true;
+    }
+    return this.env.now() - held.at > LOCK_MAX_AGE_MS || !this.env.alive(held.pid);
+  }
 
   /** The cached result of one kind, or null when there is none or it is unreadable. */
   read(kind: CheckKind): CheckResult | null {
