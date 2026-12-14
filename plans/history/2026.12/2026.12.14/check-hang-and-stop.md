@@ -104,3 +104,14 @@ The step declaration (`ctx.step?.({id, index, total})`) was used by the history 
 - Kinds left without steps: single-command kinds, `review` (its commands run in parallel, so no one command is the current step), `bench` (a per-folder command count that varies with the folders found), `repairs` (one command per run).
 - The words are registered in `stepName` (`extension/src/activity.ts`) through `t()`; an id without words leaves the step part out of the line.
 - Tests: `extension/test/unit/checks.steps.test.ts` (order of declared steps and commands, fixed totals, skipped steps, a failed first command declares only its own step, plain words) and `activity.test.ts` (words for every id, the header line).
+
+## Windows Script Host as a table source
+
+`wmic` is removed on newer Windows 11 builds, so the second source could fail on current Windows and leave only PowerShell. A source that ships with Windows and needs neither was added.
+
+- Source: a JScript file run as `cscript //nologo //E:jscript <file>`, doing a read-only WMI query (`SELECT ProcessId,ParentProcessId,CreationDate FROM Win32_Process`). The script text lives in one constant (`WSH_SCRIPT`) in `processTree.ts`. It is written to a private temp folder under `os.tmpdir()` (`saropa-ptree-*`) for each read and the folder is removed when the read ends (answered, failed, error or timeout). A temp folder that cannot be written counts as a failed source.
+- Chain order: PowerShell (8 s), Windows Script Host (5 s), `wmic` (4 s), then the live tree alone with `onDegraded`. Each source moves on by its own limit.
+- Output shape, measured on Windows 11 build 22631: a header line `ProcessId,ParentProcessId,CreationDate`, then one `pid,ppid,CIMdate` line per process, for example `24596,28316,20261214132528.148567-300`. 464 rows read in about 0.3 s; the reader's own row matched its real start time. The header and date text match `wmic`, so `parseWmicTable` reads both.
+- The kill path for this source matches the `wmic` path: the table is read again from the same source just before the kill and only rows whose pid and creation time both still match are ended with `taskkill /pid ... /F`. A failed re-read ends nothing beyond the live tree.
+- Guards unchanged: creation-time ordering, pid-reuse re-check, host pid and spawned root never named, only the spawned child's tree.
+- Tests (`processTree.test.ts`, 38 total): the script source supplying the table, PowerShell winning, fall-through to `wmic` with the temp script removed, unwritable temp script, pid reuse and host/root exclusion, failed re-check, every source failing, hung sources in sequence (PowerShell, script, `wmic`, live tree), and the real temp file and folder removed after the read.

@@ -5,9 +5,10 @@
  */
 import * as assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
 import { describe, it } from "node:test";
 
-import { ProcRow, SNAPSHOT_TIMEOUT_MS, WMIC_TIMEOUT_MS, descendantsOf, groupOptions, killScript, killTree, noteSpawned, parseProcessTable, parseWmicTable } from "../../src/processTree";
+import { ProcRow, SNAPSHOT_TIMEOUT_MS, WMIC_TIMEOUT_MS, WSH_TIMEOUT_MS, descendantsOf, groupOptions, killScript, killTree, noteSpawned, parseProcessTable, parseWmicTable } from "../../src/processTree";
 import { FakeChild, FakeTimers } from "./fakeChild";
 
 const HOST = 100;
@@ -24,11 +25,15 @@ function child(pid: number | undefined): FakeChild & { plainKills: number } {
 }
 
 /** A spawn double: records each program and its arguments; the table query answers with `table` (or never, when null). */
-function rig(table: string | null, spawnFails = false, wmic: string | null | "missing" | string[] = "missing") {
+function rig(table: string | null, spawnFails = false, wmic: string | null | "missing" | string[] = "missing", wsh: string | null | "missing" | string[] = "missing") {
   // wmic answers: a text, null (hangs), "missing" (cannot start), or a list answered one per call (read, then re-check).
   let wmicCall = 0;
+  let wshCall = 0;
   const calls: Array<{ file: string; args: string[]; child: FakeChild }> = [];
   const spawn = ((file: string, args: string[]) => {
+    if (file === "cscript" && wsh === "missing") {
+      throw new Error("ENOENT");
+    }
     if (file === "wmic" && wmic === "missing") {
       throw new Error("ENOENT");
     }
@@ -40,6 +45,13 @@ function rig(table: string | null, spawnFails = false, wmic: string | null | "mi
     const isTable = file === "powershell" && args[args.length - 1].startsWith("Get-CimInstance Win32_Process | Where-Object");
     if (isTable && table !== null) {
       setImmediate(() => { c.stdout.emit("data", table); c.emit("close", 0); });
+    }
+    if (file === "cscript") {
+      const answer = Array.isArray(wsh) ? wsh[wshCall] : wsh;
+      wshCall += 1;
+      if (typeof answer === "string") {
+        setImmediate(() => { c.stdout.emit("data", answer); c.emit("close", 0); });
+      }
     }
     if (file === "wmic") {
       const answer = Array.isArray(wmic) ? wmic[wmicCall] : wmic;
@@ -309,5 +321,115 @@ describe("killTree on POSIX", () => {
   it("groupOptions detaches on POSIX only", () => {
     assert.equal(groupOptions("linux").detached, true);
     assert.equal(groupOptions("win32").detached, false);
+  });
+});
+
+/** Fake temp script handling: records writes and removals so tests can prove the file is always removed. */
+function fakeTemp(failWrite = false) {
+  const written: string[] = [];
+  const removed: string[] = [];
+  return {
+    written, removed,
+    write: (text: string) => { if (failWrite) { return null; } written.push(text); return `T:/fake/table${written.length}.js`; },
+    remove: (f: string) => { removed.push(f); },
+  };
+}
+
+describe("killTree script source (cscript) in the chain", () => {
+  const T = Date.UTC(2026, 11, 14, 10, 0, 0);
+  const rows = [row(200, 1, T), row(300, 200, T + 100), row(400, 300, T + 200), row(777, 1, T + 50)];
+  const run = async (r: ReturnType<typeof rig>, extra: Record<string, unknown> = {}) => {
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST, ...extra });
+    for (let i = 0; i < 6; i += 1) { await later(); }
+  };
+
+  it("PowerShell failing: cscript supplies the table, wmic is never tried, descendants are re-checked and ended, never the unrelated pid", async () => {
+    const text = wmicTable(rows);
+    const temp = fakeTemp();
+    const r = rig("garbage", false, "missing", [text, text]);
+    await run(r, { tempScript: temp });
+    const kills = r.calls.filter((x) => x.file === "taskkill");
+    assert.deepEqual(kills[0].args, ["/pid", "200", "/T", "/F"]);
+    assert.deepEqual(kills[1].args, ["/pid", "300", "/pid", "400", "/F"]);
+    assert.equal(r.calls.filter((x) => x.file === "wmic").length, 0);
+    const cs = r.calls.filter((x) => x.file === "cscript");
+    assert.equal(cs.length, 2, "read, then the re-check");
+    assert.deepEqual(cs[0].args, ["//nologo", "//E:jscript", "T:/fake/table1.js"]);
+    assert.match(temp.written[0], /Win32_Process/);
+    assert.deepEqual(temp.removed, ["T:/fake/table1.js", "T:/fake/table2.js"], "every temp script removed");
+  });
+
+  it("PowerShell wins when it answers: cscript is never started", async () => {
+    const r = rig(JSON.stringify(rows.map((x) => ({ p: x.pid, pp: x.ppid, c: x.created }))), false, wmicTable(rows), wmicTable(rows));
+    await run(r, { tempScript: fakeTemp() });
+    assert.equal(r.calls.filter((x) => x.file === "cscript").length, 0);
+  });
+
+  it("cscript failing (missing or unreadable output) falls through to wmic, and the temp script is still removed", async () => {
+    const text = wmicTable(rows);
+    const temp = fakeTemp();
+    const r = rig("garbage", false, [text, text], "junk");
+    await run(r, { tempScript: temp });
+    assert.equal(r.calls.filter((x) => x.file === "wmic").length, 2);
+    assert.deepEqual(r.calls.filter((x) => x.file === "taskkill")[1].args, ["/pid", "300", "/pid", "400", "/F"]);
+    assert.equal(temp.removed.length, 1);
+  });
+
+  it("a temp script that cannot be written skips the source without starting cscript", async () => {
+    const text = wmicTable(rows);
+    const r = rig("garbage", false, [text, text], wmicTable(rows));
+    await run(r, { tempScript: fakeTemp(true) });
+    assert.equal(r.calls.filter((x) => x.file === "cscript").length, 0);
+    assert.equal(r.calls.filter((x) => x.file === "wmic").length, 2);
+  });
+
+  it("a pid reused between the cscript read and its re-check, and the host and root pids, are never ended", async () => {
+    const reused = rows.map((x) => (x.pid === 400 ? row(400, 300, T + 9000) : x));
+    const r = rig("garbage", false, "missing", [wmicTable([...rows, row(HOST, 200, T + 300)]), wmicTable([...reused, row(HOST, 200, T + 300)])]);
+    await run(r, { tempScript: fakeTemp() });
+    assert.deepEqual(r.calls.filter((x) => x.file === "taskkill")[1].args, ["/pid", "300", "/F"]);
+  });
+
+  it("a failed cscript re-check ends nothing beyond the live tree", async () => {
+    const r = rig("garbage", false, "missing", [wmicTable(rows), "junk"]);
+    await run(r, { tempScript: fakeTemp() });
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 1);
+  });
+
+  it("every source failing tells the caller once and ends only the live tree", async () => {
+    const r = rig("garbage", false, "missing", "missing");
+    let degraded = 0;
+    await run(r, { tempScript: fakeTemp(), onDegraded: () => { degraded += 1; } });
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 1);
+    assert.equal(degraded, 1);
+  });
+
+  it("hung sources move on one by one by their own limits: PowerShell, then cscript, then wmic, then the live tree", () => {
+    const r = rig(null, false, null, null);
+    const timers = new FakeTimers();
+    const temp = fakeTemp();
+    let degraded = 0;
+    killTree(child(200) as unknown as ChildProcess, { platform: "win32", spawn: r.spawn as never, hostPid: HOST, tempScript: temp,
+      setTimeout: (fn, ms) => timers.setTimeout(fn, ms), clearTimeout: (h) => timers.clearTimeout(h), onDegraded: () => { degraded += 1; } });
+    assert.equal(r.calls.filter((x) => x.file === "cscript").length, 0);
+    timers.advance(SNAPSHOT_TIMEOUT_MS);
+    assert.equal(r.calls.filter((x) => x.file === "cscript").length, 1, "cscript after PowerShell timed out");
+    assert.equal(r.calls.filter((x) => x.file === "wmic").length, 0);
+    timers.advance(WSH_TIMEOUT_MS);
+    assert.equal(r.calls.filter((x) => x.file === "wmic").length, 1, "wmic after cscript timed out");
+    assert.equal(temp.removed.length, 1, "the hung cscript's temp script is removed");
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 0);
+    timers.advance(WMIC_TIMEOUT_MS);
+    assert.equal(r.calls.filter((x) => x.file === "taskkill").length, 1);
+    assert.equal(degraded, 1);
+  });
+
+  it("the real temp script is a private .js file that is gone after the read", async () => {
+    const r = rig("garbage", false, "missing", [wmicTable(rows), wmicTable(rows)]);
+    await run(r);
+    const file = r.calls.filter((x) => x.file === "cscript")[0].args[2];
+    assert.match(file, /table\.js$/);
+    assert.equal(fs.existsSync(file), false, "temp script removed");
+    assert.equal(fs.existsSync(file.replace(/table\.js$/, "")), false, "temp folder removed");
   });
 });

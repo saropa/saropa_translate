@@ -15,13 +15,17 @@
  *   3. each pid is checked once more, with its creation time, right before it is ended (a pid reused in between is skipped);
  *   4. this process and the pid being walked from are never in the list.
  *
- * The process table is read from the first Windows source that answers: PowerShell, then wmic (present on every
- * supported Windows build that still ships it, and needing no PowerShell). If no source answers, only the live tree is
- * ended and the caller is told (onDegraded) so it can say so in plain words.
+ * The process table is read from the first Windows source that answers, in this order: PowerShell; a Windows Script Host
+ * script run by cscript (ships with current Windows, needs neither PowerShell nor wmic); wmic (removed on newer Windows 11
+ * builds, so it is the last table source). If no source answers, only the live tree is ended and the caller is told
+ * (onDegraded) so it can say so in plain words.
  *
  * No vscode import. Spawn and platform are injectable so every path has a test with fake process-table data.
  */
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 
 import { safeHandler } from "./errorReport";
 
@@ -42,6 +46,8 @@ export const SNAPSHOT_TIMEOUT_MS = 8000;
  * fast when it exists, and the sources run one after the other, so the live-tree kill must not wait long for it.
  */
 export const WMIC_TIMEOUT_MS = 4000;
+/** Longest the Windows Script Host table query (and its re-check before the kill) may take; cscript starts in well under a second. */
+export const WSH_TIMEOUT_MS = 5000;
 
 /** When this extension spawned each child (ms), and which children lead their own process group (POSIX). */
 const spawnedAt = new WeakMap<object, number>();
@@ -72,6 +78,16 @@ const TABLE_SCRIPT = "Get-CimInstance Win32_Process | Where-Object { $_.Creation
   + "[pscustomobject]@{ p = [int]$_.ProcessId; pp = [int]$_.ParentProcessId; c = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } } "
   + "| ConvertTo-Json -Compress";
 
+/**
+ * The Windows Script Host (JScript) script that prints the process table as csv with the same header and CIM creation
+ * text wmic prints, so parseWmicTable reads both. Fixed text, no input. Rows with no creation time (system rows) are
+ * skipped here, as the PowerShell source does. This is the only place the script text lives.
+ */
+const WSH_SCRIPT = "WScript.Echo(\"ProcessId,ParentProcessId,CreationDate\");"
+  + "var s=GetObject(\"winmgmts:\\\\\\\\.\\\\root\\\\cimv2\");"
+  + "var e=new Enumerator(s.ExecQuery(\"SELECT ProcessId,ParentProcessId,CreationDate FROM Win32_Process\"));"
+  + "for(;!e.atEnd();e.moveNext()){var p=e.item();if(p.CreationDate){WScript.Echo(p.ProcessId+\",\"+p.ParentProcessId+\",\"+p.CreationDate);}}";
+
 /** Read the process table text into rows; anything unreadable is an empty table (the caller then falls back). */
 export function parseProcessTable(text: string): ProcRow[] {
   let data: unknown;
@@ -93,7 +109,8 @@ export function parseProcessTable(text: string): ProcRow[] {
 }
 
 /**
- * Read the wmic table (`wmic process get ProcessId,ParentProcessId,CreationDate /format:csv`) into rows. The csv header
+ * Read the wmic table (`wmic process get ProcessId,ParentProcessId,CreationDate /format:csv`), or the Windows Script
+ * Host table (same header names and CIM time text), into rows. The csv header
  * names the columns (their order is not fixed), and CreationDate is the CIM text yyyymmddHHMMSS.ffffff+UUU (UUU is the
  * UTC offset in minutes) which is converted to ms since 1970 with the same millisecond floor the PowerShell source uses.
  * Anything unreadable is skipped; an unreadable table is empty and the caller falls back.
@@ -171,9 +188,11 @@ export function killScript(rows: readonly ProcRow[]): string {
 
 /** A Windows source for the process table: the program, its fixed arguments, its time limit and its reader. */
 interface TableSource {
-  name: "powershell" | "wmic";
+  name: "powershell" | "wsh" | "wmic";
   file: string;
   args: string[];
+  /** When set, the text is written to a temp file whose path is appended to args (cscript runs files, not inline text). */
+  scriptText?: string;
   timeoutMs: number;
   parse: (text: string) => ProcRow[];
 }
@@ -181,6 +200,7 @@ interface TableSource {
 /** The sources in the order they are tried. Fixed text only; nothing here takes input. */
 const SOURCES: readonly TableSource[] = [
   { name: "powershell", file: "powershell", args: ["-NoProfile", "-NonInteractive", "-Command", TABLE_SCRIPT], timeoutMs: SNAPSHOT_TIMEOUT_MS, parse: parseProcessTable },
+  { name: "wsh", file: "cscript", args: ["//nologo", "//E:jscript"], scriptText: WSH_SCRIPT, timeoutMs: WSH_TIMEOUT_MS, parse: parseWmicTable },
   { name: "wmic", file: "wmic", args: ["process", "get", "ProcessId,ParentProcessId,CreationDate", "/format:csv"], timeoutMs: WMIC_TIMEOUT_MS, parse: parseWmicTable },
 ];
 
@@ -201,7 +221,31 @@ export interface TreeDeps {
    * The caller words it where it already reports kill outcomes.
    */
   onDegraded?: (source: "none") => void;
+  /** Temp script file handling (cscript needs a file); replaced in tests. Write returns the path, or null on failure. */
+  tempScript?: { write: (text: string) => string | null; remove: (file: string) => void };
 }
+
+/** Real temp script handling: a private folder under os.tmpdir() holding one .js file; both are removed afterwards. */
+const realTempScript = {
+  write(text: string): string | null {
+    try {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saropa-ptree-"));
+      const file = path.join(dir, "table.js");
+      fs.writeFileSync(file, text, "utf8");
+      return file;
+    } catch {
+      // No writable temp folder: the source counts as failed and the next one is tried.
+      return null;
+    }
+  },
+  remove(file: string): void {
+    try {
+      fs.rmSync(path.dirname(file), { recursive: true, force: true });
+    } catch {
+      // Left behind in the temp folder at worst; never blocks the kill.
+    }
+  },
+};
 
 /** Start a fixed program with no window and no shared pipes; never throws. Returns null when it could not start. */
 function quiet(spawn: TreeSpawn, file: string, args: string[], stdout: boolean): ChildProcess | null {
@@ -259,6 +303,7 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
   const clear = deps.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const startedMs = spawnedAt.get(child);
   const hostPid = deps.hostPid ?? process.pid;
+  const temp = deps.tempScript ?? realTempScript;
 
   /**
    * Read the table from one source. Calls back once with the rows, or null when the program could not start, failed,
@@ -267,8 +312,24 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
   const readTable = (source: TableSource, cb: (rows: ProcRow[] | null) => void): void => {
     let done = false;
     let out = "";
-    const reader = quiet(spawn, source.file, source.args, true);
+    // A script source runs from a temp file that is removed as soon as the read ends, whatever the outcome.
+    let scriptFile: string | null = null;
+    if (source.scriptText !== undefined) {
+      scriptFile = temp.write(source.scriptText);
+      if (scriptFile === null) {
+        cb(null);
+        return;
+      }
+    }
+    const dropScript = (): void => {
+      if (scriptFile !== null) {
+        temp.remove(scriptFile);
+        scriptFile = null;
+      }
+    };
+    const reader = quiet(spawn, source.file, scriptFile === null ? source.args : [...source.args, scriptFile], true);
     if (!reader) {
+      dropScript();
       cb(null);
       return;
     }
@@ -278,6 +339,7 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
       }
       done = true;
       clear(timer);
+      dropScript();
       const rows = text === null ? [] : source.parse(text);
       // An empty table is a failed read (a live table always lists this process at least).
       cb(rows.length > 0 ? rows : null);
@@ -324,10 +386,10 @@ export function killTree(child: ChildProcess, deps: TreeDeps = {}): void {
       ender?.unref?.();
       return;
     }
-    // wmic path: no PowerShell to verify inside, so the table is read again and only rows whose pid AND creation time
-    // are unchanged are ended (a pid reused since the first read has a new creation time and is skipped). A failed
-    // re-read ends nothing extra: guessing would risk an unrelated process.
-    const source = SOURCES.find((x) => x.name === "wmic") as TableSource;
+    // Script or wmic path: no PowerShell to verify inside, so the table is read again from the same source and only rows
+    // whose pid AND creation time are unchanged are ended (a pid reused since the first read has a new creation time and
+    // is skipped). A failed re-read ends nothing extra: guessing would risk an unrelated process.
+    const source = SOURCES.find((x) => x.name === via) as TableSource;
     readTable(source, (again) => {
       const still = (again ?? []).filter((r) => descendants.some((d) => d.pid === r.pid && d.created === r.created) && r.pid !== hostPid && r.pid !== pid);
       if (still.length === 0) {
