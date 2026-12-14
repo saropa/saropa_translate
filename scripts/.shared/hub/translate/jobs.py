@@ -122,6 +122,10 @@ class JobRunner:
         # Per job: the language files its last items() count fixed before translating (duplicate texts;
         # hub.write.duplicate_keys.fixed_rows rows). The daemon journals them for the job's status row and Undo.
         self._fixed: dict[str, list[dict]] = {}
+        # Per job: the registration passes its last items() count made in the project's own language lists
+        # (hub.write.locale_register.row rows, each with its backup run for Undo). The daemon journals them for the
+        # job's status row and Undo, as it does the fixed files.
+        self._registered: dict[str, list[dict]] = {}
 
     def _gate_options(self, job: Mapping) -> dict:
         """Extra go-ahead options for the backend factory: the access level of an agent job (D36).
@@ -200,6 +204,9 @@ class JobRunner:
         unreadable: list = []
         rows = audit_levels.collect(project.root, project.config, hub=self.hub_root, unreadable=unreadable)
         wanted = set(job["scope"].get("locales") or [])
+        # Before any file of the job is written (as `translate run` does): the job's languages join the project's own
+        # language lists. A language the lists cannot take is left out of this job and named with its file to edit.
+        refused = self._register(job, project, sorted(wanted) or list(project.config.locales))
         # Owner decision: a language file with duplicate texts is fixed before translating, never skipped. Only the
         # job's own languages are fixed, and only where the project's changes are allowed; otherwise that language is
         # skipped with Allow Changes as its fix (duplicate_keys_not_allowed).
@@ -216,11 +223,39 @@ class JobRunner:
             unreadable = [settled.get(u.path, u) for u in again if not wanted or u.locale in wanted]
         rows = [r for r in rows if (r.resource_name, r.locale) not in covered]
         # Only the job's own languages are its news (a job for German says nothing about Arabic).
-        self._skipped[job["job_id"]] = causes.skipped_rows(unreadable)
-        found = levels_jobs.items_for(job, rows)
+        self._skipped[job["job_id"]] = causes.skipped_rows(unreadable) + refused
+        # A language the lists refused is not translated: its file would be rejected by the project's own checks.
+        left_out = {r["locale"] for r in refused}
+        found = [i for i in levels_jobs.items_for(job, rows) if i.locale not in left_out]
         # Kept so a batch can look ahead in the order the worker will ask.
         self._order[job["job_id"]] = [(i.locale, i.key) for i in found]
         return found
+
+    def _register(self, job: Mapping, project: ProjectRef, wanted: list[str]) -> list[dict]:
+        """Add *wanted* to the project's own language lists (the step ``translate run`` does first); returns skipped rows.
+
+        The same ``locale_register.settle`` as ``hub.cli.run.register_locales``: one backup, one Undo. What it added
+        is kept for the job's status (``registered``); a language the lists refuse comes back as a skipped row with
+        the cause ``locale_not_registered`` so the job runs the rest. A project with no lists, or a project whose
+        changes are not allowed (nothing is written then), has nothing to register.
+        """
+        from hub.l10n import t  # noqa: PLC0415 - the hub's words, loaded on use
+        from hub.write import locale_register  # noqa: PLC0415 - the write layer, loaded on use
+        self._registered[job["job_id"]] = []
+        if not project.config.locale_lists:
+            return []
+        tiers = locale_register.tier_lookup(runner.project_settings(self.hub_root, project.name))
+        result = locale_register.settle(project, duplicate_keys.Policy(self._allowed(job), True, project.backup_root),
+                                        wanted, tiers)
+        if result is None:
+            return []
+        if result.files:
+            self._registered[job["job_id"]] = [locale_register.row(result)]
+            _log.info("job %s: registered %s in the project's language lists (run %s)", job["job_id"],
+                      ", ".join(result.added), result.backup_run)
+        # Each refusal says which file to edit; the extension's job line sends the person to the job's log for it.
+        return [{"locale": r.locale, "resource": "", "file": r.file, "code": "locale_not_registered",
+                 "detail": t("write.locale_register.why." + r.code, detail=r.detail)} for r in result.refused]
 
     def _recover(self, job: Mapping, project: ProjectRef) -> None:
         """Write the stored answers of stopped work (``holding.recover``; no model), under their own backup run."""
@@ -242,6 +277,10 @@ class JobRunner:
     def fixed(self, job_id: str) -> list[dict]:
         """The language files the last ``items`` count of *job_id* fixed before translating (empty when none)."""
         return list(self._fixed.get(job_id) or [])
+
+    def registered(self, job_id: str) -> list[dict]:
+        """The registration passes the last ``items`` count of *job_id* made in the language lists (empty when none)."""
+        return list(self._registered.get(job_id) or [])
 
     def skipped(self, job_id: str) -> list[dict]:
         """The languages the last ``items`` count of *job_id* left out, with their cause (empty when none)."""
@@ -371,6 +410,7 @@ class JobRunner:
         self._order.pop(job_id, None)
         self._skipped.pop(job_id, None)
         self._fixed.pop(job_id, None)
+        self._registered.pop(job_id, None)
         finish = getattr(state.backend, "finish", None) if state else None
         if finish is not None:
             finish()
@@ -437,5 +477,5 @@ def make_run_parts(hub_root: Path, **kwargs):
     jobs = JobRunner(hub_root, **kwargs)
     # skipped: the languages each count left out (unreadable file), journaled into the job's status row.
     parts = RunParts(translate=jobs.translate, commit=jobs.commit, items=jobs.items, end=jobs.end, skipped=jobs.skipped,
-                     fixed=jobs.fixed)
+                     fixed=jobs.fixed, registered=jobs.registered)
     return parts, jobs

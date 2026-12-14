@@ -1,6 +1,6 @@
 # BUG: Hub generates ARBs for locales the consumer project never registers
 
-**Status: Partly resolved (hub registers locales for CLI runs; remaining items listed under Changes Made)**
+**Status: Partly resolved (hub registers locales for CLI runs and background jobs, with an Undo button; the tier and list pickers remain)**
 
 Created: 2026-12-14
 Area: Tooling (project config to consumer locale lists)
@@ -103,9 +103,13 @@ locale_lists:
 
 The existing 28 locales then register as secondary unless `locale_tiers` says primary.
 
+Closed since:
+
+- Background (daemon) jobs (`translate/jobs.py`) now register the job's languages in the project's lists before counting, as `translate run` does: one backup run per pass, refused languages become skipped rows (`locale_not_registered`) and are left out of the job, the pass is journaled on the job row (`registered`) and logged. Test: `daemon/tests/test_daemon_register_locales.py`.
+- The `locales_registered` notice has an Undo button: the Translate screen puts the result and Undo on the first added language's row (same restore as the printed `restore --run`), for manual runs and for finished background jobs. Tests: `extension/test/unit/translate.controller.test.ts`.
+
 Remaining (why this stays in bugs/):
 
-1. Background (daemon) jobs (`translate/jobs.py`) do not call `register_locales`; only `translate run` does.
-2. No screen picks the tier per language yet: the setting `locale_tiers` is settable (`settings set project:NAME settings.locale_tiers.<tag> primary`) but Setup > Languages has no picker, and the `locales_registered` notice has no Undo button on the card (Undo is the printed `restore --run` command). Both need extension screen work and tests.
-3. Native-name: only English names (hub language registry) are written; the contacts tables hold English names.
-4. Not run against contacts (owner ruling: build only).
+1. No screen picks the tier per language yet: the setting `locale_tiers` is settable (`settings set project:NAME settings.locale_tiers.<tag> primary`) but Setup > Languages has no picker. Same for the `locale_lists` block, which is edited in the project config file. Owner decision pending on both.
+2. Native-name: only English names (hub language registry) are written; the contacts tables hold English names.
+3. Not run against contacts (owner ruling: build only).

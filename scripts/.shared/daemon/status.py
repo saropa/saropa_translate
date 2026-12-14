@@ -21,7 +21,8 @@ Shape::
      "jobs": [{"job_id", "project", "locales", "state", "priority", "window", "position",
                "done", "failed", "parked", "total", "started_at", "updated_at", "eta",
                "skipped": [{"locale", "resource", "file", "code", "detail", "key"?}],
-               "fixed": [{"file", "locale", "collapsed", "removed", "meta_removed", "backup_run"}]}],
+               "fixed": [{"file", "locale", "collapsed", "removed", "meta_removed", "backup_run"}],
+               "registered": [{"files", "added", "backup_run", "refused"}]}],
      "alerts": [{"time", "severity", "code", "params", "text"}]}
 
 ``reason`` is a code from ``REASONS`` (the blocking signal, plan 6.5 order);
@@ -31,7 +32,8 @@ helper from before it writes no such key, so readers must allow its absence,
 and an older reader ignores it. ``state`` values follow the WS13 status bar states.
 A job row's ``skipped`` (additive, absent from an older helper) names the languages its
 last count left out because their file cannot be read; the rest of the job runs.
-``fixed`` (additive) lists the files the job fixed before translating (duplicate texts).
+``fixed`` (additive) lists the files the job fixed before translating (duplicate texts). ``registered`` (additive)
+lists the passes that added the job's languages to the project's own language lists, each with its backup run.
 Also additive on a job row: ``cause`` (what last went wrong, plain text), ``cause_code`` (its stable code from
 ``hub.causes.CODES``, or null, which the dashboard words in plain words), ``retry_at`` (stamp: when a job
 waiting out an engine failure tries again), ``retries`` (failures in a row) and ``log`` (the path of the

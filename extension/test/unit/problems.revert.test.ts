@@ -41,6 +41,8 @@ describe("Revert to English for repeated or runaway texts", () => {
     assert.ok(repeatRevertable(row("garbage", "broken", ["loop.run"]), LOOP));
     assert.ok(repeatRevertable(row("garbage", "broken", ["loop.echo", "loop.doubled"]), LOOP));
     assert.ok(repeatRevertable(row("garbage", "broken", ["length.blowup", "length.ratio"]), "repair.skip.still_broken"));
+    // A word said twice in a row is a repeat check too (the tool's LOOP_CHECKS holds loop.adjacent).
+    assert.ok(repeatRevertable(row("garbage", "broken", ["loop.adjacent"]), LOOP));
   });
 
   it("is not offered while the tool has not said why it has no fix, or for another reason", () => {

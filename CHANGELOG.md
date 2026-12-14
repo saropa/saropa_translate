@@ -185,6 +185,9 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Packaging on a PC without the Dart SDK now makes the package without the translation memory service and prints a warning, instead of failing. Translating works without it; the memory shows as not installed.
 - Translate and Redo now run in the editor window when the background helper cannot be started or reached, with one plain notice per window, instead of failing every click.
 - Resolve Conflict: an "=1" branch only the other side has now replaces the kept side's "one" branch (Flutter reads the two as one form, so keeping both failed the check and dropped the singular); the merge is still refused when the validators reject the result, which they do for an "=1" text that names a fixed number in a language where "one" also covers 0 (Bengali).
+- Problems: a text with a word said twice in a row now offers Revert This Text to English like the other repeat findings, and its card says what happened and what to do in plain words instead of the raw check line
+- Translate: the languages a run added to the project's own language lists show on the first added language's row with an Undo button that restores the backup, instead of only a printed restore command
+- Background jobs now add their languages to the project's own language lists before translating, as a run does, name a language the lists refuse, and keep the pass on the job for Undo
 
 ### Updated
 

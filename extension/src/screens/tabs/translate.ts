@@ -48,7 +48,7 @@ import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RESOLVE_CONFLICT_KE
   causeCard, causeText, fileToken, isRemoveDuplicates, isResolveConflict, outcomeCard, removeDuplicatesLocale, resolveConflictLocale,
   screenFix } from "../../causes";
 import { resolveConflict, resolveUndoText } from "../conflicts";
-import { CleanedPass, FixedFile, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
+import { CleanedPass, FixedFile, RegisteredPass, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, registeredFromCauses, registeredFromRows, registeredLine, registeredUndoText, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
@@ -1286,6 +1286,9 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     } else if (r.code === "merge_conflict") {
       // Git conflict markers in the file: Resolve Conflict on the language's row fixes it in place.
       parts.push(ctx.t("Skipped {language}: its translation file still holds git merge-conflict markers. Press Resolve Conflict on the {language} row of the language table.", { language }));
+    } else if (r.code === "locale_not_registered") {
+      // A language the project's own language lists cannot take: the job's log names the list file to edit.
+      parts.push(ctx.t("Skipped {language}: the project's own language lists cannot take it. Open the job's log to see which list file to edit, then queue the language again.", { language }));
     } else if (r.code === "duplicate_keys") {
       // A duplicate still skipped is one whose fix failed: the row's button tries it again. The row is named, not
       // placed ("below" depended on the layout).
@@ -1692,6 +1695,23 @@ export function placeCleaned(ctx: TabContext, passes: CleanedPass[], project: st
   }
 }
 
+/**
+ * Put each registration pass of a run (languages added to the project's own language lists before translating) on the
+ * row of its first added language: the result line and the pass's one Undo, which restores every list file the pass
+ * wrote (the same restore as the printed `restore --run` command). Same placement as placeCleaned. A pass with no Undo
+ * record shows the line only. Exported for the tests.
+ */
+export function placeRegistered(ctx: TabContext, passes: RegisteredPass[], project: string): void {
+  for (const pass of passes) {
+    const target = "lang:" + pass.locale;
+    setTargetLine(ctx, target, { level: "ok", line: registeredLine(ctx.t, pass) });
+    // Offered after the line, since setting a line clears the target's older Undo; no record, no Undo.
+    if (pass.run) {
+      offerUndo(ctx, target, { run: pass.run, project, recheck: ["flutter", "project"], locales: [pass.locale], ...registeredUndoText(ctx.t) });
+    }
+  }
+}
+
 /** Every helper job whose fixes the rows may show: the open ones and the ended ones the helper still lists. */
 export function jobsWithFixes(ctx: TabContext): JobRow[] {
   return [...(ctx.jobs?.() ?? []), ...(ctx.endedJobs?.() ?? [])];
@@ -1733,7 +1753,7 @@ function jobFixesKey(project: string): string {
  * record lived only in memory). The record keeps only runs the helper still lists (Fix, review: it only grew).
  * Without a kept store (tests, older hosts) the record lives in memory. Called while the rows are read for the view.
  */
-export function placeJobFixes(ctx: TabContext, jobs: { project: string; state?: string; fixed?: unknown }[]): void {
+export function placeJobFixes(ctx: TabContext, jobs: { project: string; state?: string; fixed?: unknown; registered?: unknown }[]): void {
   const project = dataOf(ctx.check<TranslateFacts>("flutter"))?.project;
   if (!project) {
     return;
@@ -1766,6 +1786,21 @@ export function placeJobFixes(ctx: TabContext, jobs: { project: string; state?: 
       // With no Undo record there is nothing to watch: shown once, then done.
       if (f.run) {
         placed[id] = "lang:" + f.locale;
+      } else {
+        done.add(id);
+      }
+    }
+    // The languages the job added to the project's own language lists: same placement and Undo as a manual run's.
+    for (const pass of registeredFromRows(job.registered)) {
+      const id = pass.run || `registered:${pass.languages}`;
+      listed.add(id);
+      if (done.has(id) || placed[id]) {
+        continue;
+      }
+      placeRegistered(ctx, [pass], project);
+      // With no Undo record there is nothing to watch: shown once, then done.
+      if (pass.run) {
+        placed[id] = "lang:" + pass.locale;
       } else {
         done.add(id);
       }
@@ -2163,6 +2198,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // Owner ruling D5: placeholders the English dropped were cleaned out of the language files at the start and the end of
   // the run, whatever way it ended; each pass says so on its language's row with its one Undo. Nothing cleaned, no line.
   placeCleaned(ctx, cleanedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
+    || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx));
+  // Languages the run added to the project's own language lists: said on the first added language's row with Undo
+  // (the button runs the same restore the printed command did). Nothing registered, no line.
+  placeRegistered(ctx, registeredFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
     || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx));
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";

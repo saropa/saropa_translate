@@ -209,6 +209,45 @@ export function cleanedLine(t: TabContext["t"], pass: CleanedPass): string {
     { texts: pass.texts, files: pass.files });
 }
 
+/** One registration pass of a run: languages added to the project's own language lists before translating. */
+export interface RegisteredPass {
+  /** The first added language: the row that carries the pass's one Undo. */
+  locale: string;
+  /** Every language added, in the words the notice names them. */
+  languages: string;
+  /** The one backup run Undo restores for every list file of the pass; null when the pass kept no Undo record. */
+  run: string | null;
+}
+
+/**
+ * The registration passes a run made, from its `locales_registered` notices (a manual run's stderr causes).
+ * Only notices that name a language are placed: a damaged notice must not word a pass on the wrong row.
+ */
+export function registeredFromCauses(causes: readonly Cause[] | undefined): RegisteredPass[] {
+  return (causes || []).filter((c) => c.code === "locales_registered" && typeof c.facts.locale === "string" && c.facts.locale !== "")
+    .map((c) => ({ locale: String(c.facts.locale), languages: String(c.facts.locales ?? c.facts.locale),
+      run: typeof c.facts.run === "string" && c.facts.run ? c.facts.run : null }));
+}
+
+/** The registration passes of a helper job, from its `registered` rows (hub.write.locale_register.row). */
+export function registeredFromRows(rows: unknown): RegisteredPass[] {
+  // Only rows that name an added language are read: a damaged list must not word a pass on a wrong row.
+  return (Array.isArray(rows) ? rows : []).filter((r) => r && Array.isArray(r.added) && r.added.length > 0)
+    .map((r) => ({ locale: String(r.added[0]), languages: r.added.map(String).join(", "),
+      run: typeof r.backup_run === "string" && r.backup_run ? r.backup_run : null }));
+}
+
+/** The result line of one registration pass (the same words as the notice in causes.ts). */
+export function registeredLine(t: TabContext["t"], pass: RegisteredPass): string {
+  return t("Added {languages} to the project's own language lists before translating.", { languages: pass.languages });
+}
+
+/** The Undo sentences of a registration pass: one Undo restores every list file of the pass. */
+export function registeredUndoText(t: TabContext["t"]): { text: string; done: string } {
+  return { text: t("The files before the change are kept as one backup."),
+    done: t("Undone: the language lists are back as they were, without the languages this run added.") };
+}
+
 /** The Undo sentences of a cleanup pass: one Undo takes back every file of the pass. */
 export function cleanedUndoText(t: TabContext["t"]): { text: string; done: string } {
   return { text: t("The files before the change are kept as one backup."),

@@ -56,6 +56,11 @@ export interface JobRow {
    * with its backup run for Undo (hub.write.duplicate_keys.fixed_rows). Absent from an older helper.
    */
   fixed?: { file: string; locale: string; collapsed: string[]; removed: string[]; meta_removed?: string[]; backup_run: string | null }[];
+  /**
+   * Passes that added the job's languages to the project's own language lists, each with its backup run for Undo
+   * (hub.write.locale_register.row). Absent from an older helper.
+   */
+  registered?: { files: { file: string; added: string[] }[]; added: string[]; backup_run: string | null }[];
   /** Why the job failed or waits to try again (daemon/worker.py); absent from an older helper or when nothing went wrong. */
   cause?: string | null;
   /** When a job that hit an engine failure tries again by itself (ISO time); absent when it does not wait. */

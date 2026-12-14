@@ -16,9 +16,10 @@ import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
 import { RunService } from "../../src/screens/runService";
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
-import { controller, fixWhen, jobSkipped, jobsWithFixes, keepFixesWithFailure, placeJobFixes, TranslateState } from "../../src/screens/tabs/translate";
+import { controller, fixWhen, jobSkipped, jobsWithFixes, keepFixesWithFailure, placeJobFixes, placeRegistered, TranslateState } from "../../src/screens/tabs/translate";
 import { shownResult, tableRowLine } from "../../src/screens/tabs/overview";
-import { clearUndo, undoLine } from "../../src/screens/undo";
+import { clearUndo, offeredRun, undoLine } from "../../src/screens/undo";
+import { registeredFromCauses, registeredFromRows } from "../../src/screens/duplicates";
 import { TabContext } from "../../src/screens/tab";
 import { JobRow } from "../../src/types";
 import { HELPER_ARGS, HelperControl, helperCommand } from "../../src/services/helper";
@@ -2239,5 +2240,49 @@ describe("texts a stopped run left unsaved: the holding card", () => {
     r.scheduler.request("holding", "test");
     await flush(30);
     assert.ok(r.state().holdingError);
+  });
+});
+
+// Item 3 (language lists): the locales_registered notice puts its result and one Undo on the first added language's
+// row, the button of the printed `restore --run` command.
+describe("registered languages carry an Undo button", () => {
+  const ctx = () => ({ t, memory: {}, check: () => null, oneClick: (key: string) => key, refresh: () => undefined }) as unknown as TabContext;
+
+  it("reads the notice, says it on the row and offers Undo of the backup run", () => {
+    const passes = registeredFromCauses([
+      { code: "locales_registered", facts: { locales: "bg, el", locale: "bg", run: "locale-register-1" } },
+      // A damaged notice without a language is never placed on a wrong row.
+      { code: "locales_registered", facts: { locales: "fi" } }]);
+    assert.deepEqual(passes, [{ locale: "bg", languages: "bg, el", run: "locale-register-1" }]);
+    const c = ctx();
+    placeRegistered(c, passes, "demo");
+    assert.equal(((c.memory.results || {}) as Record<string, { line: string }>)["lang:bg"].line,
+      "Added bg, el to the project's own language lists before translating.");
+    assert.ok(undoLine(c, "lang:bg")?.token);
+    assert.equal(offeredRun(c, "lang:bg"), "locale-register-1");
+  });
+
+  it("places a finished helper job's registration with Undo, once, across redraws", () => {
+    const rows = [{ files: [{ file: "a.py", added: ["bg", "el"] }], added: ["bg", "el"], backup_run: "locale-register-2" }];
+    assert.deepEqual(registeredFromRows(rows), [{ locale: "bg", languages: "bg, el", run: "locale-register-2" }]);
+    assert.deepEqual(registeredFromRows([{ added: [] }, null]), []);
+    const c = { t, memory: {}, check: (k: string) => (k === "flutter" ? { ok: true, data: { project: "demo" } } : null),
+      oneClick: (key: string) => key, refresh: () => undefined, endedJobs: () => [], jobs: () => [] } as unknown as TabContext;
+    const jobs = [{ project: "demo", state: "done", registered: rows }];
+    placeJobFixes(c, jobs);
+    assert.equal(offeredRun(c, "lang:bg"), "locale-register-2");
+    clearUndo(c, "lang:bg");
+    placeJobFixes(c, jobs);
+    assert.equal(offeredRun(c, "lang:bg"), null);
+  });
+
+  it("says a refused language of a job and its way out", () => {
+    assert.match(jobSkipped({ t }, { skipped: [{ locale: "bg", code: "locale_not_registered" }] }) ?? "", /language lists cannot take it/);
+  });
+
+  it("shows the line only when the pass kept no Undo record", () => {
+    const c = ctx();
+    placeRegistered(c, registeredFromCauses([{ code: "locales_registered", facts: { locales: "bg", locale: "bg" } }]), "demo");
+    assert.equal(undoLine(c, "lang:bg"), null);
   });
 });

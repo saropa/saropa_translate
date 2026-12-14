@@ -471,8 +471,9 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         t("The files before the change are kept as one backup."));
     }
     case "locales_registered": {
-      // A run added languages to the project's own language lists (hub.write.locale_register). Nothing to fix: no button;
-      // the files before the change are one backup, which Undo restores.
+      // A run added languages to the project's own language lists (hub.write.locale_register). Nothing to fix here: the
+      // tab puts the result and its Undo on the first added language's row (duplicates.ts registeredFromCauses, as for
+      // placeholders_cleaned); the files before the change are one backup, which that Undo restores.
       const languages = word("locales") || t("new languages");
       return made(t("Added {languages} to the project's own language lists before translating.", { languages }),
         t("The files before the change are kept as one backup."));

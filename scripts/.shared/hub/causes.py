@@ -446,8 +446,11 @@ def report_locales_registered(row: dict) -> None:
     """One ``locales_registered`` notice for a registration pass (``hub.write.locale_register.row``).
 
     Facts: the languages added, the files named, and the backup run Undo restores. Never the reason a run failed.
+    ``locale`` is the first language added: the screen puts the pass's one Undo on that language's row (as
+    ``placeholders_cleaned`` does).
     """
     report("locales_registered", locales=", ".join(row["added"]), count=len(row["added"]),
+           locale=row["added"][0] if row["added"] else None,
            names=", ".join(f["file"] for f in row["files"]), file=row["files"][0]["file"] if row["files"] else None,
            run=row.get("backup_run"))
 

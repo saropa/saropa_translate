@@ -104,6 +104,8 @@ class JobEntry:
     gpu_seconds: float = 0.0
     skipped: list = field(default_factory=list)
     fixed: list = field(default_factory=list)
+    # Registration passes the job made in the project's own language lists (hub.write.locale_register.row rows).
+    registered: list = field(default_factory=list)
     started_at: str | None = None
     updated_at: str | None = None
     cause: str | None = None
@@ -230,6 +232,11 @@ class JobQueue:
             # written (backup_run None) looked like the first one, so a later fix of another file was dropped.
             seen = {(r.get("file"), r.get("backup_run")) for r in entry.fixed}
             entry.fixed += [dict(r) for r in rec.get("fixed") or [] if (r.get("file"), r.get("backup_run")) not in seen]
+            # Every pass stays listed with its own Undo; keyed on its backup run, a repeat is not added twice. A pass with
+            # no Undo record (backup_run None) is listed once per distinct set of languages.
+            done_runs = {(r.get("backup_run"), tuple(r.get("added") or [])) for r in entry.registered}
+            entry.registered += [dict(r) for r in rec.get("registered") or []
+                                 if (r.get("backup_run"), tuple(r.get("added") or [])) not in done_runs]
         elif event == jn.STRING_DONE:
             sid = jn.string_id(rec)
             entry.finished[sid] = dict(rec)
@@ -508,6 +515,8 @@ class JobQueue:
                          "skipped": [dict(r) for r in entry.skipped],
                          # Additive: files fixed before translating (duplicate texts), each with its backup run.
                          "fixed": [dict(r) for r in entry.fixed],
+                         # Additive: registration passes in the project's own language lists, each with its backup run.
+                         "registered": [dict(r) for r in entry.registered],
                          # Additive: what last went wrong in plain words (engine cause, failure), or null.
                          "cause": entry.cause,
                          # Additive: the stable code behind the cause (hub.causes.CODES), or null.

@@ -1369,6 +1369,8 @@
   "Undone: the files and settings are back as they were before the fixes.": "Undone: the files and settings are back as they were before the fixes.",
   "Undone: the files are back as they were before the fix.": "Undone: the files are back as they were before the fix.",
   "Undone: the files are back as they were, with the placeholders the English text dropped.": "Undone: the files are back as they were, with the placeholders the English text dropped.",
+  "Skipped {language}: the project's own language lists cannot take it. Open the job's log to see which list file to edit, then queue the language again.": "Skipped {language}: the project's own language lists cannot take it. Open the job's log to see which list file to edit, then queue the language again.",
+  "Undone: the language lists are back as they were, without the languages this run added.": "Undone: the language lists are back as they were, without the languages this run added.",
   "Undone: the files are left out of the settings again.": "Undone: the files are left out of the settings again.",
   "Undone: the fixed texts are back as they were before.": "Undone: the fixed texts are back as they were before.",
   "Undone: the known-problems list is gone, so every problem shows again.": "Undone: the known-problems list is gone, so every problem shows again.",

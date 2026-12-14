@@ -2268,6 +2268,14 @@
     }
 
     /**
+     * True for a garbage row whose finding is a word said twice in a row (hub loop.adjacent; the row carries the
+     * English detail "the word 'X' is said twice in a row", not the check id).
+     */
+    function adjacentFound(row) {
+      return row.kind === "garbage" && /^the word .+ is said twice in a row$/.test(String(row.detail || ""));
+    }
+
+    /**
      * A plural check's finding in plain words, or null for any other row. Fix (owner: "something about plural" that
      * could not be understood): the card showed the check's own line, such as "restCount: de does not use ['few']".
      */
@@ -2747,8 +2755,17 @@
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.why") }),
           el("span", { class: "pr-text kit-muted", text: heldWhy(row) })]));
       } else if (row.file && row.detail && !isCode(row.detail)) {
+        // A word said twice in a row (loop.adjacent): the hub's raw sentence names the word in English only, so the card
+        // says it in the screen's own words and adds what to do (same wording as the tool's check list).
+        const adjacent = adjacentFound(row);
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.found") }),
-          el("span", { class: "pr-text kit-muted", lang: "en", text: pluralFound(row) || row.detail })]));
+          // The screen's own sentence follows the screen's language; the tool's raw English detail stays marked "en".
+          el("span", adjacent ? { class: "pr-text kit-muted", text: t("problems.loop.adjacent.what") }
+            : { class: "pr-text kit-muted", lang: "en", text: pluralFound(row) || row.detail })]));
+        if (adjacent) {
+          lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.todo") }),
+            el("span", { class: "pr-text", text: t("problems.loop.adjacent.fix") })]));
+        }
       }
       // The compact line already carries the first action (item 31): its card does not repeat that button.
       const buttons = ROW_BUTTONS.filter(function (a) { return rowOffers(row, a) && a !== (opts && opts.skip); }).map(function (action) {

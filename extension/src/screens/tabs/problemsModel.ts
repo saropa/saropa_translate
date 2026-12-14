@@ -710,7 +710,9 @@ export function revertable(p: Pick<Problem, "kind" | "severity" | "checks">): bo
  * The checks of a repeated or runaway text (the tool's `LOOP_CHECKS`): a garbage row with only these has nothing
  * else wrong, so the tool either says the repeat once (a Fix) or takes the text back to English.
  */
-const REPEAT_CHECKS: readonly string[] = ["loop.echo", "loop.run", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"];
+// loop.adjacent (a word said twice in a row) is in the tool's LOOP_CHECKS too; without it here its rows offered no
+// Revert This Text to English although the tool accepts it.
+const REPEAT_CHECKS: readonly string[] = ["loop.echo", "loop.run", "loop.adjacent", "loop.repeat", "loop.doubled", "length.blowup", "length.ratio"];
 /** The skip reasons that mean "the repeat cannot be said once": the row's way out is Revert This Text to English. */
 const REPEAT_SKIP_REASONS: readonly string[] = ["repair.skip.repeat_incomplete", "repair.skip.still_broken"];
 

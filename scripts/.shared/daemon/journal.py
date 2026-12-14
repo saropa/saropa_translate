@@ -43,7 +43,8 @@ JOB_ORDER = "job_order"          # {order: [job_id, ...]}
 JOB_TOTAL = "job_total"          # {job_id, total}
 # Languages a job left out because their file cannot be read (owner rule: a language without issues is never blocked).
 # Also the files the count fixed first (duplicate texts; owner decision: fixed, not skipped), for the row's Undo.
-JOB_SKIPPED = "job_skipped"      # {job_id, skipped: [{locale, resource, file, code, detail, key?}], fixed?: [...]}
+# And the registration passes the count made in the project's own language lists (registered?, for the row's Undo).
+JOB_SKIPPED = "job_skipped"      # {job_id, skipped: [{locale, resource, file, code, detail, key?}], fixed?: [...], registered?: [...]}
 STRING_DONE = "string_done"      # {job_id, locale, key, source_hash, context_hash, outcome, value?, reason?}
 ATTEMPT_FAILED = "attempt_failed"  # {job_id, locale, key, source_hash, finding}
 BATCH_COMMITTED = "batch_committed"  # {job_id, locale, keys, refused}

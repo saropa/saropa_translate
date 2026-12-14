@@ -155,6 +155,8 @@ class RunParts:
             file cannot be read (``hub.causes.skipped_rows`` rows), so the job's status names them.
         fixed: called with the job id after ``items``: the language files that count fixed before
             translating (duplicate texts; ``hub.write.duplicate_keys.fixed_rows``), for the status and Undo.
+        registered: called with the job id after ``items``: the registration passes that count made in the project's
+            own language lists (``hub.write.locale_register.row`` rows, each with its backup run), for the status and Undo.
     """
 
     translate: worker.Translate
@@ -164,6 +166,7 @@ class RunParts:
     end: Callable[[str], None] | None = None
     skipped: Callable[[str], list] | None = None
     fixed: Callable[[str], list] | None = None
+    registered: Callable[[str], list] | None = None
 
 
 class Service:
@@ -533,9 +536,11 @@ class Service:
         skipped = skipped_of(entry.job_id) if callable(skipped_of) else []
         # Files the count fixed first (owner decision: duplicates are fixed, not skipped), kept for the row's Undo.
         fixed = self.parts.fixed(entry.job_id) if callable(self.parts.fixed) else []
-        if skipped or fixed or entry.skipped:
+        # Languages the count added to the project's own language lists (same notice a manual run sends), kept for Undo.
+        registered = self.parts.registered(entry.job_id) if callable(self.parts.registered) else []
+        if skipped or fixed or registered or entry.skipped:
             try:
-                self.queue.record(jn.JOB_SKIPPED, job_id=entry.job_id, skipped=skipped, fixed=fixed)
+                self.queue.record(jn.JOB_SKIPPED, job_id=entry.job_id, skipped=skipped, fixed=fixed, registered=registered)
             except q.QueueError:
                 # The job was removed meanwhile; nothing is left to describe.
                 pass
@@ -543,6 +548,10 @@ class Service:
             self.log.log("info", "duplicates_fixed", job_id=entry.job_id, locale=row["locale"], file=row["file"],
                          collapsed=len(row["collapsed"]), removed=len(row["removed"]), run=row["backup_run"])
             run_log.line(f"fixed duplicate texts in {row['file']} ({row['locale']}); Undo run {row['backup_run']}")
+        for row in registered:
+            self.log.log("info", "locales_registered", job_id=entry.job_id, locales=", ".join(row["added"]),
+                         run=row["backup_run"])
+            run_log.line(f"added {', '.join(row['added'])} to the project's language lists; Undo run {row['backup_run']}")
         if skipped:
             self.log.log("warning", "languages_skipped", job_id=entry.job_id,
                          locales=", ".join(r["locale"] for r in skipped), file=skipped[0]["file"], code=skipped[0]["code"])
