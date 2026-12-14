@@ -1,6 +1,6 @@
 # BUG: VS Code extension package ships 994 files, 176 of them JavaScript, and vsce warns to bundle
 
-**Status: Fixed**
+**Status: Closed**
 
 Created: 2026-12-14
 Area: Tooling
@@ -113,7 +113,10 @@ esbuild dev dependency; `npm run bundle` writes `out/extension.js`; `main` and `
 
 ## Commits
 
-None yet.
+- `ed9c56ff` build: bundle the extension code into one esbuild file for the .vsix (`out/extension.js`, `main`, `.vscodeignore`, bundle-aware package check)
+- `94be745e` docs: changelog entry for the bundled extension package
+
+Verified in code on 2026-12-14: `extension/package.json` has `main` `./out/extension.js`, the `bundle` script (esbuild) and the esbuild dev dependency; `cmd_package.py` documents the bundle layout checks.
 
 ---
 

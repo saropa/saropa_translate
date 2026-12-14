@@ -182,14 +182,14 @@ Optional keys of a project's `.saropa/translate/config` (full schema: `.shared/h
 | `nllb_status` | NLLB status; `--setup`/`--probe` | owner go-ahead for setup/probe |
 | `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection`/`clear-locale`, `quality`/`quality-import` (C11) | none; runs no model |
 | `profile_storage` | Profile candidate folders; recommend where engines and the cache go | none; moves nothing |
-| `engines` | Engine upgrade: `status`, `online` (ollama.com, public tag names), `pull`, `trial`, `make-default`, `go-back`, `remove`, `old-strings`; JSON shapes in `docs/ENGINES_CLI.md` | pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only |
+| `engines` | Engine upgrade: `status`, `online` (ollama.com, public tag names), `pull`, `trial`, `make-default`, `go-back`, `remove`, `old-strings`, `model-folder --set FOLDER | --default | --undo CURRENT PREVIOUS` (user's `OLLAMA_MODELS`, Windows, exact Undo); JSON shapes in `docs/ENGINES_CLI.md` | pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only |
 | `llamacpp` | llama.cpp runner for `@llama.cpp` models (Qwen4-35B-A3B on 8 GB): `status` (card, memory, quant that fits, build, files, drive, next step), `install` (llama.cpp from its latest release), `download` (model files from Hugging Face, resumable and checked) | install and download: owner go-ahead; status read only |
 
 ### Benchmarks
 
 | Command | Does | Gate |
 |---|---|---|
-| `bench_run` | Benchmark E1 (plan 5.7, 5.9): small comparison by default (A and B, de, 40 strings each), `--size full` for the matrix; same `--out` resumes; `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
+| `bench_run` | Benchmark E1 (plan 5.7, 5.9): small comparison by default (A and B, de, 40 strings each), `--size full` for the matrix; `--quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) fixes one llama.cpp size for that run only and records it in the run; same `--out` resumes; `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
 | `bench_speed` | Compare requests at once (1, 2, 4) and texts per request (1, 4) on `qwen3.5:9b`: texts per minute, failed and changed texts; `--dry-run` contacts nothing, `--report DIR` reports offline | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
 | `bench_blind_export` | Blind judge and native-review CSVs from a run folder | none (offline) |
 | `bench_report` | Report against the E1 pass criteria | none (offline) |

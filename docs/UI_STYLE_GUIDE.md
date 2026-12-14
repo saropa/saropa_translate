@@ -375,6 +375,26 @@ except a spinner. Under reduce motion nothing moves.
     which marks it countless and is the pill's words. `extension/test/unit/screens.collapsible.test.ts` fails on a header
     without a pill and on a fold built outside `kit.fold`.
 
+18. **No orphan controls.** A control never appears without the value it acts on beside it, in the same row or line:
+    no Change Folder without the folder's path, no Use This Size without the size, no Move to without the folder the
+    files leave. A control whose value cannot be shown is not drawn.
+19. **One click for a reversible action; confirm only the irreversible.** A reversible action (download, allow, turn
+    on, run a step, add or remove a check, set a folder) starts on the first click with progress and Stop in its own
+    card and offers Undo; no second "are you sure" card and no sibling button grayed by another card's question
+    (7.3). The inline question stays for deletes, data moves and the gear option "Ask before every file change". What a
+    widening switch allows is a visible line in its own row, read before the click.
+20. **No instruction to do what a button can do.** A sentence never tells the person to refresh, check again, try
+    again, press the same button, or go to another screen when the card can carry that button (Check Again, Try Again,
+    Open Settings, Open Problems). Prose is only for acts no button can do, and says what and where.
+21. **A failure is shown where the action happened, plus a toast.** The card of the clicked control shows what failed,
+    why and what to do, with its fix button (7.14, 7.15), and one notification repeats the sentence with **Show It**,
+    which opens the screen holding the failure. Never a banner at the top of the screen and never only on Activity
+    (Activity is history). Every failure is also written to the Saropa Translate Output channel and the error log.
+22. **No header that hides its reason.** A closed section whose content warns shows the reason and its fix button
+    (or its one plain sentence) on the header, through `kit.fold` `fixes`; "Open this section for the fix", a bare
+    warning icon and a bare number beside a name are forbidden. A header count is a pill named by what it counts
+    ("4 models") (7.17).
+
 ## 8. Before a screen goes to the owner
 
 - [ ] Dark Modern screenshot at 1280 x 800 from a real VS Code window (`scripts/build.py screens --themes dark`)
@@ -383,3 +403,5 @@ except a spinner. Under reduce motion nothing moves.
 - [ ] Banned-word, raw-color, button-look and marker guard tests pass
 - [ ] Every warning on the tab names its fix inline (7.11); list each warning and its fix in the hand-over
 - [ ] Every error is in its card, in plain words, with its paths clickable; every offer says what and why (7.14, 7.15)
+- [ ] No control without its value beside it, no collapsed section without a pill, no header without its reason (7.17, 7.18, 7.22)
+- [ ] Reversible actions run on one click with Undo; each failure is in the clicked card and in one toast (7.19, 7.21)

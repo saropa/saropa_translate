@@ -13,6 +13,8 @@ WS16 and WS24 plans, and `bugs/qa_queue/`.
 
 | Plan | What | State |
 |---|---|---|
+| [engine_model_screen_split_remaining.md](engine_model_screen_split_remaining.md) | Models and Engine screens: move model rows to Models (W4), How models run and Backup models (W6), style guide rules (W8), This PC area, Background Helper, PC Settings and Project Settings (W11) | Open; W1, W2, W3, W5, W7, W9, W10 done (see history 2026.12.14) |
+| [error_handling_audit.md](error_handling_audit.md) | Every error site trapped, logged and shown in its card | Groups G1 to G8 built; long tail open (event-listener bodies) |
 | [issues_page_remaining.md](issues_page_remaining.md) | Issues history: daemon view, job failures as issues, paging, two-writer test | Open, not started |
 | [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory | Not started; its key open point (which Windows counter shows a spill) needs research on the owner's PC |
 | [workstreams/ws09_write_path.md](workstreams/ws09_write_path.md) | The one catalog write path | Built; backup retention (open item 12) not built |

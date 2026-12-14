@@ -6,6 +6,8 @@ Method: a heuristic scan of `extension/src` and `dashboard/js` (first pass, not 
 
 ## Totals
 
+Historical: the table below is the first-pass scan counted before any group was closed (558 sites, 187 untrapped) and is not recomputed. The group rows under "Follow-up groups" are authoritative for what is still open: G2 to G8 are all closed there.
+
 Note on op handlers: the 23 `handle(op, args, ctx)` sites are all reached through `screenPanel.dispatch`, whose single try/catch now reports with the stack and shows the card line, so no tab op can fail unseen; the per-site count stays untrapped because a tab that catches its own error must call `kit`-side or `reportError` itself for a better message (G4).
 
 | Category | Sites | Untrapped |
@@ -68,6 +70,18 @@ Gaps (non-zero exit or malformed output that is swallowed with no report; owner 
 G3, G5 and G6 are closed: every listed site is wrapped with `safe`, an explicit catch or `reportError`; the declarations `screens/tab.ts:442` and `checks/types.ts:96` are interface members (no body to trap; their callers `act()`, the dispatch and `runCheckChild` are trapped), `review.ts:133` is `Promise.allSettled` (never rejects). Event listeners in these folders: the data and close listeners of run, lookup and render children are trapped; the remaining listener bodies (helper `take` and `once` handlers, safeSpawn's own, scheduler's) are not yet wrapped.
 
 Order of value: G2 (extension.ts has about 70 `void promise()` calls), G3, G5, G6, G4 (one op `handle` per tab: wrap with safeHandler at the registry so all 15 tabs are covered at once), then G7 and G8 (use `kit.reportError` in each catch and `.then` chain).
+
+## Remaining long tail
+
+Open (not trapped, no report):
+
+- Event-listener bodies in the helper service (`services/helper.ts` `take` and `once` handlers), the progress handlers of `safeSpawn.ts` itself and the scheduler (`checks/scheduler.ts`). A throw inside one reaches only the global safety net.
+- Child-process data handlers that parse output line by line outside the run, lookup and render children already wrapped.
+
+Intentionally untrapped (a failure is the expected, harmless result and a report would be noise):
+
+- `Intl` constructor and format calls that fall back to the default locale.
+- `localStorage` reads and writes in the dashboard (private mode and quota errors); the page keeps working without them.
 
 ## Per file counts (untrapped)
 
