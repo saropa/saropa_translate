@@ -134,6 +134,9 @@ class TranslateTableTests(unittest.TestCase):
                 "gates",
                 # One-time imports from an old project's data files (docs/contracts/legacy_import.v1.md).
                 "legacy_import",
+                # Brand and do-not-translate words: suggest, accept, reject (plan Phase 7, Decision 8).
+                # Missing here, test_commands_present_once failed against the COMMANDS row in translate.py.
+                "brands",
                 }
 
     def test_commands_present_once(self):
