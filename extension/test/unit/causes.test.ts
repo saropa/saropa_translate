@@ -291,4 +291,18 @@ describe("a thrown value in words", () => {
       assert.equal(thrownReason(t, value), "The action did not finish.");
     }
   });
+
+  // Owner decision (2026-12-13): every run ends with the safe fixes and the hand-over file, said with its full path.
+  it("words the clean-up after a run with the hand-over file's full path and Copy Path", () => {
+    const both = causeText(t, { code: "run_cleanup", facts: { fixed: 12, left: 3, file: "D:/data/failed.md" } });
+    assert.equal(both.line, "12 broken texts were fixed by rule after the run. 3 texts still fail. They are listed in the hand-over file: D:/data/failed.md");
+    assert.deepEqual(both.action, { label: "Copy Path", copy: "D:/data/failed.md" });
+    const one = causeText(t, { code: "run_cleanup", facts: { fixed: 0, left: 1, file: "D:/data/failed.md" } });
+    assert.equal(one.line, "1 text still fails. It is listed in the hand-over file: D:/data/failed.md");
+    const clean = causeText(t, { code: "run_cleanup", facts: { fixed: 1, left: 0 } });
+    assert.equal(clean.line, "1 broken text was fixed by rule after the run. Nothing is left failing.");
+    assert.equal(clean.action, undefined);
+    const broke = causeText(t, { code: "run_cleanup", facts: { fixed: 0, left: 0, detail: "disk full" } });
+    assert.match(broke.line, /did not finish: disk full/);
+  });
 });

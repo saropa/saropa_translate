@@ -1234,7 +1234,9 @@ describe("Problems export for AI and import", () => {
       await controller.handle("export", {}, r.ctx);
       assert.deepEqual(r.runs[0].args, ["problems_export", "my_app", "--json"]);
       assert.equal(r.runs[0].writesProject, undefined, "the export writes nothing in the project");
-      assert.equal(r.state().exported!.text, "Exported 62 problems (all problems) to problems-for-ai-1.json.");
+      // Owner rule: the whole path, so the file can be handed to an AI by its path; Copy Path copies the same path.
+      assert.equal(r.state().exported!.text, `Exported 62 problems (all problems) to ${RESULT.file}.`);
+      assert.equal(r.state().exported!.path, RESULT.file);
       await controller.handle("export", { filters: { severity: "warning", locale: "de", kind: "nope", search: "Hallo", includeKnown: false } }, r.ctx);
       // An unknown kind is not passed on; the rest are.
       assert.deepEqual(r.runs[1].args, ["problems_export", "my_app", "--severity", "warning", "--locale", "de", "--search", "Hallo", "--json"]);
@@ -2058,7 +2060,7 @@ describe("Problems walk fixes", () => {
   it("an export of one problem reads in the singular", async () => {
     const r = rig({ outcome: () => ({ json: { schema: "problems-export-result.v1", file: "D:/my_app/reports/p.json", problems: 1 } }) });
     await controller.handle("export", {}, r.ctx);
-    assert.equal(r.state().exported!.text, "Exported 1 problem (all problems) to p.json.");
+    assert.equal(r.state().exported!.text, "Exported 1 problem (all problems) to D:/my_app/reports/p.json.");
   });
 
   it("Check Meaning with Model is offered only where it can run, and its refusal names the place to turn it on", async () => {

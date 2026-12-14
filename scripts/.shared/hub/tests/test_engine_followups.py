@@ -681,8 +681,10 @@ class RunPauseTests(_ProjectCase):
         with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             run_cli.run_models(self.plan(), es.resolve({}), LoadingBackend(), "run-words", None)
-        words = [json.loads(line.split(": ", 1)[1]).get("words") for line in err.getvalue().splitlines()
+        lines = [json.loads(line.split(": ", 1)[1]) for line in err.getvalue().splitlines()
                  if line.startswith("saropa-progress: ")]
+        # The clean-up after the run (safe fixes, hand-over file) sends progress lines of its own, without words.
+        words = [line["words"] for line in lines if "words" in line]
         # Starts at 0 before the first answer, ends with every planned text's English words.
         self.assertEqual(words[0], 0)
         self.assertEqual(words[-1], expected)

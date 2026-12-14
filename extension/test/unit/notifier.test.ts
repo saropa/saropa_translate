@@ -343,6 +343,13 @@ describe("a translation run finished", () => {
     assert.equal(runFinishedNotice(translation("done", { fix: { label: "Open Problems", tab: "problems" } }), true, true, t, n)!.fix, undefined);
   });
 
+  // Owner rule (2026-12-13): the hand-over file of the run's clean-up is handed over by its path.
+  it("carries Copy Path of the hand-over file", () => {
+    const left = "3 texts still fail. They are listed in the hand-over file: D:/data/failed.md Give that file to an AI or a person to fix.";
+    const notice = runFinishedNotice(translation("done", { endNotice: left, fix: { label: "Copy Path", copy: "D:/data/failed.md" } }), true, true, t, n)!;
+    assert.deepEqual(notice.fix, { label: "Copy Path", copy: "D:/data/failed.md" });
+  });
+
   it("shows no finish notice when paused, stopped, failed, not just ended, switched off, or not a translation", () => {
     for (const phase of ["paused", "stopped", "failed", "running"] as RunState["phase"][]) {
       assert.equal(text(translation(phase)), null, phase);

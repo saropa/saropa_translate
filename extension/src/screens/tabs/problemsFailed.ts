@@ -45,7 +45,8 @@ export interface FailedView {
   /** The first few failed texts, so the card says what is in the report without opening it. */
   preview: { language: string; key: string; english: string; failedValue: string | null; why: string; repeat: boolean }[];
   /** The newest saved report: its time, size and tokens for Open (Markdown and JSON). Null when none was saved yet. */
-  latest: { at: string; items: number; languages: number; mdRef: string; jsonRef: string } | null;
+  /** The newest report; `mdPath` is its page's full path, shown with Copy Path (owner rule: hand over by path). */
+  latest: { at: string; items: number; languages: number; mdRef: string; jsonRef: string; mdPath: string } | null;
   /** True when the newest saved report says what the project shows now (it was made from these failures). */
   current: boolean;
   /** Older saved reports, newest first. */
@@ -106,7 +107,7 @@ export function failedView(ctx: TabContext): FailedView | null {
     preview: data.preview.map((p) => ({ language: p.language, key: p.key, english: p.english, failedValue: p.failed_value,
       why: p.why, repeat: p.repeat })),
     latest: newest ? { at: newest.generated_at, items: newest.items, languages: newest.languages, mdRef: ctx.ref(newest.md),
-      jsonRef: ctx.ref(newest.json) } : null,
+      jsonRef: ctx.ref(newest.json), mdPath: newest.md } : null,
     current: !!newest && newest.fingerprint === data.fingerprint,
     past: older.slice(0, PAST_SHOWN).map((r) => ({ at: r.generated_at, items: r.items, mdRef: ctx.ref(r.md) })),
   };

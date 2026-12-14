@@ -69,9 +69,12 @@ describe("failed translations card", () => {
     assert.equal(f.latest!.items, 3);
     assert.equal(f.past.length, 1);
     assert.equal(f.preview[0].failedValue, "Hallo");
-    // Open Report and the past report open through tokens: the screen never sees a path.
+    // Open Report and the past report open through tokens.
     assert.ok(r.refs.some((x) => x.startsWith("/hub/new.md")));
-    assert.ok(!JSON.stringify(f).includes("/hub/"));
+    // Owner rule (2026-12-13): a report is handed to an AI by its path, so the newest page's full path is shown with
+    // Copy Path. It is the only path the screen gets: the past reports and the JSON file stay tokens.
+    assert.equal(f.latest!.mdPath, "/hub/new.md");
+    assert.ok(!JSON.stringify({ ...f, latest: { ...f.latest, mdPath: "" } }).includes("/hub/"));
   });
 
   it("says the newest report is older than the failures when it was made before them", () => {

@@ -2438,13 +2438,20 @@ class Extension {
     // The notice's own fix first: it is about something left to do.
     if (notice.fix) {
       const fix = notice.fix;
-      actions.push({ label: fix.label, run: () => (fix.command ? vscode.commands.executeCommand(fix.command) : this.openScreen(fix.tab)) });
+      actions.push({ label: fix.label, run: () => (fix.copy ? this.copyPath(fix.copy)
+        : fix.command ? vscode.commands.executeCommand(fix.command) : this.openScreen(fix.tab)) });
     }
     actions.push({ label: t("Open Review"), run: () => this.openScreen("review") },
       { label: t("Show Details"), run: () => this.showRunDetails(run) },
       { label: t("Do not show again"), run: () => this.stopRunNotices() });
     void vscode.window.showInformationMessage(notice.text, ...actions.map((a) => a.label))
       .then((label) => actions.find((a) => a.label === label)?.run(), () => undefined);
+  }
+
+  /** Copy Path of a notification: the path on the clipboard, and a short line that says so. */
+  private async copyPath(path: string): Promise<void> {
+    await vscode.env.clipboard.writeText(path);
+    void vscode.window.showInformationMessage(t("Path copied: {path}", { path }));
   }
 
   /**

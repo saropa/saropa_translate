@@ -311,7 +311,7 @@ export function writtenCount(run: Pick<RunState, "tally">): number {
 export interface FinishedNotice {
   text: string;
   /** The notice's button: a tab to open or a command to run. Absent when the notice's sentence is the whole fix. */
-  fix?: { label: string; tab?: TabId; command?: string };
+  fix?: { label: string; tab?: TabId; command?: string; copy?: string };
 }
 
 /**
@@ -379,6 +379,10 @@ function noticeFix(run: RunState, t: Translate): FinishedNotice["fix"] {
   const fix = run.fix;
   if (!fix) {
     return undefined;
+  }
+  // Copy Path of the hand-over file (run_cleanup): the notification copies it itself.
+  if (fix.copy) {
+    return { label: fix.label, copy: fix.copy };
   }
   if (fix.tab || fix.command) {
     return { label: fix.label, ...(fix.tab ? { tab: fix.tab } : {}), ...(fix.command ? { command: fix.command } : {}) };
