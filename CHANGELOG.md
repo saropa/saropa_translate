@@ -35,6 +35,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
     Published version: "version" in extension/package.json.
 -->
+- The extension's code is bundled into one `out/extension.js` with esbuild (new dev dependency) by `build.py package`, so the .vsix holds one extension JavaScript file instead of 147 and vsce's bundle warning is gone; the package check now requires `main` to be that bundle and refuses other extension code or a relative require left in it.
 
 ---
 
