@@ -137,6 +137,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Importing the validator no longer scans 131,072 code points for combining marks; the table is built on first use.
 - Markup spacing no longer demands a space beside punctuation or a quote (for example a guillemet before a token), and Tibetan, Dzongkha and Cantonese join the unspaced-language list, kept in one place.
 - A project can set its own echo key patterns (echo_key_patterns in its settings); the capital-city defaults live in one place.
+- Review: Restore Dropped Singular Wording now says so when the tool writes nothing (every text refused), with what to do, instead of looking like a dead click.
 
 ### Updated
 - Check > Problems: the list of causes is folded by default under "Problems by cause", whose heading says the totals in one line (for example "7,354 broken texts (6 causes). 40,520 warnings (5 causes)."). Anything that shows a text, such as a filter or Edit from the top, opens it.
@@ -184,6 +185,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 ---
 - Tests for the repeat collapse, the repeats revert and the combining-mark loop check in `scripts/.shared/hub/tests/test_repair_repeats.py`, and for the row action and Fix N Problems step in `extension/test/unit/problems.revert.test.ts` and `extension/test/unit/problems.fixall.test.ts`
 - `hub.write.placeholder_cleanup` reuses `file_undo` and `duplicate_keys.Policy`; cause code `placeholders_cleaned` is a notice, never a failure reason; `ProjectConfig.identical_listed` added and `identical_ok` also covers the echo key classes; `ModeConfig.relaxed_for`; regression tests for each change above.
+- Tests: the helper job panel is pinned to say a failed job's plain cause sentence (and keep the helper's own line for an unknown code); the Review restore tests expect the singular read that opening a backup now makes.
 
 ## [0.8.0] - 2026-12-11
 
