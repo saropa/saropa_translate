@@ -44,20 +44,20 @@ Confirmed: a run that ends with a non-zero exit, a spawn failure or a timeout no
 Gaps (non-zero exit or malformed output that is swallowed with no report; owner of each: follow-up group in the list below):
 - `extension/src/screens/runService.ts:907-921` parseJson: unreadable stdout becomes `null` with no report. A run that expects JSON and prints something else shows only the generic end.
 - CLOSED `extension/src/checks/scheduler.ts:135`: stdout that is not JSON still becomes `null`, and now reports `check output not json` (quiet, warning) with the command, exit code and the head of the output.
-- `extension/src/setup.ts:38` parseItems: non-JSON or wrong-shaped output returns `null`; the caller (extension.ts) shows setup as unavailable without the output.
+- CLOSED (G2) `extension/src/setup.ts` parseItems reports non-JSON or wrong-shaped output with its head (log only; the setup card is the notice).
 - CLOSED `extension/src/checks/kinds/prereq.ts:23` and `:51`: an unreadable probe line reports `prereq probe parse`, an exit-0 answer of the wrong shape `prereq probe shape`, a start failure or bad exit `prereq probe exit` (all quiet: the Python card says it).
-- `extension/src/daemonClient.ts:172`: a non-JSON body from the daemon becomes `null`; for a 2xx answer the caller gets `null` as if it were data.
+- CLOSED (G2) `extension/src/daemonClient.ts` reports a non-JSON body with its head; a 2xx answer with an unreadable body is now a HubError `bad-answer`, not `null`.
 - CLOSED `extension/src/services/render.ts:186` and `services/lookup.ts:166`: an unreadable reply line still goes to `deps.log` and now also reports `render reply parse` / `lookup reply parse` with the head of the line.
-- `extension/src/extension.ts:2746` and `:1548`: `runner(...)` results are used without checking `code !== 0` and the stderr tail in one place.
+- CLOSED (G2) `extension/src/extension.ts` `reportExit` is the one central check of a hub command exit code and stderr tail; the report command (exit 0 and 1 are answers) and the setup check use it.
 - `extension/src/screens/tabs/reviewModel.ts:187`: JSON cut from the output; a failed parse returns undefined silently.
-- `screens/tabs/reports.ts:168`, `logFile.ts:80`: child processes outside safeSpawn (non-zero exit and stderr are not reported). CLOSED: `git/gitCli.ts:61` (missing, timeout and a synchronous spawn throw report; a plain non-zero exit is an answer git callers read), `services/processes.ts:30` (failure and unreadable output report), `services/lookup.ts:145` (spawn throw, child error and a non-zero close report).
+- CLOSED (G2) `logFile.ts` isProtectedFolder reports a probe that failed for a reason other than the rule exit 3, with its stderr tail. `screens/tabs/reports.ts:168`: child processes outside safeSpawn (non-zero exit and stderr are not reported). CLOSED: `git/gitCli.ts:61` (missing, timeout and a synchronous spawn throw report; a plain non-zero exit is an answer git callers read), `services/processes.ts:30` (failure and unreadable output report), `services/lookup.ts:145` (spawn throw, child error and a non-zero close report).
 - Python side: the helper and CLI print the cause line, then exit with a code; there is no JSON error envelope on stdout for a CLI command that crashes before printing a cause (a Python traceback reaches only stderr). A traceback is kept in the run's log and the stderr tail of the entry; nothing parses it into a cause.
 
 ## Follow-up groups (long tail, one agent each)
 
 | Group | Files with untrapped sites | Untrapped (excluding event listeners) |
 |---|---|---|
-| G2 extension/src top level (extension, suite, statusBar, logFile, ...) | 8 | 104 |
+| G2 extension/src top level (extension, suite, statusBar, logFile, ...) | 8 | 0 (closed) |
 | G3 extension/src/screens (host, services, run, confirm) | 4 | 0 (closed) |
 | G4 extension/src/screens/tabs | 16 | 33 |
 | G5 extension/src/checks | 5 | 0 (closed) |
@@ -146,6 +146,8 @@ Order of value: G2 (extension.ts has about 70 `void promise()` calls), G3, G5, G
 ## Untrapped sites by file (file:line)
 
 ### G2 extension/src top level (extension, suite, statusBar, logFile, ...)
+
+Closed: every site below is now trapped (`void safe(...)`, `safeHandler` on listeners and timers, try/catch with `reportError` on file and parse failures, `reportExit` on hub command exits). Left as listed, with the reason in a code comment: bridge.ts handle (its own try/catch answers the page and now reports unexpected failures), daemonClient.ts request (a rejection becomes the HubError that the screens report), safeSpawn.ts timer (the callback's only call sits in a try), errorReport.ts listeners (the safety net itself), hover.ts delay (a bare resolve), extension.ts pause delay (a bare resolve), logFile.ts logPath mkdir (throws on purpose; every caller reports it in its card). The list is kept as the record of what was found.
 
 **extension/src/bridge.ts**
 - extension/src/bridge.ts:122 [op/screen handler] `async handle(message: unknown): Promise<BridgeAnswer | null> {`
