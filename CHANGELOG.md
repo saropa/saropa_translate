@@ -69,6 +69,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 ### Fixed
 - Check Result draws the Open Folder button for a warning about a deleted file (the screen dropped the hub's new open_folder action, leaving the warning with no fix), and a warning whose fix has no button now says what to do by hand
+- Count pills in fold and group headers no longer take a status color: the header's one icon carries the level, so a second colored mark no longer stacks (the one-marker guard failed on it)
 - A follow-up brief shares one Undo with the brief it follows (the first run): a round-two AI edit by the tool moves the recorded hashes so Undo AI Edits is offered only when the restore will accept it, a hand edit still turns Undo off, and a missing first record says so instead of showing a refused button
 - A handover warning about a deleted file offers Open Folder (its folder) instead of Open File, which could not open it
 - Raising the prompt version to 13 no longer sends every held text again: a held text stays held unless its English holds a brand term
