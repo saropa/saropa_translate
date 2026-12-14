@@ -265,6 +265,32 @@ describe("Brief for AI Tool buttons", () => {
     assert.equal(r.runs.filter((x) => x.args[0] === "restore").length, 1);
   });
 
+  it("Undo AI Edits after a follow-up brief restores the FIRST brief's backup run, not the follow-up's", async () => {
+    const r = hubRig({ "handover make": (args) => ({ json: { briefs: [args.includes("--from-brief") ? made({ id: "b2", items: 3, backup_run: "run-2" }) : made()] } }),
+      "handover check": () => ({ json: result() }),
+      restore: () => ({ json: { schema: "restore.v1", kind: "files", files: ["lib/l10n/app_fr.arb"] } }) });
+    await controller.handle("makeBrief", { card: FR }, r.ctx);
+    await controller.handle("checkBrief", { card: FR }, r.ctx);
+    await controller.handle("followupBrief", { card: FR }, r.ctx);
+    await controller.handle("undoBrief", { card: FR }, r.ctx);
+    // run-1 is the backup taken before any AI edit; run-2 holds the state after round one.
+    assert.deepEqual(r.runs.find((x) => x.args[0] === "restore")!.args, ["restore", "my_app", "--run=run-1", "--apply", "--json"]);
+  });
+
+  it("a refused Undo of a brief saved before a window reload still names a clickable file to open", async () => {
+    const saved = { id: "old", group: "brand_names", title: "Brand names", locale: "fr", language: "French", part: 1, parts: 1, items: 12,
+      generated_at: "2026-12-13T09:00:00Z", json: "/h/o.json", md: "/h/o.md", backup_run: "run-0", last_check: null };
+    // The reloaded record has no files; the restore answer names the one that changed.
+    const r = rig({ checks: { handover: passed("handover", data({ saved: [saved] })) },
+      outcome: () => ({ json: { schema: "restore.v1", refused_reason: "changed", summary: "app_fr.arb changed since the check.",
+        files: [{ path: "/p/lib/l10n/app_fr.arb" }] } }) });
+    await controller.handle("undoBrief", { card: FR }, r.ctx);
+    const note = r.state().handover!.cards[0].note!;
+    assert.equal(note.tone, "warn");
+    assert.equal(note.path, "/p/lib/l10n/app_fr.arb");
+    assert.ok(note.ref);
+  });
+
   it("Queue for Next Run marks only the texts that are not fixed and never starts a run", async () => {
     const written: string[] = [];
     await withHooks({ writeTemp: (body) => { written.push(body); return "SEL.json"; }, removeTemp: () => undefined }, async () => {

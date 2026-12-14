@@ -23,6 +23,7 @@
  */
 import { BrandListDoc, BrandSuggestionRow, BrandsData } from "../../checks/kinds/brands";
 import { TabContext } from "../tab";
+import { RunOutcome } from "../runService";
 
 /** The change actions of `translate.py brands`. */
 type Action = "accept" | "reject" | "switch-off" | "switch-on" | "forget";
@@ -236,14 +237,26 @@ async function change(ctx: TabContext, key: string, action: Action, term: string
   const m = mem(ctx);
   const folder = ctx.project?.folder;
   if (!folder) {
+    // No project is open: say so in the clicked row with what to do, never a silent "failed".
+    m.lines[key] = { level: "problem", undo: null, logRef: null,
+      text: ctx.t("{term} was not saved because no project folder is open. Open the project folder in VS Code, then try again.", { term }) };
     return "failed";
   }
   m.busy = key;
   ctx.refresh();
-  // The word follows `--` so one that starts with a dash is a word and never an option.
-  const out = await ctx.run({ label, script: "translate", args: ["brands", action, folder, "--json", "--", term],
-    log: "onFailure", resultInTab: true });
-  m.busy = null;
+  let out: RunOutcome;
+  try {
+    // The word follows `--` so one that starts with a dash is a word and never an option.
+    out = await ctx.run({ label, script: "translate", args: ["brands", action, folder, "--json", "--", term],
+      log: "onFailure", resultInTab: true });
+  } catch (err) {
+    // A rejected run must not leave the fold busy (later clicks would return silently): clear it and say what failed.
+    m.lines[key] = { level: "problem", undo: null, logRef: null,
+      text: ctx.t("{term} was not saved. {why} Try again.", { term, why: String((err as Error)?.message || err) }).replace(/\s{2,}/g, " ").trim() };
+    return "failed";
+  } finally {
+    m.busy = null;
+  }
   if (out.reason === "cancel") {
     // Stopped by the person: nothing changed and nothing is said; the list is read again.
     return "cancelled";
@@ -286,13 +299,17 @@ export async function decideSuggestion(ctx: TabContext, args: unknown, action: "
   const result = await change(ctx, key, action, term, label);
   if (result === "changed" || result === "unchanged") {
     m.decided[term] = { action, row: { term, count: row.count, kind: row.kind, examples: row.examples }, index };
-    m.lines[key] = {
+    // Undo only follows a change that happened: after "unchanged" the word was decided before this click, and an Undo
+    // here would take back the person's earlier decision.
+    m.lines[key] = result === "changed" ? {
       level: "ok", logRef: null,
       text: action === "accept"
         ? ctx.t("{term} is kept as written in every language. Texts are checked for it and it is hidden from the model.", { term })
         : ctx.t("{term} is not a brand word. It is not suggested again.", { term }),
       undo: { action: "forget", term, said: ctx.t("{term} is undecided again and may be suggested.", { term }) },
-    };
+    } : { level: "neutral", logRef: null, undo: null,
+      text: action === "accept" ? ctx.t("{term} was already kept as written. Nothing changed.", { term })
+        : ctx.t("{term} was already refused as a brand word. Nothing changed.", { term }) };
   }
   ctx.refresh();
 }
@@ -335,10 +352,13 @@ export async function removeWord(ctx: TabContext, args: unknown): Promise<void> 
     return;
   }
   const result = await change(ctx, key, "forget", term, ctx.t("Taking {term} out of the list", { term }));
-  if (result === "changed" || result === "unchanged") {
+  if (result === "changed") {
     m.lines[key] = { level: "ok", logRef: null,
       text: ctx.t("{term} is not kept as written any more.", { term }),
       undo: { action: "accept", term, said: ctx.t("{term} is kept as written again.", { term }) } };
+  } else if (result === "unchanged") {
+    // Nothing was removed, so no Undo: it would add a word the person never had.
+    m.lines[key] = { level: "neutral", logRef: null, undo: null, text: ctx.t("{term} was not in the list. Nothing changed.", { term }) };
   }
   ctx.refresh();
 }
@@ -355,7 +375,11 @@ export async function switchWord(ctx: TabContext, args: unknown): Promise<void> 
   }
   const label = off ? ctx.t("Switching {term} off for this project", { term }) : ctx.t("Switching {term} on for this project", { term });
   const result = await change(ctx, key, off ? "switch-off" : "switch-on", term, label);
-  if (result === "changed" || result === "unchanged") {
+  if (result === "unchanged") {
+    // Already in the asked state: Undo would run the opposite switch and change what the person set earlier.
+    m.lines[key] = { level: "neutral", logRef: null, undo: null,
+      text: off ? ctx.t("Already switched off, nothing changed.") : ctx.t("Already switched on, nothing changed.") };
+  } else if (result === "changed") {
     m.lines[key] = { level: "ok", logRef: null,
       text: off ? ctx.t("{term} is no longer kept as written in this project. The model may translate it.", { term })
         : ctx.t("{term} is kept as written in this project again.", { term }),

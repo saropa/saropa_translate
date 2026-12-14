@@ -46,6 +46,8 @@
     // Ticked row ids (for the bulk Mark as Fine) and how many rows of each language are built.
     const ticked = {};
     const shown = {};
+    // Per row: the tool whose op was sent last, so a failed write's button reopens that tool and no other.
+    const lastOp = {};
     let placeConfirm = null;
     let noticeLines = [];
     let undoLines = [];
@@ -75,6 +77,7 @@
 
     /** Opens the form of a tool on a row, or sends the tool's op at once (Check Meaning needs no form). */
     function rowAction(row, action) {
+      lastOp[row.id] = action;
       if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
       if (action === "edit") { editors[row.id] = editors[row.id] || { value: row.value || "" }; }
       if (action === "fine") { pickers[row.id] = { reason: FINE_REASONS[0] }; }
@@ -239,13 +242,23 @@
      */
     function errorNode(row, error) {
       const order = ["edit", "fine", "allowDiff", "glossary", "meaning"];
-      const first = order.filter(function (a) { return offers(row, a); })[0] || null;
-      const retry = first ? kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh", busyOnClick: false,
-        disabled: isBusy(row), onClick: function () { rowAction(currentRow(row.id) || row, first); } }) : null;
+      // The tool that failed is the one to reopen (a failed It's Fine must not open Edit). Only when the failing op is
+      // unknown (the window was reloaded) or no longer offered does the first offered tool stand in.
+      const failed = lastOp[row.id] && offers(row, lastOp[row.id]) ? lastOp[row.id] : null;
+      const tool = failed || order.filter(function (a) { return offers(row, a); })[0] || null;
+      const toolLabel = { edit: "problems.action.edit", fine: "problems.action.fine", allowDiff: "problems.action.allow_diff",
+        glossary: "problems.action.glossary" };
+      // Check Meaning runs again by itself, so it is a real retry; a form tool is only reopened for the person to send
+      // again, so its button says "Reopen <tool>" and never claims to retry the write.
+      const retry = tool ? kit.button({
+        label: tool === "meaning" ? t("problems.line.try_again") : t("translators.error.reopen", { tool: t(toolLabel[tool]) }),
+        kind: "secondary", icon: "refresh", busyOnClick: false,
+        disabled: isBusy(row), onClick: function () { rowAction(currentRow(row.id) || row, tool); } }) : null;
       return kit.statusFrame(el("div", { class: "pr-miss-error", role: "status" }, [
         el("p", { text: t("translators.error.what") }),
         el("p", { class: "kit-muted", text: error }),
-        el("p", { text: t("translators.error.todo") }),
+        // With no tool offered there is no button, so the sentence says what to do and where.
+        el("p", { text: t(tool ? (tool === "meaning" ? "translators.error.todo_meaning" : "translators.error.todo") : "translators.error.no_tool") }),
         retry]), "problem");
     }
 
@@ -344,7 +357,11 @@
         buttons.push(el("span", { class: "pr-selected", text: tp("problems.bulk.selected", chosen.length) }));
         buttons.push(kit.button({ label: tp("problems.bulk.fine", chosen.length), icon: "check", disabled: Boolean(writeOff()),
           title: writeOff() || null,
-          onClick: function () { ctx.op("fine", { ids: chosen.map(function (r) { return r.id; }), reason: FINE_REASONS[0] }); } }));
+          onClick: function () {
+            // A failed bulk write names It's Fine as the tool to reopen on every row it covered.
+            chosen.forEach(function (r) { lastOp[r.id] = "fine"; });
+            ctx.op("fine", { ids: chosen.map(function (r) { return r.id; }), reason: FINE_REASONS[0] });
+          } }));
         buttons.push(kit.button({ label: t("problems.bulk.clear"), kind: "secondary", busyOnClick: false, onClick: function () {
           Object.keys(ticked).forEach(function (id) { delete ticked[id]; });
           drawList();

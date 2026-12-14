@@ -422,8 +422,11 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
     fail(ctx, key, ctx.t("The brief could not be made."), outcome, followup ? "followupBrief" : "makeBrief", { error: brief?.error ?? doc.error });
     return;
   }
-  // A follow-up keeps the address of the brief it follows, so the card stays one card.
-  recs(ctx)[key] = { ...rec, group: plan?.group ?? rec.group, locale: plan?.locale ?? rec.locale, part: plan?.part ?? rec.part };
+  // A follow-up keeps the address of the brief it follows, so the card stays one card. It also keeps the FIRST brief's
+  // backup run: the follow-up's own backup holds the state after round one, so Undo AI Edits restoring it would leave
+  // round one's edits in place while the card says the files are back as they were before the edits.
+  recs(ctx)[key] = { ...rec, group: plan?.group ?? rec.group, locale: plan?.locale ?? rec.locale, part: plan?.part ?? rec.part,
+    backupRun: followup && from ? from.backupRun : rec.backupRun };
   say(ctx, key, { tone: "ok", text: ctx.t("Backup made. Undo AI Edits is available once Check Result has seen the edits.") });
 }
 
@@ -502,7 +505,12 @@ export async function undoBrief(ctx: TabContext, project: string, key: string): 
   // restore would overwrite a later edit. The line names the file (clickable) as its fix: review it, then undo by hand.
   if (str(reply.refused_reason)) {
     const changed = str(reply.refused_reason) === "changed";
-    const first = rec.files[0]?.path ?? null;
+    // A record rebuilt from the saved list after a window reload has no files, so the link falls back to what the last
+    // check named (a warning's file, the Open File action) and then to the restore answer's own files, so the warning
+    // always has a clickable file to review.
+    const first = rec.files[0]?.path ?? rec.result?.warnings.find((w) => w.path)?.path
+      ?? rec.result?.actions.find((a) => a.path)?.path
+      ?? list(reply.files).map((f) => str(f.path)).find((p) => p) ?? null;
     say(ctx, key, { tone: changed ? "warn" : "neutral", text: str(reply.summary) || (changed
       ? ctx.t("A language file changed after the check, so the edits were not undone and nothing was overwritten. Open the file, review the change, then press Check Result.")
       : ctx.t("There is nothing to undo for this brief.")), path: changed ? first : null, ref: changed && first ? ctx.ref(first) : null });

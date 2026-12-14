@@ -227,6 +227,16 @@ describe("screen controls (registry.TABS)", () => {
     }
   });
 
+  // Gate convention: "write" on a brand control means it writes the tool's own decision file, not the project's files,
+  // so the ops ask no Allow Changes approval (no writesProject). Both halves are pinned so the two cannot disagree.
+  it("brand controls are gated 'write' (tool data) and their ops send no writesProject approval gate", () => {
+    const brandControls = tabs.flatMap((t) => t.controls.filter((c) => c.fn.startsWith("brands.") && c.gate !== "auto"));
+    assert.ok(brandControls.length >= 6);
+    assert.deepEqual([...new Set(brandControls.map((c) => c.gate))], ["write"]);
+    const ops = fs.readFileSync(path.join(EXTENSION, "src", "screens", "tabs", "brandWords.ts"), "utf8");
+    assert.ok(!/writesProject\s*:\s*true/.test(ops), "brandWords.ts must not request the project write gate");
+  });
+
   it("every function that needs a control has one (owner rule R34)", () => {
     assert.deepEqual(unclaimed(declared.keys()), []);
   });

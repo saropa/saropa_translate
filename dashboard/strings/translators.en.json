@@ -10,5 +10,8 @@
   "translators.action.meaning": "Check Meaning with Model",
   "translators.tick_all": "Select All Shown",
   "translators.error.what": "This change was not saved.",
-  "translators.error.todo": "Correct the text or the choice and send it again. Try Again reopens the tool on this row."
+  "translators.error.todo": "Correct the text or the choice and send it again. The button reopens the tool that failed on this row.",
+  "translators.error.todo_meaning": "Press Try Again to check the meaning again.",
+  "translators.error.reopen": "Reopen {tool}",
+  "translators.error.no_tool": "No tool is offered for this row now. Open the Problems tab and fix this text there."
 }

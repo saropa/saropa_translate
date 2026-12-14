@@ -283,16 +283,42 @@ describe("For Translators: the screen", () => {
     assert.deepEqual(ids.slice().sort(), rows.slice(0, 50).map((r) => r.id).sort());
   });
 
-  it("a row error says what failed, why, what to do, and has Try Again that reopens the tool", () => {
+  it("a row error says what failed, why, what to do, and has a button that reopens the tool", () => {
     const s = screen();
     const m = model();
     s.show({ ...m, errors: { "p-07a8a3536d3d47fe": "The value is not valid for this op." } });
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
     assert.ok(r.textContent.includes("This change was not saved."));
     assert.ok(r.textContent.includes("The value is not valid for this op."));
-    assert.ok(r.textContent.includes("Try Again reopens the tool on this row."));
-    buttons(r, "Try Again")[0].click();
+    assert.ok(r.textContent.includes("The button reopens the tool that failed on this row."));
+    // The op that failed is unknown here (nothing was sent from this window), so the first offered tool is reopened.
+    buttons(r, "Reopen Edit")[0].click();
     assert.equal(row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "textarea").length, 1);
+  });
+
+  it("a failed It's Fine reopens It's Fine, not Edit, and says it reopens rather than retries", () => {
+    const s = screen();
+    const m = model();
+    const target = m.rows.find((r) => (r.translatorActions || []).includes("fine") && (r.translatorActions || []).includes("edit"))!;
+    s.show(m);
+    // Opening the tool is what the person did last on this row.
+    buttons(row(s.panel(), target.id), "It's Fine")[0].click();
+    s.show({ ...m, errors: { [target.id]: "The choice was refused." } });
+    const r = row(s.panel(), target.id);
+    assert.equal(buttons(r, "Reopen Edit").length, 0, "Edit is not the tool that failed");
+    assert.equal(buttons(r, "Try Again").length, 0, "a reopened form is not a retry of the write");
+    buttons(r, "Reopen It's Fine")[0].click();
+    assert.equal(row(s.panel(), target.id).findAll((el) => el.tagName === "textarea").length, 0, "no edit field opened");
+  });
+
+  it("a row error with no tool offered says what to do and where, with no button", () => {
+    const s = screen();
+    const m = model();
+    const bare = { ...m.rows[0], translatorActions: [] };
+    s.show({ ...m, rows: [bare, ...m.rows.slice(1)], errors: { [bare.id]: "The value is not valid for this op." } });
+    const r = row(s.panel(), bare.id);
+    assert.ok(r.textContent.includes("No tool is offered for this row now. Open the Problems tab and fix this text there."));
+    assert.equal(buttons(r, "Try Again").length + buttons(r, "Reopen Edit").length, 0);
   });
 
   it("a refused write says why in its row and the row keeps its tools; a notice with Allow Changes carries the button", () => {

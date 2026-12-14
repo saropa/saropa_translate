@@ -225,6 +225,9 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "legacy_import.apply", label: "Bring In Data", gate: "write" },
   // Brand words: the list and the suggestions read themselves when the page opens; each button below writes only the
   // tool's own decision file and offers Undo in its row (brandWords.ts). Add Word and Accept are both `brands accept`.
+  // Gate convention: "write" here means the control writes the tool's own data (like settings.set and gates.accept); it
+  // does NOT mean the project's Allow Changes approval, which only runs that set writesProject check. The brand ops
+  // therefore send no writesProject and ask no approval; inventory.test.ts pins both halves so they cannot drift.
   { fn: "brands.list", label: "Brand words", gate: "auto" },
   { fn: "brands.suggest", label: "Suggested words", gate: "auto" },
   { fn: "brands.accept", label: "Accept", gate: "write" },

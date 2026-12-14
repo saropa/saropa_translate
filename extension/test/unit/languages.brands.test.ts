@@ -177,6 +177,54 @@ describe("languages: Brand words (controller)", () => {
     assert.deepEqual(failing.requested, [], "a failed change reads nothing again");
   });
 
+  it("Switch Off on a word that is already off says so and offers no Undo, so Undo cannot undo an earlier choice", async () => {
+    const r = rig({ changed: false });
+    await controller.handle("brandSwitch", { term: "Flutter", off: true }, r.ctx);
+    const row = r.view().shipped.find((s) => s.term === "Flutter")!;
+    assert.equal(row.line!.text, "Already switched off, nothing changed.");
+    assert.equal(row.line!.undo, false);
+    // The stale Undo click runs nothing.
+    await controller.handle("brandUndo", { key: row.key }, r.ctx);
+    assert.equal(r.runs.length, 1);
+    await controller.handle("brandSwitch", { term: "GitHub", off: false }, r.ctx);
+    assert.equal(r.view().shipped.find((s) => s.term === "GitHub")!.line!.text, "Already switched on, nothing changed.");
+  });
+
+  it("Accept, Not a Brand and removing a word that did not change offer no Undo either", async () => {
+    const r = rig({ changed: false });
+    await controller.handle("brandAccept", { term: "AcmeKit" }, r.ctx);
+    assert.equal(r.view().suggestions.find((s) => s.term === "AcmeKit")!.line!.undo, false);
+    await controller.handle("brandRemove", { term: "Zed" }, r.ctx);
+    const added = r.view().added.find((a) => a.term === "Zed")!;
+    assert.equal(added.line!.undo, false);
+    assert.match(added.line!.text, /Nothing changed/);
+  });
+
+  it("a run that rejects clears the busy flag and says what failed, so the next click still works", async () => {
+    const r = rig();
+    const answer = r.ctx.run;
+    r.ctx.run = async () => { throw new Error("The helper crashed."); };
+    await controller.handle("brandAccept", { term: "AcmeKit" }, r.ctx);
+    assert.equal(r.view().busy, null);
+    const row = r.view().suggestions.find((s) => s.term === "AcmeKit")!;
+    assert.equal(row.line!.level, "problem");
+    assert.match(row.line!.text, /AcmeKit was not saved\. The helper crashed\. Try again/);
+    // The next click is not swallowed by a stuck fold.
+    r.ctx.run = answer;
+    await controller.handle("brandAccept", { term: "AcmeKit" }, r.ctx);
+    assert.equal(r.view().suggestions.find((s) => s.term === "AcmeKit")!.decided, "accept");
+  });
+
+  it("with no project folder open the clicked row says what to do instead of failing silently", async () => {
+    const r = rig();
+    (r.ctx as { project: unknown }).project = { name: "my_app", folder: "" };
+    await controller.handle("brandAccept", { term: "AcmeKit" }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    const row = r.view().suggestions.find((s) => s.term === "AcmeKit")!;
+    assert.equal(row.line!.level, "problem");
+    assert.match(row.line!.text, /no project folder is open\. Open the project folder in VS Code, then try again/);
+  });
+
   it("a stale click on a word that is not listed changes nothing", async () => {
     const r = rig();
     await controller.handle("brandAccept", { term: "Nope" }, r.ctx);
