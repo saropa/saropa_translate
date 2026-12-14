@@ -74,6 +74,7 @@ import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
 import { failureOutcome, FINAL_JOB_STATES, jobName } from "./services/cancelStuck";
+import { plainProblems } from "./services/refusalWords";
 import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
 import { HelperReport, ensureHelper, startForQueuedJobs } from "./services/helperEnsure";
@@ -1204,6 +1205,11 @@ class Extension {
     // runEnds is asked every time (exactly once per change), so a run seen running is recognized when it ends, once.
     const ended = this.runEnds.ended(run);
     const enabled = !!this.gearOptions()["run.notifyOnEnd"];
+    // A run a person started that failed is told at once, wherever its screen is: the one failure toast (below).
+    if (ended && run.phase === "failed" && run.userStarted && !run.quiet) {
+      this.toastFailedRun(run);
+      return;
+    }
     // Owner request: a translation run or redo that finished says how many texts it translated, with Open Review,
     // whether or not a screen is visible (no page draws the run since it moved to the sidebar). It owns that run's
     // end: the older notice below stays silent for it, so there are never two notifications for one run.
@@ -1233,6 +1239,29 @@ class Extension {
     }
     this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions });
   }
+
+  /**
+   * The one failure toast of a run a person started (direct or through the helper's line): the same plain sentence the
+   * card shows, with a button that opens the screen whose card (RunState.anchor) holds the failure and its fix.
+   * Activity is history only, so the failure must reach the person here and in the card, never only there.
+   * De-duplicated by run id: a run's end is reported once even if the state is posted again.
+   */
+  private toastFailedRun(run: RunState): void {
+    if (this.toastedFailures.has(run.id)) {
+      return;
+    }
+    this.toastedFailures.add(run.id);
+    const actions = [{ label: t("Show It"), run: () => this.openScreen(run.tab) }];
+    // A failed run's full output is in its own log; offered beside the jump, never instead of it.
+    if (run.log) {
+      const file = run.log;
+      actions.push({ label: t("Open Log"), run: () => void this.openFile(file) });
+    }
+    this.notices.offer({ text: runEndedText(run, t), severity: "hard", actions });
+  }
+
+  /** Runs whose failure toast was already raised (toastFailedRun's de-dup). */
+  private readonly toastedFailures = new Set<string>();
 
   /**
    * Rewrite <data>/tool.json after a passed prerequisite check (one runs at every start): the commit
@@ -2299,7 +2328,10 @@ class Extension {
           void this.refresh(false);
           return { jobId: id };
         }
-        return { problem: failureOutcome(answer, t, this.helperLogPlace()).text };
+        // Fix: the helper's validator strings ("scope.project: must be ...") were shown to the person as they came;
+        // they are turned into plain sentences before the refusal is worded.
+        const plain = answer?.error ? { ...answer, error: { ...answer.error, problems: plainProblems(answer.error.problems, t) } } : answer;
+        return { problem: failureOutcome(plain, t, this.helperLogPlace()).text };
       },
       follow: (jobId, each) => new Promise<QueuedJob>((done) => {
         this.followers.set(jobId, { each, done });

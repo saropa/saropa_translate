@@ -247,6 +247,11 @@ export interface RunState {
   /** The screen started the run by itself (RunRequest.auto); absent for a run a click started. */
   auto?: boolean;
   /**
+   * A person started this run (a click, or the Translate click that runs the steps before translation). Only such a run
+   * raises the failure toast (extension.ts toastFailedRun); the checks and previews a screen starts by itself do not.
+   */
+  userStarted?: boolean;
+  /**
    * The run writes translation files (runService.writtenLocales is not null). Fix (finish review): the automatic
    * commit and the steps after translation followed every ended run of Translate or Review, so a read-only run
    * there (reading a backup, a glossary add, an approval) started the project's own steps. Absent on a read.

@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { RunState } from "../../src/screens/protocol";
-import { QueueSubmit, QueuedJob, RunQueue, RunRequest, RunService, RunServiceDeps, localesOfArgs, queueKind } from "../../src/screens/runService";
+import { QueueSubmit, QueuedJob, RunQueue, RunRequest, RunService, RunServiceDeps, localesOfArgs, projectOfArgs, queueKind, startedByPerson } from "../../src/screens/runService";
 import { FakeSpawn, flush } from "./fakeChild";
 import { t } from "./helpers";
 
@@ -90,7 +90,8 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     await flush();
     assert.equal(spawn.calls.length, 0, "the helper runs it, not this window");
     assert.deepEqual(line.submitted, [{ kind: "translate", script: "translate", args: ["run", PROJECT, "--locale", "de"],
-      label: "Translating", project: PROJECT, locales: ["de"] }]);
+      // A folder path is no registry name, so the helper is sent no project (null) rather than a refused path.
+      label: "Translating", project: null, locales: ["de"] }]);
     // The card says it waits in the line until the helper starts it; Activity lists the job itself (jobId).
     const first = changes[0].run;
     assert.equal(first.phase, "running");
@@ -181,7 +182,7 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     const pending = s.start({ ...REDO, files: [select] });
     await flush();
     assert.equal(line.submitted[0].kind, "redo");
-    assert.equal(line.submitted[0].project, PROJECT);
+    assert.equal(line.submitted[0].project, null, "a folder path is never sent as the project");
     // Paused on Activity: the job waits in the line and still needs the file.
     line.move("j1", { state: "paused" });
     assert.ok(fs.existsSync(select));
@@ -231,7 +232,7 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     await flush();
     assert.equal(spawn.calls.length, 0);
     assert.deepEqual(line.submitted[0], { kind: "after_run", script: "translate", args: ["after_run", PROJECT, "run-auto", "--json"],
-      label: "Running the steps after translation", project: PROJECT, locales: [], byItself: true });
+      label: "Running the steps after translation", project: null, locales: [], byItself: true });
     line.move("j1", { state: "done", result: { code: 0, json: { runs: [] } } });
     const outcome = await pending;
     assert.deepEqual(outcome.json, { runs: [] });
@@ -316,7 +317,48 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
       args: ["semantic_check", "--project", PROJECT, "--locales", "de,fr", "--json"] });
     await flush();
     assert.equal(line.submitted[0].kind, "meaning_check");
-    assert.equal(line.submitted[0].project, PROJECT);
+    assert.equal(line.submitted[0].project, null, "a folder path is never sent as the project");
     assert.deepEqual(line.submitted[0].locales, ["de", "fr"]);
+  });
+});
+
+/*
+ * Fix: the steps before and after translation name the project by its folder (`after_run <folder> run-auto`), and the
+ * folder went to the helper as scope.project, which accepts only a registry name or null. The helper refused the job
+ * with "scope.project: must be null or a registry project name". Only a registry-shaped name is sent now.
+ */
+describe("the project a queued run names", () => {
+  it("sends a registry name as is and a folder path as null, for every kind", () => {
+    assert.equal(projectOfArgs("translate", ["run", "my_app", "--locale", "de"]), "my_app");
+    assert.equal(projectOfArgs("after_run", ["after_run", "my_app", "run-auto"]), "my_app");
+    assert.equal(projectOfArgs("after_run", ["after_run", PROJECT, "run-auto", "--when", "before", "--json"]), null);
+    assert.equal(projectOfArgs("after_run", ["after_run", "/home/me/my_app", "run-auto"]), null);
+    assert.equal(projectOfArgs("redo", ["redo", "run", PROJECT]), null);
+    assert.equal(projectOfArgs("meaning_check", ["semantic_check", "--project", PROJECT]), null);
+    assert.equal(projectOfArgs("meaning_check", ["semantic_check", "--project", "my_app"]), "my_app");
+  });
+
+  it("counts a click, a go-ahead and the steps before translation as a person's run, never a screen's own check", () => {
+    assert.equal(startedByPerson({ click: true }), true);
+    assert.equal(startedByPerson({ ownerGo: true }), true);
+    assert.equal(startedByPerson({ beforeTranslation: true, auto: true }), true);
+    assert.equal(startedByPerson({ auto: true, click: true }), false);
+    assert.equal(startedByPerson({}), false);
+  });
+});
+
+describe("a helper job that ends failed", () => {
+  it("reaches the clicked card: anchor and person-started mark are on the run, and the cause is its summary", async () => {
+    const { s, line, changes } = service();
+    const pending = s.start({ ...TRANSLATE, anchor: "run" });
+    await flush();
+    line.move("j1", { state: "failed", cause: "The model did not answer." });
+    const outcome = await pending;
+    assert.equal(outcome.ok, false);
+    const last = changes[changes.length - 1].run;
+    assert.equal(last.phase, "failed");
+    assert.equal(last.anchor, "run", "drawn in the card that was clicked, not the screen header");
+    assert.equal(last.userStarted, true, "so the failure toast is raised");
+    assert.ok(last.summary, "the card shows the cause");
   });
 });

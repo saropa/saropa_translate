@@ -324,7 +324,7 @@ export interface RunQueue {
    * Put the job in the line (starting the helper when it is not running); a refusal comes back in words. *helperDown*
    * marks a helper that could not be started or reached: the run service then runs the job in this window instead.
    */
-  submit(job: QueueSubmit): Promise<{ jobId: string } | { problem: string; helperDown?: boolean }>;
+  submit(job: QueueSubmit): Promise<{ jobId: string } | { problem: string; helperDown?: boolean; fix?: RunFix }>;
   /** Call *each* with every new status row of the job, and resolve with its row once it ends (QUEUE_FINAL). */
   follow(jobId: string, each: (job: QueuedJob) => void): Promise<QueuedJob>;
   /** Stop the job (the card's Stop); its outcome still arrives through follow(). */
@@ -388,14 +388,29 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
 }
 
 /** The project a queued run names, as the helper lists it: a run's or redo's project argument, else its --project. */
-function projectOfArgs(kind: QueueKind, args: readonly string[]): string | null {
+export function projectOfArgs(kind: QueueKind, args: readonly string[]): string | null {
   const named = kind === "redo" ? args[2] : kind === "translate" || kind === "after_run" ? args[1] : undefined;
-  if (named !== undefined) {
-    return named && !named.startsWith("-") ? named : null;
-  }
-  const at = args.indexOf("--project");
-  return at >= 0 && at + 1 < args.length ? args[at + 1] : null;
+  const found = named !== undefined ? (named && !named.startsWith("-") ? named : null)
+    : (() => { const at = args.indexOf("--project"); return at >= 0 && at + 1 < args.length ? args[at + 1] : null; })();
+  // Fix: the steps before and after translation name the project by its FOLDER (`after_run <folder> run-auto`), and
+  // that path went to the helper as scope.project, which accepts only a registry name or null; the helper refused
+  // the job with a raw validator string. A value that is not shaped like a registry name (a path, say) is sent as
+  // null (tool-wide), which the helper accepts; the command still carries the folder, so the run is unchanged.
+  // Same shape as schema.py _NAME.
+  return found && REGISTRY_NAME.test(found) ? found : null;
 }
+
+/**
+ * True when a person started the run: a confirmed click, a model run's go-ahead, or the steps before translation (run
+ * by the Translate click). A screen's own read-only preview or check (`auto`) is not one. Only such a run raises the
+ * failure toast.
+ */
+export function startedByPerson(request: Pick<RunRequest, "click" | "ownerGo" | "auto" | "beforeTranslation">): boolean {
+  return !!(request.click || request.ownerGo || request.beforeTranslation) && (!request.auto || !!request.beforeTranslation);
+}
+
+/** The shape of a registry project name (the helper's schema.py `_NAME`): never a path. */
+const REGISTRY_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
 /** The --locale values of a command line, in order (the languages a queued run names). */
 export function localesOfArgs(args: readonly string[]): string[] {
@@ -1546,6 +1561,10 @@ export class RunService {
     if (request.auto) {
       state.auto = true;
     }
+    // Whether a person started it, for the failure toast (the change handler sees only the state).
+    if (startedByPerson(request)) {
+      state.userStarted = true;
+    }
     // Carried on the state for the same reason: the screen's run bar reads only the state.
     if (request.resultInTab) {
       state.inTab = true;
@@ -2049,6 +2068,34 @@ export class RunService {
     const started = this.deps.now();
     const state: RunState = { id, tab: request.tab, label: request.label, phase: "running", startedAt: started.toISOString(),
       waiting: true };
+    // Fix: a run in the helper's line carried none of the marks a run of this window carries, so its end was drawn in
+    // the screen's header instead of the card that was clicked, and counted as an automatic run. Same marks here.
+    if (request.anchor) {
+      state.anchor = request.anchor;
+    }
+    if (request.auto) {
+      state.auto = true;
+    }
+    if (startedByPerson(request)) {
+      state.userStarted = true;
+    }
+    if (request.beforeTranslation) {
+      state.beforeTranslation = true;
+    }
+    if (request.projectStep) {
+      state.projectStep = true;
+    }
+    if (request.resultInTab) {
+      state.inTab = true;
+    }
+    if (request.ownFix) {
+      state.ownFix = true;
+    }
+    // Fix: a run put in the helper's line had no anchor, so a refusal of it (and the job's end) showed as a bar at the
+    // top of the screen. The card that owns the clicked button shows the bar, as it does for a run of this window.
+    if (request.anchor) {
+      state.anchor = request.anchor;
+    }
     // Only a translation or redo stops cleanly at a pause; Activity offers Pause for the other kinds as the helper allows.
     if (isPausable(request)) {
       state.pausable = true;
@@ -2087,7 +2134,7 @@ export class RunService {
           return this.spawnRun(request, section, repo);
         }
         this.live.set(id, live);
-        return this.endQueued(live, null, sent.problem);
+        return this.endQueued(live, null, sent.problem, sent.fix);
       }
       state.jobId = sent.jobId;
       this.deps.onChange(section, { ...state });
@@ -2108,7 +2155,7 @@ export class RunService {
    * have built it from its child: the same cause words, tally, backup runs (Undo This Run) and summary. *problem* is
    * the helper's refusal of the job, which never reached the line.
    */
-  private endQueued(live: Live, job: QueuedJob | null, problem: string): RunOutcome {
+  private endQueued(live: Live, job: QueuedJob | null, problem: string, problemFix?: RunFix): RunOutcome {
     const { state, section } = live;
     const request = live.request!;
     const result = (job?.result ?? {}) as Record<string, unknown>;
@@ -2139,6 +2186,11 @@ export class RunService {
     const summary = problem || this.summary(reason, code, own, cause);
     if (cause?.action && reason !== "cancel") {
       state.fix = cause.action;
+    }
+    // A refusal of the job itself comes with the button that clears it (Check Again, or Open Settings for an agent
+    // session); the summary then carries no instruction the button already performs.
+    if (problem && problemFix) {
+      state.fix = problemFix;
     }
     state.phase = reason === "cancel" ? "stopped" : ok ? "done" : "failed";
     if (ok && state.pausable && cause && !NOTHING_WRITTEN.has(cause.code)) {

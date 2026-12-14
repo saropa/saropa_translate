@@ -39,6 +39,21 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.9.2] - Unreleased
+
+A failed action now says so where it was clicked, and the steps before translation no longer fail with a raw error.
+
+### Fixed
+- The steps before and after translation sent the project's folder to the background helper as its project name, which the helper refused with a raw validator line ("scope.project: must be null or a registry project name") appended to the failure; only a registry-shaped name is sent now, and the folder stays in the command.
+- A refusal from the background helper no longer shows its validator lines as they are: each becomes a plain sentence (`services/refusalWords.ts`).
+- A job a person started that ended failed in the background helper's line was drawn in the screen header and counted as an automatic run; it now ends in the card that was clicked, with its cause and fix button, like a run of this window.
+- A failed run a person started raises one error notice with the same sentence and Show It, which opens the screen holding the failure; Activity is history only.
+
+### Internal
+- `RunState.userStarted` marks runs a person started (`startedByPerson`); `test/unit/refusalWords.test.ts` and `test/unit/runService.queue.test.ts` cover the project name, the mark and the failed-job card.
+
+---
+
 ## [0.9.1] - 2026-12-14
 
 A release run no longer stops on a branch behind origin or on notes in the tree, and no longer hangs on a test that reads the keyboard. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-1)
