@@ -185,3 +185,23 @@ describe("Stop (Scheduler.cancel)", () => {
     assert.equal((await done).reason, "cancel");
   });
 });
+
+describe("a run ended by a project switch", () => {
+  it("does not take Stop away from the next run of the same kind, nor mark it stopped", async () => {
+    const r = rig(["history"]);
+    r.s.request("prereq", "t");
+    await flush();
+    r.s.request("history", "t");
+    await flush();
+    r.s.projectChanged();
+    await flush();
+    // The new folder's run of the kind starts; the old run resumed meanwhile and must have left the new aborter alone.
+    r.s.request("prereq", "t");
+    await flush();
+    r.s.request("history", "t");
+    await flush();
+    assert.ok(r.s.isRunning("history"));
+    assert.equal(r.s.stopped("history"), null, "nobody stopped the new folder's check");
+    assert.equal(r.s.cancel("history"), true, "Stop still reaches the new run");
+  });
+});

@@ -16,6 +16,21 @@ import { TabContext, TabController } from "../tab";
 /** The files and folders a failure involved, for the log entry and for clickable links. */
 type Paths = readonly string[];
 
+/** Errors already written to the log by traced(); only objects can be remembered (a thrown string is logged twice at worst). */
+const loggedErrors = new WeakSet<object>();
+
+/** Remember that this failure has its log entry. */
+function markLogged(err: unknown): void {
+  if (typeof err === "object" && err !== null) {
+    loggedErrors.add(err);
+  }
+}
+
+/** True when traced() already logged this failure. */
+function wasLogged(err: unknown): boolean {
+  return typeof err === "object" && err !== null && loggedErrors.has(err);
+}
+
 /**
  * Run `fn`; a throw is logged (quiet) with `context`, a plain `what` sentence and the `paths`, then rethrown unchanged so
  * the caller's own error path (and the host's card line) still runs. Used for the temp-file hooks of the tabs.
@@ -26,6 +41,8 @@ export function traced<T>(context: string, what: string, paths: Paths, fn: () =>
   } catch (err) {
     // The log needs the tab-specific place and the files; the person is told by the card of the clicked control.
     reportError(context, err, { what, paths, quiet: true });
+    // Remembered so wrapTab does not write a second entry for the same failure on its way up.
+    markLogged(err);
     throw err;
   }
 }
@@ -49,7 +66,10 @@ export function wrapTab(controller: TabController): TabController {
         await controller.handle(op, args, ctx);
       } catch (err) {
         // Quiet: the dispatch catch raises the one notification; this entry names the tab and op for the developer.
-        reportError(`tab ${controller.id} op ${op}`, err, { what: opWhat(), quiet: true });
+        // Skipped when traced() already wrote this failure with its own place and files (one click, one entry).
+        if (!wasLogged(err)) {
+          reportError(`tab ${controller.id} op ${op}`, err, { what: opWhat(), quiet: true });
+        }
         // A tab that keeps a busy flag releases it so the control can be pressed again.
         releaseBusy(controller, ctx);
         throw err;
@@ -61,7 +81,9 @@ export function wrapTab(controller: TabController): TabController {
       try {
         await controller.confirm!(confirmId, ctx);
       } catch (err) {
-        reportError(`tab ${controller.id} confirm`, err, { what: opWhat(), quiet: true });
+        if (!wasLogged(err)) {
+          reportError(`tab ${controller.id} confirm`, err, { what: opWhat(), quiet: true });
+        }
         releaseBusy(controller, ctx);
         throw err;
       }

@@ -824,7 +824,9 @@ def _terminate_tree(pid: int, *, is_daemon: bool = False, log=None) -> bool:
             capture_output=True, timeout=15, check=False,
         )
         # A refusal was ignored; its exit code and stderr tail now reach errors.log.
-        crash.note_exit(f"qwen_engine terminate pid {pid} (graceful)", polite)
+        # Non-zero here is the expected refusal (a daemon with no window cannot be closed politely; 128 means already gone),
+        # so only the forced call below counts as evidence.
+        crash.note_exit(f"qwen_engine terminate pid {pid} (graceful)", polite, ok_codes=(0, 1, 128))
         if _wait_pid_gone(pid, _GRACEFUL_WAIT_S):
             return True
         say(f"    [ollama] PID {pid} ignored graceful close — forcing tree kill")

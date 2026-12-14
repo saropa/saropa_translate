@@ -17,6 +17,7 @@ import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 import { cleanDetail, ended } from "./causes";
 import { ReportOptions, ReportedError, reportError } from "./errorReport";
 import { redact, stripAnsi } from "./logFile";
+import { groupOptions, killTree, noteSpawned } from "./processTree";
 import { Translate } from "./types";
 
 /** The spawn function shape (child_process.spawn, or a test double). */
@@ -83,27 +84,11 @@ function commandLine(file: string, args: readonly string[]): string {
 }
 
 /**
- * Stop a child and, on Windows, everything it started. child.kill() ends only the child itself, and a grandchild that
- * keeps the output pipes open stops "close" from ever firing, so a timeout would hang. taskkill /T /F is a fixed
- * program with a numeric pid argument (no shell, nothing from the caller is interpolated).
+ * Stop a child and everything it started, including grandchildren whose parent already exited (processTree.ts). The
+ * spawn function is injectable for tests. Returns at once; the work finishes in the background.
  */
 export function killProcessTree(child: ChildProcess, spawn: SpawnFn = nodeSpawn): void {
-  if (process.platform === "win32" && child.pid) {
-    try {
-      // A failure to start taskkill falls back to the plain kill.
-      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {
-        try {
-          child.kill();
-        } catch {
-          // The child is already gone.
-        }
-      });
-      return;
-    } catch {
-      // Fall through to the plain kill.
-    }
-  }
-  child.kill();
+  killTree(child, { spawn });
 }
 
 /** Run a child process; never rejects, reports every failure mode. */
@@ -143,7 +128,10 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
 
     let child: ChildProcess;
     try {
-      child = (o.spawn ?? nodeSpawn)(o.file, args, { cwd: o.cwd, env: o.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      // POSIX: its own process group, so a timeout can end the group (processTree.ts).
+      const options: SpawnOptions = { cwd: o.cwd, env: o.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], ...groupOptions() };
+      child = (o.spawn ?? nodeSpawn)(o.file, args, options);
+      noteSpawned(child, options);
     } catch (err) {
       // spawn can throw synchronously (a bad argument, a name too long) as well as emit "error".
       failWith("spawn", null, err, { why: t("The program could not be started."),

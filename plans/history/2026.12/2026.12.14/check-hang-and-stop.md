@@ -42,3 +42,35 @@ A "Checking: Progress over time" check stayed on screen for 1:02:34 against a 10
 - Header example: "Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45" beside the existing Stop button. No new warning state is added.
 - Tests: `activity.test.ts` (line text, no step for unknown, absent or single-step; header text and per-second tick), `checks.scheduler.test.ts` (step kept with the scheduler clock, redraw notified, cleared at run end), `overview.kinds.test.ts` (history declares step 1 of 2 before its first command and step 2 of 2 before its second).
 
+
+## Process-tree kill and review findings
+
+Review of the unreviewed range (dry-run cap and refusal wording, cache key and l10n bundle, hang fix with Stop and watchdog) found six items; all six are fixed.
+
+### Bounded process-tree kill (`extension/src/processTree.ts`)
+
+- Problem: `taskkill /pid <pid> /T` follows live parent links. A grandchild whose parent already exited (a launcher that handed over) is not reached and keeps running and holding the output pipes.
+- Windows: the process table is read first (`Get-CimInstance Win32_Process`: pid, parent pid, creation time in ms), the tree below the spawned pid is walked downward (a dead parent's pid stays recorded in its children's rows), then `taskkill /pid <pid> /T /F` ends the live tree and one script ends exactly the descendants found.
+- POSIX: checks and `safeSpawn` children are spawned with `detached: true` (own process group) and ended with `SIGKILL` to `-pid`. A child not recorded as a group leader is never signalled by group; it gets the plain kill.
+- Bound on what can be named: only pids below the spawned pid in the table read just before the kill; a descendant must be created after its parent and after the spawned child (the child's own creation time while alive, otherwise the moment the extension spawned it; with neither, nothing is named); each pid is re-checked against its creation time inside the kill script, so a pid reused in between is skipped; the extension host's own pid is never listed; pids and times in the script are validated integers.
+- Fallbacks: an unreadable table or a table query past 8 s ends the live tree only (previous behavior); a program that cannot start falls back to `child.kill()`.
+- Reach: Stop (`ChildRegistry.killKind`), the child timeout, the output cap overflow and the wall-clock watchdog all end the child through `killTree`; `safeSpawn.killProcessTree` delegates to it. The child timeout and the output cap previously called plain `child.kill()`.
+
+### Review findings fixed
+
+- `scheduler.ts`: a run ended by a project switch deleted the next run's aborter (Stop and the watchdog then did nothing for it) and set `stoppedAt` for the new folder. The run now removes only its own aborter and records Stop only for the current project generation.
+- `cache.ts` and `extension.ts`: a stale lock that could not be renamed (EPERM, EACCES) read as another window winning and nothing was logged. Only ENOENT now means that; other errors are reported with the file named and rethrown, so the check runs instead of waiting for a result that never arrives.
+- `cache.ts` and `extension.ts`: the heartbeat rewrote the lock in place, so a reader could see an empty file, call it stale and replace a live lock. The heartbeat now writes beside and renames over it (`CacheFs.replace`).
+- `qwen_engine.py`: the graceful `taskkill` refusal (exit 1 or 128) was written to errors.log on every ordinary shutdown; only the forced call counts now.
+- `tabTrap.ts`: a failure logged by `traced()` was logged again by `wrapTab`; the error is marked and logged once.
+- `safeSpawn.ts`: `killProcessTree` used default stdio and no `unref`; it now shares the hardened helper.
+
+### UI warning audit
+
+Warnings in the reviewed range: the watchdog failure card (what, why, "Press Refresh to try again" and Try Again in the header), the Stopped line (neutral, Check Again), and the dry-run refusals (each worded with its own fix). Each has its fix in the same card; none added.
+
+### Tests
+
+- `extension/test/unit/processTree.test.ts` (19): table parsing, descendant walk including a dead launcher, unrelated process excluded, recycled-pid and cycle guards, kill script content, Windows sequence with fake spawn, unreadable table, hung table query, no pid, POSIX group kill and its fallbacks.
+- `checks.stop.test.ts`: a project switch leaves the next run's Stop working and not marked stopped.
+- `translate.readiness.test.ts`: `processTree.ts` joins the list of files that start only fixed OS programs.

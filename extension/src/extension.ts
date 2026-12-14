@@ -375,9 +375,33 @@ class Extension {
         try {
           fs.renameSync(from, to);
           return true;
-        } catch {
-          // The file is gone (another window won) or cannot be moved; either way this window does not own the takeover.
-          return false;
+        } catch (err) {
+          // The file is gone: another window won the takeover and will create the new lock.
+          if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+            return false;
+          }
+          // Fix: any other refusal (EPERM or EACCES from a file handle or a scanner) used to read as "another window won",
+          // so a stale lock that could not be moved was never removed and nothing said why. It is reported with the
+          // file named and rethrown, so the cache falls open (runs the check) instead of waiting for ever.
+          reportError("check lock takeover", err, { what: t("A stale check lock file could not be moved aside."),
+            todo: t("Delete the file by hand, then check again."), paths: [from], severity: "warning" });
+          throw err;
+        }
+      },
+      // Fix: the heartbeat rewrote the lock in place, so a window reading during the rewrite saw an empty file, took it
+      // for stale and replaced a live lock (two copies of the machine-wide check). Written beside and renamed over it.
+      replace: (file, body) => {
+        const partial = `${file}.${process.pid}.tmp`;
+        try {
+          fs.writeFileSync(partial, body, "utf8");
+          fs.renameSync(partial, file);
+        } catch (err) {
+          try {
+            fs.rmSync(partial, { force: true });
+          } catch {
+            // Nothing left to clean.
+          }
+          throw err;
         }
       },
       remove: (file) => {

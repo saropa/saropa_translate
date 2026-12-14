@@ -72,6 +72,7 @@
   "A run's progress line could not be redrawn.": "A run's progress line could not be redrawn.",
   "A saved check result could not be read.": "A saved check result could not be read.",
   "A screen button's focus could not be read.": "A screen button's focus could not be read.",
+  "A stale check lock file could not be moved aside.": "A stale check lock file could not be moved aside.",
   "A stopped run could not be closed cleanly.": "A stopped run could not be closed cleanly.",
   "A temporary file could not be written.": "A temporary file could not be written.",
   "A temporary file for the review could not be written.": "A temporary file for the review could not be written.",

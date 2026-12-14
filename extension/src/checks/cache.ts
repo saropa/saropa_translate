@@ -36,6 +36,8 @@ export interface CacheFs {
    * same stale lock exactly one succeeds. Absent: a stale lock is removed instead (not race-safe).
    */
   rename?(from: string, to: string): boolean;
+  /** Replace a file's whole text in one step (write beside, rename over), so a reader never sees half of it. Absent: write. */
+  replace?(file: string, body: string): void;
 }
 
 /**
@@ -191,7 +193,9 @@ export class CheckCache {
     try {
       const held = this.readLock(file);
       if (held && held.pid === this.env.pid) {
-        this.fsx.write(file, JSON.stringify({ pid: this.env.pid, at: this.env.now() }));
+        // Atomic when the host can: another window reading mid-write must not see an empty lock and call it stale.
+        const body = JSON.stringify({ pid: this.env.pid, at: this.env.now() });
+        (this.fsx.replace ?? this.fsx.write).call(this.fsx, file, body);
       }
     } catch {
       // A missed beat only shortens the time before another window may take over; the next beat tries again.

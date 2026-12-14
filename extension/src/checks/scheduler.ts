@@ -19,10 +19,11 @@
  *
  * No vscode import: the extension injects the context, cache, timers and file watcher.
  */
-import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
+import { ChildProcess, SpawnOptions } from "child_process";
 
 import { checkName } from "../activity";
 import { pickCause } from "../causes";
+import { groupOptions, killTree, noteSpawned } from "../processTree";
 import { redact, stripAnsi } from "../logFile";
 import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
@@ -56,24 +57,12 @@ export const WATCHDOG_MS = 2 * CHECK_TIMEOUT_MS;
 const WATCHDOG_POLL_MS = 15_000;
 
 /**
- * Ends a child and everything it started. On Windows a plain kill ends only the launcher, and the Python it started
- * keeps running, so the tree under that one process id is ended with taskkill; elsewhere the signal is enough.
- * Only the process id this extension spawned is ever named: no other process is touched.
+ * Ends a child and everything it started, including grandchildren whose parent already exited (processTree.ts reads
+ * the process table first, so those are found too). Only the process id this extension spawned and the pids below it
+ * are ever named: no other process is touched.
  */
 export function killChildTree(child: ChildProcess): void {
-  const pid = child.pid;
-  if (process.platform === "win32" && typeof pid === "number") {
-    try {
-      // /T the tree under that pid, /F force; unreferenced so the host never waits on it.
-      const killer = nodeSpawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      killer.on("error", () => child.kill());
-      killer.unref();
-      return;
-    } catch {
-      // taskkill could not start: fall through to the plain kill below.
-    }
-  }
-  child.kill();
+  killTree(child);
 }
 
 /**
@@ -268,12 +257,18 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       // still end (finish runs after the trap whatever happened).
       safe("check child timeout", () => {
         timedOut = true;
-        child?.kill();
+        // The whole tree, not only the launcher: a grandchild holding the pipes is what made a hang last for an hour.
+        if (child) {
+          killTree(child);
+        }
       }, { quiet: true, severity: "warning", what: t("A check that ran too long could not be stopped.") });
       finish(null, "timeout");
     }, o.timeoutMs);
     try {
-      child = spawn(file, args, { cwd: o.cwd, env: o.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      // POSIX: its own process group, so Stop, the timeout and the watchdog can end the group (processTree.ts).
+      const options = { cwd: o.cwd, env: o.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] as SpawnOptions["stdio"], ...groupOptions() };
+      child = spawn(file, args, options);
+      noteSpawned(child, options);
       handle = o.track?.(child);
     } catch (err) {
       finish(null, "spawn", String((err as Error)?.message || err));
@@ -289,7 +284,7 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       out.push(chunk);
       // Past the cap the answer is unusable: stop the command now instead of reading the rest of it.
       if (out.overflowed) {
-        child.kill();
+        killTree(child);
         finish(null, "exit", `The command printed more than ${max} characters and was stopped.`);
       }
     });
@@ -894,8 +889,12 @@ export class Scheduler {
     const startMs = Date.parse(startedAt);
     let watchTimer: unknown;
     let ended = false;
+    // Kept so the end of this run removes only its own entry: a run ended by a project switch resumes after the
+    // next run of the kind registered its aborter, and deleting by kind alone would take the new run's Stop away.
+    let myAborter: ((why: "cancelled" | "watchdog") => void) | undefined;
     const aborted = new Promise<never>((_resolve, reject) => {
-      this.aborters.set(kind, (why) => reject(new Aborted(why)));
+      myAborter = (why) => reject(new Aborted(why));
+      this.aborters.set(kind, myAborter);
     });
     // The run's own wait must never leave an unhandled rejection when the run ends first.
     aborted.catch(() => undefined);
@@ -969,10 +968,14 @@ export class Scheduler {
       if (err instanceof Aborted && err.why === "cancelled") {
         // Stopped on purpose: no result is stored (the last one stays) and no failure is raised; the header says it
         // was stopped and how to run it again.
-        this.stoppedAt.set(kind, this.deps.now().toISOString());
-        // A trigger that arrived during the run queued one more run; the person said stop, so it is dropped
-        // (without this the check restarted at once, and Stop looked like it did nothing).
-        this.rerun.delete(kind);
+        // Only for the current project: a run ended by a project switch must not mark the new folder's check as
+        // stopped, nor drop a rerun the new folder queued.
+        if (generation === this.generation) {
+          this.stoppedAt.set(kind, this.deps.now().toISOString());
+          // A trigger that arrived during the run queued one more run; the person said stop, so it is dropped
+          // (without this the check restarted at once, and Stop looked like it did nothing).
+          this.rerun.delete(kind);
+        }
         this.deps.log?.(`check ${kind}: ended by Stop`);
         this.deps.mark?.(`check ${kind} stopped`);
       } else if (err instanceof Aborted) {
@@ -1007,7 +1010,9 @@ export class Scheduler {
     // The run is over, however it ended: the watchdog and Stop have nothing left to end.
     ended = true;
     this.deps.timers.clearTimeout(watchTimer);
-    this.aborters.delete(kind);
+    if (this.aborters.get(kind) === myAborter) {
+      this.aborters.delete(kind);
+    }
     // The whole check's end, with its time; a failure was said above.
     if (result?.ok) {
       const seconds = ((this.deps.now().getTime() - Date.parse(startedAt)) / 1000).toFixed(1);

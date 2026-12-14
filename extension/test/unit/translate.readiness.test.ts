@@ -150,7 +150,9 @@ describe("the child environment of every process this window starts", () => {
     // its caller gives it: extension.ts checkContext builds that env with childEnvFor (the marker-free matrix above).
     const allowed = new Set(["git/gitCli.ts", "logFile.ts", "services/processes.ts", "screens/tabs/reports.ts", "checks/scheduler.ts",
       // safeSpawn runs the env its caller gives it; its only own spawn is taskkill /pid <number> /T /F, which reads no environment.
-      "safeSpawn.ts"]);
+      "safeSpawn.ts",
+      // processTree starts only fixed OS programs (taskkill, powershell) with numeric arguments to end a child's tree; no tool env involved.
+      "processTree.ts"]);
     const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
       .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
     const offenders = walk(SRC).filter((f) => {
