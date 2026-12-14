@@ -107,6 +107,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The hub now uses the translation memory: every value it writes is stored there, exact matches from earlier translations are reused without asking the model (following each project's sharing setting), and answers the memory knows are wrong are held back.
 - While the memory's service is not running, its updates wait in an outbox in the hub folder and are sent in order once it is back, so the hub never blocks on the memory and never drops an update.
 - The helper (`translate.py daemon serve`) starts and stops the memory service and reports its state in its status document.
+- The extension package ships the compiled translation memory service (`dart build cli`, the program and its SQLite library), so an installed extension can use the memory without the Dart SDK; packaging without the Dart SDK on PATH leaves it out with a warning.
 
 ### Fixed
 
