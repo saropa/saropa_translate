@@ -78,6 +78,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Every program the extension starts now has all AI-agent markers removed from its environment (not only the one the Claude Code extension leaks), and a queued job that fails raises one error notice instead of two.
 
 ### Internal
+- The Activity tab's remaining-log links carry the arrow-right mark so the link-kind style guard reads them as navigation links.
 - Converted askConfirm sites carry `direct: true` with a why-comment; tests assert it (`after.tab`, `project.settings`) and the Translate rig keeps a bar only under the "Ask before every file change" option.
 - `LlamaCppBackend.quant_override` and `RoutingClient(quant_override=)` carry the per-run size on the backend object only (engine settings are never written; `test_llamacpp_bench.py` asserts it); `run_meta.json` gains `quant`, which `bench.resume` compares.
 - `pageGate.withoutAgentMarkers` and `agentRefusalText` twins (`AGENT_REFUSAL_HELPER`, `AGENT_REFUSAL_TERMINAL`, `isAgentRefusal`) mirror `schema.agent_refusal`; `failureOutcome` returns a `fix` button, `TabContext.jobAction` returns a `JobFailure`, and Activity has a `jobs` run slot.

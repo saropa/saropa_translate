@@ -133,7 +133,9 @@
       kit.append(list, left.map(function (l) {
         const when = l.at && !Number.isNaN(Date.parse(l.at)) ? new Date(l.at).toLocaleString() : "";
         return el("li", { class: "kit-row" }, [
-          kit.button({ label: l.label, kind: "link", busyOnClick: false,
+          // A navigation link (style guide 5.2): it only opens a log in the editor, so it carries the arrow-right mark
+          // and no busy state, which is how the link-kind guard tells it from a standalone choice.
+          kit.button({ label: l.label, kind: "link", icon: "arrow-right", busyOnClick: false,
             title: t("activity.tab.logs_left.open", { name: l.label }), onClick: function () { ctx.openRef(l.ref); } }),
           when ? el("span", { class: "kit-muted", text: when }) : null
         ]);
