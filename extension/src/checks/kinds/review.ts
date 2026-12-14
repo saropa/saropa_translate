@@ -130,6 +130,7 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   if (!attention) {
     // The others still end by themselves (each has the time limit); their answers are not needed.
     // The parts that were not asked for are null, not promises, so they are left out.
+    // allSettled never rejects: every part's own failure is already reported by runCheckChild, so none is lost here.
     void Promise.allSettled(Object.values(pending).filter((part) => part !== null));
     throw new CheckFailed(failLine("list of texts to review", a), output(a));
   }

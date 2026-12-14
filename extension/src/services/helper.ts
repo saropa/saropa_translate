@@ -25,7 +25,7 @@
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
-import { reportError, t } from "../errorReport";
+import { reportError, safe, t } from "../errorReport";
 import { LiveLog, lastLine, openLiveLog } from "../logFile";
 import { childEnvFor, isAgentMarker, withoutAgentMarkers } from "../pageGate";
 import { StatusDoc } from "../types";
@@ -337,7 +337,9 @@ export class HelperService implements HelperControl {
     });
     // Cleared whichever way the start ends, so the next click after a failure tries again.
     this.pending = pending;
-    void pending.finally(() => { this.pending = null; });
+    // Resets the in-flight marker whichever way the start ends. The start's own outcome is returned to the caller below;
+    // the trailing catch only stops this side chain from raising a second, unhandled rejection.
+    void pending.finally(() => { this.pending = null; }).catch(() => undefined);
     return pending;
   }
 
@@ -348,7 +350,14 @@ export class HelperService implements HelperControl {
       return Promise.resolve({ ok: false, why: "elsewhere" });
     }
     this.child = null;
-    (this.deps.kill ?? ((c) => void c.kill()))(child);
+    try {
+      (this.deps.kill ?? ((c) => void c.kill()))(child);
+    } catch (err) {
+      // A kill that throws (access denied) leaves the helper possibly running: report it and say it was not stopped.
+      reportError("helper stop", err, { what: t("The background helper could not be stopped."),
+        todo: t("Stop it from the Activity tab, or close its terminal."), severity: "warning" });
+      return Promise.resolve({ ok: false, why: "not_stopped" });
+    }
     return Promise.resolve({ ok: true, why: "" });
   }
 
@@ -363,6 +372,7 @@ export class HelperService implements HelperControl {
     if (own) {
       // Awaited: a start while the old process still holds the lock would end at once as "already running".
       const ended = new Promise<void>((resolve) => {
+        // resolve is the whole body: it cannot throw, so this timer needs no trap.
         const timer = setTimeout(resolve, 10_000);
         own.once("exit", () => { clearTimeout(timer); resolve(); });
       });
@@ -382,6 +392,7 @@ export class HelperService implements HelperControl {
 
   /** Window closing: the helper this window started goes with it. */
   dispose(): void {
-    void this.stop();
+    void safe("helper dispose", () => this.stop(), { quiet: true, severity: "warning",
+      what: t("The background helper could not be stopped on exit.") });
   }
 }

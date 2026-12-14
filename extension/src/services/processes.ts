@@ -5,6 +5,7 @@
  */
 import { execFile } from "child_process";
 
+import { reportError, t } from "../errorReport";
 import { ProcessInfo, parseProcesses } from "../running";
 
 /**
@@ -29,7 +30,23 @@ export function readProcesses(): Promise<ProcessInfo[]> {
   return new Promise((resolve) => {
     execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", READ_PROCESSES],
       { windowsHide: true, timeout: 15000, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout) => resolve(err ? [] : parseProcesses(String(stdout || "").trim())));
+      (err, stdout, stderr) => {
+        if (err) {
+          // The list stays empty (the window's own rows still show); the log says why the machine's list is missing.
+          reportError("process list", err, { severity: "warning", command: "powershell.exe Get-CimInstance", stderrTail: String(stderr || "").slice(-1000),
+            what: t("The list of running programs could not be read."), todo: t("Try Refresh; open the log if it keeps failing.") });
+          resolve([]);
+          return;
+        }
+        try {
+          resolve(parseProcesses(String(stdout || "").trim()));
+        } catch (parseErr) {
+          // PowerShell printed something that is not the expected JSON (a profile banner, a policy message).
+          reportError("process list parse", parseErr, { severity: "warning", stderrTail: String(stdout || "").slice(0, 500),
+            what: t("The list of running programs could not be read."), todo: t("Open the log to see what it printed.") });
+          resolve([]);
+        }
+      });
   });
 }
 

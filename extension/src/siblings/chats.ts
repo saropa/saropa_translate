@@ -9,6 +9,7 @@
  * Read only and optional: without Chats, or while its index is still building, nothing is shown.
  * No vscode import: the API object is handed in, so the tests use a fake.
  */
+import { reportError, t } from "../errorReport";
 
 /** Saropa Chats' extension id (its package.json publisher and name). */
 export const CHATS_EXTENSION = "saropa.claude-chat-explorer";
@@ -45,9 +46,11 @@ export function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promi
     work.then((value) => {
       clearTimeout(timer);
       resolve(value);
-    }, () => {
+    }, (err: unknown) => {
       clearTimeout(timer);
-      // A failed lookup is the same as no answer: the finding shows without the session.
+      // A failed lookup is the same as no answer: the finding shows without the session. The cause goes to the log
+      // (quiet: the finding is complete without the session).
+      reportError("chats lookup", err, { quiet: true, severity: "warning", what: t("Saropa Chats did not answer.") });
       resolve(fallback);
     });
   });

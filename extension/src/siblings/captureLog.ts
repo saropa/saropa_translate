@@ -14,6 +14,7 @@
  * Nothing here is awaited by a check, and nothing throws.
  * No vscode import: the extension hands in the lookup of Capture's extension.
  */
+import { safe, t } from "../errorReport";
 import { redact } from "../logFile";
 
 /** The tag at the start of every line, and the category: both can be filtered on in Capture's viewer. */
@@ -161,7 +162,8 @@ export class CaptureLog {
     this.queue = [];
     this.lastFile = undefined;
     this.deps.available(false);
-    void this.connect();
+    void safe("capture log reconnect", () => this.connect(), { quiet: true, severity: "warning",
+      what: t("Saropa Log Capture could not be reconnected.") });
   }
 
   /** The captured log's file (a vscode.Uri), or undefined when Capture has none yet. */

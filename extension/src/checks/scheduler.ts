@@ -29,7 +29,7 @@ import { CheckCache } from "./cache";
 import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
 import { PROJECT_FOLDER, SHARED_FOLDER } from "../projectFolder";
-import { reportError, safeHandler } from "../errorReport";
+import { reportError, safe, safeHandler, t } from "../errorReport";
 
 /**
  * The most one check child may print; a check prints a JSON document, rarely more than a few megabytes.
@@ -134,9 +134,14 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       let json: unknown = null;
       try {
         json = stdout.trim() ? JSON.parse(stdout) : null;
-      } catch {
-        // Not JSON: the kind decides what that means (usually a failed check with the stderr line).
+      } catch (err) {
+        // Not JSON: the kind decides what that means (usually a failed check with the stderr line). The head of the
+        // output is logged too, so a tool that printed prose or a traceback instead of JSON is visible afterwards.
         json = null;
+        reportError("check output not json", err, { quiet: true, severity: "warning", command: [file, ...args].join(" "),
+          exitCode: code, stderrTail: stdout.slice(0, 1000),
+          what: t("A check printed an answer that could not be read."),
+          todo: t("Open the log to see what it printed.") });
       }
       const cause = pickCause(stream.causes());
       // A check that could not start, timed out or overflowed is a failure whatever the kind makes of it; a plain non-zero
@@ -148,8 +153,12 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       resolve({ code, stdout, stderr, json, reason, ...(cause ? { cause } : {}) });
     };
     const timer = setTimeout(() => {
-      timedOut = true;
-      child?.kill();
+      // The timer body is trapped: a kill that throws must not escape as an uncaught exception, and the check must
+      // still end (finish runs after the trap whatever happened).
+      safe("check child timeout", () => {
+        timedOut = true;
+        child?.kill();
+      }, { quiet: true, severity: "warning", what: t("A check that ran too long could not be stopped.") });
       finish(null, "timeout");
     }, o.timeoutMs);
     try {

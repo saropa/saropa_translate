@@ -43,7 +43,7 @@ import { CAUSE_PREFIX, Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, REFU
   reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
-import { reportError } from "../errorReport";
+import { reportError, safe } from "../errorReport";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { NOTHING_WRITTEN, wroteNothing } from "./wroteNothing";
 import { LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
@@ -1701,10 +1701,14 @@ export class RunService {
         // still shows that line (it would otherwise wait for the next line, or the end).
         outputTimer = setTimeout(() => {
           outputTimer = undefined;
-          if (state.phase === "running") {
-            lastSent = this.deps.now().getTime();
-            this.deps.onChange(section, { ...state });
-          }
+          // A timer callback that throws would surface as an uncaught exception; the progress repaint failing is
+          // reported with its own context instead, and the run itself carries on.
+          safe("run progress repaint", () => {
+            if (state.phase === "running") {
+              lastSent = this.deps.now().getTime();
+              this.deps.onChange(section, { ...state });
+            }
+          }, { what: this.deps.t("A run's progress line could not be redrawn."), severity: "warning" });
         }, PROGRESS_EVERY_MS);
       }
     } : undefined);
@@ -1809,6 +1813,9 @@ export class RunService {
               this.deps.env(), slug(`${request.script}_${request.args[0] || ""}`), { reason, code });
           } catch (err) {
             logBroken = String((err as Error)?.message || err);
+            // The summary names the missing log; the error log gets the cause as well.
+            reportError("run final log", err, { what: this.deps.t("The run's log file could not be written."), quiet: true,
+              severity: "warning" });
           }
         }
         live.log = log;
@@ -1946,6 +1953,9 @@ export class RunService {
         } catch (err) {
           // The run still goes; its end says why there is no log (state.summary).
           logBroken = String((err as Error)?.message || err);
+          // Also written to the error log (the run's end already tells the person, so no second notification).
+          reportError("run live log", err, { what: this.deps.t("The run's log file could not be created."), quiet: true,
+            severity: "warning" });
         }
       }
       // One line per printed line to the output channel, with the run's label so parallel runs can be told apart.
@@ -1972,7 +1982,9 @@ export class RunService {
         stopReason = why;
         killTree(child!, this.deps.spawn);
         // A child that never reports back still ends the run.
-        forced = setTimeout(() => finish(null), 5000);
+        // finish() is guarded by the same trap: a throw inside it must not escape a timer as an uncaught exception.
+        forced = setTimeout(() => safe("run forced end", () => finish(null), {
+          what: this.deps.t("A stopped run could not be closed cleanly."), quiet: true }), 5000);
       };
       live.cancel = () => halt("cancel");
       child.stdout?.setEncoding("utf8");
@@ -2002,7 +2014,10 @@ export class RunService {
       // a time limit applies only when the deps ask for one.
       const limit = this.deps.timeoutMs;
       if (limit !== undefined && limit > 0) {
-        timer = setTimeout(() => halt("timeout"), limit);
+        // halt() kills the process tree; a failure there is reported instead of escaping the timer.
+        timer = setTimeout(() => safe("run time limit", () => halt("timeout"), {
+          what: this.deps.t("A run passed its time limit and could not be stopped."),
+          todo: this.deps.t("Press Stop on the run bar.") }), limit);
       }
     });
   }

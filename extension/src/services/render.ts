@@ -15,6 +15,7 @@
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
+import { reportError, safe, t } from "../errorReport";
 import { childEnvFor } from "../pageGate";
 
 /** A long-lived service a screen calls while the user types. */
@@ -184,8 +185,11 @@ export class RenderService implements LineService {
     let reply: Record<string, unknown>;
     try {
       reply = JSON.parse(line);
-    } catch {
+    } catch (err) {
       this.deps?.log?.(`render: unreadable reply ${line.slice(0, 200)}`);
+      // Also in the error log with the head of the line: the render child printed prose or a traceback, not JSON.
+      reportError("render reply parse", err, { severity: "warning", stderrTail: line.slice(0, 500),
+        what: t("The rendering helper printed a reply that could not be read."), todo: t("Open the log to see what it printed.") });
       return;
     }
     const id = typeof reply.id === "number" ? reply.id : null;
@@ -266,6 +270,8 @@ export class RenderService implements LineService {
 
   /** Start a timer through the injected clock, or the real one. */
   private timer(fn: () => void, ms: number): unknown {
-    return (this.deps?.setTimer ?? ((f: () => void, t: number) => setTimeout(f, t)))(fn, ms);
+    // Every timer body is trapped: a throw inside a timer would escape as an uncaught exception outside any report.
+    const guarded = () => { safe("render timer", fn, { quiet: true, severity: "warning", what: t("A rendering step could not finish.") }); };
+    return (this.deps?.setTimer ?? ((f: () => void, ms2: number) => setTimeout(f, ms2)))(guarded, ms);
   }
 }

@@ -27,6 +27,7 @@ import { AfterRunSteps, CheckKind, CheckResult, ProjectConfig } from "../checks/
 import { RunState } from "../screens/protocol";
 import { KeptStore } from "../screens/tab";
 import { ReviewCheck, allRows, waiting } from "../screens/tabs/reviewModel";
+import { safe, t } from "../errorReport";
 import { Translate } from "../types";
 import { FinishFile, GitFailed, LastCommit, classify, translationPatterns, commitFiles, keptKey, pushBranch, pushTarget, readGitState, readLast,
   readSettings, sameTag } from "./finishModel";
@@ -227,7 +228,9 @@ export class AutoCommit {
   checkDone(result: CheckResult): void {
     // The git check itself is the outcome of a commit; reacting to it would only repeat the same look.
     if (result.kind === "review" || result.kind === "projconf") {
-      void this.attempt();
+      // attempt() catches its own failures; safe() is the backstop so a rejection is never left unhandled.
+      void safe("automatic commit after check", () => this.attempt(), { quiet: true, severity: "warning",
+        what: t("The automatic commit could not be tried.") });
     }
   }
 
@@ -238,7 +241,8 @@ export class AutoCommit {
    */
   prepared(folder: string, failure?: string): void {
     if (failure === undefined) {
-      void this.attempt();
+      void safe("automatic commit after prepare", () => this.attempt(), { quiet: true, severity: "warning",
+        what: t("The automatic commit could not be tried.") });
       return;
     }
     const key = keptKey("pending", folder);
@@ -430,7 +434,8 @@ export class AutoCommit {
       // returns at once when nothing new waits, so this cannot loop.
       if (this.again) {
         this.again = false;
-        void this.attempt();
+        void safe("automatic commit retry", () => this.attempt(), { quiet: true, severity: "warning",
+          what: t("The automatic commit could not be tried.") });
       }
     }
   }

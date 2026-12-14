@@ -38,7 +38,7 @@ import { HelperControl } from "../services/helper";
 import { HelperStatus } from "../services/helperMonitor";
 import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
-import { reportError } from "../errorReport";
+import { reportError, safe } from "../errorReport";
 import { ConfirmRequest, FinishGit, JobFailure, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
 
 /** One open webview panel, as the host sees it. */
@@ -337,7 +337,8 @@ export class ScreenHost {
       return;
     }
     const handle = this.deps.factory.create(section, this.title(section), {
-      message: (raw) => void this.message(section, raw),
+      // message() has its own catch; safe() is the backstop so a rejection can never go unhandled.
+      message: (raw) => void safe(`screen ${section} message`, () => this.message(section, raw), { what: this.deps.t("The last action did not finish.") }),
       disposed: () => this.closed(section),
       visibility: () => this.updateVisible(),
     }, preserveFocus);
@@ -353,7 +354,9 @@ export class ScreenHost {
     this.open(tab);
     // The anchor puts the question in the card that owns the button, as the button's own op does.
     const ctx = this.ctx(tab, false, null, this.anchorOf(tab, op, undefined));
-    await this.act(ctx, () => this.controller(tab).handle(op, undefined, ctx));
+    // act() reports a tab's failure in its card; safe() reports anything act() itself throws (an unreachable path today).
+    await safe(`press ${tab}.${op}`, () => this.act(ctx, () => this.controller(tab).handle(op, undefined, ctx)),
+      { what: this.deps.t("The button did not finish."), quiet: true });
   }
 
   /**
@@ -380,7 +383,8 @@ export class ScreenHost {
     // Not awaited: the click's action is the whole run, which reports through its own run bar for as long as it goes
     // (as a screen's own click is handled). The token is redeemed synchronously inside message(), so a second click
     // right after this one already finds it spent.
-    void this.message(sectionOf(tab), { type: "confirm", tab, confirmId: token });
+    void safe(`one click ${tab}.${key}`, () => this.message(sectionOf(tab), { type: "confirm", tab, confirmId: token }),
+      { what: this.deps.t("The sidebar button did not finish.") });
     return true;
   }
 
@@ -524,11 +528,13 @@ export class ScreenHost {
     // row of this run (a resumed run keeps its id) is selected too, so the click's outcome is in sight. Through
     // executeCommand, so tests see the call.
     if (sidebarRun(run)) {
-      void this.deps.executeCommand(SHOW_RUN_COMMAND, run.id);
+      void safe("show resumed run", () => this.deps.executeCommand(SHOW_RUN_COMMAND, run.id),
+        { what: this.deps.t("The resumed run could not be shown in the sidebar."), severity: "warning" });
     }
     // Not awaited: the promise settles only when the resumed run ends. Its outcome shows in the sidebar's run rows
     // (a translation) or on the screen just opened (run bar, or the refusal beside Resume on the paused bar).
-    void this.deps.runs.resume(run.id);
+    void safe(`resume run ${run.tab}`, () => this.deps.runs.resume(run.id),
+      { what: this.deps.t("The paused run could not be resumed."), todo: this.deps.t("Press Resume again, or start the run again.") });
     return "resumed";
   }
 
@@ -609,7 +615,10 @@ export class ScreenHost {
     const writing = JSON.stringify(now);
     if (writing !== this.lastWriting) {
       // A language that stopped being written (or the last run ending) is an end Finish must read Git after.
-      if (this.lastWriting !== "null" && stoppedWriting(JSON.parse(this.lastWriting), now)) {
+      if (this.lastWriting !== "null" && safe("screen writing state", () => stoppedWriting(JSON.parse(this.lastWriting), now),
+        { what: this.deps.t("The list of languages being written could not be read back."), quiet: true, severity: "warning" })) {
+        // JSON.parse here reads this class's own stringify of the previous state; a failure is reported by safe() with
+        // its source named and counts as "nothing stopped".
         this.writeEnded = Date.now();
       }
       this.lastWriting = writing;
@@ -765,7 +774,8 @@ export class ScreenHost {
         return;
       case "resume":
         // Not awaited: the resumed run reports through the run bar for as long as it goes.
-        void this.deps.runs.resume(m.runId);
+        void safe("resume run from bar", () => this.deps.runs.resume(m.runId),
+          { what: this.deps.t("The paused run could not be resumed."), todo: this.deps.t("Press Resume again, or start the run again.") });
         return;
       case "openLog": {
         const log = this.deps.runs.logOf(m.runId);

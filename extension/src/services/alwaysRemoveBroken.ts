@@ -17,6 +17,7 @@
  */
 import { CheckResult, ProjectCheck } from "../checks/types";
 import { RunOutcome, RunRequest } from "../screens/runService";
+import { safe, t } from "../errorReport";
 import { Translate } from "../types";
 
 /** What `levels remove-broken --json` answers (only the fields read here). */
@@ -84,7 +85,8 @@ export class AlwaysRemoveBroken {
       return;
     }
     this.followed = at;
-    void this.pass(data.project.name);
+    void safe("always remove broken", () => this.pass(data.project.name), { severity: "warning",
+      what: t("Broken translations could not be removed automatically."), todo: t("Open Review and remove them there.") });
   }
 
   private async pass(name: string): Promise<void> {

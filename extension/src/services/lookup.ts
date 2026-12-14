@@ -13,6 +13,7 @@ import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { diagnostic } from "../logFile";
+import { reportError, safe, t } from "../errorReport";
 
 import { Timers, REAL_TIMERS } from "../checks/watch";
 import { pythonCommand } from "../fallback";
@@ -103,13 +104,18 @@ export class LookupClient {
       server = this.server(context);
     } catch (err) {
       this.deps.log(`lookup start: ${String((err as Error)?.message || err)}`);
+      // The caller shows the rejection's plain line; the log gets the cause and the folder involved.
+      reportError("lookup start", err, { quiet: true, paths: [context.folder], what: t("The translations could not be read."),
+        todo: t("Check that Python and the tool files are set up, then try again.") });
       return Promise.reject(new Error("The translations could not be read."));
     }
     const id = this.next++;
     return new Promise((resolve, reject) => {
       const timer = this.deps.timers.setTimeout(() => {
-        // Replies come in order, so a stuck request blocks every later one: stop the child.
-        this.stop(server, "no reply in time");
+        // Replies come in order, so a stuck request blocks every later one: stop the child. Trapped: a kill that throws
+        // must not escape the timer, and the waiting requests are failed by stop() before its kill.
+        safe("lookup timeout", () => this.stop(server, "no reply in time"), { quiet: true, severity: "warning",
+          what: t("A translation lookup did not answer and could not be stopped.") });
       }, this.deps.timeoutMs);
       server.waiting.set(id, { resolve, reject, timer });
       // JSON.stringify escapes line breaks, so one request is always one line.
@@ -142,6 +148,7 @@ export class LookupClient {
     }
     const args = [...context.python.slice(1), "-B", path.join(context.repo, "scripts", "translate.py"),
       "lookup", "--serve", "--project", context.folder];
+    // A synchronous spawn failure propagates to lookup()'s own try (it reports "lookup start" and rejects).
     const child = this.deps.spawn(context.python[0], args,
       { cwd: context.repo, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     const server: Server = { child, waiting: new Map() };
@@ -154,8 +161,22 @@ export class LookupClient {
     child.stderr?.on("data", (chunk: string) => this.deps.log(`lookup: ${String(chunk).trim()}`));
     // A write to a dead child raises on the stream; without a listener it would crash the host.
     child.stdin?.on("error", (err) => this.stop(server, err.message));
-    child.on("error", (err) => this.stop(server, err.message));
-    child.on("close", (code) => this.stop(server, `ended with ${code}`));
+    child.on("error", (err) => {
+      // The lookup child never ran (or its pipe broke): reported with the command, then stopped as before.
+      reportError("lookup child", err, { quiet: true, severity: "warning", command: [context.python[0], ...args].join(" "),
+        paths: [context.repo], what: t("The translation lookup could not be started."),
+        todo: t("Check that Python and the tool files are set up, then try again.") });
+      this.stop(server, err.message);
+    });
+    child.on("close", (code) => {
+      // A non-zero or signal end of the long-running child is a failure the pending requests only see as "could not be read".
+      if (code !== 0 && [...this.servers.values()].includes(server)) {
+        reportError("lookup child exit", new Error(`lookup child ended with ${code}`), { quiet: true, severity: "warning",
+          exitCode: code, command: [context.python[0], ...args].join(" "), what: t("The translation lookup stopped unexpectedly."),
+          todo: t("Open the log to see what it printed.") });
+      }
+      this.stop(server, `ended with ${code}`);
+    });
     return server;
   }
 
@@ -164,8 +185,11 @@ export class LookupClient {
     let reply: LookupReply;
     try {
       reply = JSON.parse(line) as LookupReply;
-    } catch {
+    } catch (err) {
       this.deps.log(`lookup: unreadable reply ${line.slice(0, 200)}`);
+      // Also in the error log with the head of the line: a reply that is not JSON means the child printed prose or a traceback.
+      reportError("lookup reply parse", err, { severity: "warning", stderrTail: line.slice(0, 500),
+        what: t("The translation lookup printed a reply that could not be read."), todo: t("Open the log to see what it printed.") });
       return;
     }
     const waiting = typeof reply?.id === "number" ? server.waiting.get(reply.id) : undefined;

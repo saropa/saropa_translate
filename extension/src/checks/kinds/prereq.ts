@@ -9,6 +9,7 @@
 import * as path from "path";
 
 import { REPO_MARKER } from "../../paths";
+import { reportError, t } from "../../errorReport";
 import { CheckContext, CheckDefinition, PrereqData } from "../types";
 
 /** The lowest Python version the tool supports (plan 4.2: "Python 3.11 or newer"). */
@@ -24,8 +25,11 @@ export function parseProbe(stdout: string): { version: number[]; exe: string } |
     if (Array.isArray(doc?.v) && doc.v.length >= 2 && doc.v.every((n: unknown) => typeof n === "number")) {
       return { version: doc.v as number[], exe: typeof doc.exe === "string" ? doc.exe : "" };
     }
-  } catch {
-    // A launcher that prints its own message (no Python installed) is not the probe's output.
+  } catch (err) {
+    // A launcher that prints its own message (no Python installed) is not the probe's output. Reported with the head of
+    // what it printed, so "Python is needed" can be traced to the actual launcher text (quiet: the card says it).
+    reportError("prereq probe parse", err, { quiet: true, severity: "warning", stderrTail: stdout.slice(0, 500),
+      what: t("The Python check printed an answer that could not be read."), todo: t("Open the log to see what it printed.") });
   }
   return null;
 }
@@ -51,6 +55,17 @@ export async function runPrereq(ctx: CheckContext): Promise<PrereqData> {
   const probe = await ctx.exec(["-c", PROBE]);
   // A start failure or a non-zero exit both mean no usable Python behind the command.
   const parsed = probe.reason === "exit" && probe.code === 0 ? parseProbe(probe.stdout) : null;
+  if (probe.reason === "exit" && probe.code === 0 && !parsed) {
+    // Exit 0 but not the probe's JSON (right-shaped JSON of the wrong kind never reaches the catch above): report it.
+    reportError("prereq probe shape", new Error("probe output has no version"), { quiet: true, severity: "warning",
+      stderrTail: probe.stdout.slice(0, 500), what: t("The Python check printed an answer that could not be read."),
+      todo: t("Open the log to see what it printed.") });
+  } else if (probe.reason !== "exit" || probe.code !== 0) {
+    // A start failure or non-zero exit: runCheckChild reports a start failure; a bad exit is reported here with stderr.
+    reportError("prereq probe exit", new Error(`python probe ${probe.reason} ${probe.code ?? ""}`.trim()), { quiet: true,
+      severity: "warning", exitCode: probe.code, stderrTail: probe.stderr.slice(-1000),
+      what: t("Python could not be started for the check."), todo: t("Open the log to see what it printed.") });
+  }
   if (parsed) {
     python.found = true;
     python.version = parsed.version.join(".");

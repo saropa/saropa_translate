@@ -10,6 +10,7 @@
  */
 import * as path from "path";
 
+import { safe } from "../errorReport";
 import { Disposable } from "./types";
 
 /** How long the watch waits after the last change before it hands the batch on. */
@@ -25,7 +26,8 @@ export interface Timers {
 
 /** The real timers. */
 export const REAL_TIMERS: Timers = {
-  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  // Every callback is trapped: a throw inside a timer would be an uncaught exception outside any report.
+  setTimeout: (fn, ms) => setTimeout(() => safe("check watch timer", fn, { quiet: true, severity: "warning" }), ms),
   clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
 };
 
@@ -112,7 +114,8 @@ export class Debouncer {
     const files = [...this.batch];
     this.batch = new Set();
     if (files.length) {
-      this.onBatch(files);
+      // The batch handler (the scheduler) is trapped here as well, for timers that are not REAL_TIMERS (tests, hosts).
+      safe("check watch batch", () => this.onBatch(files), { quiet: true, severity: "warning" });
     }
   }
 }

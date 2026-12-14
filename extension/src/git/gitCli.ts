@@ -15,6 +15,8 @@
  */
 import { execFile } from "child_process";
 
+import { reportError, t } from "../errorReport";
+
 /** What one git call gave. `code` is null when git could not be started or ran out of time. */
 export interface GitResult {
   code: number | null;
@@ -58,6 +60,9 @@ export function gitRunner(): GitRun {
     const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
     // GIT_OPTIONAL_LOCKS=0: a status read never takes the index lock, so it cannot block VS Code's own Git.
     // LC_ALL=C: git's messages in English, so the few the code reads ("nothing to commit") are stable.
+    // The command line for the log only (git arguments carry no secrets; the remote URL is never an argument here).
+    const command = [gitPath, ...args].join(" ");
+    try {
     execFile(gitPath, args, { cwd, env, windowsHide: true, timeout: options?.timeoutMs ?? READ_TIMEOUT_MS,
       maxBuffer: MAX_OUTPUT, encoding: "utf8" }, (error, stdout, stderr) => {
       if (!error) {
@@ -67,16 +72,28 @@ export function gitRunner(): GitRun {
       const err = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
       // ENOENT: no git program at that path (Git not installed, or the Git extension's path is gone).
       if (err.code === "ENOENT") {
+        // Quiet: Finish shows "Git was not found" in its own card; the log gets the path that failed.
+        reportError("git run missing", err, { quiet: true, command, paths: [cwd], what: t("Git could not be started."),
+          todo: t("Install Git or set its path, then try again.") });
         resolve({ code: null, stdout: "", stderr: String(err.message || ""), reason: "missing" });
         return;
       }
       // execFile kills the child at the time limit and says so with `killed`.
       if (err.killed) {
+        reportError("git run timeout", err, { quiet: true, severity: "warning", command, paths: [cwd], stderrTail: String(stderr || ""),
+          what: t("Git did not answer in time and was stopped."), todo: t("Try again; open the log to see what it printed.") });
         resolve({ code: null, stdout: String(stdout || ""), stderr: String(stderr || ""), reason: "timeout" });
         return;
       }
       resolve({ code: typeof err.code === "number" ? err.code : 1, stdout: String(stdout || ""), stderr: String(stderr || ""),
         reason: "exit" });
     });
+    } catch (err) {
+      // execFile can throw before it starts (a bad cwd type, an argument that is not a string): the caller still gets
+      // a result, never a rejected promise or a hang.
+      reportError("git run spawn", err, { quiet: true, command, paths: [cwd], what: t("Git could not be started."),
+        todo: t("Install Git or set its path, then try again.") });
+      resolve({ code: null, stdout: "", stderr: String((err as Error)?.message || err), reason: "missing" });
+    }
   });
 }

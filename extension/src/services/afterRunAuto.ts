@@ -38,6 +38,7 @@ import { keptKey, readSettings } from "../git/finishModel";
 import { RunState, sectionOf } from "../screens/protocol";
 import { RunOutcome, RunRequest } from "../screens/runService";
 import { KeptStore } from "../screens/tab";
+import { safe, t } from "../errorReport";
 import { Translate } from "../types";
 
 /** The card on Setup > After Translating that shows this run's bar. */
@@ -162,10 +163,10 @@ export class AfterRunAuto {
       // anything is awaited, so a Review check arriving at once already finds the hold.
       this.deps.kept.set(afterRunKey("prepare", folder), { endedAt } satisfies AfterRunWaiting);
       this.deps.changed();
-      void this.prepare(folder);
+      void safe("after-run prepare", () => this.prepare(folder), { quiet: true, severity: "warning", what: t("The steps after translation could not be started.") });
       return;
     }
-    void this.runAuto(folder, "written");
+    void safe("after-run steps (written)", () => this.runAuto(folder, "written"), { quiet: true, severity: "warning", what: t("The steps after translation could not be started.") });
   }
 
   /** True while before-commit steps are owed or running: the automatic commit waits for them. */
@@ -230,13 +231,13 @@ export class AfterRunAuto {
     }
     // Owed before-commit steps go first: the commit, and the steps behind it, wait on them.
     if (this.preparing(folder)) {
-      void this.prepare(folder);
+      void safe("after-run prepare", () => this.prepare(folder), { quiet: true, severity: "warning", what: t("The steps after translation could not be started.") });
       return;
     }
     const wait = readWaiting(this.deps.kept.get(afterRunKey("waiting", folder)));
     if (wait?.on === "run") {
       this.deps.kept.set(afterRunKey("waiting", folder), undefined);
-      void this.runAuto(folder, wait.when ?? "after");
+      void safe("after-run steps (wait ended)", () => this.runAuto(folder, wait.when ?? "after"), { quiet: true, severity: "warning", what: t("The steps after translation could not be started.") });
     }
   }
 
@@ -268,7 +269,7 @@ export class AfterRunAuto {
     }
     // Only the open project's steps run from this window; another project's wait is dropped with it.
     if (folder.toLowerCase() === (this.deps.folder() || "").toLowerCase()) {
-      void this.runAuto(folder);
+      void safe("after-run steps (git settled)", () => this.runAuto(folder), { quiet: true, severity: "warning", what: t("The steps after translation could not be started.") });
     }
   }
 
@@ -284,7 +285,7 @@ export class AfterRunAuto {
     // Before-commit steps still owed (put off, or the window was closed before they ran) are started here, and
     // nothing behind them is released until they have run.
     if (folder && this.preparing(folder)) {
-      void this.prepare(folder);
+      void safe("after-run prepare", () => this.prepare(folder), { quiet: true, severity: "warning", what: t("The steps after translation could not be started.") });
       return;
     }
     if (!folder || !readWaiting(this.deps.kept.get(afterRunKey("waiting", folder)))) {

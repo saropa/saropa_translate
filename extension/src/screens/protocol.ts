@@ -12,6 +12,7 @@
  *
  * No vscode import: the host logic and its tests use these types without VS Code.
  */
+import { reportError, t } from "../errorReport";
 import { StatusLevel } from "./status";
 
 /**
@@ -551,7 +552,18 @@ function commandArgs(command: string, raw: unknown): unknown[] | null {
   } catch {
     return null;
   }
-  return text.length <= MAX_COMMAND_ARGS ? JSON.parse(text) as unknown[] : null;
+  if (text.length > MAX_COMMAND_ARGS) {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as unknown[];
+  } catch (err) {
+    // The text was produced by JSON.stringify one line up, so this is unreachable in practice; if it ever happens it is
+    // a defect worth a log entry, and the command simply gets no focus (quiet: no card can show it).
+    reportError("screen command args copy", err, { what: t("A screen button's focus could not be read."), quiet: true,
+      severity: "warning" });
+    return null;
+  }
 }
 
 /** Longest op name or token accepted; a longer one is not something this extension issued. */
