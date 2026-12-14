@@ -423,7 +423,12 @@ describe("hub folder (owner F5 report)", () => {
     assert.ok(!/modal: true|createTerminal/.test(EXTENSION_TS));
     // One Output log channel is allowed (style guide 2.6, owner ruling "No output window"), never opened by itself.
     assert.deepEqual(EXTENSION_TS.match(/createOutputChannel\([^)]*\)/g), ['createOutputChannel("Saropa Translate", { log: true })']);
-    assert.ok(!/channel\.show\(/.test(EXTENSION_TS));
+    // Guard: the extension never opens its Output channel by itself (start-up, a run, an error). The one allowed call is
+    // the error toast's "Show Output" button, which runs only on a user click (errorReport.ts); it is wired as the
+    // showOutput callback. Strip exactly that callback, require it to be present once, then forbid every other show().
+    const userClickShow = /showOutput: \(\) => this\.channel\.show\(true\)/g;
+    assert.equal((EXTENSION_TS.match(userClickShow) ?? []).length, 1);
+    assert.ok(!/channel\.show\(/.test(EXTENSION_TS.replace(userClickShow, "")));
   });
 
   it("the folder notice is shown at most once per session, and again only after a new folder", () => {
