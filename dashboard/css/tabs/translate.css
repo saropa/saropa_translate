@@ -65,6 +65,11 @@
 .translate-step-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--row-height); }
 .translate-step-number { min-width: var(--space-3); color: var(--screen-muted); font-variant-numeric: tabular-nums; text-align: right; }
 .translate-step-fix { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+/* Translation readiness: one row per link of the Translate path, laid out like the steps (tokens only). */
+.translate-ready-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.translate-ready-row { display: grid; gap: var(--space-1); }
+.translate-ready-row > p { margin: 0 0 0 var(--space-5); }
+.translate-ready-row.is-ok .translate-grow, .translate-ready-row.is-neutral .translate-grow { color: var(--screen-muted); }
 /* A met step reads quieter than the open ones, so the eye lands on the next step. */
 .translate-step.is-done .translate-grow { color: var(--screen-muted); }
 

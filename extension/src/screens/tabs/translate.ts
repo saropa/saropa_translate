@@ -56,6 +56,8 @@ import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, offe
 import { projectEntry } from "./projectSettings";
 // The newer-check list the review check already reads (levels preview), counted as Review counts its group.
 import { ReviewCheck, itemId } from "./reviewModel";
+import { ReadyView, readinessFor } from "./translateReady";
+import { helperRestart } from "./helperClick";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, setTargetLine, tableRowLine,
   tableRowRun, appendTargetLine } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
@@ -288,6 +290,11 @@ export interface TranslateState {
    * the run (or nothing can run: translation off, a read-only project, nothing waiting).
    */
   steps: BlockStep[];
+  /**
+   * The one status line above the Translate button (translateReady.ts): the links a click meets, each green or with its
+   * own fix, and the link that would make the click fail, if any, so the button says why in place.
+   */
+  readiness: ReadyView;
   languages: LanguageRow[];
   /** Texts waiting in all languages, and in the ticked ones. */
   total: number;
@@ -1172,6 +1179,7 @@ export function translateState(ctx: TabContext): TranslateState {
     engine,
     // W3: the blocked steps share the engine card's lines and the approval switch, so both say one thing.
     steps: blockSteps(ctx, rows, engine, sw),
+    readiness: readinessFor(ctx, engine.items),
     languages: rows,
     focus: focusView(ctx, rows),
     total: rows.reduce((n, r) => n + r.total, 0),
@@ -2522,7 +2530,7 @@ export const controller: TabController = {
   // here); git counts the changed translation files the last-run card offers to review on Finish (item 14).
   // W9: history carries Progress over time for the language table (Overview's chart, moved here).
   // holding: texts a stopped run left unsaved, with the card that saves them.
-  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history", "holding"],
+  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history", "holding", "readiness"],
   // The waiting-text count in the headline comes from the flutter check, and the header is the only place its
   // time shows, so the header must speak for that check and not for "project". A project with no translation
   // files, or English only, has no such count: its card says what the project check found. Before the first count
@@ -2550,6 +2558,8 @@ export const controller: TabController = {
     { fn: "resolve_conflict", label: "Resolve Conflict", gate: "write" },
     // The holding card: its status fills itself; each button is that card's fix.
     { fn: "holding", label: "Texts waiting to be saved", gate: "auto" },
+    // The readiness line above the Translate button fills itself from this read-only command (no translation, no model).
+    { fn: "readiness", label: "Translation readiness", gate: "auto" },
     { fn: "holding.write", label: "Save Them Now", gate: "write" },
     { fn: "holding.set_aside", label: "Set Aside and Start Fresh", gate: "write" },
     // W3: the blocked steps offer the Engine tab's own operations in place: Use {model} (and Use {model} Instead)
@@ -2738,6 +2748,14 @@ export const controller: TabController = {
           pickedKeys(ctx).delete(key);
         }
       }
+      ctx.refresh();
+    } else if (op === "helperRestart") {
+      // Restart Background Helper from the readiness line: a helper that refuses every job as an AI agent session, runs
+      // older tool files or does not answer is replaced by one started from this window's clean environment. With a job
+      // running the first press only says so (the line shows the note); the second press restarts anyway.
+      const warned = ctx.memory.readyRestartWarned === true;
+      const outcome = await helperRestart(ctx, warned);
+      ctx.memory.readyRestartWarned = outcome === "busy";
       ctx.refresh();
     } else if (op === "translate") {
       askTranslate(ctx);

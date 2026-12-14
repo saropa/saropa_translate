@@ -136,6 +136,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("resolve_conflict", "problems", { also: ["translate"] }),
   // Texts a stopped run left unsaved: the status reads itself; each fix is a button on the Translate home's card.
   auto("holding", "translate"),
+  // The readiness line above the Translate button: read only, proves each link of the Translate path without translating.
+  auto("readiness", "translate"),
   control("holding.write", "translate"),
   control("holding.set_aside", "translate"),
   // The live preview under an edit field asks this long-running process.

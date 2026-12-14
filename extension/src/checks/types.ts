@@ -26,7 +26,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   // Problems' Failed translations card: the report for an AI or a person, saved after every check (checks/kinds/failed.ts).
   "failed",
   // Translate > Website: the site's translation files, languages, publish gate and run scope (checks/kinds/site.ts).
-  "site"] as const;
+  "site",
+  // Translate > Translation readiness: proves each link of the Translate path without translating (checks/kinds/readiness.ts).
+  "readiness"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
@@ -105,6 +107,11 @@ export interface CheckContext {
   failureLog?(text: string): string | undefined;
   /** The result this kind gave last time (for incremental checks, C13). */
   previous: CheckResult | null;
+  /**
+   * This extension's own version, for the readiness check's version comparison with the tool files. Absent in tests
+   * and hosts that cannot read it (the comparison is then skipped).
+   */
+  extensionVersion?: string;
 }
 
 /** When a kind runs by itself, besides its tabs opening (each tab controller lists its kinds). */

@@ -118,6 +118,8 @@ export interface IdleCheck {
 export interface StatusDoc {
   /** Absent from a helper older than this field. */
   idle_check?: IdleCheck;
+  /** The version of the tool files the helper loaded when it started; absent from a helper older than this field. */
+  hub_version?: string | null;
   schema: "jobs.v1" | "jobs.v2";
   generated_at: string;
   daemon: DaemonBlock;

@@ -156,6 +156,63 @@
     return lines;
   }
 
+  /** The sentence of one readiness link, from its id and state (translate.ready.<id>.<state>). */
+  function readyText(item) {
+    return t("translate.ready." + item.id + "." + item.state, item.params || {});
+  }
+
+  /**
+   * What a readiness fix button does. Restart Background Helper is an op (the extension restarts the helper from its
+   * own clean environment); Check Again asks every check of this tab again; the rest open a place and change nothing.
+   */
+  function readyFixClick(fix) {
+    return {
+      restart_helper: function () { ctx.op("helperRestart"); },
+      recheck: function () { ctx.send({ type: "refresh" }); },
+      engine: openEngines,
+      projects: function () { ctx.command("saropaTranslate.openScreen", "projects"); },
+      settings: function () { ctx.command("saropaTranslate.openScreen", "settings"); },
+      reload: function () { ctx.command("workbench.action.reloadWindow"); }
+    }[fix.act] || openEngines;
+  }
+
+  /** A readiness fix as a button; Restart Background Helper waits while a run of this screen goes (it would end the run). */
+  function readyFixButton(fix) {
+    const node = kit.button({ label: t("translate.ready.fix." + fix.act), kind: "link", busyOnClick: false, onClick: readyFixClick(fix) });
+    if (fix.act === "restart_helper") { node.disabled = busy(); }
+    return node;
+  }
+
+  /**
+   * The Translation readiness line above the Translate button (owner: Translate must never fail silently). One fold: its
+   * header is the one status line (the worst level, the sentence and the fix of every link that is not green, so a closed
+   * line never says "open me for the fix"); its body lists every link with its own mark. Green when everything a click
+   * meets is proven; the lines are read-only checks that ran by themselves, nothing was translated to prove them.
+   */
+  function drawReadiness() {
+    const r = state.readiness;
+    view.readiness.hidden = !r || state.status === "not_checked" || state.status === "unavailable" || !state.translation;
+    if (view.readiness.hidden) { return; }
+    const fixes = r.items.filter(function (item) { return item.fix && (item.level === "attention" || item.level === "problem"); })
+      .map(function (item) { return { text: readyText(item), label: t("translate.ready.fix." + item.fix.act), onClick: readyFixClick(item.fix) }; });
+    // Sentences without a button (a held graphics card) still say what to do, in the header.
+    r.items.filter(function (item) { return !item.fix && item.level === "attention"; })
+      .forEach(function (item) { fixes.push({ text: readyText(item) }); });
+    const rows = r.items.map(function (item) {
+      const mark = kit.status({ level: item.level, compact: true }).node;
+      return el("li", { class: "translate-ready-row is-" + item.level, dataset: { ready: item.id } }, [
+        el("div", { class: "translate-step-line" }, [mark, el("span", { class: "translate-grow", text: readyText(item) }),
+          item.fix ? el("span", { class: "translate-step-fix" }, readyFixButton(item.fix)) : null]),
+        // A restart that found a job running says so in this card, never at the top of the screen.
+        item.id === "helper" && r.restartNote ? el("p", { class: "kit-muted", role: "status", text: t("translate.ready.restart." + r.restartNote) }) : null]);
+    });
+    view.readyList.replaceChildren(el("ul", { class: "translate-ready-list", "aria-label": t("translate.ready.title") }, rows));
+    // Closed when everything is green; open while something needs attention, so the reason and fix are never hidden.
+    view.readyFold.defaultOpen(r.level === "problem" || r.level === "attention");
+    view.readyFold.update({ title: t("translate.ready.title"), count: r.items.length, countLabel: kit.tp("translate.ready.count", r.items.length),
+      level: r.level, word: t("translate.ready.summary." + r.summary), fixes: fixes });
+  }
+
   /** True while the numbered steps before the first run stand where the Translate button is (W3). */
   function stepsShown() {
     return Boolean(state.steps && state.steps.length);
@@ -611,6 +668,9 @@
   function blockedReason() {
     if (!state.translation) { return "translate.go.off"; }
     if (busy()) { return "translate.go.busy"; }
+    // A link of the Translate path that would make the click fail (the environment still marked as an AI agent session,
+    // an unreadable project list): the button says so in place, with the fix under it (drawActions).
+    if (readyBlock()) { return "translate.go.not_ready"; }
     // Owner ruling (contacts report: "it is stupid to instantly block translations"): a count that failed, runs or
     // never ran no longer turns Translate off; the run works out its own texts. An engine check still under way or
     // unreadable is information too: only a real engine problem (the run would refuse it) holds the button.
@@ -625,6 +685,11 @@
    */
   function counted() {
     return state.counted !== false;
+  }
+
+  /** The readiness link that would make a click fail, or null (translateReady.ts "blocks"). */
+  function readyBlock() {
+    return state.readiness && state.readiness.blocking ? state.readiness.blocking : null;
   }
 
   /** True while an engine line names something the run would refuse (not a check that is only running or unread). */
@@ -681,7 +746,8 @@
     // Without a count the line says what the click covers instead of a language number it does not have.
     const uncountedLine = state.focus ? t("translate.go.line_uncounted_one", { language: state.focus.name })
       : t("translate.go.line_uncounted");
-    let line = blocked ? t(blocked) : counted() ? kit.tp("translate.go.line", state.selected.languages) : uncountedLine;
+    let line = blocked === "translate.go.not_ready" ? t(blocked, { reason: readyText(readyBlock()) })
+      : blocked ? t(blocked) : counted() ? kit.tp("translate.go.line", state.selected.languages) : uncountedLine;
     // W8: a one-click start says what follows the click, since no question names it first; an out-of-date click
     // says it started nothing (the host's sentence), so the click is never without an outcome.
     const start = state.translateStart;
@@ -705,6 +771,13 @@
     // the steps shown, or writes blocked, the line is not drawn, so neither is the button.
     // Made only when needed, so the tab never holds a second, unseen Open Engine button.
     const needsEngine = blocked === "translate.go.blocked" && !writeBlocked() && !stepsShown();
+    // The blocking link's own fix stands beside the button (made or removed only when the link changes).
+    const block = blocked === "translate.go.not_ready" ? readyBlock() : null;
+    const blockKey = block ? block.id + ":" + block.fix.act : "";
+    if (view.readyFixKey !== blockKey) {
+      view.readyFixKey = blockKey;
+      view.readyFix.replaceChildren.apply(view.readyFix, block ? [readyFixButton(block.fix)] : []);
+    }
     // Style guide 7.16: a progress frame changes nodes in place; the button is made or removed only when its need flips.
     if (needsEngine !== (view.engineFix.children.length > 0)) {
       view.engineFix.replaceChildren.apply(view.engineFix,
@@ -713,6 +786,7 @@
     // The line under the button says what a click would do, so it goes with the button.
     // With the steps shown the line under a missing button would name a click there is no button for.
     view.goLine.hidden = writeBlocked() || stepsShown();
+    // The button is disabled for a readiness block even while the numbered steps stand where it is: the reason shows.
     view.previewButton.querySelectorAll("span.btn-label")[0].textContent =
       t(state.preview.open ? "translate.preview.close" : "translate.preview.open");
     // A screen reader hears whether the preview below is open.
@@ -1809,6 +1883,7 @@
       view.failure.appendChild(el("p", { class: "kit-muted", role: "status", text: t("translate.counting") }));
     }
     // The steps first: the headline counts them, and the approval step decides where Allow Changes is drawn.
+    drawReadiness();
     drawSteps();
     drawHeadline();
     // With nothing to translate the file updates are the next step, so the language list moves below them.
@@ -1837,7 +1912,7 @@
       ctx = context;
       view = { approvalButton: null, review: null, finish: null, allButton: null, first: null,
         regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [], holdingButtons: [] };
-      ["whole", "failure", "holding", "headline", "steps", "summary", "stricter", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
+      ["whole", "failure", "holding", "headline", "readiness", "steps", "summary", "stricter", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
@@ -1864,9 +1939,16 @@
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
       view.engineFix = el("span", { class: "translate-engine-fix" });
+      view.readyFix = el("span", { class: "translate-ready-fix" });
+      view.readyFixKey = "";
+      // Translation readiness: a fold whose header is the one status line (see drawReadiness); built once, filled by each state.
+      view.readyList = el("div", { class: "translate-ready-body" });
+      view.readyFold = kit.fold({ id: "translate.readiness", title: t("translate.ready.title"), titleClass: "translate-title",
+        count: 0, class: "kit-card translate-card", children: view.readyList });
+      view.readiness.appendChild(view.readyFold.node);
       // The small batch and the model for one run left this card (UI plan 4.8): the run uses the model line.
       view.actions = el("div", { class: "translate-actions" }, [
-        el("div", { class: "kit-actions" }, [view.go, view.engineFix]), view.goLine]);
+        el("div", { class: "kit-actions" }, [view.go, view.engineFix, view.readyFix]), view.goLine]);
       // Preview Texts moved into "This run": it shows what the run would translate, so it belongs with the run's settings.
       // The run's pill is its key fact (a form-like section: languages, model, engine), set by drawSummary; until the
       // first draw it says the count is still being made, so the header never shows without a pill.
@@ -1893,7 +1975,7 @@
       // W3: the numbered steps sit directly above the actions, in the button's place (UX redesign 7.2).
       // W7: the run panel leads, so what is translating (or how the last run ended) is the first thing seen.
       // Texts a stopped run left unsaved come right after the run panel: they are the last run's unfinished part.
-      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.steps, view.actions, view.runSlot,
+      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.readiness, view.steps, view.actions, view.runSlot,
         view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);

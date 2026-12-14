@@ -34,6 +34,7 @@ export function checkName(kind: CheckKind, t: Translate): string {
     holding: t("Texts waiting to be saved"),
     failed: t("Failed translations report"),
     site: t("Website pages and languages"),
+    readiness: t("Translation readiness"),
   };
   return names[kind];
 }
@@ -57,6 +58,8 @@ export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   failed: "problems",
   // The website's files, languages and publish gate are shown on Translate > Website.
   site: "website",
+  // The readiness line stands above the Translate button.
+  readiness: "translate",
 };
 
 /** What the scheduler is asked about running checks. */

@@ -1031,3 +1031,62 @@ describe("translate screen: texts a stopped run left unsaved", () => {
     assert.deepEqual(h.posted[h.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "u9" });
   });
 });
+
+// Translation readiness: one status line above the Translate button; every link that is not green has its fix button in
+// the same card, and a link that would make the click fail turns the Translate button off with the reason and the fix.
+describe("translate screen: translation readiness", () => {
+  const green = { level: "ok", summary: "ready", blocking: null, restartNote: "", items: [
+    { id: "guard", level: "ok", state: "ok" }, { id: "helper", level: "ok", state: "ok" },
+    { id: "project", level: "ok", state: "ok", params: { project: "contacts" } }, { id: "engine", level: "ok", state: "ok" },
+    { id: "graphics", level: "ok", state: "ok" }, { id: "versions", level: "ok", state: "ok", params: { tool: "0.9.1" } }] };
+  const item = (id: string, level: string, state: string, fix?: string, params?: Record<string, string>) =>
+    ({ id, level, state, ...(fix ? { fix: { act: fix } } : {}), ...(params ? { params } : {}) });
+
+  it("draws one line, ready when every link is proven, with no fix button", () => {
+    const l = show("ready", { readiness: green });
+    assert.match(l.panel.textContent, /Translation readiness/);
+    assert.match(l.panel.textContent, /Ready to translate/);
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Restart Background Helper").length, 0);
+  });
+
+  it("a helper that refuses jobs as an agent session shows Restart Background Helper, which sends the op", () => {
+    const readiness = { level: "problem", summary: "problem", blocking: null, restartNote: "", items: [
+      item("guard", "ok", "ok"), item("helper", "problem", "agent_session", "restart_helper"), item("project", "ok", "ok", undefined, { project: "contacts" }) ] };
+    const l = show("ready", { readiness });
+    assert.match(l.panel.textContent, /refuses every job/);
+    button(l.panel, "Restart Background Helper").click();
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "helperRestart", args: null });
+  });
+
+  it("a note after a restart that found a job running stands in the card", () => {
+    const readiness = { level: "problem", summary: "problem", blocking: null, restartNote: "busy", items: [
+      item("helper", "problem", "agent_session", "restart_helper")] };
+    const l = show("ready", { readiness });
+    assert.match(l.panel.textContent, /Press Restart Background Helper again to end it and restart/);
+  });
+
+  it("a link that would fail the click turns Translate off and says why, with the fix beside it", () => {
+    const guard = item("guard", "problem", "refused", "reload", { count: "1" });
+    const l = show("ready", { readiness: { level: "problem", summary: "problem", blocking: guard, restartNote: "", items: [guard] } });
+    assert.match(l.panel.textContent, /A run cannot start: A run from this window would be refused as an AI agent session/);
+    const go = l.panel.querySelectorAll("button").find((b) => b.textContent === "Translate Texts" || /^Translate/.test(b.textContent));
+    assert.ok(go?.disabled, "the Translate button is off while the click would fail");
+    button(l.panel, "Reload Window").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "workbench.action.reloadWindow" });
+  });
+
+  it("an unregistered project offers Check Again; a held graphics card is a sentence with no button", () => {
+    const readiness = { level: "attention", summary: "attention", blocking: null, restartNote: "", items: [
+      item("project", "attention", "not_registered", "recheck"), item("graphics", "attention", "held", undefined, { label: "Contacts" })] };
+    const l = show("ready", { readiness });
+    assert.match(l.panel.textContent, /not in the project list yet/);
+    assert.match(l.panel.textContent, /Another program holds the graphics card \(Contacts\)/);
+    button(l.panel, "Check Again").click();
+    assert.deepEqual(l.posted.at(-1), { type: "refresh" });
+  });
+
+  it("shows nothing while the translation is off", () => {
+    const l = show("translation_off", { readiness: green });
+    assert.doesNotMatch(l.panel.textContent, /Ready to translate/);
+  });
+});

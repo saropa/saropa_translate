@@ -18,6 +18,7 @@ import { kind as pc } from "./pc";
 import { kind as prereq } from "./prereq";
 import { kind as projconf } from "./projconf";
 import { kind as project } from "./project";
+import { kind as readiness } from "./readiness";
 import { kind as repairs } from "./repairs";
 import { kind as reports } from "./reports";
 import { kind as review } from "./review";
@@ -26,4 +27,4 @@ import { kind as settings } from "./settings";
 import { kind as site } from "./site";
 
 export const KINDS: readonly CheckDefinition[] = [prereq, project, history, repairs, projconf, engines, keys, pc, settings,
-  review, flutter, reports, bench, reviewAll, issues, git, afterRun, appFiles, holding, failed, site] as CheckDefinition[];
+  review, flutter, reports, bench, reviewAll, issues, git, afterRun, appFiles, holding, failed, site, readiness] as CheckDefinition[];

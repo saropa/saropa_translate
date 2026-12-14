@@ -81,6 +81,7 @@ import { brokenRequestText, isBrokenRequest } from "./services/helperFailure";
 import { HelperService } from "./services/helper";
 import { restartDecision } from "./services/helperRestart";
 import { HelperReport, ensureHelper, startForQueuedJobs } from "./services/helperEnsure";
+import { OrphanWatch } from "./services/orphanedJobs";
 import { HelperMonitor } from "./services/helperMonitor";
 import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
@@ -742,6 +743,8 @@ class Extension {
     this.queueView();
     return {
       project: this.projectRef(), repo, data: this.data(), python, previous, progress, exists: fs.existsSync,
+      // The readiness check compares it with the tool files' own version.
+      extensionVersion: String(this.context.extension?.packageJSON?.version || "") || undefined,
       // A part of a check that fails alone still has a log to open (the screen never shows its output).
       failureLog: (text: string) => this.checkFailureLog(kind, text),
       exec: (args: string[]) => child(args),
@@ -2337,6 +2340,8 @@ class Extension {
     this.screens.helperChanged();
     // The screens' helper state follows every poll, so a helper that was killed shows as stopped by itself.
     this.helperMonitor.heard(doc, failure);
+    // A job this window waits for whose helper is gone must end in words, never sit "running" for good.
+    void this.recoverFollowers();
     // Idle runs follow every poll: a helper that went away, a switch just turned on, a due ask for jobs.
     void this.idleRuns.tick(doc);
     const model = statusModel(doc, failure, t, this.reasons());
@@ -2403,6 +2408,29 @@ class Extension {
       }),
       stop: (jobId) => void this.sendJobAction({ kind: "jobs.cancel", job_id: jobId }, t("Stop"), true),
     };
+  }
+
+  /** Counts polls that found no helper while jobs are followed (services/orphanedJobs.ts). */
+  private readonly orphans = new OrphanWatch();
+
+  /**
+   * Fix (a helper that crashed mid-run left the run bar "running" with no outcome): after two polls with no helper the
+   * helper is started again (its journal puts the job back in the line); if it still is not there after four, every
+   * followed job ends as failed with a sentence that says what happened and what to do.
+   */
+  private async recoverFollowers(): Promise<void> {
+    const action = this.orphans.heard(this.helperMonitor.state(), this.followers.size);
+    if (action === "restart") {
+      this.log.appendLine(`helper gone while ${this.followers.size} job(s) are followed: starting it again`);
+      await this.helperUp();
+    } else if (action === "give_up") {
+      this.log.appendLine(`helper still gone: ending ${this.followers.size} followed job(s) as failed`);
+      for (const [id, follower] of [...this.followers]) {
+        this.followers.delete(id);
+        follower.done({ state: "failed", updated_at: new Date().toISOString(), result: { code: null },
+          cause: t("The background helper stopped while this translation was running, and it could not be started again. Everything already written is kept. Press Translate again to continue.") });
+      }
+    }
   }
 
   /** Tell every followed job its row from *doc*; a job that ended is told once more and no longer followed. */
