@@ -38,11 +38,12 @@ import { RunOutcome } from "../runService";
 import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { DATA_ANCHOR, DATA_KEY_PREFIX, DATA_OPS, DataView, dataView, handleDataOp, isDataPending, runDataPending } from "./enginesData";
+import { FOLDERS_ANCHOR, FOLDER_OPS, FoldersView, foldersView, handleFolderOp } from "./enginesFolders";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 import { realFiles } from "../../checks/kinds/bench";
 import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedNothingRun, speedSection } from "./benchmarkSpeed";
-import { LLAMA_ANCHOR, LLAMA_STATUS_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaStatusCard, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaStatusCard, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
+import { LLAMA_ANCHOR, LLAMA_FOLDERS_CARD, LLAMA_STATUS_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaStatusCard, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaStatusCard, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -391,6 +392,8 @@ export interface EnginesView {
   ollamaData: DataView | null;
   /** The Ollama program folder and its move (enginesProgram.ts); null when there is nothing to move here. */
   program: ProgramView | null;
+  /** The folder rows of Folders and disk: path, size, free space and the buttons that change each (enginesFolders.ts). */
+  folderRows: FoldersView | null;
   /** The Start Ollama at sign-in card (enginesSignin.ts); null with a tool that reports no sign-in facts. */
   signin: SigninView | null;
   /** The closed Model checks section (enginesChecks.ts); set by the controller, null when there is no installed model. */
@@ -909,7 +912,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, ollamaData: null, signin: null, defaultChange: null, localeUndo: null, showFolders: 0, tooOld: null,
+    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, folderRows: null, ollamaData: null, signin: null, defaultChange: null, localeUndo: null, showFolders: 0, tooOld: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -974,6 +977,7 @@ export function buildView(input: ViewInput): EnginesView {
     settings: null,
     blobs: null,
     program: null,
+    folderRows: null,
     ollamaData: null,
     signin: null,
     defaultChange: input.defaultChange || null,
@@ -1707,6 +1711,8 @@ export const controller: TabController = {
     view.llamacpp = llamaView(ctx, view.models);
     // The status card is independent of the larger-model card: it reads the same status but shows even when no size fits.
     view.llamaStatus = llamaStatusCard(ctx);
+    // The folder rows read the larger-model view's folder buttons, so they follow the same rules for when each is offered.
+    view.folderRows = foldersView(ctx, view.llamacpp);
     // That row's buttons (its menu and the closed header's fix) are the card's: they name it, so their question and
     // run bar open there even when the model is also the default or the suggested upgrade.
     const merged = view.llamacpp?.ollama?.tag;
@@ -1764,7 +1770,12 @@ export const controller: TabController = {
     // The llama.cpp card owns its confirmation, run bar and result.
     if (LLAMA_OPS.includes(op)) {
       // A click in the llama.cpp status card (its fixes carry the card's name) shows its run bar and result there.
-      return str(args, "card") === LLAMA_STATUS_ANCHOR ? LLAMA_STATUS_ANCHOR : LLAMA_ANCHOR;
+      // A click on a folder row (Choose Folder, Use Default Folder, Move llama.cpp) reports on that row.
+      return str(args, "card") === LLAMA_STATUS_ANCHOR ? LLAMA_STATUS_ANCHOR : str(args, "card") === LLAMA_FOLDERS_CARD ? FOLDERS_ANCHOR : LLAMA_ANCHOR;
+    }
+    // The model folder's own buttons (Change Folder, Use Default Folder, Undo) report on their row too.
+    if (FOLDER_OPS.includes(op)) {
+      return FOLDERS_ANCHOR;
     }
     const view = controller.state(ctx) as EnginesView;
     const tag = str(args, "tag")?.toLowerCase() || null;
@@ -2009,6 +2020,10 @@ export const controller: TabController = {
     }
     // Unused Ollama files: scan, ask, delete, move, ignore, use this folder (enginesBlobs.ts).
     if (await handleBlobsOp(op, args, ctx)) {
+      return;
+    }
+    // The folder rows: Change Folder, Use Default Folder and Undo of the Ollama model folder (enginesFolders.ts).
+    if (FOLDER_OPS.includes(op) && await handleFolderOp(op, args, ctx)) {
       return;
     }
     // The Ollama program folder: choose, check, move, recover (enginesProgram.ts).

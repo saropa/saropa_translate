@@ -45,6 +45,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 A failed action now says so where it was clicked, and the steps before translation no longer fail with a raw error.
 
 ### Added
+- Setup > Engine > Folders and disk lists every folder as a row with its full path (opens in Explorer when it exists, plain text with what to do when it is missing), its size and the free space of its drive, and Change Folder, Use Default Folder and Move llama.cpp on the row beside the path; Change Folder and Use Default Folder set the Ollama model folder (OLLAMA_MODELS) themselves on the first click with Undo.
 - `bench_run --quant ID=SIZE` (repeatable, e.g. `Q4=UD-IQ1_S`) runs one named size of the llama.cpp model against another model for that run only; the size and its download figure are recorded in the run and named in the report.
 - Setup > Engine has a llama.cpp status card that checks by itself and shows green, yellow or red for installed, build against the build needed (for example 13023, needs 12973 or newer), folder and starts, with Set Up llama.cpp, Update llama.cpp, Set Up Again or Choose Folder in the same card for each fault; with no model using it the card is neutral "Not needed".
 - Compare Models lists every size of Qwen 4 as a sub-row under it (plain quality name, exact size name, download size, memory need, Compare tick, Download with progress in the row, Use This Size); the chosen size says "Chosen, not on this PC" with Download and Use the size on this PC, and sizes this PC cannot hold sit in one folded section with a count.
@@ -53,6 +54,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 ### Fixed
 - Every collapsible section on every screen now shows a small muted count pill in its header (the number of items inside, or one key fact where the content cannot be counted), including Overview notes, Setup sections, Activity's other programs, each issue and the unused-files lists
+- The llama.cpp folder buttons no longer stand in Advanced apart from the path they change, the Move to choice for model files names the folder the models leave and shows before a model is ticked, and the closed Ollama program, Unused model files and About the model list headers state their key fact (path, count and size, date) with a count pill.
 - Add Found Regional English now confirms in the card once the languages are added, naming them in plain words, instead of showing nothing after they leave the found list
 - A model's Download, Try on 20 Texts, Compare and every other reversible action now start on the first click with progress and Stop in their own card; the second confirm card is gone and no button is greyed by an open prompt, while deletes and data moves keep their question
 - A download refused before it started (another run on the screen, tool files missing) now says why in the model's own row instead of doing nothing; rows show the exact model name and explain Older, General and Translation only in tooltips
